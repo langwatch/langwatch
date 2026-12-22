@@ -5,7 +5,9 @@
  */
 import { randomUUID } from "node:crypto";
 
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import {
@@ -21,6 +23,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { EvaluatorEngineMoveService } from "../../../services/evaluator-engine-move.service.ts";
 import { PrismaEvaluatorRepository } from "../prisma.evaluator.repository.ts";
+import { PrismaUpgradeHistoryRepository } from "../prisma.upgrade-history.repository.ts";
 
 const databaseUrl = process.env.LANGWATCH_TEST_DATABASE_URL;
 const namespace = `test-evaluator-engine-move-${randomUUID()}`;
@@ -37,6 +40,7 @@ describe.skipIf(!databaseUrl)("Feature: The upgrade moves evaluators onto engine
   let connection: PrismaConnection;
   let repository: PrismaEvaluatorRepository;
   let service: EvaluatorEngineMoveService;
+  let upgradeHistory: PrismaUpgradeHistoryRepository;
 
   beforeAll(async () => {
     if (!databaseUrl) throw new Error("Test database URL is required");
@@ -46,8 +50,14 @@ describe.skipIf(!databaseUrl)("Feature: The upgrade moves evaluators onto engine
     }).connect(PrismaConfigService.create().resolve({ databaseUrl, log: ["error"] }));
     const prisma = connection.client;
     repository = PrismaEvaluatorRepository.create({ prisma });
+    upgradeHistory = PrismaUpgradeHistoryRepository.create({ prisma });
     service = EvaluatorEngineMoveService.create({
       repository,
+      upgradeHistory,
+      privacy: createApiFixture<DataPrivacyApi>({
+        getPiiEvaluationAccess: async () => ({ kind: "available" }),
+      }),
+      instantJudge: createApiFixture<InstantEvalJudgeApi>({}),
       modelProviders: createApiFixture<ModelProviderApi>({
         listDecisionModelsForProject: async () => [],
       }),
@@ -174,5 +184,13 @@ describe.skipIf(!databaseUrl)("Feature: The upgrade moves evaluators onto engine
     expect(first.items[0]).toMatchObject({ outcome: "moved", after: { version: 2 } });
     expect(second.items[0]).toMatchObject({ outcome: "already_moved", after: { version: 2 } });
     expect(await repository.findVersions({ projectId, evaluatorId: id })).toHaveLength(2);
+  });
+
+  /** @scenario "Self-hosted keeps language detection while its previous release cannot read the moved model id" */
+  it("reads the succeeded releases off this database's upgrade ledger", async () => {
+    const releases = await upgradeHistory.findSucceededReleases();
+
+    expect(Array.isArray(releases)).toBe(true);
+    for (const release of releases) expect(release).toMatch(/^\d+\.\d+\.\d+/);
   });
 });

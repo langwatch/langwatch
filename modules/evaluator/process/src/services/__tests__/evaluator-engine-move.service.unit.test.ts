@@ -2,6 +2,7 @@
  * The upgrade's move of langevals-run evaluators onto LangWatch engines, over the memory twin.
  * @see modules/evaluator/specs/evaluator-move-to-engines.feature
  */
+import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
 import {
   deriveEvaluatorEngine,
   evaluatorConfigSchema,
@@ -10,6 +11,7 @@ import {
   type EvaluatorEngine,
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi, FeatureFlagState } from "@langwatch/feature-flag-contract";
+import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import {
   isDecisionModelId,
   type DecisionModelResolution,
@@ -21,6 +23,7 @@ import { fromDate } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
 import { MemoryEvaluatorRepository } from "../../repositories/memory/memory.evaluator.repository.ts";
+import { MemoryUpgradeHistoryRepository } from "../../repositories/memory/memory.upgrade-history.repository.ts";
 import {
   LINGUA_LANGUAGE_NAMES,
   SAME_LANGUAGE_QUESTION,
@@ -38,6 +41,9 @@ function setup({
   listed = 1,
   projectIds = [projectId],
   oldestSupportedRelease = "3.29.0",
+  releases = [],
+  piiAccess = { kind: "available" },
+  classifierConfigured = true,
 }: {
   isSaas?: boolean;
   flag?: FeatureFlagState | ((projectId: string) => FeatureFlagState);
@@ -45,10 +51,23 @@ function setup({
   listed?: number;
   projectIds?: string[];
   oldestSupportedRelease?: string;
+  /** The ledger's succeeded releases, newest first, or an error when it cannot be read. */
+  releases?: readonly string[] | Error;
+  piiAccess?: PiiEvaluationAccess;
+  classifierConfigured?: boolean;
 } = {}) {
   const repository = MemoryEvaluatorRepository.create();
+  const history = MemoryUpgradeHistoryRepository.create({ releases });
+  const install = { piiAccess, classifierConfigured };
   const service = EvaluatorEngineMoveService.create({
     repository,
+    upgradeHistory: history,
+    privacy: createApiFixture<DataPrivacyApi>({
+      getPiiEvaluationAccess: async () => install.piiAccess,
+    }),
+    instantJudge: createApiFixture<InstantEvalJudgeApi>({
+      isClassifierConfigured: async () => install.classifierConfigured,
+    }),
     modelProviders: createApiFixture<ModelProviderApi>({
       listDecisionModelsForProject: async () => Array.from({ length: listed }, () => ({}) as never),
       resolveDecisionModel: async () => decision,
@@ -82,7 +101,7 @@ function setup({
       config,
       ...(engine ? { engine } : {}),
     });
-  return { repository, service, create };
+  return { repository, service, create, history, install };
 }
 
 const judge = (evaluatorType: string, model = "openai/gpt-6-luna") => ({
@@ -264,7 +283,7 @@ describe("EvaluatorEngineMoveService", () => {
       ).toEqual({ kind: "derived", engine: { kind: "decision", resultType: "pass_fail" } });
     });
 
-    /** @scenario "Language detection waits when the project has no decision model" */
+    /** @scenario "Language detection stays where Instant Evals do not run" */
     it.each([
       ["lists no decision model", { listed: 0 }],
       [
@@ -277,6 +296,7 @@ describe("EvaluatorEngineMoveService", () => {
           } as DecisionModelResolution,
         },
       ],
+      ["is on an install where LangWatch Instant is not set up", { classifierConfigured: false }],
     ])("leaves it when the project %s", async (_case, options) => {
       const { repository, service, create } = setup(options);
       await create({ id: "lang", config: { evaluatorType: "lingua/language_detection" } });
@@ -285,40 +305,175 @@ describe("EvaluatorEngineMoveService", () => {
 
       expect(report.items[0]).toMatchObject({
         outcome: "left",
-        reason: "no_decision_model",
+        reason: "instant_unavailable",
         after: null,
       });
       expect(await repository.findVersions({ projectId, evaluatorId: "lang" })).toHaveLength(1);
     });
   });
 
-  describe("when a release the install may roll back to cannot read the moved model id", () => {
-    /** @scenario "Self-hosted keeps language detection while a supported release cannot read the moved model id" */
-    it.each(["3.18.1", "3.22.0", "3.28.0"])(
-      "leaves language detection on self-hosted when the oldest supported release is %s",
-      async (oldestSupportedRelease) => {
-        const { repository, service, create } = setup({ oldestSupportedRelease });
-        await create({ id: "lang", config: { evaluatorType: "lingua/language_detection" } });
-        await create({ id: "judge", config: judge("langevals/llm_boolean") });
+  describe("when the release the install would roll back to cannot read the moved model id", () => {
+    /** @scenario "Self-hosted keeps language detection while its previous release cannot read the moved model id" */
+    it.each([
+      ["3.28.0 upgraded to 3.37.0", ["3.37.0", "3.28.0"]],
+      ["3.22.0 upgraded to 3.30.0 and then 3.37.0, still running 3.30.0", ["3.30.0", "3.22.0"]],
+    ] as const)("leaves language detection on an install that %s", async (_case, releases) => {
+      const { repository, service, create } = setup({ releases, oldestSupportedRelease: "3.29.0" });
+      await create({ id: "lang", config: { evaluatorType: "lingua/language_detection" } });
+      await create({ id: "judge", config: judge("langevals/llm_boolean") });
 
-        const report = await service.moveToEngines({ projectId, dryRun: false });
+      const report = await service.moveToEngines({ projectId, dryRun: false });
 
-        expect(report.items.map((item) => [item.evaluatorId, item.outcome, item.reason])).toEqual([
-          ["judge", "moved", null],
-          ["lang", "left", "previous_release_cannot_read"],
-        ]);
-        expect(await repository.findVersions({ projectId, evaluatorId: "lang" })).toHaveLength(1);
-      },
-    );
+      expect(report.items.map((item) => [item.evaluatorId, item.outcome, item.reason])).toEqual([
+        ["judge", "moved", null],
+        ["lang", "left", "previous_release_cannot_read"],
+      ]);
+      expect(await repository.findVersions({ projectId, evaluatorId: "lang" })).toHaveLength(1);
+    });
 
-    /** @scenario "Self-hosted keeps language detection while a supported release cannot read the moved model id" */
-    it("moves language detection on Cloud, whose previous release reads the id", async () => {
-      const { service, create } = setup({ isSaas: true, oldestSupportedRelease: "3.18.1" });
+    /** @scenario "Self-hosted keeps language detection while its previous release cannot read the moved model id" */
+    it.each([
+      ["upgraded from 3.29.0", ["3.37.0", "3.29.0", "3.18.1"]],
+      ["installed fresh on 3.37.0", ["3.37.0"]],
+    ] as const)("moves language detection on an install %s", async (_case, releases) => {
+      const { service, create } = setup({ releases, oldestSupportedRelease: "3.18.1" });
       await create({ id: "lang", config: { evaluatorType: "lingua/language_detection" } });
 
       const report = await service.moveToEngines({ projectId, dryRun: false });
 
       expect(report.items[0]).toMatchObject({ outcome: "moved" });
+    });
+
+    /** @scenario "Self-hosted keeps language detection while its previous release cannot read the moved model id" */
+    it.each([
+      ["records no upgrade run", []],
+      ["cannot be read", new Error("ledger unreadable")],
+    ] as const)(
+      "falls back to the oldest supported release when the ledger %s",
+      async (_case, releases) => {
+        const old = setup({ releases, oldestSupportedRelease: "3.18.1" });
+        await old.create({ id: "lang", config: { evaluatorType: "lingua/language_detection" } });
+        const fresh = setup({ releases, oldestSupportedRelease: "3.29.0" });
+        await fresh.create({ id: "lang", config: { evaluatorType: "lingua/language_detection" } });
+
+        const kept = await old.service.moveToEngines({ projectId, dryRun: false });
+        const moved = await fresh.service.moveToEngines({ projectId, dryRun: false });
+
+        expect(kept.items[0]).toMatchObject({
+          outcome: "left",
+          reason: "previous_release_cannot_read",
+        });
+        expect(moved.items[0]).toMatchObject({ outcome: "moved" });
+      },
+    );
+
+    /** @scenario "Self-hosted keeps language detection while its previous release cannot read the moved model id" */
+    it("moves it on a later run once the install upgraded past a release that reads the id", async () => {
+      const { service, create, history } = setup({ releases: ["3.37.0", "3.28.0"] });
+      await create({ id: "lang", config: { evaluatorType: "lingua/language_detection" } });
+
+      const first = await service.migrateOrganization({ tenantId: organizationId });
+      history.record(["3.38.0", "3.37.0", "3.28.0"]);
+      const second = await service.migrateOrganization({ tenantId: organizationId });
+
+      expect(first).toMatchObject({
+        status: "migrated",
+        heldReason: "person",
+        report: { items: [{ outcome: "left", reason: "previous_release_cannot_read" }] },
+      });
+      expect(second).toMatchObject({
+        status: "finalized",
+        report: { items: [{ outcome: "moved" }] },
+      });
+    });
+
+    /** @scenario "Self-hosted keeps language detection while its previous release cannot read the moved model id" */
+    it("moves language detection on Cloud, whose previous release reads the id", async () => {
+      const { service, create } = setup({
+        isSaas: true,
+        flag: "on",
+        releases: ["3.37.0", "3.18.1"],
+        oldestSupportedRelease: "3.18.1",
+      });
+      await create({ id: "lang", config: { evaluatorType: "lingua/language_detection" } });
+
+      const report = await service.moveToEngines({ projectId, dryRun: false });
+
+      expect(report.items[0]).toMatchObject({ outcome: "moved" });
+    });
+  });
+
+  describe("when the install cannot run the LangWatch PII model", () => {
+    /** @scenario "PII detection stays where the install cannot run the PII model" */
+    it.each([
+      ["has no Enterprise licence", { kind: "plan_required", selfHosted: true }],
+      ["has no PII model set up", { kind: "not_configured" }],
+    ] as const)("leaves PII detection when the install %s", async (_case, piiAccess) => {
+      const { repository, service, create } = setup({ piiAccess });
+      await create({ id: "pii", config: { evaluatorType: "presidio/pii_detection" } });
+
+      const report = await service.moveToEngines({ projectId, dryRun: false });
+
+      expect(report.items[0]).toMatchObject({
+        outcome: "left",
+        reason: "pii_model_unavailable",
+        after: null,
+      });
+      expect(await repository.findVersions({ projectId, evaluatorId: "pii" })).toHaveLength(1);
+    });
+
+    /** @scenario "PII detection stays where the install cannot run the PII model" */
+    it("moves it on a later run once the licence arrives", async () => {
+      const { service, create, install } = setup({
+        piiAccess: { kind: "plan_required", selfHosted: true },
+      });
+      await create({ id: "pii", config: { evaluatorType: "presidio/pii_detection" } });
+
+      const first = await service.migrateOrganization({ tenantId: organizationId });
+      install.piiAccess = { kind: "available" };
+      const second = await service.migrateOrganization({ tenantId: organizationId });
+
+      expect(first).toMatchObject({ status: "migrated", heldReason: "person" });
+      expect(second).toMatchObject({
+        status: "finalized",
+        report: { items: [{ outcome: "moved", after: { engineKind: "specialised" } }] },
+      });
+    });
+
+    /** @scenario "PII detection stays where the install cannot run the PII model" */
+    it("holds the organization as pending when the access cannot be read", async () => {
+      const { service, create } = setup({ piiAccess: { kind: "unknown" } });
+      await create({ id: "pii", config: { evaluatorType: "presidio/pii_detection" } });
+
+      const outcome = await service.migrateOrganization({ tenantId: organizationId });
+
+      expect(outcome).toMatchObject({
+        status: "migrated",
+        heldReason: "pending",
+        report: { items: [{ outcome: "left", reason: "pii_model_unavailable" }] },
+      });
+    });
+  });
+
+  describe("when LangWatch Instant is not set up on the install", () => {
+    /** @scenario "Language detection stays where Instant Evals do not run" */
+    it("moves language detection on a later run once Instant is set up", async () => {
+      const { service, create, install } = setup({ classifierConfigured: false });
+      await create({ id: "lang", config: { evaluatorType: "lingua/language_detection" } });
+
+      const first = await service.migrateOrganization({ tenantId: organizationId });
+      install.classifierConfigured = true;
+      const second = await service.migrateOrganization({ tenantId: organizationId });
+
+      expect(first).toMatchObject({
+        status: "migrated",
+        heldReason: "person",
+        report: { items: [{ outcome: "left", reason: "instant_unavailable" }] },
+      });
+      expect(second).toMatchObject({
+        status: "finalized",
+        report: { items: [{ outcome: "moved" }] },
+      });
     });
   });
 
@@ -417,6 +572,21 @@ describe("EvaluatorEngineMoveService", () => {
       for (const id of ["judge", "pii", "lang"]) {
         expect(await repository.findVersions({ projectId, evaluatorId: id })).toHaveLength(2);
       }
+    });
+
+    /** @scenario "A second move changes nothing" */
+    it("reports the current type, engine and version on an already moved evaluator", async () => {
+      const { service, create } = setup();
+      await create({ id: "lang", config: { evaluatorType: "lingua/language_detection" } });
+      await create({ id: "pii", config: { evaluatorType: "presidio/pii_detection" } });
+
+      await service.moveToEngines({ projectId, dryRun: false });
+      const second = await service.moveToEngines({ projectId, dryRun: false });
+
+      expect(second.items.map(({ evaluatorId, after }) => [evaluatorId, after])).toEqual([
+        ["lang", { evaluatorType: "langevals/llm_boolean", engineKind: "decision", version: 2 }],
+        ["pii", { evaluatorType: "presidio/pii_detection", engineKind: "specialised", version: 2 }],
+      ]);
     });
 
     /** @scenario "A second move changes nothing" */

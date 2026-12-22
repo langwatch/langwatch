@@ -53,8 +53,8 @@ import {
 } from "@langwatch/evaluator-contract";
 import { preconditionMatchInputSchema } from "@langwatch/evaluator-contract/evaluation-types";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { ValidationError } from "@langwatch/handled-error";
+import { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { generate } from "@langwatch/ksuid";
 import { ModelNotConfiguredError, ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { FeatureSetup } from "@langwatch/process";

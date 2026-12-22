@@ -222,16 +222,22 @@ export function linguaMoveAllowedOf({
   return compareReleases(rollbackRelease, LINGUA_MOVED_MODEL_FIRST_READER_RELEASE) >= 0;
 }
 
+/** The release an install would roll back to, or that its ledger recorded no run to say. */
+export type RollbackRelease = { kind: "recorded"; release: string } | { kind: "no_runs" };
+
 /**
  * The release this install would roll back to: the newest one the ledger recorded below the
  * installed one (its newest succeeded run). With none below, the installed one; with no runs,
- * null, and the caller falls back to the oldest supported release.
+ * `no_runs`, and the caller falls back to the oldest supported release.
  */
-export function rollbackReleaseOf(succeededNewestFirst: readonly string[]): string | null {
+export function rollbackReleaseOf(succeededNewestFirst: readonly string[]): RollbackRelease {
   const installed = succeededNewestFirst[0];
-  if (installed === undefined) return null;
+  if (installed === undefined) return { kind: "no_runs" };
   const older = succeededNewestFirst.filter((release) => compareReleases(release, installed) < 0);
-  return older.toSorted((a, b) => compareReleases(b, a))[0] ?? installed;
+  return {
+    kind: "recorded",
+    release: older.toSorted((a, b) => compareReleases(b, a))[0] ?? installed,
+  };
 }
 
 /** Orders two `major.minor.patch` releases; a missing or non-numeric part reads as 0. */

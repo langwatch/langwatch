@@ -56,17 +56,30 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
   # --- What stays ---
 
   @unit
-  Scenario: Language detection waits when the project has no decision model
-    Given a project with no decision model, or whose own decision model cannot run
+  Scenario: Language detection stays where Instant Evals do not run
+    Given a project with no decision model, whose own decision model cannot run, or on an install where LangWatch Instant is not set up
     When the move runs on its language detection evaluator
-    Then the evaluator is left with reason "no_decision_model" and nothing is written
+    Then the evaluator is left with reason "instant_unavailable" and nothing is written
+    And the organization stays open, waiting on a person
+    And a later run moves it once Instant Evals run for the project
 
-  @unit
-  Scenario: Self-hosted keeps language detection while a supported release cannot read the moved model id
-    Given a self-hosted install whose oldest supported release is older than 3.29.0, the first to read "langwatch/instant-preview"
+  @unit @integration
+  Scenario: Self-hosted keeps language detection while its previous release cannot read the moved model id
+    Given a self-hosted install whose upgrade ledger says it would roll back to a release older than 3.29.0, the first to read "langwatch/instant-preview"
     When the move runs on its language detection evaluator
     Then the evaluator is left with reason "previous_release_cannot_read" and nothing is written
+    And an install whose previous release is 3.29.0 or later, or that was installed fresh, moves it
+    And when the ledger records no run or cannot be read, the oldest supported release decides
+    And a later run moves it once the install upgraded past a release that reads the id
     And Cloud, whose previous release reads the id, moves it
+
+  @unit
+  Scenario: PII detection stays where the install cannot run the PII model
+    Given an install without the Enterprise licence the PII model needs, or with no PII model set up
+    When the move runs on its PII detection evaluator
+    Then the evaluator is left with reason "pii_model_unavailable" and nothing is written
+    And the organization stays open, waiting on a person, or pending when the access cannot be read
+    And a later run moves it once the licence or the model is there
 
   @unit
   Scenario: Evaluators without an exact LangWatch engine are left with a reason
@@ -94,6 +107,7 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     Given the move already ran
     When it runs again
     Then every moved evaluator reads as already moved and no version is written
+    And each reports its current type, engine and version
 
   @unit
   Scenario: A dry run writes nothing

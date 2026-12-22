@@ -34,6 +34,7 @@ import {
   linguaQuestionOf,
   rollbackReleaseOf,
   sameStoredEngine,
+  type RollbackRelease,
 } from "../rules/evaluator-engine-move.rules.ts";
 import { ONLINE_EVALUATIONS_EDITOR_FLAG } from "./evaluator-engine.service.ts";
 
@@ -60,7 +61,7 @@ type Deps = Readonly<{
   oldestSupportedRelease: () => string;
 }>;
 
-/** Left reasons a later run may clear (a licence, a model, an upgrade), so the tenant stays open. */
+/** Left reasons a later run may clear (a licence, a model, an upgrade): the tenant stays open. */
 const WAITING_REASONS: ReadonlySet<EvaluatorEngineMoveLeftReason> = new Set([
   "pii_model_unavailable",
   "instant_unavailable",
@@ -186,31 +187,34 @@ export class EvaluatorEngineMoveService {
       if (signal?.aborted) {
         return { status: "migrated", heldReason: "pending", report: { ...report, aborted: true } };
       }
-      if (this.deps.isSaas) {
-        const state = await this.deps.flags.resolveEnabledState(ONLINE_EVALUATIONS_EDITOR_FLAG, {
-          kind: "project",
-          projectId,
-          organizationId,
-        });
-        if (state !== "on") {
-          const reason = state === "off" ? "editor_flag_off" : "editor_flag_unreadable";
-          report.held.push({ projectId, reason });
-          continue;
-        }
+      const gate = await this.#editorGate({ projectId, organizationId });
+      if (gate.kind === "held") {
+        report.held.push({ projectId, reason: gate.reason });
+        continue;
       }
       const moved = await this.#moveProject({ projectId, dryRun: false });
       report.items.push(...moved.items);
       transient ||= moved.transient;
     }
-    // An unreadable read retries on its own (failed after a day); the rest wait on a person.
-    if (transient || report.held.some(({ reason }) => reason === "editor_flag_unreadable")) {
-      return { status: "migrated", heldReason: "pending", report };
-    }
-    const waiting = report.items.some(({ reason }) => reason !== null && WAITING_REASONS.has(reason));
-    if (report.held.length > 0 || waiting) {
-      return { status: "migrated", heldReason: "person", report };
-    }
-    return { status: "finalized", report };
+    return tenantOutcomeOf({ report, transient });
+  }
+
+  /** Cloud moves a project only once its editor flag is on; self-hosted moves every project. */
+  async #editorGate({
+    projectId,
+    organizationId,
+  }: {
+    projectId: string;
+    organizationId: string;
+  }): Promise<{ kind: "open" } | { kind: "held"; reason: EngineMoveHeldProject["reason"] }> {
+    if (!this.deps.isSaas) return { kind: "open" };
+    const state = await this.deps.flags.resolveEnabledState(ONLINE_EVALUATIONS_EDITOR_FLAG, {
+      kind: "project",
+      projectId,
+      organizationId,
+    });
+    if (state === "on") return { kind: "open" };
+    return { kind: "held", reason: state === "off" ? "editor_flag_off" : "editor_flag_unreadable" };
   }
 
   async #moveOne({
@@ -358,16 +362,17 @@ export class EvaluatorEngineMoveService {
   /** Cloud always moves; self-hosted only when its rollback target reads the moved model id. */
   async #linguaMoveAllowed(): Promise<boolean> {
     if (this.deps.isSaas) return true;
-    const rollbackRelease = (await this.#ledgerRollbackRelease()) ?? this.#oldestSupported();
+    const ledger = await this.#ledgerRollbackRelease();
+    const rollbackRelease = ledger.kind === "recorded" ? ledger.release : this.#oldestSupported();
     return linguaMoveAllowedOf({ isSaas: false, rollbackRelease });
   }
 
-  /** The release the ledger says this install upgraded from; null when it cannot say. */
-  async #ledgerRollbackRelease(): Promise<string | null> {
+  /** The release the ledger says this install upgraded from; an unreadable ledger says none. */
+  async #ledgerRollbackRelease(): Promise<RollbackRelease> {
     try {
       return rollbackReleaseOf(await this.deps.upgradeHistory.findSucceededReleases());
     } catch {
-      return null;
+      return { kind: "no_runs" };
     }
   }
 
@@ -421,6 +426,24 @@ const NO_LABELS: { labelsMoved: string[]; labelsLeft: EngineMoveLeftLabel[] } = 
   labelsMoved: [],
   labelsLeft: [],
 };
+
+/** An unreadable read retries on its own (failed after a day); the rest wait on a person. */
+function tenantOutcomeOf({
+  report,
+  transient,
+}: {
+  report: EngineMoveTenantReport;
+  transient: boolean;
+}): EngineMoveTenantOutcome {
+  if (transient || report.held.some(({ reason }) => reason === "editor_flag_unreadable")) {
+    return { status: "migrated", heldReason: "pending", report };
+  }
+  const waiting = report.items.some(({ reason }) => reason !== null && WAITING_REASONS.has(reason));
+  if (report.held.length > 0 || waiting) {
+    return { status: "migrated", heldReason: "person", report };
+  }
+  return { status: "finalized", report };
+}
 
 /** The item for an evaluator the move does not write: left, or already on its engine. */
 function unwrittenItemOf({
