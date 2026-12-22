@@ -156,7 +156,7 @@ function flatSchema(count: number): Record<string, unknown> {
   return { type: "object", properties };
 }
 
-/** A chain of `depth` nested objects, the root counted as one level. */
+/** `depth` nested schemas: two JSON levels each (the schema and its `properties`). */
 function deepSchema(depth: number): unknown {
   let schema: Record<string, unknown> = { type: "string" };
   for (let level = 1; level < depth; level++)
