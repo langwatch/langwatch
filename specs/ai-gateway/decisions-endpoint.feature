@@ -221,7 +221,7 @@ Feature: Gateway Decisions endpoint, OpenAI Decisions API through a virtual key
 
     @unit
     Scenario: A virtual key cannot call a LangWatch model on the Decisions route
-      Given a virtual key that is not a LangWatch API key
+      Given a virtual key that is not a LangWatch API key, with LangWatch models switched off
       When the client POSTs /v1/decisions with model "langwatch/instant-preview"
       Then the call is refused with code "model_not_allowed"
       And neither LangWatch nor OpenAI is called

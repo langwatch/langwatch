@@ -117,16 +117,9 @@ export class ShareService {
       throw new ShareLinkExpiredError();
     }
 
-    // A deduplicated refresh may reuse the viewing that exhausted the link.
-    if (viewerKey) {
-      const isNewViewing = await this.#options.cache.isNewViewing({
-        shareId: share.id,
-        viewerKey,
-      });
-
-      if (!isNewViewing) {
-        return share;
-      }
+    // A refresh may reuse the counted viewing that exhausted the link.
+    if (viewerKey && (await this.#options.cache.hasViewing({ shareId: share.id, viewerKey }))) {
+      return share;
     }
 
     // The conditional consume remains authoritative under races.
@@ -142,6 +135,11 @@ export class ShareService {
 
     if (!consumed) {
       throw new ShareLinkExhaustedError();
+    }
+
+    // Only a counted viewing is remembered.
+    if (viewerKey) {
+      await this.#options.cache.recordViewing({ shareId: share.id, viewerKey });
     }
 
     return share;

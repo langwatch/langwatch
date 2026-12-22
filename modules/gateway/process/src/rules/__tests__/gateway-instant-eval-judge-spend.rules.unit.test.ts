@@ -66,6 +66,19 @@ describe("given a judge's priced fact", () => {
     });
   });
 
+  describe("when the call came from a virtual key", () => {
+    /** @scenario "The spend row of a virtual key's call names the key" */
+    it("names the key on the row, at the customer price, so the key's budgets are charged", () => {
+      const row = gatewayPricedSpendOfJudge({
+        fact: { ...FACT, billedAs: "model_call", virtualKeyId: "vk-customer" },
+        teamId: "team-1",
+      });
+
+      expect(row.virtualKeyId).toBe("vk-customer");
+      expect(row.costNanoUsd).toBe(100_000_000);
+    });
+  });
+
   describe("when it is in-platform Instant Evals", () => {
     it("writes the row under the instant_eval request type", () => {
       const row = gatewayPricedSpendOfJudge({ fact: FACT, teamId: "team-1" });

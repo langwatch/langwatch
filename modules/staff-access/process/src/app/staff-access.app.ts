@@ -97,6 +97,7 @@ import { StaffAccessLangyFunctionReadsService } from "../services/staff-access-l
 import { StaffAccessLeaseService } from "../services/staff-access-lease.service.ts";
 import { StaffAccessNoticeService } from "../services/staff-access-notice.service.ts";
 import { StaffAccessObservabilityFunctionReadsService } from "../services/staff-access-observability-function-reads.service.ts";
+import { StaffAccessOnlineEvaluationConfigReadsService } from "../services/staff-access-online-evaluation-config-reads.service.ts";
 import { StaffAccessOpsReadService } from "../services/staff-access-ops-read.service.ts";
 import { StaffAccessPeopleFunctionReadsService } from "../services/staff-access-people-function-reads.service.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../services/staff-access-platform-function-reads.service.ts";
@@ -364,6 +365,12 @@ export class StaffAccessModule implements StaffAccessApiContract {
         topics: StaffAccessTopicFunctionReadsService.create({
           projects: dependencies.projects,
           topics: dependencies.topics,
+        }),
+        onlineEvaluations: StaffAccessOnlineEvaluationConfigReadsService.create({
+          projects: dependencies.projects,
+          monitors: dependencies.monitors,
+          featureFlags: dependencies.featureFlags,
+          modelProviders: dependencies.modelProviders,
         }),
         digest: StaffAccessDigestFunctionService.create({ digest: dependencies.digest }),
         privacy: StaffAccessPrivacyFunctionService.create({

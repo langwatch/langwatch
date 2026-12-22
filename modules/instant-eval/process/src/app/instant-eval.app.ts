@@ -667,7 +667,10 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     analytics: AnalyticsApi;
     judgedSpend: InstantEvalJudgedSpendService;
     results: EvalResultsRecallService;
-    ownModels: Pick<InstantEvalDecisionModelJudgeService, "isOwnDecisionModel">;
+    ownModels: Pick<
+      InstantEvalDecisionModelJudgeService,
+      "isOwnDecisionModel" | "isReachableOwnDecisionModel"
+    >;
     routing: Pick<InstantEvalJudgeApi, "routedSearchCall">;
   }): InstantEvalRunExecutor {
     const plans = InstantEvalPlanService.create({

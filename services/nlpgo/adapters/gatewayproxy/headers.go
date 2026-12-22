@@ -88,7 +88,7 @@ func ParseCredentialFromHeaders(h http.Header) (domain.Credential, error) {
 	switch provider {
 	case domain.ProviderOpenAI, domain.ProviderAnthropic, domain.ProviderGemini,
 		domain.ProviderXAI, domain.ProviderGroq, domain.ProviderCerebras,
-		domain.ProviderDeepSeek, domain.ProviderDoubleword:
+		domain.ProviderMistral, domain.ProviderDeepSeek, domain.ProviderDoubleword:
 		cred.APIKey = h.Get(headerAPIKey)
 		if base := h.Get(headerAPIBase); base != "" {
 			cred.Extra["api_base"] = base
@@ -241,6 +241,8 @@ func providerForPrefix(prefix string) (domain.ProviderID, bool) {
 		return domain.ProviderGroq, true
 	case "cerebras":
 		return domain.ProviderCerebras, true
+	case "mistral":
+		return domain.ProviderMistral, true
 	case "deepseek":
 		return domain.ProviderDeepSeek, true
 	case "doubleword":

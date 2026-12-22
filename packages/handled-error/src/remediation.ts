@@ -1030,6 +1030,13 @@ const registry = {
       "If it persists, check the LangWatch status page or contact support",
     ],
   },
+  evaluation_response_timeout: {
+    tips: [
+      "Send the header `Accept: text/event-stream`: the answer then stays open with a keepalive every 25 seconds until the judge finishes",
+      "To grade traces you already send to LangWatch, set the evaluator up as an online evaluation instead of calling it inline",
+    ],
+    docsPath: "/evaluations/online-evaluation/overview",
+  },
   evaluator_input_too_large: {
     tips: [
       "Shorten the input sent to this evaluator; the payload exceeded the evaluator's size limit",
@@ -1052,6 +1059,10 @@ const registry = {
     tips: [
       "Publish the evaluator's workflow in the workflow editor, then update the evaluator to the published version",
     ],
+    docsPath: "/evaluations/evaluators/list",
+  },
+  evaluator_workflow_changed: {
+    tips: ["Reopen the evaluator to see the workflow it uses now, then choose its version again"],
     docsPath: "/evaluations/evaluators/list",
   },
   evaluator_workflow_version_not_published: {
@@ -1523,6 +1534,12 @@ const registry = {
     tips: [
       "Every row of the run was refused for the key of the project's own Instant Evals model",
       "Check the key, and that the provider row is switched on, in Settings > Model Providers",
+    ],
+  },
+  instant_eval_decision_model_not_found: {
+    tips: [
+      "Every row of the run was answered that the project's own Instant Evals model or deployment does not exist",
+      "Check the model or deployment name in Settings > Model Providers",
     ],
   },
   instant_eval_estimate_unavailable: {

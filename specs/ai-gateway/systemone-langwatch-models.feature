@@ -107,7 +107,7 @@ Feature: The gateway's System One endpoint answers questions about a text with L
 
   @unit
   Scenario: A virtual key cannot call System One on a LangWatch model
-    Given a virtual key with an OpenAI provider
+    Given a virtual key with an OpenAI provider and LangWatch models switched off
     When the client POSTs /v1/systemone with model "langwatch/instant-preview"
     Then the call is refused with code "model_not_allowed"
 
