@@ -85,3 +85,24 @@ Feature: langwatch models lists LangWatch models, shows credits and tries a mode
     When I run "langwatch models try langwatch/evals-preview \"Did the agent answer?\" -f json"
     Then stdout is one JSON error document whose error code is "credits_exhausted"
     And it exits with code 1
+
+  @unit
+  Scenario: models list refuses a named project the gateway would not see
+    Given I run "langwatch models list --project other-project"
+    Then nothing is sent
+    And it says the gateway reads the project from the API key
+    And it exits with code 1
+
+  @unit
+  Scenario: models try refuses a named project the gateway would not see
+    Given I run "langwatch models try langwatch/instant-preview \"Is it urgent?\" --project other-project"
+    Then nothing is sent
+    And it says the gateway reads the project from the API key
+    And it exits with code 1
+
+  @unit
+  Scenario: models try says it cannot ask the Judge model
+    When I run "langwatch models try langwatch/judge-preview \"Did the agent answer?\""
+    Then nothing is sent
+    And it says the Judge model answers in a JSON schema on chat completions or Responses
+    And it exits with code 1

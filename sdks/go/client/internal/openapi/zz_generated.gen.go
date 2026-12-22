@@ -13467,6 +13467,102 @@ func (e GetApiCredits200JSONResponseBodyPayer) Valid() bool {
 	}
 }
 
+// Defines values for GetApiCredits400JSONResponseBodyFault.
+const (
+	GetApiCredits400JSONResponseBodyFaultCustomer         GetApiCredits400JSONResponseBodyFault = "customer"
+	GetApiCredits400JSONResponseBodyFaultPlatform         GetApiCredits400JSONResponseBodyFault = "platform"
+	GetApiCredits400JSONResponseBodyFaultPresumedPlatform GetApiCredits400JSONResponseBodyFault = "presumed_platform"
+	GetApiCredits400JSONResponseBodyFaultProvider         GetApiCredits400JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the GetApiCredits400JSONResponseBodyFault enum.
+func (e GetApiCredits400JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case GetApiCredits400JSONResponseBodyFaultCustomer:
+		return true
+	case GetApiCredits400JSONResponseBodyFaultPlatform:
+		return true
+	case GetApiCredits400JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case GetApiCredits400JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiCredits401JSONResponseBodyFault.
+const (
+	GetApiCredits401JSONResponseBodyFaultCustomer         GetApiCredits401JSONResponseBodyFault = "customer"
+	GetApiCredits401JSONResponseBodyFaultPlatform         GetApiCredits401JSONResponseBodyFault = "platform"
+	GetApiCredits401JSONResponseBodyFaultPresumedPlatform GetApiCredits401JSONResponseBodyFault = "presumed_platform"
+	GetApiCredits401JSONResponseBodyFaultProvider         GetApiCredits401JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the GetApiCredits401JSONResponseBodyFault enum.
+func (e GetApiCredits401JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case GetApiCredits401JSONResponseBodyFaultCustomer:
+		return true
+	case GetApiCredits401JSONResponseBodyFaultPlatform:
+		return true
+	case GetApiCredits401JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case GetApiCredits401JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiCredits403JSONResponseBodyFault.
+const (
+	GetApiCredits403JSONResponseBodyFaultCustomer         GetApiCredits403JSONResponseBodyFault = "customer"
+	GetApiCredits403JSONResponseBodyFaultPlatform         GetApiCredits403JSONResponseBodyFault = "platform"
+	GetApiCredits403JSONResponseBodyFaultPresumedPlatform GetApiCredits403JSONResponseBodyFault = "presumed_platform"
+	GetApiCredits403JSONResponseBodyFaultProvider         GetApiCredits403JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the GetApiCredits403JSONResponseBodyFault enum.
+func (e GetApiCredits403JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case GetApiCredits403JSONResponseBodyFaultCustomer:
+		return true
+	case GetApiCredits403JSONResponseBodyFaultPlatform:
+		return true
+	case GetApiCredits403JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case GetApiCredits403JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiCredits500JSONResponseBodyFault.
+const (
+	GetApiCredits500JSONResponseBodyFaultCustomer         GetApiCredits500JSONResponseBodyFault = "customer"
+	GetApiCredits500JSONResponseBodyFaultPlatform         GetApiCredits500JSONResponseBodyFault = "platform"
+	GetApiCredits500JSONResponseBodyFaultPresumedPlatform GetApiCredits500JSONResponseBodyFault = "presumed_platform"
+	GetApiCredits500JSONResponseBodyFaultProvider         GetApiCredits500JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the GetApiCredits500JSONResponseBodyFault enum.
+func (e GetApiCredits500JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case GetApiCredits500JSONResponseBodyFaultCustomer:
+		return true
+	case GetApiCredits500JSONResponseBodyFaultPlatform:
+		return true
+	case GetApiCredits500JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case GetApiCredits500JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiDashboards200JSONResponseBodyDataScope.
 const (
 	GetApiDashboards200JSONResponseBodyDataScopeORGANIZATION GetApiDashboards200JSONResponseBodyDataScope = "ORGANIZATION"
@@ -58126,6 +58222,18 @@ type GetApiCredits200JSONResponseBodyAutoTopUpStatus string
 
 // GetApiCredits200JSONResponseBodyPayer defines parameters for GetApiCredits.
 type GetApiCredits200JSONResponseBodyPayer string
+
+// GetApiCredits400JSONResponseBodyFault defines parameters for GetApiCredits.
+type GetApiCredits400JSONResponseBodyFault string
+
+// GetApiCredits401JSONResponseBodyFault defines parameters for GetApiCredits.
+type GetApiCredits401JSONResponseBodyFault string
+
+// GetApiCredits403JSONResponseBodyFault defines parameters for GetApiCredits.
+type GetApiCredits403JSONResponseBodyFault string
+
+// GetApiCredits500JSONResponseBodyFault defines parameters for GetApiCredits.
+type GetApiCredits500JSONResponseBodyFault string
 
 // GetApiDashboards200JSONResponseBodyDataScope defines parameters for GetApiDashboards.
 type GetApiDashboards200JSONResponseBodyDataScope string
@@ -196994,20 +197102,80 @@ type GetApiCreditsResponse struct {
 		SpentFromCreditsThisMonthUsd float32                               `json:"spentFromCreditsThisMonthUsd"`
 	}
 	JSON400 *struct {
-		Error   string  `json:"error"`
-		Message *string `json:"message,omitempty"`
+		Code      string                                 `json:"code"`
+		DocsUrl   *string                                `json:"docs_url,omitempty"`
+		Fault     *GetApiCredits400JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                 `json:"message"`
+		Meta      *map[string]interface{}                `json:"meta,omitempty"`
+		Reasons   *[]interface{}                         `json:"reasons,omitempty"`
+		Retryable bool                                   `json:"retryable"`
+		SpanId    *string                                `json:"span_id,omitempty"`
+		Tips      *[]string                              `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
 	}
 	JSON401 *struct {
-		Error   string  `json:"error"`
-		Message *string `json:"message,omitempty"`
+		Code      string                                 `json:"code"`
+		DocsUrl   *string                                `json:"docs_url,omitempty"`
+		Fault     *GetApiCredits401JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                 `json:"message"`
+		Meta      *map[string]interface{}                `json:"meta,omitempty"`
+		Reasons   *[]interface{}                         `json:"reasons,omitempty"`
+		Retryable bool                                   `json:"retryable"`
+		SpanId    *string                                `json:"span_id,omitempty"`
+		Tips      *[]string                              `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
 	}
-	JSON422 *struct {
-		Error   string  `json:"error"`
-		Message *string `json:"message,omitempty"`
+	JSON403 *struct {
+		Code      string                                 `json:"code"`
+		DocsUrl   *string                                `json:"docs_url,omitempty"`
+		Fault     *GetApiCredits403JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                 `json:"message"`
+		Meta      *map[string]interface{}                `json:"meta,omitempty"`
+		Reasons   *[]interface{}                         `json:"reasons,omitempty"`
+		Retryable bool                                   `json:"retryable"`
+		SpanId    *string                                `json:"span_id,omitempty"`
+		Tips      *[]string                              `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
 	}
 	JSON500 *struct {
-		Error   string  `json:"error"`
-		Message *string `json:"message,omitempty"`
+		Code      string                                 `json:"code"`
+		DocsUrl   *string                                `json:"docs_url,omitempty"`
+		Fault     *GetApiCredits500JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                 `json:"message"`
+		Meta      *map[string]interface{}                `json:"meta,omitempty"`
+		Reasons   *[]interface{}                         `json:"reasons,omitempty"`
+		Retryable bool                                   `json:"retryable"`
+		SpanId    *string                                `json:"span_id,omitempty"`
+		Tips      *[]string                              `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
 	}
 }
 
@@ -237017,8 +237185,23 @@ func ParseGetApiCreditsResponse(rsp *http.Response) (*GetApiCreditsResponse, err
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
 		var dest struct {
-			Error   string  `json:"error"`
-			Message *string `json:"message,omitempty"`
+			Code      string                                 `json:"code"`
+			DocsUrl   *string                                `json:"docs_url,omitempty"`
+			Fault     *GetApiCredits400JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                 `json:"message"`
+			Meta      *map[string]interface{}                `json:"meta,omitempty"`
+			Reasons   *[]interface{}                         `json:"reasons,omitempty"`
+			Retryable bool                                   `json:"retryable"`
+			SpanId    *string                                `json:"span_id,omitempty"`
+			Tips      *[]string                              `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -237027,28 +237210,73 @@ func ParseGetApiCreditsResponse(rsp *http.Response) (*GetApiCreditsResponse, err
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest struct {
-			Error   string  `json:"error"`
-			Message *string `json:"message,omitempty"`
+			Code      string                                 `json:"code"`
+			DocsUrl   *string                                `json:"docs_url,omitempty"`
+			Fault     *GetApiCredits401JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                 `json:"message"`
+			Meta      *map[string]interface{}                `json:"meta,omitempty"`
+			Reasons   *[]interface{}                         `json:"reasons,omitempty"`
+			Retryable bool                                   `json:"retryable"`
+			SpanId    *string                                `json:"span_id,omitempty"`
+			Tips      *[]string                              `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest struct {
-			Error   string  `json:"error"`
-			Message *string `json:"message,omitempty"`
+			Code      string                                 `json:"code"`
+			DocsUrl   *string                                `json:"docs_url,omitempty"`
+			Fault     *GetApiCredits403JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                 `json:"message"`
+			Meta      *map[string]interface{}                `json:"meta,omitempty"`
+			Reasons   *[]interface{}                         `json:"reasons,omitempty"`
+			Retryable bool                                   `json:"retryable"`
+			SpanId    *string                                `json:"span_id,omitempty"`
+			Tips      *[]string                              `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON422 = &dest
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest struct {
-			Error   string  `json:"error"`
-			Message *string `json:"message,omitempty"`
+			Code      string                                 `json:"code"`
+			DocsUrl   *string                                `json:"docs_url,omitempty"`
+			Fault     *GetApiCredits500JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                 `json:"message"`
+			Meta      *map[string]interface{}                `json:"meta,omitempty"`
+			Reasons   *[]interface{}                         `json:"reasons,omitempty"`
+			Retryable bool                                   `json:"retryable"`
+			SpanId    *string                                `json:"span_id,omitempty"`
+			Tips      *[]string                              `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err

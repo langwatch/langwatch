@@ -234,7 +234,7 @@ interface Response {
 
 |             |                                        |
 | ----------- | -------------------------------------- |
-| Declared at | `src/transport/credits.rest.ts:13`     |
+| Declared at | `src/transport/credits.rest.ts:17`     |
 | Base URL    | `/api/credits`, twin `/api/v1/credits` |
 | Addressing  | dated                                  |
 | Credential  | project                                |
@@ -244,7 +244,7 @@ interface Response {
 
 Read the organisation's credits
 
-Permission `organization:view`. Credential `api_key`. Declared at `src/transport/credits.rest.ts:16`.
+Permission `organization:view`. Credential `api_key`. Declared at `src/transport/credits.rest.ts:20`.
 
 Answers at `/api/credits`, `/api/v1/credits`; also, undocumented, `/api/credits/2026-08-07`, `/api/v1/credits/2026-08-07`, `/api/credits/latest`, `/api/v1/credits/latest`.
 

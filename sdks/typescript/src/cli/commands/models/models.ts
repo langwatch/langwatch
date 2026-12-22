@@ -10,6 +10,7 @@ import {
   ModelsApiError,
   ModelsApiService,
 } from "@/client-sdk/services/models/models-api.service";
+import { requestedProject } from "@/internal/credentialContext";
 
 import { resolveCredentials } from "../../utils/apiKey";
 import {
@@ -25,6 +26,21 @@ import { failSpinner } from "../../utils/spinnerError";
 
 /** The PII model answers redact, not Decisions; every other LangWatch model answers Decisions. */
 const PII_MODEL_PREFIX = "langwatch/pii-";
+/** Judge answers only chat completions and Responses in your schema, so `try` cannot ask it. */
+const JUDGE_MODEL_PREFIX = "langwatch/judge-";
+
+/** The gateway reads the project from the key, so a named `--project` would be silently dropped. */
+function refuseNamedProject(): void {
+  const named = requestedProject()?.trim();
+  if (!named) return;
+  reportCommandError({
+    error: commandValidationError(
+      "The LangWatch gateway reads the project from the API key, so --project is not sent. Use an API key bound to that one project.",
+      { project: named },
+    ),
+  });
+  process.exit(1);
+}
 
 const usd = (value: number): string => `$${Number(value.toFixed(4))}`;
 
@@ -65,6 +81,7 @@ function printModels(models: LangWatchModel[]): void {
 }
 
 export const listModelsCommand = async (): Promise<CommandResult | void> => {
+  refuseNamedProject();
   const { endpoint } = await resolveCredentials();
   const spinner = createSpinner("Fetching LangWatch models...").start();
   try {
@@ -206,6 +223,15 @@ export const tryModelCommand = async (
   question: string,
   options: TryModelOptions = {},
 ): Promise<CommandResult | void> => {
+  refuseNamedProject();
+  if (model.startsWith(JUDGE_MODEL_PREFIX)) {
+    reportCommandError({
+      error: commandValidationError(
+        `${model} answers in your JSON schema on chat completions or Responses, so models try cannot ask it. Call it from an OpenAI client with response_format: https://langwatch.ai/docs/ai-gateway/langwatch-models`,
+      ),
+    });
+    process.exit(1);
+  }
   if (model.startsWith(PII_MODEL_PREFIX) && options.input !== undefined) {
     reportCommandError({
       error: commandValidationError(

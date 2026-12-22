@@ -7,7 +7,7 @@ from ...client import AuthenticatedClient, Client
 from ...models.get_api_credits_response_200 import GetApiCreditsResponse200
 from ...models.get_api_credits_response_400 import GetApiCreditsResponse400
 from ...models.get_api_credits_response_401 import GetApiCreditsResponse401
-from ...models.get_api_credits_response_422 import GetApiCreditsResponse422
+from ...models.get_api_credits_response_403 import GetApiCreditsResponse403
 from ...models.get_api_credits_response_500 import GetApiCreditsResponse500
 from ...types import Response, safe_http_status
 
@@ -28,7 +28,7 @@ def _parse_response(
     GetApiCreditsResponse200
     | GetApiCreditsResponse400
     | GetApiCreditsResponse401
-    | GetApiCreditsResponse422
+    | GetApiCreditsResponse403
     | GetApiCreditsResponse500
     | None
 ):
@@ -47,10 +47,10 @@ def _parse_response(
 
         return response_401
 
-    if response.status_code == 422:
-        response_422 = GetApiCreditsResponse422.from_dict(response.json())
+    if response.status_code == 403:
+        response_403 = GetApiCreditsResponse403.from_dict(response.json())
 
-        return response_422
+        return response_403
 
     if response.status_code == 500:
         response_500 = GetApiCreditsResponse500.from_dict(response.json())
@@ -69,7 +69,7 @@ def _build_response(
     GetApiCreditsResponse200
     | GetApiCreditsResponse400
     | GetApiCreditsResponse401
-    | GetApiCreditsResponse422
+    | GetApiCreditsResponse403
     | GetApiCreditsResponse500
 ]:
     # LangWatch override: use safe_http_status to tolerate non-IANA status codes
@@ -90,7 +90,7 @@ def sync_detailed(
     GetApiCreditsResponse200
     | GetApiCreditsResponse400
     | GetApiCreditsResponse401
-    | GetApiCreditsResponse422
+    | GetApiCreditsResponse403
     | GetApiCreditsResponse500
 ]:
     """Read the organisation's credits
@@ -103,7 +103,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[GetApiCreditsResponse200 | GetApiCreditsResponse400 | GetApiCreditsResponse401 | GetApiCreditsResponse422 | GetApiCreditsResponse500]
+        Response[GetApiCreditsResponse200 | GetApiCreditsResponse400 | GetApiCreditsResponse401 | GetApiCreditsResponse403 | GetApiCreditsResponse500]
     """
 
     kwargs = _get_kwargs()
@@ -122,7 +122,7 @@ def sync(
     GetApiCreditsResponse200
     | GetApiCreditsResponse400
     | GetApiCreditsResponse401
-    | GetApiCreditsResponse422
+    | GetApiCreditsResponse403
     | GetApiCreditsResponse500
     | None
 ):
@@ -136,7 +136,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        GetApiCreditsResponse200 | GetApiCreditsResponse400 | GetApiCreditsResponse401 | GetApiCreditsResponse422 | GetApiCreditsResponse500
+        GetApiCreditsResponse200 | GetApiCreditsResponse400 | GetApiCreditsResponse401 | GetApiCreditsResponse403 | GetApiCreditsResponse500
     """
 
     return sync_detailed(
@@ -151,7 +151,7 @@ async def asyncio_detailed(
     GetApiCreditsResponse200
     | GetApiCreditsResponse400
     | GetApiCreditsResponse401
-    | GetApiCreditsResponse422
+    | GetApiCreditsResponse403
     | GetApiCreditsResponse500
 ]:
     """Read the organisation's credits
@@ -164,7 +164,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[GetApiCreditsResponse200 | GetApiCreditsResponse400 | GetApiCreditsResponse401 | GetApiCreditsResponse422 | GetApiCreditsResponse500]
+        Response[GetApiCreditsResponse200 | GetApiCreditsResponse400 | GetApiCreditsResponse401 | GetApiCreditsResponse403 | GetApiCreditsResponse500]
     """
 
     kwargs = _get_kwargs()
@@ -181,7 +181,7 @@ async def asyncio(
     GetApiCreditsResponse200
     | GetApiCreditsResponse400
     | GetApiCreditsResponse401
-    | GetApiCreditsResponse422
+    | GetApiCreditsResponse403
     | GetApiCreditsResponse500
     | None
 ):
@@ -195,7 +195,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        GetApiCreditsResponse200 | GetApiCreditsResponse400 | GetApiCreditsResponse401 | GetApiCreditsResponse422 | GetApiCreditsResponse500
+        GetApiCreditsResponse200 | GetApiCreditsResponse400 | GetApiCreditsResponse401 | GetApiCreditsResponse403 | GetApiCreditsResponse500
     """
 
     return (

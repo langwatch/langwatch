@@ -928,9 +928,21 @@ from .get_api_credits_response_200_auto_top_up import GetApiCreditsResponse200Au
 from .get_api_credits_response_200_auto_top_up_status import GetApiCreditsResponse200AutoTopUpStatus
 from .get_api_credits_response_200_payer import GetApiCreditsResponse200Payer
 from .get_api_credits_response_400 import GetApiCreditsResponse400
+from .get_api_credits_response_400_fault import GetApiCreditsResponse400Fault
+from .get_api_credits_response_400_meta import GetApiCreditsResponse400Meta
+from .get_api_credits_response_400_trace import GetApiCreditsResponse400Trace
 from .get_api_credits_response_401 import GetApiCreditsResponse401
-from .get_api_credits_response_422 import GetApiCreditsResponse422
+from .get_api_credits_response_401_fault import GetApiCreditsResponse401Fault
+from .get_api_credits_response_401_meta import GetApiCreditsResponse401Meta
+from .get_api_credits_response_401_trace import GetApiCreditsResponse401Trace
+from .get_api_credits_response_403 import GetApiCreditsResponse403
+from .get_api_credits_response_403_fault import GetApiCreditsResponse403Fault
+from .get_api_credits_response_403_meta import GetApiCreditsResponse403Meta
+from .get_api_credits_response_403_trace import GetApiCreditsResponse403Trace
 from .get_api_credits_response_500 import GetApiCreditsResponse500
+from .get_api_credits_response_500_fault import GetApiCreditsResponse500Fault
+from .get_api_credits_response_500_meta import GetApiCreditsResponse500Meta
+from .get_api_credits_response_500_trace import GetApiCreditsResponse500Trace
 from .get_api_dashboards_by_dashboard_id_response_200 import GetApiDashboardsByDashboardIdResponse200
 from .get_api_dashboards_by_dashboard_id_response_200_scope import GetApiDashboardsByDashboardIdResponse200Scope
 from .get_api_dashboards_by_dashboard_id_response_400 import GetApiDashboardsByDashboardIdResponse400
@@ -13029,9 +13041,21 @@ __all__ = (
     "GetApiCreditsResponse200AutoTopUpStatus",
     "GetApiCreditsResponse200Payer",
     "GetApiCreditsResponse400",
+    "GetApiCreditsResponse400Fault",
+    "GetApiCreditsResponse400Meta",
+    "GetApiCreditsResponse400Trace",
     "GetApiCreditsResponse401",
-    "GetApiCreditsResponse422",
+    "GetApiCreditsResponse401Fault",
+    "GetApiCreditsResponse401Meta",
+    "GetApiCreditsResponse401Trace",
+    "GetApiCreditsResponse403",
+    "GetApiCreditsResponse403Fault",
+    "GetApiCreditsResponse403Meta",
+    "GetApiCreditsResponse403Trace",
     "GetApiCreditsResponse500",
+    "GetApiCreditsResponse500Fault",
+    "GetApiCreditsResponse500Meta",
+    "GetApiCreditsResponse500Trace",
     "GetApiDashboardsByDashboardIdResponse200",
     "GetApiDashboardsByDashboardIdResponse200Scope",
     "GetApiDashboardsByDashboardIdResponse400",
