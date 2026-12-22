@@ -33,10 +33,10 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then each engine reads as a chip with that engine's icon, the same icon the editor's engine picker shows
 
     @integration
-    Scenario: The list leads to a new evaluation or a new guardrail from the templates
+    Scenario: The list leads to a new evaluation from the templates and to the guardrail drawer
       When the viewer opens the online evaluations list
       Then the header offers "New online evaluation", which opens the templates
-      And "Set up guardrail", which opens the templates as "New guardrail" on Security
+      And "Set up guardrail", which opens the guardrail drawer with the code to add, not the templates
       And it offers no "More evaluation types"
       And the list starts with the table, without an explanation line above it
 
