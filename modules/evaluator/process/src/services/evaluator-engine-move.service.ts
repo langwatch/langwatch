@@ -220,6 +220,7 @@ export class EvaluatorEngineMoveService {
       projectId,
       readUpdatedAt: fromDate(evaluator.updatedAt),
       readLatestVersion: latest?.version ?? null,
+      read: { config: evaluator.config, engine: evaluator.engine },
       config: target.config,
       engine: target.engine,
       commitMessage: target.commitMessage,

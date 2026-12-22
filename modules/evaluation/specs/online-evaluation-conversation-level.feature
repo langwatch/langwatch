@@ -146,6 +146,14 @@ Feature: A conversation-level online evaluation is judged once per end
     Then it is dropped as already judged, with no run
 
   @unit
+  Scenario: A matched quiet end goes back to the thread path when the flag turned off
+    Given the micro-batch matched a conversation end
+    And release_online_evaluations_editor turned off before the end ran
+    When the end came from the quiet minutes
+    Then it is judged on the thread path, on its stored preconditions, as the thread command was
+    And an end the trace's end attribute marked is dropped, since the thread command still runs
+
+  @unit
   Scenario: A redelivered matched end is still judged
     Given a matched end whose mark its own run holds
     When the same command is delivered again

@@ -216,12 +216,30 @@ export class EvaluationQueryMatchService {
       runsAtConversationLevel(monitor) &&
       readsConversationsView(monitor.query) &&
       (await flag.isOn());
-    if (!microbatch || !runs) return { kind: "unmatched", reason: MICROBATCH_SKIP.moved };
+    if (!microbatch || !runs) {
+      // A quiet end was the thread command; when the thread path runs again it judges it (ADR-271).
+      if (await this.takesThreadPath({ data, monitor, flag })) return PRECONDITIONS;
+      return { kind: "unmatched", reason: MICROBATCH_SKIP.moved };
+    }
     if (!threadId) return { kind: "unmatched", reason: CONVERSATION_SKIP.noConversation };
     if (microbatch.isOversized) return { kind: "skipped", reason: MICROBATCH_SKIP.oversized };
     const claimed = (await this.deps.conversationMarks?.claim({ ...data, threadId })) ?? true;
     if (!claimed) return { kind: "unmatched", reason: CONVERSATION_SKIP.judged };
     return { kind: "matched", mappings: null, variables: microbatch.variables };
+  }
+
+  /** Whether the thread command a quiet end came from would now run the thread path itself. */
+  private async takesThreadPath({
+    data,
+    monitor,
+    flag,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    monitor: MonitorWithEvaluator;
+    flag: MicrobatchFlagRead;
+  }): Promise<boolean> {
+    if (monitor.level !== "thread" || !isQuietEnd(data)) return false;
+    return !monitor.query || !this.deps.microbatch || !(await flag.isOn());
   }
 
   /** Whether this run takes the conversation path, so sampling keys on the conversation. */

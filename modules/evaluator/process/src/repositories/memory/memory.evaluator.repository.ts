@@ -15,7 +15,7 @@ import { fromDate, nowInstant, toDate, type Instant } from "@langwatch/time";
 
 import { compareEvaluatorsForList } from "../../rules/evaluator-list-order.rules.ts";
 import { generateEvaluatorSlug } from "../../rules/evaluator-slug.rules.ts";
-import { evaluatorVersionChanged } from "../../rules/evaluator-version.rules.ts";
+import { evaluatorVersionChanged, readDiffers } from "../../rules/evaluator-version.rules.ts";
 import type {
   AppendEngineMoveInput,
   EngineMoveWrite,
@@ -333,6 +333,7 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
     // A move keeps updatedAt, so a pass that moved it first shows only as a newer version.
     if ((latest?.version ?? null) !== input.readLatestVersion) return { kind: "stale" };
     if (this.#rows.get(input.id) !== existing) return { kind: "stale" };
+    if (readDiffers({ row: existing, read: input.read })) return { kind: "stale" };
     await this.backfillFirstVersion({
       evaluator: existing,
       createdById: existing.createdById ?? null,

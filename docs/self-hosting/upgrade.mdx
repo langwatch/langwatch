@@ -339,6 +339,12 @@ A rollback never runs migrations and never needs a down migration. Every migrati
 - Data the newer version wrote stays. Features the older version does not know about are unavailable until you upgrade again.
 - The agent registry's change feed and `/versions` skip an event type the running version does not know, so they keep answering after a rollback. LangWatch 3.25 and earlier refuse such an event, so a release adds a feed event type only once every version it can roll back to skips unknown types.
 
+### Before you roll back: turn off the online evaluations editor
+
+The upgrade gives each online evaluation a query. An older version does not check an evaluation's "Only when" conditions after its query matches, so it would run the evaluator on traces those conditions leave out. Before a Helm or Docker Compose rollback, turn `release_online_evaluations_editor` off for all projects in **Ops > Feature flags** (`/ops/feature-flags`). With the flag off, each online evaluation runs on its conditions, on the older version and on this one.
+
+If the older version predates the release that can read LangWatch Instant's model id, restore the previous version of each moved language detection evaluator. The upgrade keeps that version, and you can point the evaluator's label back at it.
+
 ### Helm
 
 ```bash
