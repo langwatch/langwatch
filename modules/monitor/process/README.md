@@ -6,13 +6,13 @@ The server half of [monitor](../README.md). Monitors: the checks that run an eva
 
 ## Installation
 
-`defineProcessModule("monitor").withRepositories(monitorRepositories).withApi(MonitorModule).withTransports(…, monitorTrpcTransport).provideMiddlewareContext(…).withEventing(monitorEvaluatorCleanupEventing).withEventing(monitorAutoPauseEventing).withEventing(monitorLifecycleEventing)`, `src/monitor.module.ts:17`.
+`defineProcessModule("monitor").withRepositories(monitorRepositories).withApi(MonitorModule).withTransports(…, monitorTrpcTransport).provideMiddlewareContext(…).withEventing(monitorEvaluatorCleanupEventing).withEventing(monitorAutoPauseEventing).withEventing(monitorLifecycleEventing).withMigrations(…)`, `src/monitor.module.ts:18`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
 ## Module API (`MonitorApi`)
 
-Peers call these through the token, declared at `../contract/src/monitor.api.ts:49`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/monitor.api.ts:50`; nothing else in this package is public.
 
 #### `list`
 
@@ -224,6 +224,14 @@ The usage report's figures (ADR-156, section 10).
 
 ```typescript
 countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<MonitorUsageCount>;
+```
+
+#### `moveToQueries`
+
+The upgrade's move of an organization's online evaluations onto queries and engines; system only, no route. A dry run writes nothing and reports what it would do.
+
+```typescript
+moveToQueries(input: MonitorMoveInput): Promise<MonitorMoveReport>;
 ```
 
 ## REST transport
@@ -522,5 +530,6 @@ Declared at `src/eventing/monitor-lifecycle.pipeline.ts:27`. Events: `monitorDel
 | Kind   | Leaf            | Environment variable | Declared at                           |
 | ------ | --------------- | -------------------- | ------------------------------------- |
 | config | `publicBaseUrl` | `BASE_HOST`          | `../contract/src/monitor.config.ts:5` |
+| config | `isSaas`        | `IS_SAAS`            | `../contract/src/monitor.config.ts:6` |
 
 <!-- readme:generated:end -->

@@ -598,6 +598,7 @@ describe("MonitorMoveService", () => {
           "monitorId",
           "projectId",
           "query",
+          "runsVersion",
         ].toSorted(),
       );
     });

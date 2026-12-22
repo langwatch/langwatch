@@ -255,6 +255,12 @@
       "path": "../../modules/organization/contract/tsconfig.build.json"
     },
     {
+      "path": "../../modules/ops/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../modules/monitor/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../packages/module/tsconfig.build.json"
     },
     {
@@ -268,6 +274,9 @@
     },
     {
       "path": "../../packages/eventing/tsconfig.build.json"
+    },
+    {
+      "path": "../../modules/evaluator/contract/tsconfig.build.json"
     },
     {
       "path": "../../modules/evaluation/contract/tsconfig.build.json"

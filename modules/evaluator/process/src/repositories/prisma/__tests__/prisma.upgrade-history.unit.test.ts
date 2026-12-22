@@ -18,8 +18,9 @@ function succeeded(release: string): Run {
 /** A ledger served 100 runs a page, newest first, with an endless one when asked. */
 function ledger({ runs, endless = false }: { runs: readonly Run[]; endless?: boolean }) {
   return PrismaUpgradeHistoryRepository.fromReader({
-    listRuns: async ({ cursor, limit = 100 }) => {
-      const start = cursor === null || cursor === undefined ? 0 : Number(cursor);
+    listRuns: async (page) => {
+      const limit = page?.limit ?? 100;
+      const start = page?.cursor == null ? 0 : Number(page.cursor);
       const items = endless ? runs.slice(0, limit) : runs.slice(start, start + limit);
       const next = start + limit;
       return { items, cursor: endless || next < runs.length ? String(next) : null };
