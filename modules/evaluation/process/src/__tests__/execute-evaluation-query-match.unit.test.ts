@@ -51,15 +51,21 @@ describe("a trace-level monitor with a stored match plan", () => {
     });
 
     /** @scenario "A query-only precondition holds back only the old path" */
-    it.each([true, false])(
-      "judges a match on its plan, and nothing on the old path (editor flag %s)",
-      async (flag) => {
+    it.each([
+      [true, true],
+      [false, true],
+      [true, false],
+      [false, false],
+    ])(
+      "judges a match on its plan, and nothing on the old path (editor flag %s, preconditions after query %s)",
+      async (flag, preconditionsAfterQuery) => {
         const harness = matchHarness({ flag });
 
         const { deps, events } = await prepare({
           monitor: queryMonitor({
             plan: planOf([CHANNEL_WEB, MODEL_LUNA]),
             preconditions: [QUERY_ONLY_PRECONDITION],
+            preconditionsAfterQuery,
           }),
           harness,
         });

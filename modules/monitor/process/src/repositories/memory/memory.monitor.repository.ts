@@ -326,12 +326,18 @@ export class MemoryMonitorRepository implements MonitorRepository {
       matchPlan: MonitorMatchPlan;
       endRule: MonitorEndRule | null;
     }>;
+    /** Preconditions for a row that keeps its own query, so the old path judges nothing for it. */
+    queryOnlyPreconditions?: Monitor["preconditions"];
   }): Promise<boolean> {
     const row = this.#find(input);
     if (row?.updatedAt.getTime() !== input.revision.epochMilliseconds) return false;
     if (row.checkType !== input.readCheckType) return false;
     if (input.query && row.query != null) return false;
+    if (input.queryOnlyPreconditions && row.query == null) return false;
     row.checkType = input.checkType;
+    if (input.queryOnlyPreconditions) {
+      row.preconditions = structuredClone(input.queryOnlyPreconditions);
+    }
     if (input.query) {
       row.query = input.query.statement;
       row.matchPlan = structuredClone(input.query.matchPlan);

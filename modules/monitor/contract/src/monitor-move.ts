@@ -47,14 +47,15 @@ export const monitorQueryMoveLeftReasonSchema = z.enum(MONITOR_QUERY_MOVE_LEFT_R
 export type MonitorQueryMoveLeftReason = z.infer<typeof monitorQueryMoveLeftReasonSchema>;
 
 /**
- * What a moved conversation-level monitor judges differently from the thread path (ADR-271):
- * a sample below 1 keeps other conversations, an end that reaches ClickHouse after the end
- * check's last tick is lost, and the end fires at the latest trace by time, not the last sent.
+ * What a moved conversation-level monitor judges differently from the thread path (ADR-271): a
+ * sample below 1 keeps other conversations, a late end is lost, and the end fires at the latest
+ * trace by time. `query_only_marked`: a row with its own query got the query-only precondition.
  */
 export const MONITOR_QUERY_MOVE_NOTES = [
   "conversation_sample_subset",
   "conversation_late_end",
   "conversation_end_by_time",
+  "query_only_marked",
 ] as const;
 export const monitorQueryMoveNoteSchema = z.enum(MONITOR_QUERY_MOVE_NOTES);
 export type MonitorQueryMoveNote = z.infer<typeof monitorQueryMoveNoteSchema>;
@@ -266,6 +267,18 @@ export function preconditionsToStore(
   return [...preconditions, { ...QUERY_ONLY_PRECONDITION }];
 }
 
+/**
+ * Whether the move marks a row query-only: it has its own query, not the move's mapping, and empty
+ * preconditions without the mark, as the editor saved them before writes added it (ADR-271).
+ */
+export function needsQueryOnlyMark(
+  monitor: Parameters<typeof queryRunsAsPreconditions>[0],
+): boolean {
+  const { preconditions } = monitor;
+  const empty = preconditions == null || (Array.isArray(preconditions) && preconditions.length === 0);
+  return empty && Boolean(monitor.query) && !queryRunsAsPreconditions(monitor);
+}
+
 export function queryRunsAsPreconditions(
   monitor: Pick<Monitor, "level" | "executionMode" | "preconditions"> &
     Partial<Pick<Monitor, "query" | "dailyCapUsd" | "endRule" | "schedule" | "threadIdleTimeout">>,
@@ -289,7 +302,7 @@ const monitorMoveQuerySchema = z
     reason: z.string().nullable(),
     /** The statement written, or the one a dry run or a held project would write. */
     statement: z.string().nullable(),
-    /** What a moved conversation-level monitor judges differently; empty otherwise. */
+    /** What a moved conversation-level monitor judges differently, or the query-only mark. */
     notes: z.array(monitorQueryMoveNoteSchema).readonly(),
   })
   .strict();

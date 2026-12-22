@@ -451,9 +451,11 @@ export class PrismaMonitorRepository
       matchPlan: MonitorMatchPlan;
       endRule: MonitorEndRule | null;
     }>;
+    /** Preconditions for a row that keeps its own query, so the old path judges nothing for it. */
+    queryOnlyPreconditions?: Monitor["preconditions"];
   }): Promise<boolean> {
     const revision = toDate(input.revision);
-    const { query } = input;
+    const { query, queryOnlyPreconditions } = input;
     // Writing updatedAt as it stands keeps the move from reading as an edit of the monitor.
     const { count } = await this.prisma.monitor.updateMany({
       where: {
@@ -462,10 +464,14 @@ export class PrismaMonitorRepository
         updatedAt: revision,
         checkType: input.readCheckType,
         ...(query ? { query: null } : {}),
+        ...(queryOnlyPreconditions ? { query: { not: null } } : {}),
       },
       data: {
         checkType: input.checkType,
         updatedAt: revision,
+        ...(queryOnlyPreconditions
+          ? { preconditions: queryOnlyPreconditions as Prisma.InputJsonValue }
+          : {}),
         ...(query
           ? {
               query: query.statement,

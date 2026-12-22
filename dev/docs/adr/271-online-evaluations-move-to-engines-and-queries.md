@@ -132,6 +132,8 @@ every row the move writes, and so does this release with the editor flag turned 
    older release or on this one with the flag off, judges nothing for that monitor instead of every
    trace its empty preconditions would pass. A query match drops it before the preconditions are
    checked, readers never see it, and each write stores it again or drops it with the query.
+   The move gives the same mark to rows the editor saved before this write rule, with their own
+   query and empty preconditions, and reports each as `query_only_marked`.
 
    With the editor flag off, a moved conversation-level monitor takes the thread path, sampled by
    trace id, exactly as before. A quiet end the micro-batch matched before the flag turned off (or

@@ -61,7 +61,8 @@ export interface MonitorRepository {
   /**
    * The upgrade move's write on a monitor still at `revision` (its `updatedAt`), which it keeps:
    * the check type, and a query with its plan and end rule (and preconditions after it) only where
-   * none is stored. False when it is gone, was changed since, got a query, or was moved meanwhile.
+   * none is stored, or the query-only mark on a row that has its own query. False when it is gone,
+   * was changed since, got a query, or was moved meanwhile.
    */
   recordMove(input: {
     id: string;
@@ -75,6 +76,8 @@ export interface MonitorRepository {
       matchPlan: MonitorMatchPlan;
       endRule: MonitorEndRule | null;
     }>;
+    /** Preconditions for a row that keeps its own query, so the old path judges nothing for it. */
+    queryOnlyPreconditions?: Monitor["preconditions"];
   }): Promise<boolean>;
   create(
     input: MonitorCreateInput & {

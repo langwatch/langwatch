@@ -8,6 +8,8 @@ import {
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   classifyMonitorMove,
+  needsQueryOnlyMark,
+  QUERY_ONLY_PRECONDITION,
   type MonitorMoveItem,
   type MonitorMoveReport,
   type MonitorWithEvaluator,
@@ -32,7 +34,13 @@ type MonitorMoveDeps = Readonly<{
 
 type ProjectHold = MonitorMoveReport["held"][number]["reason"];
 
-type ProjectPass = Readonly<{ projectId: string; hold: ProjectHold | null; dryRun: boolean }>;
+/** `dryRun` holds the move back on a held project too; `reportOnly` is the caller's dry run. */
+type ProjectPass = Readonly<{
+  projectId: string;
+  hold: ProjectHold | null;
+  dryRun: boolean;
+  reportOnly: boolean;
+}>;
 
 /** The evaluator type a version's config names, else the check type the monitor has. */
 function evaluatorTypeOr(input: { version: Evaluator; fallback: string }): string {
@@ -44,8 +52,8 @@ function evaluatorTypeOr(input: { version: Evaluator; fallback: string }): strin
 
 /**
  * Moves an organization's online evaluations onto LangWatch engines and onto the every-trace or
- * every-conversation query, the preconditions applied after it. Never touches enabled,
- * preconditions, mappings, sample or parameters; a second pass changes nothing.
+ * every-conversation query, the preconditions applied after it. Never touches enabled, mappings,
+ * sample or parameters, nor preconditions beyond the query-only mark; a second pass changes nothing.
  * @see modules/monitor/specs/monitor-move-to-queries.feature
  */
 export class MonitorMoveService {
@@ -68,7 +76,7 @@ export class MonitorMoveService {
       if (signal?.aborted) return { held, items, dryRun, aborted: true };
       const hold = await this.holdOf({ projectId, organizationId });
       if (hold) held.push({ projectId, reason: hold });
-      const pass = { projectId, hold, dryRun: dryRun || hold !== null };
+      const pass = { projectId, hold, dryRun: dryRun || hold !== null, reportOnly: dryRun };
       items.push(...(await this.moveProject(pass)));
     }
     return { held, items, dryRun, aborted: false };
@@ -162,18 +170,23 @@ export class MonitorMoveService {
       runsVersion: version?.version ?? null,
     };
     const writesQuery = query.outcome === "mapped" && query.columns !== undefined;
-    if (pass.dryRun || (checkTypeAfter === monitor.checkType && !writesQuery)) {
-      return { ...base, checkTypeAfter, query: query.report };
-    }
+    const moves = !pass.dryRun && (checkTypeAfter !== monitor.checkType || writesQuery);
+    // The mark only holds back the old path, so a project held for its editor flag gets it too.
+    const marks = query.outcome === "already_has_query" && needsQueryOnlyMark(monitor);
+    const report: MonitorMoveItem["query"] = marks
+      ? { ...query.report, notes: ["query_only_marked"] }
+      : query.report;
+    if (!moves && !(marks && !pass.reportOnly)) return { ...base, checkTypeAfter, query: report };
     const written = await this.deps.repository.recordMove({
       id: monitor.id,
       projectId: monitor.projectId,
       revision: fromDate(monitor.updatedAt),
       readCheckType: monitor.checkType,
-      checkType: checkTypeAfter,
-      ...(writesQuery && query.columns ? { query: query.columns } : {}),
+      checkType: moves ? checkTypeAfter : monitor.checkType,
+      ...(moves && writesQuery && query.columns ? { query: query.columns } : {}),
+      ...(marks ? { queryOnlyPreconditions: [{ ...QUERY_ONLY_PRECONDITION }] } : {}),
     });
-    if (written) return { ...base, checkTypeAfter, query: query.report };
+    if (written) return { ...base, checkTypeAfter, query: report };
     return {
       ...base,
       checkTypeAfter: monitor.checkType,
