@@ -121,6 +121,8 @@ const store = vi.hoisted(() => ({
   evaluatorIds: 0,
   monitorCreateFailures: 0,
   assignLabelFailures: 0,
+  /** Procedures whose next call fails, once each. */
+  failNext: [] as string[],
   test: { kind: "answer" } as
     | { kind: "answer"; result?: unknown }
     | { kind: "fail"; message: string },
@@ -161,6 +163,13 @@ const store = vi.hoisted(() => ({
   turnOnRefusal: undefined as unknown,
   invalidated: [] as string[],
 }));
+
+/** Fails a procedure the test listed in `failNext`, once. */
+const throwWhenFailing = vi.hoisted(() => (procedure: string) => {
+  if (!store.failNext.includes(procedure)) return;
+  store.failNext = store.failNext.filter((failing) => failing !== procedure);
+  throw new Error("write_failed");
+});
 
 /** The selections between SELECT and FROM. */
 function selectionsOf(select: string): PlanInput["selections"] {
@@ -320,6 +329,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
     useMutation: () => ({
       mutateAsync: async (input: Record<string, unknown>) => {
         store.writes.push({ procedure, input });
+        throwWhenFailing(procedure);
         return answer(input);
       },
     }),
@@ -563,6 +573,7 @@ beforeEach(() => {
   store.evaluatorIds = 0;
   store.monitorCreateFailures = 0;
   store.assignLabelFailures = 0;
+  store.failNext = [];
   store.test = { kind: "answer", result: TEST_RESULT };
   store.preview = undefined;
   store.previewFails = false;
@@ -1807,17 +1818,113 @@ describe("given a saved online evaluation", () => {
     await screen.findByTestId("save-version-dialog");
     await user().click(screen.getByTestId("save-version"));
     await waitFor(() => expect(host.failures).toHaveLength(1));
-    expect(host.failures[0]?.fallbackTitle).toBe("Couldn't move production to v3");
-    expect(wrote("monitors.update")).toEqual([]);
+    expect(host.failures[0]?.title).toBe(
+      "Couldn't move production to v3, so the new judge is not in use. Save again to finish.",
+    );
     expect(host.successes).toEqual([]);
 
     // The dialog stays open on a failed move, so the retry is made in it. A click on the page's
     // own Save lands outside the dialog and starts closing it.
     await waitFor(() => expect(screen.getByTestId("save-version")).toBeEnabled());
     await user().click(screen.getByTestId("save-version"));
-    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    await waitFor(() => expect(host.successes).toEqual([{ title: "Saved as v3" }]));
     expect(wrote("evaluators.update")).toHaveLength(1);
     expect(wrote("evaluators.assignLabel").map((input) => input.version)).toEqual([3, 3]);
+  });
+
+  describe("when a save changes the query's judge", () => {
+    const written = () => store.writes.map((write) => write.procedure);
+    const PRODUCTION = {
+      versions: [],
+      labels: [{ label: "production", version: 2 }],
+      availableLabels: ["production"],
+    };
+
+    async function saveNewJudge() {
+      const { host } = renderEdit();
+      setPrompt("Is {{output}} polite and short?");
+      await save();
+      await screen.findByTestId("save-version-dialog");
+      await user().click(screen.getByTestId("save-version"));
+      return host;
+    }
+
+    async function saveAgain() {
+      await waitFor(() => expect(screen.getByTestId("save-version")).toBeEnabled());
+      await user().click(screen.getByTestId("save-version"));
+    }
+
+    /** @scenario "An evaluation on the latest version is saved before its new judge" */
+    it("updates the evaluation, then writes the version", async () => {
+      store.saved = { kind: "found", monitor: savedMonitor() };
+      const host = await saveNewJudge();
+      await waitFor(() => expect(host.successes).toHaveLength(1));
+      expect(written()).toEqual(["monitors.update", "evaluators.update"]);
+    });
+
+    /** @scenario "An evaluation on the latest version is saved before its new judge" */
+    it("does the same for a label that points at no version, then moves the label", async () => {
+      store.saved = { kind: "found", monitor: savedMonitor({ evaluatorLabel: "production" }) };
+      store.versions = { ...PRODUCTION, labels: [] };
+      const host = await saveNewJudge();
+      await waitFor(() => expect(host.successes).toHaveLength(1));
+      expect(written()).toEqual(["monitors.update", "evaluators.update", "evaluators.assignLabel"]);
+    });
+
+    /** @scenario "An evaluation on a label moves the label last" */
+    it("writes the version, updates the evaluation, then moves the label", async () => {
+      store.saved = { kind: "found", monitor: savedMonitor({ evaluatorLabel: "production" }) };
+      store.versions = PRODUCTION;
+      const host = await saveNewJudge();
+      await waitFor(() => expect(host.successes).toHaveLength(1));
+      expect(written()).toEqual(["evaluators.update", "monitors.update", "evaluators.assignLabel"]);
+    });
+
+    /** @scenario "A judge that could not be saved says so, and Save again writes it" */
+    it("says the judge was not saved, stays open and writes one version on the retry", async () => {
+      store.saved = { kind: "found", monitor: savedMonitor() };
+      store.failNext = ["evaluators.update"];
+      const host = await saveNewJudge();
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      expect(host.failures[0]?.title).toBe(
+        "The evaluation was saved, but the judge was not saved. Save again to finish.",
+      );
+      expect(host.successes).toEqual([]);
+
+      await saveAgain();
+      await waitFor(() => expect(host.successes).toEqual([{ title: "Saved as v3" }]));
+      expect(written()).toEqual([
+        "monitors.update",
+        "evaluators.update",
+        "monitors.update",
+        "evaluators.update",
+      ]);
+    });
+
+    /** @scenario "An evaluation that could not be saved leaves its judge alone" */
+    it("writes no version when the evaluation on the latest version fails to save", async () => {
+      store.saved = { kind: "found", monitor: savedMonitor() };
+      store.failNext = ["monitors.update"];
+      const host = await saveNewJudge();
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      expect(host.failures[0]?.fallbackTitle).toBe("Couldn't save the online evaluation");
+      expect(written()).toEqual(["monitors.update"]);
+    });
+
+    /** @scenario "An evaluation on a label that fails to save keeps the version it wrote" */
+    it("leaves the label where it is and reuses the version on the retry", async () => {
+      store.saved = { kind: "found", monitor: savedMonitor({ evaluatorLabel: "production" }) };
+      store.versions = PRODUCTION;
+      store.failNext = ["monitors.update"];
+      const host = await saveNewJudge();
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      expect(written()).toEqual(["evaluators.update", "monitors.update"]);
+
+      await saveAgain();
+      await waitFor(() => expect(host.successes).toEqual([{ title: "Saved as v3" }]));
+      expect(wrote("evaluators.update")).toHaveLength(1);
+      expect(wrote("evaluators.assignLabel")).toMatchObject([{ version: 3 }]);
+    });
   });
 
   /** @scenario "An edit that leaves How to judge alone keeps the evaluation's stored settings" */

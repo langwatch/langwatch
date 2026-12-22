@@ -157,8 +157,14 @@ export class EvaluationExecutionOutcomeService {
     data: ExecuteEvaluationCommandData,
     prepared: PreparedEvaluation,
   ): Promise<EvaluationProcessingEvent[]> {
-    const { engine, variables } = prepared;
-    const callFree = callFreeExecutionResultOf({ data, engine, variables });
+    const { engine, variables, settings, selectedVariables } = prepared;
+    const callFree = callFreeExecutionResultOf({
+      data,
+      engine,
+      variables,
+      settings,
+      selectedVariables,
+    });
     if (callFree.kind === "answered") {
       return this.report({ data, prepared, result: callFree.result, costId: null });
     }

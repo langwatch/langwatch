@@ -43,7 +43,7 @@ import {
   useUpstreamEvaluationChoices,
 } from "../../behavior/use-upstream-evaluations.ts";
 import { useWhatToEvaluate, type WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
-import { useMonitorHost } from "../../model/monitor-host.ts";
+import { type MonitorFailureNotice, useMonitorHost } from "../../model/monitor-host.ts";
 import { testWindowLineOf } from "../../model/online-evaluation-batch-words.ts";
 import { batchLimitNoteOf, batchOverlapNoteOf } from "../../model/online-evaluation-batch.ts";
 import type { EditContext, EditOrigin } from "../../model/online-evaluation-edit.ts";
@@ -82,6 +82,15 @@ function useVersions({
     row.version === null ? [] : [{ label: row.label, version: row.version }],
   );
   return { latest, labels, isLoaded: !!query.data };
+}
+
+/** The notice a failed save shows; a title of its own wins over the error's. */
+function failureNoticeOf(
+  error: unknown,
+  fallbackTitle: string,
+  title?: string,
+): MonitorFailureNotice {
+  return title === undefined ? { error, fallbackTitle } : { error, fallbackTitle, title };
 }
 
 /** The notice a save ends on: the version it wrote, if it wrote one. */
@@ -429,10 +438,12 @@ export function OnlineEvaluationEditor({
   });
   const followUps = useFollowUpSave();
   const hasFollowUps = useHasLentFollowUpActions();
+  const versions = useVersions({ projectId, evaluatorId: origin?.evaluatorId });
   const form = useOnlineEvaluationForm({
     projectId,
     what,
     origin,
+    assignedLabels: versions.labels.map((row) => row.label),
     start,
     onSaved: async ({ monitorId, isNew, version }) => {
       // The follow-up actions save after the evaluation, which stays saved if they fail; a new
@@ -447,7 +458,7 @@ export function OnlineEvaluationEditor({
       host.failed({ error, fallbackTitle: title, title });
       if (isNew) host.navigate(`${listHref}/${monitorId}/edit`);
     },
-    onFailed: (error, fallbackTitle) => host.failed({ error, fallbackTitle }),
+    onFailed: (...failure) => host.failed(failureNoticeOf(...failure)),
     isFollowUpBlocked: hasFollowUps && followUps.isBlocked,
   });
   const estimate = useOnlineEvaluationEstimate({
@@ -459,7 +470,6 @@ export function OnlineEvaluationEditor({
     sample: judgedShareOf({ what, sample: form.sample }),
   });
   const test = useEditorTest({ projectId, edit, what, form });
-  const versions = useVersions({ projectId, evaluatorId: origin?.evaluatorId });
   const promptCacheShare = usePromptCacheShare({ projectId, monitorId: origin?.monitor.id });
   const [isVersionOpen, setIsVersionOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);

@@ -82,6 +82,13 @@ Feature: An online evaluation is defined by a LangWatchQL query
     And a monitor whose check type names a judge but whose evaluator runs the query engine is refused the same way, on create and when only its evaluator changes
 
   @unit
+  Scenario: An evaluation leaving the query engine is checked for the judge it names
+    Given a deterministic monitor whose evaluator runs the query engine
+    When it is updated for the same evaluator with a judge check type and a query with no TraceId
+    Then the save is accepted, since the evaluator version for that judge is written right after it
+    And saving it again before that version is written is accepted too
+
+  @unit
   Scenario: A deterministic query may output TraceId through an alias or a star
     Given trace-level queries selecting "TraceId AS TraceId" or "*" beside the matched column
     When a monitor with the check type langwatch/query is saved with each

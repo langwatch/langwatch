@@ -48,6 +48,9 @@ export type SaveState =
   | Readonly<{ status: "saving" }>
   | Readonly<{ status: "failed" }>;
 
+/** Reports a failed call; `title` is shown whatever the error says. */
+type SaveFailed = (error: unknown, fallbackTitle: string, title?: string) => void;
+
 export type SaveVersionInput = Readonly<{
   /** Kept on the evaluator version this save appends. */
   message: string;
@@ -243,6 +246,7 @@ export function useOnlineEvaluationForm({
   projectId,
   what,
   origin,
+  assignedLabels = [],
   start,
   onSaved,
   onFailed,
@@ -251,6 +255,8 @@ export function useOnlineEvaluationForm({
   projectId: string;
   what: WhatToEvaluate;
   origin?: EditOrigin | undefined;
+  /** The saved evaluator's labels that point at a version. */
+  assignedLabels?: readonly string[];
   /** The template a new evaluation starts from; its save records the template (ADR-265). */
   start?: TemplateStart | undefined;
   /** A ticked follow-up action misses its destination: Save marks it and writes nothing. */
@@ -261,7 +267,7 @@ export function useOnlineEvaluationForm({
     isNew: boolean;
     version: number | null;
   }) => void | Promise<void>;
-  onFailed: (error: unknown, fallbackTitle: string) => void;
+  onFailed: SaveFailed;
 }): OnlineEvaluationForm {
   const monitor = origin?.monitor;
   const [name, setName] = useState(monitor?.name ?? start?.name ?? "");
@@ -276,7 +282,7 @@ export function useOnlineEvaluationForm({
   // A new evaluation whose evaluator saved and whose online evaluation did not keeps that
   // evaluator, so pressing Save again does not write a second one.
   const [savedEvaluator, setSavedEvaluator] = useState<WrittenEvaluator | undefined>(undefined);
-  // An edit whose version was appended and whose label move failed retries only the move.
+  // An edit whose version was appended and whose save then failed does not append a second one.
   const [appended, setAppended] = useState<AppendedVersion | undefined>(undefined);
   const savedEvaluatorId = savedEvaluator?.id;
 
@@ -358,7 +364,14 @@ export function useOnlineEvaluationForm({
     refusal.clear();
     setSaveState({ status: "saving" });
     const ok = origin
-      ? await saveEdit({ writer, saved: origin, version, appended, onAppended: setAppended })
+      ? await saveEdit({
+          writer,
+          saved: origin,
+          version,
+          appended,
+          onAppended: setAppended,
+          assignedLabels,
+        })
       : await saveNew({
           writer,
           savedEvaluator,
@@ -420,12 +433,12 @@ function useQueryRefusal({
   statement: string;
   /** The end rule as sent, so editing it forgets a refusal of it too. */
   endRuleKey: string;
-  onFailed: (error: unknown, fallbackTitle: string) => void;
+  onFailed: SaveFailed;
 }): {
   message: string | undefined;
   endRule: EndRuleIssues | undefined;
   clear: () => void;
-  onFailed: (error: unknown, fallbackTitle: string) => void;
+  onFailed: SaveFailed;
 } {
   const key = `${statement}\n${endRuleKey}`;
   const [refused, setRefused] = useState<
@@ -438,10 +451,10 @@ function useQueryRefusal({
     message: isCurrent ? refused.message : undefined,
     endRule: isCurrent ? refused.endRule : undefined,
     clear: () => setRefused(undefined),
-    onFailed: (error, fallbackTitle) => {
+    onFailed: (error, fallbackTitle, title) => {
       const message = queryRefusalOf(error);
       const endRule = endRuleRefusalOf(error);
-      if (message === undefined && endRule === undefined) onFailed(error, fallbackTitle);
+      if (message === undefined && endRule === undefined) onFailed(error, fallbackTitle, title);
       else setRefused({ key, message, endRule });
     },
   };
@@ -524,7 +537,7 @@ type SaveWriter = Readonly<{
     isNew: boolean;
     version: number | null;
   }) => void | Promise<void>;
-  onFailed: (error: unknown, fallbackTitle: string) => void;
+  onFailed: SaveFailed;
 }>;
 
 /** The settings object an online evaluation stores. */
@@ -545,8 +558,18 @@ function judgeAnswersOf(write: JudgeWrite): {
 /** An evaluator this form wrote, and the judge it wrote, so a retry knows if it changed since. */
 type WrittenEvaluator = Readonly<{ id: string; write: JudgeWrite }>;
 
-/** A version an edit appended, kept until its label move lands. */
-type AppendedVersion = Readonly<{ write: JudgeWrite; version: number }>;
+/** A version an edit appended, kept until the whole edit is saved. */
+type AppendedVersion = Readonly<{ write: JudgeWrite; version: number | null }>;
+
+type SaveEditInput = Readonly<{
+  writer: SaveWriter;
+  saved: EditOrigin;
+  version: SaveVersionInput | undefined;
+  appended: AppendedVersion | undefined;
+  onAppended: (appended: AppendedVersion | undefined) => void;
+  /** The evaluator's labels that point at a version. */
+  assignedLabels: readonly string[];
+}>;
 
 /**
  * The online evaluation's stored settings, written back while How to judge is unchanged; a new
@@ -669,10 +692,12 @@ async function writeVersion({
   writer,
   saved,
   message,
+  failedTitle,
 }: {
   writer: SaveWriter;
   saved: EditOrigin;
   message: string | undefined;
+  failedTitle: string | undefined;
 }): Promise<number | null | "failed"> {
   const { write } = writer;
   try {
@@ -693,14 +718,14 @@ async function writeVersion({
     });
     return updated.version ?? null;
   } catch (error) {
-    writer.onFailed(error, "Couldn't save the evaluator");
+    writer.onFailed(error, "Couldn't save the evaluator", failedTitle);
     return "failed";
   }
 }
 
 /**
- * Appends the evaluator version an edit of How to judge makes and moves the label to it when
- * asked; null when nothing was written. A version whose label move failed is not appended again.
+ * Appends the evaluator version an edit of How to judge makes; null when nothing was written. A
+ * version a failed save already appended is not appended again.
  */
 async function appendVersion({
   writer,
@@ -708,33 +733,18 @@ async function appendVersion({
   version,
   appended,
   onAppended,
-}: {
-  writer: SaveWriter;
-  saved: EditOrigin;
-  version: SaveVersionInput | undefined;
-  appended: AppendedVersion | undefined;
-  onAppended: (appended: AppendedVersion | undefined) => void;
+  failedTitle,
+}: SaveEditInput & {
+  /** Shown whatever the error says, when the evaluation is already saved without this judge. */
+  failedTitle: string | undefined;
 }): Promise<{ ok: boolean; version: number | null }> {
   const { write, savedWrite } = writer;
   if (!writer.isJudgeChanged || !savedWrite) return { ok: true, version: null };
-  const newVersion =
-    appended && isSameJudge(write, appended.write)
-      ? appended.version
-      : await writeVersion({ writer, saved, message: version?.message.trim() });
+  if (appended && isSameJudge(write, appended.write)) return { ok: true, ...appended };
+  const message = version?.message.trim();
+  const newVersion = await writeVersion({ writer, saved, message, failedTitle });
   if (newVersion === "failed") return { ok: false, version: null };
-  if (version?.moveLabel && writer.label && newVersion !== null) {
-    const moved = await moveLabel({
-      writer,
-      label: writer.label,
-      evaluatorId: saved.evaluatorId,
-      version: newVersion,
-    });
-    if (!moved) {
-      onAppended({ write, version: newVersion });
-      return { ok: false, version: newVersion };
-    }
-  }
-  onAppended(undefined);
+  onAppended({ write, version: newVersion });
   return { ok: true, version: newVersion };
 }
 
@@ -758,26 +768,21 @@ async function moveLabel({
     });
     return true;
   } catch (error) {
-    writer.onFailed(error, `Couldn't move ${label} to v${version}`);
+    const title = `Couldn't move ${label} to v${version}`;
+    writer.onFailed(
+      error,
+      title,
+      `${title}, so the new judge is not in use. Save again to finish.`,
+    );
     return false;
   }
 }
 
-async function saveEdit({
+/** Writes the online evaluation an edit changes; false when it failed. */
+async function updateSavedMonitor({
   writer,
   saved,
-  version,
-  appended,
-  onAppended,
-}: {
-  writer: SaveWriter;
-  saved: EditOrigin;
-  version: SaveVersionInput | undefined;
-  appended: AppendedVersion | undefined;
-  onAppended: (appended: AppendedVersion | undefined) => void;
-}): Promise<boolean> {
-  const written = await appendVersion({ writer, saved, version, appended, onAppended });
-  if (!written.ok) return false;
+}: Pick<SaveEditInput, "writer" | "saved">): Promise<boolean> {
   // An unchanged judge keeps the check type it was saved with, whatever the form would name.
   const checkType = writer.isJudgeChanged
     ? checkTypeOf({ write: writer.write, evaluatorId: saved.evaluatorId })
@@ -791,14 +796,48 @@ async function saveEdit({
       mappings: saved.monitor.mappings ?? { mapping: {}, expansions: [] },
       evaluatorId: saved.evaluatorId,
     });
-    const { utils } = writer.api;
-    void utils.monitors.getById.invalidate({ projectId: writer.projectId, id: saved.monitor.id });
-    void utils.monitors.getAllForProject.invalidate({ projectId: writer.projectId });
+    return true;
   } catch (error) {
     writer.onFailed(error, "Couldn't save the online evaluation");
     return false;
   }
-  await writer.onSaved({ monitorId: saved.monitor.id, isNew: false, version: written.version });
+}
+
+/**
+ * The new judge goes live last, so a save that stops half way never runs it over the old query.
+ * Appending is what puts it live for an evaluation on the latest version; for one on a label,
+ * moving the label is. Each call can be sent again, so Save retries from where it stopped.
+ */
+async function writeEdit(input: SaveEditInput): Promise<{ ok: boolean; version: number | null }> {
+  const { writer, saved, version, assignedLabels } = input;
+  const savedLabel = saved.monitor.evaluatorLabel;
+  // A label that points at no version runs the latest, so appending puts the judge live there too.
+  const appendsFirst = !!savedLabel && assignedLabels.includes(savedLabel);
+  const stopped = { ok: false, version: null };
+  if (!appendsFirst && !(await updateSavedMonitor(input))) return stopped;
+  const failedTitle = appendsFirst
+    ? undefined
+    : "The evaluation was saved, but the judge was not saved. Save again to finish.";
+  const written = await appendVersion({ ...input, failedTitle });
+  if (!written.ok) return stopped;
+  if (appendsFirst && !(await updateSavedMonitor(input))) return stopped;
+  const { label } = writer;
+  if (!version?.moveLabel || !label || written.version === null) return written;
+  const { evaluatorId } = saved;
+  const moved = await moveLabel({ writer, label, evaluatorId, version: written.version });
+  return { ok: moved, version: written.version };
+}
+
+async function saveEdit(input: SaveEditInput): Promise<boolean> {
+  const { writer, saved } = input;
+  const { ok, version } = await writeEdit(input);
+  const { projectId } = writer;
+  const { utils } = writer.api;
+  void utils.monitors.getById.invalidate({ projectId, id: saved.monitor.id });
+  void utils.monitors.getAllForProject.invalidate({ projectId });
+  if (!ok) return false;
+  input.onAppended(undefined);
+  await writer.onSaved({ monitorId: saved.monitor.id, isNew: false, version });
   return true;
 }
 

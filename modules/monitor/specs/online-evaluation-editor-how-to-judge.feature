@@ -577,6 +577,39 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then only the label move is retried, with no second version
 
   @integration
+  Scenario: An evaluation on the latest version is saved before its new judge
+    Given a saved evaluation that runs the latest version of its evaluator, or a label that points at none
+    When the member changes the query and How to judge and saves
+    Then the online evaluation is updated first and the evaluator version is written after it
+    And so the new judge never runs over the old query
+
+  @integration
+  Scenario: An evaluation on a label moves the label last
+    Given a saved evaluation that uses the production label
+    When the member changes How to judge and saves with "Move production to v3" ticked
+    Then the evaluator version is written, then the online evaluation, then production is moved
+
+  @integration
+  Scenario: A judge that could not be saved says so, and Save again writes it
+    Given a save whose online evaluation was updated and whose evaluator version failed
+    Then the failure says the judge was not saved, and the editor stays open with the change
+    When Save is pressed again
+    Then one evaluator version is written and the save ends
+
+  @integration
+  Scenario: An evaluation that could not be saved leaves its judge alone
+    Given a saved evaluation that runs the latest version of its evaluator
+    When its update fails
+    Then no evaluator version is written
+
+  @integration
+  Scenario: An evaluation on a label that fails to save keeps the version it wrote
+    Given a saved evaluation on the production label whose update fails after the version was written
+    Then production is not moved
+    When Save is pressed again
+    Then no second version is written, and production moves to the first
+
+  @integration
   Scenario: Changing only the query writes no evaluator version
     Given a saved evaluation
     When the member edits only the statement and presses Save changes
