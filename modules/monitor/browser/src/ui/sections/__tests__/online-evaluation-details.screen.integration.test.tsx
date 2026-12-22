@@ -855,6 +855,40 @@ describe("given an online evaluation that paused itself", () => {
     );
   });
 
+  /** @scenario "The online evaluation page offers to upgrade when the free evals are used up" */
+  it("names the used-up free evals and opens Plan & billing from Upgrade plan", async () => {
+    state.monitor = monitor({
+      enabled: false,
+      autoPausedAt: new Date(DAY_ONE),
+      autoPausedReason:
+        "100% of evaluations failed in the last hour (10 of 10). Most common error: Your free Instant Evals budget is used up. Upgrade your plan under Settings, Plan & billing to keep judging.",
+    });
+    const user = userEvent.setup();
+    const fake = host();
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, fake);
+
+    const notice = screen.getByTestId("monitor-auto-paused-notice");
+    expect(notice).toHaveTextContent("Paused: your free Instant Evals budget is used up");
+    expect(within(notice).getByRole("button", { name: "Turn back on" })).toBeInTheDocument();
+    await user.click(within(notice).getByRole("button", { name: "Upgrade plan" }));
+
+    expect(fake.navigations).toEqual(["/settings/subscription"]);
+  });
+
+  it("offers no upgrade when the evaluation paused for another reason", () => {
+    state.monitor = monitor({
+      enabled: false,
+      autoPausedAt: new Date(DAY_ONE),
+      autoPausedReason:
+        "95% of evaluations failed in the last hour (19 of 20). Most common error: The evaluator's model provider rejected its credentials.",
+    });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    const notice = screen.getByTestId("monitor-auto-paused-notice");
+    expect(notice).toHaveTextContent("This online evaluation paused itself");
+    expect(within(notice).queryByRole("button", { name: "Upgrade plan" })).toBeNull();
+  });
+
   it("shows no notice for an evaluation turned off by hand", () => {
     state.monitor = monitor({ enabled: false });
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());

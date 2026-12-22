@@ -218,3 +218,9 @@ Feature: Optimization studio execution on a per-project Lambda
     When reading the stop flag fails while a chunk is pending
     Then the run is treated as not stopped and keeps streaming to its end
     And the failure is logged once as a warning, not as a crash
+
+  @integration
+  Scenario: A run stopped before its event is sent never reaches the engine
+    Given a studio run whose stop was asked for while it was still being prepared
+    When the prepared event is dispatched
+    Then no stream to the engine is opened and no event is delivered
