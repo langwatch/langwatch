@@ -25,6 +25,7 @@ export const evaluatorFailureCauseSchema = z.enum([
   "evaluator_model_disabled",
   "evaluator_model_retired",
   "evaluator_out_of_credit",
+  "evaluator_free_evals_used_up",
   "evaluator_rate_limited",
   "evaluator_input_too_large",
   "evaluator_missing_field",
@@ -133,6 +134,13 @@ const CAUSE_RULES: readonly CauseRule[] = [
     kind: "evaluator_error",
     pattern: "is not evaluatable",
     hint: "This trace has nothing the evaluator can read.",
+  },
+  {
+    // LangWatch's own judge: a free organization's Instant Evals allowance is spent (ADR-174).
+    cause: "evaluator_free_evals_used_up",
+    kind: "evaluator_error",
+    pattern: "instant_eval_free_budget_exhausted|free instant evals budget is used up",
+    hint: "Your free Instant Evals budget is used up. Upgrade your plan under Settings, Plan & billing to keep judging.",
   },
   {
     cause: "evaluator_out_of_credit",
