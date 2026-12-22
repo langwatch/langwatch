@@ -397,6 +397,8 @@ Feature: Organization-wide Dashboards area
     # Evidence: the run's params with the flag on and off, and a screenshot of each header
 
   # Next PR: "All projects" at the organization level (ADR-002, decision 9; D1).
+  # Later step: for organization admins this replaces the "all" rule in QP09d (specs/lwql/query-params.feature).
+  # The build commit changes QP09d and ADR-002 decision 9 with it.
   @unit @integration @q1-all-projects @unimplemented
   Scenario: "All projects" leaves out what I may not read
     Given "Acme" also has an archived project "Old", a project "Secret" I cannot read,
@@ -1034,6 +1036,8 @@ Feature: Organization-wide Dashboards area
     # Evidence: screenshots and the flag evaluation's target in the network panel
 
   # Next PR: home products (ADR-002, decision 8).
+  # Later step: for organization admins this replaces the "all" rule in QP09d (specs/lwql/query-params.feature).
+  # The build commit changes QP09d and ADR-002 decision 9 with it.
   @integration @unimplemented
   Scenario: The public dashboards API is unchanged
     Given a Gateway-homed Organization board of "Shop" and my personal board

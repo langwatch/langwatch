@@ -185,7 +185,10 @@ DEFAULT 'llm-ops'`, added by migration
    out every other member's personal project, the public LangWatchQL "all"
    included, unless the reader is an organization admin. For organization
    admins this decision changes nothing: "all" holds every project they have
-   `analytics:view` on, within a key's own scope.
+   `analytics:view` on, within a key's own scope. A later step, not built here,
+   leaves these projects out of `"all"` for organization admins too: see the
+   `@q1-all-projects` scenario in `dashboards-organization-area.feature`. Until it
+   lands, QP09d holds.
 
    One function, `selectReadableByPerson`, holds this rule for "all", for the card
    editor's project list and for named projects. The rule applies to people;
