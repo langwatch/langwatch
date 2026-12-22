@@ -234,6 +234,7 @@ export const prismaTableCatalogue = {
   "LicenseRenewalClaim": "LicenseRenewalClaim",
   "BlockedSeatChange": "BlockedSeatChange",
   "CreditPurchase": "CreditPurchase",
+  "CreditPurchaseDispute": "CreditPurchaseDispute",
   "CreditAutoTopUpAgreement": "CreditAutoTopUpAgreement",
   "CreditAutoTopUpAttempt": "CreditAutoTopUpAttempt",
   "CreditPaymentFailureNotice": "CreditPaymentFailureNotice",
@@ -3757,6 +3758,17 @@ export const prismaModelFieldCatalogue = {
     "createdAt",
     "updatedAt"
   ],
+  "CreditPurchaseDispute": [
+    "id",
+    "organizationId",
+    "creditPurchaseId",
+    "stripePaymentIntentId",
+    "stripeDisputeId",
+    "disputedAt",
+    "keptAt",
+    "createdAt",
+    "updatedAt"
+  ],
   "CreditAutoTopUpAgreement": [
     "id",
     "organizationId",
@@ -4808,6 +4820,7 @@ export const prismaRelationCatalogue = {
   "LicenseRenewalClaim": {},
   "BlockedSeatChange": {},
   "CreditPurchase": {},
+  "CreditPurchaseDispute": {},
   "CreditAutoTopUpAgreement": {},
   "CreditAutoTopUpAttempt": {},
   "CreditPaymentFailureNotice": {},

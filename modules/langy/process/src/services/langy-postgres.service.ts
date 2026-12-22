@@ -12,6 +12,7 @@ import type { LangyConversationCommands } from "../eventing/langy-conversation.c
 import { LangyConversationService } from "../features/conversation/services/langy-conversation.service.ts";
 import type { LangySessionKeyMetrics } from "../features/session-key/services/langy-session-key.service.ts";
 import { LangySessionKeyService } from "../features/session-key/services/langy-session-key.service.ts";
+import { LangyTurnOrderService } from "../features/turn/services/langy-turn-order.service.ts";
 import {
   LangyTurnService,
   type LangyTurnTechnicalMembers,
@@ -167,6 +168,9 @@ export class LangyPostgresService {
       turnStates: this.repositories.conversationTurnState,
       finalParts: LangyFinalPartsService.create(options.blockMetrics.blockCounter()),
       runtime: options.runtime,
+      // Both finalize paths read the turn's own stream: a completed turn for its order, a failed
+      // or cut turn for what it said and ran before it stopped.
+      turnOrder: LangyTurnOrderService.create(options.turns.tokenBuffer),
       teamGate: options.teamGate ?? null,
     });
     const messages = LangyMessageService.create(this.repositories.messages, conversations);

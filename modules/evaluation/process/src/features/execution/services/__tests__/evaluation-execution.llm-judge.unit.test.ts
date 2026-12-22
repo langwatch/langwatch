@@ -489,6 +489,27 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       expect(calls[0]?.timeoutMs).toBeGreaterThan(0);
     });
 
+    /** @scenario "The judge asks for a deterministic verdict" */
+    it("asks every judge type for a deterministic verdict", async () => {
+      const passFail = buildService();
+      const score = buildService({ answer: async () => ({ reasoning: "Fine.", score: 0.5 }) });
+      const category = buildService({
+        answer: async () => ({ reasoning: "Done.", label: "solved" }),
+      });
+
+      await passFail.service.execute(judgeRun);
+      await score.service.execute({
+        ...judgeRun,
+        evaluatorType: "langevals/llm_score",
+        monitor: monitorWith({ kind: "llm_judge", resultType: "score" }),
+      });
+      await category.service.execute(categoryRun);
+
+      for (const { calls } of [passFail, score, category]) {
+        expect(calls[0]?.deterministic).toBe(true);
+      }
+    });
+
     it("names a number for a score judge", async () => {
       const { service, calls } = buildService({
         answer: async () => ({ reasoning: "Mostly right.", score: 0.8 }),
@@ -502,6 +523,22 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
 
       expect(sentSchemaOf(calls[0])).toMatch(/"score":\{[^}]*"type":"number"/);
       expect(result).toMatchObject({ status: "processed", score: 0.8 });
+    });
+
+    /** @scenario "A score judge that answers its number as text still records the score" */
+    it("records a score the model sent as numeric text", async () => {
+      const { service, calls } = buildService({
+        answer: async () => ({ reasoning: "Correct and direct.", score: "7" }),
+      });
+
+      const result = await service.execute({
+        ...judgeRun,
+        evaluatorType: "langevals/llm_score",
+        monitor: monitorWith({ kind: "llm_judge", resultType: "score" }),
+      });
+
+      expect(sentSchemaOf(calls[0])).toMatch(/"score":\{[^}]*"type":"number"/);
+      expect(result).toMatchObject({ status: "processed", score: 7 });
     });
 
     it("names the category labels as an enum, and records an error for a label outside it", async () => {

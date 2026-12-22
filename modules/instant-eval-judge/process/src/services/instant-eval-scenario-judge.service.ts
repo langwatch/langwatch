@@ -57,7 +57,7 @@ type InstantEvalScenarioJudgeServiceDeps = Readonly<{
   logger?: Pick<Logger, "error">;
 }>;
 
-type Spend = { inputTokens: number; costNanoUsd: number };
+type Spend = { inputTokens: number; outputTokens: number; costNanoUsd: number };
 /** Who pays, and a free organization's hold, which every send of the judgement fits first. */
 type Payer = Readonly<{
   organizationId: string;
@@ -213,7 +213,7 @@ export class InstantEvalScenarioJudgeService {
   }): Promise<InstantEvalScenarioJudgeAnswer> {
     const candidates = this.decisionBackends();
     if (candidates.length === 0) return { outcome: "unavailable" };
-    const spend: Spend = { inputTokens: 0, costNanoUsd: 0 };
+    const spend: Spend = { inputTokens: 0, outputTokens: 0, costNanoUsd: 0 };
     let decision: "continue" | "verdict" = "continue";
     let isSent = false;
     try {
@@ -416,16 +416,21 @@ function sharedCallReasoningOf({
 
 /** What every criterion's legs paid, a stopped one's included, so a stop still bills them. */
 function spendOf(settled: readonly PromiseSettledResult<InstantEvalJudgement>[]): Spend {
-  const spend: Spend = { inputTokens: 0, costNanoUsd: 0 };
+  const spend: Spend = { inputTokens: 0, outputTokens: 0, costNanoUsd: 0 };
   for (const one of settled) {
     const paid = one.status === "fulfilled" ? one.value : stoppedSpendOf(one.reason);
     spend.inputTokens += paid.inputTokens;
+    spend.outputTokens += paid.outputTokens ?? 0;
     spend.costNanoUsd += paid.costNanoUsd ?? 0;
   }
   return spend;
 }
 
-function stoppedSpendOf(reason: unknown): { inputTokens: number; costNanoUsd?: number } {
+function stoppedSpendOf(reason: unknown): {
+  inputTokens: number;
+  outputTokens?: number;
+  costNanoUsd?: number;
+} {
   return reason instanceof InstantEvalJudgeStoppedError ? reason : { inputTokens: 0 };
 }
 

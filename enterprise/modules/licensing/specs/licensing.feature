@@ -254,6 +254,16 @@ Feature: Enterprise licensing lifecycle
     And a deployment with Connect switched off answers neither
 
   @unit
+  Scenario: A hosted service's access is available, or the one reason it is not
+    Given an organization on a self-hosted install
+    When licensing is asked whether one hosted service is available to it
+    Then it answers available when the license names the service and it is still on
+    And not_connected when the deployment switched Connect off, whatever the license says
+    And not_in_license when the license does not name the service, or there is no license
+    And switched_off when an administrator switched the service off
+    And it answers without calling LangWatch
+
+  @unit
   Scenario: Import licensing without side effects
     When a runtime imports the licensing contract or server package
     Then it reads no environment and registers no route, job, or subscriber

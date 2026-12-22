@@ -7,7 +7,7 @@ import {
   type BillingSavedCard,
 } from "../stripe-payments.channel.ts";
 
-const UNTOUCHED: BillingPaymentStanding = { refunded: false, disputeStatuses: [] };
+const UNTOUCHED: BillingPaymentStanding = { refunded: false, disputes: [] };
 
 /** Stripe's one-off checkouts where no provider is composed: keeps every session asked for. */
 export class MemoryStripePaymentsChannel extends StripePaymentsChannel {

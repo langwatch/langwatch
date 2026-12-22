@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -128,7 +129,9 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, t *Tenant, ki
 		oauthRedirectError(w, r, req.errorOf("access_denied"))
 		return
 	}
-	code := t.MintCode(req.codeFor(user), s.now())
+	minted := req.codeFor(user)
+	minted.Provider = providerOf(kind)
+	code := t.MintCode(minted, s.now())
 	s.record(t, Event{
 		Kind: kind, Outcome: OutcomeOK, Client: req.ClientID, Subject: user.Email,
 		Detail: "signed in as " + user.Email + ", sending an authorization code back to " + req.RedirectURI,
@@ -308,7 +311,7 @@ func (s *Server) exchange(w http.ResponseWriter, r *http.Request, t *Tenant, kin
 		return nil, nil, tokenRequest{}, false
 	}
 	req := parseTokenRequest(r)
-	req.Kind = kind
+	req.Kind, req.Provider = kind, providerOf(kind)
 	// Authenticate the client BEFORE redeeming: a code is single-use, so
 	// burning one on a request that fails client authentication would turn a
 	// wrong secret into a second, confusing "already used" failure on retry.
@@ -333,8 +336,10 @@ func (s *Server) exchange(w http.ResponseWriter, r *http.Request, t *Tenant, kin
 
 // tokenRequest is one parsed token-endpoint exchange.
 type tokenRequest struct {
-	// Kind names the feed entries this exchange files.
+	// Kind names the feed entries this exchange files; Provider is the sign-in
+	// whose token endpoint this is, "" for the tenant's own OIDC.
 	Kind         string
+	Provider     string
 	ClientID     string
 	ClientSecret string
 	Code         string
@@ -391,7 +396,8 @@ func (s *Server) clientAuthenticated(w http.ResponseWriter, t *Tenant, req token
 }
 
 // redeemForExchange consumes the authorization code and checks it belongs to
-// this exchange: same client, same redirect address, matching PKCE verifier.
+// this exchange: same sign-in, same client, same redirect address, matching
+// PKCE verifier.
 func (s *Server) redeemForExchange(w http.ResponseWriter, t *Tenant, req tokenRequest) (*authCode, bool) {
 	code, ok := t.RedeemCode(req.Code, s.now())
 	if !ok {
@@ -399,6 +405,14 @@ func (s *Server) redeemForExchange(w http.ResponseWriter, t *Tenant, req tokenRe
 			ClientID: req.ClientID, Code: "invalid_grant",
 			Description: "unknown, expired or already-used code",
 			Detail:      "the authorization code was unknown, expired, or already exchanged",
+		})
+		return nil, false
+	}
+	if code.Provider != req.Provider {
+		s.refuseToken(w, t, req.Kind, tokenRefusal{
+			ClientID: req.ClientID, Code: "invalid_grant",
+			Description: "the code was not issued by " + signInName(req.Provider),
+			Detail:      "a code from " + signInName(code.Provider) + " was presented to " + signInName(req.Provider),
 		})
 		return nil, false
 	}
@@ -427,6 +441,26 @@ func (s *Server) redeemForExchange(w http.ResponseWriter, t *Tenant, req tokenRe
 		return nil, false
 	}
 	return code, true
+}
+
+// providerOf is the social provider a feed kind ("social.<provider>.<step>")
+// belongs to, or "" for the tenant's own OIDC.
+func providerOf(kind string) string {
+	rest, social := strings.CutPrefix(kind, "social.")
+	if !social {
+		return ""
+	}
+	provider, _, _ := strings.Cut(rest, ".")
+	return provider
+}
+
+// signInName is how the feed and an invalid_grant name the sign-in that mints a code.
+func signInName(provider string) string {
+	names := map[string]string{"google": "Google", "github": "GitHub", "gitlab": "GitLab", "microsoft": "Microsoft", "claude": "Claude"}
+	if name, ok := names[provider]; ok {
+		return "Sign in with " + name
+	}
+	return "this tenant's own OpenID provider"
 }
 
 // pkceSatisfied enforces RFC 7636: a code minted with a challenge is only
