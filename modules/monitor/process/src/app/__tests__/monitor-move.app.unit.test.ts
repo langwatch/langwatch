@@ -11,6 +11,7 @@ import {
   MONITOR_MOVED_CONVERSATION_QUERY,
   MONITOR_MOVED_QUERY,
   monitorSchema,
+  QUERY_ONLY_PRECONDITION,
   queryRunsAsPreconditions,
   type Monitor,
 } from "@langwatch/monitor-contract";
@@ -216,6 +217,64 @@ describe("whether a query match answers to the preconditions", () => {
     await app.patch({ id: "monitor-moved", projectId: PROJECT, changes: { name: "Renamed" } });
 
     expect(await stored()).toMatchObject({ name: "Renamed", preconditionsAfterQuery: true });
+  });
+
+  /** @scenario "A write that names the preconditions makes a query match answer to them" */
+  it("marks a monitor that gets its first query from a patch that does not name them", async () => {
+    const { app, stored } = harness({
+      editor: true,
+      seed: movedMonitor({ preconditions: ORIGIN_IS_APPLICATION, query: null, matchPlan: null }),
+    });
+
+    await app.patch({
+      id: "monitor-moved",
+      projectId: PROJECT,
+      changes: { query: MONITOR_MOVED_QUERY },
+    });
+
+    expect(await stored()).toMatchObject({
+      query: MONITOR_MOVED_QUERY,
+      preconditions: ORIGIN_IS_APPLICATION,
+      preconditionsAfterQuery: true,
+    });
+  });
+});
+
+describe("an evaluation written with a query the old path cannot judge", () => {
+  const editorQuery = () =>
+    harness({
+      editor: true,
+      seed: movedMonitor({ query: "SELECT TraceId FROM traces WHERE TraceName = 'checkout'" }),
+    });
+
+  /** @scenario "An evaluation written with a query judges nothing on the old path" */
+  it("stores the query-only precondition once, and never shows it to a reader", async () => {
+    const { app, stored } = editorQuery();
+
+    await app.patch({ id: "monitor-moved", projectId: PROJECT, changes: { name: "Renamed" } });
+    await app.patch({
+      id: "monitor-moved",
+      projectId: PROJECT,
+      changes: { preconditions: ORIGIN_IS_APPLICATION },
+    });
+    await app.patch({ id: "monitor-moved", projectId: PROJECT, changes: { name: "Again" } });
+
+    expect((await stored())?.preconditions).toEqual([
+      ...ORIGIN_IS_APPLICATION,
+      QUERY_ONLY_PRECONDITION,
+    ]);
+    const shown = await app.getForReaders({ id: "monitor-moved", projectId: PROJECT });
+    expect(shown.preconditions).toEqual(ORIGIN_IS_APPLICATION);
+  });
+
+  /** @scenario "An evaluation written with a query judges nothing on the old path" */
+  it("drops it once the query is cleared", async () => {
+    const { app, stored } = editorQuery();
+
+    await app.patch({ id: "monitor-moved", projectId: PROJECT, changes: { name: "Renamed" } });
+    await app.patch({ id: "monitor-moved", projectId: PROJECT, changes: { query: null } });
+
+    expect((await stored())?.preconditions).toEqual([]);
   });
 });
 

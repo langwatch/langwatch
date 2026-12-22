@@ -47,7 +47,7 @@ every row the move writes, and so does this release with the editor flag turned 
    | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
    | `langevals/llm_boolean`, `llm_score`, `llm_category`                                                                   | moved                                                                         | same config; stored engine from `deriveEvaluatorEngine` (`llm_judge`, or `decision` when `settings.model` is a decision model) |
    | `presidio/pii_detection`                                                                                               | moved when PII model access is `available`, else left `pii_model_unavailable` | same config and entity selection; stored engine `specialised` naming the type                                                  |
-   | `ragas/*`                                                                                                              | left `ragas_port_pending`                                                     |                                                                                                                                |
+   | `ragas/*` except `ragas/bleu_score` and `ragas/rouge_score` (left `no_exact_engine`, below)                            | left `ragas_port_pending`                                                     |                                                                                                                                |
    | `azure/*`, `openai/moderation`                                                                                         | left `billing_would_change`                                                   |                                                                                                                                |
    | `lingua/language_detection`, `langevals/exact_match`, `basic`, `valid_format`, `ragas/bleu_score`, `ragas/rouge_score` | left `no_exact_engine`                                                        |                                                                                                                                |
    | any other langevals type                                                                                               | left `no_move_defined`                                                        |                                                                                                                                |
@@ -103,8 +103,8 @@ every row the move writes, and so does this release with the editor flag turned 
 
 6. **The preconditions stay, and the runtime checks them after the query matches on a marked
    row.** `Monitor.preconditionsAfterQuery` marks the rows whose preconditions still decide after a
-   match: the move sets it with the query, a create sets it, and so do an update and a patch that
-   name the preconditions. An older query row (a patch added a query beside its preconditions)
+   match: the move sets it with the query, a create sets it, and so do an update, a patch that
+   names the preconditions and a write that gives a monitor without a query its first one. An older query row (a patch added a query beside its preconditions)
    stays unmarked until such a write, and keeps a match deciding alone (ADR-239) at every moment,
    before and after its tenant's step. On a marked row, after a trace-level match (streaming, or a micro-batch match with variables) and after a matched
    conversation end, the evaluation runtime calls the same `EvaluationPreconditionService.areMet` on
@@ -125,10 +125,21 @@ every row the move writes, and so does this release with the editor flag turned 
      one sent.
 
    A conversation with a `null` or `0` idle timeout stays: the thread path judges every trace of it.
+
+   A write that leaves a monitor with a query other than the move's mapping of its own
+   preconditions also stores `traces.error is query_only` among them (`QUERY_ONLY_PRECONDITION`).
+   `traces.error` reads only `true` or `false` on every release from 3.18.1, so the old path, on an
+   older release or on this one with the flag off, judges nothing for that monitor instead of every
+   trace its empty preconditions would pass. A query match drops it before the preconditions are
+   checked, readers never see it, and each write stores it again or drops it with the query.
+
    With the editor flag off, a moved conversation-level monitor takes the thread path, sampled by
    trace id, exactly as before. A quiet end the micro-batch matched before the flag turned off (or
    the query was cleared) was the thread command, so it goes back to the thread path and is judged
    on its preconditions; an end the end attribute marked is dropped, as its thread command still runs.
+   A queued quiet end whose monitor the micro-batch finds no longer runnable is sent back the same
+   way before the monitor's queue is cleared; with the flag off the queue waits until it expires.
+   A thread command whose quiet end the full queue refuses judges the end itself on that path.
 
 7. **The query stays the move's mapping after the move.** When a write without a query changes
    the level, execution mode, preconditions or idle timeout, and the stored query and end rule are
@@ -197,14 +208,15 @@ reads; on the previous release, and on this one with the flag off, the monitor r
 preconditions, which judge the same traces (decision 9). The previous release does not check
 preconditions after a query matches (decision 6) and never reads the mark, so with the flag on it
 judges every trace, or every conversation end, of a moved monitor whose preconditions are not
-empty. A rollback on Cloud
-turns the editor flag off for moved organizations first. A self-hosted rollback (Helm or Compose)
-removes any enabled targeting rules on `release_online_evaluations_editor` and turns it off for all
-projects first, as the self-hosting upgrade page says, with the flag removed from `FEATURE_FLAG_FORCE_ENABLE` and
-`RELEASE_ONLINE_EVALUATIONS_EDITOR=0` set on the app and the workers, the rolled-back deployment
-included, since an environment override wins over Ops. `helm rollback` restores the old
-revision's environment, so when that revision forces the flag on the page says to `helm upgrade`
-to its chart version without the override instead; Compose edits the env file the same way. The
+empty. An evaluation saved with its own query judges nothing on that path (decision 6). A
+rollback on Cloud turns the editor flag off for moved organizations first. A self-hosted rollback
+(Helm or Compose) sets `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` on the app and the workers and removes
+the flag from `FEATURE_FLAG_FORCE_ENABLE` first, the rolled-back deployment included, as the
+self-hosting upgrade page says: Ops needs platform operator access, and an environment override
+wins over it. The page has the operator check the environment the pods run with, since values can
+load it from a Secret or ConfigMap. `helm rollback` restores the old revision's environment, so
+when that revision forces the flag on the page says to `helm upgrade` to its chart version
+without the override instead; Compose edits the env file the same way. The
 upgrade framework has no per-step rollback note, so the docs carry it.
 
 Rolling back the move itself is not needed and not offered. A judge or PII move keeps the

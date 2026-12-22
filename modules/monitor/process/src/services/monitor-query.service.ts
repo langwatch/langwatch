@@ -19,6 +19,7 @@ import {
   MonitorQueryInvalidError,
   monitorQueryLevelOf,
   storedMonitorLevel,
+  withoutQueryOnlyPrecondition,
   type Monitor,
   type MonitorDescribeQueryInput,
   type MonitorEndRule,
@@ -225,12 +226,17 @@ export class MonitorQueryService {
 
   /**
    * The monitors as a reader of this project sees them: with the query fields where the project
-   * has them, without them where it does not. The level stays as stored (ADR-235 decision 5).
+   * has them, without them where it does not, and never the query-only precondition. The level
+   * stays as stored (ADR-235 decision 5).
    */
   async forReaders<T extends Monitor>(input: { projectId: string; monitors: T[] }): Promise<T[]> {
     if (input.monitors.length === 0) return input.monitors;
+    const monitors = input.monitors.map((monitor) => ({
+      ...monitor,
+      preconditions: withoutQueryOnlyPrecondition(monitor.preconditions),
+    }));
     if (await this.isEnabled(input.projectId)) {
-      return input.monitors.map((monitor) => ({
+      return monitors.map((monitor) => ({
         ...monitor,
         query: monitor.query ?? null,
         endRule: monitor.endRule ?? null,
@@ -240,7 +246,7 @@ export class MonitorQueryService {
         matchPlan: monitor.matchPlan ?? null,
       }));
     }
-    return input.monitors.map((monitor) => {
+    return monitors.map((monitor) => {
       const shown = { ...monitor };
       for (const field of MONITOR_QUERY_FIELDS) delete shown[field];
       return shown;

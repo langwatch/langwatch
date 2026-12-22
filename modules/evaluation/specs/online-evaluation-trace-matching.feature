@@ -47,6 +47,14 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
     And this holds for a monitor the move gave its query, or saved by a write that names its preconditions
 
   @unit
+  Scenario: A query-only precondition holds back only the old path
+    Given a trace-level monitor with a query, saved with the query-only precondition "traces.error is query_only"
+    And a settled trace that meets every condition of the plan
+    When the evaluation is prepared
+    Then with release_online_evaluations_editor on it is judged, since a query match never reads that precondition
+    And with the flag off it is dropped because the preconditions were not met, as on any older release
+
+  @unit
   Scenario: An older query row keeps a match deciding alone
     Given a trace-level monitor that had a query before the move, with preconditions no write named since
     And a settled trace that meets every condition of the plan but not those preconditions

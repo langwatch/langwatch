@@ -11,7 +11,10 @@ import {
 } from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
-import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import {
+  withoutQueryOnlyPrecondition,
+  type MonitorWithEvaluator,
+} from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 
 import {
@@ -203,6 +206,10 @@ export class EvaluationExecutionPreparationService {
           microbatchFlag,
         })
       : { kind: "preconditions" };
+    // The query-only precondition holds the old path back; a query match never reads it (ADR-271).
+    if (match.kind === "matched") {
+      monitor = { ...monitor, preconditions: withoutQueryOnlyPrecondition(monitor.preconditions) };
+    }
     const decided = await this.decidedByMatch({
       data,
       monitor,

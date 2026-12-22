@@ -2,7 +2,7 @@
  * @vitest-environment node
  * A trace-level monitor's stored match plan deciding which settled traces it judges. ADR-239.
  */
-import type { MonitorMatchPlan } from "@langwatch/monitor-contract";
+import { QUERY_ONLY_PRECONDITION, type MonitorMatchPlan } from "@langwatch/monitor-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { QUERY_MATCH_SKIP } from "../rules/evaluation-query-match.rules.ts";
@@ -49,6 +49,25 @@ describe("a trace-level monitor with a stored match plan", () => {
       );
       expect(deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
     });
+
+    /** @scenario "A query-only precondition holds back only the old path" */
+    it.each([true, false])(
+      "judges a match on its plan, and nothing on the old path (editor flag %s)",
+      async (flag) => {
+        const harness = matchHarness({ flag });
+
+        const { deps, events } = await prepare({
+          monitor: queryMonitor({
+            plan: planOf([CHANNEL_WEB, MODEL_LUNA]),
+            preconditions: [QUERY_ONLY_PRECONDITION],
+          }),
+          harness,
+        });
+
+        expect(deps.evaluations.executeForTrace).toHaveBeenCalledTimes(flag ? 1 : 0);
+        if (!flag) expect(events).toEqual([PRECONDITIONS_UNMET]);
+      },
+    );
 
     /** @scenario "The stored preconditions still decide after the plan matches" */
     it.each([1, 2])(

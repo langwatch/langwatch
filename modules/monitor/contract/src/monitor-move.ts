@@ -226,13 +226,56 @@ export function sameMonitorEndRule(
  * and idle timeout, with no daily cap or schedule, so the old path judges what it does. It runs on
  * its preconditions while release_online_evaluations_editor is off, and never waits for the editor.
  */
+/**
+ * A precondition no trace meets on any release from 3.18.1: `traces.error` reads only "true" or
+ * "false". An evaluation whose query the old path cannot judge stores it, so that path judges
+ * nothing; the query path drops it (ADR-271 decision 6).
+ */
+export const QUERY_ONLY_PRECONDITION = Object.freeze({
+  field: "traces.error",
+  rule: "is",
+  value: "query_only",
+});
+
+function isQueryOnlyPrecondition(condition: unknown): boolean {
+  if (condition === null || typeof condition !== "object") return false;
+  const { field, rule, value } = condition as Record<string, unknown>;
+  return (
+    field === QUERY_ONLY_PRECONDITION.field &&
+    rule === QUERY_ONLY_PRECONDITION.rule &&
+    value === QUERY_ONLY_PRECONDITION.value
+  );
+}
+
+/** The preconditions a reader or the query path sees: without the query-only mark. */
+export function withoutQueryOnlyPrecondition<T>(preconditions: T): T {
+  if (!Array.isArray(preconditions)) return preconditions;
+  return preconditions.filter((condition) => !isQueryOnlyPrecondition(condition)) as T;
+}
+
+/**
+ * The preconditions a write stores: the query-only mark added when the monitor has a query that
+ * is not the move's mapping of its own preconditions, so the old path judges nothing for it.
+ */
+export function preconditionsToStore(
+  monitor: Parameters<typeof queryRunsAsPreconditions>[0],
+): unknown {
+  const preconditions = withoutQueryOnlyPrecondition(monitor.preconditions);
+  if (!monitor.query || !Array.isArray(preconditions)) return preconditions;
+  if (queryRunsAsPreconditions({ ...monitor, preconditions })) return preconditions;
+  return [...preconditions, { ...QUERY_ONLY_PRECONDITION }];
+}
+
 export function queryRunsAsPreconditions(
   monitor: Pick<Monitor, "level" | "executionMode" | "preconditions"> &
     Partial<Pick<Monitor, "query" | "dailyCapUsd" | "endRule" | "schedule" | "threadIdleTimeout">>,
 ): boolean {
   if (!monitor.query) return false;
   if ([monitor.dailyCapUsd, monitor.schedule].some((value) => value != null)) return false;
-  const moved = movedQueryOf(monitor);
+  const moved = movedQueryOf({
+    ...monitor,
+    preconditions: withoutQueryOnlyPrecondition(monitor.preconditions),
+  });
   return (
     moved.kind === "mapped" &&
     moved.query === monitor.query &&

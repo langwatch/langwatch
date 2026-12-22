@@ -173,8 +173,13 @@ export class EvaluationQueryMatchService {
     }
     if (!data.threadId) return { kind: "unmatched", reason: CONVERSATION_SKIP.noConversation };
     if (isQuietEnd(data)) {
-      await this.deps.microbatch.queue.enqueue(asConversationEnd(data));
-      return { kind: "unmatched", reason: CONVERSATION_SKIP.endQueued };
+      const queued = await this.deps.microbatch.queue.enqueue(asConversationEnd(data));
+      if (queued !== "full") return { kind: "unmatched", reason: CONVERSATION_SKIP.endQueued };
+      // A full queue never holds the end, so the thread command judges it itself (ADR-271).
+      if (!(await this.claimsEnd({ data, threadId: data.threadId }))) {
+        return { kind: "unmatched", reason: CONVERSATION_SKIP.judged };
+      }
+      return PRECONDITIONS;
     }
     if (!conversationEndCheckOf(monitor.endRule).endsOnArrival) {
       return { kind: "unmatched", reason: CONVERSATION_SKIP.quietOnly };

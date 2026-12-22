@@ -159,6 +159,17 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     When a patch renames it without naming the preconditions
     Then a query match still decides alone, as before (ADR-239)
     And once a write names the preconditions, or the move gives the evaluation its query, a match answers to them too
+    And an evaluation without a query that a write gives its first query answers to its preconditions from then on
+
+  @unit
+  Scenario: An evaluation written with a query judges nothing on the old path
+    Given an online evaluation saved with a query that is not the move's mapping of its preconditions
+    When it is created, updated or patched
+    Then its stored preconditions end with "traces.error is query_only", which no trace meets on any release from 3.18.1
+    And the old path, on an older release or with release_online_evaluations_editor off, judges nothing for it
+    And a reader never sees that precondition, and a later write keeps it once
+    And a query match never reads it
+    And a monitor without a query, or with the move's own mapping, never stores it
 
   @unit
   Scenario: A moved query runs as its preconditions while the editor flag is off

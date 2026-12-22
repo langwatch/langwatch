@@ -16,8 +16,12 @@ import type {
   EvaluationMicrobatchQueueRepository,
   MicrobatchMonitorKey,
 } from "../../../repositories/evaluation-microbatch-queue.repository.ts";
-import { conversationEndCheckOf } from "../../../rules/evaluation-conversation.rules.ts";
 import {
+  conversationEndCheckOf,
+  isQuietEnd,
+} from "../../../rules/evaluation-conversation.rules.ts";
+import {
+  MICROBATCH_MAX_QUEUED,
   MICROBATCH_PASS_SIZE,
   MICROBATCH_PASSES_PER_RUN,
   MICROBATCH_TICK_MS,
@@ -115,6 +119,7 @@ export class EvaluationMicrobatchRunService {
       try {
         const monitor = await this.runnableMonitor(key);
         if (!monitor) {
+          await this.handBackQuietEnds({ key, startedAt });
           await this.deps.queue.clearMonitor(key);
           continue;
         }
@@ -135,6 +140,40 @@ export class EvaluationMicrobatchRunService {
       }
     }
     await this.deps.queue.settleProject({ projectId, now: this.now() });
+  }
+
+  /**
+   * Sends each queued quiet end of a monitor that no longer runs on the micro-batch back as a
+   * conversation end, which the run judges on the thread path its command left (ADR-271).
+   */
+  private async handBackQuietEnds({
+    key,
+    startedAt,
+  }: {
+    key: MicrobatchMonitorKey;
+    startedAt: number;
+  }): Promise<void> {
+    const queued = await this.deps.queue.takeDue({
+      ...key,
+      now: Number.MAX_SAFE_INTEGER,
+      limit: MICROBATCH_MAX_QUEUED,
+    });
+    const ends = queued.filter(
+      (trace): trace is QueuedTrace =>
+        trace.entry?.data.conversation?.stage === "ended" && isQuietEnd(trace.entry.data),
+    );
+    if (ends.length === 0) return;
+    await this.send({
+      key,
+      startedAt,
+      matches: ends.map((trace) => ({
+        trace,
+        data: {
+          ...trace.entry.data,
+          microbatch: trace.entry.data.microbatch ?? { variables: null },
+        },
+      })),
+    });
   }
 
   /** The flag, or undefined when it cannot be read: the traces then wait, never cleared. */

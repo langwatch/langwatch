@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from "node:util";
 import {
   MONITOR_MATCH_PLAN_VERSION,
   movedQueryOf,
+  preconditionsToStore,
   queryRunsAsPreconditions,
   sameMonitorEndRule,
   storedMonitorLevel,
@@ -54,6 +55,41 @@ export function clearsMovedQuery(input: {
     moved.query === existing.query &&
     sameMonitorEndRule(moved.endRule, existing.endRule)
   );
+}
+
+type QueryFieldsAfter = Partial<
+  Pick<Monitor, "query" | "endRule" | "schedule" | "dailyCapUsd" | "threadIdleTimeout">
+>;
+
+/**
+ * The preconditions a write stores, from the monitor as it stands afterwards: with the query-only
+ * mark when its query is not the move's mapping, so the old path judges nothing (ADR-271).
+ */
+export function storedPreconditionsOf<P extends Monitor["preconditions"]>(input: {
+  input: Readonly<{
+    level?: MonitorLevelInput | undefined;
+    executionMode: Monitor["executionMode"];
+    preconditions: P;
+    threadIdleTimeout?: number | null | undefined;
+  }>;
+  columns: QueryFieldsAfter;
+  existing: (Pick<Monitor, "level"> & QueryFieldsAfter) | undefined;
+}): P {
+  const { input: write, columns, existing } = input;
+  const after = <K extends keyof QueryFieldsAfter>(key: K) =>
+    columns[key] !== undefined ? columns[key] : existing?.[key];
+  return preconditionsToStore({
+    level:
+      write.level === undefined ? (existing?.level ?? "trace") : storedMonitorLevel(write.level),
+    executionMode: write.executionMode,
+    preconditions: write.preconditions,
+    threadIdleTimeout:
+      write.threadIdleTimeout === undefined ? after("threadIdleTimeout") : write.threadIdleTimeout,
+    query: after("query"),
+    endRule: after("endRule"),
+    schedule: after("schedule"),
+    dailyCapUsd: after("dailyCapUsd"),
+  }) as P;
 }
 
 function pickMoved({ level, executionMode, preconditions, threadIdleTimeout }: MovedQueryFields) {

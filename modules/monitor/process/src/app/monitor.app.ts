@@ -61,6 +61,7 @@ import {
 import type { MonitorRepositories } from "../repositories/monitor.repositories.ts";
 import { resumesOnSave } from "../rules/monitor-auto-pause.rules.ts";
 import { assertMonitorCheckRunnable } from "../rules/monitor-check.rules.ts";
+import { storedPreconditionsOf } from "../rules/monitor-move.rules.ts";
 import { monitorPlatformUrl } from "../rules/monitor-platform-url.rules.ts";
 import { repurposesMonitor } from "../rules/monitor-system-created.rules.ts";
 import { MonitorAutoPauseService } from "../services/monitor-auto-pause.service.ts";
@@ -275,7 +276,13 @@ export class MonitorModule implements MonitorApi {
       projectId: input.projectId,
       matchPlan: columns.matchPlan,
     });
-    return this.#asReaderSees(await this.#monitors.create({ ...input, ...columns }));
+    return this.#asReaderSees(
+      await this.#monitors.create({
+        ...input,
+        ...columns,
+        preconditions: storedPreconditionsOf({ input, columns, existing: undefined }),
+      }),
+    );
   }
 
   update(input: MonitorUpdateInput): Promise<Monitor> {
@@ -284,8 +291,8 @@ export class MonitorModule implements MonitorApi {
 
   /**
    * Writes the monitor; only a full settings save may resume one that paused itself. A write that
-   * names the preconditions makes a query match answer to them (ADR-271); a patch that leaves
-   * them out keeps the stored mark, so an older query row keeps a match deciding alone (ADR-239).
+   * names the preconditions, or gives a monitor its first query, makes a query match answer to
+   * them (ADR-271); any other patch keeps the mark, so an older query row stays as it was (ADR-239).
    */
   async #save({
     input,
@@ -319,13 +326,15 @@ export class MonitorModule implements MonitorApi {
     // A system-created evaluation turned into another workload is billed from this write on.
     const repurposed = existing?.systemCreated === true && repurposesMonitor({ existing, write });
     const resumed = resumesAutoPause && resumesOnSave({ existing, write: input });
+    const addsFirstQuery = !existing?.query && typeof columns.query === "string";
     return this.#asReaderSees(
       await this.#monitors.update({
         ...input,
         ...columns,
+        preconditions: storedPreconditionsOf({ input, columns, existing }),
         ...(repurposed ? { systemCreated: false } : {}),
         ...(resumed ? { enabled: true } : {}),
-        ...(namesPreconditions ? { preconditionsAfterQuery: true as const } : {}),
+        ...(namesPreconditions || addsFirstQuery ? { preconditionsAfterQuery: true as const } : {}),
       }),
     );
   }

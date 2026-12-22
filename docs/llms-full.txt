@@ -88405,11 +88405,15 @@ A rollback never runs migrations and never needs a down migration. Every migrati
 
 ### Before you roll back: turn off the online evaluations editor
 
-The upgrade gives each online evaluation a query. An older version does not check an evaluation's "Only when" conditions after its query matches, so it would run the evaluator on traces those conditions leave out. Before a Helm or Docker Compose rollback, open `release_online_evaluations_editor` in **Ops > Feature flags** (`/ops/feature-flags`), remove any enabled targeting rules on it, and turn it off for all projects. With the flag off, each online evaluation runs on its conditions, on the older version and on this one.
+The upgrade gives each online evaluation a query. An older version does not check an evaluation's "Only when" conditions after its query matches, so it would run the evaluator on traces those conditions leave out. Before a Helm or Docker Compose rollback, set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` on the app and the workers and remove `release_online_evaluations_editor` from `FEATURE_FLAG_FORCE_ENABLE`, in the deployment you roll back to as well. The variable takes only `1` or `0`, and it overrides any setting in Ops.
 
-An environment variable overrides the setting in Ops. Remove `release_online_evaluations_editor` from `FEATURE_FLAG_FORCE_ENABLE` and set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` on the app and the workers, in the deployment you roll back to as well. The variable takes only `1` or `0`. Then check that **Ops > Feature flags** shows the flag off.
+With the flag off, each online evaluation the upgrade moved runs on its "Only when" conditions, on the older version and on this one.
+
+An evaluation saved in the new editor with its own query skips every trace while the flag is off, on either version. It runs again once the flag is back on, or after you upgrade again. It stores a condition no trace meets, which only the query path ignores.
 
 Evaluators the upgrade moves onto LangWatch engines keep their type and settings, so the older version runs them as before. Their deploy labels stay on the moved version.
+
+Platform operators (`ADMIN_EMAILS`) can also see the flag in **Ops > Feature flags** (`/ops/feature-flags`); remove any enabled targeting rules on it there. This step is optional.
 
 ### Helm
 
@@ -88430,7 +88434,14 @@ helm rollback langwatch <revision> --namespace langwatch
 helm upgrade langwatch langwatch/langwatch --namespace langwatch --version <chart-version> -f <values-without-the-flag>.yaml
 ```
 
-Then check that **Ops > Feature flags** shows the flag off.
+Values can also load the environment from a Secret or ConfigMap (`extraEnvFrom`), so check what the pods actually run with before and after the rollback, and fix a Secret or ConfigMap that forces the flag on before you run `helm rollback`:
+
+```bash
+for deployment in langwatch-app langwatch-workers; do
+  kubectl exec --namespace langwatch deploy/$deployment -- printenv \
+    | grep -E 'RELEASE_ONLINE_EVALUATIONS_EDITOR|FEATURE_FLAG_FORCE_ENABLE'
+done
+```
 
 ### Docker Compose
 
@@ -88448,7 +88459,13 @@ In the env file the services read, remove `release_online_evaluations_editor` fr
 docker compose up -d
 ```
 
-Then check that **Ops > Feature flags** shows the flag off.
+Then check what the services run with:
+
+```bash
+for service in app workers; do
+  docker compose exec $service printenv | grep -E 'RELEASE_ONLINE_EVALUATIONS_EDITOR|FEATURE_FLAG_FORCE_ENABLE'
+done
+```
 
 ## Breaking Changes
 

@@ -185,6 +185,39 @@ describe("a conversation-level online evaluation", () => {
     });
   });
 
+  describe("when the micro-batch queue refuses the quiet end", () => {
+    /** @scenario "A quiet end the full queue refuses is judged by its thread command" */
+    it("judges the end on the thread path, on its preconditions", async () => {
+      const marks = markOver();
+      const harness = matchHarness({ withMicrobatch: true, conversationMarks: marks.service });
+      vi.spyOn(harness.queue, "enqueue").mockResolvedValue("full");
+      const monitor = conversationMonitor({ endRule: QUIET_ONLY });
+      const command = { threadId: CONVERSATION, threadIdleTimeout: QUIET_SECONDS };
+
+      const first = await prepare({
+        monitor,
+        harness,
+        attempt: 1,
+        overrides: command,
+      });
+      const other = matchHarness({ withMicrobatch: true });
+      vi.spyOn(other.queue, "enqueue").mockResolvedValue("full");
+      const refused = await prepare({
+        monitor: conversationMonitor({
+          endRule: QUIET_ONLY,
+          preconditions: REFUSING_PRECONDITIONS,
+        }),
+        harness: other,
+        attempt: 1,
+        overrides: command,
+      });
+
+      expect(first.deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
+      expect(await queued(harness)).toEqual([]);
+      expect(refused.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+    });
+  });
+
   describe("when a trace's own quiet end runs after the quiet minutes", () => {
     /** @scenario "The quiet command queues the conversation's end on its last trace" */
     it("queues that trace as the conversation's end", async () => {
