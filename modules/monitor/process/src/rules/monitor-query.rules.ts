@@ -13,6 +13,7 @@ import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
 import {
   MONITOR_PERIOD_PARAMETERS,
   monitorEndRuleSchema,
+  queryRunsAsPreconditions,
   monitorScheduleSchema,
   type Monitor,
   type MonitorEndRule,
@@ -37,8 +38,20 @@ export type MonitorQueryState = Readonly<{
  * query, which only the editor's runtime reads. Topic clustering at batch level keeps running,
  * since a moved project's topics come from it (ADR-266).
  */
-export function waitsForEditor(monitor: Pick<Monitor, "query" | "level" | "checkType">): boolean {
-  if (!monitor.query) return false;
+export function waitsForEditor(
+  monitor: Pick<
+    Monitor,
+    | "query"
+    | "level"
+    | "checkType"
+    | "executionMode"
+    | "preconditions"
+    | "dailyCapUsd"
+    | "endRule"
+    | "schedule"
+  >,
+): boolean {
+  if (!monitor.query || queryRunsAsPreconditions(monitor)) return false;
   return !(monitor.level === "batch" && monitor.checkType === TOPIC_CLUSTERING_EVALUATOR_TYPE);
 }
 

@@ -2,7 +2,7 @@
  * @vitest-environment node
  * A trace-level monitor's stored match plan deciding which settled traces it judges. ADR-239.
  */
-import type { MonitorMatchPlan } from "@langwatch/monitor-contract";
+import { MONITOR_MOVED_QUERY, type MonitorMatchPlan } from "@langwatch/monitor-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { QUERY_MATCH_SKIP } from "../rules/evaluation-query-match.rules.ts";
@@ -92,6 +92,45 @@ describe("a trace-level monitor with a stored match plan", () => {
       expect(events).toEqual([]);
       expect(deps.traces.getEvaluationSpans).not.toHaveBeenCalled();
       expect(harness.traces.findSummary).not.toHaveBeenCalled();
+      expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A query the upgrade moved from empty preconditions runs on them without the flag" */
+    it("runs the upgrade's every-trace query on its preconditions without the flag", async () => {
+      const harness = matchHarness({ flag: false });
+
+      const { deps } = await prepare({
+        monitor: {
+          ...queryMonitor({ plan: planOf([]), query: MONITOR_MOVED_QUERY }),
+          executionMode: "ON_MESSAGE",
+          preconditions: [],
+        },
+        harness,
+        attempt: 1,
+      });
+
+      expect(deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
+      expect(harness.traces.findSummary).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A query the upgrade moved from empty preconditions runs on them without the flag" */
+    it("still judges nothing without the flag for a query the editor wrote", async () => {
+      const harness = matchHarness({ flag: false });
+
+      const { deps, events } = await prepare({
+        monitor: {
+          ...queryMonitor({
+            plan: planOf([CHANNEL_WEB]),
+            query: MONITOR_MOVED_QUERY + "\nWHERE x",
+          }),
+          executionMode: "ON_MESSAGE",
+          preconditions: [],
+        },
+        harness,
+        attempt: 2,
+      });
+
+      expect(events).toEqual(skippedBecause(QUERY_MATCH_SKIP.editorOff));
       expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
     });
 

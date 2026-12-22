@@ -287,6 +287,14 @@ Feature: An online evaluation is defined by a LangWatchQL query
     And a topic clustering batch evaluation is not marked, since it keeps running
     And a write that sends a query is refused with query_fields_unavailable
 
+  @unit
+  Scenario: A moved query runs as its preconditions while the editor flag is off
+    Given a project with release_online_evaluations_editor off
+    And a trace-level online evaluation whose query is the every-trace query the upgrade wrote from its empty preconditions
+    When it is read
+    Then it is not marked as waiting for the editor
+    And the same query saved with a daily cap, or any other query, is still marked
+
   @integration
   Scenario: Without the flag the list shows an evaluation that needs the new editor
     Given a project with release_online_evaluations_editor off

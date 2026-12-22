@@ -1,7 +1,11 @@
 import type { MappingState } from "@langwatch/dataset-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import { monitorRunsAfterOf, type MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import {
+  monitorRunsAfterOf,
+  queryRunsAsPreconditions,
+  type MonitorWithEvaluator,
+} from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
@@ -63,6 +67,12 @@ type EvaluationQueryMatchDeps = Readonly<{
 
 const PRECONDITIONS: EvaluationQueryMatch = { kind: "preconditions" };
 
+/** The preconditions are not what the query says, unless the upgrade wrote it from them. */
+function withoutEditor(monitor: MonitorWithEvaluator): EvaluationQueryMatch {
+  if (queryRunsAsPreconditions(monitor)) return PRECONDITIONS;
+  return { kind: "unmatched", reason: QUERY_MATCH_SKIP.editorOff };
+}
+
 /** One command's read of the micro-batch flag: asked at most once, then the same answer. */
 export type MicrobatchFlagRead = Readonly<{ isOn: () => Promise<boolean> }>;
 
@@ -111,10 +121,7 @@ export class EvaluationQueryMatchService {
     }
     if (runsQueryEngine(monitor)) return this.decideDeterministic({ data, monitor, flag });
     if (!monitor.query) return PRECONDITIONS;
-    // The preconditions are not what the query says, and the editor saves them empty.
-    if (!(await this.editorFlag.isOn(data.tenantId))) {
-      return { kind: "unmatched", reason: QUERY_MATCH_SKIP.editorOff };
-    }
+    if (!(await this.editorFlag.isOn(data.tenantId))) return withoutEditor(monitor);
     if (!monitor.matchPlan || monitor.level !== "trace") return PRECONDITIONS;
     const plan = arrivingTracePlan(monitor.matchPlan);
     if (plan.kind === "streaming") return this.matchSettledTrace({ data, plan });
