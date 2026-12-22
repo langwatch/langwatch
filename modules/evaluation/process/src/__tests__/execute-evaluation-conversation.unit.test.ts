@@ -493,6 +493,35 @@ describe("a conversation-level online evaluation", () => {
     });
 
     /** @scenario "A matched quiet end goes back to the thread path when the flag turned off" */
+    it("drops the quiet end when the end attribute's command already judged that end", async () => {
+      const mark = markOver();
+      const monitor = conversationMonitor({ endRule: ATTRIBUTE_OR_QUIET });
+      const end = { threadId: CONVERSATION, conversation: ENDED, microbatch: MATCHED };
+      const on = matchHarness({ withMicrobatch: true, conversationMarks: mark.service });
+      const off = matchHarness({
+        withMicrobatch: true,
+        flag: false,
+        conversationMarks: mark.service,
+      });
+
+      const marked = await prepare({
+        monitor,
+        harness: on,
+        attempt: 1,
+        overrides: { ...end, evaluationId: "evaluation-arrival" },
+      });
+      const quiet = await prepare({
+        monitor,
+        harness: off,
+        attempt: 1,
+        overrides: { ...end, evaluationId: "evaluation-quiet", threadIdleTimeout: QUIET_SECONDS },
+      });
+
+      expect(marked.deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
+      expect(quiet.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A matched quiet end goes back to the thread path when the flag turned off" */
     it("checks the stored preconditions on the thread path", async () => {
       const harness = matchHarness({ withMicrobatch: true, flag: false });
       const monitor = conversationMonitor({

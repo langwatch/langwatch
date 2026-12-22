@@ -309,6 +309,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
     id: string;
     projectId: string;
     revision: Instant;
+    readCheckType: string;
     checkType: string;
     query?: Readonly<{
       statement: string;
@@ -318,6 +319,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
   }): Promise<boolean> {
     const row = this.#find(input);
     if (row?.updatedAt.getTime() !== input.revision.epochMilliseconds) return false;
+    if (row.checkType !== input.readCheckType) return false;
     if (input.query && row.query != null) return false;
     row.checkType = input.checkType;
     if (input.query) {

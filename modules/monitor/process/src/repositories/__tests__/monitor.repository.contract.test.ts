@@ -474,22 +474,31 @@ function contractCases(backend: Backend): void {
       const moved = await backend.repository().recordMove({
         ...key,
         revision,
+        readCheckType: written.checkType,
         checkType: "langevals/llm_boolean",
         query,
+      });
+      const movedBefore = await backend.repository().recordMove({
+        ...key,
+        revision,
+        readCheckType: written.checkType,
+        checkType: "langevals/llm_score",
       });
       const overStored = await backend.repository().recordMove({
         ...key,
         revision,
+        readCheckType: "langevals/llm_boolean",
         checkType: "langevals/llm_boolean",
         query: { ...query, statement: "SELECT TraceId FROM traces" },
       });
       const stale = await backend.repository().recordMove({
         ...key,
         revision: fromDate(new Date(written.updatedAt.getTime() - 1_000)),
+        readCheckType: "langevals/llm_boolean",
         checkType: "langevals/llm_score",
       });
 
-      expect([moved, overStored, stale]).toEqual([true, false, false]);
+      expect([moved, movedBefore, overStored, stale]).toEqual([true, false, false, false]);
       const after = await backend.repository().findById(key);
       expect(after).toMatchObject({
         checkType: "langevals/llm_boolean",

@@ -163,6 +163,7 @@ export class MonitorMoveService {
       id: monitor.id,
       projectId: monitor.projectId,
       revision: fromDate(monitor.updatedAt),
+      readCheckType: monitor.checkType,
       checkType: checkTypeAfter,
       ...(writesQuery && query.columns ? { query: query.columns } : {}),
     });

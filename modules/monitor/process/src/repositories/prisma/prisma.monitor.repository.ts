@@ -433,6 +433,7 @@ export class PrismaMonitorRepository
     id: string;
     projectId: string;
     revision: Instant;
+    readCheckType: string;
     checkType: string;
     query?: Readonly<{
       statement: string;
@@ -448,6 +449,7 @@ export class PrismaMonitorRepository
         id: input.id,
         projectId: input.projectId,
         updatedAt: revision,
+        checkType: input.readCheckType,
         ...(query ? { query: null } : {}),
       },
       data: {
