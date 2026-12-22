@@ -4,6 +4,7 @@
  */
 import { DesignSystemProvider } from "@langwatch/design-system/provider";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
@@ -35,6 +36,16 @@ vi.mock("../../../../../behavior/lent-edit-model-provider-form.tsx", () => ({
     </div>
   ),
 }));
+
+// The line lands whole, so no assertion waits on typing speed under a loaded runner.
+vi.mock("../typewriter.tsx", () => {
+  return {
+    Typewriter: ({ segments, onDone }: { segments: { text: string }[]; onDone?: () => void }) => {
+      useEffect(() => onDone?.(), [onDone]);
+      return <span data-typewriter-done="true">{segments.map((s) => s.text).join("")}</span>;
+    },
+  };
+});
 
 import { ProviderScreen } from "../provider-screen.tsx";
 
