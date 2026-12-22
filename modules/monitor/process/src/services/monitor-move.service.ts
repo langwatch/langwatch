@@ -41,8 +41,8 @@ function evaluatorTypeOr(input: { version: Evaluator; fallback: string }): strin
 }
 
 /**
- * Moves an organization's online evaluations onto LangWatch engines and, where the preconditions
- * judge every trace, onto the query that judges the same traces. Never touches enabled,
+ * Moves an organization's online evaluations onto LangWatch engines and onto the every-trace or
+ * every-conversation query, the preconditions applied after it. Never touches enabled,
  * preconditions, mappings, sample or parameters; a second pass changes nothing.
  * @see modules/monitor/specs/monitor-move-to-queries.feature
  */
@@ -165,6 +165,7 @@ export class MonitorMoveService {
         outcome: "held",
         reason: "changed_during_move",
         statement: query.report.statement,
+        notes: query.report.notes,
       },
     };
   }
@@ -213,16 +214,22 @@ export class MonitorMoveService {
   }> {
     const { pass, monitor, version } = input;
     const decision = classifyMonitorMove({ ...monitor, evaluator: version ?? null });
-    if (decision.outcome !== "mapped") return { outcome: decision.outcome, report: decision };
+    const { notes } = decision;
+    if (decision.outcome !== "mapped") {
+      const { outcome, reason, statement } = decision;
+      return { outcome, report: { outcome, reason, statement, notes } };
+    }
     const columns = await this.deps.queries.movedQueryColumns({
       projectId: monitor.projectId,
       query: decision.statement,
+      endRule: decision.endRule,
     });
+    const { statement } = columns;
     if (pass.hold) {
-      const report = { outcome: "held" as const, reason: pass.hold, statement: columns.statement };
+      const report = { outcome: "held" as const, reason: pass.hold, statement, notes };
       return { outcome: report.outcome, report };
     }
-    const report = { outcome: "mapped" as const, reason: null, statement: columns.statement };
+    const report = { outcome: "mapped" as const, reason: null, statement, notes };
     return { outcome: report.outcome, report, columns };
   }
 }

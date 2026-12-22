@@ -21,7 +21,7 @@ function itemOf(overrides: Partial<MonitorMoveItem> & { monitorId: string }): Mo
     checkTypeAfter: "langevals/llm_boolean",
     engine: null,
     engineReason: null,
-    query: { outcome: "mapped", reason: null, statement: "SELECT TraceId FROM traces" },
+    query: { outcome: "mapped", reason: null, statement: "SELECT TraceId FROM traces", notes: [] },
     ...overrides,
   };
 }
@@ -87,9 +87,19 @@ describe("org.online_evaluations_move", () => {
             labelsMoved: [],
             labelsLeft: [],
           },
-          query: { outcome: "left", reason: "not_online", statement: null },
+          query: { outcome: "left", reason: "not_online", statement: null, notes: [] },
         }),
         itemOf({ monitorId: "m3", evaluatorId: null, engineReason: "no_evaluator_row" }),
+        itemOf({
+          monitorId: "m4",
+          level: "thread",
+          query: {
+            outcome: "mapped",
+            reason: null,
+            statement: "SELECT TraceId,\n  ConversationId\nFROM conversations",
+            notes: ["conversation_late_end", "conversation_end_by_time"],
+          },
+        }),
       ],
     });
 
@@ -109,6 +119,7 @@ describe("org.online_evaluations_move", () => {
           version: null,
         },
         queryOutcome: "mapped",
+        queryNotes: [],
         level: "trace",
         executionMode: "ON_MESSAGE",
         enabled: true,
@@ -128,6 +139,13 @@ describe("org.online_evaluations_move", () => {
         evaluatorId: null,
         engineOutcome: null,
         engineReason: "no_evaluator_row",
+      }),
+      expect.objectContaining({
+        monitorId: "m4",
+        level: "thread",
+        queryOutcome: "mapped",
+        queryReason: null,
+        queryNotes: ["conversation_late_end", "conversation_end_by_time"],
       }),
     ]);
   });
@@ -174,6 +192,7 @@ describe("org.online_evaluations_move", () => {
             outcome: "already_has_query",
             reason: null,
             statement: "SELECT TraceId FROM traces WHERE Metadata['user'] = 'jane@acme.test'",
+            notes: [],
           },
         }),
       ],

@@ -15,7 +15,12 @@ import {
   conversationEndCheckOf,
 } from "../rules/evaluation-conversation.rules.ts";
 import { isEvaluationSampled } from "../rules/evaluation-sampling.rules.ts";
-import { matchHarness, prepare, queryMonitor } from "./support/evaluation-query-match.fixtures.ts";
+import {
+  matchHarness,
+  prepare,
+  queryMonitor,
+  REFUSING_PRECONDITIONS,
+} from "./support/evaluation-query-match.fixtures.ts";
 
 const PROJECT = "project-evaluation-test";
 const MONITOR = "monitor-test";
@@ -37,7 +42,12 @@ const ATTRIBUTE_OR_QUIET: MonitorEndRule = { ...ON_ATTRIBUTE, quietMinutes: 30 }
 const QUIET_SECONDS = 30 * 60;
 
 function conversationMonitor(
-  input: { endRule?: MonitorEndRule; query?: string; sample?: number } = {},
+  input: {
+    endRule?: MonitorEndRule;
+    query?: string;
+    sample?: number;
+    preconditions?: unknown;
+  } = {},
 ) {
   const endRule = input.endRule ?? ON_ATTRIBUTE;
   return queryMonitor({
@@ -45,6 +55,7 @@ function conversationMonitor(
     query: input.query ?? QUERY,
     endRule,
     ...(input.sample === undefined ? {} : { sample: input.sample }),
+    ...(input.preconditions === undefined ? {} : { preconditions: input.preconditions }),
     plan: deriveMonitorMatchPlan({
       level: "conversation",
       conditions: [],
@@ -224,7 +235,10 @@ describe("a conversation-level online evaluation", () => {
     /** @scenario "Without the flag a marked arrival is dropped and the thread path runs as before" */
     it("drops a marked arrival and judges the thread command on its preconditions", async () => {
       const harness = matchHarness({ withMicrobatch: true, flag: false });
-      const monitor = conversationMonitor({ endRule: ATTRIBUTE_OR_QUIET });
+      const monitor = conversationMonitor({
+        endRule: ATTRIBUTE_OR_QUIET,
+        preconditions: REFUSING_PRECONDITIONS,
+      });
 
       const arrival = await prepare({
         monitor,

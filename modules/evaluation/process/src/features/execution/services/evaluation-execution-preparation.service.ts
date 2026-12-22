@@ -96,6 +96,29 @@ function resolvedVersionOf(monitor: Monitor): ResolvedEvaluatorVersion {
   };
 }
 
+/** The drop a trace the preconditions refuse records, on either path. */
+export const PRECONDITIONS_NOT_MET = "Preconditions not met";
+
+/**
+ * Whether a match still answers to the stored preconditions: every match the arriving trace or
+ * conversation end makes, never a batch item, which carries no trace fields to check them on.
+ */
+function appliesPreconditions(input: {
+  data: ExecuteEvaluationCommandData;
+  match: EvaluationQueryMatch;
+}): boolean {
+  return input.match.kind === "matched" && !input.data.batch;
+}
+
+/** Preconditions that hold for every trace without reading it. */
+function isEmptyPreconditions(preconditions: unknown): boolean {
+  return (
+    preconditions === null ||
+    preconditions === undefined ||
+    (Array.isArray(preconditions) && preconditions.length === 0)
+  );
+}
+
 /** A micro-batch match dropped because the revision it matched at no longer runs. */
 function goneRevision({ data, reason }: { data: ExecuteEvaluationCommandData; reason: string }): {
   kind: "gone";
@@ -204,15 +227,18 @@ export class EvaluationExecutionPreparationService {
       return drop("Evaluator required fields not met");
     }
 
+    // A match answers to the stored preconditions too, as the old path does (ADR-271).
+    if (appliesPreconditions({ data, match }) || match.kind !== "matched") {
+      if (!(await this.preconditionsMet({ data, monitor, spans }))) {
+        return drop(PRECONDITIONS_NOT_MET);
+      }
+    }
+
     if (match.kind === "matched") {
       return {
         kind: "ready",
         value: await this.readyEvaluation({ data, monitor, resolvedVersion, isHistorical }),
       };
-    }
-
-    if (!(await this.preconditionsMet({ data, monitor, spans }))) {
-      return drop("Preconditions not met");
     }
 
     return { kind: "ready", value: await this.readyEvaluation({ data, monitor, resolvedVersion }) };
@@ -242,6 +268,16 @@ export class EvaluationExecutionPreparationService {
       return { kind: "reported-skip", details: match.reason, resolved: resolvedVersion };
     }
     if (match.kind !== "matched" || !match.variables) return null;
+    if (appliesPreconditions({ data, match }) && !isEmptyPreconditions(monitor.preconditions)) {
+      const spans = await this.deps.traces.getEvaluationSpans({
+        tenantId: data.tenantId,
+        traceId: data.traceId,
+        occurredAtMs: data.occurredAt,
+      });
+      if (!(await this.preconditionsMet({ data, monitor, spans }))) {
+        return { kind: "drop", reason: PRECONDITIONS_NOT_MET, resolved: resolvedVersion };
+      }
+    }
     const ready = await this.readyEvaluation({ data, monitor, resolvedVersion, isHistorical });
     return { kind: "ready", value: { ...ready, variables: match.variables } };
   }

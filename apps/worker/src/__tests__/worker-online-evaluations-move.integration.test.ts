@@ -12,6 +12,7 @@ import {
 } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import {
+  MONITOR_MOVED_CONVERSATION_QUERY,
   MONITOR_QUERY_MOVE_LEFT_REASONS,
   MonitorApi,
   monitorMoveReportSchema,
@@ -57,11 +58,13 @@ async function seedPreviousRelease(application: Application) {
     preconditions = [],
     level = "trace",
     executionMode = "ON_MESSAGE",
+    threadIdleTimeout,
   }: {
     checkType: string;
     preconditions?: unknown;
     level?: "trace" | "thread";
     executionMode?: "ON_MESSAGE" | "AS_GUARDRAIL";
+    threadIdleTimeout?: number;
   }) => {
     const evaluator = await evaluators.createWithDefaults({
       id: generate("evaluator").toString(),
@@ -80,6 +83,7 @@ async function seedPreviousRelease(application: Application) {
       executionMode,
       evaluatorId: evaluator.id,
       level,
+      ...(threadIdleTimeout === undefined ? {} : { threadIdleTimeout }),
     });
   };
   for (const checkType of types) await online({ checkType });
@@ -88,6 +92,7 @@ async function seedPreviousRelease(application: Application) {
     checkType: judge,
     preconditions: [{ field: "input", rule: "contains", value: "refund" }],
   });
+  await online({ checkType: judge, level: "thread", threadIdleTimeout: 300 });
   await online({ checkType: judge, level: "thread" });
   await online({ checkType: judge, executionMode: "AS_GUARDRAIL" });
   return { organizationId: organization.id, projectId: project.id, types };
@@ -142,30 +147,36 @@ describe.skipIf(!liveStoresConfigured)(
       it("moves every evaluator or leaves it with a reason, and every query maps or is left", () => {
         expect(first.status).toBe("finalized");
         expect(first.report.held).toEqual([]);
-        expect(first.report.items).toHaveLength(seeded.types.length + 3);
+        expect(first.report.items).toHaveLength(seeded.types.length + 4);
         expect(new Set(first.report.items.map((item) => item.checkTypeBefore))).toEqual(
           new Set(seeded.types),
         );
-        for (const item of first.report.items) {
+        const engineLeftReasons: readonly string[] = EVALUATOR_ENGINE_MOVE_LEFT_REASONS;
+        const queryLeftReasons: readonly string[] = MONITOR_QUERY_MOVE_LEFT_REASONS;
+        const unexplained = first.report.items.filter((item) => {
           const engine = item.engine;
-          expect(engine, item.checkTypeBefore).not.toBeNull();
-          if (engine?.outcome === "left") {
-            expect(EVALUATOR_ENGINE_MOVE_LEFT_REASONS).toContain(engine.reason);
-          } else {
-            expect(["moved", "already_moved"]).toContain(engine?.outcome);
-            expect(engine?.after?.engineKind, item.checkTypeBefore).toBeTruthy();
-          }
-          expect(item.enabled).toBe(true);
-          if (item.query.outcome === "left") {
-            expect(MONITOR_QUERY_MOVE_LEFT_REASONS).toContain(item.query.reason);
-          } else {
-            expect(["mapped", "already_has_query"]).toContain(item.query.outcome);
-          }
-        }
+          const engineExplained =
+            engine !== null &&
+            (engine.outcome === "left"
+              ? engineLeftReasons.includes(engine.reason ?? "")
+              : Boolean(engine.after?.engineKind));
+          const queryExplained =
+            item.query.outcome === "left"
+              ? queryLeftReasons.includes(item.query.reason ?? "")
+              : ["mapped", "already_has_query"].includes(item.query.outcome);
+          return !engineExplained || !queryExplained || !item.enabled;
+        });
+        expect(unexplained.map((item) => item.checkTypeBefore)).toEqual([]);
         const judges = first.report.items.filter(
           (item) => item.checkTypeBefore === "langevals/llm_boolean",
         );
-        expect(judges.filter((item) => item.query.outcome === "left")).toHaveLength(3);
+        expect(
+          judges.filter((item) => item.query.outcome === "left").map((item) => item.query.reason),
+        ).toEqual(expect.arrayContaining(["conversation_idle_timeout_missing", "not_online"]));
+        expect(judges.filter((item) => item.query.outcome === "left")).toHaveLength(2);
+        expect(
+          judges.filter((item) => item.query.statement === MONITOR_MOVED_CONVERSATION_QUERY),
+        ).toHaveLength(1);
       });
 
       /** @scenario "A second pass of both online evaluation move steps changes nothing" */

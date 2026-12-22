@@ -13,9 +13,10 @@
 
 > One line: the tenant step `evaluator:move-to-engines` gives every langevals evaluator it can move
 > exactly a LangWatch engine, as one new system version; the tenant step `monitor:move-to-queries`
-> gives every trace-level online evaluation with empty preconditions the query that judges the same
-> traces. Everything else is left as it is, with a reason in the report. Nothing is disabled,
-> nothing is re-judged, and only language detection changes how it is billed.
+> gives every online evaluation the every-trace query (trace level) or the conversation statement
+> with a quiet end (conversation level), and the runtime still checks the stored preconditions after
+> the query matches. What has no exact move is left, with a reason in the report. Nothing is
+> disabled, nothing is re-judged, and only language detection changes how it is billed.
 
 ## Context
 
@@ -42,15 +43,15 @@ every row the move writes, and so does this release with the editor flag turned 
    config names a langevals-run type. Native, code, workflow, `langwatch/query` and topic clustering
    evaluators are not candidates and are not reported.
 
-   | Type                                                                                      | Outcome                                                                    | Written version                                                                                                                  |
-   | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-   | `langevals/llm_boolean`, `llm_score`, `llm_category`                                      | moved                                                                      | same config; stored engine from `deriveEvaluatorEngine` (`llm_judge`, or `decision` when `settings.model` is a decision model)   |
-   | `presidio/pii_detection`                                                                  | moved                                                                      | same config and entity selection; stored engine `specialised` naming the type                                                    |
-   | `lingua/language_detection`                                                               | moved when the project has a decision model, else left `no_decision_model` | `langevals/llm_boolean` on the project's Instant Evals model, engine `decision` with `pass_fail`, one yes or no question (below) |
-   | `ragas/*`                                                                                 | left `ragas_port_pending`                                                  |                                                                                                                                  |
-   | `azure/*`, `openai/moderation`                                                            | left `billing_would_change`                                                |                                                                                                                                  |
-   | `langevals/exact_match`, `basic`, `valid_format`, `ragas/bleu_score`, `ragas/rouge_score` | left `no_exact_engine`                                                     |                                                                                                                                  |
-   | any other langevals type                                                                  | left `no_move_defined`                                                     |                                                                                                                                  |
+   | Type                                                                                      | Outcome                                                                       | Written version                                                                                                                  |
+   | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+   | `langevals/llm_boolean`, `llm_score`, `llm_category`                                      | moved                                                                         | same config; stored engine from `deriveEvaluatorEngine` (`llm_judge`, or `decision` when `settings.model` is a decision model)   |
+   | `presidio/pii_detection`                                                                  | moved when PII model access is `available`, else left `pii_model_unavailable` | same config and entity selection; stored engine `specialised` naming the type                                                    |
+   | `lingua/language_detection`                                                               | moved when Instant can run it, else left `instant_unavailable`; see below     | `langevals/llm_boolean` on the project's Instant Evals model, engine `decision` with `pass_fail`, one yes or no question (below) |
+   | `ragas/*`                                                                                 | left `ragas_port_pending`                                                     |                                                                                                                                  |
+   | `azure/*`, `openai/moderation`                                                            | left `billing_would_change`                                                   |                                                                                                                                  |
+   | `langevals/exact_match`, `basic`, `valid_format`, `ragas/bleu_score`, `ragas/rouge_score` | left `no_exact_engine`                                                        |                                                                                                                                  |
+   | any other langevals type                                                                  | left `no_move_defined`                                                        |                                                                                                                                  |
 
    Language detection asks "Is the output written in the same language as the input?" for
    `input_matches_output` (the default) and "Is the output written in <language>?" for
@@ -60,6 +61,17 @@ every row the move writes, and so does this release with the editor flag turned 
    EU-only providers, and a written provider would pin a route that is being replaced. The move
    writes the Instant model id only where every supported previous release can read and run it;
    otherwise the evaluator is left, so a rollback never meets a model id it does not know.
+
+   Language detection is left `instant_unavailable` when the project lists no decision model, its
+   own decision model is unavailable, or Instant is not configured
+   (`InstantEvalJudgeApi.isClassifierConfigured`). It is left `previous_release_cannot_read` unless
+   the rollback target reads `langwatch/instant-preview` (3.29.0 or later, langwatch/langwatch#9782).
+   The rollback target is the highest release in this install's upgrade ledger below the installed
+   one; an unreadable ledger reads as the oldest supported release (3.18.1). Cloud always moves.
+   PII moves only when `DataPrivacyApi.getPiiEvaluationAccess` (the picker's check: Enterprise
+   licence and PII model configured) answers `available`; `unknown` holds the organization
+   `pending`. An organization with any evaluator left `pii_model_unavailable`,
+   `instant_unavailable` or `previous_release_cannot_read` is held `person`, so a later pass moves it.
 
    `azure/*` and `openai/moderation` run today on the customer's own Azure or OpenAI key, and are
    mostly skipped without one. A model question would start judging and paying, so they stay.
@@ -81,34 +93,52 @@ every row the move writes, and so does this release with the editor flag turned 
    the evaluator moves (decision 2), `Monitor.checkType` follows the evaluator type of the version
    the monitor runs (label or latest), then the query:
 
-   | Monitor                                                                      | Query outcome                         |
-   | ---------------------------------------------------------------------------- | ------------------------------------- |
-   | trace level, `ON_MESSAGE`, preconditions `null` or `[]`                      | mapped to `MONITOR_MOVED_QUERY`       |
-   | trace level, `ON_MESSAGE`, a condition comparing text                        | left `case_insensitive_match`         |
-   | trace level, `ON_MESSAGE`, a regex condition                                 | left `regex_match`                    |
-   | trace level, `ON_MESSAGE`, a field the trace filter language has no form for | left `field_without_query_form`       |
-   | preconditions the runtime cannot parse (`{}` included)                       | left `preconditions_unreadable`       |
-   | conversation level                                                           | left `conversation_runtime_differs`   |
-   | `AS_GUARDRAIL`, `MANUALLY`                                                   | left `not_online`                     |
-   | a monitor with no evaluator row                                              | engine reported as `no_evaluator_row` |
+   | Monitor                                                                                   | Query outcome                                      |
+   | ----------------------------------------------------------------------------------------- | -------------------------------------------------- |
+   | trace level, `ON_MESSAGE`, readable preconditions (`null`, `[]` or rules)                 | mapped to `MONITOR_MOVED_QUERY`                    |
+   | conversation level, `ON_MESSAGE`, readable preconditions, idle timeout of N minutes       | mapped to `MONITOR_MOVED_CONVERSATION_QUERY`       |
+   | conversation level with a `null` or `0` idle timeout                                      | left `conversation_idle_timeout_missing`           |
+   | conversation level, idle timeout not whole minutes or over 7 days                         | left `conversation_idle_timeout_unsupported`       |
+   | preconditions the runtime cannot parse (`{}` included)                                    | left `preconditions_unreadable`                    |
+   | a daily cap, end rule or schedule already stored; an evaluator that runs the query engine | left `query_settings_present`, `runs_query_engine` |
+   | `AS_GUARDRAIL`, `MANUALLY`                                                                | left `not_online`                                  |
+   | a monitor with no evaluator row                                                           | engine reported as `no_evaluator_row`              |
 
-   The query is written through the monitor's own query write path as the system, so the match plan
-   is derived as every save derives it. `MONITOR_MOVED_QUERY` derives a version 2 streaming plan with
-   no condition and no variable, so an arriving trace runs it with the monitor's own mappings, the
-   same sampling and the same required-fields check. The move never touches `enabled`,
-   preconditions, mappings, sample or parameters.
+   `MONITOR_MOVED_QUERY` is `SELECT TraceId FROM traces`: a version 2 streaming plan with no
+   condition and no variable. `MONITOR_MOVED_CONVERSATION_QUERY` is
+   `SELECT TraceId, ConversationId FROM conversations` with the end rule
+   `{ onEndedAttribute: false, alsoEndsWhen: null, quietMinutes: threadIdleTimeout / 60 }`: a
+   `conversation_end` plan with no condition and no variable. Both keep the monitor's own mappings.
+   The query, end rule and plan are written through the monitor's own query write path as the
+   system. The move never touches `enabled`, preconditions, idle timeout, mappings, sample or
+   parameters.
 
-6. **The v1 exact set is empty preconditions only.** A precondition compares text ignoring case;
-   the trace filter language compares exactly, so a mapped query would match fewer traces. A regex
-   has no filter form. A conversation-level monitor runs on ADR-260's runtime, which judges each
-   end, samples by conversation and needs the micro-batch flag: no exact move exists. Each left kind
-   has a test with a trace the preconditions match and the exact filter would not. Micro-batch forms
-   proven against ClickHouse are a follow-up.
+6. **The preconditions stay, and the runtime checks them after the query matches.** After a
+   trace-level match (streaming, or a micro-batch match with variables) and after a matched
+   conversation end, the evaluation runtime calls the same `EvaluationPreconditionService.areMet` on
+   the same command data and spans the old path reads: the trace itself, or the conversation's end
+   trace. A refused trace drops with "Preconditions not met", recorded as the old path records it.
+   Batch items carry no trace fields and are never checked. Editor saves write `[]`, so an
+   editor-written query is judged by its plan alone. Since the trace-level query matches every
+   trace, a moved trace-level monitor decides every trace as before, with the flag on or off, at
+   any sample. A moved conversation-level monitor decides each end as the thread path did at a
+   sample of 1; the remaining differences are reported as notes on the moved item:
+   - `conversation_sample_subset` (sample below 1): the conversation path samples by conversation
+     id, the thread path by the last trace's id, so a different subset is judged.
+   - `conversation_late_end`: an end whose trace reaches ClickHouse after 3 micro-batch ticks is
+     lost; the thread path judged it from the command.
+   - `conversation_end_by_time`: the end fires at the latest trace by `OccurredAt`, not the last
+     one sent.
 
-7. **Query and preconditions stay equal after the move.** When a write changes preconditions
-   without sending a query, and the stored query equals the move's mapping of the stored
-   preconditions, monitor derives again: a new mapping is stored with its plan, no mapping clears
-   the query and the plan. An edit in the old drawer with the flag off never leaves a stale query.
+   A conversation with a `null` or `0` idle timeout stays: the thread path judges every trace of it.
+   With the editor flag off, a moved conversation-level monitor takes the thread path, sampled by
+   trace id, exactly as before.
+
+7. **The query stays the move's mapping after the move.** When a write without a query changes
+   the level, execution mode, preconditions or idle timeout, and the stored query and end rule are
+   the move's mapping before the write but not after it, the query, its end rule and its plan are
+   cleared, and the idle timeout stays as written. An edit in the old drawer with the flag off never
+   leaves a stale query or quiet end.
 
 8. **Rollout.** Both steps set `runsAutomaticallyOnSelfHosted: true`,
    `enrolledAutomatically: false` and `requiresOperatorConfirmation: false`.
@@ -127,10 +157,10 @@ every row the move writes, and so does this release with the editor flag turned 
 
 9. **The flag-off rule.** langwatch/langwatch#10865 makes a monitor with a query judge nothing
    while the editor flag is off. A moved monitor is the exception, decided by the monitor
-   contract's `queryRunsAsPreconditions`: the stored query equals `movedQueryOf` of the monitor's
-   own level, execution mode and preconditions, and no daily cap is set. Such a monitor runs on its
-   preconditions while the flag is off and is never marked as waiting for the editor. The
-   preconditions are an exact stand-in, by decision 6.
+   contract's `queryRunsAsPreconditions`: the stored query and end rule equal `movedQueryOf` of
+   the monitor's own level, execution mode, preconditions and idle timeout, and no daily cap or
+   schedule is set. Such a monitor runs on its preconditions while the flag is off and is never
+   marked as waiting for the editor. The preconditions are an exact stand-in, by decision 6.
 
 10. **Billing.**
     - `llm_*`: same judge, prompt, model and provider key. No change.
@@ -148,7 +178,8 @@ every row the move writes, and so does this release with the editor flag turned 
     (scope `org`, read only) answers the monitor step's dry run as a page: held projects, then each
     online evaluation with its engine outcome, types, engine kinds and versions before and after,
     query outcome, reasons and enabled state. Ids, types and reasons only: no names, no stored query
-    text, labels as a count and the versions left behind. After the step ran it answers
+    text, labels as a count and the versions left behind, and the
+    notes of decision 6. After the step ran it answers
     `already_moved` and `already_has_query`, so it doubles as the after-report.
 
 ## Rollback
@@ -156,9 +187,12 @@ every row the move writes, and so does this release with the editor flag turned 
 The previous release reads every row the move writes. A stored engine parses on its schema
 (`llm_judge`, `decision` and `specialised` are kinds it knows) and agrees with the legacy fields,
 which win on read. A moved language detection version is a plain `langevals/llm_boolean` on a
-decision model, which it runs. A moved monitor carries a query and plan it already reads; on the
-previous release, and on this one with the flag off, the monitor runs on its preconditions, which
-judge the same traces (decision 9).
+decision model, which it runs. A moved monitor carries a query, plan and end rule it already
+reads; on the previous release, and on this one with the flag off, the monitor runs on its
+preconditions, which judge the same traces (decision 9). The previous release does not check
+preconditions after a query matches (decision 6), so with the flag on it judges every trace, or
+every conversation end, of a moved monitor whose preconditions are not empty. A rollback on Cloud
+turns the editor flag off for moved organizations first.
 
 Rolling back the move itself is not needed and not offered: the old version stays, and pointing a
 label back at it restores the old evaluator. A monitor's query can be cleared by an edit; the
@@ -167,8 +201,10 @@ preconditions were never touched.
 ## Consequences
 
 - After the move on Cloud, langevals still serves `ragas/*`, `azure/*`, `openai/moderation`, the
-  exact string checks and unknown types, and every monitor whose preconditions are not empty. Each
-  is listed with its reason, so the remaining work before row 9.3 is a list, not a search.
+  exact string checks and unknown types. Each evaluator and monitor left is listed with its reason,
+  so the remaining work before row 9.3 is a list, not a search.
+- Preconditions stay a second filter behind every moved query. The editor's "Only when" block shows
+  them; removing them is a later decision.
 - Self-hosted installs move on upgrade with no operator action; their reports sit on the tenant
   records.
 - A project without a decision model keeps language detection on langevals until it has one; the

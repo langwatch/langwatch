@@ -32,6 +32,13 @@ import {
   type JudgeDraft,
   type JudgeWrite,
 } from "../model/online-evaluation-judge.ts";
+import {
+  keptConditionsIssueOf,
+  keptConditionsOf,
+  sentConditionsOf,
+  type KeptCondition,
+  type KeptConditions,
+} from "../model/online-evaluation-preconditions.ts";
 import type { EditorLevel } from "../model/online-evaluation-query-words.ts";
 import { hasSpanSlot, type TemplateStart } from "../model/online-evaluation-templates.ts";
 import { upstreamVariablesOf } from "../model/online-evaluation-upstream.ts";
@@ -68,6 +75,10 @@ export type OnlineEvaluationForm = Readonly<{
   /** The deploy label the evaluation follows; undefined follows the latest version. */
   label: string | undefined;
   setLabel: (label: string | undefined) => void;
+  /** The conditions an edit kept from its earlier setup; a new evaluation has none. */
+  conditions: KeptConditions;
+  /** Replaces the kept conditions; an empty list removes the Only when block. */
+  setConditions: (conditions: readonly KeptCondition[]) => void;
   issues: FormIssues;
   /** Whether the form itself can save; a refused query alone does not block a retry. */
   canSave: boolean;
@@ -104,7 +115,9 @@ function issuesOf({
   savedSample,
   queryRefusal,
   piiUnavailableReason,
+  conditions,
 }: {
+  conditions: KeptConditions;
   name: string;
   what: WhatToEvaluate;
   judge: JudgeDraft;
@@ -144,6 +157,7 @@ function issuesOf({
       what.isBatch || (sample > 0 && sample <= 1) || sample === savedSample
         ? undefined
         : "Sample between 1% and 100% of matches.",
+    conditions: keptConditionsIssueOf(conditions),
   };
 }
 
@@ -267,6 +281,7 @@ export function useOnlineEvaluationForm({
   const [sample, setSample] = useState(monitor?.sample ?? 1);
   const [dailyCap, setDailyCap] = useState(initialDailyCapOf({ monitor, start }));
   const [label, setLabel] = useState<string | undefined>(monitor?.evaluatorLabel ?? undefined);
+  const [conditions, setKeptConditions] = useState<KeptConditions>(() => keptConditionsOf(origin));
   const [hasAttempted, setHasAttempted] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
   // A new evaluation whose evaluator saved and whose online evaluation did not keeps that
@@ -324,6 +339,7 @@ export function useOnlineEvaluationForm({
     sample,
     savedSample: monitor?.sample,
     queryRefusal: undefined,
+    conditions,
   });
   // The server's refusal is shown on the query but never blocks a save: saving again rechecks it.
   const issues = withRefusal({ formIssues, refusal });
@@ -344,6 +360,7 @@ export function useOnlineEvaluationForm({
       evaluatorLabel: label ?? null,
     },
     label,
+    conditions,
     template: start?.ref,
     api,
     onSaved,
@@ -393,6 +410,8 @@ export function useOnlineEvaluationForm({
     setDailyCap,
     label,
     setLabel,
+    conditions,
+    setConditions: (next) => setKeptConditions({ kind: "list", conditions: next }),
     issues,
     canSave: !isBlocked,
     isSaving: isBusy,
@@ -511,6 +530,8 @@ type SaveWriter = Readonly<{
     evaluatorLabel: string | null;
   }>;
   label: string | undefined;
+  /** What an edit writes back as its preconditions; a new evaluation writes none. */
+  conditions: KeptConditions;
   /** The template a new evaluation's evaluator records. */
   template: TemplateStart["ref"] | undefined;
   api: ReturnType<typeof useSaveApi>;
@@ -783,7 +804,7 @@ async function saveEdit({
       ...writer.fields,
       checkType,
       id: saved.monitor.id,
-      preconditions: saved.preconditions,
+      preconditions: sentConditionsOf(writer.conditions),
       mappings: saved.monitor.mappings ?? { mapping: {}, expansions: [] },
       evaluatorId: saved.evaluatorId,
     });

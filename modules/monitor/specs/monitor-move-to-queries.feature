@@ -1,10 +1,11 @@
 Feature: The upgrade moves online evaluations onto LangWatch engines and queries
   The tenant step monitor:move-to-queries walks one organization at a time. For each online
   evaluation it moves its evaluator onto a LangWatch engine (EvaluatorApi.moveToEngines), lets the
-  stored check type follow the evaluator type of the version the monitor runs, and, only where the
-  preconditions judge every trace, writes the query that judges exactly the same traces. Everything
-  else stays on its preconditions with a reason. It never changes enabled, preconditions, mappings,
-  sample or parameters. ADR-271 (dev/docs/adr/271-online-evaluations-move-to-engines-and-queries.md).
+  stored check type follow the evaluator type of the version the monitor runs, and writes the
+  every-trace query (trace level) or the conversation statement with a quiet end (conversation
+  level). The preconditions stay and the runtime checks them after the query matches, so they never
+  block a move. What has no exact move stays with a reason. It never changes enabled, preconditions,
+  mappings, sample or parameters. ADR-271 (dev/docs/adr/271-online-evaluations-move-to-engines-and-queries.md).
 
   Background:
     Given an organization with a project holding online evaluations
@@ -24,18 +25,35 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     Then it is valid and derives a streaming plan with no conditions and no variables
 
   @unit
-  Scenario: Preconditions that do not judge every trace stay with a reason
-    Given trace-level online evaluations whose first precondition is metadata.user_id is "Alice", input matches_regex "^refund", input contains "refund", or the legacy {} some monitors stored
+  Scenario: A trace-level evaluation keeps its preconditions under the every-trace query
+    Given trace-level online evaluations whose preconditions compare text, match a regex or read input
     When the move runs for the organization
-    Then their queries stay empty
-    And the report leaves them with "case_insensitive_match", "regex_match", "field_without_query_form" and "preconditions_unreadable"
+    Then each gets the every-trace query and its preconditions are unchanged
+    And the report shows each as mapped with no notes
 
   @unit
-  Scenario: A conversation-level evaluation stays on its preconditions
-    Given an online evaluation at conversation level with empty preconditions
+  Scenario: Preconditions the runtime cannot read stay with a reason
+    Given a trace-level online evaluation storing the legacy {} or a rule the runtime does not parse
     When the move runs for the organization
     Then its query stays empty
-    And the report leaves it with the reason "conversation_runtime_differs"
+    And the report leaves it with "preconditions_unreadable"
+
+  @unit
+  Scenario: A conversation-level evaluation gets the conversation statement and a quiet end
+    Given an online evaluation at conversation level with preconditions and an idle timeout of 300 seconds
+    When the move runs for the organization
+    Then its query reads "SELECT TraceId, ConversationId FROM conversations" as the editor prints it
+    And its end rule ends the conversation after 5 quiet minutes, with no end attribute and no condition
+    And its match plan judges each conversation end with no conditions and no variables
+    And its preconditions, idle timeout and sample are unchanged
+    And the report notes "conversation_late_end" and "conversation_end_by_time", and "conversation_sample_subset" when the sample is below 1
+
+  @unit
+  Scenario: A conversation-level evaluation without an exact quiet end stays
+    Given conversation-level evaluations with no idle timeout, an idle timeout of 0, one that is not whole minutes, and one over 7 days
+    When the move runs for the organization
+    Then their queries stay empty
+    And the report leaves them with "conversation_idle_timeout_missing" or "conversation_idle_timeout_unsupported"
 
   @unit
   Scenario: Guardrails and manual evaluations are reported but get no query
@@ -112,23 +130,23 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     And the step keeps the organization pending so the next pass retries it
 
   @unit
-  Scenario: Editing the preconditions of a moved evaluation clears the moved query
-    Given a moved evaluation
-    When a write without a query sets preconditions that do not judge every trace
-    Then its query and match plan are cleared, with the editor flag on or off
-    And it runs on its new preconditions
+  Scenario: Editing a moved evaluation so the move would not map it clears the moved query
+    Given a moved trace-level and a moved conversation-level evaluation
+    When a write without a query sets preconditions the runtime cannot read, or changes the idle timeout
+    Then the query, its end rule and its match plan are cleared, with the editor flag on or off
+    And the idle timeout stays as written, so it runs on its preconditions on the thread path
 
   @unit
   Scenario: A write that keeps the preconditions keeps the moved query
     Given a moved evaluation
-    When a write without a query renames it and keeps its preconditions
+    When a write without a query renames it, or sets other preconditions the runtime reads
     Then its query and match plan stay as they were
 
   @unit
   Scenario: A moved query runs as its preconditions while the editor flag is off
-    Given a monitor whose query is the move's mapping of its own preconditions, with no daily cap
+    Given a monitor whose query and end rule are the move's mapping of its level, preconditions and idle timeout, with no daily cap
     Then queryRunsAsPreconditions is true for it
-    And it is false for a query the editor saved with a daily cap or other conditions
+    And it is false for a query the editor saved with a daily cap or other conditions, or an end rule the idle timeout does not give
 
   @unit
   Scenario: The move's classifier decides from a dumped monitor row alone
@@ -140,14 +158,14 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
   @unit
   Scenario: The report names ids, types and reasons only
     When the move runs for the organization
-    Then each report item carries the project, monitor and evaluator ids, the level, the execution mode, enabled, the check type before and after, the evaluator move item, and the query outcome with its reason and statement
+    Then each report item carries the project, monitor and evaluator ids, the level, the execution mode, enabled, the check type before and after, the evaluator move item, and the query outcome with its reason, statement and notes
     And no monitor or evaluator name
 
   @integration
   Scenario: The move's write on Postgres keeps everything else and refuses a stale revision
     Given a monitor row in Postgres without a query
     When the move records its check type and query at the row's revision
-    Then only the check type, query and match plan change and updatedAt stays
+    Then only the check type, query, match plan and end rule change and updatedAt stays
     And a second write at that revision, or one over a stored query, is refused
 
   @unit

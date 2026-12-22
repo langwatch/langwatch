@@ -16,6 +16,7 @@ import {
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
   MonitorNotFoundError,
+  type MonitorEndRule,
   type MonitorMatchPlan,
   type MonitorUsageCount,
   monitorEndRuleSchema,
@@ -433,7 +434,11 @@ export class PrismaMonitorRepository
     projectId: string;
     revision: Instant;
     checkType: string;
-    query?: Readonly<{ statement: string; matchPlan: MonitorMatchPlan }>;
+    query?: Readonly<{
+      statement: string;
+      matchPlan: MonitorMatchPlan;
+      endRule: MonitorEndRule | null;
+    }>;
   }): Promise<boolean> {
     const revision = toDate(input.revision);
     const { query } = input;
@@ -452,6 +457,7 @@ export class PrismaMonitorRepository
           ? {
               query: query.statement,
               matchPlan: jsonOrNull(query.matchPlan),
+              endRule: jsonOrNull(query.endRule),
             }
           : {}),
       },

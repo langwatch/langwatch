@@ -1,7 +1,7 @@
 /**
- * The upgrade's move of online evaluations onto queries: which preconditions map to a query that
- * judges exactly the same traces, the statement it writes, and what the move reports. Ids, types
- * and reasons only, never names (ADR-202).
+ * The upgrade's move of online evaluations onto queries: the statement each level moves to, which
+ * monitors stay on their preconditions, and what the move reports. Ids, types and reasons only,
+ * never names (ADR-202).
  * @see modules/monitor/specs/monitor-move-to-queries.feature
  */
 import {
@@ -13,25 +13,31 @@ import {
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import { monitorEndRuleSchema, type MonitorEndRule } from "./monitor-query.ts";
 import type { Monitor } from "./monitor.ts";
 
 /**
  * The statement the editor prints for "every trace" with no variables: its plan streams, has no
- * condition and keeps the monitor's own mappings, so it judges what empty preconditions judge.
+ * condition and keeps the monitor's own mappings. The preconditions still decide after it matches.
  */
 export const MONITOR_MOVED_QUERY = "SELECT TraceId\nFROM traces";
 
 /**
- * Why a monitor keeps running on its preconditions. A text rule compares ignoring case where the
- * trace filter language compares exactly; a regex has no filter form; `{}` and rule objects the
- * runtime cannot parse judge no trace today, so a query that matches would start judging.
+ * The statement the editor prints for "every conversation" with no variables: its plan judges each
+ * conversation end with the monitor's own mappings, the preconditions on the end trace.
+ */
+export const MONITOR_MOVED_CONVERSATION_QUERY =
+  "SELECT TraceId,\n  ConversationId\nFROM conversations";
+
+/**
+ * Why a monitor keeps running on its preconditions. Rule objects the runtime cannot parse (`{}`
+ * included) judge no trace today; a conversation without an idle timeout is judged on every
+ * trace, and one the end rule cannot hold in whole minutes up to 7 days has no exact end.
  */
 export const MONITOR_QUERY_MOVE_LEFT_REASONS = [
-  "case_insensitive_match",
-  "regex_match",
-  "field_without_query_form",
   "preconditions_unreadable",
-  "conversation_runtime_differs",
+  "conversation_idle_timeout_missing",
+  "conversation_idle_timeout_unsupported",
   "not_trace_level",
   "not_online",
   "runs_query_engine",
@@ -39,6 +45,19 @@ export const MONITOR_QUERY_MOVE_LEFT_REASONS = [
 ] as const;
 export const monitorQueryMoveLeftReasonSchema = z.enum(MONITOR_QUERY_MOVE_LEFT_REASONS);
 export type MonitorQueryMoveLeftReason = z.infer<typeof monitorQueryMoveLeftReasonSchema>;
+
+/**
+ * What a moved conversation-level monitor judges differently from the thread path (ADR-271):
+ * a sample below 1 keeps other conversations, an end that reaches ClickHouse after the end
+ * check's last tick is lost, and the end fires at the latest trace by time, not the last sent.
+ */
+export const MONITOR_QUERY_MOVE_NOTES = [
+  "conversation_sample_subset",
+  "conversation_late_end",
+  "conversation_end_by_time",
+] as const;
+export const monitorQueryMoveNoteSchema = z.enum(MONITOR_QUERY_MOVE_NOTES);
+export type MonitorQueryMoveNote = z.infer<typeof monitorQueryMoveNoteSchema>;
 
 /** Why a monitor the move would map was not written on this pass. */
 export const MONITOR_QUERY_MOVE_HELD_REASONS = [
@@ -49,7 +68,7 @@ export const MONITOR_QUERY_MOVE_HELD_REASONS = [
 export type MonitorQueryMoveHeldReason = (typeof MONITOR_QUERY_MOVE_HELD_REASONS)[number];
 
 export type MonitorMovedQuery =
-  | Readonly<{ kind: "mapped"; query: string }>
+  | Readonly<{ kind: "mapped"; query: string; endRule: MonitorEndRule | null }>
   | Readonly<{ kind: "left"; reason: MonitorQueryMoveLeftReason }>;
 
 /** The rule shape the evaluation runtime parses; anything else fails every trace there. */
@@ -61,49 +80,62 @@ const runtimePreconditionSchema = z.object({
   subkey: z.string().optional(),
 });
 
-/** Precondition fields the trace filter language has a field or attribute for. */
-const FIELDS_WITH_QUERY_FORM: ReadonlySet<string> = new Set([
-  "traces.origin",
-  "metadata.user_id",
-  "metadata.thread_id",
-  "metadata.customer_id",
-  "metadata.labels",
-  "metadata.prompt_ids",
-  "metadata.value",
-  "spans.model",
-  "topics.topics",
-  "topics.subtopics",
-]);
+const runtimePreconditionsSchema = z.array(runtimePreconditionSchema);
 
-/** Why a non-empty precondition list has no exact query, read from its first condition. */
-function leftReasonOf(first: unknown): MonitorQueryMoveLeftReason {
-  const parsed = runtimePreconditionSchema.safeParse(first);
-  if (!parsed.success) return "preconditions_unreadable";
-  if (parsed.data.rule === "matches_regex") return "regex_match";
-  return FIELDS_WITH_QUERY_FORM.has(parsed.data.field)
-    ? "case_insensitive_match"
-    : "field_without_query_form";
+/** Whether the runtime reads the preconditions: none, or a list of rules it parses. */
+function readsPreconditions(preconditions: unknown): boolean {
+  if (preconditions === null || preconditions === undefined) return true;
+  return runtimePreconditionsSchema.validate(preconditions);
+}
+
+/** The quiet-minutes end the thread path's idle timeout (in seconds) becomes, or why none. */
+function idleEndRuleOf(
+  threadIdleTimeout: number | null | undefined,
+): MonitorEndRule | MonitorQueryMoveLeftReason {
+  if (!threadIdleTimeout) return "conversation_idle_timeout_missing";
+  const endRule = monitorEndRuleSchema.safeParse({
+    onEndedAttribute: false,
+    alsoEndsWhen: null,
+    quietMinutes: threadIdleTimeout / 60,
+  });
+  return endRule.success ? endRule.data : "conversation_idle_timeout_unsupported";
 }
 
 /**
- * The query a monitor's preconditions move to, or why they stay. Only a trace-level online
- * evaluation whose preconditions hold for every trace (none, or an empty list) maps.
+ * The query a monitor moves to, or why it stays. Readable preconditions never block a move: the
+ * runtime applies them after the query matches, on the trace the old path reads (the trace, or
+ * the conversation's end trace), so the query only has to reach what the old path reached.
  */
 export function movedQueryOf(
-  monitor: Readonly<{ level: string; executionMode: string; preconditions: unknown }>,
+  monitor: Readonly<{
+    level: string;
+    executionMode: string;
+    preconditions: unknown;
+    threadIdleTimeout?: number | null | undefined;
+  }>,
 ): MonitorMovedQuery {
   if (monitor.executionMode !== "ON_MESSAGE") return { kind: "left", reason: "not_online" };
-  if (monitor.level === "thread" || monitor.level === "conversation") {
-    return { kind: "left", reason: "conversation_runtime_differs" };
+  if (!readsPreconditions(monitor.preconditions)) {
+    return { kind: "left", reason: "preconditions_unreadable" };
   }
-  if (monitor.level !== "trace") return { kind: "left", reason: "not_trace_level" };
-  const { preconditions } = monitor;
-  if (preconditions === null || preconditions === undefined) {
-    return { kind: "mapped", query: MONITOR_MOVED_QUERY };
+  if (monitor.level === "trace") {
+    return { kind: "mapped", query: MONITOR_MOVED_QUERY, endRule: null };
   }
-  if (!Array.isArray(preconditions)) return { kind: "left", reason: "preconditions_unreadable" };
-  if (preconditions.length === 0) return { kind: "mapped", query: MONITOR_MOVED_QUERY };
-  return { kind: "left", reason: leftReasonOf(preconditions[0]) };
+  if (monitor.level !== "thread" && monitor.level !== "conversation") {
+    return { kind: "left", reason: "not_trace_level" };
+  }
+  const endRule = idleEndRuleOf(monitor.threadIdleTimeout);
+  if (typeof endRule === "string") return { kind: "left", reason: endRule };
+  return { kind: "mapped", query: MONITOR_MOVED_CONVERSATION_QUERY, endRule };
+}
+
+/** What a moved monitor at this level judges differently from the path it left. */
+export function monitorMoveNotesOf(
+  monitor: Readonly<{ level: string; sample?: number | null | undefined }>,
+): MonitorQueryMoveNote[] {
+  if (monitor.level !== "thread" && monitor.level !== "conversation") return [];
+  const sampled = (monitor.sample ?? 1) < 1 ? (["conversation_sample_subset"] as const) : [];
+  return [...sampled, "conversation_late_end", "conversation_end_by_time"];
 }
 
 /**
@@ -116,6 +148,8 @@ const monitorMoveRowSchemaDefinition = z.object({
   preconditions: z.unknown(),
   checkType: z.string(),
   query: z.string().nullish(),
+  threadIdleTimeout: z.number().nullish(),
+  sample: z.number().nullish(),
   dailyCapUsd: z.number().nullish(),
   endRule: z.unknown().nullish(),
   schedule: z.unknown().nullish(),
@@ -128,19 +162,32 @@ export const monitorMoveRowSchema: MonitorMoveRowSchema = monitorMoveRowSchemaDe
 export type MonitorMoveRow = z.infer<typeof monitorMoveRowSchema>;
 
 export type MonitorMoveDecision =
-  | Readonly<{ outcome: "already_has_query"; reason: null; statement: null }>
-  | Readonly<{ outcome: "mapped"; reason: null; statement: string }>
-  | Readonly<{ outcome: "left"; reason: MonitorQueryMoveLeftReason; statement: null }>;
+  | Readonly<{ outcome: "already_has_query"; reason: null; statement: null; notes: readonly [] }>
+  | Readonly<{
+      outcome: "mapped";
+      reason: null;
+      statement: string;
+      endRule: MonitorEndRule | null;
+      notes: readonly MonitorQueryMoveNote[];
+    }>
+  | Readonly<{
+      outcome: "left";
+      reason: MonitorQueryMoveLeftReason;
+      statement: null;
+      notes: readonly [];
+    }>;
 
 /**
  * What the move does to one monitor's query, from the row alone: keep the query it has, write
- * the statement that judges the same traces, or leave it on its preconditions with a reason.
+ * the statement (and end rule) its level maps to, or leave it on its preconditions with a reason.
  * Pure, so a script can dry-run it over a dump; the upgrade step reads the same answer.
  */
 export function classifyMonitorMove(row: MonitorMoveRow): MonitorMoveDecision {
-  if (row.query) return { outcome: "already_has_query", reason: null, statement: null };
+  if (row.query) {
+    return { outcome: "already_has_query", reason: null, statement: null, notes: [] };
+  }
   const left = (reason: MonitorQueryMoveLeftReason) =>
-    ({ outcome: "left", reason, statement: null }) as const;
+    ({ outcome: "left", reason, statement: null, notes: [] }) as const;
   const moved = movedQueryOf(row);
   if (moved.kind === "left") return left(moved.reason);
   if ([row.dailyCapUsd, row.endRule, row.schedule].some((value) => value != null)) {
@@ -152,24 +199,45 @@ export function classifyMonitorMove(row: MonitorMoveRow): MonitorMoveDecision {
     (evaluator !== undefined &&
       (evaluatorRunsQueryEngine(evaluator) || evaluatorRunsTopicClustering(evaluator)));
   if (readsQuery) return left("runs_query_engine");
-  return { outcome: "mapped", reason: null, statement: moved.query };
+  return {
+    outcome: "mapped",
+    reason: null,
+    statement: moved.query,
+    endRule: moved.endRule,
+    notes: monitorMoveNotesOf(row),
+  };
+}
+
+/** Whether two stored end rules end a conversation the same way. */
+export function sameMonitorEndRule(
+  left: MonitorEndRule | null | undefined,
+  right: MonitorEndRule | null | undefined,
+): boolean {
+  if (!left || !right) return !left && !right;
+  return (
+    left.onEndedAttribute === right.onEndedAttribute &&
+    left.alsoEndsWhen === right.alsoEndsWhen &&
+    left.quietMinutes === right.quietMinutes
+  );
 }
 
 /**
- * Whether a monitor's query is the move's mapping of its own preconditions, with no daily cap,
- * end rule or schedule, so the preconditions judge exactly what the query does. It runs on its
- * preconditions while release_online_evaluations_editor is off, and never waits for the editor.
+ * Whether a monitor's query and end rule are the move's mapping of its own level, preconditions
+ * and idle timeout, with no daily cap or schedule, so the old path judges what it does. It runs on
+ * its preconditions while release_online_evaluations_editor is off, and never waits for the editor.
  */
 export function queryRunsAsPreconditions(
   monitor: Pick<Monitor, "level" | "executionMode" | "preconditions"> &
-    Partial<Pick<Monitor, "query" | "dailyCapUsd" | "endRule" | "schedule">>,
+    Partial<Pick<Monitor, "query" | "dailyCapUsd" | "endRule" | "schedule" | "threadIdleTimeout">>,
 ): boolean {
   if (!monitor.query) return false;
-  if ([monitor.dailyCapUsd, monitor.endRule, monitor.schedule].some((value) => value != null)) {
-    return false;
-  }
+  if ([monitor.dailyCapUsd, monitor.schedule].some((value) => value != null)) return false;
   const moved = movedQueryOf(monitor);
-  return moved.kind === "mapped" && moved.query === monitor.query;
+  return (
+    moved.kind === "mapped" &&
+    moved.query === monitor.query &&
+    sameMonitorEndRule(moved.endRule, monitor.endRule)
+  );
 }
 
 const monitorMoveQuerySchema = z
@@ -178,6 +246,8 @@ const monitorMoveQuerySchema = z
     reason: z.string().nullable(),
     /** The statement written, or the one a dry run or a held project would write. */
     statement: z.string().nullable(),
+    /** What a moved conversation-level monitor judges differently; empty otherwise. */
+    notes: z.array(monitorQueryMoveNoteSchema).readonly(),
   })
   .strict();
 

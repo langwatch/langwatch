@@ -9,7 +9,7 @@ Feature: Online evaluations move ops function
     Given ACME's online evaluations include a moved judge, one already moved and one left with a reason
     When the agent calls "org.online_evaluations_move"
     Then each evaluation carries its engine outcome, its reason when left, and the type, engine and version before and after
-    And its query outcome and reason, its level, execution mode and whether it is enabled
+    And its query outcome, reason and notes (a moved conversation-level one notes how it judges differently), its level, execution mode and whether it is enabled
     And the move ran as a dry run
 
   @unit

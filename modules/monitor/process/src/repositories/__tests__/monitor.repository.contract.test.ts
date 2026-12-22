@@ -423,12 +423,13 @@ function contractCases(backend: Backend): void {
     });
   });
 
-  describe("when the upgrade's move records a monitor's check type and query", () => {
+  describe("when the upgrade's move records a monitor's check type, query and end rule", () => {
+    const QUIET_END = { onEndedAttribute: false, alsoEndsWhen: null, quietMinutes: 5 };
     const MOVED_PLAN: MonitorMatchPlan = {
       version: 2,
-      mode: "streaming",
+      mode: "conversation_end",
       conditions: [],
-      end: null,
+      end: { onEndedAttribute: false, quietMinutes: 5, conditions: [] },
       reads: [],
       dependsOn: [],
       runsAfter: [],
@@ -440,7 +441,8 @@ function contractCases(backend: Backend): void {
       const written = await backend.repository().create(creation());
       const key = { id: written.id, projectId: backend.projectId() };
       const revision = fromDate(written.updatedAt);
-      const query = { statement: "SELECT TraceId\nFROM traces", matchPlan: MOVED_PLAN };
+      const statement = "SELECT TraceId,\n  ConversationId\nFROM conversations";
+      const query = { statement, matchPlan: MOVED_PLAN, endRule: QUIET_END };
 
       const moved = await backend.repository().recordMove({
         ...key,
@@ -464,8 +466,9 @@ function contractCases(backend: Backend): void {
       const after = await backend.repository().findById(key);
       expect(after).toMatchObject({
         checkType: "langevals/llm_boolean",
-        query: "SELECT TraceId\nFROM traces",
+        query: statement,
         matchPlan: MOVED_PLAN,
+        endRule: QUIET_END,
         updatedAt: written.updatedAt,
         enabled: written.enabled,
         preconditions: written.preconditions,

@@ -1,13 +1,14 @@
 /**
  * @vitest-environment node
- * A moved query stays its preconditions' mapping: a later write that sends no query and changes
- * them clears it, and the predicate the flag-off runtime honours recognises only a moved query.
+ * A moved query stays the move's mapping of the monitor: a later write that sends no query and
+ * changes what it maps from clears it, and the flag-off predicate recognises only a moved query.
  * @see modules/monitor/specs/monitor-move-to-queries.feature
  */
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import { realStatementDescriber } from "@langwatch/analytics-process/testing";
 import {
   deriveMonitorMatchPlan,
+  MONITOR_MOVED_CONVERSATION_QUERY,
   MONITOR_MOVED_QUERY,
   monitorSchema,
   queryRunsAsPreconditions,
@@ -31,6 +32,15 @@ const EVERY_TRACE_PLAN = deriveMonitorMatchPlan({
   endRule: null,
   endConditions: [],
 });
+const QUIET_END = { onEndedAttribute: false, alsoEndsWhen: null, quietMinutes: 5 };
+const CONVERSATION_END_PLAN = deriveMonitorMatchPlan({
+  level: "conversation",
+  conditions: [],
+  selections: [],
+  endRule: QUIET_END,
+  endConditions: [],
+});
+const ORIGIN_IS_APPLICATION = [{ field: "traces.origin", rule: "is", value: "application" }];
 
 function movedMonitor(overrides: Partial<Monitor> = {}): Monitor {
   return monitorSchema.parse({
@@ -57,10 +67,20 @@ function movedMonitor(overrides: Partial<Monitor> = {}): Monitor {
   });
 }
 
-function harness({ editor }: { editor: boolean }) {
-  const repository = MemoryMonitorRepository.create({
-    seed: [{ ...movedMonitor(), evaluator: null }],
+function movedConversation(overrides: Partial<Monitor> = {}): Monitor {
+  return movedMonitor({
+    level: "thread",
+    threadIdleTimeout: 300,
+    preconditions: ORIGIN_IS_APPLICATION,
+    query: MONITOR_MOVED_CONVERSATION_QUERY,
+    endRule: QUIET_END,
+    matchPlan: CONVERSATION_END_PLAN,
+    ...overrides,
   });
+}
+
+function harness({ editor, seed = movedMonitor() }: { editor: boolean; seed?: Monitor }) {
+  const repository = MemoryMonitorRepository.create({ seed: [{ ...seed, evaluator: null }] });
   const recoverySwitch = new FakeRecoverySwitch();
   recoverySwitch.onlineEvaluationsEditor = editor;
   const app = createMonitorTestApp({
@@ -73,22 +93,40 @@ function harness({ editor }: { editor: boolean }) {
 }
 
 describe("a moved query after a later write", () => {
-  /** @scenario "Editing the preconditions of a moved evaluation clears the moved query" */
+  /** @scenario "Editing a moved evaluation so the move would not map it clears the moved query" */
   it.each([false, true])(
-    "clears the query and plan when the preconditions stop judging every trace (editor %s)",
+    "clears a trace-level moved query when it becomes a guardrail (editor %s)",
     async (editor) => {
       const { app, stored } = harness({ editor });
 
       await app.patch({
         id: "monitor-moved",
         projectId: PROJECT,
-        changes: { preconditions: [{ field: "input", rule: "contains", value: "refund" }] },
+        changes: { executionMode: "AS_GUARDRAIL" },
+      });
+
+      expect(await stored()).toMatchObject({ query: null, matchPlan: null });
+    },
+  );
+
+  /** @scenario "Editing a moved evaluation so the move would not map it clears the moved query" */
+  it.each([false, true])(
+    "clears a conversation's query, end rule and plan when the idle timeout changes (editor %s)",
+    async (editor) => {
+      const { app, stored } = harness({ editor, seed: movedConversation() });
+
+      await app.patch({
+        id: "monitor-moved",
+        projectId: PROJECT,
+        changes: { threadIdleTimeout: 600 },
       });
 
       expect(await stored()).toMatchObject({
         query: null,
+        endRule: null,
         matchPlan: null,
-        preconditions: [{ field: "input", rule: "contains", value: "refund" }],
+        threadIdleTimeout: 600,
+        preconditions: ORIGIN_IS_APPLICATION,
       });
     },
   );
@@ -105,12 +143,35 @@ describe("a moved query after a later write", () => {
       matchPlan: EVERY_TRACE_PLAN,
     });
   });
+
+  /** @scenario "A write that keeps the preconditions keeps the moved query" */
+  it.each([false, true])(
+    "keeps them when other readable preconditions are written (editor %s)",
+    async (editor) => {
+      const { app, stored } = harness({ editor, seed: movedConversation() });
+      const preconditions = [{ field: "input", rule: "contains", value: "refund" }];
+
+      await app.patch({ id: "monitor-moved", projectId: PROJECT, changes: { preconditions } });
+
+      expect(await stored()).toMatchObject({
+        preconditions,
+        query: MONITOR_MOVED_CONVERSATION_QUERY,
+        endRule: QUIET_END,
+        matchPlan: CONVERSATION_END_PLAN,
+        threadIdleTimeout: 300,
+      });
+    },
+  );
 });
 
 describe("queryRunsAsPreconditions", () => {
   /** @scenario "A moved query runs as its preconditions while the editor flag is off" */
-  it("holds only for the move's mapping of the monitor's own preconditions", () => {
+  it("holds only for the move's mapping of the monitor's own level, preconditions and idle timeout", () => {
     expect(queryRunsAsPreconditions(movedMonitor())).toBe(true);
+    expect(queryRunsAsPreconditions(movedMonitor({ preconditions: ORIGIN_IS_APPLICATION }))).toBe(
+      true,
+    );
+    expect(queryRunsAsPreconditions(movedConversation())).toBe(true);
     expect(queryRunsAsPreconditions(movedMonitor({ preconditions: {} }))).toBe(false);
     expect(queryRunsAsPreconditions(movedMonitor({ dailyCapUsd: 5 }))).toBe(false);
     expect(queryRunsAsPreconditions(movedMonitor({ level: "thread" }))).toBe(false);
@@ -121,10 +182,12 @@ describe("queryRunsAsPreconditions", () => {
         movedMonitor({ query: "SELECT TraceId FROM traces WHERE TraceName = 'checkout'" }),
       ),
     ).toBe(false);
+    expect(queryRunsAsPreconditions(movedConversation({ threadIdleTimeout: 600 }))).toBe(false);
     expect(
       queryRunsAsPreconditions(
-        movedMonitor({ preconditions: [{ field: "input", rule: "contains", value: "a" }] }),
+        movedConversation({ endRule: { ...QUIET_END, onEndedAttribute: true } }),
       ),
     ).toBe(false);
+    expect(queryRunsAsPreconditions(movedConversation({ threadIdleTimeout: null }))).toBe(false);
   });
 });

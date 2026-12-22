@@ -5,9 +5,11 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
   summary and, when the plan needs them, its span names and types, bounded by tenant and trace id.
   A condition on another monitor's result waits for the micro-batch, since that run is usually not
   done when the trace settles. The query's variables fill the evaluator from what
-  the arriving trace already has. Sampling stays a hash of the monitor and trace ids. Monitors with
-  no query, monitors at conversation level and projects without the flag run on their
-  preconditions as before. ADR-239 (dev/docs/adr/239-online-evaluation-trace-matching.md).
+  the arriving trace already has. Sampling stays a hash of the monitor and trace ids. After the
+  plan matches, the stored preconditions are checked on the same trace with the same function the
+  old path uses (editor saves write none). Monitors with no query, monitors at conversation level
+  and projects without the flag run on their preconditions as before.
+  ADR-239 (dev/docs/adr/239-online-evaluation-trace-matching.md), ADR-271.
 
   Background:
     Given a project with release_online_evaluations_editor on
@@ -28,11 +30,19 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
     And no result is recorded for it
 
   @unit
-  Scenario: The plan decides instead of the preconditions
-    Given a trace-level monitor with a query whose old preconditions would refuse the trace
+  Scenario: An editor-saved query is judged by its plan alone
+    Given a trace-level monitor with a query and the empty preconditions every editor save writes
     And a settled trace that meets every condition of the plan
     When the evaluation is prepared
     Then it is ready to judge
+
+  @unit
+  Scenario: The stored preconditions still decide after the plan matches
+    Given a trace-level monitor with a query whose preconditions refuse the trace
+    And a settled trace that meets every condition of the plan, on arrival or as a micro-batch match with variables
+    When the evaluation is prepared
+    Then it is dropped because the preconditions were not met, recorded as the old path records it
+    And a batch item, which carries no trace fields, is never checked against them
 
   @unit
   Scenario: Without the flag the preconditions decide
@@ -163,6 +173,17 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
     Then both reach the same ready or drop decision with the same mappings for every trace
 
   @unit
-  Scenario: Each precondition the move leaves has a trace its closest filter decides differently
-    Given a precondition comparing ignoring case, a regex, a field without a filter form, and an unreadable list
-    Then for each there is a trace whose preconditions decision differs from what the closest exact filter decides
+  Scenario: A trace-level monitor moved with its preconditions decides as before
+    Given trace-level monitors with the preconditions the fleet stores: origin is a value on traces with and without an origin, metadata.value is a value under four key spellings and on list values, a gi regex on input and output, not_contains on a missing field, and spans.type
+    And the same monitors with the move's every-trace query and plan
+    When each trace is prepared for both, with release_online_evaluations_editor on and off, at a sample of 1 and of one half
+    Then both reach the same ready or drop decision, with the same recorded events, for every trace
+
+  @unit
+  Scenario: A conversation-level monitor moved with its preconditions decides each end as the thread path did
+    Given conversation-level monitors with the fleet's preconditions and an idle timeout
+    And the same monitors with the move's conversation statement and quiet-minutes end rule
+    When the thread path's delayed command and the micro-batch's matched end are prepared for the same end trace
+    Then both reach the same ready or drop decision, with the same mappings, at a sample of 1
+    And with release_online_evaluations_editor off the moved monitor takes the thread path, sampled by trace id
+    And below a sample of 1 the moved monitor samples by conversation id, so it keeps other conversations

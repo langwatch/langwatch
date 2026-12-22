@@ -21,6 +21,7 @@ import {
   type MonitorExecutionMode,
   type MonitorExperimentUpsertInput,
   type MonitorMappingState,
+  type MonitorEndRule,
   type MonitorMatchPlan,
   type MonitorBatchSchedule,
   type MonitorSummary,
@@ -308,7 +309,11 @@ export class MemoryMonitorRepository implements MonitorRepository {
     projectId: string;
     revision: Instant;
     checkType: string;
-    query?: Readonly<{ statement: string; matchPlan: MonitorMatchPlan }>;
+    query?: Readonly<{
+      statement: string;
+      matchPlan: MonitorMatchPlan;
+      endRule: MonitorEndRule | null;
+    }>;
   }): Promise<boolean> {
     const row = this.#find(input);
     if (row?.updatedAt.getTime() !== input.revision.epochMilliseconds) return false;
@@ -317,6 +322,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
     if (input.query) {
       row.query = input.query.statement;
       row.matchPlan = structuredClone(input.query.matchPlan);
+      row.endRule = structuredClone(input.query.endRule);
     }
     return true;
   }

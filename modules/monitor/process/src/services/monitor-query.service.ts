@@ -32,7 +32,7 @@ import {
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
-import { clearsMovedQuery, isEveryTracePlan } from "../rules/monitor-move.rules.ts";
+import { clearsMovedQuery, isMovedPlan } from "../rules/monitor-move.rules.ts";
 import {
   batchStatementIssues,
   conversationStatementIssues,
@@ -161,12 +161,7 @@ export class MonitorQueryService {
     unreadable?: readonly MonitorStoredQuerySetting[];
   }): Promise<MonitorQueryColumns> {
     const { projectId, existing } = input;
-    // A moved query its preconditions no longer map to is cleared, with or without the flag.
-    const clears = clearsMovedQuery({ existing, write: input.write });
-    const write = clears ? { ...input.write, query: null } : input.write;
-    const touched = WRITE_FIELDS.filter((field) => write[field] !== undefined);
-    if (write.level === "batch" && existing?.level !== "batch") touched.push("query");
-    const gated = clears ? touched.filter((field) => field !== "query") : touched;
+    const { write, touched, gated } = writeAfterMove({ write: input.write, existing });
     if (gated.length > 0 && !(await this.isEnabled(projectId))) {
       throw new MonitorQueryInvalidError(gated.map((field) => unavailable(field)));
     }
@@ -204,26 +199,28 @@ export class MonitorQueryService {
 
   /**
    * The query columns the upgrade's move writes as the system, whatever the editor flag says,
-   * with the plan derived as a member's save of that statement on a trace-level monitor without
-   * other query settings derives it. Refuses a plan that is not "every trace" (ADR-239).
+   * with the plan derived as a member's save of that statement and end rule derives it. Refuses a
+   * plan other than every trace, or every end of the rule, at conversation level (ADR-271).
    */
   async movedQueryColumns(input: {
     projectId: string;
     query: string;
-  }): Promise<{ statement: string; matchPlan: MonitorMatchPlan }> {
+    endRule: MonitorEndRule | null;
+  }): Promise<{ statement: string; matchPlan: MonitorMatchPlan; endRule: MonitorEndRule | null }> {
+    const { endRule } = input;
     const state: MonitorQueryState = {
-      level: "trace",
+      level: endRule ? "conversation" : "trace",
       query: input.query,
-      endRule: null,
+      endRule,
       schedule: null,
       dailyCapUsd: null,
     };
     const planned = await this.plan({ projectId: input.projectId, state });
     if ("issues" in planned) throw new MonitorQueryInvalidError(planned.issues);
-    if (!isEveryTracePlan(planned.matchPlan) || !planned.matchPlan) {
-      throw new Error("The moved query did not derive a streaming plan that matches every trace");
+    if (!planned.matchPlan || !isMovedPlan({ plan: planned.matchPlan, endRule })) {
+      throw new Error("The moved query did not derive the plan the move writes");
     }
-    return { statement: input.query, matchPlan: planned.matchPlan };
+    return { statement: input.query, matchPlan: planned.matchPlan, endRule };
   }
 
   /**
@@ -355,7 +352,12 @@ type MonitorQueryExisting = Pick<Monitor, "level" | MonitorQueryStateField> &
   Partial<
     Pick<
       Monitor,
-      "executionMode" | "checkType" | "evaluatorId" | "evaluatorLabel" | "preconditions"
+      | "executionMode"
+      | "checkType"
+      | "evaluatorId"
+      | "evaluatorLabel"
+      | "preconditions"
+      | "threadIdleTimeout"
     >
   >;
 
@@ -382,6 +384,50 @@ function writtenColumns(input: {
     ...(touched.includes("schedule") ? { schedule: state.schedule } : {}),
     ...(touched.includes("dailyCapUsd") ? { dailyCapUsd: state.dailyCapUsd } : {}),
     ...(ownsIdleTimeout ? { threadIdleTimeout: quietMinutes ? quietMinutes * 60 : null } : {}),
+  };
+}
+
+/**
+ * The write as stored, the query fields it touches, and those that need the editor flag: a moved
+ * query that no longer is the move's mapping is cleared with or without the flag (ADR-271).
+ */
+function writeAfterMove(input: {
+  write: MonitorWriteQueryFields;
+  existing: MonitorQueryExisting | undefined;
+}): {
+  write: MonitorWriteQueryFields;
+  touched: MonitorQueryStateField[];
+  gated: MonitorQueryStateField[];
+} {
+  const { existing } = input;
+  const clears = clearsMovedQuery({ existing, write: input.write });
+  const write = clears ? clearedMove({ write: input.write, existing }) : input.write;
+  const touched = WRITE_FIELDS.filter((field) => write[field] !== undefined);
+  if (write.level === "batch" && existing?.level !== "batch") touched.push("query");
+  const gated = clears
+    ? touched.filter((field) => field !== "query" && field !== "endRule")
+    : touched;
+  return { write, touched, gated };
+}
+
+/**
+ * A write that clears a moved query: the query and the end rule the move wrote go, and the idle
+ * timeout stays as written or stored, since the thread path reads it again.
+ */
+function clearedMove(input: {
+  write: MonitorWriteQueryFields;
+  existing: MonitorQueryExisting | undefined;
+}): MonitorWriteQueryFields {
+  const { write, existing } = input;
+  if (write.endRule !== undefined || !existing?.endRule) return { ...write, query: null };
+  return {
+    ...write,
+    query: null,
+    endRule: null,
+    threadIdleTimeout:
+      write.threadIdleTimeout === undefined
+        ? (existing.threadIdleTimeout ?? null)
+        : write.threadIdleTimeout,
   };
 }
 

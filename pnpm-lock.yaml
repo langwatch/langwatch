@@ -12306,6 +12306,12 @@ importers:
       '@langwatch/analytics-client':
         specifier: workspace:*
         version: link:../../analytics/client
+      '@langwatch/analytics-contract':
+        specifier: workspace:*
+        version: link:../../analytics/contract
+      '@langwatch/analytics-filters':
+        specifier: workspace:*
+        version: link:../../analytics/filters
       '@langwatch/api':
         specifier: workspace:*
         version: link:../../../packages/api

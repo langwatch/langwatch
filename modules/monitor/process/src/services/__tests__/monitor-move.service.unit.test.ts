@@ -10,6 +10,7 @@ import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { evaluatorOverMemory } from "@langwatch/evaluator-process/testing";
 import {
   MONITOR_MATCH_PLAN_VERSION,
+  MONITOR_MOVED_CONVERSATION_QUERY,
   MONITOR_MOVED_QUERY,
   monitorMoveReportSchema,
   monitorSchema,
@@ -144,6 +145,7 @@ describe("MonitorMoveService", () => {
         outcome: "mapped",
         reason: null,
         statement: MONITOR_MOVED_QUERY,
+        notes: [],
       });
     });
   });
@@ -163,14 +165,13 @@ describe("MonitorMoveService", () => {
     });
   });
 
-  describe("when the preconditions do not judge every trace", () => {
-    /** @scenario "Preconditions that do not judge every trace stay with a reason" */
-    it("leaves each on its preconditions with the reason of its first condition", async () => {
+  describe("when a trace-level evaluation has preconditions", () => {
+    /** @scenario "A trace-level evaluation keeps its preconditions under the every-trace query" */
+    it("writes the every-trace query and keeps each list of preconditions", async () => {
       const cases = {
         "monitor-case": [{ field: "metadata.user_id", rule: "is", value: "Alice" }],
         "monitor-regex": [{ field: "input", rule: "matches_regex", value: "^refund" }],
         "monitor-field": [{ field: "input", rule: "contains", value: "refund" }],
-        "monitor-legacy": {},
       };
       const seed = Object.entries(cases).map(([id, preconditions]) =>
         monitorRow({ id, preconditions }),
@@ -179,31 +180,123 @@ describe("MonitorMoveService", () => {
 
       const report = await move();
 
-      for (const { id } of seed) expect((await stored(id))?.query ?? null).toBeNull();
-      expect(seed.map(({ id }) => itemOf(report.items, id)?.query)).toEqual(
-        [
-          "case_insensitive_match",
-          "regex_match",
-          "field_without_query_form",
-          "preconditions_unreadable",
-        ].map((reason) => ({ outcome: "left", reason, statement: null })),
-      );
+      for (const { id, preconditions } of seed) {
+        expect(await stored(id)).toMatchObject({ query: MONITOR_MOVED_QUERY, preconditions });
+        expect(itemOf(report.items, id)?.query).toEqual({
+          outcome: "mapped",
+          reason: null,
+          statement: MONITOR_MOVED_QUERY,
+          notes: [],
+        });
+      }
     });
+  });
 
-    /** @scenario "A conversation-level evaluation stays on its preconditions" */
-    it("leaves a conversation-level evaluation on the thread runtime", async () => {
-      const { stored, move } = await harness({
-        seed: [monitorRow({ id: "monitor-thread", level: "thread" })],
-      });
+  describe("when the preconditions cannot be read", () => {
+    /** @scenario "Preconditions the runtime cannot read stay with a reason" */
+    it("leaves the legacy {} and an unparsed rule on their preconditions", async () => {
+      const seed = [
+        monitorRow({ id: "monitor-legacy", preconditions: {} }),
+        monitorRow({
+          id: "monitor-unparsed",
+          preconditions: [{ field: "input", rule: "starts_with", value: "a" }],
+        }),
+      ];
+      const { stored, move } = await harness({ seed });
 
       const report = await move();
 
-      expect((await stored("monitor-thread"))?.query ?? null).toBeNull();
-      expect(itemOf(report.items, "monitor-thread")?.query.reason).toBe(
-        "conversation_runtime_differs",
-      );
+      for (const { id } of seed) {
+        expect((await stored(id))?.query ?? null).toBeNull();
+        expect(itemOf(report.items, id)?.query).toEqual({
+          outcome: "left",
+          reason: "preconditions_unreadable",
+          statement: null,
+          notes: [],
+        });
+      }
+    });
+  });
+
+  describe("when a conversation-level evaluation has an idle timeout", () => {
+    /** @scenario "A conversation-level evaluation gets the conversation statement and a quiet end" */
+    it("writes the conversation statement, a quiet end and its plan, and nothing else", async () => {
+      const preconditions = [{ field: "traces.origin", rule: "is", value: "application" }];
+      const before = monitorRow({
+        id: "monitor-thread",
+        level: "thread",
+        threadIdleTimeout: 300,
+        preconditions,
+        sample: 0.1,
+      });
+      const { stored, move } = await harness({ seed: [before] });
+
+      const report = await move();
+
+      const after = await stored("monitor-thread");
+      expect(after).toMatchObject({
+        query: MONITOR_MOVED_CONVERSATION_QUERY,
+        endRule: { onEndedAttribute: false, alsoEndsWhen: null, quietMinutes: 5 },
+        matchPlan: {
+          version: 2,
+          mode: "conversation_end",
+          conditions: [],
+          variables: [],
+          dependsOn: [],
+          end: { onEndedAttribute: false, quietMinutes: 5, conditions: [] },
+        },
+        preconditions,
+        threadIdleTimeout: 300,
+        sample: 0.1,
+        enabled: before.enabled,
+        mappings: before.mappings,
+        updatedAt: before.updatedAt,
+      });
+      expect(itemOf(report.items, "monitor-thread")?.query).toEqual({
+        outcome: "mapped",
+        reason: null,
+        statement: MONITOR_MOVED_CONVERSATION_QUERY,
+        notes: ["conversation_sample_subset", "conversation_late_end", "conversation_end_by_time"],
+      });
     });
 
+    /** @scenario "A conversation-level evaluation gets the conversation statement and a quiet end" */
+    it("passes the real statement describer as a conversation statement", async () => {
+      const description = await realStatementDescriber().describeLangWatchQLStatement({
+        projectId: PROJECT,
+        sql: MONITOR_MOVED_CONVERSATION_QUERY,
+      });
+
+      expect(description.valid).toBe(true);
+      if (!description.valid) return;
+      expect(description.conditions).toEqual([]);
+      expect(description.selections.filter((selection) => selection.alias !== null)).toEqual([]);
+    });
+  });
+
+  describe("when a conversation-level evaluation has no exact quiet end", () => {
+    /** @scenario "A conversation-level evaluation without an exact quiet end stays" */
+    it("leaves it on the thread path with the reason", async () => {
+      const cases = {
+        "monitor-none": [null, "conversation_idle_timeout_missing"],
+        "monitor-seconds": [90, "conversation_idle_timeout_unsupported"],
+        "monitor-long": [8 * 24 * 3600, "conversation_idle_timeout_unsupported"],
+      } as const;
+      const seed = Object.entries(cases).map(([id, [threadIdleTimeout]]) =>
+        monitorRow({ id, level: "thread", threadIdleTimeout }),
+      );
+      const { stored, move } = await harness({ seed });
+
+      const report = await move();
+
+      for (const [id, [, reason]] of Object.entries(cases)) {
+        expect((await stored(id))?.query ?? null).toBeNull();
+        expect(itemOf(report.items, id)?.query).toMatchObject({ outcome: "left", reason });
+      }
+    });
+  });
+
+  describe("when an evaluation is not an online trace-level one", () => {
     /** @scenario "Guardrails and manual evaluations are reported but get no query" */
     it("reports guardrails and manual evaluations as not online", async () => {
       const { stored, move } = await harness({
@@ -322,6 +415,7 @@ describe("MonitorMoveService", () => {
         outcome: "held",
         reason: "editor_flag_off",
         statement: MONITOR_MOVED_QUERY,
+        notes: [],
       });
       expect(outcome).toMatchObject({ status: "migrated", heldReason: "person" });
     });
