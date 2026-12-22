@@ -125,7 +125,9 @@ Rule: Demand is what a session asks for, and only demand keeps a branch in the s
   # A branch is claimed before GitHub is asked, and the claim records it as not found
   # yet, so a lookup that fails or is rate limited still leaves it for the sweep. A
   # failure before the claim (the installation lookup) records nothing: that path
-  # reads an outage as a repository the connection does not cover.
+  # reads an outage as a repository the connection does not cover. Accepted
+  # trade-off: any failed lookup waits out the first backoff (fifteen minutes), so
+  # one passing error delays that branch's next question by that much.
   @unit
   Scenario: A branch whose first mapping request fails is asked again by the sweep
     Given a branch no session asked about before, whose pull request already exists

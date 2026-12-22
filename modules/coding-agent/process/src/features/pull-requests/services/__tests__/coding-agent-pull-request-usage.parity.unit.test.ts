@@ -686,7 +686,7 @@ describe("PullRequestUsageService", () => {
       headBranch: "feat/sub",
       htmlUrl: "https://github.com/acme/gadgets/pull/4",
     });
-    function subagentSession() {
+    function subagentSession({ stampedOn = "gadgets" }: { stampedOn?: string } = {}) {
       return personalServiceWith({
         pullRequests: [gadgetsPullRequest],
         findAllByBranches: findAllByBranchesLike([gadgetsPullRequest]),
@@ -705,7 +705,9 @@ describe("PullRequestUsageService", () => {
           sessionRow({ sessionId: "mine", gitBranch: "main", gitBranches: ["main", "feat/sub"] }),
         ],
         modelTotals: [
-          stampedTotalsRow({ sessionId: "mine", repositoryName: "gadgets", branch: "feat/sub" }),
+          stampedOn === "gadgets"
+            ? stampedTotalsRow({ sessionId: "mine", repositoryName: "gadgets", branch: "feat/sub" })
+            : stampedTotalsRow({ sessionId: "mine", repositoryName: "widgets", branch: "main" }),
         ],
       });
     }
@@ -729,6 +731,18 @@ describe("PullRequestUsageService", () => {
       const usage = await service.getForPersonalProject(PERSONAL_QUERY);
 
       expect(usage.unlinked).toEqual([]);
+    });
+
+    /** @scenario "The pull requests page lists a subagent's pull request in another repository" */
+    it("keeps the session as unlinked work when the other pull request takes none of it", async () => {
+      const { service } = subagentSession({ stampedOn: "widgets" });
+
+      const usage = await service.getForPersonalProject(PERSONAL_QUERY);
+
+      expect(usage.rows.map((row) => [row.prNumber, row.totalTokens])).toEqual([[4, 0]]);
+      expect(usage.unlinked.map((row) => [row.repositoryFullName, row.headBranch])).toEqual([
+        ["acme/widgets", "main"],
+      ]);
     });
   });
 
