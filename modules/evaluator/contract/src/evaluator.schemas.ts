@@ -224,7 +224,10 @@ export const evaluatorRelatedEntitiesSchema: EvaluatorRelatedEntitiesSchema =
   evaluatorRelatedEntitiesSchemaDefinition;
 
 /** One evaluator a workflow backs, as a workflow's archive preview names it. */
-const evaluatorByWorkflowSchemaDefinition = z.object({ id: z.string(), name: z.string() });
+const evaluatorByWorkflowSchemaDefinition = z.object({
+  id: z.string(),
+  name: z.string(),
+});
 export interface EvaluatorByWorkflowSchema extends Named<
   typeof evaluatorByWorkflowSchemaDefinition
 > {}

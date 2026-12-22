@@ -266,6 +266,7 @@ describe("a call with questions of several kinds", () => {
         { questionId: "topic", label: "other" },
       ],
       inputTokens: 30,
+      outputTokens: 0,
       isTextTruncated: true,
       limiterWaitMs: 7,
       costNanoUsd: 7,

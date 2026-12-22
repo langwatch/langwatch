@@ -1254,6 +1254,7 @@ export class TraceListClickHouseRepository implements TraceListRepository {
       passedCount: number;
       failedCount: number;
       erroredCount: number;
+      skippedCount: number;
       scoreMin: number | null;
       scoreMax: number | null;
       hasScore: boolean;
@@ -1285,6 +1286,7 @@ export class TraceListClickHouseRepository implements TraceListRepository {
         passedCount: Number(r.passed_count ?? 0),
         failedCount: Number(r.failed_count ?? 0),
         erroredCount: Number(r.errored_count ?? 0),
+        skippedCount: Number(r.skipped_count ?? 0),
         scoreMin: r.score_min == null ? null : Number(r.score_min),
         scoreMax: r.score_max == null ? null : Number(r.score_max),
         hasScore: Boolean(r.has_score),
@@ -1347,6 +1349,7 @@ const facetRowSchema = z.looseObject({
   passed_count: numeric.optional(),
   failed_count: numeric.optional(),
   errored_count: numeric.optional(),
+  skipped_count: numeric.optional(),
   score_min: numeric.nullable().optional(),
   score_max: numeric.nullable().optional(),
   has_score: flag.optional(),

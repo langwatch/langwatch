@@ -97,6 +97,24 @@ describe("a dataset trigger on a rows query", () => {
     expect(appendedRecords(fixture)).toEqual([{ id: "trigger-1-trace-1-0", TraceId: "trace-1" }]);
   });
 
+  /** @scenario "A reused trace id adds dataset rows of its own beside the earlier fire's rows" */
+  it("names the rows of a reused trace id by the earlier fire, apart from that fire's rows", async () => {
+    const fixture = createSettlementFixture(
+      settlementTrigger("ADD_TO_DATASET", {
+        ...rowsQuery,
+        actionParams: { datasetId: "dataset-1" },
+      }),
+    );
+    fixture.queryRows.rows.set("trace-1", [{ TraceId: "trace-1" }]);
+    fixture.automation.lapsedFires.set("trace-1", 36 ** 3);
+
+    await persist(fixture);
+
+    expect(appendedRecords(fixture).map((record) => record.id)).toEqual([
+      "trigger-1-trace-1-0-r1000",
+    ]);
+  });
+
   /** @scenario "A trigger with a trace mapping keeps its mapping" */
   it("builds the row from its mapping and never reads the statement", async () => {
     const fixture = createSettlementFixture(

@@ -264,6 +264,42 @@ describe("given a step that succeeds", () => {
   });
 });
 
+describe("given a page whose run already reads as stalled", () => {
+  describe("when the page comes back", () => {
+    /** @scenario "A page of a run that already reads as stalled judges nothing" */
+    it("records a page failure with the stalled reason, never a judged page that ends the run", async () => {
+      const commands = new RecordingCommands();
+      const executor = new ScriptedExecutor();
+      executor.judgePage = async () => ({
+        rows: 0,
+        matched: 0,
+        matchedByQuestion: {},
+        failed: 0,
+        skipped: 0,
+        inputTokens: 0,
+        requests: 0,
+        costNanoUsd: 0,
+        routedInputTokens: 0,
+        cursor: null,
+        cursorSpanId: null,
+        hasNextPage: false,
+        stalled: true,
+      });
+
+      await createInstantEvalJudgePageHandler({
+        executor,
+        commands: () => commands,
+        clock: () => NOW,
+      })(PAGE_PAYLOAD, intentContext(1));
+
+      expect(commands.pages).toEqual([]);
+      expect(commands.pageFailures).toEqual([
+        expect.objectContaining({ page: 2, errorCode: "instant_eval_stalled" }),
+      ]);
+    });
+  });
+});
+
 describe("given a step that fails", () => {
   describe("when attempts remain", () => {
     it("rethrows so the outbox delivers it again", async () => {

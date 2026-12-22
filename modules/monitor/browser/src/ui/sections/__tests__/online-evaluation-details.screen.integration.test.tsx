@@ -759,3 +759,32 @@ describe("given an experiment-backed evaluation whose experiment lookup failed",
     expect(calls.experimentsRefetch).toHaveBeenCalled();
   });
 });
+
+describe("given an online evaluation that paused itself", () => {
+  /** @scenario "The online evaluation page says why it paused and offers to turn it back on" */
+  it("shows the reason and turns it back on from the notice", async () => {
+    state.monitor = monitor({
+      enabled: false,
+      autoPausedAt: new Date(DAY_ONE),
+      autoPausedReason:
+        "95% of evaluations failed in the last hour (19 of 20). Most common error: The evaluator's model provider rejected its credentials.",
+    });
+    const user = userEvent.setup();
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    const notice = screen.getByTestId("monitor-auto-paused-notice");
+    expect(within(notice).getByText(/rejected its credentials/)).toBeInTheDocument();
+    await user.click(within(notice).getByRole("button", { name: "Turn back on" }));
+
+    expect(calls.toggle).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "mon_judge", enabled: true }),
+    );
+  });
+
+  it("shows no notice for an evaluation turned off by hand", () => {
+    state.monitor = monitor({ enabled: false });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.queryByTestId("monitor-auto-paused-notice")).toBeNull();
+  });
+});

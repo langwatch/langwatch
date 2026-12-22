@@ -165,7 +165,10 @@ async function pipeline({
     budget: { assertWithinBudget: async () => undefined },
     gatewayBudget: { assertWithinGatewayBudget: async () => undefined },
     readAhead,
-    ownModels: { isOwnDecisionModel: async () => false },
+    ownModels: {
+      isOwnDecisionModel: async () => false,
+      isReachableOwnDecisionModel: async () => false,
+    },
     now: () => AT.epochMilliseconds,
   });
 

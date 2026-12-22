@@ -22,9 +22,11 @@ import {
 import {
   buildBatchRule,
   buildRateRule,
+  buildScoreRule,
   DEFAULT_BATCH_WHEN,
   DEFAULT_FOLLOW_UP_CADENCE,
   normaliseStatement,
+  isDrawableWhen,
   parseFollowUpWhen,
   printDatasetStatement,
   printFailStatement,
@@ -117,7 +119,9 @@ function parseAlert({
   if (!isNotifyAction(trigger.action) || hasCustomTemplates(trigger)) return undefined;
   const when = parseFollowUpWhen({ trigger, monitorId });
   const delivery = parseDeliveryDraft(trigger);
-  if (!when || !delivery || delivery.action === "ADD_TO_DATASET") return undefined;
+  if (!when || !isDrawableWhen(when) || !delivery || delivery.action === "ADD_TO_DATASET") {
+    return undefined;
+  }
   return {
     triggerId: trigger.id,
     name: trigger.name,
@@ -292,6 +296,7 @@ function alertSaveOf({
 /** What a save sends beside the statement: the value rule, or how every fail is grouped. */
 function followUpRuleOf(when: FollowUpWhen) {
   if (when.kind === "rate") return { valueAlert: buildRateRule(when) };
+  if (when.kind === "score") return { valueAlert: buildScoreRule(when) };
   if (when.kind === "batch") return { valueAlert: buildBatchRule(when) };
   return { notificationCadence: when.cadence };
 }
@@ -324,6 +329,7 @@ function storedRefOf({ stored, isSameKind }: { stored: string | undefined; isSam
 /** The alert's name in the Automations list. */
 function alertName({ evaluationName, when }: { evaluationName: string; when: FollowUpWhen }) {
   if (when.kind === "batch") return `${evaluationName}: batch alert`;
+  if (when.kind === "score") return `${evaluationName}: average score alert`;
   return when.kind === "rate"
     ? `${evaluationName}: pass rate alert`
     : `${evaluationName}: alert on fail`;
