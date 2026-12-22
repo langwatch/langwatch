@@ -152,24 +152,40 @@ export type JudgeDraft = Readonly<{
 /** The LLM judge's model until the member picks one: the catalogue default. */
 export const DEFAULT_LLM_MODEL = "openai/gpt-6-luna";
 
+/** The task first, then each variable under its own label, so the judge sees where each ends. */
 export const DEFAULT_PROMPTS: Readonly<Record<EvaluatorJudgeResultType, string>> = {
   pass_fail:
-    "Read {{input}} and {{output}}.\nPass if the output answers what the input asks. Fail if it does not.",
-  score: "Score from 1 to 5 how well {{output}} answers {{input}}.",
-  category: "Read {{output}} and say which one it is: on-topic, off-topic or unsafe.",
+    "Pass if the output answers what the input asks. Fail if it does not.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}",
+  score:
+    "Score from 1 to 5 how well the output answers the input.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}",
+  category:
+    "Say which one the output is: on-topic, off-topic or unsafe.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}",
 };
 
 /** The default prompts at conversation level, which read the whole conversation. */
 export const CONVERSATION_DEFAULT_PROMPTS: Readonly<Record<EvaluatorJudgeResultType, string>> = {
   pass_fail:
-    "Read {{conversation}}.\nPass if the agent resolved what the user asked. Fail if it did not.",
-  score: "Score from 1 to 5 how well the agent handled {{conversation}}.",
-  category: "Read {{conversation}} and say how it ended: resolved, escalated or abandoned.",
+    "Pass if the agent resolved what the user asked. Fail if it did not.\n\nConversation:\n{{conversation}}",
+  score:
+    "Score from 1 to 5 how well the agent handled the conversation.\n\nConversation:\n{{conversation}}",
+  category:
+    "Say how the conversation ended: resolved, escalated or abandoned.\n\nConversation:\n{{conversation}}",
 };
+
+/** Defaults earlier versions wrote, still recognised as a prompt nobody edited. */
+const EARLIER_DEFAULT_PROMPTS: readonly string[] = [
+  "Read {{input}} and {{output}}.\nPass if the output answers what the input asks. Fail if it does not.",
+  "Score from 1 to 5 how well {{output}} answers {{input}}.",
+  "Read {{output}} and say which one it is: on-topic, off-topic or unsafe.",
+  "Read {{conversation}}.\nPass if the agent resolved what the user asked. Fail if it did not.",
+  "Score from 1 to 5 how well the agent handled {{conversation}}.",
+  "Read {{conversation}} and say how it ended: resolved, escalated or abandoned.",
+];
 
 const ALL_DEFAULT_PROMPTS: readonly string[] = [
   ...Object.values(DEFAULT_PROMPTS),
   ...Object.values(CONVERSATION_DEFAULT_PROMPTS),
+  ...EARLIER_DEFAULT_PROMPTS,
 ];
 
 /** A prompt nobody edited follows the level: a conversation's default reads the conversation. */

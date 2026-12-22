@@ -744,6 +744,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And a row whose variables are only input and output has no snippet
 
   @unit
+  Scenario: The default prompt puts each variable under its own label
+    When the member picks LLM judge at trace level
+    Then the default prompt states the task first, then "Input:" over {{input}} and "Output:" over {{output}}
+    So the judge sees where the input ends and the output starts
+    And a prompt saved with an earlier default still follows the level, as one nobody edited
+
+  @unit
   Scenario: An opened Test it row reads its variables for a person
     Given a judged row whose variables are a conversation transcript, a JSON object and a plain text
     Then the transcript reads as its messages, each with its role, without the heading, totals or turn headers

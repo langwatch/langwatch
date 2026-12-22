@@ -7,7 +7,9 @@ import { describe, expect, it } from "vitest";
 
 import { canHoldQueryResult } from "../online-evaluation-deterministic.ts";
 import {
+  CONVERSATION_DEFAULT_PROMPTS,
   DEFAULT_JUDGE,
+  DEFAULT_PROMPTS,
   isSameJudge,
   judgeIssuesOf,
   judgeOfEvaluator,
@@ -16,6 +18,7 @@ import {
   withCategories,
   withCodeInputs,
   withFailOnToggled,
+  withLevelPrompt,
   withResultType,
   type JudgeDraft,
 } from "../online-evaluation-judge.ts";
@@ -87,6 +90,21 @@ describe("given a draft judge", () => {
     expect(scored.prompt).toContain("Score from 1 to 5");
     const custom = withResultType({ ...LLM, prompt: "My own words" }, "category");
     expect(custom.prompt).toBe("My own words");
+  });
+
+  /** @scenario "The default prompt puts each variable under its own label" */
+  it("labels each variable in the default prompt and still knows an earlier default", () => {
+    expect(DEFAULT_PROMPTS.pass_fail).toBe(
+      "Pass if the output answers what the input asks. Fail if it does not.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}",
+    );
+    const earlier = {
+      ...LLM,
+      prompt:
+        "Read {{input}} and {{output}}.\nPass if the output answers what the input asks. Fail if it does not.",
+    };
+    expect(withLevelPrompt({ judge: earlier, level: "conversation" }).prompt).toBe(
+      CONVERSATION_DEFAULT_PROMPTS.pass_fail,
+    );
   });
 
   it("reads each prompt variable once, in order", () => {
