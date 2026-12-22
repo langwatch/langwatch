@@ -142,6 +142,7 @@ jobs:
         working-directory: charts/langwatch
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/docker-hub-mirror
       # The kind legs below run only when a pull request changes what they
       # deploy: the charts, the images, or how the workspace installs. A
       # lockfile, package.json or config-declaration change still runs every
@@ -588,6 +589,7 @@ jobs:
         working-directory: charts/langwatch
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/docker-hub-mirror
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5
         with:
           version: v3.12.0
@@ -601,6 +603,11 @@ jobs:
           echo "APP_IMAGE=${APP_REPO}:${APP_TAG}" >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0
         if: matrix.build_app
+        with:
+          driver-opts: image=moby/buildkit:buildx-stable-1
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
       # Reuses unchanged layers, the dependency install above all, from the
       # Actions cache. Main writes it; a pull request only reads.
       - name: Build app image

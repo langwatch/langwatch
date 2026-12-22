@@ -1,10 +1,10 @@
 Feature: People sort, filter and export experiment results column by column
-  A run's results table works like a spreadsheet. Every column header carries a sort button and
-  a filter button on its right edge, always visible, coloured while they act and showing the
-  sort's direction. A filter bar above the table adds a filter with "+ Filter" (pick a column or
+  A run's results table works like a spreadsheet. Clicking a column's name sorts by it and shows
+  the sort's direction beside the name; a filter button on the header's right edge, always
+  visible and coloured while it acts, opens the column's sort and filter form. A filter bar above the table adds a filter with "+ Filter" (pick a column or
   the "Any check failed" preset, then a condition), shows each filter and the sort as a removable
   chip, offers "Clear all" and says how many of the run's rows show. An evaluator's result in a
-  cell offers the same filters from its popover. Every filter lives in one filter list. Sorting
+  cell offers the same filters from its popover, under one "Sort or filter by this evaluator" row. Every filter lives in one filter list. Sorting
   and filtering run in the browser over the whole run: the results page reads every row of a run
   at once and does not page them from the server. The Export menu downloads a CSV,
   adds the rows to a dataset or creates a dataset from them, always taking the rows the filters
@@ -64,11 +64,11 @@ Feature: People sort, filter and export experiment results column by column
     Then contains keeps the matching rows, does not contain keeps the rest, and is empty keeps the blank and missing ones
 
   @unit
-  Scenario: A header's sort button cycles ascending, descending and off
-    Given a column header's sort button
+  Scenario: Clicking a column's name cycles ascending, descending and off
+    Given a column header's name
     When it is clicked three times
     Then the rows sort ascending, then descending, then go back to their order
-    And a target already sorted by cost keeps sorting by cost when its button is clicked
+    And a target already sorted by cost keeps sorting by cost when its name is clicked
 
   @unit
   Scenario: + Filter offers every dataset column, each output and each evaluator
@@ -121,9 +121,10 @@ Feature: People sort, filter and export experiment results column by column
     Then only the rows rated thumbs down show and a chip names the rating filter
 
   @integration
-  Scenario: The sort and filter buttons show on the header and stay marked while they act
+  Scenario: The sort and filter controls show on the header and stay marked while they act
     Given a run's results table
-    Then every dataset and target column header shows a sort and a filter button without hovering
+    Then every dataset and target column header shows a sortable name and a filter button without hovering
+    And no separate sort button, since the filter button's form already sorts
     When the reader opens a dataset column's filter button and filters it
     Then the button is labelled as filtering and a chip names the filter above the table
     And the table says how many of the run's rows it shows
@@ -132,8 +133,10 @@ Feature: People sort, filter and export experiment results column by column
   @integration
   Scenario: Sorting from a header shows the direction and a chip
     Given a run's results table
-    When the reader clicks a dataset column's sort button
-    Then the rows sort ascending, the button shows the direction and a chip names the sort
+    When the reader clicks a dataset column's name
+    Then the rows sort ascending, the name shows the direction beside it and a chip names the sort
+    When the reader clicks the name again
+    Then the rows sort descending
 
   @integration
   Scenario: Adding an evaluator score filter from + Filter
@@ -150,7 +153,8 @@ Feature: People sort, filter and export experiment results column by column
   @integration
   Scenario: Filtering from an evaluator result's popover in a cell
     Given a run's results table with an evaluator that scored the rows
-    When the reader picks "Score below" in the popover of a result scored 1
+    Then the popover of a result shows one "Sort or filter by this evaluator" row, its options hidden
+    When the reader opens that row and picks "Score below" in the popover of a result scored 1
     Then only the rows scored below 1 show and a chip names the filter
 
   @integration

@@ -70,6 +70,7 @@ function doorOver({ judge = judgeDouble() }: { judge?: ReturnType<typeof judgeDo
     pii: createApiFixture<DataPrivacyApi>({}),
     payer: modelCreditsNotReleased(),
     isInstantRouted: async () => false,
+    isModelsApiReleased: async () => true,
   });
   const call = (payload: unknown) =>
     door.answer({ operation: "decisions", raw: envelope(payload) });

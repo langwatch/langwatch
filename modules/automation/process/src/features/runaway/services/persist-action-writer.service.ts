@@ -9,6 +9,12 @@ import { AutomationPersistActionRepository } from "../../../repositories/automat
 
 const ANNOTATOR_REFERENCE_INVALID = "annotation_annotator_reference_invalid";
 
+/** Dataset refusals no redelivery changes, by code, with the reason the automation names. */
+const DATASET_REFUSALS: Readonly<Record<string, string>> = {
+  dataset_not_found: "it is gone or archived",
+  dataset_record_id_taken: "another dataset already holds the rows this automation writes",
+};
+
 type DatasetPeer = Pick<DatasetApi, "batchCreateRecords" | "findBySlugOrId">;
 type LabelPeer = Pick<TraceApi, "setTraceLabels">;
 
@@ -73,6 +79,7 @@ export class PersistActionWriterService extends AutomationPersistActionRepositor
     datasetRecords: DatasetRecordEntry[];
     triggerId: string;
     matchesLooseNames?: boolean;
+    redelivered?: boolean;
   }): Promise<void> {
     const dataset = await this.peers.datasets.findBySlugOrId({
       slugOrId: input.datasetId,
@@ -117,6 +124,8 @@ export class PersistActionWriterService extends AutomationPersistActionRepositor
         slugOrId: input.datasetId,
         projectId: input.projectId,
         entries,
+        // Only a redelivery pays the dataset's look-up: a first delivery wrote nothing yet.
+        ...(input.redelivered ? { skipExistingIds: true } : {}),
       });
     } catch (error) {
       // A column refusal here means one was removed since the trim: a redelivery re-reads them.
@@ -131,10 +140,11 @@ export class PersistActionWriterService extends AutomationPersistActionRepositor
           cause: error,
         });
       }
-      if (readCode(error) !== "dataset_not_found") throw error;
+      const reason = DATASET_REFUSALS[String(readCode(error))];
+      if (reason === undefined) throw error;
       throw new AutomationDatasetUnavailableError({
         datasetId: input.datasetId,
-        reason: "it is gone or archived",
+        reason,
         cause: error instanceof Error ? error : undefined,
       });
     }

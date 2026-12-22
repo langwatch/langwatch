@@ -31,12 +31,15 @@ type DenialMetrics interface {
 type Limiter struct {
 	cache   *lru.Cache[string, *buckets]
 	metrics DenialMetrics
+	prefix  string
 	mu      sync.Mutex
 }
 
 // Options configures the limiter.
 type Options struct {
 	MaxVKs int // LRU size (default 50000)
+	// DimensionPrefix names this limiter's denials apart, e.g. "models_org_".
+	DimensionPrefix string
 	// Metrics counts denials by dimension. Optional; nil skips counting.
 	Metrics DenialMetrics
 }
@@ -50,12 +53,12 @@ func New(opts Options) (*Limiter, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Limiter{cache: c, metrics: opts.Metrics}, nil
+	return &Limiter{cache: c, metrics: opts.Metrics, prefix: opts.DimensionPrefix}, nil
 }
 
 func (l *Limiter) recordDenial(dimension, vkID string) {
 	if l.metrics != nil {
-		l.metrics.RecordRateLimitDenied(dimension, vkID)
+		l.metrics.RecordRateLimitDenied(l.prefix+dimension, vkID)
 	}
 }
 

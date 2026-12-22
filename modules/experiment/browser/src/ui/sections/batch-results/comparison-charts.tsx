@@ -189,6 +189,8 @@ const accumulateEvaluatorResults = ({
 
     const metrics = evaluatorMetrics[evalResult.evaluatorId]!;
     metrics.total++;
+    // An errored result measured nothing: it never reads as a score of 0 or a fail.
+    if (evalResult.status === "error") continue;
 
     if (evalResult.score !== null && evalResult.score !== undefined) {
       metrics.scores.push(evalResult.score);

@@ -414,6 +414,7 @@ func TestSystemOne_VirtualKeyWithIdempotencyKey_IsStillRelayed(t *testing.T) {
 }
 
 // @scenario "A virtual key cannot call System One on a LangWatch model"
+// @scenario "A virtual key without LangWatch models switched on is refused as today"
 func TestSystemOne_VirtualKey_IsRefusedAsModelNotAllowed(t *testing.T) {
 	hosted := ok200()
 	router := lwModelsRouter(lwModelsSetup{bundle: testBundle(), hosted: hosted})
