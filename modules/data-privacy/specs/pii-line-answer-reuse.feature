@@ -110,3 +110,10 @@ Feature: Strict redaction sends the PII model only the lines it has not answered
     Given one process kept a line's answer in Redis
     When another process clears a text holding that line
     Then it reads the same findings, and the key expires within 24 hours
+
+  @integration
+  Scenario: Processes keeping the same line at once keep every finding
+    Given three processes keep answers for the same line at the same moment
+    And two of them found different names in it, and the third found none
+    Then the kept answer holds both names
+    And it is stored in the shape the previous release reads

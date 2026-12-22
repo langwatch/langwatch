@@ -303,6 +303,10 @@ interface PickAnalyticsTableInput {
   negateFilters?: boolean;
   /** Trace origins left out of the count. The rollup has no origin column. */
   excludeOrigins?: string[];
+  /** The evaluator a group-by narrows to; only `evaluation_runs` carries its id. */
+  groupByKey?: string;
+  /** Only an online evaluation's own results; only `evaluation_runs` carries their origin. */
+  onlineResultsOnly?: boolean;
 }
 
 /**
@@ -314,6 +318,17 @@ function seriesSource(series: AnalyticsSeries[]): AnalyticsMetricSource | "mixed
   const sources = new Set(series.map((s) => classifyMetricSource(s.metric)));
   const [only] = sources;
   return sources.size === 1 && only !== undefined ? only : "mixed";
+}
+
+/**
+ * Parameters only the legacy builder honours: filter negation, an explicit trace set, a group
+ * narrowed to one evaluator and a read of online results only. Slim and rollup hold no evaluator
+ * id or origin, so serving these there would silently ignore the parameter.
+ */
+function onlyLegacyServes(input: PickAnalyticsTableInput): boolean {
+  if (input.negateFilters || input.onlineResultsOnly) return true;
+  if (input.groupBy && input.groupByKey) return true;
+  return input.traceIds !== undefined && input.traceIds.length > 0;
 }
 
 /**
@@ -344,14 +359,7 @@ export function pickAnalyticsTable(
   );
   if (hasSeriesFilters) return legacyFallbackFor(source);
 
-  // Filter negation and explicit trace scoping only exist in the legacy
-  // builder. Serving such a query from slim/rollup would silently ignore the
-  // parameter — non-negated results for a negated query, all traces for a
-  // trace-scoped one.
-  if (input.negateFilters) return legacyFallbackFor(source);
-  if (input.traceIds && input.traceIds.length > 0) {
-    return legacyFallbackFor(source);
-  }
+  if (onlyLegacyServes(input)) return legacyFallbackFor(source);
 
   // Reject anything reading a blocklisted attribute key via metadata.key /
   // metadata.value — those values were dropped from slim's trimmed

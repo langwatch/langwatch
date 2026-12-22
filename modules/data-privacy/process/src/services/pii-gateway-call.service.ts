@@ -168,7 +168,7 @@ export class PiiGatewayCallService {
     const text = readText(answer);
     const entities = entitiesOf({ findings: answer.findings ?? [], text: input.text });
 
-    await this.deps.spend.record({
+    const { billed, mayLand } = await this.deps.spend.record({
       organizationId,
       projectId,
       texts: [input.text],
@@ -177,13 +177,13 @@ export class PiiGatewayCallService {
       priced: !free,
     });
     const characters = input.text.length;
+    // A fact refused for good is not charged, so the call answers zero; one that may still land,
+    // or did, answers its price.
+    const priceNanoUsd = billed || mayLand ? piiRedactionPriceNanoUsd({ characters, free }) : 0;
     return {
       entities,
       text,
-      usage: {
-        characters,
-        costUsd: piiRedactionPriceNanoUsd({ characters, free }) / NANO_USD_PER_USD,
-      },
+      usage: { characters, costUsd: priceNanoUsd / NANO_USD_PER_USD },
     };
   }
 }

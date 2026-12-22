@@ -3,6 +3,7 @@ import {
   EVALUATION_REPORTED_EVENT_VERSION_LATEST,
   evaluationReportedEventDataSchema,
   evaluatorErrorTextOf,
+  isOffloadedInputsMarker,
   scrubbedErrorText,
   safeEvaluatorDetails,
   type EvaluationProcessingEvent,
@@ -13,7 +14,11 @@ import {
 import { createTenantId, EventUtils } from "@langwatch/eventing";
 
 import type { EvaluationDependentPresenceService } from "../features/dependent/services/evaluation-dependent-presence.service.ts";
-import type { EvaluationInputsOffload } from "../features/execution/services/evaluation-inputs-offload.service.ts";
+import {
+  EVAL_INPUTS_PREVIEW_BYTES,
+  type EvaluationInputsOffload,
+} from "../features/execution/services/evaluation-inputs-offload.service.ts";
+import { batchItemInputsMarkerOf } from "../rules/evaluation-batch-inputs.rules.ts";
 import type { EvaluationErasedTraceService } from "./evaluation-erased-trace.service.ts";
 
 export type EvaluationReportedResult = {
@@ -59,11 +64,7 @@ export class EvaluationReportedEventService {
     // Asked before the inputs are offloaded: an object no run names is never erased (ADR-217 §9).
     if (await this.erasedTraces.isErased(data)) return [];
     const inputs = result.inputs
-      ? await this.inputsOffload.offload({
-          tenantId: data.tenantId,
-          evaluationId: data.evaluationId,
-          inputs: result.inputs,
-        })
+      ? await this.storedInputsOf({ data, inputs: result.inputs })
       : null;
     const presence = await this.dependents?.dependentsOf({
       tenantId: data.tenantId,
@@ -108,5 +109,34 @@ export class EvaluationReportedEventService {
     });
 
     return [event];
+  }
+
+  /** A batch item keeps only a preview and its item, read again from there (ADR-267). */
+  private storedInputsOf({
+    data,
+    inputs,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    inputs: Record<string, unknown>;
+  }): Promise<Record<string, unknown>> | Record<string, unknown> {
+    if (!data.batch) {
+      return this.inputsOffload.offload({
+        tenantId: data.tenantId,
+        evaluationId: data.evaluationId,
+        inputs,
+      });
+    }
+    if (isOffloadedInputsMarker(inputs)) return inputs;
+    return batchItemInputsMarkerOf({
+      inputs,
+      previewBytes: EVAL_INPUTS_PREVIEW_BYTES,
+      source: {
+        monitorId: data.evaluatorId,
+        traceId: data.traceId,
+        conversationId: data.threadId ?? null,
+        periodStartMs: data.batch.periodStartMs,
+        periodEndMs: data.batch.periodEndMs,
+      },
+    });
   }
 }

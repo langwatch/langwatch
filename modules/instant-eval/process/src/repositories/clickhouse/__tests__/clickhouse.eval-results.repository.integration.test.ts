@@ -27,6 +27,7 @@ const other = `${tag}-other`;
 const drawer = `${tag}-drawer`;
 const tied = `${tag}-tied`;
 const removal = `${tag}-removal`;
+const busy = `${tag}-busy`;
 const now = Date.now();
 const occurredAt = now - 2 * DAY_MS;
 const JUDGE = "langwatch/instant-evals";
@@ -120,7 +121,12 @@ describe.skipIf(!clickHouseUrl)("eval_results (real ClickHouse)", () => {
     if (!ch) return;
     await ch.exec({
       query: "ALTER TABLE eval_results DELETE WHERE TenantId IN ({tenants:Array(String)})",
-      query_params: { tenants: [tenant, other, drawer, tied] },
+      query_params: { tenants: [tenant, other, drawer, tied, busy] },
+    });
+    await ch.exec({
+      query:
+        "ALTER TABLE eval_results_by_question DELETE WHERE TenantId IN ({tenants:Array(String)})",
+      query_params: { tenants: [tenant, other, drawer, tied, busy] },
     });
     await ch.close();
   });
@@ -154,6 +160,71 @@ describe.skipIf(!clickHouseUrl)("eval_results (real ClickHouse)", () => {
         await expect(
           results.countJudged({ projectIds: [tenant], since: now - 2 * DAY_MS }),
         ).resolves.toBe(3);
+      });
+    });
+
+    describe("when one question is recalled over traces spread across a busy tenant", () => {
+      /** @scenario Recall reads the copy of eval_results sorted by question */
+      it("reads eval_results_by_question by its question-first key, filled by the view", async () => {
+        const traces = 20_000;
+        const questions = 10;
+        await ch.command({
+          query: `
+            INSERT INTO eval_results
+              (TenantId, TraceId, QuestionHash, Question, Kind, JudgeModel, InputHash, JudgedColumn,
+               KeyVersion, Source, SourceId, Status, Probability, OccurredAt, JudgedAt, UpdatedAt,
+               _retention_days)
+            SELECT {busy:String}, concat('trace-', toString(number % ${traces})),
+              concat('question-', toString(intDiv(number, ${traces}))), 'q', 'boolean', {judge:String},
+              concat('input-', toString(number % ${traces})), 'llm_readable_trace', {keyVersion:UInt16},
+              'run', 'run-1', 'judged', 0.5, fromUnixTimestamp64Milli({occurredAt:Int64}),
+              fromUnixTimestamp64Milli({now:Int64}), fromUnixTimestamp64Milli({now:Int64}), 30
+            FROM numbers(${traces * questions})`,
+          query_params: {
+            busy,
+            judge: JUDGE,
+            keyVersion: EVAL_RESULTS_KEY_VERSION,
+            occurredAt,
+            now,
+          },
+        });
+        const asked = Array.from({ length: 200 }, (_, i) => `${i * (traces / 200)}`);
+        let recallRead: Parameters<ClickHouseClient["query"]>[0] | undefined;
+        const recording = new Proxy(ch, {
+          get: (target, property, receiver) =>
+            property === "query"
+              ? (params: Parameters<ClickHouseClient["query"]>[0]) => {
+                  recallRead = params;
+                  return target.query(params);
+                }
+              : Reflect.get(target, property, receiver),
+        });
+        const capturing = ClickHouseEvalResultsRepository.create({
+          resolveClient: async () => recording,
+        });
+        const recalled = await capturing.findLatestJudged({
+          tenantId: busy,
+          judgeModel: JUDGE,
+          keyVersion: EVAL_RESULTS_KEY_VERSION,
+          keys: asked.map((n) => ({
+            traceId: `trace-${n}`,
+            spanId: "",
+            questionHash: "question-3",
+            inputHash: `input-${n}`,
+          })),
+          occurredFrom: occurredAt - DAY_MS,
+          occurredUntil: occurredAt + DAY_MS,
+        });
+        expect(recalled).toHaveLength(asked.length);
+
+        const plan = await ch.query({
+          query: `EXPLAIN indexes = 1 ${recallRead?.query}`,
+          query_params: recallRead?.query_params,
+          format: "TabSeparatedRaw",
+        });
+        const text = await plan.text();
+        expect(text).toMatch(/ReadFromMergeTree \(\w+\.eval_results_by_question\)/);
+        expect(text).toMatch(/Keys:\s+TenantId\s+QuestionHash\s+JudgeModel\s+TraceId/);
       });
     });
 
@@ -244,6 +315,15 @@ describe.skipIf(!clickHouseUrl)("eval_results (real ClickHouse)", () => {
         occurredFrom: occurredAt - DAY_MS,
         occurredUntil: occurredAt + DAY_MS,
       });
+    const recall = ({ tenantId, traceId }: { tenantId: string; traceId: string }) =>
+      results.findLatestJudged({
+        tenantId,
+        judgeModel: JUDGE,
+        keyVersion: EVAL_RESULTS_KEY_VERSION,
+        keys: [{ ...KEY, traceId }],
+        occurredFrom: occurredAt - DAY_MS,
+        occurredUntil: occurredAt + DAY_MS,
+      });
 
     beforeAll(async () => {
       for (const tenantId of [removal, elsewhere]) {
@@ -255,10 +335,12 @@ describe.skipIf(!clickHouseUrl)("eval_results (real ClickHouse)", () => {
     });
 
     afterAll(async () => {
-      await ch.command({
-        query: "ALTER TABLE eval_results DELETE WHERE TenantId IN {tenants:Array(String)}",
-        query_params: { tenants: [removal, elsewhere] },
-      });
+      for (const table of ["eval_results", "eval_results_by_question"]) {
+        await ch.command({
+          query: `ALTER TABLE ${table} DELETE WHERE TenantId IN {tenants:Array(String)}`,
+          query_params: { tenants: [removal, elsewhere] },
+        });
+      }
       await ch.command({
         query: "ALTER TABLE trace_removals DELETE WHERE TenantId = {tenant:String}",
         query_params: { tenant: removal },
@@ -288,6 +370,9 @@ describe.skipIf(!clickHouseUrl)("eval_results (real ClickHouse)", () => {
       expect(await read({ tenantId: removal, ...erased })).toEqual([]);
       expect(await read({ tenantId: removal, ...kept })).toHaveLength(1);
       expect(await read({ tenantId: elsewhere, ...erased })).toHaveLength(1);
+      expect(await recall({ tenantId: removal, ...erased })).toEqual([]);
+      expect(await recall({ tenantId: removal, ...kept })).toHaveLength(1);
+      expect(await recall({ tenantId: elsewhere, ...erased })).toHaveLength(1);
     });
   });
 });

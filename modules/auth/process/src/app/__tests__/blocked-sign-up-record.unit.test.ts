@@ -75,6 +75,7 @@ async function bootAuth({ challenge }: { challenge?: "fails" } = {}) {
         github: undefined,
         gitlab: undefined,
         microsoft: undefined,
+        claude: undefined,
       },
       cliRefreshTokenTtlSeconds: undefined,
       turnstileSiteKey: undefined,

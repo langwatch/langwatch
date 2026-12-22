@@ -33,6 +33,13 @@ Feature: An online evaluation stops judging for the day once it reaches its dail
     Then the judge is not called
     And the run is reported as skipped because the daily cap was reached
 
+  @unit @regression
+  Scenario: A trace skipped by the daily cap is not a billable event
+    Given an online evaluation result reported as skipped because the daily cap was reached
+    When the billable events meter reads it
+    Then it records no billable event
+    And a result the same monitor judged that day is still billed
+
   @unit
   Scenario: The first refusal of the day records one capped fact
     Given the monitor spent 1.00 USD today over 10 calls
