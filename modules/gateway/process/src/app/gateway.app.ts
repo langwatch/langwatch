@@ -1458,9 +1458,9 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
           kind: "organization",
           organizationId,
         }),
-      licenceOf: async ({ virtualKeyId, organizationId }) =>
+      licenceOf: async ({ virtual_key_id: id, organization_id: organizationId }) =>
         controlPlane.internalScopeResolution.licenceStandingOf({
-          vk: await repositories.virtualKeys.findById({ id: virtualKeyId, organizationId }),
+          vk: await repositories.virtualKeys.findById({ id, organizationId }),
         }),
     });
 

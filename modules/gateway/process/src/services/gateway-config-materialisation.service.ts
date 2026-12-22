@@ -36,6 +36,7 @@ import {
   toExpiresAtWire,
   guardrailAttachmentToWire,
   guardrailToWire,
+  isKeyBag,
   resolvePolicySideOfBundle,
   routingModeToWire,
   type GatewayConfigPayload,
@@ -72,10 +73,6 @@ const NO_KEYS: GatewayModelProviderCredentials = { readCustomKeys: () => ({}) };
 const PLAIN_KEYS: GatewayModelProviderCredentials = {
   readCustomKeys: (stored) => (isKeyBag(stored) ? stored : {}),
 };
-
-function isKeyBag(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 export class GatewayConfigMaterialiserService {
   private readonly scopeResolution: GatewayScopeResolutionService;
@@ -188,13 +185,8 @@ export class GatewayConfigMaterialiserService {
     const bindings = await this.bindingsOf(vk.organizationId);
     const parts = [token, ...keyIds, ...(a2a ? [a2a] : []), ...(epoch ? [epoch] : [])];
     parts.push(...privateEndpointsVersion(bindings));
-    const licensed = await this.licensedOf(vk);
+    const licensed = await this.scopeResolution.isEntitledLicence({ vk });
     return [...parts, ...langwatchModelsVersionParts({ vk, traceProject, licensed })].join(".");
-  }
-
-  /** A licence's managed key entitled to managed models serves LangWatch models (ADR-271). */
-  private async licensedOf(vk: VirtualKeyWithScopes): Promise<boolean> {
-    return (await this.scopeResolution.licenceStandingOf({ vk })) === "entitled";
   }
 
   /** The key's trace project as materialise resolves it; versionToken reads the same one. */
@@ -317,12 +309,8 @@ export class GatewayConfigMaterialiserService {
       expires_at: toExpiresAtWire(vk.expiresAt),
       ...privateEndpointsField(await this.bindingsOf(vk.organizationId)),
     };
-    return confineToLangwatchModels({
-      vk,
-      traceProject,
-      licensed: await this.licensedOf(vk),
-      payload,
-    });
+    const licensed = await this.scopeResolution.isEntitledLicence({ vk });
+    return confineToLangwatchModels({ vk, traceProject, licensed, payload });
   }
 
   /** Routing over the key's scope graph: the providers it reaches, then the hosted upstream. */

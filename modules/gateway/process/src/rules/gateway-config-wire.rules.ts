@@ -788,3 +788,8 @@ export function langwatchModelsVersionParts(key: ServedKey): string[] {
   const served = JSON.stringify(langwatchModelsBundleWire({ models }));
   return [createHash("sha256").update(served).digest("hex").slice(0, 16)];
 }
+
+/** A stored credential's key bag: a plain object, never an array or null. */
+export function isKeyBag(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}

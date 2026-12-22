@@ -13,6 +13,7 @@ import type {
 } from "../repositories/gateway-scope-resolution.repository.ts";
 import type { GatewayPersistenceTransaction } from "../repositories/gateway-transaction.repository.ts";
 import { platformProviderRows } from "../rules/gateway-platform-providers.rules.ts";
+import type { LicenceStanding } from "../rules/langwatch-models-licence.rules.ts";
 
 /** The providers the deployment holds its own keys for, as the model-provider peer answers them. */
 export type GatewayPlatformProviders = Pick<ModelProviderApi, "platformProviderChain">;
@@ -20,9 +21,6 @@ export type GatewayPlatformProviders = Pick<ModelProviderApi, "platformProviderC
 /**
  * Which model providers a virtual key reaches, and in which dispatch order.
  */
-/** Whether a key is a licence's managed key, and whether its licence names managed models. */
-export type LicenceStanding = "none" | "entitled" | "not_entitled";
-
 export class GatewayScopeResolutionService {
   private constructor(
     private readonly repository: GatewayScopeResolutionRepository,
@@ -100,6 +98,11 @@ export class GatewayScopeResolutionService {
     }
 
     return candidates.toSorted(deterministicMpOrder);
+  }
+
+  /** A licence's managed key entitled to managed models serves LangWatch models (ADR-271). */
+  async isEntitledLicence({ vk }: { vk: VirtualKeyWithScopes }): Promise<boolean> {
+    return (await this.licenceStandingOf({ vk })) === "entitled";
   }
 
   /** A key's licence standing for LangWatch models: not a licence, entitled or not (ADR-271). */

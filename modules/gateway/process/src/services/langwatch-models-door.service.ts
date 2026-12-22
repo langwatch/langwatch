@@ -17,6 +17,7 @@ import { nowEpochMs } from "@langwatch/time";
 import { z } from "zod";
 
 import { isLangwatchModelsKeyId } from "../rules/gateway-config-wire.rules.ts";
+import { readJson } from "../rules/gateway-internal-door.rules.ts";
 import {
   checkCompletion,
   type CompletionWire,
@@ -39,7 +40,10 @@ import {
   stoppedAnswer,
   type SystemOneUsage,
   unchargedSkipRefusal,
+  unreleasedAnswer,
+  usageWireOf,
 } from "../rules/langwatch-models-door-refusals.rules.ts";
+import { type LicenceStanding, licencePaymentOf } from "../rules/langwatch-models-licence.rules.ts";
 import {
   checkSystemOne,
   EVALS_MAX_QUESTIONS,
@@ -49,7 +53,6 @@ import {
   routeHeaderOf,
   verdictWireOf,
 } from "../rules/langwatch-models-systemone-wire.rules.ts";
-import type { LicenceStanding } from "./gateway-scope-resolution.service.ts";
 import { LangwatchModelsInstantRoutingService } from "./langwatch-models-instant-routing.service.ts";
 import type {
   LangwatchModelsPayerService,
@@ -78,7 +81,9 @@ type LangwatchModelsDoorCollaborators = Readonly<{
   /** release_langwatch_models_api: a virtual key never reaches a model its organisation lacks. */
   isModelsApiReleased: (input: { organizationId: string }) => Promise<boolean>;
   /** A licence's managed key: its contract pays when entitled, else refused (ADR-271). */
-  licenceOf: (input: { virtualKeyId: string; organizationId: string }) => Promise<LicenceStanding>;
+  licenceOf: (
+    key: Pick<Envelope, "virtual_key_id" | "organization_id">,
+  ) => Promise<LicenceStanding>;
 }>;
 
 /** One call's time at the door, payer read and judge together, under the gateway's 90 s wait. */
@@ -101,14 +106,6 @@ const piiSchema = z.object({
   text: z.string().min(1),
   entities: z.array(z.string().min(1)).optional(),
 });
-
-function readJson(raw: string): unknown {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return undefined;
-  }
-}
 
 /**
  * The judge's or PII model's request key: fresh for every call and namespaced by operation and
@@ -301,16 +298,12 @@ export class LangwatchModelsDoorService {
     | Readonly<{ outcome: "refused"; answer: LangwatchModelsDoorAnswer }>
     | Readonly<{ outcome: "paid"; billedAs?: InstantEvalBilledAs }>
   > {
-    const licence = await beforeDeadline({
-      promise: this.collaborators.licenceOf({
-        virtualKeyId: envelope.virtual_key_id,
-        organizationId: envelope.organization_id,
-      }),
-      signal,
-    }).catch(() => undefined);
-    if (licence === undefined) return { outcome: "refused", answer: unreleasedAnswer(undefined) };
-    if (licence === "not_entitled") return { outcome: "refused", answer: NOT_ENTITLED };
-    if (licence === "entitled") return { outcome: "paid", billedAs: "model_call" };
+    const byLicence = licencePaymentOf(
+      await beforeDeadline({ promise: this.collaborators.licenceOf(envelope), signal }).catch(
+        () => undefined,
+      ),
+    );
+    if (byLicence.outcome !== "not_licence") return byLicence;
     const released = await beforeDeadline({
       promise: this.collaborators.isModelsApiReleased({ organizationId: envelope.organization_id }),
       signal,
@@ -497,23 +490,4 @@ async function beforeDeadline<T>({
   } finally {
     signal.removeEventListener("abort", onAbort);
   }
-}
-
-/** A licence without managed models reaches no LangWatch model (ADR-156 section 4, ADR-271). */
-const NOT_ENTITLED = refusal(
-  403,
-  "connect_service_not_entitled",
-  "this license does not include managed models",
-);
-
-/** Release off: refused by name. Unread (late or failed): a retry, never a free call. */
-function unreleasedAnswer(released: false | undefined): LangwatchModelsDoorAnswer {
-  if (released === false) {
-    return refusal(400, "model_not_allowed", "LangWatch models are not on for this organisation");
-  }
-  return refusal(503, "hosted_service_unavailable", "LangWatch models could not be checked; retry");
-}
-
-function usageWireOf(usage: { characters: number; costUsd: number }) {
-  return { characters: usage.characters, cost_usd: usage.costUsd };
 }

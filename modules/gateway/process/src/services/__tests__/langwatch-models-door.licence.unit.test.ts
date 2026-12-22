@@ -41,7 +41,7 @@ function doorOver({ licence }: { licence: "none" | "entitled" | "not_entitled" }
   }));
   const isModelsApiReleased = vi.fn(async (_input: { organizationId: string }) => false);
   const licenceOf = vi.fn(
-    async (_input: { virtualKeyId: string; organizationId: string }) => licence,
+    async (_key: { virtual_key_id: string; organization_id: string }) => licence,
   );
   const door = LangwatchModelsDoorService.create({
     judge: createApiFixture<InstantEvalJudgeApi>({ judge }),
@@ -82,10 +82,12 @@ describe("the LangWatch models door for a licence key", () => {
       const answered = await systemOne();
 
       expect(answered.status).toBe(200);
-      expect(licenceOf).toHaveBeenCalledWith({
-        virtualKeyId: LICENCE_KEY_ID,
-        organizationId: ORGANIZATION_ID,
-      });
+      expect(licenceOf).toHaveBeenCalledWith(
+        expect.objectContaining({
+          virtual_key_id: LICENCE_KEY_ID,
+          organization_id: ORGANIZATION_ID,
+        }),
+      );
       expect(getModelCallPayer).not.toHaveBeenCalled();
       expect(judge).toHaveBeenCalledWith(expect.objectContaining({ billedAs: "model_call" }));
     });
