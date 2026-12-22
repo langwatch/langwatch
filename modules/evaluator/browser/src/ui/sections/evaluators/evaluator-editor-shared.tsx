@@ -35,7 +35,6 @@ import type {
   TargetConfig,
 } from "@langwatch/experiment-contract";
 import { isComparisonEvaluatorType } from "@langwatch/experiment-contract";
-import { DEFAULT_MODEL } from "@langwatch/model-provider-contract";
 import { toEpochMs } from "@langwatch/time";
 import type { AvailableSource, FieldMapping as UIFieldMapping } from "@langwatch/workflow-contract";
 import debounce from "lodash-es/debounce";
@@ -46,6 +45,7 @@ import { z } from "zod";
 
 import { ComparisonConfigForm } from "../../../behavior/lent-peers.tsx";
 import { useEvaluatorDefaultModels } from "../../../behavior/use-evaluator-default-models.ts";
+import { useNewJudgeFallbackModel } from "../../../behavior/use-new-judge-fallback-model.ts";
 import { isPersistedEvaluatorType } from "../../../model/persisted-evaluator-type.ts";
 import {
   type WorkflowVersionNotice as WorkflowVersionNoticeModel,
@@ -331,6 +331,7 @@ export function useEvaluatorEditorController(
 
   const { defaultSettings, isLoading: resolvedDefaultsLoading } = useResolvedDefaultSettings({
     evaluatorDef,
+    evaluatorType,
     project,
     isOpen,
   });
@@ -1043,10 +1044,12 @@ function useRequiredToggle({
 /** The evaluator's defaults, preferring the models this project actually has configured. */
 function useResolvedDefaultSettings({
   evaluatorDef,
+  evaluatorType,
   project,
   isOpen,
 }: {
   evaluatorDef: Parameters<typeof getEvaluatorDefaultSettings>[0];
+  evaluatorType: string | undefined;
   project: { id: string } | undefined;
   isOpen: boolean;
 }) {
@@ -1058,6 +1061,7 @@ function useResolvedDefaultSettings({
     projectId: project?.id,
     enabled: isOpen,
   });
+  const fallback = useNewJudgeFallbackModel({ evaluatorType, enabled: isOpen });
 
   const defaultSettings = useMemo(() => {
     if (!evaluatorDef || !project) return {};
@@ -1069,7 +1073,7 @@ function useResolvedDefaultSettings({
           embeddingsModel: resolvedDefaultEmbeddings.data?.model ?? null,
         },
         {
-          defaultModel: DEFAULT_MODEL,
+          defaultModel: fallback.fallbackModel,
           embeddingsModel: DEFAULT_EMBEDDINGS_MODEL,
         },
       ) ?? {}
@@ -1079,10 +1083,12 @@ function useResolvedDefaultSettings({
     project,
     resolvedDefaultModel.data?.model,
     resolvedDefaultEmbeddings.data?.model,
+    fallback.fallbackModel,
   ]);
   return {
     defaultSettings,
-    isLoading: resolvedDefaultModel.isLoading || resolvedDefaultEmbeddings.isLoading,
+    isLoading:
+      resolvedDefaultModel.isLoading || resolvedDefaultEmbeddings.isLoading || fallback.isLoading,
   };
 }
 

@@ -87,3 +87,28 @@ describe("given a judge's priced fact", () => {
     });
   });
 });
+
+describe("given a judge's priced fact from a licence's managed key (ADR-271)", () => {
+  /** @scenario "A licence call is recorded as hosted Instant Evals spend on the contract" */
+  it("writes the row as instant_eval, naming the key, so credits never pay it and the contract budget is charged", () => {
+    const row = gatewayPricedSpendOfJudge({
+      fact: { ...FACT, billedAs: "model_call", virtualKeyId: "vk-connect-licence-1" },
+      teamId: "team-home",
+      keyPurpose: "CONNECT",
+    });
+
+    expect(row.requestType).toBe(INSTANT_EVAL_REQUEST_TYPE);
+    expect(row.virtualKeyId).toBe("vk-connect-licence-1");
+    expect(row.costNanoUsd).toBe(FACT.priceNanoUsd);
+  });
+
+  it("keeps an ordinary key's paid call as langwatch_models", () => {
+    const row = gatewayPricedSpendOfJudge({
+      fact: { ...FACT, billedAs: "model_call", virtualKeyId: "vk-customer" },
+      teamId: "team-1",
+      keyPurpose: "USER",
+    });
+
+    expect(row.requestType).toBe(LANGWATCH_MODELS_REQUEST_TYPE);
+  });
+});

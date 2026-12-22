@@ -72,8 +72,12 @@ func errOperationUnsupported(ctx context.Context, model string) error {
 // (ADR-270); it carries no Idempotency-Key (replay has no stored answer yet, so
 // a retry would run and charge again), and the question routes do not stream.
 func refuseHostedModelsCall(ctx context.Context, bundle *domain.Bundle, call HostedCall) error {
+	if err := refuseUnentitledManagedModels(ctx, bundle); err != nil {
+		return err
+	}
 	routeName, asksQuestions := questionRouteNames[call.Operation]
-	if !bundle.LangWatchModelsOnly && !asksQuestions {
+	licenceCompletion := bundle.LicenseCredential() && licenceCompletionOperations[call.Operation]
+	if !bundle.LangWatchModelsOnly && !asksQuestions && !licenceCompletion {
 		return herr.New(ctx, domain.ErrModelNotAllowed, herr.M{
 			"message": "a virtual key calls LangWatch models on System One and Decisions only; " +
 				"this route takes a LangWatch API key",
@@ -171,6 +175,26 @@ func RefuseLangWatchModelsRoute(ctx context.Context, bundle *domain.Bundle, rout
 			"/v1/decisions, /v1/pii/detect and /v1/pii/redact",
 		"fault": "customer",
 	})
+}
+
+// licenceCompletionOperations are the completion routes a licence reaches
+// LangWatch models on beside System One and Decisions; PII stays in the
+// install's own cluster (ADR-271 decision 2).
+var licenceCompletionOperations = map[domain.HostedServiceOperation]bool{
+	domain.HostedModelsChat:      true,
+	domain.HostedModelsResponses: true,
+}
+
+// IsLicenceHostedModelCall reports whether a chat or Responses call made with
+// a licence names one of the LangWatch models its config serves, which only an
+// entitled licence's config lists. Any other langwatch/ name keeps forwarding
+// to the platform's shared providers (ADR-271).
+func IsLicenceHostedModelCall(bundle *domain.Bundle, model string) bool {
+	if !bundle.LicenseCredential() {
+		return false
+	}
+	_, ok := bundle.Config.HostedModel(model)
+	return ok
 }
 
 // questionRouteNames names the LangWatch models routes that ask questions

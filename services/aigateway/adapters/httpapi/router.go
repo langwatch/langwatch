@@ -304,11 +304,11 @@ func chatHandler(deps RouterDeps) http.HandlerFunc {
 			return
 		}
 
-		if bundle.LangWatchModelsOnly {
+		model := app.PeekModel(body)
+		if bundle.LangWatchModelsOnly || app.IsLicenceHostedModelCall(bundle, model) {
 			answerHostedModelsCall(deps, domain.HostedModelsChat, readCall{w: w, r: r, bundle: bundle, body: body})
 			return
 		}
-		model := app.PeekModel(body)
 		if app.PeekStream(body) {
 			result, err := deps.App.HandleChatStream(r.Context(), bundle, bytes.NewReader(body), model)
 			if err != nil {
@@ -416,11 +416,11 @@ func responsesHandler(deps RouterDeps) http.HandlerFunc {
 			)
 		}
 
-		if bundle.LangWatchModelsOnly {
+		model := app.PeekModel(body)
+		if bundle.LangWatchModelsOnly || app.IsLicenceHostedModelCall(bundle, model) {
 			answerHostedModelsCall(deps, domain.HostedModelsResponses, readCall{w: w, r: r, bundle: bundle, body: body})
 			return
 		}
-		model := app.PeekModel(body)
 		if app.PeekStream(body) {
 			result, err := deps.App.HandleResponsesStream(r.Context(), bundle, bytes.NewReader(body), model)
 			if err != nil {
