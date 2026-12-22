@@ -22,12 +22,13 @@ function defaultUserSetting(xml: string, name: string): string | undefined {
 
 describe("given the bundled ClickHouse's config", () => {
   /** @scenario "The default user may create users, roles and named collections" */
-  it("lets the default user manage access and named collections, stored under the data path", () => {
+  it("lets the default user manage access, named collections and custom_ settings", () => {
     const xml = clickhouseConfigXml(config);
 
     expect(defaultUserSetting(xml, "access_management")).toBe("1");
     expect(defaultUserSetting(xml, "named_collection_control")).toBe("1");
     expect(defaultUserSetting(xml, "show_named_collections")).toBe("1");
+    expect(xml).toContain("<custom_settings_prefixes>custom_</custom_settings_prefixes>");
     expect(xml).toContain(
       "<access_control_path>/home/me/.langwatch/data/clickhouse/access/</access_control_path>",
     );
