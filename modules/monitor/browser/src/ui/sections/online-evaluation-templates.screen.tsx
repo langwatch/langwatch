@@ -14,9 +14,9 @@ import { SearchInput } from "@langwatch/design-system/search-input";
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { HandledErrorAlert } from "@langwatch/error-views";
 /**
- * `/:project/online-evaluations/templates`: how a new online evaluation starts. Templates (a card
- * opens one in the editor), Your evaluators (a saved evaluator, reused) or Describe it (Langy
- * proposes one); Build your own opens the empty editor. Behind release_online_evaluations_editor.
+ * `/:project/online-evaluations/templates`: how a new online evaluation starts. The rail lists the
+ * templates and Your evaluators, and a card opens one in the editor; Describe it has Langy propose
+ * one; Build your own opens the empty editor. Behind release_online_evaluations_editor.
  * @see modules/monitor/specs/online-evaluation-templates.feature
  */
 import type { EvaluatorTemplate } from "@langwatch/evaluator-contract";
@@ -38,6 +38,7 @@ import {
   templatesShownOf,
   type GallerySection,
   type GalleryTab,
+  type TemplateSection,
 } from "../../model/online-evaluation-templates.ts";
 import { ExplainUseCaseCard } from "../blocks/explain-use-case-card.tsx";
 import { SavedEvaluatorCard } from "../blocks/saved-evaluator-card.tsx";
@@ -48,7 +49,6 @@ import { DescribeEvaluation } from "./describe-evaluation.tsx";
 
 const TABS: readonly { value: GalleryTab; label: string }[] = [
   { value: "templates", label: "Templates" },
-  { value: "evaluators", label: "Your evaluators" },
   { value: "describe", label: "Describe it" },
 ];
 
@@ -188,143 +188,66 @@ function TemplateGrid({
   );
 }
 
-/** The main column's title, line and search. */
-function MainHead({
-  title,
-  line,
+/** The section picked, or every template the search finds, under Explain my use case. */
+function TemplatePanel({
+  templates,
+  section,
+  sectionLabel,
   search,
-  placeholder,
-  label,
-  onSearch,
+  listHref,
+  onDescribe,
 }: {
-  title: string;
-  line: string;
+  templates: ReturnType<typeof useEvaluatorTemplates>;
+  section: TemplateSection;
+  sectionLabel: string;
   search: string;
-  placeholder: string;
-  label: string;
-  onSearch: (search: string) => void;
+  listHref: string;
+  onDescribe: (search: string) => void;
 }) {
+  const shown = templatesShownOf({ templates: templates.data ?? [], section, search });
   return (
     <>
-      <VStack align="stretch" gap={1}>
-        <Text textStyle="xl" fontWeight="semibold">
-          {title}
-        </Text>
-        <Text textStyle="sm" color="fg.muted">
-          {line}
-        </Text>
-      </VStack>
-      <SearchInput
-        size="md"
-        maxWidth="480px"
-        placeholder={placeholder}
-        aria-label={label}
-        value={search}
-        onChange={(event) => onSearch(event.target.value)}
-        data-testid="template-search"
-      />
+      <Box flexShrink={0}>
+        <ExplainUseCaseCard search={search} onDescribe={() => onDescribe(search)} />
+      </Box>
+      {templates.isError && !templates.data && (
+        <HandledErrorAlert error={templates.error} onRetry={() => void templates.refetch()} />
+      )}
+      {!templates.isError && !templates.data && (
+        <Skeleton height="160px" data-testid="templates-loading" />
+      )}
+      {templates.data && (
+        <VStack align="stretch" gap={3}>
+          <ShownHeading search={search} count={shown.length} sectionLabel={sectionLabel} />
+          <TemplateGrid templates={shown} listHref={listHref} search={search} />
+        </VStack>
+      )}
     </>
   );
 }
 
-function TemplateGallery({
-  projectId,
-  listHref,
-  onDescribe,
-}: {
-  projectId: string;
-  listHref: string;
-  onDescribe: (search: string) => void;
-}) {
-  const host = useMonitorHost();
-  const templates = useEvaluatorTemplates({ projectId });
-  const [section, setSection] = useState<GallerySection>(() =>
-    gallerySectionOf(host.route().query.use),
-  );
-  const [search, setSearch] = useState("");
-
-  const all = templates.data ?? [];
-  const entries = gallerySectionsOf(all);
-  const shown = templatesShownOf({ templates: all, section, search });
-  const sectionLabel = entries.find((entry) => entry.section === section)?.label ?? "";
-
-  return (
-    <Flex flex={1} minHeight={0} width="full" direction={{ base: "column", md: "row" }}>
-      <TemplateSectionRail
-        base={`${listHref}/templates`}
-        entries={entries}
-        section={section}
-        onPick={(picked) => {
-          setSection(picked);
-          setSearch("");
-        }}
-        search={
-          <SearchInput
-            size="sm"
-            placeholder="Search all templates"
-            aria-label="Search all templates"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            data-testid="template-search"
-          />
-        }
-      />
-      <VStack
-        align="stretch"
-        gap={4}
-        flex={1}
-        minWidth={0}
-        overflowY="auto"
-        background="bg.surface"
-        paddingX={{ base: 4, md: 7 }}
-        paddingY={5}
-      >
-        <Box flexShrink={0}>
-          <ExplainUseCaseCard search={search} onDescribe={() => onDescribe(search)} />
-        </Box>
-        {templates.isError && !templates.data && (
-          <HandledErrorAlert error={templates.error} onRetry={() => void templates.refetch()} />
-        )}
-        {!templates.isError && !templates.data && (
-          <Skeleton height="160px" data-testid="templates-loading" />
-        )}
-        {templates.data && (
-          <VStack align="stretch" gap={3}>
-            <ShownHeading search={search} count={shown.length} sectionLabel={sectionLabel} />
-            <TemplateGrid templates={shown} listHref={listHref} search={search} />
-          </VStack>
-        )}
-      </VStack>
-    </Flex>
-  );
-}
-
 /** The project's saved evaluators: a card starts a new online evaluation that reuses one. */
-function SavedEvaluators({ projectId, listHref }: { projectId: string; listHref: string }) {
-  const saved = useSavedEvaluators({ projectId });
-  const [search, setSearch] = useState("");
+function SavedEvaluatorPanel({
+  saved,
+  search,
+  listHref,
+}: {
+  saved: ReturnType<typeof useSavedEvaluators>;
+  search: string;
+  listHref: string;
+}) {
   const shown = saved.entries ? savedEvaluatorsShownOf({ entries: saved.entries, search }) : [];
-
   return (
-    <VStack
-      align="stretch"
-      gap={5}
-      flex={1}
-      minWidth={0}
-      overflowY="auto"
-      background="bg.surface"
-      paddingX={{ base: 4, md: 8 }}
-      paddingY={6}
-      data-testid="saved-evaluators"
-    >
-      <MainHead
-        title="Start from one of your evaluators"
-        line="Run an evaluator you already have on another scope or schedule. The new online evaluation reuses it while you keep its judge as it is."
-        search={search}
-        placeholder="Search your evaluators"
-        label="Search your evaluators"
-        onSearch={setSearch}
-      />
+    <VStack align="stretch" gap={4} data-testid="saved-evaluators">
+      <VStack align="stretch" gap={1}>
+        <Text textStyle="md" fontWeight="semibold">
+          Your evaluators
+        </Text>
+        <Text textStyle="sm" color="fg.muted">
+          Run an evaluator you already have on another scope or schedule. The new online evaluation
+          reuses it while you keep its judge as it is.
+        </Text>
+      </VStack>
       {saved.isError && !saved.entries && (
         <HandledErrorAlert error={saved.error} onRetry={saved.refetch} />
       )}
@@ -353,6 +276,78 @@ function SavedEvaluators({ projectId, listHref }: { projectId: string; listHref:
   );
 }
 
+/** The rail and what it picks: a group of templates, or the project's saved evaluators. */
+function Gallery({
+  projectId,
+  listHref,
+  onDescribe,
+}: {
+  projectId: string;
+  listHref: string;
+  onDescribe: (search: string) => void;
+}) {
+  const host = useMonitorHost();
+  const templates = useEvaluatorTemplates({ projectId });
+  const saved = useSavedEvaluators({ projectId });
+  const [section, setSection] = useState<GallerySection>(() =>
+    gallerySectionOf(host.route().query.use),
+  );
+  const [search, setSearch] = useState("");
+
+  const entries = gallerySectionsOf({
+    templates: templates.data ?? [],
+    evaluatorCount: saved.entries?.length,
+  });
+  const searchLabel = section === "evaluators" ? "Search your evaluators" : "Search all templates";
+
+  return (
+    <Flex flex={1} minHeight={0} width="full" direction={{ base: "column", md: "row" }}>
+      <TemplateSectionRail
+        base={`${listHref}/templates`}
+        entries={entries}
+        section={section}
+        onPick={(picked) => {
+          setSection(picked);
+          setSearch("");
+        }}
+        search={
+          <SearchInput
+            size="sm"
+            placeholder={searchLabel}
+            aria-label={searchLabel}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            data-testid="template-search"
+          />
+        }
+      />
+      <VStack
+        align="stretch"
+        gap={4}
+        flex={1}
+        minWidth={0}
+        overflowY="auto"
+        background="bg.surface"
+        paddingX={{ base: 4, md: 7 }}
+        paddingY={5}
+      >
+        {section === "evaluators" ? (
+          <SavedEvaluatorPanel saved={saved} search={search} listHref={listHref} />
+        ) : (
+          <TemplatePanel
+            templates={templates}
+            section={section}
+            sectionLabel={entries.find((entry) => entry.section === section)?.label ?? ""}
+            search={search}
+            listHref={listHref}
+            onDescribe={onDescribe}
+          />
+        )}
+      </VStack>
+    </Flex>
+  );
+}
+
 export default function OnlineEvaluationTemplatesScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
@@ -364,7 +359,7 @@ export default function OnlineEvaluationTemplatesScreen() {
     <>
       <GalleryHeader listHref={listHref} tab={tab} onTab={setTab} />
       {tab === "templates" && (
-        <TemplateGallery
+        <Gallery
           projectId={projectId}
           listHref={listHref}
           onDescribe={(search) => {
@@ -373,7 +368,6 @@ export default function OnlineEvaluationTemplatesScreen() {
           }}
         />
       )}
-      {tab === "evaluators" && <SavedEvaluators projectId={projectId} listHref={listHref} />}
       {tab === "describe" && (
         <DescribeEvaluation projectId={projectId} listHref={listHref} initial={describeFrom} />
       )}

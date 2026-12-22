@@ -36,13 +36,17 @@ export const USE_CASE_LABELS: Readonly<Record<EvaluatorTemplateUseCase, string>>
   sales: "Sales and lead qualification",
 };
 
-/** What the gallery's left rail picks: every template, one use case or Security. */
-export type GallerySection = "all" | "security" | EvaluatorTemplateUseCase;
+/** A group of templates in the left rail: every one, one use case or Security. */
+export type TemplateSection = "all" | "security" | EvaluatorTemplateUseCase;
+
+/** What the gallery's left rail picks: a group of templates, or the project's own evaluators. */
+export type GallerySection = TemplateSection | "evaluators";
 
 export type GallerySectionEntry = Readonly<{
   section: GallerySection;
   label: string;
-  count: number;
+  /** How many it lists; undefined until they are read. */
+  count: number | undefined;
 }>;
 
 /** Whether a template is listed under the section. */
@@ -51,18 +55,22 @@ export function isInSection({
   section,
 }: {
   template: EvaluatorTemplate;
-  section: GallerySection;
+  section: TemplateSection;
 }): boolean {
   if (section === "all") return true;
   if (section === "security") return template.security;
   return template.useCases.includes(section);
 }
 
-/** The rail's entries: All templates, then each use case with a template and Security last. */
-export function gallerySectionsOf(
-  templates: readonly EvaluatorTemplate[],
-): readonly GallerySectionEntry[] {
-  const count = (section: GallerySection) =>
+/** The rail's entries: All templates, each use case with a template, Security, Your evaluators. */
+export function gallerySectionsOf({
+  templates,
+  evaluatorCount,
+}: {
+  templates: readonly EvaluatorTemplate[];
+  evaluatorCount: number | undefined;
+}): readonly GallerySectionEntry[] {
+  const count = (section: TemplateSection) =>
     templates.filter((template) => isInSection({ template, section })).length;
   const useCases = EVALUATOR_TEMPLATE_USE_CASES.map((useCase) => ({
     section: useCase,
@@ -73,12 +81,13 @@ export function gallerySectionsOf(
     { section: "all", label: "All templates", count: templates.length },
     ...useCases,
     { section: "security", label: "Security", count: count("security") },
+    { section: "evaluators", label: "Your evaluators", count: evaluatorCount },
   ];
 }
 
 /** A section name read from the address; anything else is All templates. */
 export function gallerySectionOf(value: string | undefined): GallerySection {
-  if (value === "security") return "security";
+  if (value === "security" || value === "evaluators") return value;
   const useCase = EVALUATOR_TEMPLATE_USE_CASES.find((name) => name === value);
   return useCase ?? "all";
 }
@@ -101,7 +110,7 @@ export function templatesShownOf({
   search,
 }: {
   templates: readonly EvaluatorTemplate[];
-  section: GallerySection;
+  section: TemplateSection;
   search: string;
 }): readonly EvaluatorTemplate[] {
   const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -162,11 +171,11 @@ export function engineChipOf(judge: EvaluatorTemplateJudge): EngineBadge {
 }
 
 /** How a new online evaluation starts, as the page's tabs name it. */
-export type GalleryTab = "templates" | "evaluators" | "describe";
+export type GalleryTab = "templates" | "describe";
 
 /** The tab the address names; templates when it names none. */
 export function galleryTabOf(value: string | undefined): GalleryTab {
-  return value === "evaluators" || value === "describe" ? value : "templates";
+  return value === "describe" ? value : "templates";
 }
 
 /** A saved evaluator's engine chip; PII detection and topic clustering read as their own kind. */

@@ -1,9 +1,9 @@
 Feature: Start an online evaluation from templates
   Behind release_online_evaluations_editor, New online evaluation opens on Templates: a gallery of
   evaluator templates grouped by use case, Security among them. Clicking a card opens it in the
-  editor, unsaved, so the member sees what it does before turning it on. The header's middle
-  offers Your evaluators (start from a saved evaluator, reused) and Describe it (Langy proposes
-  the evaluation from a plain description); "Build your own" at its right opens the empty editor. The API's Turn on creates one evaluator and one online evaluation per
+  editor, unsaved, so the member sees what it does before turning it on. Your evaluators, under
+  Security in the rail, starts from a saved evaluator, reused. The header's middle offers
+  Describe it (Langy proposes the evaluation from a plain description); "Build your own" at its right opens the empty editor. The API's Turn on creates one evaluator and one online evaluation per
   template, with the defaults: every match and a 1 USD daily cap each. A template whose query
   names a span needs the caller to name it; the editor offers the names sent in the last 7 days.
   ADR-265.
@@ -83,7 +83,7 @@ Feature: Start an online evaluation from templates
   @integration
   Scenario: The gallery lists templates by use case, Security among them
     When a member opens New online evaluation
-    Then the rail lists All templates, then each use case and Security in one list, each with an icon
+    Then the rail lists All templates, then each use case, Security and Your evaluators in one list, each with an icon
     And picking a use case shows its templates with their engine, level and result
 
   @integration
@@ -107,7 +107,7 @@ Feature: Start an online evaluation from templates
   Scenario: Build your own opens the empty editor
     When a member presses "Build your own" at the right of the header
     Then the editor opens with no template
-    And the header's middle offers Templates, Your evaluators and Describe it
+    And the header's middle offers Templates and Describe it
     And the gallery shows no checkboxes and no Turn on
 
   @integration
@@ -128,7 +128,7 @@ Feature: Start an online evaluation from templates
   @integration
   Scenario: A saved evaluator starts a new online evaluation that reuses it
     Given the project has an evaluator that runs in one online evaluation
-    When a member opens it under Your evaluators
+    When a member picks Your evaluators in the rail, under Security, and opens it
     Then the editor opens on its judge and that evaluation's query, marked "Reuses evaluator"
     And saving it with the judge unchanged creates an online evaluation on the same evaluator
 

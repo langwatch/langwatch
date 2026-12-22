@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * New online evaluation's Templates, Your evaluators and Describe it, and the editor opened on what
+ * New online evaluation's templates, Your evaluators and Describe it, and the editor opened on what
  * each starts, over an API fixture shaped like the shipped templates that records what Save sends.
  * @see modules/monitor/specs/online-evaluation-templates.feature
  */
@@ -373,6 +373,7 @@ describe("given a project with the online evaluation editor on", () => {
         "template-section-coding",
         "template-section-sales",
         "template-section-security",
+        "template-section-evaluators",
       ]);
       for (const entry of within(rail).getAllByRole("link")) {
         expect(entry.querySelector("svg")).not.toBeNull();
@@ -465,7 +466,7 @@ describe("given a project with the online evaluation editor on", () => {
 
       const tabs = screen.getByTestId("templates-tabs");
       expect(within(tabs).getByText("Templates")).toBeInTheDocument();
-      expect(within(tabs).getByText("Your evaluators")).toBeInTheDocument();
+      expect(within(tabs).queryByText("Your evaluators")).toBeNull();
       expect(within(tabs).getByText("Describe it")).toBeInTheDocument();
       expect(within(tabs).queryByText("Build your own")).toBeNull();
       expect(screen.queryByRole("checkbox")).toBeNull();
@@ -706,7 +707,15 @@ describe("given a project with a saved evaluator", () => {
     store.evaluators = [SAVED_EVALUATOR];
     store.monitors = [SAVED_MONITOR];
     const { host, unmount } = renderGallery();
-    await user().click(within(screen.getByTestId("templates-tabs")).getByText("Your evaluators"));
+    const entry = screen.getByTestId("template-section-evaluators");
+    expect(entry).toHaveTextContent("1");
+    await user().click(entry);
+    expect(screen.queryByTestId("template-grid")).toBeNull();
+
+    const box = screen.getByRole("searchbox", { name: "Search your evaluators" });
+    await user().type(box, "zebra");
+    expect(screen.getByTestId("saved-evaluators-none")).toHaveTextContent("No evaluator matches.");
+    await user().clear(box);
 
     const card = screen.getByTestId("saved-evaluator-card-evaluator_saved");
     expect(card).toHaveTextContent("Polite replies");

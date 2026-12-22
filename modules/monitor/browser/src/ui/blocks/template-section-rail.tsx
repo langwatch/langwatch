@@ -4,8 +4,8 @@ import {
   type SectionNavigationLink,
 } from "@langwatch/design-system/section-navigation-frame";
 /**
- * The gallery's left rail: All templates, then each use case with Security last, one list, each
- * entry with its own icon and colour and the count of templates under it.
+ * The gallery's left rail: All templates, then each use case, Security and Your evaluators, one
+ * list, each entry with its own icon and colour and how many it lists.
  * @see modules/monitor/specs/online-evaluation-templates.feature
  */
 import {
@@ -14,6 +14,7 @@ import {
   Database,
   Landmark,
   LayoutGrid,
+  ListChecks,
   MessageCircle,
   Phone,
   ShieldCheck,
@@ -39,6 +40,7 @@ const SECTION_LOOKS: Readonly<Record<GallerySection, { icon: LucideIcon; palette
   coding: { icon: Code, palette: "gray" },
   sales: { icon: Users, palette: "pink" },
   security: { icon: ShieldCheck, palette: "red" },
+  evaluators: { icon: ListChecks, palette: "orange" },
 };
 
 function SectionIcon({ section }: { section: GallerySection }) {
@@ -77,7 +79,7 @@ export function TemplateSectionRail({
   entries: readonly GallerySectionEntry[];
   section: GallerySection;
   onPick: (section: GallerySection) => void;
-  /** The search over every template, at the top of the rail. */
+  /** The search over what the rail lists, at its top. */
   search: ReactNode;
 }) {
   const linkOf = (entry: GallerySectionEntry): SectionNavigationLink => ({
