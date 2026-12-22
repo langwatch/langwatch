@@ -30,7 +30,7 @@ describe("TopicMoveBackfillService", () => {
       const service = TopicMoveBackfillService.create({
         traces: createApiFixture<TraceApi>({}),
         evaluations: createApiFixture<EvaluationApi>({}),
-        pace: TopicMovePaceService.create({ now: () => NOW }),
+        pace: TopicMovePaceService.create({ claims: { claim: async () => true } }),
       });
       const saved: unknown[] = [];
 

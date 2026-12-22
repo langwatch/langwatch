@@ -1,5 +1,5 @@
 /**
- * The rate every project moved by one worker shares.
+ * The rate every project moved by any worker shares.
  * Spec: modules/topic/specs/topic-move-to-evaluation.feature.
  */
 import { describe, expect, it } from "vitest";
@@ -12,73 +12,98 @@ import { TopicMovePaceService } from "../topic-move-pace.service.ts";
 
 const PAGE_MS = (TOPIC_MOVE_BACKFILL_PAGE * 60_000) / TOPIC_MOVE_RESULTS_PER_MINUTE;
 
-function paceAt(clock: { nowMs: number }) {
-  const waits: number[] = [];
-  const pace = TopicMovePaceService.create({
-    now: () => clock.nowMs,
-    wait: async ({ ms }) => {
-      waits.push(ms);
-    },
-  });
-  return { pace, waits };
+/** Workers sharing one store of expiring claims, on a clock that only their waits move. */
+function fleetOf(workers: number) {
+  const clock = { nowMs: 0 };
+  const expiries = new Map<string, number>();
+  const paces = Array.from({ length: workers }, () =>
+    TopicMovePaceService.create({
+      claims: {
+        claim: async ({ key, ttlSeconds }) => {
+          if ((expiries.get(key) ?? 0) > clock.nowMs) return false;
+          expiries.set(key, clock.nowMs + ttlSeconds * 1000);
+          return true;
+        },
+      },
+      wait: async ({ ms }) => {
+        clock.nowMs += ms / workers;
+      },
+    }),
+  );
+  const sentAt: number[] = [];
+  const send = async ({ worker, results }: { worker: number; results: number }) => {
+    await paces[worker]?.waitForSlot({ results });
+    sentAt.push(clock.nowMs);
+  };
+  return { clock, sentAt, send };
 }
 
 describe("TopicMovePaceService", () => {
-  describe("when many projects send a full page at the same moment", () => {
-    /** @scenario "Every project a worker moves shares one sending rate" */
-    it("gives each page its own slot, so a minute never carries more than the rate", async () => {
-      const { pace, waits } = paceAt({ nowMs: 1_000 });
+  describe("when several workers each send full pages for many projects", () => {
+    /** @scenario "Every project moved by any worker shares one sending rate" */
+    it("sends one page per slot across all of them", async () => {
+      const { sentAt, send } = fleetOf(3);
 
       await Promise.all(
-        Array.from({ length: 25 }, () => pace.waitForSlot({ results: TOPIC_MOVE_BACKFILL_PAGE })),
+        Array.from({ length: 12 }, (_, index) =>
+          send({ worker: index % 3, results: TOPIC_MOVE_BACKFILL_PAGE }),
+        ),
       );
 
-      expect(waits).toEqual(Array.from({ length: 24 }, (_, index) => (index + 1) * PAGE_MS));
-      const pagesInFirstMinute = 1 + waits.filter((ms) => ms < 60_000).length;
-      expect(pagesInFirstMinute * TOPIC_MOVE_BACKFILL_PAGE).toBeLessThanOrEqual(
-        TOPIC_MOVE_RESULTS_PER_MINUTE,
-      );
+      const gaps = sentAt.slice(1).map((at, index) => at - (sentAt[index] ?? 0));
+      expect(gaps).toHaveLength(11);
+      expect(Math.min(...gaps)).toBeGreaterThanOrEqual(PAGE_MS - 1_000);
+      expect(sentAt.at(-1)).toBeGreaterThanOrEqual(11 * PAGE_MS);
     });
   });
 
   describe("when projects have few results", () => {
-    it("charges a page by its own size and an empty one nothing", async () => {
-      const { pace, waits } = paceAt({ nowMs: 1_000 });
+    /** @scenario "Every project moved by any worker shares one sending rate" */
+    it("holds the slot for a page's own size, and not at all for an empty one", async () => {
+      const { sentAt, send } = fleetOf(1);
 
-      await pace.waitForSlot({ results: 5 });
-      await pace.waitForSlot({ results: 0 });
-      await pace.waitForSlot({ results: 5 });
+      await send({ worker: 0, results: 5 });
+      await send({ worker: 0, results: 0 });
+      await send({ worker: 0, results: 5 });
 
-      expect(waits).toEqual([(5 * 60_000) / TOPIC_MOVE_RESULTS_PER_MINUTE]);
+      expect(sentAt).toEqual([0, 0, 1_000]);
     });
   });
 
-  describe("when the worker was idle", () => {
-    it("sends at once", async () => {
-      const clock = { nowMs: 1_000 };
-      const { pace, waits } = paceAt(clock);
-      await pace.waitForSlot({ results: TOPIC_MOVE_BACKFILL_PAGE });
-      clock.nowMs += PAGE_MS;
-
-      await pace.waitForSlot({ results: TOPIC_MOVE_BACKFILL_PAGE });
-
-      expect(waits).toEqual([]);
-    });
-  });
-
-  describe("when the pass is aborted while a page waits", () => {
-    it("stops waiting", async () => {
-      const pace = TopicMovePaceService.create({ now: () => 1_000 });
+  describe("when the pass is aborted while pages wait", () => {
+    it("stops waiting, and leaves the line free for the next pass", async () => {
+      let isHeld = true;
+      const pace = TopicMovePaceService.create({ claims: { claim: async () => !isHeld } });
       const controller = new AbortController();
-      await pace.waitForSlot({ results: TOPIC_MOVE_BACKFILL_PAGE });
-      const waiting = pace.waitForSlot({
-        results: TOPIC_MOVE_BACKFILL_PAGE,
-        signal: controller.signal,
-      });
+      const { signal } = controller;
+      const waiting = [
+        pace.waitForSlot({ results: 5, signal }),
+        pace.waitForSlot({ results: 5, signal }),
+      ];
 
       controller.abort();
+      await Promise.all(waiting);
+      isHeld = false;
 
-      await expect(waiting).resolves.toBeUndefined();
+      await expect(pace.waitForSlot({ results: 5 })).resolves.toBeUndefined();
+    });
+  });
+
+  describe("when the store refuses a claim with an error", () => {
+    it("fails that page and lets the next one ask", async () => {
+      let calls = 0;
+      const pace = TopicMovePaceService.create({
+        claims: {
+          claim: async () => {
+            calls++;
+            if (calls === 1) throw new Error("connection lost");
+            return true;
+          },
+        },
+      });
+
+      await expect(pace.waitForSlot({ results: 5 })).rejects.toThrow("connection lost");
+      await expect(pace.waitForSlot({ results: 5 })).resolves.toBeUndefined();
     });
   });
 });

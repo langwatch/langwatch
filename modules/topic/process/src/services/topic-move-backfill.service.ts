@@ -19,7 +19,7 @@ const SEND_CONCURRENCY = 50;
 type TopicMoveBackfillDeps = Readonly<{
   traces: Pick<TraceApi, "readTopicAssignmentPage">;
   evaluations: Pick<EvaluationApi, "reportEvaluation">;
-  /** The sending rate every project of this worker shares. */
+  /** The sending rate every project on every worker shares. */
   pace: Pick<TopicMovePaceService, "waitForSlot">;
 }>;
 

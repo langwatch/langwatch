@@ -352,7 +352,7 @@ function serviceOf({
     backfill: TopicMoveBackfillService.create({
       traces,
       evaluations,
-      pace: TopicMovePaceService.create({ now, wait: async () => {} }),
+      pace: TopicMovePaceService.create({ claims: { claim: async () => true } }),
     }),
     nlpServiceUrl:
       setup.nlpServiceUrl === null ? undefined : (setup.nlpServiceUrl ?? "http://nlp:5561"),

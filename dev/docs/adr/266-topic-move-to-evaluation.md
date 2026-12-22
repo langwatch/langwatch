@@ -130,13 +130,14 @@ daily clustering and langevals can be removed later (row 9.3).
    The move finishes once every result is accepted by the queue; evaluation's report jobs carry
    their own retries. A result's id is a hash of the evaluation and the trace, so a page
    sent twice records each result once.
-   One worker sends at most 1,500 results a minute, whatever the number of projects it moves
-   (`TOPIC_MOVE_RESULTS_PER_MINUTE`): each page waits for its slot, sized by its results. The runner
-   already holds a pass while more than 5,000 of its own jobs wait, but that bounds the depth, not
-   the rate, and those jobs run ahead of the backlog. A result costs about 9 queue jobs and 4
-   ClickHouse rows (event, run, analytics row, rollup), so one pass adds about 225 jobs a second
-   and 6,000 rows a minute. One pass runs across the fleet at a time, or one per worker at most,
-   just after a deploy. A million labelled traces take about 11 hours on one pass.
+   An installation sends at most 1,500 results a minute, whatever the number of projects and
+   workers (`TOPIC_MOVE_RESULTS_PER_MINUTE`): each page first claims one shared Redis key, which
+   expires after the time its results take at that rate. Passes do overlap: every worker runs one
+   after it starts, and the hourly wake can reach a second worker while a long pass runs. The
+   runner already holds a pass while more than 5,000 of its own jobs wait, but that bounds the
+   depth, not the rate, and those jobs run ahead of the backlog. A result costs about 9 queue
+   jobs and 4 ClickHouse rows (event, run, analytics row, rollup), so the history adds about 225
+   jobs a second and 6,000 rows a minute. A million labelled traces take about 11 hours.
    The history is best effort over the assignments that exist when a page is read: the daily
    clustering keeps writing until the release that removes it, and a trace labelled after the
    scan gets its result from the evaluation's own daily run instead.

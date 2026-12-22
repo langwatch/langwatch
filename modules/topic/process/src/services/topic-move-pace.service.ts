@@ -1,14 +1,19 @@
+import type { TopicClusteringClaimRepository } from "../repositories/topic-clustering-claim.repository.ts";
 import { TOPIC_MOVE_RESULTS_PER_MINUTE } from "../rules/topic-move.rules.ts";
 
+/** One key for the whole installation: whoever holds it is the only one sending. */
+const SLOT_KEY = "topic-move:history-slot";
+const RETRY_MS = 1_000;
+
 type TopicMovePaceDeps = Readonly<{
-  now: () => number;
+  claims: Pick<TopicClusteringClaimRepository, "claim">;
   /** Waits, or returns early when the pass is aborted. */
   wait?: (input: { ms: number; signal?: AbortSignal | undefined }) => Promise<void>;
 }>;
 
 /**
- * One worker's sending rate for the move's history, shared by every project it moves at once.
- * Each page takes the next free slot and pushes the one after it back by its own size. ADR-266.
+ * The sending rate of the move's history, shared by every project on every worker. A page claims
+ * the slot for as long as its results take at that rate, and the claim expires by itself. ADR-266.
  * @see modules/topic/specs/topic-move-to-evaluation.feature
  */
 export class TopicMovePaceService {
@@ -16,11 +21,12 @@ export class TopicMovePaceService {
     return new TopicMovePaceService(deps);
   }
 
-  #nextFreeAtMs = 0;
+  /** This worker's pages ask one at a time, in order, so no project is starved by the others. */
+  #lastInLine: Promise<void> = Promise.resolve();
 
   private constructor(private readonly deps: TopicMovePaceDeps) {}
 
-  /** Waits for this page's slot. Reserved before waiting, so two projects never share one. */
+  /** Returns once this page may be sent, or once the pass is aborted. */
   async waitForSlot({
     results,
     signal,
@@ -29,10 +35,23 @@ export class TopicMovePaceService {
     signal?: AbortSignal | undefined;
   }): Promise<void> {
     if (results === 0) return;
-    const nowMs = this.deps.now();
-    const startsAtMs = Math.max(nowMs, this.#nextFreeAtMs);
-    this.#nextFreeAtMs = startsAtMs + (results * 60_000) / TOPIC_MOVE_RESULTS_PER_MINUTE;
-    if (startsAtMs > nowMs) await (this.deps.wait ?? pause)({ ms: startsAtMs - nowMs, signal });
+    const turn = this.#lastInLine.then(() => this.claimSlot({ results, signal }));
+    this.#lastInLine = turn.catch(() => undefined);
+    await turn;
+  }
+
+  private async claimSlot({
+    results,
+    signal,
+  }: {
+    results: number;
+    signal?: AbortSignal | undefined;
+  }): Promise<void> {
+    const ttlSeconds = Math.ceil((results * 60) / TOPIC_MOVE_RESULTS_PER_MINUTE);
+    while (!signal?.aborted) {
+      if (await this.deps.claims.claim({ key: SLOT_KEY, ttlSeconds })) return;
+      await (this.deps.wait ?? pause)({ ms: RETRY_MS, signal });
+    }
   }
 }
 

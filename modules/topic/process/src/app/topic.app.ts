@@ -203,7 +203,7 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
       backfill: TopicMoveBackfillService.create({
         traces: dependencies.traces,
         evaluations: dependencies.evaluations,
-        pace: TopicMovePaceService.create({ now: () => nowInstant().epochMilliseconds }),
+        pace: TopicMovePaceService.create({ claims: repositories.claims }),
       }),
       nlpServiceUrl: config.nlpServiceUrl,
     });

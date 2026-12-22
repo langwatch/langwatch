@@ -169,8 +169,8 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Then it reads the 4 assigned traces once each, with their conversation ids, over 2 pages
 
   @unit
-  Scenario: Every project a worker moves shares one sending rate
-    Given many projects are moved at the same time after an upgrade
+  Scenario: Every project moved by any worker shares one sending rate
+    Given many projects are moved at the same time after an upgrade, on more than one worker
     When each has a full page of backfill results to send
     Then the pages go out one after another at a fixed number of results a minute
     And a project with few results takes only its own share of that rate
