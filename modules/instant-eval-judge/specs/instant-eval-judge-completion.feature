@@ -131,3 +131,15 @@ Feature: A completion is answered in the caller's JSON schema
     And the LLM answers a value that would make that pattern backtrack
     When the completion is asked on Evals
     Then it completes at once, and the pattern was not used to check the answer
+
+  @unit
+  Scenario: The slowest schema the gateway's size limits allow is checked quickly
+    Given the slowest schema shapes that fit the size limits
+    When the judge checks each as a schema, and an answer against it
+    Then each takes well under half a second, and the schema is compiled once per completion
+
+  @unit
+  Scenario: A schema nested deeper than the size limits allow is refused, not a crash
+    Given a schema nested 10,000 levels deep reaches the judge
+    When a completion is asked on Evals
+    Then the answer is refused as "schema_unusable" and nothing is sent or charged

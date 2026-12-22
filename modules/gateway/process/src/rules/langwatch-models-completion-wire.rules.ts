@@ -3,9 +3,11 @@
  * call before any charge, and the judge's answer written back in each wire's own shape.
  * Spec: specs/ai-gateway/langwatch-models-chat-responses.feature
  */
-import type {
-  InstantEvalCompletionJob,
-  InstantEvalJudgeCompletionAnswer,
+import {
+  checkInstantEvalJsonSchemaSize,
+  type InstantEvalCompletionJob,
+  type InstantEvalJsonSchemaSize,
+  type InstantEvalJudgeCompletionAnswer,
 } from "@langwatch/instant-eval-judge-contract";
 import {
   findLangWatchHostedModel,
@@ -116,6 +118,8 @@ function checkChat(payload: unknown): CheckedCompletion {
   if (!isTextOnly(messages)) return TEXT_ONLY;
   const jsonSchema = format?.type === "json_schema" ? format.json_schema : undefined;
   if (jsonSchema?.schema === undefined) return JSON_SCHEMA_REQUIRED;
+  const size = checkInstantEvalJsonSchemaSize(jsonSchema.schema);
+  if (size.outcome !== "within") return sizeRefusal(size);
   const schema = { name: jsonSchema.name, schema: jsonSchema.schema };
   return { outcome: "valid", model, ...conversationOf({ messages }), schema };
 }
@@ -128,6 +132,8 @@ function checkResponses(payload: unknown): CheckedCompletion {
   if (!model) return refusedWith("model_not_allowed", `${requested} does not answer Responses`);
   const format = text?.format;
   if (format?.type !== "json_schema" || format.schema === undefined) return JSON_SCHEMA_REQUIRED;
+  const size = checkInstantEvalJsonSchemaSize(format.schema);
+  if (size.outcome !== "within") return sizeRefusal(size);
   const messages = typeof input === "string" ? [{ role: "user", content: input }] : input;
   if (!isTextOnly(messages)) return TEXT_ONLY;
   const conversation = conversationOf({ messages });
@@ -138,6 +144,17 @@ function checkResponses(payload: unknown): CheckedCompletion {
     transcript: conversation.transcript,
     schema: { name: format.name ?? "answer", schema: format.schema },
   };
+}
+
+/** The 400 for a schema too large to check on the shared api. */
+function sizeRefusal(
+  size: Extract<InstantEvalJsonSchemaSize, { outcome: "too_large" }>,
+): CheckedCompletion {
+  const code = size.limit === "references" ? "json_schema_unsupported" : "json_schema_too_large";
+  return refusedWith(
+    code,
+    `${size.message}: see the limits in the LangWatch models docs. Nothing was charged`,
+  );
 }
 
 function isTextOnly(messages: readonly z.infer<typeof messageSchema>[]): boolean {

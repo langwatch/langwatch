@@ -43,6 +43,15 @@ to go. The gateway module may import only this contract, so the whole answer is 
    door says someone pays (ADR-252). A fit whose decision gave nothing writable (no answer, or an
    escalated verdict where a probability was asked, ADR-003 decision 11) is not retried on an LLM: it
    answers as an incomplete, charged call, as System One does today, so a call never writes two rows.
+8. **A caller's schema has size limits, checked before the payer and before any compile.** The
+   schema is compiled and an answer checked against it on the shared api, so one call could hold
+   the event loop for seconds. The gateway refuses, uncharged, a schema with more than 500 values
+   (a `$ref` counted as a copy of its target, so reuse cannot multiply the work), nested more than
+   64 levels or longer than 64 KiB (`json_schema_too_large`), and one that refers to itself or
+   outside itself (`json_schema_unsupported`). The 64 KiB and 64 levels follow the agent input
+   schema (ADR-226); 500 values is measured: the slowest shapes it allows compile in about 45 ms,
+   where 1,000 took about 100 ms. The rule lives in this contract and `isSendable` asks it too.
+   Ajv runs with `inlineRefs: false`, and a completion compiles the schema once.
 
 ## Trade-offs
 
@@ -55,6 +64,10 @@ to go. The gateway module may import only this contract, so the whole answer is 
   the backend that answered; System One keeps its fixed header per model, unchanged.
 - **A caller's `pattern` is not checked by us.** The model receives it, but an answer that breaks
   it still completes; running a caller's regex on the shared api would let one call stall it.
+- **Our schema limits are tighter than OpenAI's.** OpenAI takes up to 5,000 properties and
+  recursive schemas; ours stop at 500 values with no recursion, because the schema runs on the
+  shared api (a flat schema of 3,000 properties overflowed Ajv's stack). A caller with a larger
+  schema splits it into several calls; the limits can rise once checking leaves the event loop.
 - **A failed fill is not retried.** Retrying on an LLM would answer more calls but write a second
   spend row and charge twice for one answer; the caller retries, or drops the probability field.
 

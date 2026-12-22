@@ -6578,6 +6578,8 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 | `model_not_allowed` | 400 | The model is outside the key's allowlist, or its provider access or routing policy leaves the model's provider out of the chain. Also: a virtual key without LangWatch models switched on names a LangWatch model on `/v1/systemone` or `/v1/decisions`, or any virtual key calls `/v1/pii/*`, or a LangWatch API key names a model that is not a LangWatch model on a chat or decisions call, or calls any route other than its own. | Send a model the key allows, or widen the key. For LangWatch models and `/v1/pii/*`, use a project-bound LangWatch API key. |
 | `operation_unsupported` | 400 | With a LangWatch API key: a LangWatch model named on `/v1/messages`, a System One, Decisions, chat completions or Responses call that asked to stream, a call that sent an `Idempotency-Key` header, or a score question on Decisions. | Call the route your model answers on, listed on [Models](/ai-gateway/api/models#langwatch-models), without `stream` or `Idempotency-Key`. On Decisions, ask `predicate` or `choice` questions. |
 | `json_schema_required` | 400 | A chat completions or Responses call to a LangWatch model asked for no JSON schema. | Send `response_format` (chat) or `text.format` (Responses) of type `json_schema`. |
+| `json_schema_too_large` | 400 | The JSON schema on a chat completions or Responses call to a LangWatch model is over a [size limit](/ai-gateway/langwatch-models#json-schema-limits): more than 500 values (a `$ref` counted as a copy of what it points to), nested more than 64 levels deep, or longer than 64 KiB. The call is not charged. | Send a smaller schema; `message` names the limit it broke. |
+| `json_schema_unsupported` | 400 | The JSON schema refers to itself, has a `$ref` that points anywhere but inside the schema (`#/...`), uses `$dynamicRef` or `$recursiveRef`, or sets `$id` below its top level. The call is not charged. | Write the schema out without recursion, and point each `$ref` at `#/$defs/...`. |
 | `schema_needs_llm` | 400 | Only an LLM can write the JSON schema, and Instant has none. | Call `langwatch/evals-preview` or `langwatch/judge-preview`. |
 | `schema_unusable` | 400 | The JSON schema is not a valid schema of an object, or it uses `patternProperties`. | Send a valid schema whose top level is an object, without `patternProperties`. |
 | `llm_unavailable` | 503 | No LLM can write this JSON schema here just now. The call is not charged. | Retry later, or send a schema one decision can answer. |
@@ -12231,6 +12233,18 @@ System and developer messages are the instructions; every other message is the c
 The answer is checked against your schema before it is sent, with two limits: a `pattern` is passed to the model but not checked, and `format` is not checked. A schema with `patternProperties` is refused with `400 schema_unusable`. Check those constraints yourself if you rely on them.
 
 A call without a JSON schema answers `400 json_schema_required`; streaming and `Idempotency-Key` are refused with `400 operation_unsupported`. A refused call is not charged.
+
+### JSON schema limits
+
+Your schema is checked on LangWatch's servers, so it has size limits. A schema over one is refused with `400 json_schema_too_large` before anything is charged, and `message` names the limit:
+
+| Limit | Most allowed |
+| ----- | ------------ |
+| Values: every object, array, string, number, true, false and null in the schema counts once; property names do not. A `$ref` counts as a copy of what it points to. | 500 |
+| Nesting: each object or array inside another is one level. | 64 levels |
+| Size of the schema as JSON | 64 KiB |
+
+A schema that refers to itself, has a `$ref` pointing anywhere but inside the schema (`#/...`), uses `$dynamicRef` or `$recursiveRef`, or sets `$id` below its top level is refused with `400 json_schema_unsupported`.
 
 To see which models your key can call, and their prices, send `GET /v1/models` with the same key. See [Models](/ai-gateway/api/models#langwatch-models).
 

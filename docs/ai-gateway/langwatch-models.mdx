@@ -95,6 +95,18 @@ The answer is checked against your schema before it is sent, with two limits: a 
 
 A call without a JSON schema answers `400 json_schema_required`; streaming and `Idempotency-Key` are refused with `400 operation_unsupported`. A refused call is not charged.
 
+### JSON schema limits
+
+Your schema is checked on LangWatch's servers, so it has size limits. A schema over one is refused with `400 json_schema_too_large` before anything is charged, and `message` names the limit:
+
+| Limit | Most allowed |
+| ----- | ------------ |
+| Values: every object, array, string, number, true, false and null in the schema counts once; property names do not. A `$ref` counts as a copy of what it points to. | 500 |
+| Nesting: each object or array inside another is one level. | 64 levels |
+| Size of the schema as JSON | 64 KiB |
+
+A schema that refers to itself, has a `$ref` pointing anywhere but inside the schema (`#/...`), uses `$dynamicRef` or `$recursiveRef`, or sets `$id` below its top level is refused with `400 json_schema_unsupported`.
+
 To see which models your key can call, and their prices, send `GET /v1/models` with the same key. See [Models](/ai-gateway/api/models#langwatch-models).
 
 ## Prices and credits

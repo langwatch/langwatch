@@ -5,6 +5,7 @@
  * @see modules/instant-eval-judge/specs/json-schema-passthrough.feature
  */
 
+import { checkInstantEvalJsonSchemaSize } from "@langwatch/instant-eval-judge-contract";
 import Ajv, { type Options } from "ajv";
 import Ajv2019 from "ajv/dist/2019.js";
 import Ajv2020 from "ajv/dist/2020.js";
@@ -33,7 +34,9 @@ const patternAsAnnotation: RegExpEngine = Object.assign(
   { code: "patternAsAnnotation" },
 );
 
+/** `inlineRefs: false`: inlining copies a `$ref` target into every use, so code grows with each. */
 const options = {
+  inlineRefs: false,
   strict: false,
   ownProperties: true,
   allErrors: false,
@@ -44,6 +47,9 @@ const options = {
 type Validate = (data: unknown) => boolean;
 
 export class InstantEvalJsonSchemaAnswerService {
+  /** One compile per schema object, so a completion's checks share it; freed with the call. */
+  private readonly compiled = new WeakMap<object, Validate>();
+
   private constructor() {}
 
   static create(): InstantEvalJsonSchemaAnswerService {
@@ -52,7 +58,7 @@ export class InstantEvalJsonSchemaAnswerService {
 
   /** Whether `json` is valid against `schema`, the caller's own and never a rewritten copy. */
   isValidAgainst({ schema, json }: { schema: unknown; json: unknown }): boolean {
-    return compile(schema)(json);
+    return this.compile(schema)(json);
   }
 
   /** Text from an answer, or none when the backend gave no text at all. */
@@ -77,7 +83,13 @@ export class InstantEvalJsonSchemaAnswerService {
   /** The input an LLM gave a tool, checked as the caller reads it; a non-finite number is none. */
   checkAnswerInput({ schema, input }: { schema: unknown; input: unknown }): AnswerCheck {
     if (hasInfiniteNumber(input)) return { outcome: "failed", failure: "not_json" };
-    return this.checkAnswerText({ schema, text: JSON.stringify(input) });
+    let text: string;
+    try {
+      text = JSON.stringify(input);
+    } catch {
+      return { outcome: "failed", failure: "not_json" };
+    }
+    return this.checkAnswerText({ schema, text });
   }
 
   /** Whether a schema can be an LLM tool's parameters: an object root, itself a valid schema. */
@@ -89,13 +101,23 @@ export class InstantEvalJsonSchemaAnswerService {
       type === "object" ||
       (Array.isArray(type) && type.length === 1 && type[0] === "object");
     if (!isObjectType) return false;
+    if (checkInstantEvalJsonSchemaSize(schema).outcome !== "within") return false;
     if (hasPatternProperties(schema)) return false;
     try {
-      compile(schema);
+      this.compile(schema);
       return true;
     } catch {
       return false;
     }
+  }
+
+  private compile(schema: unknown): Validate {
+    if (typeof schema !== "object" || schema === null) return compile(schema);
+    const cached = this.compiled.get(schema);
+    if (cached) return cached;
+    const validate = compile(schema);
+    this.compiled.set(schema, validate);
+    return validate;
   }
 }
 
@@ -129,21 +151,37 @@ const LITERALS: readonly string[] = ["const", "enum", "default", "examples"];
 
 /** patternProperties tests the caller's regex for real, so a schema that has it is not taken. */
 function hasPatternProperties(schema: unknown): boolean {
-  if (Array.isArray(schema)) return schema.some(hasPatternProperties);
-  if (typeof schema !== "object" || schema === null) return false;
-  return Object.entries(schema).some(([key, value]) => {
-    if (key === "patternProperties") return true;
-    if (LITERALS.includes(key)) return false;
-    if (NAMED_MAPS.includes(key) && typeof value === "object" && value !== null) {
-      return Object.values(value).some(hasPatternProperties);
-    }
-    return hasPatternProperties(value);
-  });
+  const pending: unknown[] = [schema];
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (typeof node !== "object" || node === null) continue;
+    const parts = schemaPartsOf(node);
+    if (parts === "patternProperties") return true;
+    for (const part of parts) pending.push(part);
+  }
+  return false;
 }
 
+/** The schemas one node holds, or that it uses patternProperties itself. */
+function schemaPartsOf(node: object): unknown[] | "patternProperties" {
+  if (Array.isArray(node)) return node;
+  const parts: unknown[] = [];
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "patternProperties") return "patternProperties";
+    if (LITERALS.includes(key)) continue;
+    const isNameMap = NAMED_MAPS.includes(key) && typeof value === "object" && value !== null;
+    parts.push(...(isNameMap ? Object.values(value) : [value]));
+  }
+  return parts;
+}
+
+/** Iterative: an LLM's answer can nest deeper than the call stack. */
 function hasInfiniteNumber(value: unknown): boolean {
-  if (typeof value === "number") return !Number.isFinite(value);
-  return (
-    typeof value === "object" && value !== null && Object.values(value).some(hasInfiniteNumber)
-  );
+  const pending: unknown[] = [value];
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (typeof node === "number" && !Number.isFinite(node)) return true;
+    if (typeof node === "object" && node !== null) {
+      for (const child of Object.values(node)) pending.push(child);
+    }
+  }
+  return false;
 }

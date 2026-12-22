@@ -104,6 +104,32 @@ Feature: LangWatch models answer an OpenAI client in its own JSON schema
     And nothing is charged
 
   @unit
+  Scenario: A json_schema over the size limits is refused by name before the payer is asked
+    Given a json_schema with more than 500 values (a $ref counted as a copy of its target), nested more than 64 levels deep, or longer than 64 KiB
+    When the client calls chat completions or Responses on "langwatch/evals-preview"
+    Then the call is refused with code "json_schema_too_large", naming the limit it broke
+    And the payer and the judge are not asked, and nothing is charged
+
+  @unit
+  Scenario: A json_schema that refers to itself or outside itself is refused by name
+    Given a json_schema with a $ref to itself, to another document or to an anchor
+    When the client calls chat completions on "langwatch/evals-preview"
+    Then the call is refused with code "json_schema_unsupported"
+    And the payer and the judge are not asked, and nothing is charged
+
+  @unit
+  Scenario: A json_schema nested far too deep is refused by name, not by a crash
+    Given a json_schema nested 10,000 levels deep
+    When the client calls chat completions on "langwatch/evals-preview"
+    Then the call is refused with code "json_schema_too_large"
+
+  @unit
+  Scenario: A json_schema at the size limits is answered
+    Given a json_schema of exactly 500 values
+    When the client calls chat completions on "langwatch/evals-preview"
+    Then the judge is asked the completion
+
+  @unit
   Scenario: An answer that could not be written in the schema names what it was charged
     Given the backend answered but nothing valid in the caller's schema came of it
     When the client calls chat completions on "langwatch/evals-preview"
