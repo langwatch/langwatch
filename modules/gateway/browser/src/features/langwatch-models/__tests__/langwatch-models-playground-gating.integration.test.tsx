@@ -30,17 +30,19 @@ function open({
   permissions,
   flags = RELEASED,
   deployment = CLOUD,
+  runAnswer = async () => PII_ANSWER,
 }: {
   permissions: string[];
   flags?: Record<string, boolean | undefined>;
   deployment?: { isSaas: boolean; appBaseUrl: string };
+  runAnswer?: () => Promise<unknown>;
 }) {
   return renderModelsScreen({
     screen: <LangWatchModelsPlaygroundScreen />,
     flags,
     answer: (call: ProcedureCall) => {
       if (call.path === "credits.summary") return BALANCE;
-      if (call.path === "langwatchModelsPlayground.run") return PII_ANSWER;
+      if (call.path === "langwatchModelsPlayground.run") return runAnswer();
       if (call.path === "instantEval.modelsApiEnabled") return { enabled: true };
       throw new Error(`unexpected ${call.path}`);
     },
@@ -98,5 +100,36 @@ describe("given a viewer", () => {
     await userEvent.type(await screen.findByLabelText("Text or a conversation"), "Hi Ada Love");
     expect(screen.getByRole("button", { name: /Run/ })).toBeDisabled();
     expect(screen.getByTestId("playground-view-only")).toBeVisible();
+  });
+});
+
+describe("given text with spaces around it", () => {
+  /** @scenario "Pasted text is priced before the run" */
+  it("prices the characters the run sends, not the spaces it trims", async () => {
+    open({ permissions: ["models:call", "organization:view"] });
+
+    await userEvent.type(await screen.findByLabelText("Text or a conversation"), "   Ada   ");
+
+    expect(screen.getByTestId("playground-price")).toHaveTextContent("for 3 characters");
+  });
+});
+
+describe("given a paid run on its way", () => {
+  /** @scenario "A run on its way keeps its model until it answers" */
+  it("keeps the model fixed until the run answers, so its cost is never lost", async () => {
+    let answerRun: (value: unknown) => void = () => void 0;
+    const pending = new Promise((resolve) => {
+      answerRun = resolve;
+    });
+    open({ permissions: ["models:call", "organization:view"], runAnswer: () => pending });
+
+    await userEvent.type(await screen.findByLabelText("Text or a conversation"), "Hi Ada Love");
+    await userEvent.click(screen.getByRole("button", { name: /Run/ }));
+    await waitFor(() => expect(screen.getByLabelText("Model")).toBeDisabled());
+
+    answerRun(PII_ANSWER);
+    expect(await screen.findByText("Hi [PERSON]")).toBeVisible();
+    expect(screen.getByTestId("playground-Cost")).toHaveTextContent("Cost 0.000005 USD");
+    expect(screen.getByLabelText("Model")).toBeEnabled();
   });
 });

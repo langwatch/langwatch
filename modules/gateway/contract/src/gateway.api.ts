@@ -1050,7 +1050,7 @@ export interface GatewayApi extends GatewayInternalProtocol {
     fromDay: string;
     toDay: string;
   }): Promise<GatewayLangWatchModelsUsage>;
-  /** One Models Playground run through the models door, paid-only (ADR-272). */
+  /** One Models Playground run through the models door, paid-only (ADR-273). */
   runLangwatchModelsPlayground(input: PlaygroundRunInput): Promise<PlaygroundRunResult>;
   /** Every budget binding this member's own keys in this organization, with
    * spend and scope phrasing. */

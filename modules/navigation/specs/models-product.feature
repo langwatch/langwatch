@@ -39,7 +39,7 @@ Feature: LangWatch Models is a product of its own
     Scenario: Quick Search finds the Models pages but not its outside link
       Given Models is reachable
       When Quick Search lists the Models pages
-      Then it lists Overview, Usage and API keys
+      Then it lists Overview, Playground, Usage and API keys
       And it does not list Docs
 
   Rule: Models owns its own addresses
@@ -67,11 +67,11 @@ Feature: LangWatch Models is a product of its own
       And it lists no Credits
 
     @integration
-    Scenario: Usage and API keys are left out where the models API cannot be called
+    Scenario: Playground, Usage and API keys are left out where the models API cannot be called
       Given the install is self-hosted
       When the sidebar renders
-      Then it lists Overview and Docs, and no Usage and no API keys
-      And on LangWatch cloud it lists Usage and API keys too
+      Then it lists Overview and Docs, and no Playground, no Usage and no API keys
+      And on LangWatch cloud it lists Playground, Usage and API keys too
 
     @integration
     Scenario: Docs opens outside the app

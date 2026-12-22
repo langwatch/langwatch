@@ -317,7 +317,7 @@ describe("the product sidebar", () => {
       expect(screen.queryByText("Credits")).not.toBeInTheDocument();
     });
 
-    /** @scenario Usage and API keys are left out where the models API cannot be called */
+    /** @scenario Playground, Usage and API keys are left out where the models API cannot be called */
     it("lists no Usage and no API keys entry on a self-hosted install", () => {
       renderSidebar({ surface: "models", pathname: "/gateway/models", isSaaS: false });
 

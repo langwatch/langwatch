@@ -5,7 +5,7 @@ Feature: LangWatch Models Playground
 
   A run is one model call through the models door under the project's managed key, paid
   like an API call: from prepaid credits, then the monthly bill, never the free allowance.
-  Why: dev/docs/adr/272-the-models-playground-runs-through-the-models-door.md
+  Why: dev/docs/adr/273-the-models-playground-runs-through-the-models-door.md
 
   Background:
     Given LangWatch cloud
@@ -63,6 +63,12 @@ Feature: LangWatch Models Playground
       When the member runs LangWatch Instant with the question "Does the reply share a phone number?"
       Then the answer shows Yes or No
       And the answer shows the latency and the exact cost
+
+    @integration
+    Scenario: A run on its way keeps its model until it answers
+      When the member starts a run
+      Then the model cannot be changed until the run answers
+      And the answer and its cost still show
 
     @unit
     Scenario: The cost shown is the cost the credits paid
@@ -123,6 +129,18 @@ Feature: LangWatch Models Playground
       Given a viewer calls the run route directly
       Then the call is refused for permission and the door is never called
 
+    @unit
+    Scenario: A paid run is refused to an unconfirmed or held account
+      Given a member whose address is unconfirmed, or whose account waits on review
+      When they run a model
+      Then the route refuses before the door, because a run spends the organisation's money
+
+    @unit
+    Scenario: A run's text never reaches the audit trail
+      When a run is recorded in the audit trail
+      Then the project, model and mode are kept
+      And the text, the question and what to check are not
+
     @integration
     Scenario: With models or credits switched off the page says so
       Given the organisation has prepaid credits switched off
@@ -135,6 +153,12 @@ Feature: LangWatch Models Playground
       Given the organisation has prepaid credits switched off
       When a run reaches the server
       Then it is refused "models_playground_not_enabled" before any model is called
+
+    @unit
+    Scenario: No PII run draws the free allowance
+      When a PII run reaches the models door
+      Then the PII call is made paid-only, so an organisation on the free list is still charged
+      And with nobody paying it is refused before the model runs
 
     @integration
     Scenario: Self-hosted shows how to reach the models instead

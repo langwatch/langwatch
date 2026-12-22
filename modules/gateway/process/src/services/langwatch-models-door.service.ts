@@ -86,7 +86,7 @@ type LangwatchModelsDoorCollaborators = Readonly<{
   ) => Promise<LicenceStanding>;
 }>;
 
-/** The Playground's paid-only refusal: credits not released, so nothing runs (ADR-272 d3). */
+/** The Playground's paid-only refusal: credits not released, so nothing runs (ADR-273 d3). */
 const PAID_ONLY_UNRELEASED = refusal(
   403,
   "models_playground_not_enabled",
@@ -147,7 +147,7 @@ export class LangwatchModelsDoorService {
 
   /**
    * The caller is the one the gateway resolved in the signed envelope, never the payload.
-   * `paidOnly` refuses a call nobody pays for instead of admitting it free (ADR-272 decision 3).
+   * `paidOnly` refuses a call nobody pays for instead of admitting it free (ADR-273 decision 3).
    */
   async answer({
     operation,
@@ -173,7 +173,7 @@ export class LangwatchModelsDoorService {
           return await this.completion({ wire: operation, envelope: envelope.data, paidOnly });
         case "pii-detect":
         case "pii-redact":
-          return await this.pii({ operation, envelope: envelope.data });
+          return await this.pii({ operation, envelope: envelope.data, paidOnly });
         default:
           return refusal(
             404,
@@ -455,9 +455,11 @@ export class LangwatchModelsDoorService {
   private async pii({
     operation,
     envelope,
+    paidOnly,
   }: {
     operation: "pii-detect" | "pii-redact";
     envelope: Envelope;
+    paidOnly: boolean;
   }): Promise<LangwatchModelsDoorAnswer> {
     if (piiTooLongSchema.validate(envelope.payload)) {
       const limit = PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS.toLocaleString("en-GB");
@@ -471,6 +473,7 @@ export class LangwatchModelsDoorService {
       requestKey: getRequestKey({ operation, envelope }),
       text: parsed.data.text,
       ...(parsed.data.entities ? { entities: parsed.data.entities } : {}),
+      ...(paidOnly ? { paidOnly } : {}),
     };
     const headers = { "x-langwatch-route": "pii" };
     if (operation === "pii-detect") {

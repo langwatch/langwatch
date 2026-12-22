@@ -80,7 +80,7 @@ export function ModelsPlaygroundForm({
   mayRun: boolean;
 }) {
   const offered = playgroundModesOf({ model: draft.model.id });
-  const price = playgroundPriceText({ model: draft.model, characters: draft.text.length });
+  const price = playgroundPriceText({ model: draft.model, characters: draft.text.trim().length });
   const prompt = MODE_PROMPTS[draft.mode];
   const needsPrompt = prompt !== void 0 && draft[prompt.field].trim().length === 0;
   const canRun = mayRun && !isRunning && draft.text.trim().length > 0 && !needsPrompt;
@@ -88,7 +88,7 @@ export function ModelsPlaygroundForm({
   return (
     <Card variant="panel" data-testid="playground-form">
       <VStack align="stretch" gap={4}>
-        <Field.Root>
+        <Field.Root disabled={isRunning}>
           <Field.Label>Model</Field.Label>
           <NativeSelect.Root size="sm">
             <NativeSelect.Field

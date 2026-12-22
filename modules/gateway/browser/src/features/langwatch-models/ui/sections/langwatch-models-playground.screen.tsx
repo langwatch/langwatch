@@ -57,7 +57,7 @@ function PlaygroundHeader() {
   );
 }
 
-/** Try a LangWatch model without code: each run is a model call paid from credits (ADR-272). */
+/** Try a LangWatch model without code: each run is a model call paid from credits (ADR-273). */
 export default function LangWatchModelsPlaygroundScreen() {
   const availability = usePlaygroundAvailability();
   return (
@@ -107,6 +107,7 @@ function PlaygroundRunner({ projectId, mayRun }: { projectId: string; mayRun: bo
 
   const outcome = outcomeOf({ run });
   const onModelChange = (modelId: string) => {
+    if (run.isRunning) return;
     const model = models.find((candidate) => candidate.id === modelId) ?? first;
     setDraft({ ...draft, model, mode: playgroundModeFor({ model: model.id, wanted: draft.mode }) });
     run.reset();

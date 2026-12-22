@@ -1,5 +1,5 @@
 /**
- * The door's paid-only mode, the Playground's way in (ADR-272 decision 3): with credits not
+ * The door's paid-only mode, the Playground's way in (ADR-273 decision 3): with credits not
  * released the call is refused before any model runs, never drawn from the free allowance.
  * Every other caller leaves the mode off and keeps today's path.
  */
@@ -52,9 +52,14 @@ function completed(): InstantEvalJudgeCompletionAnswer {
 function doorOver({ creditsReleased }: { creditsReleased: boolean }) {
   const judge = vi.fn<InstantEvalJudgeApi["judge"]>(async () => judged());
   const complete = vi.fn<InstantEvalJudgeApi["complete"]>(async () => completed());
+  const redactPii = vi.fn<DataPrivacyApi["redactPii"]>(async () => ({
+    text: "Hi [PERSON]",
+    entities: [],
+    usage: { characters: 11, costUsd: 0.0000055 },
+  }));
   const door = LangwatchModelsDoorService.create({
     judge: createApiFixture<InstantEvalJudgeApi>({ judge, complete }),
-    pii: createApiFixture<DataPrivacyApi>({}, "data-privacy, not asked by these calls"),
+    pii: createApiFixture<DataPrivacyApi>({ redactPii }),
     payer: LangwatchModelsPayerService.create({
       featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => creditsReleased }),
       billing: createApiFixture<BillingApi>({ getModelCallPayer: async () => WITH_CREDITS }),
@@ -82,7 +87,7 @@ function doorOver({ creditsReleased }: { creditsReleased: boolean }) {
       }),
       ...(paidOnly === undefined ? {} : { paidOnly }),
     });
-  return { call, judge, complete };
+  return { call, judge, complete, redactPii };
 }
 
 const SYSTEM_ONE = {
@@ -165,6 +170,30 @@ describe("the LangWatch models door in paid-only mode", () => {
 
       expect(answered.status).toBe(200);
       expect(complete).toHaveBeenCalledWith(expect.objectContaining({ billedAs: "model_call" }));
+    });
+  });
+
+  describe("given a PII redaction", () => {
+    /** @scenario "No PII run draws the free allowance" */
+    it("hands the paid-only mode to the PII call, so the free list never applies", async () => {
+      const { call, redactPii } = doorOver({ creditsReleased: true });
+
+      const answered = await call({
+        operation: "pii-redact",
+        payload: { text: "Hi Ada Love" },
+        paidOnly: true,
+      });
+
+      expect(answered.status).toBe(200);
+      expect(redactPii).toHaveBeenCalledWith(expect.objectContaining({ paidOnly: true }));
+    });
+
+    it("keeps today's PII call for a caller that leaves the mode off", async () => {
+      const { call, redactPii } = doorOver({ creditsReleased: true });
+
+      await call({ operation: "pii-redact", payload: { text: "Hi Ada Love" } });
+
+      expect(redactPii.mock.calls[0]?.[0]).not.toHaveProperty("paidOnly");
     });
   });
 });

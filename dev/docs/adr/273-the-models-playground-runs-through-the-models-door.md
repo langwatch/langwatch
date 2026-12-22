@@ -1,4 +1,4 @@
-# ADR-272: The Models Playground runs through the models door, paid as a model call
+# ADR-273: The Models Playground runs through the models door, paid as a model call
 
 **Date:** 2026-12-22
 
@@ -25,38 +25,40 @@
 
 ## Constants
 
-| name | value | purpose |
-|------|-------|---------|
-| `PLAYGROUND_MAX_TEXT_CHARACTERS` | 8,000 (`PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS`) | one limit for every mode, the PII model's batch |
-| `PLAYGROUND_MAX_QUESTION_CHARACTERS` | 1,000 | a Decision question |
-| Judge verdict schema | `{ passed: boolean, score: number 0..1, reasoning: string }` | the Judge mode's answer |
-| refusal code | `models_playground_not_enabled` (403) | a flag off, or off Cloud |
+| name                                 | value                                                        | purpose                                         |
+| ------------------------------------ | ------------------------------------------------------------ | ----------------------------------------------- |
+| `PLAYGROUND_MAX_TEXT_CHARACTERS`     | 8,000 (`PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS`)           | one limit for every mode, the PII model's batch |
+| `PLAYGROUND_MAX_QUESTION_CHARACTERS` | 1,000                                                        | a Decision question                             |
+| Judge verdict schema                 | `{ passed: boolean, score: number 0..1, reasoning: string }` | the Judge mode's answer                         |
+| refusal code                         | `models_playground_not_enabled` (403)                        | a flag off, or off Cloud                        |
 
 ## Invariants
 
-| invariant | how |
-|-----------|-----|
-| A run is charged once, by the door | one door call per run, fresh request key (door `getRequestKey`); unit test counts door calls |
-| A run never draws the free allowance | paid-only mode refuses `not_released`; unit test with `release_model_credits` off |
-| The shown cost is the drawn cost | the result's `costUsd` is the door's `usage.cost_usd`; prove: balance drops by exactly that |
-| A viewer never spends | `.withPermission("models:call")`; integration test |
-| Nothing runs at zero | door refuses `credits_*` before the judge (ADR-252 decision 3); test keeps the code |
+| invariant                                  | how                                                                                                                                                                                                            |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A run is charged once, by the door         | one door call per run, fresh request key (door `getRequestKey`); unit test counts door calls                                                                                                                   |
+| A run never draws the free allowance       | paid-only mode refuses `not_released`; a PII run passes `paidOnly` to data-privacy, which skips the free list and always asks billing who pays; unit tests for both                                            |
+| The shown cost is the drawn cost           | the result's `costUsd` is the door's `usage.cost_usd`; prove: balance drops by exactly that                                                                                                                    |
+| A viewer never spends                      | `.withPermission("models:call")`; integration test                                                                                                                                                             |
+| A run runs only with someone to pay for it | with no eligible payer (credits, or the monthly bill) the door refuses `credits_*` or `pii_credits_required` before the model runs (ADR-252 decision 3); zero credits alone is not that case, see Consequences |
+| Only who may spend runs                    | `.spends()` on the route refuses an unconfirmed or held account (ADR-220, ADR-223); declaration test                                                                                                           |
+| A run's text stays out of the audit trail  | `text`, `question` and `criteria` are redacted for `langwatchModelsPlayground.run`; audit unit test                                                                                                            |
 
 ## Assumptions
 
-| assumption | breaks if false |
-|------------|-----------------|
-| The door stays the only charge path | a run could be charged outside the credits rules |
-| `lwm_<projectId>` stays budget-free | a key budget would cap Playground runs silently |
-| Members press Run at human speed | no per-member rate limit: a script on the route spends credits as fast as the API would |
+| assumption                          | breaks if false                                                                         |
+| ----------------------------------- | --------------------------------------------------------------------------------------- |
+| The door stays the only charge path | a run could be charged outside the credits rules                                        |
+| `lwm_<projectId>` stays budget-free | a key budget would cap Playground runs silently                                         |
+| Members press Run at human speed    | no per-member rate limit: a script on the route spends credits as fast as the API would |
 
 ## Gates
 
-| path | reversible? | blast radius | gate |
-|------|-------------|--------------|------|
+| path                  | reversible? | blast radius | gate                                                                                           |
+| --------------------- | ----------- | ------------ | ---------------------------------------------------------------------------------------------- |
 | run route and service | yes (flags) | large: money | unit and integration tests above; proof on paymentsim that the balance drops by the shown cost |
-| the screen | yes | small | component tests per state; before and after screenshots |
-| new app code | yes | small | presentation and remediation entries, lint |
+| the screen            | yes         | small        | component tests per state; before and after screenshots                                        |
+| new app code          | yes         | small        | presentation and remediation entries, lint                                                     |
 
 ## Rejected alternatives
 
@@ -78,3 +80,4 @@
 ## Revisions
 
 - v1, 2026-12-22: forks decided by precedent (paths above); challenge round 1 (two refuters, other-vendor judge, FAIL on the `release_model_credits` off case) added decision 3, the balance gate in decision 7 and the not-enabled refusal. Captain: the Feature LW Models plan's ledger defaults; the precedents cited per decision.
+- v2, 2026-12-22: renumbered from 272 (another ADR took it). Review of #10929: The gate "nothing runs at zero" becomes the payer rule (a run needs an eligible payer; the 60 s paying cache still admits a run just after zero). PII runs pass `paidOnly` through to data-privacy, the run route `.spends()`, and a run's text is redacted from the audit trail.

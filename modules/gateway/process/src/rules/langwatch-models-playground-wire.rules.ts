@@ -1,6 +1,6 @@
 /**
  * A Playground run as the models door reads it, and the door's 200 as the page shows it: Judge is
- * chat in a fixed verdict schema, Decision is System One, PII is pii-redact (ADR-272 decision 4).
+ * chat in a fixed verdict schema, Decision is System One, PII is pii-redact (ADR-273 decision 4).
  * Spec: modules/gateway/specs/langwatch-models-playground.feature
  */
 import type { PlaygroundRunInput, PlaygroundRunResult } from "@langwatch/gateway-contract";
@@ -8,7 +8,7 @@ import { z } from "zod";
 
 import { readJson } from "./gateway-internal-door.rules.ts";
 
-/** The Judge mode's answer (ADR-272 Constants): chat requires a JSON schema. */
+/** The Judge mode's answer (ADR-273 Constants): chat requires a JSON schema. */
 export const PLAYGROUND_VERDICT_SCHEMA = {
   type: "object",
   properties: {
