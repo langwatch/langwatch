@@ -16,7 +16,7 @@ const reads = vi.hoisted(() => ({
     hostedReleased: boolean;
   }>,
   providers: { data: undefined, isLoading: false, isError: false } as Read<
-    { provider: string; enabled: boolean }[]
+    { provider: string; enabled: boolean; disabledAt: string | null }[]
   >,
   routed: true,
 }));
@@ -63,12 +63,28 @@ describe("useNewJudgeFallbackModel", () => {
   /** @scenario A project with its own provider keeps today's default */
   it("keeps today's default when the project has an enabled chat provider", () => {
     reads.providers = {
-      data: [{ provider: "openai", enabled: true }],
+      data: [{ provider: "openai", enabled: true, disabledAt: null }],
       isLoading: false,
       isError: false,
     };
 
     expect(fallbackFor("langevals/llm_boolean").fallbackModel).toBe(DEFAULT_MODEL);
+  });
+
+  it("falls back to LangWatch Evals (preview) when the only provider is switched off", () => {
+    reads.providers = {
+      data: [{ provider: "openai", enabled: true, disabledAt: "2026-12-01T00:00:00Z" }],
+      isLoading: false,
+      isError: false,
+    };
+
+    expect(fallbackFor("langevals/llm_boolean").fallbackModel).toBe(INSTANT_EVAL_JUDGE_MODEL_ID);
+  });
+
+  it("does not wait on the provider list for an evaluator the hosted judge does not answer", () => {
+    reads.providers = { data: undefined, isLoading: true, isError: false };
+
+    expect(fallbackFor("ragas/faithfulness").isLoading).toBe(false);
   });
 
   it("keeps today's default when the provider list cannot be read", () => {

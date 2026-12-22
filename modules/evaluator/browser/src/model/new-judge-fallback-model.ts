@@ -7,11 +7,7 @@ import {
   INSTANT_EVAL_JUDGE_MODEL_ID,
   isInstantEvalJudgeEvaluatorType,
 } from "@langwatch/instant-eval-judge-contract";
-import {
-  DEFAULT_MODEL,
-  isDispatchableProvider,
-  type ModelProviderListEntry,
-} from "@langwatch/model-provider-contract";
+import { DEFAULT_MODEL, isDispatchableProvider } from "@langwatch/model-provider-contract";
 
 export function newJudgeFallbackModel({
   evaluatorType,
@@ -35,9 +31,13 @@ export function hasOwnModelProvider({
   providers,
   isUnread,
 }: {
-  providers: readonly Pick<ModelProviderListEntry, "provider" | "enabled">[] | undefined;
+  providers:
+    | readonly { provider: string; enabled: boolean; disabledAt: string | null }[]
+    | undefined;
   isUnread: boolean;
 }): boolean {
   if (isUnread || !providers) return true;
-  return providers.some((entry) => entry.enabled && isDispatchableProvider(entry.provider));
+  return providers.some(
+    (entry) => entry.enabled && !entry.disabledAt && isDispatchableProvider(entry.provider),
+  );
 }
