@@ -391,6 +391,61 @@ Feature: The daily insights run before a wider rollout
       Then it is refused as bad_output and the run is recorded as failed
       And an empty card still reads as nothing to report
 
+    @unit
+    Scenario: An empty answer from a run whose every query failed is refused
+      Given a run whose every query failed, as a failed call or as a result that holds the error
+      And its answer is a card with no findings
+      When the run checks the answer
+      Then it is refused as bad_output
+
+    @unit
+    Scenario: A widget's definition read does not stand in for its numbers
+      Given a run that read a widget's definition and whose every query failed
+      And its answer is a card with no findings
+      When the run checks the answer
+      Then it is refused as bad_output
+
+    @unit
+    Scenario: A failed query followed by one that ran leaves a quiet day quiet
+      Given a run whose first query failed and whose next one returned rows
+      And its answer is a card with no findings
+      When the run checks the answer
+      Then it is taken with nothing to report
+
+    @unit
+    Scenario: A shell call that ran several queries read the day when one of them ran
+      Given a run whose one shell call ran several queries, of which one failed and one returned rows
+      And its answer is a card with no findings
+      When the run checks the answer
+      Then it is taken with nothing to report
+
+    @unit
+    Scenario: An analytics query counts as a query
+      Given a run whose LangWatchQL query failed and which then ran an analytics query
+      And its answer is a card with no findings
+      When the run checks the answer
+      Then it is taken with nothing to report when the analytics query returned numbers
+      And it is refused as bad_output when the analytics query failed too
+
+    @unit
+    Scenario: Failed queries do not refuse an answer that holds a finding
+      Given a run whose every query failed and whose card holds a finding
+      When the run checks the answer
+      Then the finding is taken as any other
+
+    @unit
+    Scenario: A run whose every query failed is recorded as failed, not as nothing
+      Given Langy's turn settles with a card of no findings after its every query failed
+      When the run is carried out
+      Then no insight is filed
+      And the run is recorded as failed with the reason bad_output
+
+    @unit
+    Scenario: A quiet day whose queries ran is recorded as nothing
+      Given Langy's turn settles with a card of no findings after a query that ran
+      When the run is carried out
+      Then the run is recorded as nothing
+
     @integration
     Scenario: Langy that cannot read the data reports a failure, not a quiet day
       Given a day on which every langwatch query fails with the same error
