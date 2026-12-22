@@ -2,6 +2,7 @@
  * @vitest-environment node
  *
  * Tests the monitor application layer over the memory repository.
+ * @see modules/evaluation/specs/online-evaluation-deterministic.feature
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
@@ -226,6 +227,27 @@ describe("MonitorModule", () => {
       ).resolves.toBeUndefined();
       await expect(
         app.assertCheckRunnable({ checkType: "custom/my-check", parameters: undefined }),
+      ).resolves.toBeUndefined();
+    });
+
+    /** @scenario "A deterministic evaluation saves with the check type langwatch/query" */
+    it("accepts the deterministic query engine on its type alone", async () => {
+      const { app } = harness();
+
+      await expect(
+        app.assertCheckRunnable({
+          checkType: "langwatch/query",
+          parameters: { resultType: "matched", column: "matched", failOnMatch: true },
+        }),
+      ).resolves.toBeUndefined();
+    });
+
+    /** @scenario "A deterministic evaluation saves with the check type langwatch/query" */
+    it("accepts the empty parameters the editor saves, the settings being on the evaluator", async () => {
+      const { app } = harness();
+
+      await expect(
+        app.assertCheckRunnable({ checkType: "langwatch/query", parameters: {} }),
       ).resolves.toBeUndefined();
     });
   });

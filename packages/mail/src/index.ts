@@ -62,8 +62,10 @@ export {
   sendIdpRefusedSignInEmail,
   sendSeatRequestAnsweredEmail,
   sendSeatRequestEmail,
+  sendTeamAccessRequestEmail,
   type SeatRequestAnsweredProps,
   type SeatRequestProps,
+  type TeamAccessRequestProps,
 } from "./templates/seat-request-emails.tsx";
 export { sendLicenseEmail } from "./templates/license-email.tsx";
 export { sendResetPasswordEmail } from "./templates/reset-password-email.tsx";
@@ -89,3 +91,18 @@ export {
   sendBillingFixedEmail,
   type BillingFixedEmailProps,
 } from "./templates/billing-fixed-email.tsx";
+export {
+  creditsAutoTopUpEmailProps,
+  sendCreditsAutoTopUpEmail,
+  type CreditsAutoTopUpEmailProps,
+} from "./templates/credits-auto-top-up-email.tsx";
+export {
+  creditPaymentFailedEmailProps,
+  sendCreditPaymentFailedEmail,
+  type CreditPaymentFailedEmailProps,
+} from "./templates/credit-payment-failed-email.tsx";
+export {
+  creditsRanOutEmailProps,
+  sendCreditsRanOutEmail,
+  type CreditsRanOutEmailProps,
+} from "./templates/credits-ran-out-email.tsx";

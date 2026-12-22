@@ -76,6 +76,7 @@ Two column families are gated rather than freely selectable: free-text carriers 
 | `metric_ingestion_usage` | Per-tenant metric ingestion usage estimates | None | one row per (OrganizationId, PointId), latest version only | `AcceptedAt` |
 | `objects` | Stored file objects: what was captured, its size and hash. | None | one row per id | `created_at` |
 | `annotations` | One row per human annotation of a trace, with the reviewer's thumbs verdict. | None | one row per AnnotationId | `CreatedAt` |
+| `trace_platform_labels` | Labels the platform wrote on a trace, such as an automation's, beside the labels the SDK sent. A row with Removed = 1 took the label off for its Source. | None | one row per (TenantId, TraceId, Label, Source), latest version only | `UpdatedAt` |
 | `langy_conversation_messages` | Langy conversation turns, one row per message. | `output` | one row per (TenantId, ConversationId, MessageId) | `CreatedAt` |
 | `langy_usage_events` | Langy usage telemetry: tool calls, outcomes and durations. | None | one row per (TenantId, OccurredAt, EventId) | `OccurredAt` |
 
@@ -94,7 +95,7 @@ Two column families are gated rather than freely selectable: free-text carriers 
 ```sql
 SELECT ToolName, OutputText
 FROM coding_tool_results
-WHERE TenantId = '<project id>' AND Success = 0
+WHERE TenantId = '<project id>' AND StartTime >= subtractDays(now(), 7) AND Success = 0
 ORDER BY StartTime DESC
 LIMIT 20
 ```
@@ -128,6 +129,7 @@ Rollup views (`_by_minute`, `_rollups`) return **finalised values only**: figure
 | `evaluation_metrics_by_minute` | Evaluation outcomes summed per minute, per evaluator type and terminal status. Every measure is a sum: pass rate is PassCount over PassCount plus FailCount. | `costs` | one merged row per (TenantId, BucketStart, EvaluatorType, Status), every measure summed | `BucketStart` |
 | `trace_evaluation_metrics` | One row per evaluation of a trace, its live outcome, carrying the evaluated trace's time, source and dimensions, so a read by the trace's period needs no join. | None | one row per (TenantId, TraceId, EvaluationId): each revision grouped with its retractions, kept while its signs sum above zero | `OccurredAt` |
 | `trace_evaluation_checks` | Live evaluations of traces counted per trace, evaluator and outcome, carrying the evaluated trace's time and source. Sum Evaluations to count evaluations. | None | one row per (TenantId, TraceId, OccurredAt, TraceOccurredAt, EvaluatorName, Passed, IsGuardrail, Source, TraceSource), Evaluations summed | `OccurredAt` |
+| `conversations` | One row per conversation: the traces sharing a ConversationId, keyed by the latest trace. Traces without a conversation are left out. Under a lower bound on LastTraceAt, only the traces from that bound on count. An upper bound filters the grouped LastTraceAt, so a conversation with a trace after it is left out. | None | one row per (TenantId, ConversationId), traces without a conversation left out | `LastTraceAt` |
 | `metric_rollups` | Time-bucketed rollups of a metric series: per-bucket min, max, sum, count and histogram buckets. | None | one row per (SeriesId, BucketStart) | `BucketStart` |
 | `session_metrics` | Per-session time-series metrics with aggregate statistics | None | one row per (SessionId, SeriesId) | `AsOf` |
 | `simulation_metric_rollups` | Per-trace simulation cost and latency, merged from the aggregating rollup: total cost and per-role cost and latency maps. | `costs` | one row per (TenantId, ScenarioRunId, TraceId), latest version only | `OccurredAt` |

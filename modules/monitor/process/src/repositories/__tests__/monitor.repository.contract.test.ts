@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
  * @see specs/monitor-service.feature
  */
 import { evaluatorSchema } from "@langwatch/evaluator-contract";
-import { MonitorNotFoundError } from "@langwatch/monitor-contract";
+import { MonitorNotFoundError, type MonitorMatchPlan } from "@langwatch/monitor-contract";
 import {
   PrismaConfigService,
   PrismaConnectionService,
@@ -18,9 +18,11 @@ import {
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
-import { fromDate } from "@langwatch/time";
+import { fromDate, Temporal, toDate } from "@langwatch/time";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { FakeMonitorEvaluators, FakeRecoverySwitch } from "../../app/__tests__/monitor.fixture.ts";
+import { MonitorService } from "../../services/monitor.service.ts";
 import { MemoryMonitorRepository } from "../memory/memory.monitor.repository.ts";
 import type { MonitorRepository } from "../monitor.repository.ts";
 import { PrismaMonitorRepository } from "../prisma/prisma.monitor.repository.ts";
@@ -35,6 +37,25 @@ type Backend = Readonly<{
 }>;
 
 const id = (prefix: string) => `${prefix}_${randomUUID()}`;
+
+/** A match plan as the monitor module derives and stores it. */
+const STORED_PLAN: MonitorMatchPlan = {
+  version: 1,
+  mode: "streaming",
+  conditions: [
+    {
+      text: "Attributes['metadata.channel'] = 'web'",
+      kind: "attribute",
+      reads: ["trace"],
+      runsOn: "arriving_trace",
+      dependsOn: null,
+    },
+  ],
+  end: null,
+  reads: ["trace"],
+  dependsOn: [],
+  variables: [],
+};
 
 function contractCases(backend: Backend): void {
   const creation = (
@@ -64,6 +85,33 @@ function contractCases(backend: Backend): void {
     };
   };
 
+  describe("when the project's monitors are listed", () => {
+    /** @scenario "The project's online evaluations are listed by name in natural order" */
+    it("orders them by name in natural order, then by id", async () => {
+      const base = id("listed");
+      const named = [
+        { id: `${base}-b`, name: "relevancy" },
+        { id: `${base}-c`, name: "10. Tone" },
+        { id: `${base}-d`, name: "9. Toxicity" },
+        { id: `${base}-a`, name: "Relevancy" },
+        { id: `${base}-f`, name: "2. Faithfulness" },
+        { id: `${base}-e`, name: "2. Faithfulness" },
+      ];
+      for (const monitor of named) await backend.repository().create(creation(monitor));
+
+      const listed = await backend.repository().findAll({ projectId: backend.projectId() });
+
+      expect(listed.filter((monitor) => monitor.id.startsWith(base)).map((m) => m.id)).toEqual([
+        `${base}-e`,
+        `${base}-f`,
+        `${base}-d`,
+        `${base}-c`,
+        `${base}-a`,
+        `${base}-b`,
+      ]);
+    });
+  });
+
   describe("when a monitor is written into one project", () => {
     /** @scenario "Runtime reads are project scoped" */
     it("reads it back inside that project and nowhere else", async () => {
@@ -78,6 +126,14 @@ function contractCases(backend: Backend): void {
     });
 
     /** @scenario "A monitor can be created paused in one write" */
+    it("refuses a second monitor with an id already taken", async () => {
+      const written = await backend.repository().create(creation({ name: "First" }));
+
+      await expect(
+        backend.repository().create(creation({ id: written.id, name: "Second" })),
+      ).rejects.toBeInstanceOf(Error);
+    });
+
     it("stores enabled false when asked and enabled true when the field is left out", async () => {
       const paused = await backend.repository().create({ ...creation(), enabled: false });
       const live = await backend.repository().create(creation());
@@ -216,6 +272,24 @@ function contractCases(backend: Backend): void {
       ]);
     });
 
+    /** @scenario "the gateway runs the oldest enabled guardrail monitor of an evaluator" */
+    it("lists an evaluator's guardrails oldest first, even after the oldest is saved again", async () => {
+      const evaluatorId = backend.evaluatorId();
+      const older = creation({ name: "Older", executionMode: "AS_GUARDRAIL", evaluatorId });
+      await backend.repository().create(older);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      const newer = await backend
+        .repository()
+        .create(creation({ name: "Newer", executionMode: "AS_GUARDRAIL", evaluatorId }));
+      await backend.repository().update({ ...older, name: "Older, saved again" });
+
+      const found = await backend
+        .repository()
+        .findEnabledGuardrails({ projectId: backend.projectId(), evaluatorIds: [evaluatorId] });
+
+      expect(found.map((row) => row.id)).toEqual([older.id, newer.id]);
+    });
+
     it("asks nothing when the caller named no evaluator", async () => {
       await expect(
         backend
@@ -326,6 +400,56 @@ function contractCases(backend: Backend): void {
     });
   });
 
+  describe("when a monitor is marked capped at its current revision", () => {
+    /** @scenario "Marking a monitor capped keeps its revision" */
+    it("stores when it runs again and keeps its updatedAt", async () => {
+      const written = await backend.repository().create(creation());
+      const key = { id: written.id, projectId: backend.projectId() };
+      const until = new Date("2026-12-14T00:00:00.000Z");
+
+      const marked = await backend.repository().markCapped({
+        ...key,
+        revision: fromDate(written.updatedAt),
+        until: Temporal.Instant.fromEpochMilliseconds(until.getTime()),
+      });
+      const stale = await backend.repository().markCapped({
+        ...key,
+        revision: fromDate(new Date(written.updatedAt.getTime() - 1_000)),
+        until: Temporal.Instant.from("2026-12-15T00:00:00Z"),
+      });
+
+      expect([marked, stale]).toEqual([true, false]);
+      await expect(backend.repository().findById(key)).resolves.toMatchObject({
+        cappedUntil: until,
+        updatedAt: written.updatedAt,
+      });
+    });
+
+    /** @scenario "A mark never moves an earlier capped-until over a later one" */
+    it("keeps a later capped-until when an earlier one arrives", async () => {
+      const written = await backend.repository().create(creation());
+      const key = { id: written.id, projectId: backend.projectId() };
+      const revision = fromDate(written.updatedAt);
+      const later = new Date("2026-12-15T00:00:00.000Z");
+      await backend.repository().markCapped({
+        ...key,
+        revision,
+        until: Temporal.Instant.fromEpochMilliseconds(later.getTime()),
+      });
+
+      const earlier = await backend.repository().markCapped({
+        ...key,
+        revision,
+        until: Temporal.Instant.from("2026-12-14T00:00:00Z"),
+      });
+
+      expect(earlier).toBe(false);
+      await expect(backend.repository().findById(key)).resolves.toMatchObject({
+        cappedUntil: later,
+      });
+    });
+  });
+
   describe("when an experiment is published as a monitor twice", () => {
     it("edits the row the first save created rather than adding another", async () => {
       const experimentId = id("experiment");
@@ -352,6 +476,149 @@ function contractCases(backend: Backend): void {
 
       expect(second.id).toBe(first.id);
       expect(second.name).toBe("Answer relevancy v2");
+    });
+  });
+
+  describe("when a monitor carries an online evaluation query", () => {
+    const query = {
+      query: "SELECT TraceId FROM traces WHERE Attributes['metadata.channel'] = 'web'",
+      endRule: { onEndedAttribute: true, alsoEndsWhen: null, quietMinutes: 30 },
+      schedule: null,
+      dailyCapUsd: 1.5,
+      matchPlan: STORED_PLAN,
+    };
+
+    /** @scenario "The query fields are stored beside the monitor and read back as written" */
+    it("stores the query fields and reads them back", async () => {
+      const written = await backend
+        .repository()
+        .create({ ...creation(), ...query, level: "thread" as const });
+
+      const read = await backend
+        .repository()
+        .findById({ id: written.id, projectId: backend.projectId() });
+      expect(read).toMatchObject({ level: "thread", ...query });
+    });
+
+    /** @scenario "The batch clock lists only enabled per-message batch evaluations with a query" */
+    it("lists enabled batch monitors with a query and schedule, by id, across projects", async () => {
+      const schedule = { cron: "0 0 * * *", timezone: "UTC" };
+      const batch = { ...creation(), ...query, schedule, level: "batch" as const };
+      const runs = await backend.repository().create(batch);
+      const off = await backend.repository().create({ ...batch, ...creation(), enabled: false });
+      const traced = await backend
+        .repository()
+        .create({ ...creation(), ...query, level: "trace" as const });
+      const queryless = await backend.repository().create({ ...batch, ...creation(), query: null });
+      const ours = new Set([runs.id, off.id, traced.id, queryless.id]);
+
+      const listed: string[] = [];
+      let afterId: string | undefined;
+      for (;;) {
+        const page = await backend
+          .repository()
+          .findBatchSchedules({ ...(afterId ? { afterId } : {}), limit: 50 });
+        listed.push(...page.map((monitor) => monitor.id));
+        if (page.length < 50) break;
+        afterId = page.at(-1)?.id;
+      }
+
+      expect(listed.filter((id) => ours.has(id))).toEqual([runs.id]);
+      expect(listed).toEqual(listed.toSorted());
+      const [read] = await backend.repository().findBatchSchedules({
+        afterId: listed[listed.indexOf(runs.id) - 1] ?? "",
+        limit: 1,
+      });
+      expect(read).toMatchObject({ id: runs.id, projectId: backend.projectId(), schedule });
+    });
+
+    /** @scenario "The query fields are stored beside the monitor and read back as written" */
+    it("keeps the fields an update leaves out and clears the ones it sends as null", async () => {
+      const written = await backend.repository().create({ ...creation(), ...query });
+      const { id: monitorId, slug, ...rest } = creation({ id: written.id });
+
+      await backend.repository().update({
+        ...rest,
+        id: monitorId,
+        slug,
+        dailyCapUsd: null,
+        endRule: null,
+      });
+
+      const read = await backend
+        .repository()
+        .findById({ id: monitorId, projectId: backend.projectId() });
+      expect(read).toMatchObject({ query: query.query, matchPlan: STORED_PLAN });
+      expect(read?.dailyCapUsd ?? null).toBeNull();
+      expect(read?.endRule ?? null).toBeNull();
+    });
+
+    /** @scenario "A first live run that is late still gives every trace exactly one result" */
+    it("lists a batch monitor with the first window start it was created with", async () => {
+      const schedule = { cron: "0 6 * * *", timezone: "UTC" };
+      const startsAt = Temporal.Instant.from("2026-12-18T06:00:00Z");
+      const written = await backend.repository().create({
+        ...creation(),
+        ...query,
+        schedule,
+        level: "batch" as const,
+        batchStartsAt: toDate(startsAt),
+      });
+
+      const [read] = await backend.repository().findBatchSchedules({
+        afterId: written.id.slice(0, -1),
+        limit: 1,
+      });
+      expect(read).toMatchObject({
+        id: written.id,
+        batchStartsAtMs: startsAt.epochMilliseconds,
+      });
+    });
+
+    /** @scenario "A system-created evaluation a member repurposes is billed" */
+    it("clears the system-created mark only when an update asks to", async () => {
+      const written = await backend
+        .repository()
+        .create({ ...creation(), ...query, systemCreated: true });
+      const { id: monitorId, slug, ...rest } = creation({ id: written.id });
+      const read = () =>
+        backend.repository().findById({ id: monitorId, projectId: backend.projectId() });
+
+      await backend.repository().update({ ...rest, id: monitorId, slug });
+      expect((await read())?.systemCreated).toBe(true);
+
+      await backend.repository().update({ ...rest, id: monitorId, slug, systemCreated: false });
+      expect((await read())?.systemCreated).toBe(false);
+    });
+
+    /** @scenario "A batch online evaluation never runs on an arriving trace" */
+    it("leaves a batch monitor out of the monitors run on each message", async () => {
+      const batch = await backend.repository().create({ ...creation(), level: "batch" as const });
+      const traced = await backend.repository().create(creation());
+
+      const ids = (await backend.repository().findEnabledOnMessage(backend.projectId())).map(
+        (monitor) => monitor.id,
+      );
+      expect(ids).toContain(traced.id);
+      expect(ids).not.toContain(batch.id);
+    });
+
+    /** @scenario "A batch online evaluation never runs as a guardrail" */
+    it("leaves a batch monitor out of the guardrails of its evaluator", async () => {
+      const evaluatorId = backend.evaluatorId();
+      const guardrail = creation({ executionMode: "AS_GUARDRAIL", evaluatorId });
+      const batch = await backend.repository().create({ ...guardrail, level: "batch" as const });
+      const traced = await backend
+        .repository()
+        .create(creation({ executionMode: "AS_GUARDRAIL", evaluatorId }));
+
+      const ids = (
+        await backend
+          .repository()
+          .findEnabledGuardrails({ projectId: backend.projectId(), evaluatorIds: [evaluatorId] })
+      ).map((monitor) => monitor.id);
+      expect(ids).toContain(traced.id);
+      expect(ids).not.toContain(batch.id);
     });
   });
 }
@@ -386,6 +653,48 @@ describe("given the memory monitor repository", () => {
     otherProjectId: () => "project_memory_b",
     evaluatorId: () => "evaluator_memory",
     workflowEvaluator: () => workflowEvaluator,
+  });
+
+  describe("when an evaluator's guardrails were stored newest first", () => {
+    /** @scenario "the gateway runs the oldest enabled guardrail monitor of an evaluator" */
+    it("lists them by creation time, then id", async () => {
+      const writer = MemoryMonitorRepository.create({ evaluators });
+      const guardrail = (id: string, label: string) => ({
+        id,
+        projectId: "project_memory_a",
+        name: id,
+        checkType: "langevals/basic",
+        preconditions: [],
+        parameters: {},
+        mappings: { mapping: {}, expansions: [] },
+        sample: 1,
+        executionMode: "AS_GUARDRAIL" as const,
+        evaluatorId: "evaluator_memory",
+        evaluatorLabel: label,
+        level: "trace" as const,
+        threadIdleTimeout: null,
+        slug: id,
+      });
+      const at = (iso: string) => new Date(iso);
+      const oldest = await writer.create(guardrail("monitor_b", "production"));
+      const tie = await writer.create(guardrail("monitor_c", "staging"));
+      const newest = await writer.create(guardrail("monitor_a", "canary"));
+      const seeded = MemoryMonitorRepository.create({
+        evaluators,
+        seed: [
+          { ...newest, createdAt: at("2026-12-03T00:00:00Z"), evaluator: null },
+          { ...tie, createdAt: at("2026-12-01T00:00:00Z"), evaluator: null },
+          { ...oldest, createdAt: at("2026-12-01T00:00:00Z"), evaluator: null },
+        ],
+      });
+
+      const found = await seeded.findEnabledGuardrails({
+        projectId: "project_memory_a",
+        evaluatorIds: ["evaluator_memory"],
+      });
+
+      expect(found.map((row) => row.id)).toEqual(["monitor_b", "monitor_c", "monitor_a"]);
+    });
   });
 
   describe("when a seeded guardrail is saved again on the same evaluator", () => {
@@ -509,6 +818,112 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
       ["team", { slug: namespace }],
       ["organization", { slug: namespace }],
     ]);
+  });
+
+  describe("when a stored query setting has a shape this release cannot read", () => {
+    /** @scenario "A stored setting this release cannot read is read as unset" */
+    it("reads it as unset instead of failing the read", async () => {
+      const repository = PrismaMonitorRepository.create({ prisma: database() });
+      const written = await repository.create({
+        id: id("monitor"),
+        projectId,
+        name: "Future shape",
+        checkType: "langevals/basic",
+        preconditions: [],
+        parameters: {},
+        mappings: { mapping: {}, expansions: [] },
+        sample: 1,
+        executionMode: "ON_MESSAGE",
+        evaluatorId,
+        slug: `slug-${randomUUID()}`,
+      });
+      await database().monitor.update({
+        where: { id: written.id, projectId },
+        data: { endRule: { endsOn: "a later release" }, matchPlan: { version: 3 } },
+      });
+
+      const read = await repository.findById({ id: written.id, projectId });
+      expect(read?.endRule).toBeNull();
+      expect(read?.matchPlan).toBeNull();
+      await expect(
+        repository.findUnreadableQuerySettings({ id: written.id, projectId }),
+      ).resolves.toEqual(["endRule"]);
+    });
+
+    /** @scenario "The batch clock pages past a schedule this release cannot read" */
+    it("fills a page with readable schedules past one it cannot read", async () => {
+      const repository = PrismaMonitorRepository.create({ prisma: database() });
+      const schedule = { cron: "0 0 * * *", timezone: "UTC" };
+      const before = id("monitor");
+      const batch = (suffix: string) => ({
+        id: `${before}_${suffix}`,
+        projectId,
+        name: `Batch ${before}_${suffix}`,
+        checkType: "langevals/basic",
+        preconditions: [],
+        parameters: {},
+        mappings: { mapping: {}, expansions: [] },
+        sample: 1,
+        executionMode: "ON_MESSAGE" as const,
+        evaluatorId,
+        level: "batch" as const,
+        query: "SELECT TraceId FROM traces",
+        schedule,
+        slug: `slug-${randomUUID()}`,
+      });
+      const unreadable = await repository.create(batch("a"));
+      const readable = await repository.create(batch("b"));
+      await database().monitor.update({
+        where: { id: unreadable.id, projectId },
+        data: { schedule: { cron: 7, by: "a later release" } },
+      });
+
+      await expect(repository.findBatchSchedules({ afterId: before, limit: 1 })).resolves.toEqual([
+        { id: readable.id, projectId, schedule, batchStartsAtMs: null },
+      ]);
+    });
+
+    /** @scenario "A copy of a monitor with a stored setting this release cannot read is refused" */
+    it("refuses to copy it, so the replica never stores the setting as unset", async () => {
+      const repository = PrismaMonitorRepository.create({ prisma: database() });
+      const written = await repository.create({
+        id: id("monitor"),
+        projectId,
+        name: "Future shape copied",
+        checkType: "langevals/basic",
+        preconditions: [],
+        parameters: {},
+        mappings: { mapping: {}, expansions: [] },
+        sample: 1,
+        executionMode: "ON_MESSAGE",
+        evaluatorId,
+        level: "thread",
+        slug: `slug-${randomUUID()}`,
+      });
+      await database().monitor.update({
+        where: { id: written.id, projectId },
+        data: { endRule: { endsOn: "a later release" } },
+      });
+      const service = MonitorService.create({
+        repository,
+        evaluators: new FakeMonitorEvaluators([]),
+        featureFlags: new FakeRecoverySwitch(),
+        users: { getProfiles: async () => [] },
+        generateId: () => id("monitor"),
+      });
+
+      await expect(
+        service.replicate({
+          sourceMonitorId: written.id,
+          sourceProjectId: projectId,
+          targetProjectId: otherProjectId,
+          evaluatorId: null,
+        }),
+      ).rejects.toMatchObject({
+        meta: { issues: [{ field: "endRule", code: "query_setting_unreadable" }] },
+      });
+      await expect(repository.findAll({ projectId: otherProjectId })).resolves.toHaveLength(0);
+    });
   });
 
   contractCases({

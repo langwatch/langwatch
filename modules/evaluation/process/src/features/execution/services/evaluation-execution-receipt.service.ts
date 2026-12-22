@@ -36,6 +36,7 @@ export class EvaluationExecutionReceiptService {
       evaluatorName: string;
       evaluatorId: string;
       traceId: string;
+      capDay?: string;
     };
   }): Promise<{ result: EvaluationExecutionResult; costId: string | null }> {
     const result = await this.execution.execute(input.command);
@@ -53,6 +54,7 @@ export class EvaluationExecutionReceiptService {
         evaluatorName: string;
         evaluatorId: string;
         traceId: string;
+        capDay?: string;
       };
     },
     result: EvaluationExecutionResult,
@@ -69,6 +71,7 @@ export class EvaluationExecutionReceiptService {
         idempotencyKey: input.operationKey,
         amount: result.cost.amount,
         currency: result.cost.currency,
+        capDay: input.cost.capDay,
       });
     } catch (error) {
       // A cost row that could not be written must not lose the evaluation the

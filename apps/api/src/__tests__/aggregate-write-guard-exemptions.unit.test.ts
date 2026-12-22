@@ -135,6 +135,16 @@ describe("the aggregate write guard's exemptions", () => {
     });
   });
 
+  describe("when PII redaction is turned on from an evaluator", () => {
+    /** @scenario "Turning on PII redaction from an evaluator is refused on the aggregate" */
+    it("declares dataPrivacy.turnOnPiiRedaction refused on the aggregate", () => {
+      const mutation = find("dataPrivacy.turnOnPiiRedaction");
+      expect(mutation).toBeDefined();
+      expect(mutation?.refusedOnAggregate).toBe(true);
+      expect(mutation && letThrough(mutation)).toBe(false);
+    });
+  });
+
   describe("when every mutation is listed", () => {
     it("lets through exactly these permissions", () => {
       const permissions = new Set(mutations.filter(letThrough).flatMap((m) => m.permissions));

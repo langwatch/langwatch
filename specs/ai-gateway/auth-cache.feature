@@ -376,7 +376,8 @@ Feature: Gateway auth cache — hot path is zero RTT after first hit
     @unit
     Scenario: concurrent requests never serve a key after its revocation
       Given many requests present a cached key at once
-      When the change feed revokes the key and the control plane goes down
+      And the control plane goes down, as it refuses a key before announcing its revoke
+      When the change feed revokes the key
       Then no request that began after the revocation is served
 
     @unit

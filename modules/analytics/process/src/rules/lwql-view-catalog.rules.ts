@@ -6,9 +6,17 @@
  * @see specs/lwql/api.feature
  */
 
+import {
+  CODING_AGENT_SESSION_DECLARATIONS_TABLE,
+  SESSION_DECLARATIONS_FILLED_MARKER,
+} from "@langwatch/clickhouse-markers";
+
 import { CLICKHOUSE_OVERRIDES } from "../features/lwql-catalogue/rules/lwql-clickhouse-overrides.rules.ts";
 import { CODING_TOOL_RESULTS } from "../features/lwql-catalogue/rules/lwql-coding-overrides.rules.ts";
-import { defineCatalogTable } from "../features/lwql-catalogue/rules/lwql-dataset-derivation.rules.ts";
+import {
+  AGGREGATING_ROLLUP_EXEMPTION,
+  defineCatalogTable,
+} from "../features/lwql-catalogue/rules/lwql-dataset-derivation.rules.ts";
 import {
   LWQL_POSTGRES_CATALOG,
   LWQL_POSTGRES_CATALOGUE,
@@ -35,6 +43,7 @@ import {
   withCatalogueGates,
 } from "./lwql-gate.rules.ts";
 import { sourceOfOrigin } from "./lwql-source-column.rules.ts";
+import { LWQL_HISTORY_DEBT_ISSUE, LWQL_KEYED_FLOOR_DEBT } from "./lwql-view-dedup-shape.rules.ts";
 
 /**
  * How long after a write a row can be missing from these views. The projections are folded by
@@ -57,13 +66,16 @@ const TRACES: UngatedViewDefinition = {
   timeColumn: "OccurredAt",
   freshness: PROJECTION_FRESHNESS,
   // Not grouped on `OccurredAt`: a row folded before the anchor froze (ADR-071) may have moved
-  // it, and the view keeps one row per trace (analytics ADR-006). No floor: a newer version may
-  // carry an earlier anchor (analytics ADR-006, amendment 2026-11-16).
+  // it, and the view keeps one row per trace (analytics ADR-006). A newer version may carry an
+  // earlier anchor, so the floor is keyed, not stable (analytics ADR-006, amendment 2026-12-11).
   dedup: {
     keyColumns: ["TenantId", "TraceId"],
     versionColumn: "UpdatedAt",
     strategy: "latest-in-order",
     tieBreakColumns: ["Version"],
+    floorColumn: "OccurredAt",
+    floorKind: "keyed",
+    historyExemption: LWQL_KEYED_FLOOR_DEBT,
   },
   columns: [
     {
@@ -284,6 +296,9 @@ const SPANS: UngatedViewDefinition = {
     // `StartTime` is what the engine itself collapses on. Deduplicating on a
     // different column than the engine does would disagree with a merged part.
     versionColumn: "StartTime",
+    // The floor is the version, so the survivor is never below a version FINAL drops for being
+    // below the bound (analytics ADR-005, amendment 2026-12-14).
+    floorColumn: "StartTime",
   },
   columns: [
     {
@@ -554,13 +569,19 @@ const EVALUATIONS: UngatedViewDefinition = {
   joinKeys: ["TenantId", "TraceId"],
   timeColumn: "ScheduledAt",
   freshness: PROJECTION_FRESHNESS,
-  // No floor: a newer version may carry an earlier ScheduledAt (analytics ADR-006, amendment
-  // 2026-11-16).
+  // A newer version may carry an earlier ScheduledAt, so the floor is keyed: it keeps every version
+  // of a key with any version from the bound (analytics ADR-006, amendment 2026-12-11).
   dedup: {
     keyColumns: ["TenantId", "EvaluationId"],
     versionColumn: "UpdatedAt",
     strategy: "latest-in-order",
     tieBreakColumns: ["Version"],
+    floorColumn: "ScheduledAt",
+    floorKind: "keyed",
+    // A run's TraceId can be filled after its first version, so the twin keeps the keys on it.
+    traceIdsCut: "keyed",
+    floorFlag: "release_lwql_keyed_floor_more_views",
+    historyExemption: LWQL_KEYED_FLOOR_DEBT,
   },
   columns: [
     {
@@ -683,7 +704,7 @@ const EVALUATIONS: UngatedViewDefinition = {
       name: "Origin",
       type: "LowCardinality(Nullable(String))",
       description:
-        "Why the run happened: online (as traces arrive), backfill (over past traces) or audit (a stronger model re-judging a sample). Null when the run did not record it.",
+        "Why the run happened: online (as traces arrive), backfill (over past traces), audit (a stronger model re-judging a sample) or evaluate (a direct call to the evaluate API). Null when the run did not record it.",
       sourceColumns: ["Origin"],
       nullIsValue: true,
     },
@@ -738,11 +759,17 @@ const SIMULATIONS: UngatedViewDefinition = {
   joinKeys: ["TenantId", "ScenarioRunId"],
   timeColumn: "StartedAt",
   freshness: PROJECTION_FRESHNESS,
+  // A newer version may carry an earlier StartedAt, so the floor is keyed: it keeps every version
+  // of a key with any version from the bound (analytics ADR-006, amendment 2026-12-11).
   dedup: {
     keyColumns: ["TenantId", "ScenarioRunId"],
     versionColumn: "UpdatedAt",
     strategy: "latest-in-order",
     tieBreakColumns: ["Version"],
+    floorColumn: "StartedAt",
+    floorKind: "keyed",
+    floorFlag: "release_lwql_keyed_floor_more_views",
+    historyExemption: LWQL_KEYED_FLOOR_DEBT,
   },
   columns: [
     {
@@ -1214,6 +1241,7 @@ const TRACE_METRICS_BY_MINUTE: UngatedViewDefinition = {
     // rendered as a `GROUP BY` over the grain rather than with `FINAL`.
     keyColumns: ["TenantId", "BucketStart", "Model", "SpanType"],
     aggregating: true,
+    historyExemption: AGGREGATING_ROLLUP_EXEMPTION,
   },
   columns: [
     {
@@ -1338,6 +1366,7 @@ const MODEL_USAGE_BY_MINUTE: UngatedViewDefinition = {
     // `AggregatingMergeTree` merges on.
     keyColumns: ["TenantId", "BucketStart", "Model", "SpanType"],
     aggregating: true,
+    historyExemption: AGGREGATING_ROLLUP_EXEMPTION,
   },
   columns: [
     {
@@ -1619,6 +1648,7 @@ const EVALUATION_METRICS_BY_MINUTE: UngatedViewDefinition = {
   dedup: {
     keyColumns: ["TenantId", "BucketStart", "EvaluatorType", "Status"],
     aggregating: true,
+    historyExemption: AGGREGATING_ROLLUP_EXEMPTION,
   },
   columns: [
     {
@@ -1975,6 +2005,144 @@ const TRACE_EVALUATION_CHECKS: UngatedViewDefinition = {
 };
 
 /**
+ * Conversations: trace_analytics grouped by ConversationId, keyed by the latest trace. Each
+ * measure holds however many versions of a trace it reads, so cost sums are left out; a time
+ * bound counts only the traces inside it (analytics ADR-011).
+ */
+const CONVERSATIONS: UngatedViewDefinition = {
+  name: "conversations",
+  sourceTable: "trace_analytics",
+  description:
+    "One row per conversation: the traces sharing a ConversationId, keyed by the latest trace. Traces without a conversation are left out. Under a lower bound on LastTraceAt, only the traces from that bound on count. An upper bound filters the grouped LastTraceAt, so a conversation with a trace after it is left out.",
+  grain: "one row per (TenantId, ConversationId), traces without a conversation left out",
+  joinKeys: ["TenantId", "ConversationId"],
+  timeColumn: "LastTraceAt",
+  freshness: PROJECTION_FRESHNESS,
+  // NULL and '' both fail `!= ''`, so one predicate leaves out every trace without a conversation.
+  where: `${LWQL_SOURCE_ALIAS}.\`ConversationId\` != ''`,
+  whereSourceColumns: ["ConversationId"],
+  dedup: {
+    keyColumns: ["TenantId", "ConversationId"],
+    // Grouped like a rollup: the floored twin cuts trace_analytics by OccurredAt before grouping.
+    aggregating: true,
+    regroups: true,
+    versionColumn: "UpdatedAt",
+    floorColumn: "LastTraceAt",
+  },
+  columns: [
+    {
+      name: "TenantId",
+      type: "String",
+      description: "Project the conversation belongs to.",
+      sourceColumns: ["TenantId"],
+    },
+    {
+      name: "ConversationId",
+      type: "Nullable(String)",
+      description: "Conversation or thread identifier, as the SDK reported. Never empty here.",
+      sourceColumns: ["ConversationId"],
+    },
+    {
+      name: "TraceId",
+      type: "String",
+      description:
+        "The conversation's latest trace by OccurredAt, a tie going to the larger trace id. A pass keys its rows by it.",
+      // OccurredAt is granted through LastTraceAt; a trace-id column reads only trace ids.
+      sourceColumns: ["TraceId"],
+      aggregate: true,
+      expression: (source) =>
+        `argMax(${source("TraceId")}, (${source("OccurredAt")}, ${source("TraceId")}))`,
+    },
+    {
+      name: "FirstTraceAt",
+      type: "DateTime64(3)",
+      description: "When the conversation's first trace was observed.",
+      sourceColumns: ["OccurredAt"],
+      aggregate: true,
+      expression: (source) => `min(${source("OccurredAt")})`,
+    },
+    {
+      name: "LastTraceAt",
+      type: "DateTime64(3)",
+      description:
+        "When the conversation's latest trace was observed. Filter on this to prune partitions.",
+      sourceColumns: ["OccurredAt"],
+      aggregate: true,
+      expression: (source) => `max(${source("OccurredAt")})`,
+    },
+    {
+      name: "UpdatedAt",
+      type: "DateTime64(3)",
+      description: "When the newest row of any trace in the conversation was written.",
+      sourceColumns: ["UpdatedAt"],
+      aggregate: true,
+      expression: (source) => `max(${source("UpdatedAt")})`,
+    },
+    {
+      name: "TraceCount",
+      type: "UInt64",
+      description: "Distinct traces in the conversation.",
+      sourceColumns: ["TraceId"],
+      aggregate: true,
+      expression: (source) => `uniqExact(${source("TraceId")})`,
+    },
+    {
+      name: "UserId",
+      type: "Nullable(String)",
+      description: "End user of the latest trace that names one, as the SDK reported.",
+      sourceColumns: ["UserId", "OccurredAt", "TraceId", "UpdatedAt"],
+      aggregate: true,
+      expression: (source) => latestOfConversation({ source, column: "UserId" }),
+    },
+    {
+      name: "CustomerId",
+      type: "Nullable(String)",
+      description: "Customer account of the latest trace that names one.",
+      sourceColumns: ["CustomerId", "OccurredAt", "TraceId", "UpdatedAt"],
+      aggregate: true,
+      expression: (source) => latestOfConversation({ source, column: "CustomerId" }),
+    },
+    {
+      name: "Models",
+      type: "Array(String)",
+      description: "Every model used anywhere in the conversation, sorted, each once.",
+      sourceColumns: ["Models"],
+      aggregate: true,
+      expression: (source) => `arraySort(groupUniqArrayArray(${source("Models")}))`,
+    },
+    {
+      name: "Labels",
+      type: "Array(String)",
+      description:
+        "Every label the SDK attached to any trace of the conversation, sorted, each once.",
+      sourceColumns: ["Labels"],
+      aggregate: true,
+      expression: (source) => `arraySort(groupUniqArrayArray(${source("Labels")}))`,
+    },
+    {
+      name: "HasError",
+      type: "Bool",
+      description: "Whether any span of any trace in the conversation ended in an error status.",
+      sourceColumns: ["HasError"],
+      aggregate: true,
+      expression: (source) => `max(${source("HasError")})`,
+    },
+  ],
+};
+
+/** A column's value on the conversation's newest row that holds one: argMax skips a NULL. */
+function latestOfConversation({
+  source,
+  column,
+}: {
+  source: (name: string) => string;
+  column: string;
+}): string {
+  const newest = [source("OccurredAt"), source("TraceId"), source("UpdatedAt")].join(", ");
+  return `argMax(${source(column)}, (${newest}))`;
+}
+
+/**
  * Coding-agent sessions: one row per coding-agent session, the aggregate the fold maintains
  * (ADR-056, migration 00051 and its ALTERs).
  */
@@ -1988,10 +2156,17 @@ const CODING_AGENT_SESSIONS: UngatedViewDefinition = {
   joinKeys: ["TenantId", "SessionId"],
   timeColumn: "StartedAt",
   freshness: PROJECTION_FRESHNESS,
+  // StartedAt is the minimum of the session's signals, so a newer version may carry an earlier
+  // one (ADR-071), and the dedup groups by the grain, not StartedAt. The floor is keyed: it keeps
+  // every version of a session with any version from the bound (analytics ADR-006, 2026-12-11).
   dedup: {
     strategy: "in-tuple",
     keyColumns: ["TenantId", "StartedAt", "SessionId"],
     versionColumn: "UpdatedAt",
+    floorColumn: "StartedAt",
+    floorKind: "keyed",
+    floorFlag: "release_lwql_keyed_floor_more_views",
+    historyExemption: LWQL_KEYED_FLOOR_DEBT,
   },
   columns: [
     {
@@ -2558,30 +2733,75 @@ const CODING_AGENT_SESSIONS: UngatedViewDefinition = {
 };
 
 /**
- * Per session, when each declared set takes effect (`TimeUnixMs`) and the sets (`Attributes`).
- * One aggregation and a plain join, so a session filter reaches it. A prompt hook's set starts
- * at the newest prompt within 30 s, if no earlier declaration followed it.
+ * One row per declaration in `from`: its set, from `TimeUnixMs` (a prompt hook's: the newest prompt
+ * within 30 s no earlier declaration followed) to the next one's, `Until` (NULL: no next). A twin
+ * keeps `sessions`' sessions with a row from its bound. Why: ADR-005, "one row per declaration".
  */
-function attributeDeclarationsSql(table: string): string {
-  return `SELECT TenantId, SessionId,
-  arrayMap(
-    (declared, i) -> if(
-      declared.2
-        AND arrayLast(prompt -> prompt <= declared.1, Prompts) >= declared.1 - toIntervalSecond(30)
-        AND arrayLast(prompt -> prompt <= declared.1, Prompts) > if(i = 1, toDateTime64(0, 3), Declarations[i - 1].1),
-      arrayLast(prompt -> prompt <= declared.1, Prompts),
-      declared.1),
-    Declarations, arrayEnumerate(Declarations)) AS TimeUnixMs,
-  arrayMap(declared -> declared.3, Declarations) AS Attributes
+function declarationsOf({
+  from,
+  sessions,
+  floor,
+}: {
+  from: string;
+  sessions: string;
+  floor: string | undefined;
+}): string {
+  const windowSessions =
+    floor === undefined
+      ? ""
+      : `\n        AND (TenantId, SessionId) IN (SELECT TenantId, SessionId FROM ${sessions} WHERE TimeUnixMs >= ${floor})`;
+  const inEffect = floor === undefined ? "" : `\nWHERE ifNull(Until > ${floor}, true)`;
+  // Linear in a session's prompts and declarations: no lambda captures another array.
+  return `SELECT TenantId, SessionId, TimeUnixMs, Until, Attributes, true AS Governs
 FROM (
-  SELECT TenantId, SessionId,
-    arraySort(groupArrayIf(TimeUnixMs, EventKind = 'user_prompt')) AS Prompts,
-    arraySort(declared -> declared.1, groupArrayIf(
-      (TimeUnixMs, EventKind = 'prompt_attributes_declared', Attributes), EventKind != 'user_prompt')) AS Declarations
-  FROM ${table}
-  WHERE EventKind IN ('user_prompt', 'attributes_declared', 'prompt_attributes_declared')
-  GROUP BY TenantId, SessionId
-)`;
+  SELECT TenantId, SessionId, Declarations.3 AS Sets,
+    arrayMap((declaredAt, fromPrompt, prompt, previous) -> if(
+        fromPrompt AND prompt >= declaredAt - toIntervalSecond(30) AND prompt > previous,
+        assumeNotNull(prompt), declaredAt),
+      Declarations.1, Declarations.2, PromptBefore,
+      arraySlice(arrayPushFront(Declarations.1, toDateTime64(0, 3)), 1, length(Declarations))) AS Starts,
+    arrayPushBack(arrayPopFront(CAST(Starts, 'Array(Nullable(DateTime64(3)))')), NULL) AS Untils
+  FROM (
+    SELECT TenantId, SessionId, Declarations,
+      arraySort(arrayConcat(
+        arrayMap(at -> (at, false), Prompts), arrayMap(at -> (at, true), Declarations.1))) AS Moments,
+      arrayFilter((prompt, moment) -> moment.2,
+        arrayFill((prompt, moment) -> NOT moment.2, arrayMap(moment -> if(moment.2, NULL, moment.1), Moments), Moments),
+        Moments) AS PromptBefore
+    FROM (
+      SELECT TenantId, SessionId,
+        groupArrayIf(TimeUnixMs, EventKind = 'user_prompt') AS Prompts,
+        arraySort(declared -> declared.1, groupArrayIf(
+          (TimeUnixMs, EventKind = 'prompt_attributes_declared', Attributes), EventKind != 'user_prompt')) AS Declarations
+      FROM ${from}
+      WHERE EventKind IN ('user_prompt', 'attributes_declared', 'prompt_attributes_declared')${windowSessions}
+      GROUP BY TenantId, SessionId
+      HAVING notEmpty(Declarations)
+    )
+  )
+)
+ARRAY JOIN Starts AS TimeUnixMs, Untils AS Until, Sets AS Attributes${inEffect}`;
+}
+
+/** The declarations as the session events hold them: every partition a session's events are in. */
+function attributeDeclarationsSql({ table, floor }: { table: string; floor?: string }): string {
+  return declarationsOf({ from: table, sessions: table, floor });
+}
+
+/**
+ * The same from coding-agent's copy, whose sort key prunes the read to the window's sessions; the
+ * window still comes from the view's own source, which its partitions bound (ADR-005).
+ */
+function copiedDeclarationsSql({
+  table,
+  source,
+  floor,
+}: {
+  table: string;
+  source: string;
+  floor?: string;
+}): string {
+  return declarationsOf({ from: `${table} FINAL`, sessions: source, floor });
 }
 
 /**
@@ -2601,6 +2821,16 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
   dedup: {
     keyColumns: ["TenantId", "SessionId", "TimeUnixMs", "RecordId"],
     versionColumn: "UpdatedAt",
+    floorColumn: "TimeUnixMs",
+    historyExemption: {
+      kind: "debt",
+      reason:
+        "the declarations copy is unpartitioned and ordered by hashed session, so the window's " +
+        "sessions sit in nearly every granule: its join reads and groups the copy whole until " +
+        "the copy far outnumbers them, so its reads and memory grow with history",
+      issue: LWQL_HISTORY_DEBT_ISSUE,
+      waives: "rowsReadAndMemory",
+    },
   },
   join: {
     table: "coding_agent_session_events",
@@ -2609,9 +2839,28 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
     select: attributeDeclarationsSql,
     on:
       `declared.\`TenantId\` = ${LWQL_SOURCE_ALIAS}.\`TenantId\` AND ` +
-      `declared.\`SessionId\` = ${LWQL_SOURCE_ALIAS}.\`SessionId\``,
+      `declared.\`SessionId\` = ${LWQL_SOURCE_ALIAS}.\`SessionId\` AND ` +
+      // The one declaration in effect at the row: no session's list is copied onto every row.
+      `declared.\`TimeUnixMs\` <= ${LWQL_SOURCE_ALIAS}.\`TimeUnixMs\` AND ` +
+      `ifNull(${LWQL_SOURCE_ALIAS}.\`TimeUnixMs\` < declared.\`Until\`, true)`,
     onSourceColumns: { primary: ["TenantId", "SessionId"] },
     sourceColumns: ["TenantId", "SessionId", "EventKind", "Attributes", "TimeUnixMs"],
+    filled: {
+      table: CODING_AGENT_SESSION_DECLARATIONS_TABLE,
+      markColumn: "SessionId",
+      markValue: SESSION_DECLARATIONS_FILLED_MARKER,
+      select: copiedDeclarationsSql,
+      // FINAL reads the sort key and the version too.
+      sourceColumns: [
+        "TenantId",
+        "SessionId",
+        "TimeUnixMs",
+        "RecordId",
+        "EventKind",
+        "Attributes",
+        "UpdatedAt",
+      ],
+    },
   },
   columns: [
     {
@@ -2962,16 +3211,14 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
         "Custom attributes of the turn the event belongs to, as a tool declared them for the session (for example Attributes['kanban.conversation'] or Attributes['laze.channel']). Keys are <namespace>.<name>; empty when nothing was declared. Declarations are rows of their own, EventKind attributes_declared or prompt_attributes_declared.",
       sourceColumns: ["Attributes", "TimeUnixMs"],
       joinedSourceColumns: ["Attributes", "TimeUnixMs"],
-      // The newest declaration that took effect at or before the row; a row no
-      // declaration governs keeps the set stored on it (rows stamped when written).
-      expression: (source, joined) => {
-        const governing = `arrayLastIndex(at -> at <= ${source("TimeUnixMs")}, ${joined!("TimeUnixMs")})`;
-        return plainStringMapSql(
+      // The declaration in effect at the row (the join's ON); a row no declaration
+      // governs keeps the set stored on it (rows stamped when written).
+      expression: (source, joined) =>
+        plainStringMapSql(
           contentFilteredMapSql(
-            `if(${governing} = 0, ${source("Attributes")}, arrayElement(${joined!("Attributes")}, ${governing}))`,
+            `if(${joined!("Governs")}, ${joined!("Attributes")}, ${source("Attributes")})`,
           ),
-        );
-      },
+        ),
     },
   ],
 };
@@ -2992,6 +3239,8 @@ const JUDGMENTS: UngatedViewDefinition = {
   dedup: {
     keyColumns: ["TenantId", "RunId", "TraceId", "SpanId", "QuestionId"],
     versionColumn: "UpdatedAt",
+    // FINAL keeps the caller's WHERE on the table read, so partitions prune without a twin.
+    historyExemption: { kind: "bounded", reason: "FINAL: the caller's bound reaches the read" },
   },
   columns: [
     {
@@ -3192,6 +3441,9 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       Reason: { content: "output" },
       ConversationId: "inherit",
       CostUsd: { access: { allOf: ["cost:view"] } },
+      JudgeInputTokens: "omit",
+      JudgeCacheReadTokens: "omit",
+      BatchPeriodEnd: "omit",
       _retention_days: "omit",
       _size_bytes: "omit",
       CapturedInputs: { source: "Inputs", content: "input" },
@@ -3487,6 +3739,70 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       _retention_days: "omit",
     },
   }),
+  conversations: defineTableCatalogue({
+    sourceTable: "trace_analytics",
+    access: { allOf: ["analytics:view", "traces:view"] },
+    columns: {
+      TenantId: "inherit",
+      TraceId: "inherit",
+      Version: "omit",
+      FirstTraceAt: { source: "OccurredAt" },
+      LastTraceAt: { source: "OccurredAt" },
+      TraceCount: { source: "TraceId" },
+      CreatedAt: "omit",
+      UpdatedAt: "inherit",
+      TraceName: "omit",
+      TopicId: "omit",
+      SubTopicId: "omit",
+      UserId: "inherit",
+      ConversationId: "inherit",
+      CustomerId: "inherit",
+      Origin: "omit",
+      Models: "inherit",
+      Labels: "inherit",
+      TotalCost: "omit",
+      NonBilledCost: "omit",
+      UnpricedSpanCount: "omit",
+      UnpricedModels: "omit",
+      TotalDurationMs: "omit",
+      TimeToFirstTokenMs: "omit",
+      TokensPerSecond: "omit",
+      PromptTokens: "omit",
+      CompletionTokens: "omit",
+      CacheReadTokens: "omit",
+      CacheWriteTokens: "omit",
+      ReasoningTokens: "omit",
+      HasError: "inherit",
+      HasAnnotation: "omit",
+      Attributes: "omit",
+      _retention_days: "omit",
+      SpanCount: "omit",
+      AnnotationIds: "omit",
+      RootSpanStartTimeMs: "omit",
+      TraceNameFromFallback: "omit",
+      RootMetadataFromFallback: "omit",
+      TraceNameUserOverridden: "omit",
+      LastEventOccurredAt: "omit",
+      AppliedEventIds: "omit",
+      EarliestSpanStartMs: "omit",
+      MetadataOutputAction: "omit",
+      MetadataOutcome: "omit",
+      MetadataSentToReview: "omit",
+      MetadataDocumentType: "omit",
+      MetadataFlow: "omit",
+      MetadataLanguage: "omit",
+      MetadataSegment: "omit",
+      MetadataTeam: "omit",
+      MetadataTopic: "omit",
+      MetadataOutcomeReason: "omit",
+      MetadataPromptVersion: "omit",
+      MetadataEnvironment: "omit",
+      EvaluationOutcomes: "omit",
+      EvaluationRowsDigest: "omit",
+      LastUsedPromptVersionId: "omit",
+      AppVersion: "omit",
+    },
+  }),
   coding_sessions: defineTableCatalogue({
     sourceTable: "coding_agent_sessions",
     access: { allOf: ["analytics:view", "traces:view"] },
@@ -3591,6 +3907,7 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       AgentReportedCostUsd: { access: { allOf: ["cost:view"] } },
       Auxiliary: "inherit",
       UsageByContext: "omit",
+      GitBranchRepositories: "omit",
     },
   }),
   coding_session_events: defineTableCatalogue({
@@ -3755,6 +4072,19 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       OccurredAt: "inherit",
       UpdatedAt: "inherit",
       _retention_days: "inherit",
+    },
+  }),
+  trace_platform_labels: defineTableCatalogue({
+    sourceTable: "trace_labels",
+    access: { allOf: ["analytics:view", "traces:view"] },
+    columns: {
+      TenantId: "inherit",
+      TraceId: "inherit",
+      Label: "inherit",
+      Source: "inherit",
+      Removed: "inherit",
+      UpdatedAt: "inherit",
+      _retention_days: "omit",
     },
   }),
   dspy_optimizer_steps: defineTableCatalogue({
@@ -4518,6 +4848,7 @@ export const LWQL_VIEW_CATALOG: readonly LangWatchQLViewDefinition[] = [
   handWrittenView(EVALUATION_METRICS_BY_MINUTE),
   handWrittenView(TRACE_EVALUATION_METRICS),
   handWrittenView(TRACE_EVALUATION_CHECKS),
+  handWrittenView(CONVERSATIONS),
   handWrittenView(CODING_AGENT_SESSIONS),
   handWrittenView(CODING_AGENT_SESSION_EVENTS),
   handWrittenView(CODING_TOOL_RESULTS),
@@ -4525,6 +4856,7 @@ export const LWQL_VIEW_CATALOG: readonly LangWatchQLViewDefinition[] = [
   // ClickHouse derived views — opt-in, one explicit entry per source table.
   clickhouseView("billing_events", ["TenantId", "OrganizationId", "EventId"]),
   clickhouseView("coding_trace_sessions", ["TenantId", "TraceId", "SessionId"]),
+  clickhouseView("trace_platform_labels", ["TenantId", "TraceId"]),
   clickhouseView("dspy_optimizer_steps", [
     "TenantId",
     "ExperimentId",

@@ -19,10 +19,17 @@ import {
   spanFactsContributionSchema,
 } from "@langwatch/coding-agent-contract";
 import {
+  EVALUATION_ATTEMPT_FAILED_EVENT_TYPE,
+  EVALUATION_ATTEMPT_FAILED_EVENT_VERSION_LATEST,
+  evaluationAttemptFailedEventDataSchema,
   EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE,
   EVALUATION_LIFECYCLE_EVENT_VERSION,
+  EVALUATION_REPORTED_EVENT_TYPE,
+  EVALUATION_REPORTED_EVENT_VERSION_LATEST,
   type EvaluationLifecycleCompletedEventData,
   evaluationLifecycleCompletedEventDataSchema,
+  type EvaluationReportedEventData,
+  evaluationReportedEventDataSchema,
 } from "@langwatch/evaluation-contract";
 import {
   buildIntentAccessor,
@@ -117,6 +124,14 @@ export const OWNER_FACTS = {
     type: EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE,
     version: EVALUATION_LIFECYCLE_EVENT_VERSION,
   },
+  evaluationReported: {
+    type: EVALUATION_REPORTED_EVENT_TYPE,
+    version: EVALUATION_REPORTED_EVENT_VERSION_LATEST,
+  },
+  evaluationAttemptFailed: {
+    type: EVALUATION_ATTEMPT_FAILED_EVENT_TYPE,
+    version: EVALUATION_ATTEMPT_FAILED_EVENT_VERSION_LATEST,
+  },
   scenario: {
     type: SIMULATION_RUN_EVENT_TYPES.FINISHED,
     version: SIMULATION_EVENT_VERSIONS.FINISHED,
@@ -142,6 +157,8 @@ function ownerStandIn() {
   })
     .withEvents([
       fact(EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE, evaluationLifecycleCompletedEventDataSchema),
+      fact(EVALUATION_REPORTED_EVENT_TYPE, evaluationReportedEventDataSchema),
+      fact(EVALUATION_ATTEMPT_FAILED_EVENT_TYPE, evaluationAttemptFailedEventDataSchema),
       fact(SIMULATION_RUN_EVENT_TYPES.FINISHED, simulationRunFinishedEventDataSchema),
       fact(SPAN_FACTS_CONTRIBUTED_EVENT_TYPE, spanFactsContributionSchema),
       fact(METRIC_FACTS_CONTRIBUTED_EVENT_TYPE, metricFactsContributionSchema),
@@ -283,6 +300,7 @@ export function installDigest(
       "ProjectApi",
     ),
     recordProject: (activity) => commands.recordProject(activity),
+    recordProjects: (activities) => commands.recordProjects(activities),
     recordUser: (activity) => commands.recordUser(activity),
   });
   const organizationOfProject = (projectId: string): string | undefined => {
@@ -565,8 +583,7 @@ export function installDigest(
       await spec.run(spec.schema.parse(payload), context(DIGEST_MEMBER_SEND_PROCESS_NAME));
     },
     /** An operator's test of a member's last week, as the app asks it once ops admitted them. */
-    sendTest: (input: { organizationId: string; userId: string; operatorId: string }) =>
-      sends.sendTest(input),
+    sendTest: (input: Parameters<DigestSendService["sendTest"]>[0]) => sends.sendTest(input),
     /** An operator's tests of their own week in every organization, once ops admitted them. */
     sendMyTests: (input: { operatorId: string }) => tests.sendMyTests(input),
     /** An operator's tests of another person's week, found by address, once ops admitted them. */
@@ -604,6 +621,24 @@ export function installDigest(
         aggregateId: data.projectId,
         occurredAt: data.occurredAt,
         data,
+      }),
+    /** Evaluation's own reported fact on its project's log: the tenant is the project. */
+    evaluationReported: ({
+      projectId,
+      occurredAt,
+      data,
+    }: {
+      projectId: string;
+      occurredAt: number;
+      data: Pick<EvaluationReportedEventData, "evaluationId" | "evaluatorType" | "passed"> &
+        Partial<EvaluationReportedEventData>;
+    }) =>
+      ownerFact({
+        fact: OWNER_FACTS.evaluationReported,
+        tenantId: projectId,
+        aggregateId: data.evaluationId,
+        occurredAt,
+        data: { evaluatorId: "evaluator-1", status: "processed", ...data },
       }),
     /** A project's finished week as the fold would have left it, for a test that needs numbers. */
     seedProjectWeek: ({

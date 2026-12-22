@@ -139,6 +139,7 @@ async function pipeline({
   const cancellation = new Cancellation();
   const readAhead = InstantEvalReadAheadService.create();
   const service = InstantEvalJudgePageService.create({
+    routing: { routedSearchCall: async () => ({ outcome: "unrouted" }) },
     context: InstantEvalRunContextService.create({
       runs,
       peers: {
@@ -164,7 +165,10 @@ async function pipeline({
     budget: { assertWithinBudget: async () => undefined },
     gatewayBudget: { assertWithinGatewayBudget: async () => undefined },
     readAhead,
-    ownModels: { isOwnDecisionModel: async () => false },
+    ownModels: {
+      isOwnDecisionModel: async () => false,
+      isReachableOwnDecisionModel: async () => false,
+    },
     now: () => AT.epochMilliseconds,
   });
 

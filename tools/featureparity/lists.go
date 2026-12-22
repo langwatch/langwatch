@@ -76,6 +76,7 @@ var (
 		"tools/chartdeps",
 		"tools/newestimage",
 		"tools/suiteweights",
+		"tools/packagesuites",
 		"tools/matrixseed",
 		"cmd/matrixseed",
 		"cmd/linkcheck",

@@ -7,6 +7,7 @@ import {
   fireGuidedOnboardingPostHog,
   fireOnboardingVariantAssignedPostHog,
 } from "../rules/nurturing-guided-onboarding-service.rules.ts";
+import { fireOnlineEvaluationCappedPostHog } from "../rules/nurturing-online-evaluation-capped.rules.ts";
 import {
   activationTrackInput,
   evaluationsCompletedEvent,
@@ -86,9 +87,13 @@ export class NurturingPostHogDeliveryService {
         return fireSubscriptionStarted(signal).forEach((event) => posthog.track(event));
       case "checkout_completed":
         return this.checkoutCompleted(signal);
+      case "credits_purchased":
+        return this.creditsPurchased(signal);
       case "scenario_runs_threshold_reached":
       case "scenario_run_grace_ended":
         return fireScenarioRunCapPostHog(signal).forEach((event) => posthog.track(event));
+      case "online_evaluation_capped":
+        return fireOnlineEvaluationCappedPostHog(signal).forEach((event) => posthog.track(event));
       default:
         return;
     }
@@ -107,6 +112,22 @@ export class NurturingPostHogDeliveryService {
           }
         : { payload: signal.payload ?? {}, paths: signal.paths, currentPath: undefined };
     this.posthog.track(fireGuidedOnboardingPostHog({ userId, organizationId, event, ...rest }));
+  }
+
+  /** A paid credits purchase, as the buyer's event on the organization's group (ADR-250). */
+  private creditsPurchased(signal: NurturingSignalOf<"credits_purchased">): void {
+    const { organizationId, userId, purchaseId, chargedAmountMinor, chargedCurrency } = signal;
+    this.posthog.track({
+      userId: userId ?? organizationId,
+      event: "credits_purchased",
+      properties: {
+        purchaseId,
+        amountUsd: signal.amountUsdCents / 100,
+        chargedAmountMinor,
+        chargedCurrency,
+        $groups: { organization: organizationId },
+      },
+    });
   }
 
   /** Main's checkout webhook: the organization's event, then its group properties. */

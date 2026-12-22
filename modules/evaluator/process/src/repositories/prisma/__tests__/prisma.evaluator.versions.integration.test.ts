@@ -11,6 +11,7 @@ import {
   PrismaTenancyGuardService,
   type PrismaConnection,
 } from "@langwatch/prisma-client";
+import { fromDate } from "@langwatch/time";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { PrismaEvaluatorRepository } from "../prisma.evaluator.repository.ts";
@@ -128,6 +129,51 @@ describe.skipIf(!databaseUrl)("Prisma evaluator versions", () => {
     ).toBe(2);
   });
 
+  /** @scenario "Concurrent updates write one version each without a conflict error" */
+  it("writes one version per concurrent update, on one evaluator and on two", async () => {
+    const sharedId = `${namespace}-concurrent-shared`;
+    const otherId = `${namespace}-concurrent-other`;
+    for (const id of [sharedId, otherId]) {
+      await repository.create({
+        id,
+        projectId,
+        name: id,
+        type: "evaluator",
+        config: configAt(0),
+        author,
+      });
+    }
+    const thresholds = [11, 12, 13, 14, 15, 16];
+
+    const results = await Promise.all([
+      ...thresholds.map((threshold) =>
+        repository.update({
+          id: sharedId,
+          projectId,
+          data: { config: configAt(threshold) },
+          author,
+        }),
+      ),
+      repository.update({ id: otherId, projectId, data: { config: configAt(99) }, author }),
+    ]);
+
+    const sharedVersions = await repository.findVersions({ projectId, evaluatorId: sharedId });
+    expect(sharedVersions.map((row) => row.version)).toEqual([7, 6, 5, 4, 3, 2, 1]);
+    expect(
+      results
+        .slice(0, thresholds.length)
+        .map((row) => row.version)
+        .toSorted((a, b) => (a ?? 0) - (b ?? 0)),
+    ).toEqual([2, 3, 4, 5, 6, 7]);
+    const written = sharedVersions
+      .filter((row) => row.version > 1)
+      .map((row) => (row.config as { settings?: { threshold?: number } }).settings?.threshold);
+    expect(written.toSorted((a, b) => (a ?? 0) - (b ?? 0))).toEqual(thresholds);
+    const otherVersions = await repository.findVersions({ projectId, evaluatorId: otherId });
+    expect(otherVersions.map((row) => row.version)).toEqual([2, 1]);
+    expect(results.at(-1)?.version).toBe(2);
+  });
+
   /** @scenario "Existing evaluators get version 1 from their current settings" */
   it("backfills version 1 for an evaluator written before versions existed, once", async () => {
     const oldId = `${namespace}-old`;
@@ -176,5 +222,57 @@ describe.skipIf(!databaseUrl)("Prisma evaluator versions", () => {
       [2, configAt(4)],
       [1, configAt(3)],
     ]);
+  });
+
+  /** @scenario "Clearing pins never clears a pin that changed since it was read" */
+  it("clears only pins that still hold the value read, and keeps the row's updatedAt", async () => {
+    const pinnedId = `${namespace}-pinned`;
+    const workflowId = `${namespace}-workflow`;
+    await repository.create({
+      id: pinnedId,
+      projectId,
+      name: "Pinned judge",
+      type: "workflow",
+      config: {},
+      workflowId,
+      workflowVersionId: `${workflowId}-v1`,
+      author,
+    });
+    await repository.update({ id: pinnedId, projectId, data: { name: "Pinned judge 2" }, author });
+    const read = await connection.client.evaluator.findUniqueOrThrow({ where: { id: pinnedId } });
+    const versions = await repository.findVersions({ projectId, evaluatorId: pinnedId });
+    expect(
+      (
+        await repository.findWithWorkflowPins({ afterId: `${namespace}-p`, limit: 50 })
+      ).evaluators.map((row) => row.id),
+    ).toContain(pinnedId);
+
+    await repository.update({
+      id: pinnedId,
+      projectId,
+      data: { name: "Edited meanwhile" },
+      author,
+    });
+    const stale = await repository.clearWorkflowPins({
+      id: pinnedId,
+      projectId,
+      row: { workflowVersionId: `${workflowId}-v1`, updatedAt: fromDate(read.updatedAt) },
+      versions: versions.map((row) => ({ id: row.id, workflowVersionId: `${workflowId}-v9` })),
+    });
+    expect(stale).toEqual({ row: false, versions: 0 });
+
+    const fresh = await connection.client.evaluator.findUniqueOrThrow({ where: { id: pinnedId } });
+    const cleared = await repository.clearWorkflowPins({
+      id: pinnedId,
+      projectId,
+      row: { workflowVersionId: `${workflowId}-v1`, updatedAt: fromDate(fresh.updatedAt) },
+      versions: versions.map((row) => ({ id: row.id, workflowVersionId: `${workflowId}-v1` })),
+    });
+
+    expect(cleared).toEqual({ row: true, versions: 2 });
+    const after = await connection.client.evaluator.findUniqueOrThrow({ where: { id: pinnedId } });
+    expect([after.workflowVersionId, after.updatedAt]).toEqual([null, fresh.updatedAt]);
+    const rows = await repository.findVersions({ projectId, evaluatorId: pinnedId });
+    expect(rows.map((row) => row.workflowVersionId)).toEqual([`${workflowId}-v1`, null, null]);
   });
 });

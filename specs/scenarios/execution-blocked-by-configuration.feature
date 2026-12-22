@@ -51,6 +51,21 @@ Feature: A simulation blocked by the project's own configuration says so
     And nothing is logged at error level
 
   @unit @scenario-prefetch
+  Scenario: A run refused for a missing model tells the customer which model to set and where
+    Given a run refused because no model is set for the simulated user, the judge or the prompt being tested
+    When the refusal is recorded on the run
+    Then the run's error names whose model is missing in plain words
+    And it points at Default models in Settings > Model Providers
+    And it carries no project id, role name or feature key
+
+  @unit @scenario-prefetch
+  Scenario: A run refused for a restricted model is not told that no model is set
+    Given a run refused because the only model set is restricted for scenarios
+    When the refusal is recorded on the run
+    Then the run's error says the model is not allowed for this simulation
+    And it does not say that no model is set
+
+  @unit @scenario-prefetch
   Scenario: A project with no default model runs on the model the resolver finds
     Given a project with no default model read for the scenario simulator and judge
     And the model-provider resolver finds a usable model for each
@@ -91,6 +106,12 @@ Feature: A simulation blocked by the project's own configuration says so
     Given a scenario child process the processor has not released
     When the child closes without an exit code
     Then the close is logged at error level
+
+  @unit @scenario-child
+  Scenario: A key in a child's stderr is redacted on the line that logs its exit
+    Given a scenario child process that wrote a provider key to stderr
+    When the child exits, whether it failed or was released
+    Then the exit line's stderr carries the text around the key but not the key
 
   @unit @scenario-child
   Scenario: Stopping a child closes its stdin so a child still reading its job can stop

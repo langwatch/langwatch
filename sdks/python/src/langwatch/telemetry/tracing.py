@@ -462,6 +462,18 @@ class LangWatchTrace:
         if self.root_span is not None:
             self.root_span.update(**update_kwargs)
 
+    def end_conversation(self) -> None:
+        """Mark this trace's conversation as ended.
+
+        Sets the reserved `langwatch.conversation.ended` attribute to true on the
+        root span, so a conversation-level online evaluation judges the
+        conversation when this trace arrives instead of waiting for the quiet
+        minutes.
+        """
+        ensure_setup()
+        if self.root_span is not None:
+            self.root_span.end_conversation()
+
     @deprecated(
         reason="Evaluations should be actioned on the span object directly, not a trace. This method will be removed in a future version.",
     )

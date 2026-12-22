@@ -104,6 +104,19 @@ describe("the simple stats weekly digest (ADR-004 version A)", () => {
   });
 });
 
+describe("the headline stats", () => {
+  it("keeps a gap after each column, so a long caption never runs into the next", async () => {
+    const { html } = await renderMailTemplate(digestTracesWeekTemplate, fixture("busy project"));
+    const cells = html.match(/<td style="width:33%;vertical-align:top[^"]*"/g) ?? [];
+
+    expect(cells).toHaveLength(3);
+    for (const cell of cells) {
+      expect(cell).toContain("padding-right:16px");
+      expect(cell).toContain("overflow-wrap:break-word");
+    }
+  });
+});
+
 describe("tracesCaption()", () => {
   it("says how the week compares with last week, when last week was read", () => {
     expect(tracesCaption({ traces: 120 })).toBe("traces this week");

@@ -548,6 +548,156 @@ describe("ProcessRuntime", () => {
     });
   });
 
+  describe("given a worker boots while a scheduled process manager is already armed", () => {
+    const ref = {
+      processName: "dailySweep",
+      projectId: SCHEDULED_SINGLETON_PROJECT_ID,
+      processKey: "dailySweep",
+    };
+    const DAY_MS = 24 * 60 * 60 * 1000;
+
+    function dailySweep() {
+      return buildProcessManager<ProcessTestEvent>({
+        name: "dailySweep",
+        applier: (pm) =>
+          pm
+            .state(z.object({ count: z.number() }), { count: 0 })
+            .schedule({ everyMs: DAY_MS })
+            .onWake((state) => ({ state: { count: state.count + 1 } }))
+            .intent("noop", z.object({}), async () => {}),
+      });
+    }
+
+    async function seed({
+      store,
+      nextWakeAt,
+    }: {
+      store: InMemoryProcessStore;
+      nextWakeAt: number | null;
+    }): Promise<void> {
+      await store.commit({
+        ref,
+        tenantId: SCHEDULED_SINGLETON_PROJECT_ID,
+        sourceEventId: null,
+        expectedRevision: 0,
+        state: { count: 0 },
+        nextWakeAt,
+        messages: [],
+        now: Date.now() - DAY_MS,
+      });
+    }
+
+    async function bootAndSettle(
+      store: InMemoryProcessStore,
+      settled: () => Promise<void> = () => new Promise((resolve) => setTimeout(resolve, 30)),
+    ): Promise<void> {
+      const runtime = new ProcessRuntime({ store, consumersEnabled: true, held: true });
+      runtime.registerPipeline<ProcessTestEvent>({
+        pipelineName: "automations",
+        processManagers: new Map([["dailySweep", dailySweep()]]),
+      });
+      runtime.start();
+      try {
+        await settled();
+      } finally {
+        await runtime.stop();
+      }
+    }
+
+    /** @scenario "A worker boot keeps an already armed schedule" */
+    it("keeps the armed wake time and revision", async () => {
+      const store = InMemoryProcessStore.createForTesting();
+      const armedAt = Date.now() + 60 * 60 * 1000;
+      await seed({ store, nextWakeAt: armedAt });
+
+      await bootAndSettle(store);
+
+      const instance = await store.findByRef({ ref });
+      expect(instance?.nextWakeAt).toBe(armedAt);
+      expect(instance?.revision).toBe(1);
+    });
+
+    /** @scenario "A worker boot keeps an already armed schedule" */
+    it("runs an overdue wake instead of pushing it a day out", async () => {
+      const store = InMemoryProcessStore.createForTesting();
+      await seed({ store, nextWakeAt: Date.now() - 5 * 60 * 1000 });
+
+      await bootAndSettle(store, async () => {
+        await vi.waitFor(
+          async () => expect((await store.findByRef({ ref }))?.state).toEqual({ count: 1 }),
+          { timeout: 2_000 },
+        );
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      });
+
+      expect((await store.findByRef({ ref }))?.revision).toBe(2);
+    });
+
+    /** @scenario "A worker boot keeps an already armed schedule" */
+    it("keeps a wake another worker re-armed while the boot was reading it", async () => {
+      const T0 = Date.UTC(2026, 11, 12, 9, 0, 0);
+      const HOUR_MS = 60 * 60 * 1000;
+      const rearmedAt = T0 + HOUR_MS + DAY_MS;
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(T0);
+        const store = InMemoryProcessStore.createForTesting();
+        await seed({ store, nextWakeAt: T0 + 5 * 60 * 1000 });
+        const read = store.findByRef.bind(store);
+        store.findByRef = async (input) => {
+          vi.setSystemTime(T0 + HOUR_MS);
+          await store.commit({
+            ref,
+            tenantId: SCHEDULED_SINGLETON_PROJECT_ID,
+            sourceEventId: null,
+            expectedRevision: 1,
+            state: { count: 1 },
+            nextWakeAt: rearmedAt,
+            messages: [],
+            now: T0 + HOUR_MS,
+          });
+          store.findByRef = read;
+          return read(input);
+        };
+
+        await bootAndSettle(store);
+
+        const instance = await read({ ref });
+        expect(instance?.nextWakeAt).toBe(rearmedAt);
+        expect(instance?.revision).toBe(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    /** @scenario "A worker boot pulls in a schedule armed too far out" */
+    it("re-arms a wake parked more than one interval out", async () => {
+      const store = InMemoryProcessStore.createForTesting();
+      const parkedAt = Date.now() + 3 * DAY_MS;
+      await seed({ store, nextWakeAt: parkedAt });
+      const bootedAt = Date.now();
+
+      await bootAndSettle(store);
+
+      const instance = await store.findByRef({ ref });
+      expect(instance?.nextWakeAt).toBeGreaterThanOrEqual(bootedAt + DAY_MS);
+      expect(instance?.nextWakeAt).toBeLessThan(parkedAt);
+      expect(instance?.revision).toBe(2);
+    });
+
+    /** @scenario "A worker boot arms a schedule that lost its wake" */
+    it("arms a schedule whose wake is missing", async () => {
+      const store = InMemoryProcessStore.createForTesting();
+      await seed({ store, nextWakeAt: null });
+      const bootedAt = Date.now();
+
+      await bootAndSettle(store);
+
+      const instance = await store.findByRef({ ref });
+      expect(instance?.nextWakeAt).toBeGreaterThanOrEqual(bootedAt + DAY_MS);
+    });
+  });
+
   describe("given a held runtime registers a scheduled process manager", () => {
     it("arms nothing until start, then arms the schedule", async () => {
       const store = InMemoryProcessStore.createForTesting();

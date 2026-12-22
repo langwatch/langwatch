@@ -10,11 +10,11 @@ export const monitorTrpcTransport: TrpcRouterDeclaration<MonitorApi, typeof moni
   defineTrpcRouter(MonitorApi, monitorTrpc)
     .procedure("getAllForProject")
     .withPermission("evaluations:view")
-    .handle(({ app, input }) => app.list({ projectId: input.projectId }))
+    .handle(({ app, input }) => app.listForReaders({ projectId: input.projectId }))
 
     .procedure("getById")
     .withPermission("evaluations:view")
-    .handle(({ app, input }) => app.getById(input))
+    .handle(({ app, input }) => app.getForReaders(input))
 
     .procedure("isNameAvailable")
     .withPermission("evaluations:view")
@@ -67,4 +67,18 @@ export const monitorTrpcTransport: TrpcRouterDeclaration<MonitorApi, typeof moni
         ...monitorWriterOf(actor),
       }),
     )
+
+    .procedure("describeQuery")
+    .withPermission("evaluations:view")
+    .handle(({ app, input }) => app.describeQuery(input))
+
+    .procedure("applyTemplates")
+    .spends()
+    .runsCode()
+    .withPermission("evaluations:create")
+    .handle(({ app, input, actor }) => app.applyTemplates({ ...input, ...monitorWriterOf(actor) }))
+
+    .procedure("templateSpanNames")
+    .withPermission("evaluations:view")
+    .handle(({ app, input }) => app.findTemplateSpanNames({ projectId: input.projectId }))
     .build();

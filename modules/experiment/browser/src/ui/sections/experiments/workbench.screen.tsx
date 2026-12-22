@@ -26,6 +26,7 @@ import {
 } from "../../../behavior/experiments-v3/use-workbench-proposal-handlers.ts";
 import { useWorkbenchUiActionHandlers } from "../../../behavior/experiments-v3/use-workbench-ui-action-handlers.ts";
 import { useWorkbenchUpdateListener } from "../../../behavior/experiments-v3/use-workbench-update-listener.ts";
+import { WorkbenchResultFeedbackScope } from "../../../behavior/workbench-result-feedback-scope.tsx";
 import { WORKBENCH_SECTION_BORDER } from "../../../model/dataset/dataset-table-styles.ts";
 import { type ProposalHandlers } from "../../../model/langy/langy-proposal-handlers.ts";
 import { AutosaveStatus } from "../../../ui/elements/experiments-v3/autosave-status.tsx";
@@ -41,6 +42,7 @@ import { SavedDatasetLoaders } from "../../../ui/sections/experiments-v3/saved-d
 import { TableSettingsMenu } from "../../../ui/sections/experiments-v3/table-settings-menu.tsx";
 import { UndoRedo } from "../../../ui/sections/experiments-v3/undo-redo.tsx";
 import { VersionHistoryButton } from "../../../ui/sections/experiments-v3/version-history-button.tsx";
+import { FeedbackReadError } from "../../elements/result-feedback/feedback-read-error.tsx";
 import { HandledErrorAlert } from "../../elements/workflow/studio-host/errors.tsx";
 import { useRegisterLangyActions, useRegisterLangyHandlers } from "../langy/langy-page-context.tsx";
 
@@ -266,11 +268,14 @@ export default function ExperimentsWorkbenchPage() {
           bg="bg.panel"
         >
           <Box position="absolute" inset={0} overflow="auto">
-            <EvaluationsV3Table
-              isLoadingExperiment={isLoadingExperiment}
-              isLoadingDatasets={isLoadingDatasets}
-              onOptimizeTarget={optimizeTarget}
-            />
+            <WorkbenchResultFeedbackScope>
+              <FeedbackReadError />
+              <EvaluationsV3Table
+                isLoadingExperiment={isLoadingExperiment}
+                isLoadingDatasets={isLoadingDatasets}
+                onOptimizeTarget={optimizeTarget}
+              />
+            </WorkbenchResultFeedbackScope>
           </Box>
         </Box>
 

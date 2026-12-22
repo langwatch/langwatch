@@ -84,7 +84,7 @@ func (r *BifrostRouter) openAIAudioEndpoint(cred domain.Credential, resource str
 // Speech is on the v1 path; transcription is scoped to a deployment.
 func azureAudioEndpoint(call audioCall, resource string) (audioEndpoint, bool) {
 	cred := call.cred
-	endpoint := strings.TrimRight(credExtra(cred, "endpoint", "api_base"), "/")
+	endpoint := azureResourceEndpoint(credExtra(cred, "endpoint", "api_base"))
 	if endpoint == "" || cred.APIKey == "" {
 		return audioEndpoint{}, false
 	}

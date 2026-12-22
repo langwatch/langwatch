@@ -13,25 +13,12 @@ import {
 
 import {
   type LangWatchQLDiagnosticsInput,
+  isWideColumn,
   resolveTableReferences,
-  unboundedTimeReads,
+  timeWindowReads,
+  unboundedReadsOnce,
 } from "../rules/langwatch-ql-diagnostics-shape.rules.ts";
-import type {
-  LangWatchQLViewColumn,
-  LangWatchQLViewDefinition,
-} from "./langwatch-ql-catalog-shapes.service.ts";
-
-/**
- * Source columns that hold a whole map or captured text. Reading any key of a map reads the
- * map for every row the read touches, so a view column built on one of these is the heavy part.
- */
-const WIDE_SOURCE_COLUMNS: ReadonlySet<string> = new Set([
-  "SpanAttributes",
-  "ResourceAttributes",
-  "Attributes",
-  "ComputedInput",
-  "ComputedOutput",
-]);
+import type { LangWatchQLViewDefinition } from "./langwatch-ql-catalog-shapes.service.ts";
 
 /** A view with a narrower twin: its columns without the maps, over the period its replay covers. */
 const NARROWER_VIEW: Readonly<Record<string, string>> = {
@@ -45,18 +32,11 @@ interface HeavyColumn {
   readonly column: string;
 }
 
-function isWideColumn(column: LangWatchQLViewColumn): boolean {
-  return (
-    column.type.includes("Map(") ||
-    column.sourceColumns.some((source) => WIDE_SOURCE_COLUMNS.has(source))
-  );
-}
-
 /** What the statement reads, in the terms the advice is written in. */
 interface ReadShape {
   readonly views: readonly string[];
   readonly heavyColumns: readonly HeavyColumn[];
-  /** Views read with no condition on their time column. */
+  /** Views read with no lower bound their scan can use, as `UNBOUNDED_TIME_RANGE` judges. */
   readonly unboundedTime: readonly { view: string; timeColumn: string }[];
   /** Views whose every column read the narrower twin also has, and that twin. */
   readonly narrower: readonly { view: string; twin: string }[];
@@ -131,9 +111,9 @@ function readShape({ validation, database, views }: LangWatchQLDiagnosticsInput)
   return {
     views: [...tally.read],
     heavyColumns: [...tally.heavy.values()],
-    unboundedTime: unboundedTimeReads({ validation, database, views }).map(
-      ({ view, timeColumn }) => ({ view: view.name, timeColumn }),
-    ),
+    unboundedTime: unboundedReadsOnce({
+      reads: timeWindowReads({ validation, database, views }),
+    }).map(({ view, timeColumn }) => ({ view: view.name, timeColumn })),
     narrower: [...tally.narrower.values()],
     returnsRawRows,
   };
@@ -182,7 +162,7 @@ function heavyPart(shape: ReadShape): string {
   }
   if (shape.unboundedTime.length > 0) {
     const names = shape.unboundedTime.map(({ view }) => view).join(", ");
-    return `it reads ${names} with no time range, so it covers the whole history`;
+    return `it reads ${names} with no time range its scan can use, so it covers the whole history`;
   }
   return shape.views.length > 0 ? `it reads ${shape.views.join(", ")}` : "the read itself";
 }

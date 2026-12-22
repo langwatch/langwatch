@@ -37,3 +37,9 @@ Feature: Reusable entity detail patterns
   Scenario: A version list names who wrote each version
     Given versions written by a user, a deleted user, an API key and LangWatch
     Then each row names the user, "Unknown user", "API key" or "LangWatch"
+
+  @integration
+  Scenario: A version list row carries the owner's actions
+    Given a version list whose owner adds a Compare action to each row
+    When the reader presses Compare on a row
+    Then the owner is told which version the row is

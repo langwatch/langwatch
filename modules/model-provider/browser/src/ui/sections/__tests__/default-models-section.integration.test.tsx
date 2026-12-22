@@ -410,6 +410,34 @@ describe("given the Default Models table", () => {
     });
   });
 
+  describe("given the Langy column", () => {
+    /** @scenario "An unset Langy cell shows the Default model faded" */
+    it("shows the Default model, faded as inherited, where Langy is unset", () => {
+      renderSection();
+
+      const cell = screen.getByTestId("config-row-cfg_acme_org-cell-langy");
+      const chip = cell.querySelector('[data-testid="model-chip-openai/gpt-5.5"]');
+      expect(chip).not.toBeNull();
+      expect(chip).toHaveAttribute("data-inherited", "true");
+      expect(cell.textContent).not.toMatch(/Not configured/);
+    });
+
+    /** @scenario "A Langy cell with no Langy and no Default model reads Not configured" */
+    it("reads Not configured where neither Langy nor Default is set", () => {
+      mockGetDefaultModels.mockReturnValue({
+        data: {
+          ...FAKE_PAYLOAD,
+          configs: [{ ...FAKE_PAYLOAD.configs[0]!, config: { FAST: "openai/gpt-5.4-mini" } }],
+        },
+        isLoading: false,
+      });
+      renderSection();
+
+      const cell = screen.getByTestId("config-row-cfg_acme_org-cell-langy");
+      expect(cell.textContent).toMatch(/Not configured/);
+    });
+  });
+
   describe("given a config whose role model is a renamed custom model", () => {
     describe("when the section receives the resolved displayNames map", () => {
       it("renders the table chip with the configured display name, not the raw model id", () => {

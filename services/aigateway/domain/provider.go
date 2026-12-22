@@ -74,6 +74,7 @@ var knownProviderFamilies = map[string]struct{}{
 	"xai":                   {},
 	"groq":                  {},
 	"cerebras":              {},
+	"mistral":               {},
 	"deepseek":              {},
 	"doubleword":            {},
 	"voyage":                {},

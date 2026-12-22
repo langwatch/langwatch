@@ -7,11 +7,11 @@ import {
   FILE_DID_NOT_RUN,
   missingSuites,
   newlyFlaky,
+  parseReportFileName,
   renderFlaky,
   type FlakyReport,
   type SuiteRun,
 } from "./nightly-flaky.ts";
-import { parseReportFileName, reportFileName, vitestArgsFor } from "./run-package-suites.ts";
 
 const root = "/home/runner/work/repo/repo";
 
@@ -133,41 +133,20 @@ void describe("given last night's flaky tests", () => {
   });
 });
 
-void describe("given the package suite runner in the hunt", () => {
-  const extra = ["--sequence.shuffle", "--sequence.seed=12"];
-
-  void describe("when a script ends in vitest run", () => {
-    /** @scenario "The suite runner shuffles only scripts that end in vitest" */
-    void it("passes the shuffle and a JSON report, and skips other scripts", () => {
-      assert.deepEqual(
-        vitestArgsFor({ body: "vitest run --passWithNoTests", extra, reportFile: "/r/a.json" }),
-        [...extra, "--reporter=default", "--reporter=json", "--outputFile.json=/r/a.json"],
-      );
-      assert.deepEqual(
-        vitestArgsFor({
-          body: "playwright install chromium && vitest run --config vitest.browser.config.ts",
-          extra,
-        }),
-        extra,
-      );
-      assert.equal(vitestArgsFor({ body: "playwright test", extra }), undefined);
-      assert.equal(vitestArgsFor({ body: "nx run-many -t test", extra }), undefined);
+void describe("given a report cmd/packagesuites named", () => {
+  /** @scenario "A suite's report name says which package and script to rerun" */
+  void it("reads back as the same package and script, a part with its shard", () => {
+    assert.deepEqual(parseReportFileName("%40langwatch%2Ftrace_process__test~integration.json"), {
+      pkg: "@langwatch/trace_process",
+      script: "test:integration",
     });
-  });
-
-  void describe("when a report is named", () => {
-    /** @scenario "A suite's report name says which package and script to rerun" */
-    void it("has no colon and reads back as the same package and script", () => {
-      const name = reportFileName({ pkg: "@langwatch/trace_process", script: "test:integration" });
-      assert.equal(name.includes(":"), false);
-      assert.deepEqual(parseReportFileName(name), {
-        pkg: "@langwatch/trace_process",
-        script: "test:integration",
-      });
-      assert.deepEqual(
-        parseReportFileName(reportFileName({ pkg: "@langwatch/a", script: "test_ci:unit" })),
-        { pkg: "@langwatch/a", script: "test_ci:unit" },
-      );
+    assert.deepEqual(parseReportFileName("%40langwatch%2Fa__test_ci~unit.json"), {
+      pkg: "@langwatch/a",
+      script: "test_ci:unit",
+    });
+    assert.deepEqual(parseReportFileName("%40fix%2Fbig__test~integration.shard-2-3.json"), {
+      pkg: "@fix/big",
+      script: "test:integration --shard=2/3",
     });
   });
 });

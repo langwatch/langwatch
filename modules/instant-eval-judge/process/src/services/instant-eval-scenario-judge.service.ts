@@ -10,7 +10,6 @@ import {
   INSTANT_EVAL_SCENARIO_JUDGE_SPEND_MODEL,
   InstantEvalJudgeStoppedError,
   isInstantEvalJudgeLlmBackend,
-  isInstantEvalJudgeLlmKind,
   isInstantEvalSpendBillable,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteTable,
@@ -23,16 +22,14 @@ import { createLogger, type Logger } from "@langwatch/observability";
 
 import type { InstantEvalRateLimiter } from "../channels/instant-eval-classifier.channel.ts";
 import type { InstantEvalLlmJudgeChannel } from "../channels/instant-eval-llm-judge.channel.ts";
-import { instantEvalJudgeSpendAfterCall } from "../rules/instant-eval-judge-route-cost.rules.ts";
-import {
-  instantEvalJudgeLlmCallPermitOf,
-  instantEvalJudgeScenarioDecisionBackendsOf,
-} from "../rules/instant-eval-judge-route.rules.ts";
+import { instantEvalJudgeScenarioDecisionBackendsOf } from "../rules/instant-eval-judge-route.rules.ts";
 import {
   instantEvalScenarioCriterionResultOf,
   instantEvalScenarioQuestionOf,
   instantEvalScenarioTextOf,
 } from "../rules/instant-eval-scenario-judge.rules.ts";
+import type { InstantEvalJudgeCallHoldService } from "./instant-eval-judge-call-hold.service.ts";
+import { InstantEvalJudgeForcedToolSendService } from "./instant-eval-judge-forced-tool-send.service.ts";
 import type { InstantEvalJudgeRouterService } from "./instant-eval-judge-router.service.ts";
 import type { InstantEvalJudgeService } from "./instant-eval-judge.service.ts";
 import { InstantEvalScenarioLlmVerdictService } from "./instant-eval-scenario-llm-verdict.service.ts";
@@ -53,26 +50,67 @@ type InstantEvalScenarioJudgeServiceDeps = Readonly<{
   logger?: Pick<Logger, "error">;
 }>;
 
-type Spend = { inputTokens: number; costNanoUsd: number };
-type Payer = Readonly<{ organizationId: string; projectId: string }>;
+type Spend = { inputTokens: number; outputTokens: number; costNanoUsd: number };
+/** Who pays, and a free organization's hold, which every send of the judgement fits first. */
+type Payer = Readonly<{
+  organizationId: string;
+  projectId: string;
+  hold?: InstantEvalJudgeCallHoldService | undefined;
+}>;
 type CriterionOutcome = Readonly<{ key: string; result: InstantEvalScenarioCriterionResult }>;
+/** A verdict whose paid sends gave nothing still carries its charge, which its hold stands for. */
+type PhaseAnswer =
+  | InstantEvalScenarioJudgeAnswer
+  | Readonly<{ outcome: "unavailable"; priceUsd: number }>;
 
 export class InstantEvalScenarioJudgeService {
   private readonly logger: Pick<Logger, "error">;
+  private readonly send: InstantEvalJudgeForcedToolSendService;
 
   private constructor(private readonly deps: InstantEvalScenarioJudgeServiceDeps) {
     this.logger = deps.logger ?? defaultLogger;
+    this.send = InstantEvalJudgeForcedToolSendService.create({ ...deps, logger: this.logger });
   }
 
   static create(deps: InstantEvalScenarioJudgeServiceDeps): InstantEvalScenarioJudgeService {
     return new InstantEvalScenarioJudgeService(deps);
   }
 
+  /**
+   * A capped organization's judgement holds each send's worst case first (ADR-174 decision 8); one
+   * that could send nothing and billed nothing is refused as exhausted.
+   */
   async judge(call: InstantEvalScenarioJudgeCall): Promise<InstantEvalScenarioJudgeAnswer> {
     const { projectId } = call;
     const admission = await this.deps.judge.admit({ projectId, isRouted: true });
     if (admission.outcome === "refused") return admission;
-    const payer = { organizationId: admission.organizationId, projectId };
+    const { organizationId, spentNanoUsd, posted } = admission;
+    if (spentNanoUsd === undefined)
+      return answerOf(await this.phaseOf({ call, payer: { organizationId, projectId } }));
+    const hold = this.deps.judge.callHoldOf({ organizationId, spentNanoUsd, posted });
+    let priceUsd: number | undefined;
+    try {
+      const answer = await this.phaseOf({ call, payer: { organizationId, projectId, hold } });
+      priceUsd = "priceUsd" in answer ? answer.priceUsd : 0;
+      // Only a judgement that billed nothing is refused; a charged one is unavailable, as answered.
+      const isRefusal = (hold.isRefused || hold.isUnavailable) && priceUsd === 0;
+      if (isRefusal && answer.outcome === "unavailable") {
+        const heldBeside = spentNanoUsd + BigInt(hold.heldBesideNanoUsd);
+        return hold.refusal({ spentNanoUsd: heldBeside });
+      }
+      return answerOf(answer);
+    } finally {
+      await hold.finish({ priceUsd });
+    }
+  }
+
+  private phaseOf({
+    call,
+    payer,
+  }: {
+    call: InstantEvalScenarioJudgeCall;
+    payer: Payer;
+  }): Promise<PhaseAnswer> {
     return call.phase === "verdict"
       ? this.verdict({ call, payer })
       : this.decision({ call, payer });
@@ -84,9 +122,10 @@ export class InstantEvalScenarioJudgeService {
   }: {
     call: InstantEvalScenarioJudgeCall;
     payer: Payer;
-  }): Promise<InstantEvalScenarioJudgeAnswer> {
+  }): Promise<PhaseAnswer> {
     const { projectId, criteria, llmCall, signal, requestKey } = call;
     const text = instantEvalScenarioTextOf(call);
+    const { hold } = payer;
     const verdicts = InstantEvalScenarioLlmVerdictService.create({
       llmJudge: this.deps.llmJudge,
       limiter: this.deps.limiter,
@@ -94,6 +133,9 @@ export class InstantEvalScenarioJudgeService {
       llmCall,
       signal,
       logger: this.logger,
+      costCeiling: hold,
+      table: this.deps.table,
+      pricing: this.deps.pricing,
     });
     const settled = await settledInBatches({
       items: criteria,
@@ -106,6 +148,7 @@ export class InstantEvalScenarioJudgeService {
           route: { job: "scenario_judge" },
           scenario: { criterionKey: key, criterionText: criterion, verdicts },
           ...(signal ? { signal } : {}),
+          ...(hold ? { costCeiling: hold } : {}),
         }),
     });
     const spend = spendOf(settled);
@@ -121,7 +164,7 @@ export class InstantEvalScenarioJudgeService {
     const isAnswered = settled.some(
       (one) => one.status === "fulfilled" && one.value.verdicts.length > 0,
     );
-    if (criteria.length > 0 && !isAnswered) return { outcome: "unavailable" };
+    if (criteria.length > 0 && !isAnswered) return { outcome: "unavailable", priceUsd };
     const reasoning = sharedCallReasoningOf({ settled, verdicts });
     return {
       outcome: "judged",
@@ -165,13 +208,17 @@ export class InstantEvalScenarioJudgeService {
   }): Promise<InstantEvalScenarioJudgeAnswer> {
     const candidates = this.decisionBackends();
     if (candidates.length === 0) return { outcome: "unavailable" };
-    const spend: Spend = { inputTokens: 0, costNanoUsd: 0 };
+    const spend: Spend = { inputTokens: 0, outputTokens: 0, costNanoUsd: 0 };
     let decision: "continue" | "verdict" = "continue";
+    let isSent = false;
     try {
       for (const backend of candidates) {
-        const tool = await this.askDecision({ backend, call, spend });
-        if (tool === undefined) continue;
-        decision = tool === INSTANT_EVAL_SCENARIO_DECISION_TOOLS.verdict ? "verdict" : "continue";
+        const asked = await this.askDecision({ backend, call, spend, hold: payer.hold });
+        if (!asked.isSent) continue;
+        isSent = true;
+        if (asked.tool === undefined) continue;
+        decision =
+          asked.tool === INSTANT_EVAL_SCENARIO_DECISION_TOOLS.verdict ? "verdict" : "continue";
         break;
       }
     } catch (error) {
@@ -179,6 +226,8 @@ export class InstantEvalScenarioJudgeService {
       await this.recordStop({ payer, spend, requests: 1 });
       throw error;
     }
+    // Every backend refused by the hold sent nothing: no decision was asked at all.
+    if (!isSent) return { outcome: "unavailable" };
     const { requestKey } = call;
     const priceUsd = await this.record({ payer, requestKey, spend, requests: 1 });
     return {
@@ -203,75 +252,39 @@ export class InstantEvalScenarioJudgeService {
     );
   }
 
-  /** One backend's decision tool, billed into `spend`; undefined when it gave none. */
+  /**
+   * One backend's decision tool, billed into `spend`, undefined when it gave none; not sent when
+   * the hold could not take its worst case.
+   */
   private async askDecision({
     backend,
     call,
     spend,
+    hold,
   }: {
     backend: string;
     call: InstantEvalScenarioJudgeCall;
     spend: Spend;
-  }): Promise<string | undefined> {
-    const config = this.deps.table.backends[backend];
+    hold: InstantEvalJudgeCallHoldService | undefined;
+  }): Promise<Readonly<{ isSent: false }> | Readonly<{ isSent: true; tool: string | undefined }>> {
     const { projectId, signal, llmCall } = call;
-    const { system, user } = llmCall;
     const offered: readonly string[] = Object.values(INSTANT_EVAL_SCENARIO_DECISION_TOOLS);
     const tools = llmCall.tools.filter((tool) => offered.includes(tool.name));
-    if (!config?.model || tools.length === 0) return void 0;
-    if (!isInstantEvalJudgeLlmKind(config.kind)) return void 0;
-    try {
-      await this.deps.limiter.acquire(
-        instantEvalJudgeLlmCallPermitOf({ projectId, system, user }),
-        signal,
-      );
-      const answer = await this.deps.llmJudge.call(
-        {
-          wire: config.kind,
-          model: config.model,
-          timeoutMs: config.timeoutMs,
-          ...(config.reasoningEffort ? { reasoningEffort: config.reasoningEffort } : {}),
-          ...(config.maxOutputTokens === undefined
-            ? {}
-            : { maxOutputTokens: config.maxOutputTokens }),
-          system,
-          user,
-          tools,
-        },
-        ...(signal ? [signal] : []),
-      );
-      this.pay({ backend, spend, ...answer });
-      return answer.outcome === "answered" ? answer.tool : void 0;
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      this.logger.error({ error }, "Instant Evals scenario turn decision call threw");
-      return void 0;
-    }
-  }
-
-  private pay({
-    backend,
-    spend,
-    inputTokens,
-    outputTokens,
-  }: {
-    backend: string;
-    spend: Spend;
-    inputTokens: number;
-    outputTokens: number;
-  }): void {
-    const { pricing } = this.deps;
-    const after = instantEvalJudgeSpendAfterCall({
-      spend,
+    const sent = await this.send.send({
       backend,
-      inputTokens,
-      outputTokens,
-      pricing,
+      projectId,
+      system: llmCall.system,
+      user: llmCall.user,
+      tools,
+      spend,
+      hold,
+      signal,
     });
-    Object.assign(spend, after.spend);
-    if (!after.isUnpriced) return;
-    // Boot refuses a table whose decision backend has no price: a bug, not a deploy slip.
-    this.logger.error({ backend }, "Instant Evals scenario judge called a backend with no price");
+    if (!sent.isSent) return sent;
+    return {
+      isSent: true,
+      tool: sent.answer?.outcome === "answered" ? sent.answer.tool : undefined,
+    };
   }
 
   /** The judgement's one priced fact; nothing billed records nothing and costs nothing. */
@@ -287,8 +300,12 @@ export class InstantEvalScenarioJudgeService {
     requests: number;
   }): Promise<number> {
     if (!isInstantEvalSpendBillable(spend)) return 0;
+    const { hold, ...charged } = payer;
     return this.deps.judge.priceAndRecord({
-      ...payer,
+      ...charged,
+      ...(hold
+        ? { holdId: hold.id, beforeRecord: (priceUsd: number) => hold.finish({ priceUsd }) }
+        : {}),
       requestKey,
       ...spend,
       model: INSTANT_EVAL_SCENARIO_JUDGE_SPEND_MODEL,
@@ -312,8 +329,9 @@ export class InstantEvalScenarioJudgeService {
     try {
       await this.record({ payer, spend, requests });
     } catch (error) {
+      const { organizationId, projectId } = payer;
       this.logger.error(
-        { error, ...payer, ...spend },
+        { error, organizationId, projectId, ...spend },
         "Instant Evals scenario judge could not record a stopped call's paid legs",
       );
     }
@@ -344,16 +362,21 @@ function sharedCallReasoningOf({
 
 /** What every criterion's legs paid, a stopped one's included, so a stop still bills them. */
 function spendOf(settled: readonly PromiseSettledResult<InstantEvalJudgement>[]): Spend {
-  const spend: Spend = { inputTokens: 0, costNanoUsd: 0 };
+  const spend: Spend = { inputTokens: 0, outputTokens: 0, costNanoUsd: 0 };
   for (const one of settled) {
     const paid = one.status === "fulfilled" ? one.value : stoppedSpendOf(one.reason);
     spend.inputTokens += paid.inputTokens;
+    spend.outputTokens += paid.outputTokens ?? 0;
     spend.costNanoUsd += paid.costNanoUsd ?? 0;
   }
   return spend;
 }
 
-function stoppedSpendOf(reason: unknown): { inputTokens: number; costNanoUsd?: number } {
+function stoppedSpendOf(reason: unknown): {
+  inputTokens: number;
+  outputTokens?: number;
+  costNanoUsd?: number;
+} {
   return reason instanceof InstantEvalJudgeStoppedError ? reason : { inputTokens: 0 };
 }
 
@@ -372,4 +395,9 @@ async function settledInBatches<T, R>({
     settled.push(...(await Promise.allSettled(items.slice(at, at + size).map(run))));
   }
   return settled;
+}
+
+/** The caller's answer: an unavailable one never carries the charge the hold kept. */
+function answerOf(answer: PhaseAnswer): InstantEvalScenarioJudgeAnswer {
+  return answer.outcome === "unavailable" ? { outcome: "unavailable" } : answer;
 }

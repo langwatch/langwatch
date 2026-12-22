@@ -50,7 +50,11 @@ func run(runs int, src suiteweights.Source) error {
 	// Absent on a first run; then every package is weighed from the runs alone.
 	committed, _ := os.ReadFile(path)
 	previous := suiteweights.ParseWeights(string(committed))
-	content := suiteweights.Render(suiteweights.Weigh(measured, previous), ids, older)
+	// Absent when no script is split; then the file names packages only.
+	splits, _ := os.ReadFile(filepath.Join(root, ".github", "package-suites.split"))
+	scripts := suiteweights.ScriptWeights(measured, suiteweights.ParseSplits(string(splits)))
+	weights := suiteweights.Weights{Packages: suiteweights.Weigh(measured, previous), Scripts: scripts}
+	content := suiteweights.Render(weights, ids, older)
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil { //nolint:gosec // G306: a checked-in file everyone reads
 		return err
 	}

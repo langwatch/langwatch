@@ -1,16 +1,19 @@
 import type {
   EnabledGuardrailMonitor,
+  MonitorBatchSchedule,
   Monitor,
   MonitorCreateInput,
   MonitorEnabledGuardrailInput,
   MonitorExecutionMode,
   MonitorExperimentUpsertInput,
   MonitorMappingState,
+  MonitorMatchPlan,
   MonitorSummary,
   MonitorToggleInput,
   MonitorUpdateInput,
   MonitorWithEvaluator,
   MonitorUsageCount,
+  MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import type { Instant } from "@langwatch/time";
 
@@ -18,10 +21,17 @@ import type { Instant } from "@langwatch/time";
 export interface MonitorRepository {
   findAll(input: { projectId: string }): Promise<MonitorWithEvaluator[]>;
   findEnabledOnMessage(projectId: string): Promise<MonitorSummary[]>;
+  /** Enabled per-message batch monitors with a query and a readable schedule, across projects. */
+  findBatchSchedules(input: { afterId?: string; limit: number }): Promise<MonitorBatchSchedule[]>;
   findEnabledGuardrails(input: MonitorEnabledGuardrailInput): Promise<EnabledGuardrailMonitor[]>;
   findById(input: { id: string; projectId: string }): Promise<MonitorWithEvaluator | undefined>;
   findBySlug(input: { projectId: string; slug: string }): Promise<MonitorWithEvaluator[]>;
   findAllByIds(input: { monitorIds: string[]; projectId: string }): Promise<Monitor[]>;
+  /** The stored query settings this release cannot read (and so reads as unset). */
+  findUnreadableQuerySettings(input: {
+    id: string;
+    projectId: string;
+  }): Promise<MonitorStoredQuerySetting[]>;
   /** The monitor already holding this name in the project, if one does. */
   findIdByName(input: { projectId: string; name: string }): Promise<string | undefined>;
   /** Switches it on or off; switching it on clears a pause the monitor recorded itself. */
@@ -37,15 +47,43 @@ export interface MonitorRepository {
     pausedAt: Instant;
     reason: string;
   }): Promise<boolean>;
+  /**
+   * Records that a monitor still at `revision` (its `updatedAt`) reached its daily cap and runs
+   * again at `until`, keeping its `updatedAt`; false when it is gone or was changed since.
+   */
+  markCapped(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    until: Instant;
+  }): Promise<boolean>;
   create(
-    input: MonitorCreateInput & { id: string; slug: string; mappings: MonitorMappingState },
+    input: MonitorCreateInput & {
+      id: string;
+      slug: string;
+      mappings: MonitorMappingState;
+      matchPlan?: MonitorMatchPlan | null;
+    },
   ): Promise<Monitor>;
   createReplica(input: Monitor): Promise<Monitor>;
   update(
-    input: MonitorUpdateInput & { slug: string; mappings: MonitorMappingState },
+    input: MonitorUpdateInput & {
+      slug: string;
+      mappings: MonitorMappingState;
+      matchPlan?: MonitorMatchPlan | null;
+      /** Null clears a capped mark, when the write changed the daily cap. */
+      cappedUntil?: null;
+      /** False clears the system-created mark, when the write repurposed the evaluation. */
+      systemCreated?: false;
+    },
   ): Promise<Monitor>;
   delete(input: { id: string; projectId: string }): Promise<void>;
-  deleteForExperiment(input: { projectId: string; experimentId: string }): Promise<void>;
+  /** Deletes only the named monitors, and only while they still belong to the experiment. */
+  deleteForExperiment(input: {
+    projectId: string;
+    experimentId: string;
+    ids: readonly string[];
+  }): Promise<void>;
   upsertForExperiment(
     input: MonitorExperimentUpsertInput & {
       id: string;

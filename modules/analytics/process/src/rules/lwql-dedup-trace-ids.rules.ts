@@ -7,7 +7,8 @@ import { isLangWatchQLAggregateFunction } from "../features/app-functions/rules/
 import type { LangWatchQLViewDefinition } from "../services/langwatch-ql-catalog-shapes.service.ts";
 import { clickHouseSqlParser, type SqlAstNode } from "./langwatch-ql-parser.rules.ts";
 import { qualifyTableName } from "./langwatch-ql-policy.rules.ts";
-import { collectNodes, flooredViewName, getSpan, nodesOf } from "./lwql-dedup-floor.rules.ts";
+import { collectNodes, flooredViewName, getSpan } from "./lwql-dedup-floor.rules.ts";
+import { nodesOf } from "./lwql-lower-bound.rules.ts";
 
 /** The parameter a trace-ids twin takes the traces it reads in. */
 export const LWQL_TRACE_IDS_PARAMETER = "lwql_trace_ids";
@@ -51,12 +52,13 @@ export function twinViewName({
 
 /**
  * Whether a view gets a trace-ids twin: a `latest-in-order` dedup (whose subquery a caller's
- * filter cannot reach) keyed by the trace, so the cut keeps or drops a key's versions together.
+ * filter cannot reach) keyed by the trace, or cut by the keys on the trace (`traceIdsCut`), so
+ * the cut keeps or drops a key's versions together.
  */
 export function hasTraceIdsTwin(view: LangWatchQLViewDefinition): boolean {
   return (
     view.dedup.strategy === "latest-in-order" &&
-    view.dedup.keyColumns.includes(LWQL_TRACE_ID_COLUMN)
+    (view.dedup.keyColumns.includes(LWQL_TRACE_ID_COLUMN) || view.dedup.traceIdsCut === "keyed")
   );
 }
 
@@ -276,15 +278,23 @@ function cutKeepsRows({
   );
 }
 
-/** A statement as a pass sends it, and the trace-ids twin it reads, if any. */
+/** A statement as a pass sends it, and the trace-ids twins it reads. */
 export interface LangWatchQLTraceIdsCut {
   readonly sql: string;
-  /** The twin it reads as `database.name`; absent, `sql` is as written. */
+  /** The twins it reads, each as `database.name`; empty, `sql` is as written. */
+  readonly twins: readonly string[];
+}
+
+/** One replacement in the statement's text, and the twin it makes the statement read, if any. */
+interface TextEdit {
+  readonly start: number;
+  readonly end: number;
+  readonly text: string;
   readonly twin: string | undefined;
 }
 
-/** `sql` with `read` replaced by its twin's call, aliased to the view's name when it had none. */
-function withTwin({
+/** The edit reading `read` through its twin, aliased to its view's name; none if it cannot. */
+function findTwinEdits({
   sql,
   read,
   traceIds,
@@ -292,23 +302,101 @@ function withTwin({
   sql: string;
   read: TwinnableRead;
   traceIds: string;
-}): LangWatchQLTraceIdsCut {
+}): TextEdit[] {
   const span = getSpan(read.table);
   const text = sql.slice(span.start, span.end);
-  if (!text.endsWith(read.name)) return { sql, twin: undefined };
+  if (!text.endsWith(read.name)) return [];
   const twinName = traceIdsViewName(read.name);
   const call =
     `${text.slice(0, text.length - read.name.length)}${twinName}` +
     `(${LWQL_TRACE_IDS_PARAMETER} = ${traceIds})`;
   const replacement = read.alias === undefined ? `${call} AS ${read.name}` : call;
-  const twin = `${read.database}.${twinName}`;
-  return { sql: `${sql.slice(0, span.start)}${replacement}${sql.slice(span.end)}`, twin };
+  return [{ ...span, text: replacement, twin: `${read.database}.${twinName}` }];
+}
+
+/** A function call's arguments, in order. */
+function argumentsOf(call: SqlAstNode): SqlAstNode[] {
+  return Array.isArray(call.arguments) ? call.arguments.flatMap(nodesOf) : [];
+}
+
+/** The statement's `TraceId [NOT] IN (subquery)` conditions on the outer read's own trace. */
+function traceSubqueries({
+  select,
+  qualifiers,
+}: {
+  select: SqlAstNode;
+  qualifiers: readonly string[];
+}): SqlAstNode[] {
+  return collectNodes(
+    [select.where, select.prewhere],
+    (node) => {
+      if (node.type !== "Function" || (node.name !== "in" && node.name !== "notIn")) return false;
+      const [left, right] = argumentsOf(node);
+      return (
+        left !== undefined &&
+        isTraceColumn({ node: left, qualifiers }) &&
+        right?.type === "Subquery"
+      );
+    },
+    // A lambda's parameter can shadow `TraceId`, so nothing inside a lambda is the outer trace.
+    (node) => node.type !== "Subquery" && !(node.type === "Function" && node.name === "lambda"),
+  ).flatMap((condition) => nodesOf(argumentsOf(condition)[1]?.query));
 }
 
 /**
- * `sql` with its FROM view read through its trace-ids twin, cut by `traceIds` (a parameter or
- * an array literal), when the cut cannot change a row of those traces ({@link cutKeepsRows}).
- * Anything else, and a statement that does not parse, is sent as written.
+ * The edits that cut one `TraceId IN (SELECT TraceId FROM view WHERE ...)` subquery to the
+ * traces: its WHERE gains the trace condition, and its view is read through its twin when it
+ * has one. Exact: the outer pass keeps only those traces, and the subquery decides only them.
+ */
+function subqueryEdits({
+  sql,
+  query,
+  database,
+  twinned,
+  traceIds,
+}: {
+  sql: string;
+  query: SqlAstNode;
+  database: string;
+  twinned: ReadonlySet<string>;
+  traceIds: string;
+}): TextEdit[] {
+  const selects = topSelects([query]);
+  const [select] = selects;
+  const [table] = select ? plainTables(select) : [];
+  if (selects.length !== 1 || !select || !table || plainTables(select).length !== 1) return [];
+  const [where] = nodesOf(select.where);
+  const qualifier = typeof table.alias === "string" ? table.alias : String(table.name);
+  if (
+    !where ||
+    !readsRowsOneToOne({ select, statements: [query] }) ||
+    !keepsTraceColumn({ select, statements: [query], qualifiers: [qualifier] })
+  ) {
+    return [];
+  }
+  const span = getSpan(where);
+  const condition = sql.slice(span.start, span.end);
+  const whereEdit: TextEdit = {
+    ...span,
+    text: `${LWQL_TRACE_ID_COLUMN} IN (${traceIds}) AND (${condition})`,
+    twin: undefined,
+  };
+  const [read] = twinnableReads({ statements: [query], select, database, twinned });
+  const readEdits = read ? findTwinEdits({ sql, read, traceIds }) : [];
+  return [...readEdits, whereEdit];
+}
+
+/** `sql` with `edits` applied; they never overlap. */
+function applyEdits({ sql, edits }: { sql: string; edits: readonly TextEdit[] }): string {
+  return [...edits]
+    .toSorted((left, right) => right.start - left.start)
+    .reduce((text, edit) => `${text.slice(0, edit.start)}${edit.text}${text.slice(edit.end)}`, sql);
+}
+
+/**
+ * `sql` with its FROM view read through its trace-ids twin, cut by `traceIds`, when the cut
+ * cannot change a row of those traces ({@link cutKeepsRows}), and its trace subqueries cut to
+ * the same traces ({@link subqueryEdits}). Anything else is sent as written.
  */
 export function restrictLangWatchQLToTraceIds({
   sql,
@@ -322,7 +410,7 @@ export function restrictLangWatchQLToTraceIds({
   views: readonly LangWatchQLViewDefinition[];
   traceIds: string;
 }): LangWatchQLTraceIdsCut {
-  const asWritten = { sql, twin: undefined };
+  const asWritten = { sql, twins: [] };
   const twinned = new Set(
     views
       .filter(hasTraceIdsTwin)
@@ -336,7 +424,16 @@ export function restrictLangWatchQLToTraceIds({
   if (statements.length !== 1 || selects.length !== 1 || !select) return asWritten;
   const [read] = twinnableReads({ statements, select, database, twinned });
   if (!read || !cutKeepsRows({ statements, select, read })) return asWritten;
-  return withTwin({ sql, read, traceIds });
+  const [outer] = findTwinEdits({ sql, read, traceIds });
+  if (!outer) return asWritten;
+  const inner = traceSubqueries({ select, qualifiers: [read.alias ?? read.name] }).flatMap(
+    (query) => subqueryEdits({ sql, query, database, twinned, traceIds }),
+  );
+  const edits = [outer, ...inner];
+  return {
+    sql: applyEdits({ sql, edits }),
+    twins: [...new Set(edits.flatMap(({ twin }) => (twin === undefined ? [] : [twin])))],
+  };
 }
 
 /** The sentences ClickHouse names a missing or ungranted relation in, each capturing it. */

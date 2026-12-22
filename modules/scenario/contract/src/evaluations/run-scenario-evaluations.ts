@@ -2,6 +2,7 @@
 
 import {
   CODE_EVALUATOR_CHECK_PREFIX,
+  type EvaluatorEngine,
   type EvaluatorWithFields,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
@@ -99,6 +100,8 @@ export interface RunScenarioEvaluationsDeps {
     settings?: Record<string, unknown>;
     trace?: Trace;
     workflowId?: string | null;
+    /** The judge engine whose failing answers decide `passed` (ADR-238). */
+    verdictEngine?: EvaluatorEngine | null;
   }) => Promise<SingleEvaluationResult>;
   /** Writes one evaluation on a trace, so it shows in the trace drawer. */
   reportEvaluation: (report: TraceEvaluationReport) => Promise<void>;
@@ -242,13 +245,15 @@ export function buildTraceForEvaluation({
 
 /**
  * The verdict fields of a processed result: a pass reads as passed or
- * failed, a result with no pass reads as scored.
+ * failed, a score or label with no pass reads as scored, and a result with
+ * none of them measured nothing, so it reads as skipped rather than as 0.
  */
 function processedFieldsOf(
   result: Extract<SingleEvaluationResult, { status: "processed" }>,
 ): Pick<ScenarioEvaluationResult, "status" | "passed" | "score" | "label" | "details" | "cost"> {
   // The runner spells an absent value as null; the stored result leaves it out.
-  let status: ScenarioEvaluationResult["status"] = "scored";
+  let status: ScenarioEvaluationResult["status"] =
+    result.score != null || result.label != null ? "scored" : "skipped";
   if (result.passed != null) {
     status = result.passed ? "passed" : "failed";
   }
@@ -389,6 +394,7 @@ async function runOne({
       settings: evaluator.settings,
       trace: context.trace,
       workflowId: evaluator.workflowId,
+      verdictEngine: evaluator.verdictEngine ?? null,
     });
   } catch (error) {
     logger.error(

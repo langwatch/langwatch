@@ -6,6 +6,7 @@
 import type { ChildProcess } from "node:child_process";
 import { clearTimeout, setTimeout } from "node:timers";
 
+import { redactSecretFragments } from "@langwatch/evaluation-contract";
 import {
   CHILD_PROCESS,
   ScenarioAgentInstanceSchema,
@@ -19,6 +20,7 @@ import {
 import { z } from "zod";
 
 import type { ScenarioChildExecutionSession } from "../app/scenario.app.ts";
+import { childLineLog } from "../rules/scenario-child-line-log.rules.ts";
 import type { ExecutionJobData } from "../services/scenario-execution-pool.service.ts";
 import type { ScenarioChildRunPool } from "./scenario-child.channel.ts";
 
@@ -95,18 +97,23 @@ function observeChild(input: {
       resolve({ success: false, error: "Scenario execution timed out" });
     }, CHILD_PROCESS.TIMEOUT_MS);
 
+    const stdoutLines = childLineLog({ level: "info", log });
+    const stderrLines = childLineLog({ level: "warn", log });
+
     child.stdout?.on("data", (data: Buffer) => {
       const chunk = data.toString();
       stdout += chunk;
-      logChildChunk(chunk, "info", log);
+      stdoutLines.write(chunk);
     });
     child.stderr?.on("data", (data: Buffer) => {
       const chunk = data.toString();
       stderr += chunk;
-      logChildChunk(chunk, "warn", log);
+      stderrLines.write(chunk);
     });
     child.on("close", (code, signal) => {
       clearTimeout(timeout);
+      stdoutLines.flush();
+      stderrLines.flush();
       pool.deregisterChild(input.jobData.scenarioRunId);
       if (settled) return;
       settled = true;
@@ -223,14 +230,6 @@ function parseResultLine(line: string): ScenarioChildProcessResult | null {
   }
 }
 
-function logChildChunk(chunk: string, level: "info" | "warn", log: ChildLog): void {
-  for (const line of chunk.trim().split("\n")) {
-    if (line) {
-      log(level, line);
-    }
-  }
-}
-
 // The Node child dies of SIGTERM; the Go runner traps it and exits with a
 // code, so its signal is null. Any other signal (SIGKILL, SIGSEGV) is no release.
 function endedByTheRelease(signal: NodeJS.Signals | null): boolean {
@@ -263,10 +262,14 @@ function childExitResult({
     log("info", "Child process stopped after its run was released", {
       exitCode: code,
       signal,
-      stderr,
+      stderr: redactSecretFragments(stderr),
     });
   } else if (code !== 0) {
-    log("error", `Child process exited with code ${code}`, { exitCode: code, signal, stderr });
+    log("error", `Child process exited with code ${code}`, {
+      exitCode: code,
+      signal,
+      stderr: redactSecretFragments(stderr),
+    });
   } else {
     log("info", "Scenario completed successfully", { exitCode: code });
   }

@@ -34,6 +34,7 @@ import {
 import { ExperimentRunProgressFoldProjection } from "../../eventing/experiment-run-progress.projection.ts";
 import { ExperimentRunProgressStore } from "../../eventing/experiment-run-progress.store.ts";
 import { ClickHouseExperimentRunRepository } from "../../repositories/clickhouse/clickhouse.experiment-run.repository.ts";
+import { MemoryExperimentResultFeedbackRepository } from "../../repositories/memory/memory.experiment-result-feedback.repository.ts";
 import { MemoryExperimentRunFoldRepository } from "../../repositories/memory/memory.experiment-run-fold.repository.ts";
 import { MemoryExperimentWorkflowVersionRepository } from "../../repositories/memory/memory.experiment.repositories.ts";
 import { EXPERIMENT_RUN_EVENT_TYPES } from "../../rules/experiment-run-event-types.rules.ts";
@@ -215,6 +216,7 @@ describe.skipIf(!clickHouseUrl)(
           telemetry: ClickHouseExperimentRunRepository.loggedTelemetry(),
           erasureClient: routed,
         }),
+        feedback: MemoryExperimentResultFeedbackRepository.create(),
       });
       const erased: unknown[] = [];
       const sender = {

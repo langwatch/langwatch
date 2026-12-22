@@ -14,12 +14,14 @@ import { Radio, RadioGroup } from "@langwatch/design-system/radio";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { Columns3, HelpCircle, ListTree, Rows3, SlidersHorizontal } from "lucide-react";
 
+import type { ResultRowViewControls } from "../../../behavior/batch-evaluation-results/use-result-row-view.ts";
 import type { ResultField } from "../../../behavior/use-result-display-preferences.ts";
 import {
   DEFAULT_ROW_HEIGHT,
   ROW_HEIGHT_OPTIONS,
   type RowHeight,
 } from "../../../model/batch-evaluation-results.row-height.ts";
+import { comparedRunsOf } from "../../../model/batch-evaluation-results.row-selection.ts";
 import type {
   BatchDatasetColumn,
   BatchEvaluationData,
@@ -30,6 +32,7 @@ import type {
   DescribeBatchCellFailure,
   RenderBatchEvaluatorResult,
   RenderDatasetImage,
+  RenderResultFeedback,
   RenderTracePeek,
 } from "./presentation.tsx";
 import { SingleRunTable } from "./single-run-table.tsx";
@@ -62,8 +65,11 @@ type BatchEvaluationResultsTableProps = {
   describeFailure?: DescribeBatchCellFailure;
   renderEvaluatorResult?: RenderBatchEvaluatorResult;
   renderTracePeek?: RenderTracePeek;
+  renderFeedback?: RenderResultFeedback;
   onOpenTrace?: (traceId: string) => void;
   renderDatasetImage?: RenderDatasetImage;
+  /** Sort and filter state shared with the export; absent draws no column controls. */
+  rowView?: ResultRowViewControls;
 };
 
 /**
@@ -301,13 +307,13 @@ export function BatchEvaluationResultsTable({
   describeFailure,
   renderEvaluatorResult,
   renderTracePeek,
+  renderFeedback,
   onOpenTrace,
   renderDatasetImage,
+  rowView,
 }: BatchEvaluationResultsTableProps) {
   // Determine if we're in comparison mode
-  const isComparisonMode = !!comparisonData && comparisonData.length > 1;
-
-  if (isComparisonMode) {
+  if (comparisonData && comparedRunsOf(comparisonData)) {
     return (
       <ComparisonTable
         comparisonData={comparisonData}
@@ -323,6 +329,7 @@ export function BatchEvaluationResultsTable({
         renderEvaluatorResult={renderEvaluatorResult}
         renderTracePeek={renderTracePeek}
         onOpenTrace={onOpenTrace}
+        rowView={rowView}
       />
     );
   }
@@ -341,7 +348,9 @@ export function BatchEvaluationResultsTable({
       describeFailure={describeFailure}
       renderEvaluatorResult={renderEvaluatorResult}
       renderTracePeek={renderTracePeek}
+      renderFeedback={renderFeedback}
       onOpenTrace={onOpenTrace}
+      rowView={rowView}
       renderDatasetImage={renderDatasetImage}
     />
   );

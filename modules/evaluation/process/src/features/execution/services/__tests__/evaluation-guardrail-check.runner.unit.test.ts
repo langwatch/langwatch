@@ -61,13 +61,17 @@ function guardrailsOver({
     },
     modelEnvResolver: { resolveForEvaluator: unused("modelEnvResolver.resolveForEvaluator") },
     langevalsClient: { evaluate: unused("langevalsClient.evaluate") },
-    evaluators: createApiFixture<EvaluatorApi>({ executeCode }),
+    evaluators: createApiFixture<EvaluatorApi>({
+      executeCode,
+      resolveWorkflowVersion: async () => ({ kind: "published" }),
+    }),
     workflowExecutor: { run: runWorkflow },
     judges: createApiFixture<InstantEvalJudgeApi>({}),
     decisionModels: createApiFixture<ModelProviderApi>({}),
     privacy: createApiFixture<DataPrivacyApi>({}),
     judgeRouting: {
       isRouted: unused("judgeRouting.isRouted"),
+      isInstantRouted: unused("judgeRouting.isInstantRouted"),
       isHostedOff: unused("judgeRouting.isHostedOff"),
     },
     monitorJudgments: notKeptMonitorJudgments(),

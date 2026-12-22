@@ -40,6 +40,8 @@ const COLUMNS = {
   reason: "refund_promised",
   conversationId: "thread-1",
   costUsd: 0.0025,
+  judgeInputTokens: 2100,
+  judgeCacheReadTokens: 1700,
 } as const satisfies EvaluationResultColumns;
 
 /** A reported event as the wire carries it; the result columns absent as before they existed. */
@@ -103,6 +105,7 @@ describe.skipIf(!clickHouseUrl)("the result columns on an evaluation run", () =>
     for (const event of [
       reportedEvent({ evaluationId: "eval-with-columns", columns: COLUMNS }),
       reportedEvent({ evaluationId: "eval-without-columns" }),
+      reportedEvent({ evaluationId: "eval-evaluate", columns: { origin: "evaluate" } }),
     ]) {
       await writes.upsert({ data: folded(event), tenantId });
     }
@@ -128,7 +131,9 @@ describe.skipIf(!clickHouseUrl)("the result columns on an evaluation run", () =>
       expect(await storedRun("eval-with-columns")).toMatchObject(COLUMNS);
       const result = await clickHouse.query({
         query: `
-          SELECT Origin, Engine, JudgedOn, Reason, ConversationId, CostUsd
+          SELECT Origin, Engine, JudgedOn, Reason, ConversationId, CostUsd,
+            toInt32(JudgeInputTokens) AS JudgeInputTokens,
+            toInt32(JudgeCacheReadTokens) AS JudgeCacheReadTokens
           FROM evaluation_runs
           WHERE TenantId = {tenantId:String} AND EvaluationId = 'eval-with-columns'
         `,
@@ -143,6 +148,8 @@ describe.skipIf(!clickHouseUrl)("the result columns on an evaluation run", () =>
           Reason: "refund_promised",
           ConversationId: "thread-1",
           CostUsd: 0.0025,
+          JudgeInputTokens: 2100,
+          JudgeCacheReadTokens: 1700,
         },
       ]);
 
@@ -153,7 +160,16 @@ describe.skipIf(!clickHouseUrl)("the result columns on an evaluation run", () =>
         reason: null,
         conversationId: null,
         costUsd: null,
+        judgeInputTokens: null,
+        judgeCacheReadTokens: null,
       });
+    });
+  });
+
+  describe("given a reported event of a plain evaluate call", () => {
+    /** @scenario An evaluate run is stored and read back with its origin */
+    it("stores origin evaluate and reads it back", async () => {
+      expect(await storedRun("eval-evaluate")).toMatchObject({ origin: "evaluate" });
     });
   });
 });

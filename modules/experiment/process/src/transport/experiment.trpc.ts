@@ -289,4 +289,32 @@ export const experimentTrpcTransport: TrpcRouterDeclaration<ExperimentApi, typeo
       });
     })
 
+    // ── What people think of a stored output ─────────────────────────
+
+    .procedure("listResultFeedback")
+    .withPermission("experiments:view")
+    .handle(async ({ app, input, actor }) => {
+      const { entries, categories, isTruncated } = await app.listResultFeedback(input);
+      return {
+        entries: entries.map((entry) => ({ ...entry, isOwn: entry.author?.id === actor.id })),
+        categories,
+        isTruncated,
+      };
+    })
+
+    // Rating is a reviewing act, so it follows annotations, not editing the experiment.
+    .procedure("setResultFeedback")
+    .withPermission("annotations:create")
+    .handle(async ({ app, input, actor }) => ({
+      ...(await app.setResultFeedback(input, { id: actor.id })),
+      isOwn: true as const,
+    }))
+
+    .procedure("removeResultFeedback")
+    .withPermission("annotations:create")
+    .handle(async ({ app, input, actor }) => {
+      await app.removeResultFeedback(input, { id: actor.id });
+      return { success: true as const };
+    })
+
     .build();

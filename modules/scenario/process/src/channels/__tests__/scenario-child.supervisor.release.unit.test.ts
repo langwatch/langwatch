@@ -4,7 +4,7 @@
  * @see specs/scenarios/execution-blocked-by-configuration.feature
  */
 import { ChildProcess } from "node:child_process";
-import { Writable } from "node:stream";
+import { Readable, Writable } from "node:stream";
 
 import { CHILD_PROCESS } from "@langwatch/scenario-contract";
 import { describe, expect, it, vi } from "vitest";
@@ -47,6 +47,7 @@ function supervised({ killed }: { killed: boolean }) {
     calls.push("kill");
     return killed;
   });
+  child.stderr = new Readable({ read: () => {} });
   const log = vi.fn();
   const session = superviseScenarioChild({ child, jobData, pool, log });
   return { child, log, session, calls, end };
@@ -207,6 +208,30 @@ describe("given a scenario child process", () => {
 
       await expect(aborted).resolves.toBeUndefined();
       await completion;
+    });
+  });
+
+  describe("when it wrote a provider key to stderr before it closed", () => {
+    /** @scenario A key in a child's stderr is redacted on the line that logs its exit */
+    it.each([
+      { released: false, level: "error", message: "Child process exited with code 1" },
+      {
+        released: true,
+        level: "info",
+        message: "Child process stopped after its run was released",
+      },
+    ])("redacts the key on the $level exit line", async ({ released, level, message }) => {
+      const { child, log, session } = supervised({ killed: true });
+      const aborted = released ? session.abort() : undefined;
+      child.stderr?.emit("data", Buffer.from("Incorrect API key provided: sk-proj-abc123def456\n"));
+      child.emit("close", 1, null);
+      await aborted;
+
+      expect(log).toHaveBeenCalledWith(
+        level,
+        message,
+        expect.objectContaining({ stderr: "Incorrect API key provided: [redacted]\n" }),
+      );
     });
   });
 

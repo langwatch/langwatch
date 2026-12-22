@@ -8,6 +8,8 @@ import {
   dataPrivacyConfig,
   type DataPrivacyLogRecord,
   type DataPrivacyMetricAttributes,
+  type DataPrivacyOptionalCallerInput,
+  type DataPrivacyOrganizationScopeTarget,
   type DataPrivacyPiiRedactionLevel,
   type DataPrivacyPolicy,
   type DataPrivacyScope,
@@ -16,6 +18,8 @@ import {
   type DataPrivacySnapshot,
   isGoogleDlpDisabled,
   type PiiCallInput,
+  type PiiModelScope,
+  type PiiModelScopeWrite,
   type PiiDetection,
   type PiiRedaction,
   type PiiEvaluationOnModel,
@@ -25,6 +29,7 @@ import {
   type ResolvedDataPrivacy,
   type SpanContentDropResult,
 } from "@langwatch/data-privacy-contract";
+import { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { createTenantId, type EventingCommands } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -53,6 +58,7 @@ import { piiRedactionRequestIdKey } from "../rules/pii-redaction-spend.rules.ts"
 import { ContentDropPolicyService } from "../services/content-drop-policy.service.ts";
 import { DataPrivacyPermissionsService } from "../services/data-privacy-permissions.service.ts";
 import { DataPrivacyProjectScopeService } from "../services/data-privacy-project-scope.service.ts";
+import { DataPrivacyRuleWriteService } from "../services/data-privacy-rule-write.service.ts";
 import { DataPrivacyScopeAuthorizationService } from "../services/data-privacy-scope-authorization.service.ts";
 import { DataPrivacySnapshotService } from "../services/data-privacy-snapshot.service.ts";
 import { DataPrivacyService } from "../services/data-privacy.service.ts";
@@ -66,8 +72,12 @@ import { PiiPieceAnswersService } from "../services/pii-piece-answers.service.ts
 import { PiiRedactionModelAcceptanceService } from "../services/pii-redaction-model-acceptance.service.ts";
 import { PiiRedactionModelService } from "../services/pii-redaction-model.service.ts";
 import { PiiRedactionOutcomeTallyService } from "../services/pii-redaction-outcome-tally.service.ts";
+import { PiiRedactionPayerService } from "../services/pii-redaction-payer.service.ts";
 import { DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH } from "../services/pii-redaction-policy.service.ts";
-import { PiiRedactionSpendService } from "../services/pii-redaction-spend.service.ts";
+import {
+  PiiRedactionSpendService,
+  PiiRedactionSpendNotConnectedError,
+} from "../services/pii-redaction-spend.service.ts";
 import { PresidioRedactionService } from "../services/presidio-redaction.service.ts";
 
 /** A project's place in the organization chain, plus the name it renders under. */
@@ -81,6 +91,8 @@ export type DataPrivacyProjectLineage = Readonly<{
 
 /** One organization's scope targets, as the settings page lists them. */
 export type DataPrivacyOrganizationDirectory = Readonly<{
+  /** The organization's own name, for a page read with no project to carry it. */
+  organizationName?: string | null;
   /** Archived departments stay in the list so existing rules keep a name. */
   departments: readonly { id: string; name: string; archived: boolean }[];
   teams: readonly { id: string; name: string }[];
@@ -150,6 +162,8 @@ export class DataPrivacyModule implements DataPrivacyApi {
     entitlements: EntitlementApi,
     /** Keeps an organization admin's acceptance of the PII Redaction Model's price (ADR-201). */
     organizations: OrganizationApi,
+    /** Who pays for a priced Strict check once prepaid credits are released (ADR-250). */
+    billing: BillingApi,
   };
   static readonly config = dataPrivacyConfig;
   static readonly secrets = {
@@ -164,8 +178,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
   #privacy: DataPrivacyService;
   #redaction: OtlpSpanPiiRedactionService;
   #snapshots: DataPrivacySnapshotService;
-  #scopeAuthorization: DataPrivacyScopeAuthorizationService;
-  #permissions: DataPrivacyPermissionsService;
+  #ruleWrites: DataPrivacyRuleWriteService;
   #contentDrop: ContentDropPolicyService;
   #spanContentDrop: OtlpSpanContentDropService;
   #acceptance: PiiRedactionModelAcceptanceService;
@@ -179,8 +192,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
     privacy: DataPrivacyService;
     redaction: OtlpSpanPiiRedactionService;
     snapshots: DataPrivacySnapshotService;
-    scopeAuthorization: DataPrivacyScopeAuthorizationService;
-    permissions: DataPrivacyPermissionsService;
+    ruleWrites: DataPrivacyRuleWriteService;
     contentDrop: ContentDropPolicyService;
     spanContentDrop: OtlpSpanContentDropService;
     acceptance: PiiRedactionModelAcceptanceService;
@@ -193,8 +205,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
     this.#privacy = services.privacy;
     this.#redaction = services.redaction;
     this.#snapshots = services.snapshots;
-    this.#scopeAuthorization = services.scopeAuthorization;
-    this.#permissions = services.permissions;
+    this.#ruleWrites = services.ruleWrites;
     this.#contentDrop = services.contentDrop;
     this.#spanContentDrop = services.spanContentDrop;
     this.#acceptance = services.acceptance;
@@ -239,7 +250,9 @@ export class DataPrivacyModule implements DataPrivacyApi {
       requestIdKey: requestIdKey.kind === "keyed" ? requestIdKey.key : void 0,
       recordSpendPriced: async (fact) => {
         if (!spendCommands.current) {
-          throw new Error("the PII redaction spend pipeline is not connected");
+          throw new PiiRedactionSpendNotConnectedError(
+            "the PII redaction spend pipeline is not connected",
+          );
         }
         await spendCommands.current.recordSpendPriced.send(fact);
       },
@@ -262,6 +275,11 @@ export class DataPrivacyModule implements DataPrivacyApi {
       model: config.piiRedactionModelEndpoint ?? "",
       metrics,
     });
+    // One payer read a minute per organization, shared by traces and the /v1/pii door.
+    const payers = PiiRedactionPayerService.create({
+      featureFlags: dependencies.featureFlags,
+      billing: dependencies.billing,
+    });
     const piiModel = PiiRedactionModelService.create({
       model: piiModelCalls,
       pieceAnswers,
@@ -270,6 +288,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
       scopes: projectScopes,
       selfHosted: !config.isSaas,
       entitlements: dependencies.entitlements,
+      payers,
       spend,
       metrics,
     });
@@ -309,15 +328,19 @@ export class DataPrivacyModule implements DataPrivacyApi {
       snapshots: DataPrivacySnapshotService.create({
         policies: privacy,
         directory: repositories.directory,
+        scopes: projectScopes,
         permissions,
         apiKeys: channels.apiKeys,
         acceptance,
       }),
-      scopeAuthorization: DataPrivacyScopeAuthorizationService.create({
-        directory: repositories.directory,
+      ruleWrites: DataPrivacyRuleWriteService.create({
+        rules: privacy,
+        scopeAuthorization: DataPrivacyScopeAuthorizationService.create({
+          directory: repositories.directory,
+          permissions,
+        }),
         permissions,
       }),
-      permissions,
       contentDrop: ContentDropPolicyService.create(),
       spanContentDrop: OtlpSpanContentDropService.create({
         dataPrivacy: privacy,
@@ -329,6 +352,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
         acceptance,
         featureFlags: dependencies.featureFlags,
         selfHosted: !config.isSaas,
+        payers,
         spend,
         now: () => nowInstant().epochMilliseconds,
       }),
@@ -396,37 +420,47 @@ export class DataPrivacyModule implements DataPrivacyApi {
     return this.#privacy.setPiiRedactionLevel(input);
   }
 
+  getPiiModelScope(input: { organizationId: string; projectId: string }): Promise<PiiModelScope> {
+    return this.#privacy.getPiiModelScope(input);
+  }
+
+  setPiiModelScope(input: PiiModelScopeWrite): Promise<PiiModelScope> {
+    return this.#privacy.setPiiModelScope(input);
+  }
+
   getSnapshot(input: { projectId: string } & DataPrivacyCallerInput): Promise<DataPrivacySnapshot> {
     return this.#snapshots.getSnapshot({ userId: input.userId, projectId: input.projectId });
   }
 
-  async setScopeRule(
+  setScopeRule(
     input: DataPrivacyScopeTarget & { config: DataPrivacyConfig } & DataPrivacyCallerInput,
   ): Promise<DataPrivacyPolicy> {
-    const organizationId = await this.#authorizeScopeWrite(input);
-    // ADR-208: only an organization admin, who already sees every key, adds one to a rule.
-    const mayNameNewKeys = await this.#permissions.canManageOrganization({
-      userId: input.userId,
-      organizationId,
-    });
+    return this.#ruleWrites.setScopeRule(input);
+  }
 
-    return this.#privacy.setForScope({
-      organizationId,
-      scope: input.scope,
-      personalOnly: input.personalOnly,
-      config: input.config,
-      mayNameNewKeys,
+  removeScopeRule(input: DataPrivacyScopeTarget & DataPrivacyCallerInput): Promise<void> {
+    return this.#ruleWrites.removeScopeRule(input);
+  }
+
+  getOrganizationSnapshot(
+    input: { organizationId: string } & DataPrivacyCallerInput,
+  ): Promise<DataPrivacySnapshot> {
+    return this.#snapshots.getOrganizationSnapshot({
+      userId: input.userId,
+      organizationId: input.organizationId,
     });
   }
 
-  async removeScopeRule(input: DataPrivacyScopeTarget & DataPrivacyCallerInput): Promise<void> {
-    const organizationId = await this.#authorizeScopeWrite(input);
+  setOrganizationScopeRule(
+    input: DataPrivacyOrganizationScopeTarget & {
+      config: DataPrivacyConfig;
+    } & DataPrivacyOptionalCallerInput,
+  ): Promise<DataPrivacyPolicy> {
+    return this.#ruleWrites.setOrganizationScopeRule(input);
+  }
 
-    await this.#privacy.removeForScope({
-      organizationId,
-      scope: input.scope,
-      personalOnly: input.personalOnly,
-    });
+  removeOrganizationScopeRule(input: DataPrivacyOrganizationScopeTarget): Promise<void> {
+    return this.#ruleWrites.removeOrganizationScopeRule(input);
   }
 
   acceptPiiRedactionModel(
@@ -491,6 +525,20 @@ export class DataPrivacyModule implements DataPrivacyApi {
     });
   }
 
+  async redactSpans(input: {
+    spans: {
+      span: OtlpSpan;
+      resource: OtlpResource | null;
+      piiRedactionLevel: DataPrivacyPiiRedactionLevel;
+    }[];
+    tenantId: string;
+  }): Promise<void> {
+    await this.#redaction.redactSpans({
+      spans: input.spans,
+      tenantId: createTenantId(input.tenantId),
+    });
+  }
+
   evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel> {
     return this.#piiModel.evaluate(input);
   }
@@ -499,27 +547,11 @@ export class DataPrivacyModule implements DataPrivacyApi {
     return this.#piiModel.evaluationAccessOf(input);
   }
 
-  dropSpanContent(input: { span: OtlpSpan; projectId: string }): Promise<SpanContentDropResult> {
-    return this.#spanContentDrop.dropSpanContent(input);
+  turnOnPiiRedaction(input: { projectId: string }): Promise<DataPrivacyPiiRedactionLevel> {
+    return this.#privacy.turnOnPiiRedaction(input);
   }
 
-  /**
-   * Anchors a rule write to the acting project's organization and authorizes it
-   * at the TARGET scope's own tier, then answers which organization the write
-   * lands in.
-   */
-  async #authorizeScopeWrite(
-    input: { projectId: string; scope: DataPrivacyScope } & DataPrivacyCallerInput,
-  ): Promise<string> {
-    const organizationId = await this.#scopeAuthorization.assertScopeBelongsToProjectOrganization({
-      projectId: input.projectId,
-      scope: input.scope,
-    });
-    await this.#scopeAuthorization.assertCanWriteScope({
-      userId: input.userId,
-      scope: input.scope,
-    });
-
-    return organizationId;
+  dropSpanContent(input: { span: OtlpSpan; projectId: string }): Promise<SpanContentDropResult> {
+    return this.#spanContentDrop.dropSpanContent(input);
   }
 }

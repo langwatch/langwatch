@@ -26,6 +26,7 @@ import type { EvaluatorModelEnvService } from "../../../evaluators/services/eval
 import type { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import { EvaluationGuardrailCheckService } from "../evaluation-guardrail-check.service.ts";
+import type { EvaluationMonitorJudgmentsService } from "../evaluation-monitor-judgments.service.ts";
 
 const PROJECT_ID = "proj-1";
 const PRICE_USD = 0.00042;
@@ -60,11 +61,19 @@ function buildService({
   decisionModel = { kind: "langwatch" },
   isRouted = false,
   isHostedOff = false,
+  isInstantRouted = false,
+  searchCall = { outcome: "routed", ceilingNanoUsd: 1_000 },
+  monitorJudgments = notKeptMonitorJudgments(),
+  findOrganizationId = async () => "organization-1",
 }: {
   judge?: Judge;
   decisionModel?: DecisionModelResolution;
   isRouted?: boolean;
   isHostedOff?: boolean;
+  isInstantRouted?: boolean | Error;
+  searchCall?: Awaited<ReturnType<InstantEvalJudgeApi["routedSearchCall"]>>;
+  monitorJudgments?: Pick<EvaluationMonitorJudgmentsService, "recall" | "keep">;
+  findOrganizationId?: () => Promise<string | undefined>;
 } = {}) {
   const calls: InstantEvalJudgeCall[] = [];
   const judgeSpy = vi.fn<Judge>(async (input) => {
@@ -83,6 +92,11 @@ function buildService({
   type FlagTarget = { projectId: string; organizationId: string | undefined };
   const isRoutedSpy = vi.fn(async (_input: FlagTarget) => isRouted);
   const isHostedOffSpy = vi.fn(async (_input: FlagTarget) => isHostedOff);
+  const isInstantRoutedSpy = vi.fn(async (_input: FlagTarget) => {
+    if (isInstantRouted instanceof Error) throw isInstantRouted;
+    return isInstantRouted;
+  });
+  const routedSearchCall = vi.fn<InstantEvalJudgeApi["routedSearchCall"]>(async () => searchCall);
 
   const service = EvaluationExecutionService.create({
     runs: { findTraceEvaluations: async () => [] },
@@ -107,13 +121,17 @@ function buildService({
         throw new Error("a judge never runs an evaluation workflow");
       },
     },
-    judges: { judge: judgeSpy },
+    judges: { judge: judgeSpy, routedSearchCall },
     decisionModels: createApiFixture<ModelProviderApi>({
       resolveDecisionModel: resolveDecisionModel,
     }),
-    judgeRouting: { isRouted: isRoutedSpy, isHostedOff: isHostedOffSpy },
-    monitorJudgments: notKeptMonitorJudgments(),
-    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
+    judgeRouting: {
+      isRouted: isRoutedSpy,
+      isHostedOff: isHostedOffSpy,
+      isInstantRouted: isInstantRoutedSpy,
+    },
+    monitorJudgments,
+    projects: createApiFixture<ProjectApi>({ findOrganizationId }),
     installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
   });
@@ -127,6 +145,8 @@ function buildService({
     resolveDecisionModel,
     isRouted: isRoutedSpy,
     isHostedOff: isHostedOffSpy,
+    isInstantRouted: isInstantRoutedSpy,
+    routedSearchCall,
   };
 }
 
@@ -512,8 +532,8 @@ describe("EvaluationExecutionService with the judge router", () => {
   });
 
   describe("given the router flag is on and the judge runs on LangWatch Instant (preview)", () => {
-    /** @scenario "An LLM judge on LangWatch Instant (preview) is never routed" */
-    it("sends no route and never reads the flag", async () => {
+    /** @scenario "An LLM judge on LangWatch Instant (preview) is never sent the llm_judge route" */
+    it("sends no llm_judge route and never reads the judge router flag", async () => {
       const { service, calls, isRouted } = buildService({ isRouted: true });
 
       await runBooleanJudge(service, "langwatch/instant-preview");
@@ -566,6 +586,275 @@ describe("EvaluationExecutionService with the judge router", () => {
       expect(isRouted).not.toHaveBeenCalled();
       expect(calls[0]).not.toHaveProperty("route");
       expect(calls[0]?.decisionModel).toMatchObject({ model: "openai/decisions:gpt-6-luna" });
+    });
+  });
+});
+
+describe("EvaluationExecutionService with the routed Instant flag", () => {
+  const run = (service: EvaluationExecutionService, model: string = INSTANT_PREVIEW) =>
+    service.executeForTrace({
+      projectId: PROJECT_ID,
+      traceId: "trace-1",
+      evaluatorType: "langevals/llm_boolean",
+      settings: { ...BOOLEAN_SETTINGS, model },
+      mappings: null,
+    });
+  const INSTANT_PREVIEW = "langwatch/instant-preview";
+
+  describe("given the flag is on and the judge runs on LangWatch Instant (preview)", () => {
+    /** @scenario "With the routed Instant flag a yes or no judge on LangWatch Instant sends the search route" */
+    it("sends the search route and asks the table about this text and question", async () => {
+      const { service, calls, isInstantRouted, routedSearchCall } = buildService({
+        isInstantRouted: true,
+      });
+
+      await run(service);
+
+      expect(calls[0]?.route).toEqual({ job: "search" });
+      expect(isInstantRouted).toHaveBeenCalledWith({
+        projectId: PROJECT_ID,
+        organizationId: "organization-1",
+      });
+      expect(routedSearchCall).toHaveBeenCalledWith({
+        text: calls[0]?.text,
+        questions: calls[0]?.questions,
+      });
+    });
+
+    /** @scenario "A judge with a reason or other non-yes/no question keeps the single call" */
+    it.each([
+      {
+        name: "a score judge",
+        evaluatorType: "langevals/llm_score",
+        settings: { prompt: "rate it", min: 0, max: 10 },
+      },
+      {
+        name: "a category judge",
+        evaluatorType: "langevals/llm_category",
+        settings: { prompt: "which?", categories: [{ name: "a", description: "A" }] },
+      },
+    ])("sends no route for $name, whatever the flag says", async ({ evaluatorType, settings }) => {
+      const { service, calls, routedSearchCall } = buildService({ isInstantRouted: true });
+      routedSearchCall.mockImplementation(async ({ questions }) =>
+        questions.every((question) => question.kind === "boolean")
+          ? { outcome: "routed", ceilingNanoUsd: 1_000 }
+          : { outcome: "unrouted" },
+      );
+
+      await service.executeForTrace({
+        projectId: PROJECT_ID,
+        traceId: "trace-1",
+        evaluatorType,
+        settings: { model: INSTANT_PREVIEW, ...settings },
+        mappings: null,
+      });
+
+      expect(routedSearchCall).toHaveBeenCalledTimes(1);
+      expect(calls[0]).not.toHaveProperty("route");
+    });
+
+    /** @scenario "With the routed Instant flag off a judge on LangWatch Instant sends no route" */
+    it("judges unrouted when the flag read throws", async () => {
+      const { service, calls } = buildService({ isInstantRouted: new Error("flags down") });
+
+      const result = await run(service);
+
+      expect(result.status).toBe("processed");
+      expect(calls[0]).not.toHaveProperty("route");
+    });
+
+    /** @scenario "With the routed Instant flag off a judge on LangWatch Instant sends no route" */
+    it.each([false, true])(
+      "makes one organization lookup for the call, the hosted-off check's, whatever the flag says (on: %s)",
+      async (isInstantRouted) => {
+        const findOrganizationId = vi.fn(async () => "organization-1");
+        const { service } = buildService({ isInstantRouted, findOrganizationId });
+
+        await run(service);
+
+        expect(findOrganizationId).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    /** @scenario "With the routed Instant flag off a judge on LangWatch Instant sends no route" */
+    it("judges unrouted when the table read throws", async () => {
+      const { service, calls, routedSearchCall } = buildService({ isInstantRouted: true });
+      routedSearchCall.mockRejectedValue(new Error("leaf down"));
+
+      const result = await run(service);
+
+      expect(result.status).toBe("processed");
+      expect(calls[0]).not.toHaveProperty("route");
+    });
+
+    /** @scenario "With the routed Instant flag a yes or no judge on LangWatch Instant sends the search route" */
+    it("sends it for either hosted id when the judge router flag is off", async () => {
+      const { service, calls } = buildService({ isInstantRouted: true });
+
+      await run(service, LANGWATCH_EVALS_MODEL_ID);
+
+      expect(calls[0]?.route).toEqual({ job: "search" });
+    });
+
+    /** @scenario "A routed call answered unrouted is not kept as a routed answer" */
+    it("keeps no answer under the search key when the call was answered unrouted", async () => {
+      const keep = vi.fn(async () => undefined);
+      const missed: Pick<EvaluationMonitorJudgmentsService, "recall" | "keep"> = {
+        recall: async () => ({
+          kind: "missed",
+          judgment: {} as Extract<
+            Awaited<ReturnType<EvaluationMonitorJudgmentsService["recall"]>>,
+            { kind: "missed" }
+          >["judgment"],
+        }),
+        keep,
+      };
+      const dropped = buildService({
+        isInstantRouted: true,
+        monitorJudgments: missed,
+        judge: async (input) => ({ ...(await judgedTrue(input)), isRouteDropped: true }),
+      });
+      await run(dropped.service);
+      expect(keep).not.toHaveBeenCalled();
+
+      const routed = buildService({ isInstantRouted: true, monitorJudgments: missed });
+      await run(routed.service);
+      expect(keep).toHaveBeenCalledTimes(1);
+    });
+
+    /** @scenario "With the routed Instant flag a yes or no judge on LangWatch Instant sends the search route" */
+    it("recalls under a different judge model for no route, llm_judge and search", async () => {
+      const asked: string[] = [];
+      const monitorJudgments: Pick<EvaluationMonitorJudgmentsService, "recall" | "keep"> = {
+        recall: async ({ judgeModel }) => {
+          asked.push(JSON.stringify(judgeModel));
+          return { kind: "not_kept" };
+        },
+        keep: async () => undefined,
+      };
+      const judgeWith = async (flags: { isRouted: boolean; isInstantRouted: boolean }) => {
+        const { service } = buildService({ ...flags, monitorJudgments });
+        await service.executeForTrace({
+          projectId: PROJECT_ID,
+          traceId: "trace-1",
+          evaluatorType: "langevals/llm_boolean",
+          settings: { ...BOOLEAN_SETTINGS, model: LANGWATCH_EVALS_MODEL_ID },
+          mappings: null,
+        });
+      };
+
+      await judgeWith({ isRouted: false, isInstantRouted: false });
+      await judgeWith({ isRouted: true, isInstantRouted: false });
+      await judgeWith({ isRouted: false, isInstantRouted: true });
+
+      expect(asked).toHaveLength(3);
+      expect(new Set(asked).size).toBe(3);
+    });
+
+    /** @scenario "With the judge router flag on, LangWatch Evals keeps the llm_judge route" */
+    it("keeps llm_judge for LangWatch Evals when the judge router flag is on too", async () => {
+      const { service, calls, isInstantRouted } = buildService({
+        isInstantRouted: true,
+        isRouted: true,
+      });
+
+      await run(service, LANGWATCH_EVALS_MODEL_ID);
+
+      expect(calls[0]?.route).toEqual({ job: "llm_judge" });
+      expect(isInstantRouted).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A judge with no search table, or on an own model, sends no route" */
+    it("sends no route when the table does not route the call", async () => {
+      const { service, calls } = buildService({
+        isInstantRouted: true,
+        searchCall: { outcome: "unrouted" },
+      });
+
+      await run(service);
+
+      expect(calls[0]).not.toHaveProperty("route");
+    });
+
+    /** @scenario "A judge with no search table, or on an own model, sends no route" */
+    it("sends no route and reads nothing for an own decision model", async () => {
+      const { service, calls, isInstantRouted, routedSearchCall } = buildService({
+        isInstantRouted: true,
+        decisionModel: {
+          kind: "own",
+          model: "openai/decisions:gpt-6-luna",
+          wire: "openai_decisions",
+          providerModel: "gpt-6-luna",
+          endpoint: "https://api.openai.com/v1/decisions",
+          authHeader: "bearer",
+          apiKey: "customer-key",
+        },
+      });
+
+      await run(service);
+
+      expect(calls[0]).not.toHaveProperty("route");
+      expect(isInstantRouted).not.toHaveBeenCalled();
+      expect(routedSearchCall).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given a guardrail on LangWatch Instant (preview) with the flag on", () => {
+    /** @scenario "A guardrail on LangWatch Instant sends no route" */
+    it.each(["request", "response"] as const)(
+      "sends no route on the %s direction and asks the table nothing",
+      async (direction) => {
+        const { service, calls, isInstantRouted, routedSearchCall } = buildService({
+          isInstantRouted: true,
+        });
+        const { check } = guardrailCheckWith(service);
+
+        await check.check({
+          projectId: PROJECT_ID,
+          evaluatorType: "langevals/llm_boolean",
+          settings: { ...BOOLEAN_SETTINGS, model: INSTANT_PREVIEW },
+          data: { input: "hello", output: "hi" },
+          direction,
+          guardrail,
+        });
+
+        expect(calls[0]).not.toHaveProperty("route");
+        expect(isInstantRouted).not.toHaveBeenCalled();
+        expect(routedSearchCall).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  describe("given a guardrail run over REST or the SDK with the flag on", () => {
+    /** @scenario "A guardrail on LangWatch Instant sends no route" */
+    it("sends no route when the run is marked as a guardrail", async () => {
+      const { service, calls, isInstantRouted, routedSearchCall } = buildService({
+        isInstantRouted: true,
+      });
+
+      await service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: "langevals/llm_boolean",
+        settings: { ...BOOLEAN_SETTINGS, model: INSTANT_PREVIEW },
+        data: { type: "default", data: { input: "hello", output: "hi" } },
+        isGuardrail: true,
+      });
+
+      expect(calls[0]).not.toHaveProperty("route");
+      expect(isInstantRouted).not.toHaveBeenCalled();
+      expect(routedSearchCall).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given the flag is off", () => {
+    /** @scenario "With the routed Instant flag off a judge on LangWatch Instant sends no route" */
+    it("sends no route and asks the table nothing", async () => {
+      const { service, calls, routedSearchCall } = buildService({ isInstantRouted: false });
+
+      await run(service);
+
+      expect(calls[0]).not.toHaveProperty("route");
+      expect(routedSearchCall).not.toHaveBeenCalled();
     });
   });
 });

@@ -6,6 +6,10 @@
 (fixture types on the Scenario Connector) and [ADR-226](./226-setup-inputs-are-declared-once-in-sdk-code.md)
 (fixture entities, `$ref` links and schema-default filling in the input schema).
 
+**Amended 2026-12-14:** the connector config's `fixturesDatasetId` and `fixtureTypes` fields are
+removed, not kept (decision 5). A stored config that carries them still loads, and the keys are
+dropped on its next save.
+
 > One line: a run parameter holds a scalar or any JSON object or list. LangWatch passes the value
 > on as it is, to the scenario text, to a Scenario Connector's blocks and to a connected agent's
 > `params`. There are no fixtures, no fixture types, no `$ref` links and no schema defaults.
@@ -41,8 +45,9 @@
    JSON" and blocks the save; quoted text saves as a string. A row typed `string` keeps text. The
    run drawer labels such a value "JSON".
 5. **No fixture types.** The connector editor has no fixture types section, and the agent APIs
-   return no `fixtureTypes`. A stored connector config that carries `fixtureTypes` still parses and
-   saves them back unchanged, like `fixturesDatasetId`, and nothing reads them.
+   return no `fixtureTypes`. The connector config's `fixturesDatasetId` and `fixtureTypes` fields
+   are removed. A stored config that carries them still loads, because the config schema ignores
+   keys it does not name, and the keys are dropped on its next save.
 6. **No migration.** Saved object and list values already fit the new shape, so they load and save
    unchanged.
 

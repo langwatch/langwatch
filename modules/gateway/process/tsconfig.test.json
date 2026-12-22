@@ -31,9 +31,6 @@
       "path": "../../evaluation/process/tsconfig.build.json"
     },
     {
-      "path": "../../instant-eval/process/tsconfig.build.json"
-    },
-    {
       "path": "../../../packages/process-stores/tsconfig.build.json"
     }
   ],

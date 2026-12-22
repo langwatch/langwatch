@@ -12,11 +12,14 @@ import { StaffAccessActivityFunctionReadsService } from "../staff-access-activit
 import { StaffAccessBillingFunctionReadsService } from "../staff-access-billing-function-reads.service.ts";
 import { StaffAccessDigestFunctionService } from "../staff-access-digest-function.service.ts";
 import { StaffAccessExperimentFunctionReadsService } from "../staff-access-experiment-function-reads.service.ts";
+import { StaffAccessExperimentReplayFunctionService } from "../staff-access-experiment-replay-function.service.ts";
 import { StaffAccessFunctionReadsService } from "../staff-access-function-reads.service.ts";
 import { StaffAccessLangyFunctionReadsService } from "../staff-access-langy-function-reads.service.ts";
 import { StaffAccessObservabilityFunctionReadsService } from "../staff-access-observability-function-reads.service.ts";
+import { StaffAccessOnlineEvaluationConfigReadsService } from "../staff-access-online-evaluation-config-reads.service.ts";
 import { StaffAccessPeopleFunctionReadsService } from "../staff-access-people-function-reads.service.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../staff-access-platform-function-reads.service.ts";
+import { StaffAccessPrivacyFunctionService } from "../staff-access-privacy-function.service.ts";
 import { StaffAccessProviderFunctionReadsService } from "../staff-access-provider-function-reads.service.ts";
 import { StaffAccessTelemetryFunctionReadsService } from "../staff-access-telemetry-function-reads.service.ts";
 import { StaffAccessTopicFunctionReadsService } from "../staff-access-topic-function-reads.service.ts";
@@ -110,6 +113,7 @@ function evaluatorErrorsOver({
       auth: createApiFixture({}),
       dataPrivacy: createApiFixture({}),
       gateway: createApiFixture({}),
+      billing: createApiFixture({}),
       automations: createApiFixture({}),
       lease: createApiFixture({}),
     }),
@@ -117,6 +121,10 @@ function evaluatorErrorsOver({
     experiments: StaffAccessExperimentFunctionReadsService.create({
       projects: createApiFixture({}),
       experiments: createApiFixture({}),
+    }),
+    experimentReplay: StaffAccessExperimentReplayFunctionService.create({
+      projects: createApiFixture({}),
+      ops: createApiFixture({}),
     }),
     observability: StaffAccessObservabilityFunctionReadsService.create({
       channels: MemoryStaffAccessChannels.create(),
@@ -131,7 +139,17 @@ function evaluatorErrorsOver({
       projects: createApiFixture({}),
       topics: createApiFixture({}),
     }),
+    onlineEvaluations: StaffAccessOnlineEvaluationConfigReadsService.create({
+      projects: createApiFixture({}),
+      monitors: createApiFixture({}),
+      featureFlags: createApiFixture({}),
+      modelProviders: createApiFixture({}),
+    }),
     digest: StaffAccessDigestFunctionService.create({ digest: createApiFixture({}) }),
+    privacy: StaffAccessPrivacyFunctionService.create({
+      projects: createApiFixture({}),
+      dataPrivacy: createApiFixture({}),
+    }),
     platformTraces: StaffAccessTraceFunctionReadsService.create({
       tempo: { configured: false },
       slots: { run: ({ read }) => read() },
