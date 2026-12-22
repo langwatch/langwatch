@@ -136,7 +136,12 @@ export class GithubBranchMappingService {
         }
         throw error;
       });
-    if (!covering || !(await this.claim(scope, target.origin))) {
+    if (!covering) {
+      // A branch the sweep holds that the connection no longer covers waits out a backoff.
+      if (target.origin === "sweep") await this.backOff(scope, target.origin);
+      return 0;
+    }
+    if (!(await this.claim(scope, target.origin))) {
       return 0;
     }
 
@@ -260,7 +265,10 @@ export class GithubBranchMappingService {
     if (!(error instanceof GithubRateLimitedError)) {
       logger.warn({ error, ...scope }, "branch pull-request mapping failed");
     }
+    await this.backOff(scope, origin);
+  }
 
+  private async backOff(scope: BranchScope, origin: BranchMappingOrigin): Promise<void> {
     const now = Temporal.Instant.fromEpochMilliseconds(nowMs(this.deps));
     const existing = await this.deps.repository.findBranchCheck(scope);
     const attempts = (existing?.attempts ?? 0) + 1;

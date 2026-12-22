@@ -170,13 +170,16 @@ function pullRequestMappingJobId({
   tenantId: string;
   targets: readonly PullRequestMappingTarget[];
 }): string {
-  const pairs = targets
-    .map((target) => {
-      const repository = `${target.repositoryOwner}/${target.repositoryName}`.toLowerCase();
-      return `${repository}:${target.gitBranch}`;
-    })
-    .toSorted();
-  return `prmap:${tenantId}:${[...new Set(pairs)].join("|")}`;
+  const pairs = [
+    ...new Set(
+      targets.map((target) => {
+        const repository = `${target.repositoryOwner}/${target.repositoryName}`.toLowerCase();
+        return `${repository}:${target.gitBranch}`;
+      }),
+    ),
+  ].toSorted();
+  // One pair keeps the id it always had; several are JSON, so no branch name can spell them.
+  return `prmap:${tenantId}:${pairs.length === 1 ? pairs[0] : JSON.stringify(pairs)}`;
 }
 
 /** Queue group (same as dedup key); enables ZRANK lookup to hit on new payloads. */

@@ -655,8 +655,29 @@ describe("pullRequestMapping subscriber", () => {
       const options = registrationWith().options;
 
       expect(options?.makeJobId?.({ event: bare, foldState: state })).toBe(
-        "subscriber:pullRequestMapping:prmap:project-1:acme/gadgets:feat/x|acme/tools:feat/x",
+        'subscriber:pullRequestMapping:prmap:project-1:["acme/gadgets:feat/x","acme/tools:feat/x"]',
       );
+    });
+
+    /** @scenario A bare branch kept in two repositories is mapped in both */
+    it("never gives two different pair sets the same job id", () => {
+      const jobIdOf = (declarations: ReturnType<typeof declaration>[]) => {
+        const folded = foldDeclarations(declarations);
+        return registrationWith().options?.makeJobId?.({
+          event: folded.at(-1)!.event,
+          foldState: folded.at(-1)!.state,
+        });
+      };
+      const two = jobIdOf([
+        declaration({ repositoryName: "gadgets", branch: "a", timeMs: 1_000 }),
+        declaration({ repositoryName: "tools", branch: "a", timeMs: 2_000 }),
+        declaration({ repositoryName: null, branch: "a", timeMs: 3_000 }),
+      ]);
+      const spelled = jobIdOf([
+        declaration({ repositoryName: "gadgets", branch: "a|acme/tools:a", timeMs: 1_000 }),
+      ]);
+
+      expect(two).not.toBe(spelled);
     });
   });
 

@@ -1,4 +1,7 @@
-import type { GithubRepository } from "@langwatch/github-contract";
+import {
+  GithubRepositoryNotAccessibleError,
+  type GithubRepository,
+} from "@langwatch/github-contract";
 import { Temporal } from "@langwatch/time";
 /**
  * @unit
@@ -17,6 +20,7 @@ import { MemoryGithubPullRequestsRepository } from "../../repositories/memory/me
 import { MemoryGithubDatabase } from "../../repositories/memory/memory.github.database.ts";
 import type { GithubHost } from "../../rules/github-host.rules.ts";
 import { GithubBranchDemandService } from "../github-branch-demand.service.ts";
+import { GithubBranchMaintenanceService } from "../github-branch-maintenance.service.ts";
 import { GithubBranchMappingService } from "../github-branch-mapping.service.ts";
 import type { GithubInstallationLookup } from "../github-installation-access.service.ts";
 import { createTestProjects } from "./fixtures/github-services.fixture.ts";
@@ -54,12 +58,20 @@ class GithubDotCom implements GithubHost {
   }
 }
 
-/** An installation that covers every repository. */
+/** An installation that covers every repository until told otherwise. */
 class Installations implements GithubInstallationLookup {
+  covers = true;
   findByInstallationId(): Promise<{ organizationId: string } | null> {
     return Promise.resolve(null);
   }
-  getInstallationForRepository(): Promise<{ installationId: string; repositoryId: string }> {
+  getInstallationForRepository(input: {
+    repositoryFullName: string;
+  }): Promise<{ installationId: string; repositoryId: string }> {
+    if (!this.covers) {
+      return Promise.reject(
+        new GithubRepositoryNotAccessibleError({ repositoryFullName: input.repositoryFullName }),
+      );
+    }
     return Promise.resolve({ installationId: "install-1", repositoryId: "repo-1" });
   }
 }
@@ -121,7 +133,9 @@ function setup() {
       })
     ).map((row) => `${row.repositoryFullName}:${row.headBranch}`);
   const dueLater = () => dueAt(LATER);
-  return { demand, appTokens, dueAt, dueLater };
+  const sweepAt = (atMs: number) =>
+    GithubBranchMaintenanceService.create({ repository, mapping, now: () => atMs });
+  return { demand, appTokens, installations, dueAt, dueLater, sweepAt };
 }
 
 describe("GitHub branch demand for a branch never seen before", () => {
@@ -156,6 +170,20 @@ describe("GitHub branch demand for a branch never seen before", () => {
       await expect(demand.request(REQUEST)).resolves.toBeUndefined();
 
       expect(await dueLater()).toEqual(["acme/gadgets:feat/sub"]);
+    });
+  });
+
+  describe("when the connection stops covering a branch the sweep holds", () => {
+    /** @scenario A branch whose first mapping request fails is asked again by the sweep */
+    it("backs the branch off instead of selecting it on every sweep", async () => {
+      const { demand, appTokens, installations, dueAt, sweepAt } = setup();
+      appTokens.failure = new Error("502 Bad Gateway");
+      await demand.request(REQUEST);
+      installations.covers = false;
+
+      await sweepAt(LATER).recheckDueBranches();
+
+      expect(await dueAt(LATER + 60 * 1000)).toEqual([]);
     });
   });
 

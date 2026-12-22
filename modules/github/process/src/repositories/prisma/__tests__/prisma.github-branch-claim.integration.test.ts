@@ -73,11 +73,14 @@ describe.skipIf(!databaseUrl)("given a branch lookup claim", () => {
   });
 
   afterAll(async () => {
-    await connection.client.githubBranchPullRequestCheck.deleteMany({
-      where: { organizationId: ORGANIZATION_ID },
-    });
-    await connection.client.organization.deleteMany({ where: { id: ORGANIZATION_ID } });
-    await connection.client.$disconnect();
+    try {
+      await connection?.client.githubBranchPullRequestCheck.deleteMany({
+        where: { organizationId: ORGANIZATION_ID },
+      });
+      await connection?.client.organization.deleteMany({ where: { id: ORGANIZATION_ID } });
+    } finally {
+      await connection?.closeOnce();
+    }
   });
 
   describe("when the branch was never seen", () => {

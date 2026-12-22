@@ -355,7 +355,8 @@ Rule: The Sessions list looks each branch up in the repository it was declared i
   # Accepted trade-off: during a rolling deploy or rollback an older image writes the
   # row without the pairs. Those branches are then looked up in the session's current
   # repository until they are declared again, so a subagent's branch in another
-  # repository goes unlinked meanwhile. Nothing is linked to the wrong repository.
+  # repository goes unlinked meanwhile. No stored pair names the wrong repository, but
+  # the read-time fallback can link a same-named branch's pull request there.
   @unit
   Scenario: A row an older image re-folded never stores its branches with the wrong repository
     Given a session whose subagent declared a branch in another repository
@@ -487,7 +488,9 @@ Rule: The Pull Requests page prices each pull request's lifetime
     Given a session whose subagent declared a branch in another repository with a pull request
     When the project's pull requests are read
     Then that pull request is a row in the repository the branch was declared in
-    And the session is not also listed as unlinked work in its own repository
+    And when that pull request priced some of the session's work, the session is not also
+      listed as unlinked work in its own repository
+    And when it priced none, the session stays unlinked work in its own repository
 
   @unit
   Scenario: A pull request lists a subagent's session from another repository
