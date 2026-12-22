@@ -175,7 +175,7 @@ Feature: The online evaluations list and an evaluation's Results tab
 
     @integration
     Scenario: A click on an evaluation opens its details page
-      When the viewer clicks an evaluation's name, or anywhere else on its row, in the list
+      When the viewer clicks an evaluation's name, or anywhere else on its row, its model included, in the list
       Then its details page opens on the Results tab
       And a click on the row's status switch or its actions menu does not open it
 

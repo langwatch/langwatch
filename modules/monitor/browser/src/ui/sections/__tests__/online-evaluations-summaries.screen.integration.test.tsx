@@ -652,6 +652,28 @@ describe("given the online evaluations editor is on", () => {
     });
 
     /** @scenario A click on an evaluation opens its details page */
+    it("opens its details page from the model beside its engine", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      state.monitors = [
+        monitor({
+          evaluator: {
+            id: "evaluator_model",
+            type: "evaluator",
+            config: {
+              evaluatorType: "langevals/llm_boolean",
+              settings: { model: "openai/gpt-6-luna", prompt: "Is it polite?" },
+            },
+          },
+        }),
+      ];
+      const { host } = renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      await user.click(within(rowOf("mon_judge")).getByText("gpt-6-luna"));
+
+      expect(host.navigations).toEqual(["/web-app/online-evaluations/mon_judge"]);
+    });
+
+    /** @scenario A click on an evaluation opens its details page */
     it("opens its details page from anywhere on the row, but not from its switch", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       const { host } = renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
