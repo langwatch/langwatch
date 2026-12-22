@@ -54,6 +54,18 @@ const bodyOf = async (call: unknown[]): Promise<unknown> => {
   return JSON.parse((call[1] as RequestInit).body as string);
 };
 
+/** Runs a command that must refuse with exit 1 and returns the error it printed as JSON. */
+const refusalOf = async (command: () => Promise<unknown>): Promise<unknown> => {
+  setOutputFormat("json");
+  try {
+    await expect(command()).rejects.toMatchObject({ code: 1 });
+  } finally {
+    setOutputFormat(undefined);
+  }
+  expect(logged).toHaveLength(1);
+  return (JSON.parse(logged[0]!) as { ok: boolean; error: unknown }).error;
+};
+
 const CREDITS = {
   available: true,
   balanceUsd: 18.4,
@@ -331,30 +343,27 @@ describe("langwatch models", () => {
 
     /** @scenario "models list refuses a named project the gateway would not see" */
     it("list refuses before any request", async () => {
-      await expect(listModelsCommand()).rejects.toMatchObject({ code: 1 });
-
+      expect(await refusalOf(() => listModelsCommand())).toMatchObject({
+        code: "validation_error",
+        meta: { project: "other-project" },
+      });
       expect(mockFetch).not.toHaveBeenCalled();
-      expect(errored.join("\n")).toContain("reads the project from the API key");
     });
 
     /** @scenario "models try refuses a named project the gateway would not see" */
     it("try refuses before any request", async () => {
-      await expect(
-        tryModelCommand("langwatch/instant-preview", "Is it urgent?"),
-      ).rejects.toMatchObject({ code: 1 });
-
+      expect(
+        await refusalOf(() => tryModelCommand("langwatch/instant-preview", "Is it urgent?")),
+      ).toMatchObject({ code: "validation_error", meta: { project: "other-project" } });
       expect(mockFetch).not.toHaveBeenCalled();
-      expect(errored.join("\n")).toContain("reads the project from the API key");
     });
   });
 
   /** @scenario "models try says it cannot ask the Judge model" */
   it("try refuses the Judge model before any request", async () => {
-    await expect(
-      tryModelCommand("langwatch/judge-preview", "Did the agent answer?"),
-    ).rejects.toMatchObject({ code: 1 });
-
+    expect(
+      await refusalOf(() => tryModelCommand("langwatch/judge-preview", "Did the agent answer?")),
+    ).toMatchObject({ code: "validation_error" });
     expect(mockFetch).not.toHaveBeenCalled();
-    expect(errored.join("\n")).toContain("models try cannot ask it");
   });
 });
