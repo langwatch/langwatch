@@ -1538,6 +1538,14 @@ Rule: Enter routes a sentence
     And contractions, possessives and a trailing plural possessive stay words too
     And a value in single quotes is still a quoted value
 
+  # Evaluator types and model names carry a slash (langevals/llm_boolean,
+  # openai/gpt-5). A value opened with a slash is still a regex.
+  @unit
+  Scenario: A slash inside an unquoted value is part of the value
+    When the user types "evaluator:langevals/llm_boolean AND evaluatorVerdict:fail"
+    Then the query parses with "langevals/llm_boolean" as one value
+    And "traceName:/check/" is still a regex
+
   # A quoted value still missing its closing quote does not parse, so its chip
   # is drawn without the parser. An open quote reads as it will once closed:
   # everything after it is the value.

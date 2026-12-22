@@ -2980,9 +2980,9 @@ model BatchEvaluation {
   project      Project    @relation(fields: [projectId], references: [id])
   data         Json       @default("{}")
   status       String
-  score        Float
+  score        Float?
   label        String?
-  passed       Boolean
+  passed       Boolean?
   details      String
   cost         Float
   datasetSlug  String
@@ -8424,6 +8424,27 @@ model CreditPurchase {
   createdAt               DateTime  @default(now())
   updatedAt               DateTime  @updatedAt
 
+  @@index([organizationId])
+  @@index([stripePaymentIntentId])
+}
+
+/// One Stripe dispute on a credits purchase's payment (ADR-250 decision 18): each stamped once,
+/// at our clock. The purchase pays for nothing while any of its disputes is open.
+model CreditPurchaseDispute {
+  id                    String    @id @default(nanoid())
+  organizationId        String
+  creditPurchaseId      String
+  stripePaymentIntentId String
+  /// Stripe's dispute id (dp_...).
+  stripeDisputeId       String
+  /// When we recorded the chargeback, or the win when its opening was never seen.
+  disputedAt            DateTime
+  /// When we recorded the win; null while the dispute stops the credit.
+  keptAt                DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@unique([creditPurchaseId, stripeDisputeId])
   @@index([organizationId])
   @@index([stripePaymentIntentId])
 }

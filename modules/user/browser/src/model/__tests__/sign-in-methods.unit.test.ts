@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   canChangePassword,
+  connectableProviders,
   federatedMethodLabel,
   isCredentialAccount,
   isSecurityKey,
@@ -65,8 +66,11 @@ describe("given an account linked directly", () => {
 
   describe("when it is an OAuth provider", () => {
     /** @scenario Auth0 social-only user (Google via Auth0) does not see Change Password */
-    it("is title-cased and is not a credential account", () => {
-      expect(providerDisplayName("github", "gh-1")).toBe("Github");
+    it("is named the way the provider names itself and is not a credential account", () => {
+      expect(providerDisplayName("github", "gh-1")).toBe("GitHub");
+      expect(providerDisplayName("gitlab", "gl-1")).toBe("GitLab");
+      expect(providerDisplayName("azure-ad", "ms-1")).toBe("Microsoft");
+      expect(providerDisplayName("credential", "pw-1")).toBe("Credential");
       expect(isCredentialAccount({ provider: "google", providerAccountId: "g-1" })).toBe(false);
     });
   });
@@ -165,6 +169,33 @@ describe("given a federated identifier on the profile", () => {
       });
       expect(rows.map((row) => row.label)).toEqual(["Email address", "Passkeys", "Password"]);
       expect(rows[0]?.detail).toBe("None yet");
+    });
+  });
+});
+
+describe("given providers linked through Auth0 or under Microsoft's stored id", () => {
+  describe("when the Connect menu's providers are worked out", () => {
+    /** @scenario "A provider linked through Auth0 or under another id is not offered again" */
+    it("counts each as the provider the rail offers, leaving only the unlinked one", () => {
+      const offered = ["google", "azure-ad", "github"];
+      const viaAuth0 = connectableProviders({
+        offered,
+        linked: [
+          { provider: "auth0", providerAccountId: "google-oauth2|g-1" },
+          { provider: "auth0", providerAccountId: "windowslive|ms-1" },
+        ],
+        hasSsoProvider: false,
+        heldBack: [],
+      });
+      const direct = connectableProviders({
+        offered,
+        linked: [{ provider: "microsoft", providerAccountId: "ms-2" }],
+        hasSsoProvider: false,
+        heldBack: [],
+      });
+
+      expect(viaAuth0).toEqual(["github"]);
+      expect(direct).toEqual(["google", "github"]);
     });
   });
 });

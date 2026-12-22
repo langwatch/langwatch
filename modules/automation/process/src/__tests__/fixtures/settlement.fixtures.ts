@@ -198,6 +198,18 @@ class SettlementAutomationService implements AutomationSettlementLedgerRepositor
     return new Set(input.traceIds.filter((traceId) => this.claimed.has(traceId)));
   }
 
+  /** Earlier fires of a reused trace id, by trace id, as the tests set them. */
+  readonly lapsedFires = new Map<string, number>();
+
+  async findLapsedSends(input: { traceIds: string[] }): Promise<Map<string, number>> {
+    return new Map(
+      input.traceIds.flatMap((traceId) => {
+        const at = this.lapsedFires.get(traceId);
+        return at === undefined ? [] : [[traceId, at] as const];
+      }),
+    );
+  }
+
   async updateLastRunAt(input: { triggerId: string; projectId: string }): Promise<void> {
     this.lastRuns.push(input);
   }
@@ -404,8 +416,11 @@ class SettlementEvaluations extends AutomationSettlementEvaluationRepository {
 class SettlementWriter extends AutomationPersistActionRepository {
   readonly labelWrites: Record<string, unknown>[] = [];
   readonly annotationWrites: Record<string, unknown>[] = [];
-  readonly datasetWrites: { datasetRecords: { id: string }[]; matchesLooseNames?: boolean }[] =
-    [];
+  readonly datasetWrites: {
+    datasetRecords: { id: string }[];
+    matchesLooseNames?: boolean;
+    redelivered?: boolean;
+  }[] = [];
   readonly errors = new Map<string, unknown>();
 
   async addToAnnotationQueue(input: Record<string, unknown>): Promise<void> {
@@ -419,6 +434,7 @@ class SettlementWriter extends AutomationPersistActionRepository {
   async addToDataset(input: {
     datasetRecords: { id: string }[];
     matchesLooseNames?: boolean;
+    redelivered?: boolean;
   }): Promise<void> {
     const recordId = input.datasetRecords[0]?.id ?? "";
     const errorEntry = [...this.errors].find(([traceId]) => recordId.includes(traceId));

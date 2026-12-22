@@ -2,6 +2,7 @@
  * @vitest-environment node
  * @see specs/analytics/evaluation-pass-rate-consistency.feature
  * @see modules/evaluation/specs/category-evaluator-performance.feature
+ * @see modules/analytics/specs/evaluation-charts-match-results.feature
  * The Online Evaluations table loads every monitor's trend in one bounded ClickHouse read.
  */
 import type { ClickHouseClient } from "@clickhouse/client";
@@ -76,7 +77,9 @@ function countingQueryClient(client: ClickHouseClient): ClickHouseQueryClient {
   return new ClickHouseQueryClient({ tenantGuard: new TenantGuard(), driver });
 }
 
-const readPerformance = (monitors: { id: string; isGuardrail: boolean }[]) =>
+const readPerformance = (
+  monitors: { id: string; isGuardrail: boolean; latestPerConversation?: boolean }[],
+) =>
   service.getMonitorPerformance({
     tenantId,
     monitors,
@@ -121,6 +124,45 @@ function categorySeeds(): SeededEvaluation[] {
   ];
 }
 
+const callerMonitorId = `${tenantId}-caller`;
+
+/** Two online passes, then a failed guardrail call and a failed evaluate call under the same id. */
+function callerSeeds(): SeededEvaluation[] {
+  const at = currentStartMs + DAY_MS + DAY_MS / 2;
+  const run = (seed: Partial<SeededEvaluation>): SeededEvaluation => ({
+    traceId: `${callerMonitorId}-trace-${generate("test").toString()}`,
+    traceOccurredAtMs: at,
+    scheduledAtMs: at,
+    evaluatorId: callerMonitorId,
+    score: null,
+    passed: 1,
+    ...seed,
+  });
+  return [
+    run({ origin: "online" }),
+    run({ origin: null }),
+    run({ passed: 0, origin: null, isGuardrail: true }),
+    run({ passed: 0, origin: "evaluate" }),
+  ];
+}
+
+const conversationMonitorId = `${tenantId}-conversation`;
+
+/** One conversation judged three times on one day: failed, failed, then passed. */
+function conversationSeeds(): SeededEvaluation[] {
+  const at = currentStartMs + DAY_MS + DAY_MS / 2;
+  return [0, 0, 1].map((passed, minute) => ({
+    traceId: `${conversationMonitorId}-trace-${generate("test").toString()}`,
+    traceOccurredAtMs: at,
+    scheduledAtMs: at + minute * 60_000,
+    evaluatorId: conversationMonitorId,
+    score: null,
+    passed,
+    origin: "online",
+    conversationId: "conversation-1",
+  }));
+}
+
 describe.skipIf(!clickHouseUrl)("online evaluation monitor performance", () => {
   beforeAll(async () => {
     clickHouse = await startMigratedClickHouse();
@@ -136,6 +178,8 @@ describe.skipIf(!clickHouseUrl)("online evaluation monitor performance", () => {
           previousStartMs,
         }),
         ...categorySeeds(),
+        ...callerSeeds(),
+        ...conversationSeeds(),
       ],
     });
     const routed = countingQueryClient(clickHouse);
@@ -190,6 +234,34 @@ describe.skipIf(!clickHouseUrl)("online evaluation monitor performance", () => {
         previous: null,
       },
     ]);
+  }, 60_000);
+
+  /** @scenario "An online evaluation's chart leaves out evaluate and guardrail calls under its id" */
+  it("counts only the monitor's own online runs, as its results list does", async () => {
+    const performance = await readPerformance([{ id: callerMonitorId, isGuardrail: true }]);
+
+    expect(performance).toEqual([
+      { monitorId: callerMonitorId, metric: "pass_rate", points: [1], current: 1, previous: null },
+    ]);
+  }, 60_000);
+
+  /** @scenario "The Online Evaluations trend counts a conversation-level monitor's latest result per conversation" */
+  it("counts only the conversation's latest run for a conversation-level monitor", async () => {
+    const latest = await readPerformance([
+      { id: conversationMonitorId, isGuardrail: true, latestPerConversation: true },
+    ]);
+    const every = await readPerformance([{ id: conversationMonitorId, isGuardrail: true }]);
+
+    expect(latest).toEqual([
+      {
+        monitorId: conversationMonitorId,
+        metric: "pass_rate",
+        points: [1],
+        current: 1,
+        previous: null,
+      },
+    ]);
+    expect(every[0]?.current).toBeCloseTo(1 / 3, 5);
   }, 60_000);
 
   /** @scenario "A classifier's stored results read as a distribution" */
