@@ -114,6 +114,7 @@ test_prod_and_ha_give_redis_three_gibibytes() {
 test_no_profile_ceiling_under_the_default() {
   expect_maxmemory "size-minimal at least the default" 268435456 -f "$overlays/size-minimal.yaml"
   expect_maxmemory "size-dev holds an evaluation backlog" 536870912 -f "$overlays/size-dev.yaml"
+  expect_maxmemory "values-local matches size-dev" 536870912 -f examples/values-local.yaml
 }
 
 # @scenario "Both ways of starting Redis carry the ceiling"

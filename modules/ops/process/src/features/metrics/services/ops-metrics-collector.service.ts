@@ -290,9 +290,9 @@ export class OpsMetricsCollectorService {
   }
 
   /**
-   * One cycle: win the lease or stand down, scan, fold the deltas into the window, then publish.
-   * A pod that does not hold the lease pays for nothing — the early return is the whole saving,
-   * since otherwise every pod would still scan and merely skip the write.
+   * One cycle: every pod reads Redis INFO and reports its memory, then only the lease holder
+   * scans, folds the deltas into the window and publishes. The scan is the costly part, so a pod
+   * without the lease returns before it.
    */
   async collect(): Promise<void> {
     if (this.isCollecting) {

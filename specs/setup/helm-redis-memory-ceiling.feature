@@ -35,6 +35,7 @@ Feature: The bundled Redis refuses writes at a memory ceiling instead of being k
       When the chart renders
       Then the minimal profile's ceiling is 268435456 bytes, the chart default
       And the dev profile's ceiling is 536870912 bytes
+      And the local Kind values, a copy of the dev profile, have the same ceiling
       # Redis holds every queued job. A dogfood with 150 online evaluation
       # monitors filled a 128MiB ceiling in about 20 minutes (~36KiB per trace
       # behind); 512MiB holds ~14k traces behind at that load.

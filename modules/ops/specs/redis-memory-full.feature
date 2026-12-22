@@ -20,3 +20,10 @@ Feature: A Redis at its memory ceiling is reported, not left to stall the pipeli
     When a sample finds it full
     Then the writer logs an error naming how to make room
     And it logs again only after five minutes while Redis stays full
+
+  @unit
+  Scenario: A full Redis is reported by a pod whose lease write it refuses
+    Given Redis is at its ceiling and refuses the write that claims the metrics lease
+    When a pod runs its metrics cycle
+    Then the pod logs the Redis-full error and sets the memory ratio gauge
+    And it scans no queue
