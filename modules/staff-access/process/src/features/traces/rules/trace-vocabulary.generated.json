@@ -1620,6 +1620,7 @@
     "WorkflowStudioEventInvalidError",
     "WorkflowVersionNotFoundError",
     "WorkflowVersionRequiredError",
+    "WorkflowVersionTakenError",
     "ZodError"
   ],
   "errorCodes": [
@@ -2909,7 +2910,8 @@
     "workflow_optimization_removed",
     "workflow_result_too_large",
     "workflow_version_not_found",
-    "workflow_version_required"
+    "workflow_version_required",
+    "workflow_version_taken"
   ],
   "restRoutes": [
     "ALL /.well-known/oauth-authorization-server",
