@@ -64,10 +64,11 @@ func prTree(t *testing.T, edit func(name, content string) string) string {
 		fmt.Fprintf(&results, "            %s=${{ needs.app.result }}\n", context)
 	}
 	write(PRWorkflowFile, "name: pr\non:\n  pull_request:\njobs:\n  changes:\n    outputs:\n"+outputs.String()+calls.String()+
-		"  ci-complete:\n    steps:\n      - env:\n          RESULTS: >-\n"+results.String()+
+		"  format:\n    uses: ./"+FormatWorkflow+"\n  ci-complete:\n    needs: [changes, format]\n    steps:\n      - env:\n          RESULTS: >-\n"+results.String()+
 		"          CHANGES: ${{ needs.changes.result }}\n"+
 		"        run: case \"$result\" in success | skipped) state=success ;; esac; [ \"$CHANGES\" = success ] || state=failure\n"+
 		"      - uses: re-actors/alls-green@v1\n        with:\n          allowed-skips: "+strings.TrimSuffix(skips.String(), ", ")+"\n")
+	write(FormatWorkflow, "on:\n  workflow_call:\n  push:\n    branches: [main]\njobs:\n  oxfmt:\n    steps:\n      - run: pnpm format:check\n")
 	filters, err := PRFilters(root)
 	require.NoError(t, err)
 	write(PRFiltersFile, filters)

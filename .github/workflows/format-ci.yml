@@ -1,0 +1,62 @@
+# The whole repository's format check, on every pull request, in the merge
+# queue and on every push to main. It has no path filter: a check that skips
+# the paths a change touched lets unformatted files into main, and every later
+# pull request fails on them. ci-complete in pr.yml requires it.
+# Spec: specs/ci/format-check.feature
+name: format-ci
+
+on:
+  # Pull requests and the merge queue reach this through pr.yml.
+  workflow_call:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: format-ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  oxfmt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Drops docs/ media. See LEAN CHECKOUT at the top of langwatch-app-ci.yml.
+          sparse-checkout: |
+            /*
+            !/docs/media/
+            !/docs/images/
+          sparse-checkout-cone-mode: false
+
+      # Not setup-pnpm-node: it restores the whole workspace's pnpm store, and
+      # this job needs the root package's own tools only.
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
+        with:
+          version: 12.6.0
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6
+        with:
+          node-version: "24.22.1"
+          package-manager-cache: false
+      - name: Install the root package's tools
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter @langwatch/workspace
+
+      # On a format failure, print the fix as a diff so it can be applied by hand.
+      - name: Oxfmt (blocking)
+        run: |
+          if pnpm format:check; then exit 0; fi
+          format_ok=1
+          pnpm format || format_ok=0
+          git --no-pager diff --stat || true
+          git --no-pager diff | head -n 2000 || true
+          git checkout -- . || true
+          test -z "$(git status --porcelain)" || { git status --porcelain; echo "::error::could not restore the worktree after pnpm format"; exit 1; }
+          if [ "$format_ok" = 0 ]; then echo "::error::pnpm format failed, so there is no fix diff to show; run it locally"; exit 1; fi
+          echo "::error::oxfmt found unformatted files; the diff above is the fix (cut at 2000 lines)"
+          exit 1

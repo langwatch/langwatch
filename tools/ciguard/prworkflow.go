@@ -61,6 +61,7 @@ type prFile struct {
 }
 
 type prJob struct {
+	Needs       yaml.Node         `yaml:"needs"`
 	If          string            `yaml:"if"`
 	Uses        string            `yaml:"uses"`
 	Outputs     map[string]string `yaml:"outputs"`
@@ -222,7 +223,12 @@ func PRWorkflow(repoRoot string) ([]string, error) {
 		return nil, err
 	}
 
-	return append(problems, early...), nil
+	format, err := formatProblems(repoRoot, pr)
+	if err != nil {
+		return nil, err
+	}
+
+	return slices.Concat(problems, early, format), nil
 }
 
 // callProblems: pr.yml calls the check on its own key, forced true in the

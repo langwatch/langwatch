@@ -129,6 +129,12 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node --experimental-strip-types .github/scripts/pr-token-usage.ts
 
+  # No `needs` and no `if`: every pull request and merge queue run checks the
+  # whole repository's formatting, whatever paths it touches.
+  # Spec: specs/ci/format-check.feature
+  format:
+    uses: ./.github/workflows/format-ci.yml
+
   # A Dependabot bump of Go modules or Docker images changes no TypeScript:
   # go-ci, go-services and the image builds cover it, so the app suites and
   # e2e are skipped for it. A github-actions bump still runs app, the main
@@ -220,6 +226,7 @@ jobs:
       [
         changes,
         checks,
+        format,
         app,
         e2e,
         nlp,
