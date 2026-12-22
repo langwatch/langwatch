@@ -673,6 +673,65 @@ describe("PullRequestUsageService", () => {
     });
   });
 
+  describe("given a session whose subagent drove a branch in another repository", () => {
+    const branchRepository = (repositoryName: string, branch: string) => ({
+      repositoryHost: "github.com",
+      repositoryOwner: "acme",
+      repositoryName,
+      branch,
+    });
+    const gadgetsPullRequest = pullRequestRow({
+      prNumber: 4,
+      repositoryFullName: "acme/gadgets",
+      headBranch: "feat/sub",
+      htmlUrl: "https://github.com/acme/gadgets/pull/4",
+    });
+    function subagentSession() {
+      return personalServiceWith({
+        pullRequests: [gadgetsPullRequest],
+        findAllByBranches: findAllByBranchesLike([gadgetsPullRequest]),
+        personalSessions: [
+          personalSessionRow({
+            sessionId: "mine",
+            gitBranch: "main",
+            gitBranches: ["main", "feat/sub"],
+            gitBranchRepositories: [
+              branchRepository("widgets", "main"),
+              branchRepository("gadgets", "feat/sub"),
+            ],
+          }),
+        ],
+        organizationSessions: [
+          sessionRow({ sessionId: "mine", gitBranch: "main", gitBranches: ["main", "feat/sub"] }),
+        ],
+        modelTotals: [
+          stampedTotalsRow({ sessionId: "mine", repositoryName: "gadgets", branch: "feat/sub" }),
+        ],
+      });
+    }
+
+    /** @scenario "The pull requests page lists a subagent's pull request in another repository" */
+    it("lists the pull request in the repository the branch was declared in", async () => {
+      const { service } = subagentSession();
+
+      const usage = await service.getForPersonalProject(PERSONAL_QUERY);
+
+      expect(usage.rows.map((row) => `${row.repositoryFullName}#${row.prNumber}`)).toEqual([
+        "acme/gadgets#4",
+      ]);
+      expect(usage.rows[0]?.totalTokens).toBe(180);
+    });
+
+    /** @scenario "The pull requests page lists a subagent's pull request in another repository" */
+    it("does not also count the session as unlinked work in its own repository", async () => {
+      const { service } = subagentSession();
+
+      const usage = await service.getForPersonalProject(PERSONAL_QUERY);
+
+      expect(usage.unlinked).toEqual([]);
+    });
+  });
+
   describe("given a personal session that drove two branches", () => {
     /** @scenario "The personal page discovers pull requests from every branch a session drove" */
     it("lists a row for each branch's pull request, not only the last one", async () => {

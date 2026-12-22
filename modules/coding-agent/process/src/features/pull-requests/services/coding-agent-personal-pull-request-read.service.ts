@@ -94,16 +94,22 @@ export class CodingAgentPersonalPullRequestReadService {
       organizationId,
       sessions.map((session) => session.agent),
     );
+    const found = [];
     for (const group of groups) {
-      const found = await this.personalGroupRows({
-        group,
-        query,
-        organizationId,
-        toMs,
-        nonBillableAgents,
-      });
-      rows.push(...found.rows);
-      unlinked.push(...found.unlinked);
+      found.push(await this.personalGroupRows({ group, query, organizationId, toMs }));
+    }
+    // A session priced under a pull request in any repository is not unlinked work in its own.
+    const linked = new Set(found.flatMap((each) => [...each.linkedSessionIds]));
+    for (const each of found) {
+      rows.push(...each.rows);
+      unlinked.push(
+        ...(await this.unlinkedGroupRows({
+          group: each.group,
+          linked,
+          organizationId,
+          nonBillableAgents,
+        })),
+      );
     }
 
     return codingAgentPersonalPullRequestUsageSchema.parse({ rows, unlinked });
@@ -293,11 +299,13 @@ export class CodingAgentPersonalPullRequestReadService {
     };
     organizationId: string;
     toMs: number;
-    nonBillableAgents: ReadonlySet<string>;
-  }): Promise<{ rows: unknown[]; unlinked: unknown[] }> {
-    const { group, query, organizationId, toMs, nonBillableAgents } = input;
+  }): Promise<{
+    group: CodingAgentPersonalRepositoryGroup;
+    rows: unknown[];
+    linkedSessionIds: ReadonlySet<string>;
+  }> {
+    const { group, query, organizationId, toMs } = input;
     const rows: unknown[] = [];
-    const unlinked: unknown[] = [];
     const queriedBranches = [...new Set(group.sessions.flatMap((session) => session.headBranches))];
     const pullRequests = await this.dependencies.github.findAllByBranches({
       organizationId,
@@ -341,24 +349,32 @@ export class CodingAgentPersonalPullRequestReadService {
       );
     }
 
-    const unmatched = group.sessions.filter((session) => !assignments.has(session.sessionId));
+    return { group, rows, linkedSessionIds: new Set(assignments.keys()) };
+  }
+
+  /** The group's own sessions no pull request in any repository took, by branch. */
+  private async unlinkedGroupRows(input: {
+    group: CodingAgentPersonalRepositoryGroup;
+    linked: ReadonlySet<string>;
+    organizationId: string;
+    nonBillableAgents: ReadonlySet<string>;
+  }): Promise<unknown[]> {
+    const unmatched = input.group.sessions.filter(
+      (session) => session.isOwnRepository && !input.linked.has(session.sessionId),
+    );
     if (unmatched.length === 0) {
-      return { rows, unlinked };
+      return [];
     }
 
     const repoCovered = await this.dependencies.github.coversRepository({
-      organizationId,
-      repositoryFullName: group.repositoryFullName,
+      organizationId: input.organizationId,
+      repositoryFullName: input.group.repositoryFullName,
     });
-    unlinked.push(
-      ...this.dependencies.personalValues.unlinkedRows({
-        group,
-        sessions: unmatched,
-        repoCovered,
-        nonBillableAgents,
-      }),
-    );
-
-    return { rows, unlinked };
+    return this.dependencies.personalValues.unlinkedRows({
+      group: input.group,
+      sessions: unmatched,
+      repoCovered,
+      nonBillableAgents: input.nonBillableAgents,
+    });
   }
 }

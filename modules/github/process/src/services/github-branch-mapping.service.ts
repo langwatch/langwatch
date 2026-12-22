@@ -256,10 +256,9 @@ export class GithubBranchMappingService {
     error: unknown,
     origin: BranchMappingOrigin,
   ): Promise<void> {
+    // Any failure backs off, so a branch GitHub keeps failing is not re-asked on every sweep.
     if (!(error instanceof GithubRateLimitedError)) {
       logger.warn({ error, ...scope }, "branch pull-request mapping failed");
-
-      return;
     }
 
     const now = Temporal.Instant.fromEpochMilliseconds(nowMs(this.deps));
