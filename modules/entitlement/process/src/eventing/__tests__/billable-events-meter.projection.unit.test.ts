@@ -2,7 +2,10 @@
  * The meter key each billable event is counted under.
  * @see ../../../../specs/usage-counting.feature
  */
-import { EVALUATION_REPORTED_EVENT_TYPE } from "@langwatch/evaluation-contract";
+import {
+  EVALUATION_DAILY_CAP_SKIP_REASON,
+  EVALUATION_REPORTED_EVENT_TYPE,
+} from "@langwatch/evaluation-contract";
 import { createTenantId, type Event, EventUtils } from "@langwatch/eventing";
 import { CANONICAL_LOG_RECORD_RECEIVED_EVENT_TYPE } from "@langwatch/log-contract";
 import { METRIC_DATA_POINT_RECEIVED_EVENT_TYPE } from "@langwatch/metric-contract";
@@ -218,6 +221,26 @@ describe("BillableEventsMeterProjection on evaluation results", () => {
 
     expect(projection.map(online({}))).toMatchObject({ tenantId: "project_a" });
     expect(projection.map(online({ systemCreated: false }))).not.toBeNull();
+  });
+
+  /** @scenario "A trace skipped by the daily cap is not a billable event" */
+  it("records nothing for a daily cap skip and bills a judged result of the same monitor", () => {
+    const projection = BillableEventsMeterProjection.create(
+      MemoryBillableEventsMeterAppendStore.create(),
+    ).build();
+    const result = (data: Record<string, unknown>) =>
+      eventOf({
+        type: EVALUATION_REPORTED_EVENT_TYPE,
+        data: { evaluationId: "eval_capped", origin: "online", ...data },
+        idempotencyKey: "project_a:eval_capped",
+        at: "2026-11-12T14:00:00Z",
+      });
+
+    expect(
+      projection.map(result({ status: "skipped", reason: EVALUATION_DAILY_CAP_SKIP_REASON })),
+    ).toBeNull();
+    expect(projection.map(result({ status: "processed", passed: true }))).not.toBeNull();
+    expect(projection.map(result({ status: "skipped", reason: "no_content" }))).not.toBeNull();
   });
 });
 

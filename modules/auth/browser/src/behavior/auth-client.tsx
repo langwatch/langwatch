@@ -89,7 +89,7 @@ function sessionStatusOf({
   return hasData ? "authenticated" : "unauthenticated";
 }
 
-type SessionStatus = "loading" | "authenticated" | "unauthenticated";
+export type SessionStatus = "loading" | "authenticated" | "unauthenticated";
 
 interface UseSessionOptions {
   required?: boolean;

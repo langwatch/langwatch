@@ -61,6 +61,14 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     And a label outside the categories records an error, not a verdict
     And the model provider's own suite proves such a schema and deadline reach the model call
 
+  # A rerun of the same trace drifted at the provider's default temperature (a score moved by 0.13
+  # across five reruns, a wrong answer passed one time in three); at temperature 0 it did not.
+  @unit
+  Scenario: The judge asks for a deterministic verdict
+    When a pass/fail, a score and a category judge each run
+    Then each judgeStructured request asks for a deterministic verdict
+    And the model provider's own suite proves that runs at temperature 0 only where the model accepts one
+
   @unit
   Scenario: A category judge lists its categories and may only answer one of them
     Given a category judge with the categories "solved" and "unsolved"
@@ -160,6 +168,13 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Given a score judge
     When it answers 0.7
     Then the run records the score 0.7 and no pass or fail
+
+  @unit
+  Scenario: A score judge that answers its number as text still records the score
+    Given a score judge whose model sends the score as the text "7", as gpt-6-luna on Bedrock does
+    When it answers
+    Then the run records the score 7 rather than an error
+    And the schema the model is sent still names the score as a number
 
   @unit
   Scenario: The judge's justification and cost are recorded on the run

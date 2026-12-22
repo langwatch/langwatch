@@ -451,6 +451,26 @@ describe("FollowUpActionsBlock", () => {
       ]);
     });
 
+    /** @scenario "The alert offers the average score beside the pass rate" */
+    it("saves an average score alert under its line over its window", async () => {
+      const { registered } = renderBlock();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "When" }), "score");
+      const line = screen.getByRole("textbox", { name: "Average score line" });
+      await userEvent.clear(line);
+      await userEvent.type(line, "0.7");
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "over" }), "1440");
+
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+      expect(reads.save.mock.calls[0]?.[0].actions).toEqual([
+        expect.objectContaining({
+          query: expect.stringContaining("avg(Score) AS value"),
+          valueAlert: expect.objectContaining({ operator: "lt", threshold: 0.7, timePeriod: 1440 }),
+        }),
+      ]);
+    });
+
     /** @scenario "Clearing every tick of a held draft saves nothing and forgets the draft" */
     it("opens with nothing ticked once the held draft was saved with every tick cleared", async () => {
       reads.slack = [];

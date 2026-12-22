@@ -218,3 +218,22 @@ func TestProbe_InvalidConversationIDReturns422(t *testing.T) {
 		t.Errorf("error type = %q, want %q", got, domain.ErrInvalidConversationID)
 	}
 }
+
+func TestTurnState_ReportsAHeldTurn(t *testing.T) {
+	router := newTestRouter(&stubPool{heldTurn: "turn-1"})
+	for turnID, want := range map[string]string{"turn-1": "held", "turn-2": "unknown"} {
+		rec := post(t, router, "/worker/turn-state", `{"conversationId":"c1","turnId":"`+turnID+`","projectId":"project-1"}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+		var resp struct {
+			State string `json:"state"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("turn-state response not JSON: %v (%q)", err, rec.Body.String())
+		}
+		if resp.State != want {
+			t.Errorf("%s: state = %q, want %q", turnID, resp.State, want)
+		}
+	}
+}

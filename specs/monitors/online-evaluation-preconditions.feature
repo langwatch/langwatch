@@ -3,26 +3,12 @@ Feature: Online Evaluation Preconditions Renewal
   I want powerful preconditions using the same filters available across LangWatch
   So that evaluations only run on relevant traces
 
-  # 14 of 21 scenarios bound to preconditions.unit.test.ts,
-  # precondition-matchers.unit.test.ts, preconditionFieldUtils.unit.test.ts, and
-  # OnlineEvaluationDrawer.preconditions.integration.test.tsx (per AUDIT_MANIFEST.md).
-  # Remaining 7 @unimplemented scenarios:
-  # - "Origin is application matches only explicit application origin": DELETE per
-  #   manifest (contradicts impl: normalizePreconditionTraceData defaults
-  #   undefined origin to "application")
-  # - "Sentiment filter": DELETE per manifest (no sentiment.input_sentiment matcher
-  #   in PRECONDITION_FIELD_MATCHERS — field not implemented)
-  # - "Migration adds origin precondition": KEEP per manifest, no migration test exists
-  # - "Nested key with contains rule": KEEP — metadata.value/contains backend
-  #   logic not yet covered by a unit test
-  # - "Clicking add precondition expands":
-  #   covered by drawer integration test "expands the form showing the origin row"
-  # - "All preconditions must pass": UPDATE — scenario's "no origin" branch
-  #   contradicts default-application semantics
-  # - "Evaluation trigger passes all trace attributes": KEEP, covered partially
-  #   by buildPreconditionTraceDataFromCommand tests
-  # Aspirational pending DELETE/UPDATE rewrites and KEEP test additions tracked
-  # in PR #3458.
+  # 22 of 26 scenarios bound. Remaining 4 @unimplemented scenarios:
+  # - "Nested key filter": metadata.value/contains backend logic has no unit test yet
+  # - "Sentiment filter": no sentiment.input_sentiment matcher in PRECONDITION_FIELD_MATCHERS
+  # - "Migration adds origin precondition": no migration test exists
+  # - "Clicking add precondition expands": covered by the drawer integration test
+  #   "expands the form showing the origin row", not bound yet
 
   Background:
     Given I am logged in to a project
@@ -155,6 +141,22 @@ Feature: Online Evaluation Preconditions Renewal
     When a trace arrives with no "environment" metadata
     Then the precondition fails
 
+  @unit
+  Scenario: A metadata key decides the preview and the run the same way
+    Given a precondition: metadata.value key="plan" is "pro"
+    And a stored trace whose metadata shows plan "pro", sent as metadata or as a resource attribute
+    When Try it out checks a sample of that trace
+    Then the sample passes
+    When the trace settles and the online evaluation is offered it
+    Then the online evaluation runs on it
+
+  @unit
+  Scenario: The run reads a trace's custom metadata the way the trace's metadata shows it
+    Given the attributes a trace folded
+    Then the custom metadata the run matches holds the same keys and values as the trace's own metadata, without its reserved fields
+    And every key sent as metadata, internal-looking names such as "langwatch.team" included, still matches in the run
+    And the preview matches at least every trace the run matches
+
   @unit @unimplemented
   Scenario: Nested key filter - metadata.value with contains rule
     Given a precondition: metadata.value key="deployment_tag" contains "canary"
@@ -260,7 +262,7 @@ Feature: Online Evaluation Preconditions Renewal
   # Event Sourcing Pipeline Data Flow
   # ────────────────────────────────────────────
 
-  @unit @unimplemented
+  @unit
   Scenario: Evaluation trigger passes all trace attributes for precondition matching
     Given a trace arrives via event sourcing
     Then the executeEvaluation command includes all trace summary data needed for precondition evaluation

@@ -4,12 +4,21 @@ import type { TopicWindowClusteringResult } from "@langwatch/topic-contract";
 
 import type { EvaluationTopics } from "../../../channels/evaluation-topics.channel.ts";
 import type { BatchWindow } from "../../../rules/evaluation-batch.rules.ts";
+import { TOPIC_WINDOW_FAILED } from "../../../rules/evaluation-topic-clustering.rules.ts";
 import type { EvaluationConfirmedOrganizationService } from "../../execution/services/evaluation-confirmed-organization.service.ts";
 import type { EvaluationCostService } from "../../execution/services/evaluation-cost.service.ts";
 import type {
   DailyCapHold,
   EvaluationDailyCapService,
 } from "../../execution/services/evaluation-daily-cap.service.ts";
+
+/** A topic clustering window's grouping failed; its window record reads the cause's reason. */
+export class TopicWindowFailedError extends Error {
+  constructor(readonly failure: unknown) {
+    super(failure instanceof Error ? failure.message : String(failure));
+    this.name = TOPIC_WINDOW_FAILED;
+  }
+}
 
 /** A topic clustering window's item, held until the whole window is grouped, and its text. */
 export type TopicItem = Readonly<{ item: ExecuteEvaluationCommandData; text: string }>;
@@ -98,10 +107,10 @@ export class EvaluationBatchTopicsService {
       });
     } catch (error) {
       await this.deps.dailyCap.release(hold);
-      throw error;
+      throw new TopicWindowFailedError(error);
     }
     await this.count({ hold, operationKey, first, costUsd: clustered.costUsd });
-    if (clustered.kind === "failed") throw clustered.error;
+    if (clustered.kind === "failed") throw new TopicWindowFailedError(clustered.error);
     if (clustered.kind === "too_few_texts") {
       const { count, minimum } = clustered;
       return {

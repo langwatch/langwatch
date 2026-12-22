@@ -79,6 +79,10 @@ export class HeartbeatTriggerRepository extends TriggerRepository {
     return unavailable();
   }
 
+  findLapsedSends(): Promise<Map<string, number>> {
+    return unavailable();
+  }
+
   eraseSendsOfTraces(): Promise<number> {
     return unavailable();
   }
