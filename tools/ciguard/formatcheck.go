@@ -49,23 +49,25 @@ func formatProblems(repoRoot string, pr *prFile) ([]string, error) {
 func formatJobProblems(called *prFile) []string {
 	for _, name := range slices.Sorted(maps.Keys(called.Jobs)) {
 		job := called.Jobs[name]
-		for _, step := range job.Steps {
-			if !runsFormat.MatchString(step.Run) {
-				continue
-			}
-			if job.If != "" || !job.Needs.IsZero() || step.If != "" {
-				return []string{fmt.Sprintf("%s: job %s and its format step must have no if and no needs", FormatWorkflow, name)}
-			}
-
-			if job.Tolerates != nil || step.Tolerates != nil {
-				return []string{fmt.Sprintf("%s: job %s and its format step must not set continue-on-error", FormatWorkflow, name)}
-			}
-
-			return nil
+		i := slices.IndexFunc(job.Steps, func(step prStep) bool { return runsFormat.MatchString(step.Run) })
+		if i >= 0 {
+			return formatStepProblems(name, job, job.Steps[i])
 		}
 	}
 
 	return []string{FormatWorkflow + ": no job runs " + formatCommand}
+}
+
+func formatStepProblems(name string, job prJob, step prStep) []string {
+	var problems []string
+	if job.If != "" || !job.Needs.IsZero() || step.If != "" {
+		problems = append(problems, fmt.Sprintf("%s: job %s and its format step must have no if and no needs", FormatWorkflow, name))
+	}
+	if job.Tolerates != nil || step.Tolerates != nil {
+		problems = append(problems, fmt.Sprintf("%s: job %s and its format step must not set continue-on-error", FormatWorkflow, name))
+	}
+
+	return problems
 }
 
 // pushesMainUnfiltered: the push trigger names main and filters nothing else.
