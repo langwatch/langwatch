@@ -183,6 +183,38 @@ describe("ModelProviderEvaluatorModelEnvService", () => {
     });
   });
 
+  describe("given an embeddings model on an evaluator with generation settings", () => {
+    /** @scenario "An embeddings model is sent no generation parameters" */
+    it("sends the judge's settings to the judge only", async () => {
+      const settings = { max_tokens: 2048, temperature: 0.7, top_p: 1 };
+      const bedrock = provider({
+        provider: "bedrock",
+        models: ["anthropic.claude-haiku"],
+        embeddingsModels: ["amazon.titan-embed-text-v2:0"],
+      });
+
+      const embeddings = await service({ bedrock }).prepare({
+        ...base,
+        embeddings: true,
+        model: "bedrock/amazon.titan-embed-text-v2:0",
+        settings,
+      });
+      const judge = await service({ bedrock }).prepare({
+        ...base,
+        model: "bedrock/anthropic.claude-haiku",
+        settings,
+      });
+
+      expect(
+        Object.keys(embeddings.env).filter((key) => /max_tokens|temperature|top_p/.test(key)),
+      ).toEqual([]);
+      expect(judge.env).toMatchObject({
+        X_LITELLM_max_tokens: "2048",
+        X_LITELLM_temperature: "0.7",
+      });
+    });
+  });
+
   describe("given a model call that goes through nlpgo's proxy", () => {
     it("prefixes the proxied parameters and hands back the headers langevals needs", async () => {
       const headers = { "X-LangWatch-Engine-Proxy": "http://nlp/go/proxy/v1" };

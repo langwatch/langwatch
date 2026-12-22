@@ -58,3 +58,10 @@ Feature: Mistral model provider
   Scenario: A Mistral 5 call is priced at the EU endpoint rate
     When a span for "mistral/mistral-5-nano" or "mistral/mistral-5-flash" reports its token usage
     Then its cost uses Mistral's list price plus 10 percent
+
+  @unit
+  Scenario: A streamed Mistral reply keeps its first words
+    Given Mistral streams a reply whose first chunks carry the content as a list of thinking and text parts
+    When the gateway streams a chat completion from it
+    Then the caller receives every word of the reply, the first ones included
+    And the thinking text arrives as reasoning, not as reply content

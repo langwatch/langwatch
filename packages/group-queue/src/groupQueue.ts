@@ -53,6 +53,7 @@ import {
   GroupQueueConfigurationError,
   GroupQueueError,
   HandBackGroupQueueError,
+  isRedisOutOfMemory,
   QueueStagingClosedError,
   TenantBacklogFullError,
 } from "./errors.ts";
@@ -142,6 +143,9 @@ import {
   WORKER_LIVENESS_REFRESH_MS,
 } from "./scripts.ts";
 import { TransientBlobStoreError } from "./tieredBlobStore.ts";
+
+const REDIS_OUT_OF_MEMORY_NEXT =
+  "raise the Redis memory limit (chart: redis.master.resources.limits.memory) or let the backlog drain";
 
 /** Mutable state shared across one dispatch's bisection descent. */
 interface BisectionDispatchState {
@@ -2201,6 +2205,20 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     const error = err instanceof Error ? err : new Error(String(err));
     const decision = this.failureDecision(err);
     const isRetryable = decision.retryable;
+    // Logged before any Redis write below, which a full Redis refuses too.
+    if (isRedisOutOfMemory(error)) {
+      this.logger.error(
+        {
+          queueName: this.queueName,
+          groupId,
+          stagedJobId: job.stagedJobId,
+          attempt,
+          error,
+          next: REDIS_OUT_OF_MEMORY_NEXT,
+        },
+        "Job failed: Redis is out of memory and refuses writes, so queued work stalls",
+      );
+    }
 
     // The batch stores its fold state only once, at the very end, so a
     // failure means nothing was persisted for the drained siblings.

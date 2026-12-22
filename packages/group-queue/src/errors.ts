@@ -173,6 +173,18 @@ export function defaultFailureDecision(error: unknown): GroupQueueFailureDecisio
   };
 }
 
+const REDIS_OUT_OF_MEMORY = /\bOOM command not allowed\b/;
+
+/** Redis refusing a write past its `maxmemory` under `noeviction`, anywhere in the cause chain. */
+export function isRedisOutOfMemory(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; current instanceof Error && depth < 5; depth++) {
+    if (REDIS_OUT_OF_MEMORY.test(current.message)) return true;
+    current = current.cause;
+  }
+  return false;
+}
+
 export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
