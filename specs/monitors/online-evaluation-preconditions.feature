@@ -73,6 +73,15 @@ Feature: Online Evaluation Preconditions Renewal
     And a field added to the editor without a case in the agreement test fails that test
 
   @unit
+  Scenario: A regex on a list field tests its JSON form, as stored monitors ran
+    Given a trace whose spans used the model "gpt-6-luna"
+    When a precondition says spans.model matches_regex "luna$"
+    Then the precondition fails, because the list is tested as the text ["gpt-6-luna"]
+    When a precondition says spans.model matches_regex "luna"
+    Then the precondition passes
+    And the preview and the run on the worker give the same answer
+
+  @unit
   Scenario: Try it out reads a sample trace's own events for an event precondition
     Given a sample trace that carries a thumbs_up_down event with a vote metric
     And a precondition: events.metrics.key is "vote" for event type "thumbs_up_down"
