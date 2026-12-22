@@ -24,6 +24,12 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     And the project's Topic rows are untouched
 
   @unit
+  Scenario: Moved evaluations run spread across the UTC day, not all at once
+    Given 2,400 projects moved to topic clustering evaluations
+    When their daily run times are read
+    Then every hour of the UTC day holds some of them and no hour holds more than twice its share
+
+  @unit
   Scenario: A project whose traces carry conversation ids is grouped per conversation
     Given traces of the last 30 days carry a conversation id
     When the step moves the project

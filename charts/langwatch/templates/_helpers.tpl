@@ -390,7 +390,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/* Validate NextAuth OAuth provider secrets */}}
-{{- $oauthProviders := list "auth0" "azureAd" "cognito" "github" "gitlab" "google" "okta" "onelogin" "oidc" }}
+{{- $oauthProviders := list "auth0" "azureAd" "claude" "cognito" "github" "gitlab" "google" "okta" "onelogin" "oidc" }}
 {{- range $provider := $oauthProviders }}
   {{- $providerConfig := index $.Values.app.nextAuth.providers $provider }}
   {{- if $providerConfig }}
@@ -2158,6 +2158,10 @@ here, once, by name, so both consuming templates agree.
 - name: INTERNAL_ROUTES_EXTRA_NETWORKS
   value: {{ . | quote }}
 {{- end }}
+{{- with .Values.app.internalRoutesNetworks }}
+- name: INTERNAL_ROUTES_NETWORKS
+  value: {{ . | quote }}
+{{- end }}
 
 # Content-hashed asset base (ADR-086). Empty by default → assets are
 # served same-origin from the pod. Set to a commit-prefixed CDN base
@@ -2336,13 +2340,14 @@ here, once, by name, so both consuming templates agree.
 {{- end }}
 {{- end }}
 
-# NextAuth - SSO OAuth providers (auth0, azureAd, cognito, github,
-# gitlab, google, okta, onelogin, oidc).
+# NextAuth - SSO OAuth providers (auth0, azureAd, claude, cognito,
+# github, gitlab, google, okta, onelogin, oidc).
 # These are this chart's values keys, which map to env prefixes; the
 # provider id the app selects on is app.nextAuth.provider.
 {{- $oauthProviders := list
   (dict "key" "auth0"    "prefix" "AUTH0"    "fields" (list "clientId" "clientSecret" "issuer"))
   (dict "key" "azureAd"  "prefix" "AZURE_AD" "fields" (list "clientId" "clientSecret" "tenantId"))
+  (dict "key" "claude"   "prefix" "CLAUDE"   "fields" (list "clientId" "clientSecret"))
   (dict "key" "cognito"  "prefix" "COGNITO"  "fields" (list "clientId" "clientSecret" "issuer"))
   (dict "key" "github"   "prefix" "GITHUB"   "fields" (list "clientId" "clientSecret"))
   (dict "key" "gitlab"   "prefix" "GITLAB"   "fields" (list "clientId" "clientSecret"))

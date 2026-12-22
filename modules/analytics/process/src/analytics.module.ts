@@ -100,6 +100,14 @@ export const analyticsProcessModule: PublishedProcessModule<
         "Runs the upgrade so the LangWatchQL reconciler adds TemplateId and TemplateVersion to the evaluators view.",
       run: async () => ({ reconciler: "langwatchql" }),
     }),
+    defineMigrationStep({
+      id: "analytics:reprovision-lwql-batch-evaluation-nullable-results",
+      kind: "data",
+      mode: "blocking",
+      description:
+        "Runs the upgrade so the LangWatchQL reconciler replaces the batch evaluations view with a nullable Score and Passed.",
+      run: async () => ({ reconciler: "langwatchql" }),
+    }),
   ])
   .withIdIndexes(ANALYTICS_ID_INDEXES, {
     after: ["evaluation:fill-second-id-indexes"],

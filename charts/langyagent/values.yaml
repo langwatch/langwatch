@@ -40,9 +40,16 @@ manager:
   maxWorkers: 20
   workerIdleMs: 600000 # 10 min — idle workers are reaped
   # Workers older than this are retired between turns (never mid-turn) and the
-  # next turn spawns a fresh one with a fresh session key. Keep it below the
-  # 6h session key lifetime.
-  workerMaxAgeMs: 18000000 # 5h
+  # next turn spawns a fresh one with a fresh session key. The manager cuts it
+  # down so age + maxTurnMs + readinessTimeoutMs + 5 min fits the 6h key: with
+  # the 4h maxTurnMs below, the 5h here becomes about 1h55m.
+  workerMaxAgeMs: 18000000 # 5h, cut down as above
+  # Longest one turn may run end to end, at most 4h (the control plane's
+  # admission window).
+  maxTurnMs: 14400000 # 4h
+  # A turn that produces nothing but heartbeats this long, with no tool call
+  # open, is stopped.
+  turnIdleMs: 1200000 # 20 min
   # How long to wait for a freshly-spawned worker to report ready before
   # aborting the spawn. Under gVisor (runsc), process/syscall startup is
   # materially slower than runc: a cold worker boot on the dev gVisor node

@@ -14,6 +14,7 @@ import {
 } from "@langwatch/instant-eval-contract";
 import { nowInstant, type Instant } from "@langwatch/time";
 
+import { INSTANT_EVAL_STALL_THRESHOLD_MS } from "../eventing/instant-eval-processing-data.process.ts";
 import type {
   InstantEvalJudgmentPage,
   InstantEvalJudgmentsRepository,
@@ -23,6 +24,7 @@ import type {
   InstantEvalRunRow,
 } from "../repositories/instant-eval-run.repository.ts";
 import { instantEvalWrittenWindow } from "../rules/instant-eval-judgments.rules.ts";
+import { instantEvalRunAsRead } from "../rules/instant-eval-run-stall.rules.ts";
 import { publishedInstantEvalStatus } from "../rules/instant-eval-run-status.rules.ts";
 import type { EvalResultsUsageService } from "./eval-results-usage.service.ts";
 
@@ -82,8 +84,8 @@ export class InstantEvalReadsService {
     return this.runs.findDailyRunCounts(input);
   }
 
-  /** The run, or the refusal naming the id that has none. */
-  async getRun({
+  /** The run as stored, before a stall reads it as failed: what cancellation decides on. */
+  async getStoredRun({
     projectId,
     runId,
   }: {
@@ -95,6 +97,22 @@ export class InstantEvalReadsService {
     return row;
   }
 
+  /** The run, or the refusal naming the id that has none. */
+  async getRun({
+    projectId,
+    runId,
+  }: {
+    projectId: string;
+    runId: string;
+  }): Promise<InstantEvalRunRow> {
+    const row = await this.getStoredRun({ projectId, runId });
+    return instantEvalRunAsRead({
+      row,
+      now: this.now(),
+      stallThresholdMs: INSTANT_EVAL_STALL_THRESHOLD_MS,
+    });
+  }
+
   /** The project's runs, newest first. Empty when it has none. */
   async findRuns(input: {
     projectId: string;
@@ -102,7 +120,11 @@ export class InstantEvalReadsService {
     before?: Instant;
     beforeId?: string;
   }): Promise<InstantEvalRunRow[]> {
-    return this.runs.findPage(input);
+    const now = this.now();
+    const rows = await this.runs.findPage(input);
+    return rows.map((row) =>
+      instantEvalRunAsRead({ row, now, stallThresholdMs: INSTANT_EVAL_STALL_THRESHOLD_MS }),
+    );
   }
 
   /** One page of the run's judgements. */
@@ -149,7 +171,14 @@ export class InstantEvalReadsService {
     runIds: readonly string[];
   }): Promise<InstantEvalRunProgress[]> {
     const rows = await Promise.all(runIds.map((runId) => this.runs.findById({ projectId, runId })));
-    return rows.filter(isRow).map(toProgress);
+    const now = this.now();
+    return rows
+      .filter(isRow)
+      .map((row) =>
+        toProgress(
+          instantEvalRunAsRead({ row, now, stallThresholdMs: INSTANT_EVAL_STALL_THRESHOLD_MS }),
+        ),
+      );
   }
 }
 

@@ -291,7 +291,7 @@ func New() *Recorder {
 
 	r.rateLimits = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "gateway_rate_limit_denied_total",
-		Help: "Requests denied by a gateway rate limit, by the dimension that tripped (rpm, rpd) and the virtual key.",
+		Help: "Requests denied by a gateway rate limit, by the dimension that tripped (rpm, rpd) and the virtual key; models_org_rpm counts the LangWatch models limit, keyed by organization.",
 	}, []string{"dimension", "vk_id"})
 
 	r.clientRejects = prometheus.NewCounterVec(prometheus.CounterOpts{

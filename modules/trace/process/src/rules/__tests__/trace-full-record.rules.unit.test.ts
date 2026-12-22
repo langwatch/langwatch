@@ -114,6 +114,7 @@ describe("Trace full-record mapper", () => {
         "metadata.model": "model-1",
         "metadata.models": '["model-1","model-0"]',
         "langwatch.reserved.model_metadata_stamped": "true",
+        "langwatch.reserved.origin_fallback": "rest_collector",
         "langwatch.reserved.log_record_count": "4",
       }),
     ).toEqual({

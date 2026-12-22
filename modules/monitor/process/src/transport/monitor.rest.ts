@@ -173,8 +173,7 @@ export function createMonitorsRest(): Readonly<{
 
       // `:create`, matching the tRPC twin the platform's own "create monitor"
       // button calls. `:manage` still satisfies this through the permission
-      // hierarchy, so no existing caller loses access. Deletion stays on
-      // `:manage` below, where the destructive line sits.
+      // hierarchy, so no existing caller loses access.
       .post("/", "postApiMonitors")
       .spends()
       .runsCode()
@@ -264,11 +263,10 @@ export function createMonitorsRest(): Readonly<{
         return { id: input.id, enabled: input.enabled };
       })
 
-      // Destruction deliberately stays at `:manage`.
       .delete("/:id", "deleteApiMonitorsById")
       .withAudit("monitors.delete")
       .withParams(monitorRestIdParamsSchema)
-      .withPermission("evaluations:manage")
+      .withPermission("evaluations:delete")
       .withConfirmation(monitorConfirmation("delete"))
       .withOutput(monitorRestDeletedSchema)
       .withDocs({
