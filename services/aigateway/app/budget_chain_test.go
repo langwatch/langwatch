@@ -10,7 +10,9 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/pkg/retry"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/budget"
+	"github.com/langwatch/langwatch/services/aigateway/app/pipeline"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
@@ -428,16 +430,38 @@ func TestDispatch_RefusedBeforeDialingReportsOnlyDialedProviders(t *testing.T) {
 				},
 			}
 			traces := &mockTraces{}
+			ctx := NewDispatchMetaContext(context.Background())
 
-			result, err := appWithRealBudget(provider, traces).HandleChat(
-				context.Background(), twoProviderBundle(), bytes.NewReader(testBody()), "gpt-4")
+			_, err := appWithRealBudget(provider, traces).HandleChat(
+				ctx, twoProviderBundle(), bytes.NewReader(testBody()), "gpt-4")
 
 			require.True(t, herr.IsCode(err, domain.ErrUnsupportedParameter), "got %v", err)
 			assert.Equal(t, tc.want, traces.lastParams.ModelProviderID,
 				"a credential the gateway refused before dialing never saw the request")
-			if result != nil {
-				assert.Equal(t, tc.want, result.Meta.DispatchedProviderID)
-			}
+			require.NotNil(t, DispatchMetaFrom(ctx))
+			assert.Equal(t, tc.want, DispatchMetaFrom(ctx).DispatchedProviderID())
 		})
 	}
+}
+
+// The provider label follows the last credential actually dialed, the same
+// one the trace names, not a later credential refused before dialing.
+// @scenario "A request refused before dialing attributes spend to no provider"
+func TestDispatchProvider_SkipsACredentialRefusedBeforeDialing(t *testing.T) {
+	creds := []domain.Credential{
+		{ID: "mp_primary", ProviderID: domain.ProviderOpenAI},
+		{ID: "mp_secondary", ProviderID: domain.ProviderAnthropic},
+	}
+	attempt := func(ctx context.Context, slot string) (string, error) {
+		if slot == "mp_primary" {
+			return "", &domain.UpstreamError{StatusCode: 503, Message: "down"}
+		}
+		return "", herr.New(ctx, domain.ErrUnsupportedParameter, nil)
+	}
+	_, el, _ := retry.Walk(context.Background(), retry.Options{}, []string{"mp_primary", "mp_secondary"}, attempt, classifyProviderError)
+	defer el.Release()
+
+	call := &pipeline.Call{Request: &domain.Request{}}
+	assert.Equal(t, string(domain.ProviderOpenAI), (&App{}).dispatchProvider(call, creds, el))
+	assert.Equal(t, "mp_primary", dispatchedSlotID(el))
 }

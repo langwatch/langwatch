@@ -301,7 +301,7 @@ func (a *App) dispatchProvider(call *pipeline.Call, creds []domain.Credential, e
 	}
 	events := el.Events()
 	for i := len(events) - 1; i >= 0; i-- {
-		if events[i].SlotID == "" {
+		if events[i].SlotID == "" || events[i].Reason == retry.ReasonNotDialed {
 			continue
 		}
 		return string(findCredential(creds, events[i].SlotID).ProviderID)
