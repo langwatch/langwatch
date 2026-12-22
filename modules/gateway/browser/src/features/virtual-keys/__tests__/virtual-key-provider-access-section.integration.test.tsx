@@ -4,7 +4,7 @@
  * Spec: specs/ai-gateway/governance/vk-provider-access.feature
  */
 import { DesignSystemTestProvider } from "@langwatch/design-system/testing";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -98,8 +98,11 @@ describe("VirtualKeyProviderAccessSection", () => {
         expect(onChange).toHaveBeenLastCalledWith(
           expect.objectContaining({ allProviders: false, providerIds: [] }),
         );
-        expect(screen.getByRole("checkbox", { name: "Alpha Org" })).not.toBeChecked();
-        expect(screen.getByRole("checkbox", { name: "Beta Project" })).not.toBeChecked();
+        // The checkbox writes its input's checked state in an effect after the re-render.
+        await waitFor(() => {
+          expect(screen.getByRole("checkbox", { name: "Alpha Org" })).not.toBeChecked();
+          expect(screen.getByRole("checkbox", { name: "Beta Project" })).not.toBeChecked();
+        });
         expect(screen.getByTestId("vk-providers-invalid")).toHaveTextContent(
           "Select at least one provider, or allow all providers.",
         );

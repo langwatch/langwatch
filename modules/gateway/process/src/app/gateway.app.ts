@@ -371,6 +371,11 @@ type GatewayVirtualKeyBudgetInput = Readonly<{
 type GatewayVirtualKeyOperations = Readonly<{
   getAll(organizationId: string): Promise<VirtualKeyWithScopes[]>;
   findById(id: string, organizationId: string): Promise<VirtualKeyWithScopes | null>;
+  /** The organization's keys among these ids, product-managed ones too. */
+  findByIdsInternal(input: {
+    organizationId: string;
+    ids: readonly string[];
+  }): Promise<VirtualKeyWithScopes[]>;
   findLiveWithPrincipal(input: {
     organizationId?: string;
     principalUserId?: string;
@@ -1458,6 +1463,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
           kind: "organization",
           organizationId,
         }),
+      licenceOf: async ({ virtual_key_id: id, organization_id: organizationId }) =>
+        controlPlane.internalScopeResolution.licenceStandingOf({
+          vk: await repositories.virtualKeys.findById({ id, organizationId }),
+        }),
     });
 
     return new GatewayModule({
@@ -1709,8 +1718,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       spend: GatewayInstantEvalJudgeSpendService.create({
         projects: this.#dependencies.projects,
         recordPricedSpend: (input) => this.#internalProtocol.recordPricedSpend(input),
-        principalOfKey: async ({ virtualKeyId, organizationId }) =>
-          (await this.findVirtualKeyById(virtualKeyId, organizationId))?.principalUserId ?? null,
+        keys: this.#dependencies.virtualKeys,
       }),
     });
   }
