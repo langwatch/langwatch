@@ -6,7 +6,7 @@ The server half of [billing](../README.md). Billing: subscriptions, invoices and
 
 ## Installation
 
-`defineProcessModule("billing").withRepositories(billingRepositories).withChannels(billingChannels).withApi(BillingModule).withTransports(connectedBillingTrpcTransport, billingStripeWebhookRest, currencyTrpcTransport, subscriptionTrpcTransport, creditsTrpcTransport).withEventing(connectedBillingEventing).withEventing(billingReportingEventing).withEventing(billingLifecycleEventing).withEventing(seatLineRepairEventing).withEventing(billingFixedNoticeEventing).withEventing(paymentRecoveryEventing).withEventing(creditAutoTopUpEventing).withMigrations(…).withTasks(…)`, `src/billing.module.ts:49`.
+`defineProcessModule("billing").withRepositories(billingRepositories).withChannels(billingChannels).withApi(BillingModule).withTransports(connectedBillingTrpcTransport, billingStripeWebhookRest, currencyTrpcTransport, subscriptionTrpcTransport, creditsTrpcTransport, creditsRest).withEventing(connectedBillingEventing).withEventing(billingReportingEventing).withEventing(billingLifecycleEventing).withEventing(seatLineRepairEventing).withEventing(billingFixedNoticeEventing).withEventing(paymentRecoveryEventing).withEventing(creditAutoTopUpEventing).withMigrations(…).withTasks(…)`, `src/billing.module.ts:50`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -228,6 +228,28 @@ type Headers = z.infer<typeof billingStripeWebhookHeadersSchema>; // ../contract
 interface Response {
   received: true;
 }
+```
+
+### `creditsRest`
+
+|             |                                        |
+| ----------- | -------------------------------------- |
+| Declared at | `src/transport/credits.rest.ts:13`     |
+| Base URL    | `/api/credits`, twin `/api/v1/credits` |
+| Addressing  | dated                                  |
+| Credential  | project                                |
+| Versions    | `2026-08-07`                           |
+
+#### `GET /` · `getApiCredits`
+
+Read the organisation's credits
+
+Permission `organization:view`. Credential `api_key`. Declared at `src/transport/credits.rest.ts:16`.
+
+Answers at `/api/credits`, `/api/v1/credits`; also, undocumented, `/api/credits/2026-08-07`, `/api/v1/credits/2026-08-07`, `/api/credits/latest`, `/api/v1/credits/latest`.
+
+```typescript
+type Response = z.infer<typeof creditsApiReadSchema>; // ../contract/src/credits.ts:185
 ```
 
 ## tRPC transport

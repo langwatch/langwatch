@@ -156,3 +156,30 @@ export type CreditsCheckout = z.infer<typeof creditsCheckoutSchema>;
 export function creditAmountCentsOf({ amountUsd }: { amountUsd: number }): number {
   return Math.round(amountUsd * 100);
 }
+
+/**
+ * What an API key reads at GET /api/credits (ADR-250 v11): the Credits box without the card,
+ * the purchases or any payment link. Read with organization:view at the organisation.
+ */
+const creditsApiReadSchemaDefinition = creditsSummarySchemaDefinition
+  .pick({
+    available: true,
+    balanceUsd: true,
+    runningLow: true,
+    payer: true,
+    spentFromCreditsThisMonthUsd: true,
+  })
+  .safeExtend({
+    autoTopUp: autoTopUpViewSchema.pick({
+      status: true,
+      amountUsd: true,
+      thresholdUsd: true,
+      monthlyLimitUsd: true,
+      chargedThisMonthUsd: true,
+      limitReached: true,
+    }),
+  })
+  .strict();
+export interface CreditsApiReadSchema extends Named<typeof creditsApiReadSchemaDefinition> {}
+export const creditsApiReadSchema: CreditsApiReadSchema = creditsApiReadSchemaDefinition;
+export type CreditsApiRead = z.infer<typeof creditsApiReadSchema>;

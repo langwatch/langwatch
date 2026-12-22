@@ -13419,6 +13419,54 @@ func (e PostApiCheckupRun200JSONResponseBodyRowsVerdict2Outcome) Valid() bool {
 	}
 }
 
+// Defines values for GetApiCredits200JSONResponseBodyAutoTopUpStatus.
+const (
+	Never  GetApiCredits200JSONResponseBodyAutoTopUpStatus = "never"
+	Off    GetApiCredits200JSONResponseBodyAutoTopUpStatus = "off"
+	On     GetApiCredits200JSONResponseBodyAutoTopUpStatus = "on"
+	Paused GetApiCredits200JSONResponseBodyAutoTopUpStatus = "paused"
+)
+
+// Valid indicates whether the value is a known member of the GetApiCredits200JSONResponseBodyAutoTopUpStatus enum.
+func (e GetApiCredits200JSONResponseBodyAutoTopUpStatus) Valid() bool {
+	switch e {
+	case Never:
+		return true
+	case Off:
+		return true
+	case On:
+		return true
+	case Paused:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiCredits200JSONResponseBodyPayer.
+const (
+	GetApiCredits200JSONResponseBodyPayerCredits     GetApiCredits200JSONResponseBodyPayer = "credits"
+	GetApiCredits200JSONResponseBodyPayerMonthlyBill GetApiCredits200JSONResponseBodyPayer = "monthly_bill"
+	GetApiCredits200JSONResponseBodyPayerNone        GetApiCredits200JSONResponseBodyPayer = "none"
+	GetApiCredits200JSONResponseBodyPayerUnknown     GetApiCredits200JSONResponseBodyPayer = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the GetApiCredits200JSONResponseBodyPayer enum.
+func (e GetApiCredits200JSONResponseBodyPayer) Valid() bool {
+	switch e {
+	case GetApiCredits200JSONResponseBodyPayerCredits:
+		return true
+	case GetApiCredits200JSONResponseBodyPayerMonthlyBill:
+		return true
+	case GetApiCredits200JSONResponseBodyPayerNone:
+		return true
+	case GetApiCredits200JSONResponseBodyPayerUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiDashboards200JSONResponseBodyDataScope.
 const (
 	GetApiDashboards200JSONResponseBodyDataScopeORGANIZATION GetApiDashboards200JSONResponseBodyDataScope = "ORGANIZATION"
@@ -39401,13 +39449,13 @@ func (e PostApiScenarioEventsJSONBody2Messages2Role5) Valid() bool {
 
 // Defines values for PostApiScenarioEventsJSONBody2Messages2Role6.
 const (
-	PostApiScenarioEventsJSONBody2Messages2Role6Unknown PostApiScenarioEventsJSONBody2Messages2Role6 = "unknown"
+	Unknown PostApiScenarioEventsJSONBody2Messages2Role6 = "unknown"
 )
 
 // Valid indicates whether the value is a known member of the PostApiScenarioEventsJSONBody2Messages2Role6 enum.
 func (e PostApiScenarioEventsJSONBody2Messages2Role6) Valid() bool {
 	switch e {
-	case PostApiScenarioEventsJSONBody2Messages2Role6Unknown:
+	case Unknown:
 		return true
 	default:
 		return false
@@ -58000,6 +58048,12 @@ type GetApiCodingAgentSessionsBySessionIdEventsParams struct {
 	// Cursor Opaque keyset cursor from the previous response's nextCursor.
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
+
+// GetApiCredits200JSONResponseBodyAutoTopUpStatus defines parameters for GetApiCredits.
+type GetApiCredits200JSONResponseBodyAutoTopUpStatus string
+
+// GetApiCredits200JSONResponseBodyPayer defines parameters for GetApiCredits.
+type GetApiCredits200JSONResponseBodyPayer string
 
 // GetApiDashboards200JSONResponseBodyDataScope defines parameters for GetApiDashboards.
 type GetApiDashboards200JSONResponseBodyDataScope string
@@ -155158,6 +155212,9 @@ type ClientInterface interface {
 	// GetApiCodingAgentSessionsBySessionIdEvents request
 	GetApiCodingAgentSessionsBySessionIdEvents(ctx context.Context, sessionId string, params *GetApiCodingAgentSessionsBySessionIdEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetApiCredits request
+	GetApiCredits(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetApiDashboards request
 	GetApiDashboards(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -158617,6 +158674,18 @@ func (c *Client) GetPullRequestUsage(ctx context.Context, params *GetPullRequest
 
 func (c *Client) GetApiCodingAgentSessionsBySessionIdEvents(ctx context.Context, sessionId string, params *GetApiCodingAgentSessionsBySessionIdEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetApiCodingAgentSessionsBySessionIdEventsRequest(c.Server, sessionId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetApiCredits(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetApiCreditsRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -170374,6 +170443,33 @@ func NewGetApiCodingAgentSessionsBySessionIdEventsRequest(server string, session
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
 		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetApiCreditsRequest generates requests for GetApiCredits
+func NewGetApiCreditsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/credits")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -186210,6 +186306,9 @@ type ClientWithResponsesInterface interface {
 	// GetApiCodingAgentSessionsBySessionIdEventsWithResponse request
 	GetApiCodingAgentSessionsBySessionIdEventsWithResponse(ctx context.Context, sessionId string, params *GetApiCodingAgentSessionsBySessionIdEventsParams, reqEditors ...RequestEditorFn) (*GetApiCodingAgentSessionsBySessionIdEventsResponse, error)
 
+	// GetApiCreditsWithResponse request
+	GetApiCreditsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiCreditsResponse, error)
+
 	// GetApiDashboardsWithResponse request
 	GetApiDashboardsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiDashboardsResponse, error)
 
@@ -196789,6 +196888,66 @@ func (r GetApiCodingAgentSessionsBySessionIdEventsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetApiCodingAgentSessionsBySessionIdEventsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetApiCreditsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		AutoTopUp struct {
+			AmountUsd           *float32                                        `json:"amountUsd"`
+			ChargedThisMonthUsd float32                                         `json:"chargedThisMonthUsd"`
+			LimitReached        bool                                            `json:"limitReached"`
+			MonthlyLimitUsd     *float32                                        `json:"monthlyLimitUsd"`
+			Status              GetApiCredits200JSONResponseBodyAutoTopUpStatus `json:"status"`
+			ThresholdUsd        *float32                                        `json:"thresholdUsd"`
+		} `json:"autoTopUp"`
+		Available                    bool                                  `json:"available"`
+		BalanceUsd                   float32                               `json:"balanceUsd"`
+		Payer                        GetApiCredits200JSONResponseBodyPayer `json:"payer"`
+		RunningLow                   bool                                  `json:"runningLow"`
+		SpentFromCreditsThisMonthUsd float32                               `json:"spentFromCreditsThisMonthUsd"`
+	}
+	JSON400 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON401 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON422 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON500 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetApiCreditsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetApiCreditsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetApiCreditsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -221965,6 +222124,15 @@ func (c *ClientWithResponses) GetApiCodingAgentSessionsBySessionIdEventsWithResp
 	return ParseGetApiCodingAgentSessionsBySessionIdEventsResponse(rsp)
 }
 
+// GetApiCreditsWithResponse request returning *GetApiCreditsResponse
+func (c *ClientWithResponses) GetApiCreditsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiCreditsResponse, error) {
+	rsp, err := c.GetApiCredits(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetApiCreditsResponse(rsp)
+}
+
 // GetApiDashboardsWithResponse request returning *GetApiDashboardsResponse
 func (c *ClientWithResponses) GetApiDashboardsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiDashboardsResponse, error) {
 	rsp, err := c.GetApiDashboards(ctx, reqEditors...)
@@ -236623,6 +236791,86 @@ func ParseGetApiCodingAgentSessionsBySessionIdEventsResponse(rsp *http.Response)
 				TtftMs              float32 `json:"ttftMs"`
 			} `json:"events"`
 			NextCursor *string `json:"nextCursor"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetApiCreditsResponse parses an HTTP response from a GetApiCreditsWithResponse call
+func ParseGetApiCreditsResponse(rsp *http.Response) (*GetApiCreditsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetApiCreditsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			AutoTopUp struct {
+				AmountUsd           *float32                                        `json:"amountUsd"`
+				ChargedThisMonthUsd float32                                         `json:"chargedThisMonthUsd"`
+				LimitReached        bool                                            `json:"limitReached"`
+				MonthlyLimitUsd     *float32                                        `json:"monthlyLimitUsd"`
+				Status              GetApiCredits200JSONResponseBodyAutoTopUpStatus `json:"status"`
+				ThresholdUsd        *float32                                        `json:"thresholdUsd"`
+			} `json:"autoTopUp"`
+			Available                    bool                                  `json:"available"`
+			BalanceUsd                   float32                               `json:"balanceUsd"`
+			Payer                        GetApiCredits200JSONResponseBodyPayer `json:"payer"`
+			RunningLow                   bool                                  `json:"runningLow"`
+			SpentFromCreditsThisMonthUsd float32                               `json:"spentFromCreditsThisMonthUsd"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err

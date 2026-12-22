@@ -5,6 +5,8 @@
  */
 import {
   type CreditPlanLabel,
+  type CreditsApiRead,
+  type CreditsSummary,
   type CreditPurchaseView,
   NANO_USD_PER_CENT,
 } from "@langwatch/enterprise-billing-contract";
@@ -47,5 +49,25 @@ export function creditPurchaseViewOf({
     checkoutSessionId: record.stripeCheckoutSessionId,
     // An auto top-up is keyed by its invoice, a bought purchase by its checkout (ADR-253 decision 12).
     source: record.stripeCheckoutSessionId.startsWith("in_") ? "auto_top_up" : "purchase",
+  };
+}
+
+/** The Credits box as an API key reads it (ADR-250 v11): no card, purchases or payment link. */
+export function creditsApiReadOf({ summary }: { summary: CreditsSummary }): CreditsApiRead {
+  const { autoTopUp } = summary;
+  return {
+    available: summary.available,
+    balanceUsd: summary.balanceUsd,
+    runningLow: summary.runningLow,
+    payer: summary.payer,
+    spentFromCreditsThisMonthUsd: summary.spentFromCreditsThisMonthUsd,
+    autoTopUp: {
+      status: autoTopUp.status,
+      amountUsd: autoTopUp.amountUsd,
+      thresholdUsd: autoTopUp.thresholdUsd,
+      monthlyLimitUsd: autoTopUp.monthlyLimitUsd,
+      chargedThisMonthUsd: autoTopUp.chargedThisMonthUsd,
+      limitReached: autoTopUp.limitReached,
+    },
   };
 }

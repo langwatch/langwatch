@@ -22689,6 +22689,28 @@ The same data renders in the product on the [sessions](/coding-agents/sessions) 
 
 ---
 
+# FILE: ./api-reference/credits/overview.mdx
+
+---
+title: "Overview"
+description: "Read the organization's prepaid credit balance, what credits paid this month, and auto top-up with its monthly limit."
+---
+
+## Intro
+
+Read the organization's prepaid credit balance, what credits paid this month, and auto top-up with its monthly limit.
+
+---
+
+# FILE: ./api-reference/credits/read-the-organisation-s-credits.mdx
+
+---
+title: "Read the organisation's credits"
+openapi: "GET /api/v1/credits"
+---
+
+---
+
 # FILE: ./api-reference/dashboards/create-a-dashboard.mdx
 
 ---
