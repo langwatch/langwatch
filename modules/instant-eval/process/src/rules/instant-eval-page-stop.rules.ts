@@ -164,6 +164,7 @@ export function pageOutcomeFor({
   return {
     ...counters,
     inputTokens: usage.inputTokens,
+    outputTokens: usage.outputTokens,
     requests: usage.requests,
     costNanoUsd: usage.costNanoUsd,
     routedInputTokens: usage.routedInputTokens,

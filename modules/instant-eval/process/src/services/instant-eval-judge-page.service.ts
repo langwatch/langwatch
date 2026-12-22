@@ -74,6 +74,7 @@ const EMPTY_INSTANT_EVAL_PAGE: InstantEvalPageOutcome = {
   failed: 0,
   skipped: 0,
   inputTokens: 0,
+  outputTokens: 0,
   requests: 0,
   costNanoUsd: 0,
   routedInputTokens: 0,
