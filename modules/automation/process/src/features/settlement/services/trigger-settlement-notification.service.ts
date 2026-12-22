@@ -14,6 +14,7 @@ import { createLogger } from "@langwatch/observability";
 import { TraceNotFoundError, type TraceRecord } from "@langwatch/trace-contract";
 
 import type { AutomationNotificationDelivery } from "../../../channels/automation-notification-delivery.channel.ts";
+import type { AutomationPersistCapRepository } from "../../../repositories/automation-persist-cap.repository.ts";
 import type { AutomationSettlementLedgerRepository } from "../../../repositories/automation-settlement-ledger.repository.ts";
 import {
   AutomationTraceRecordUnavailableError,
@@ -21,22 +22,30 @@ import {
 } from "../../../repositories/automation-settlement-read.repository.ts";
 import type { AutomationClock } from "../../../repositories/automation.repositories.ts";
 import { storedActionParamsMessage } from "../../../rules/settlement-refusal.rules.ts";
+import { buildUnlistedTracesUrl } from "../../../rules/trigger-notify-ceiling.rules.ts";
 import type { AutomationWebhookProvider } from "../../../services/automation-webhook-secrets.service.ts";
 import type { AutomationProjectDirectory } from "../../../services/automation.service.ts";
+import type { TriggerMonitorGateService } from "../../../services/trigger-monitor-gate.service.ts";
 import type { AutomationEmailCapService } from "../../runaway/services/email-cap.service.ts";
 import type { SlackDestinationService } from "../../slack/services/slack-destination.service.ts";
 import type { AutomationSettlementMatchConfirmation } from "./automation-settlement-match-confirmation.service.ts";
 import type { AutomationSettlementObservability } from "./automation-settlement-observability.service.ts";
+import { TriggerNotifyCeilingService } from "./trigger-notify-ceiling.service.ts";
 import {
   TriggerSettlementEmailService,
   type SettlementNotificationCandidate,
 } from "./trigger-settlement-email.service.ts";
 import { TriggerSettlementSlackService } from "./trigger-settlement-slack.service.ts";
+import { TriggerSettlementSubjectGateService } from "./trigger-settlement-subject-gate.service.ts";
 
 const logger = createLogger("langwatch:automation:settlement-notification");
 
 type NotificationComposition = {
   automation: AutomationSettlementLedgerRepository;
+  /** Today's listed matches per trigger, against the daily ceiling (actions.md 2.4). */
+  notifyCaps: Pick<AutomationPersistCapRepository, "consumeSlot" | "findCounts">;
+  /** Where the evaluation a trigger follows up on stands, rechecked at send time. */
+  monitorGate: Pick<TriggerMonitorGateService, "classify">;
   projects: AutomationProjectDirectory;
   traces: AutomationSettlementTraceRepository;
   confirmation: AutomationSettlementMatchConfirmation;
@@ -82,10 +91,14 @@ function fallbackTrace(input: {
 export class TriggerSettlementNotificationService {
   private readonly email: TriggerSettlementEmailService;
   private readonly slack: TriggerSettlementSlackService;
+  private readonly ceiling: TriggerNotifyCeilingService;
+  private readonly subjects: TriggerSettlementSubjectGateService;
 
   private constructor(private readonly composition: NotificationComposition) {
     this.email = TriggerSettlementEmailService.create(composition);
     this.slack = TriggerSettlementSlackService.create(composition);
+    this.ceiling = TriggerNotifyCeilingService.create(composition);
+    this.subjects = TriggerSettlementSubjectGateService.create(composition);
   }
 
   static create(composition: NotificationComposition): TriggerSettlementNotificationService {
@@ -106,6 +119,8 @@ export class TriggerSettlementNotificationService {
     if (!trigger) {
       return;
     }
+    const skip = await this.subjects.classifySkip({ ...input, trigger, intent: "notify" });
+    if (skip) return;
 
     const project = await this.composition.projects.findById(input.projectId);
     if (!project) {
@@ -115,13 +130,20 @@ export class TriggerSettlementNotificationService {
       });
     }
 
-    const candidates = await this.confirmCandidates(input, trigger);
-    if (candidates.length === 0) {
+    const confirmed = await this.confirmCandidates(input, trigger);
+    if (confirmed.length === 0) {
       return;
     }
 
+    const { listed: candidates, unlisted } = await this.ceiling.split({
+      projectId: input.projectId,
+      triggerId: trigger.id,
+      candidates: confirmed,
+    });
+    const noticeOnly = candidates.length === 0 && unlisted > 0;
+    if (noticeOnly && (await this.ceiling.noticeSentToday({ ...input, unlisted }))) return;
     const triggerData = await this.hydrateCandidates(input.projectId, candidates);
-    const context = () => this.templateContext(trigger, project, triggerData);
+    const context = () => this.templateContext({ trigger, project, triggerData, unlisted });
 
     const result = await this.send({
       trigger,
@@ -132,6 +154,7 @@ export class TriggerSettlementNotificationService {
       context,
     });
 
+    if (noticeOnly && result.didSend) await this.ceiling.recordNoticeSent(input);
     await this.claimCandidates({
       projectId: input.projectId,
       trigger,
@@ -141,7 +164,7 @@ export class TriggerSettlementNotificationService {
     await this.completeDispatch({
       projectId: input.projectId,
       trigger,
-      digestSize: candidates.length,
+      digestSize: confirmed.length,
       result,
     });
   }
@@ -161,16 +184,27 @@ export class TriggerSettlementNotificationService {
     );
   }
 
-  private templateContext(
-    trigger: TriggerSummary,
-    project: { name: string; slug: string },
-    triggerData: SettlementNotificationCandidate[],
-  ): TemplateContext {
+  private templateContext({
+    trigger,
+    project,
+    triggerData,
+    unlisted,
+  }: {
+    trigger: TriggerSummary;
+    project: { name: string; slug: string };
+    triggerData: SettlementNotificationCandidate[];
+    unlisted: number;
+  }): TemplateContext {
     return buildTemplateContext({
       trigger: { id: trigger.id, name: trigger.name, alertType: trigger.alertType },
       project,
       baseHost: this.composition.baseHost,
       matches: this.templateMatches(triggerData),
+      unlisted,
+      unlistedTracesUrl: buildUnlistedTracesUrl({
+        projectUrl: `${this.composition.baseHost}/${project.slug}`,
+        filterQuery: trigger.filterQuery,
+      }),
     });
   }
 

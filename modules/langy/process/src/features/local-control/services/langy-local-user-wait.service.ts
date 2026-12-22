@@ -9,8 +9,6 @@ import { clearTimeout, setTimeout } from "node:timers";
 import { HandledError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
 import {
-  LangyLocalRecordNotFoundError,
-  LangyLocalRecordUnreadableError,
   type LangyPermissionAnswerSource,
   CALL_POLL_HOLD_MS,
   LIVE_STREAM_KEEPALIVE_MS,
@@ -36,6 +34,7 @@ import {
   type UserWaitQuestion,
 } from "../../../rules/langy-local-user-wait-record.rules.ts";
 import { UserWaitCardsService } from "./langy-local-user-wait-cards.service.ts";
+import { UserWaitReadsService } from "./langy-local-user-wait-reads.service.ts";
 
 type CancelStep = { step: string; run: () => Promise<void> };
 
@@ -68,6 +67,7 @@ export class UserWaitService {
   private readonly waits: LangyLocalUserWaitRepository;
   private readonly events: UserWaitEvents;
   private readonly cards: UserWaitCardsService;
+  private readonly reads: UserWaitReadsService;
   private readonly sendPermission: NonNullable<UserWaitServiceOptions["sendPermission"]>;
   private readonly onAnswered: NonNullable<UserWaitServiceOptions["onAnswered"]>;
   private readonly pollIntervalMs: number;
@@ -87,6 +87,7 @@ export class UserWaitService {
     this.pollIntervalMs = options.pollIntervalMs ?? POLL_INTERVAL_MS;
     this.keepaliveMs = options.keepaliveMs ?? LIVE_STREAM_KEEPALIVE_MS;
     this.cards = UserWaitCardsService.create({ buffer: options.buffer, now: this.now });
+    this.reads = UserWaitReadsService.create({ waits: options.waits });
   }
 
   /** Raises a permission card for one local command. */
@@ -327,54 +328,22 @@ export class UserWaitService {
   }
 
   /** Every card still waiting on one turn. */
-  async listPending({
-    conversationId,
-    turnId,
-  }: {
-    conversationId: string;
-    turnId: string;
-  }): Promise<StoredUserWait[]> {
-    const ids = await this.waits.findPendingIds({ conversationId, turnId });
-    const pending: StoredUserWait[] = [];
-    for (const id of ids) {
-      let wait: StoredUserWait;
-      try {
-        wait = await this.getWait(id);
-      } catch (error) {
-        if (HandledError.isHandled(error) && error.code === "langy_local_record_not_found") {
-          continue;
-        }
-        if (!(error instanceof LangyLocalRecordUnreadableError)) {
-          throw error;
-        }
+  async listPending(turn: { conversationId: string; turnId: string }): Promise<StoredUserWait[]> {
+    return this.reads.listPending(turn);
+  }
 
-        logger.warn({ waitId: id }, "skipping unreadable user wait");
-        continue;
-      }
-
-      if (wait.state === "pending") {
-        pending.push(wait);
-      }
-    }
-
-    return pending;
+  /** The stored wait; `langy_local_record_not_found` once its key has expired. */
+  async getWait(waitId: string): Promise<StoredUserWait> {
+    return this.reads.getWait(waitId);
   }
 
   /**
-   * The stored wait; `langy_local_record_not_found` once its key has expired. A blob
-   * we wrote that no longer decodes is corruption rather than absence, so it raises
-   * under a code that tells the person at the command line to ask for the change again.
+   * Applies the budget to one card: past its time it expires and its command is told no
+   * answer arrived. Polling a call that waits on a card calls this, since nothing else
+   * reads a permission card while its command waits.
    */
-  async getWait(waitId: string): Promise<StoredUserWait> {
-    const lookup = await this.waits.find(waitId);
-    if (lookup.kind === "miss") {
-      throw new LangyLocalRecordNotFoundError();
-    }
-    if (lookup.kind === "unreadable") {
-      throw new LangyLocalRecordUnreadableError({ reasons: lookup.reasons });
-    }
-
-    return lookup.value;
+  async settleExpiry(waitId: string): Promise<void> {
+    await this.readSettlingExpiry(waitId);
   }
 
   /** The wait, with its budget applied: a card past its time reads expired. */

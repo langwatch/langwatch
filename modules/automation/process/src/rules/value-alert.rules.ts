@@ -9,20 +9,24 @@ import {
   TRIGGER_EVALUATION_ORIGIN_GUARD,
   TRIGGER_VALUE_COLUMN,
   TRIGGER_VALUE_COUNT_COLUMN,
-  TriggerQueryInvalidError,
+  TriggerQueryConflictError,
   TriggerValueAlertActionError,
   TriggerValueAlertRuleError,
   VALUE_ALERT_MAX_GROUPS,
+  VALUE_ALERT_RULE_KEYS,
+  isBatchAlertRule,
   parseValueAlertRule,
   type Trigger,
   type TriggerAction,
   type TriggerMatchPlan,
   type TriggerValueOutput,
   type ValueAlertRule,
+  type ValueAlertRuleWire,
 } from "@langwatch/automation-contract";
 import type { Instant } from "@langwatch/time";
 
 import { findGraphAlertRule } from "./automation-public-api.rules.ts";
+import { withAddedConditions } from "./trigger-statement.rules.ts";
 
 const MINUTE_MS = 60_000;
 
@@ -86,7 +90,7 @@ export function valueAlertStatement({
     ...(plan.subject === "evaluations" ? [TRIGGER_EVALUATION_ORIGIN_GUARD] : []),
     ...windowEndBound({ sql: body, plan }),
   ];
-  const bounded = extra.length === 0 ? body : withConditions({ sql: body, plan, extra });
+  const bounded = extra.length === 0 ? body : withAddedConditions({ sql: body, plan, extra });
   return `${bounded}\nLIMIT ${VALUE_ALERT_MAX_GROUPS + 1}`;
 }
 
@@ -101,83 +105,6 @@ function windowEndBound({ sql, plan }: { sql: string; plan: TriggerMatchPlan }):
     if (bound) return [`${bound[1]} < {dashboard_context_period_end:${bound[2]}}`];
   }
   return [];
-}
-
-/** ANDs `extra` onto the first condition, found after the top-level WHERE, not in a comment. */
-function withConditions(input: { sql: string; plan: TriggerMatchPlan; extra: string[] }): string {
-  const { sql, plan, extra } = input;
-  const first = plan.conditions.find((condition) => !condition.added);
-  if (!first) return throwWhereNotFound();
-  const at = getFirstConditionAt({ sql, text: first.text });
-  const bounded = `${extra.join(" AND ")} AND (${first.text})`;
-  return `${sql.slice(0, at)}${bounded}${sql.slice(at + first.text.length)}`;
-}
-
-function throwWhereNotFound(): never {
-  throw new TriggerQueryInvalidError({
-    issue: "WHERE_NOT_FOUND",
-    message: "its first condition could not be found after its WHERE to bound it.",
-  });
-}
-
-/** Where `text` starts right after the top-level (PRE)WHERE, past blanks and comments. */
-function getFirstConditionAt({ sql, text }: { sql: string; text: string }): number {
-  const start = getTopLevelWhereEnd(sql);
-  let at = start;
-  for (
-    let next = skipBlank({ sql, index: at });
-    next !== at;
-    next = skipBlank({ sql, index: at })
-  ) {
-    at = next;
-  }
-  if (!sql.startsWith(text, at)) throwWhereNotFound();
-  return at;
-}
-
-/** The index just past the statement's own (PRE)WHERE keyword, outside strings and comments. */
-function getTopLevelWhereEnd(sql: string): number {
-  let depth = 0;
-  for (let index = 0; index < sql.length;) {
-    const skipped = skipQuotedOrComment({ sql, index });
-    if (skipped !== index) {
-      index = skipped;
-      continue;
-    }
-    depth += DEPTH_STEP[sql[index] ?? ""] ?? 0;
-    const keyword = depth === 0 ? /^(?:PRE)?WHERE\b/i.exec(sql.slice(index)) : null;
-    if (keyword && !/\w/.test(sql[index - 1] ?? "")) return index + keyword[0].length;
-    index++;
-  }
-  return throwWhereNotFound();
-}
-
-const DEPTH_STEP: Readonly<Record<string, number>> = { "(": 1, ")": -1 };
-
-function skipBlank({ sql, index }: { sql: string; index: number }): number {
-  if (/\s/.test(sql[index] ?? "")) return index + 1;
-  const char = sql[index];
-  return char === "-" || char === "/" ? skipQuotedOrComment({ sql, index }) : index;
-}
-
-/** The index past a quoted string, a quoted name or a comment starting at `index`, else `index`. */
-function skipQuotedOrComment({ sql, index }: { sql: string; index: number }): number {
-  const char = sql[index];
-  if (sql.startsWith("--", index)) {
-    const end = sql.indexOf("\n", index);
-    return end < 0 ? sql.length : end + 1;
-  }
-  if (sql.startsWith("/*", index)) {
-    const end = sql.indexOf("*/", index + 2);
-    return end < 0 ? sql.length : end + 2;
-  }
-  if (char !== "'" && char !== '"' && char !== "`") return index;
-  for (let at = index + 1; at < sql.length; at++) {
-    if (sql[at] === "\\") at++;
-    else if (sql[at] === char && sql[at + 1] === char) at++;
-    else if (sql[at] === char) return at + 1;
-  }
-  return sql.length;
 }
 
 /** One group of a value statement's result: "" names the one group of an ungrouped statement. */
@@ -231,22 +158,27 @@ export type ValueAlertGroupDecision =
   | "already_firing"
   | "cooling_down"
   | "resolve"
-  | "not_breached";
+  | "not_breached"
+  /** A fire whose notification failed: recorded, and tried again at the next due check. */
+  | "not_delivered";
 
 /**
  * Too few results, or no value, decide nothing: an open incident stays open. A breach opens an
  * incident unless the group resolved one less than `cooldownMinutes` ago; recovery resolves it.
+ * An open incident whose notification never went out fires again while the breach lasts.
  */
 export function decideValueAlertGroup({
   group,
   rule,
   isOpen,
+  isSendPending = false,
   lastResolvedAt,
   now,
 }: {
   group: Pick<ValueAlertGroup, "value" | "count">;
   rule: Pick<ValueAlertRule, "operator" | "threshold" | "minResults" | "cooldownMinutes">;
   isOpen: boolean;
+  isSendPending?: boolean;
   lastResolvedAt: Instant | null;
   now: Instant;
 }): ValueAlertGroupDecision {
@@ -257,7 +189,8 @@ export function decideValueAlertGroup({
     threshold: rule.threshold,
     operator: rule.operator,
   });
-  if (isOpen) return breached ? "already_firing" : "resolve";
+  if (isOpen && !breached) return "resolve";
+  if (isOpen) return isSendPending ? "fire" : "already_firing";
   if (!breached) return "not_breached";
   const cooling =
     lastResolvedAt !== null &&
@@ -271,6 +204,24 @@ export function assertValueAlertAction({ action }: { action: TriggerAction }): v
 }
 
 /**
+ * A value alert's stored actionParams: the base with every earlier rule key dropped, then the
+ * rule, so a batch rule never keeps a `timePeriod` an earlier release would sweep (ADR-263).
+ */
+export function valueAlertActionParams({
+  base,
+  rule,
+}: {
+  base: Record<string, unknown> | undefined;
+  rule: Readonly<Record<string, unknown>>;
+}): Record<string, unknown> {
+  if (!("operator" in rule)) return { ...base, ...rule };
+  const kept = Object.entries(base ?? {}).filter(
+    ([key]) => !(VALUE_ALERT_RULE_KEYS as readonly string[]).includes(key),
+  );
+  return { ...Object.fromEntries(kept), ...rule };
+}
+
+/**
  * A value alert's actionParams after an update: nothing when neither half changes, so the column
  * is never rewritten from a stale read; the stored delivery when only the rule changes; else the
  * new delivery, with a graph alert's own rule kept beside the value rule.
@@ -279,7 +230,9 @@ export function valueAlertActionParamsUpdate(input: {
   stored: Trigger;
   plan: TriggerMatchPlan | null | undefined;
   matchPlan: TriggerMatchPlan | null | undefined;
-  input: { valueAlert?: ValueAlertRule; actionParams?: unknown };
+  /** The evaluation the trigger follows once this update is stored. */
+  monitorId: string | null;
+  input: { valueAlert?: ValueAlertRuleWire; actionParams?: unknown };
   delivery: Record<string, unknown> | undefined;
 }): { actionParams?: Record<string, unknown> } {
   const { stored, plan, delivery } = input;
@@ -288,24 +241,31 @@ export function valueAlertActionParamsUpdate(input: {
     action: stored.action,
     stated: input.input.valueAlert,
     stored: stored.actionParams,
+    owner: { monitorId: input.monitorId, customGraphId: stored.customGraphId },
   });
   if (delivery === undefined) {
     const isUnchanged = input.matchPlan === undefined && input.input.valueAlert === undefined;
-    return isUnchanged ? {} : { actionParams: { ...stored.actionParams, ...valueRule } };
+    return isUnchanged
+      ? {}
+      : { actionParams: valueAlertActionParams({ base: stored.actionParams, rule: valueRule }) };
   }
   const graphRule = stored.customGraphId !== null ? findGraphAlertRule(stored) : undefined;
-  return { actionParams: { ...graphRule, ...delivery, ...valueRule } };
+  return {
+    actionParams: valueAlertActionParams({ base: { ...graphRule, ...delivery }, rule: valueRule }),
+  };
 }
 
 /**
  * The rule a value query fires by: the stated one, else the stored one. A value alert only
- * notifies and always has a rule; anything else refuses a stated rule.
+ * notifies and always has a rule; anything else refuses a stated rule. A batch rule follows the
+ * trigger's own online evaluation, so it needs a monitorId and no graph.
  */
 export function readValueAlertRule(input: {
   isValue: boolean;
   action: TriggerAction;
-  stated: ValueAlertRule | undefined;
+  stated: ValueAlertRuleWire | undefined;
   stored: Record<string, unknown> | undefined;
+  owner: { monitorId: string | null; customGraphId: string | null };
 }): ValueAlertRule | Record<string, never> {
   if (!input.isValue) {
     if (input.stated !== undefined) {
@@ -314,7 +274,100 @@ export function readValueAlertRule(input: {
     return {};
   }
   assertValueAlertAction({ action: input.action });
-  const rule = input.stated ?? parseValueAlertRule(input.stored);
+  const rule = parseValueAlertRule(input.stated ?? input.stored);
   if (!rule) throw new TriggerValueAlertRuleError({ reason: "missing" });
+  const { monitorId, customGraphId } = input.owner;
+  if (isBatchAlertRule(rule) && (!monitorId || customGraphId)) {
+    throw new TriggerValueAlertRuleError({ reason: "batch_without_evaluation" });
+  }
   return rule;
+}
+
+/** A value query's rule is its valueAlert; a graph rule shares its operator and threshold. */
+export function assertNoGraphRuleBesideValue({
+  plan,
+  graphAlert,
+}: {
+  plan: TriggerMatchPlan | null | undefined;
+  graphAlert: unknown;
+}): void {
+  if (plan?.shape === "value" && graphAlert !== undefined) {
+    throw new TriggerQueryConflictError({ field: "graphAlert" });
+  }
+}
+
+/** Value expressions with a name a reader knows, matched on the expression with spaces removed. */
+const NAMED_VALUES: readonly (readonly [RegExp, string])[] = [
+  [/^countIf\(Passed=1\)\/count\(\)$/i, "pass rate"],
+  [/^countIf\(Passed=0\)\/count\(\)$/i, "fail rate"],
+  [/^avg\(Score\)$/i, "average score"],
+  [/^count\(\)$/i, "count"],
+];
+
+const VALUE_ITEM = new RegExp(String.raw`^([\s\S]+?)\s+AS\s+${TRIGGER_VALUE_COLUMN}$`, "i");
+
+type BracketScan = { depth: number; quote: string | undefined; escaped: boolean };
+
+/** Moves the scan past one character; true when it is a comma outside brackets and quotes. */
+function isTopLevelComma(scan: BracketScan, char: string): boolean {
+  if (scan.quote) {
+    if (scan.escaped) scan.escaped = false;
+    else if (char === "\\") scan.escaped = true;
+    else if (char === scan.quote) scan.quote = undefined;
+    return false;
+  }
+  if ("'\"`".includes(char)) scan.quote = char;
+  else if ("([".includes(char)) scan.depth += 1;
+  else if (")]".includes(char)) scan.depth -= 1;
+  return char === "," && scan.depth === 0;
+}
+
+/** Whether the select list ends here: a FROM outside brackets and quotes, after a space. */
+function isListEnd({ scan, list, index }: { scan: BracketScan; list: string; index: number }) {
+  if (scan.quote || scan.depth !== 0 || !/\s/.test(list.charAt(index - 1))) return false;
+  return /^FROM\b/i.test(list.slice(index));
+}
+
+/** The select list's items, split at commas outside brackets and quotes; empty when unclosed. */
+function selectItemsOf(statement: string): string[] {
+  const start = /\bSELECT\s+/i.exec(statement);
+  if (!start) return [];
+  const scan: BracketScan = { depth: 0, quote: undefined, escaped: false };
+  const list = statement.slice(start.index + start[0].length);
+  const items: string[] = [];
+  let item = "";
+  for (let index = 0; index < list.length; index += 1) {
+    if (isListEnd({ scan, list, index })) return [...items, item.trim()];
+    const char = list.charAt(index);
+    if (isTopLevelComma(scan, char)) {
+      items.push(item.trim());
+      item = "";
+    } else {
+      item += char;
+    }
+  }
+  return scan.quote || scan.depth !== 0 ? [] : [...items, item.trim()];
+}
+
+/** What a value statement's value is, such as "pass rate"; the expression itself otherwise. */
+export function valueAlertMetricName({ statement }: { statement: string }): string {
+  const expression = selectItemsOf(statement)
+    .map((item) => VALUE_ITEM.exec(item)?.[1]?.trim())
+    .find((found) => !!found);
+  if (!expression) return TRIGGER_VALUE_COLUMN;
+  const compact = expression.replace(/\s+/g, "");
+  const named = NAMED_VALUES.find(([pattern]) => pattern.test(compact));
+  return named ? named[1] : expression;
+}
+
+/** The metric label an alert's notification shows: the value's name, and its group when grouped. */
+export function valueAlertMetricLabel({
+  statement,
+  groupLabel,
+}: {
+  statement: string;
+  groupLabel: string;
+}): string {
+  const name = valueAlertMetricName({ statement });
+  return groupLabel === "" ? name : `${name} (${groupLabel})`;
 }

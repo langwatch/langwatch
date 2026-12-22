@@ -3,13 +3,18 @@
  * Alerts on a query's value over the memory store: the sweep's cadence and flag, and one check's
  * statement, groups and incidents, with analytics answering from a table of rows.
  */
-import type { AnalyticsApi, LangWatchQLExecuteInput } from "@langwatch/analytics-contract";
+import {
+  LangWatchQLRateLimitedError,
+  type AnalyticsApi,
+  type LangWatchQLExecuteInput,
+} from "@langwatch/analytics-contract";
 import {
   TRIGGER_MATCH_PLAN_VERSION,
   type Trigger,
   type TriggerMatchPlan,
   type TriggerValueOutput,
 } from "@langwatch/automation-contract";
+import type { Monitor } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal, type Instant } from "@langwatch/time";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -19,7 +24,12 @@ import {
   SilentLogger,
   TestDispatchErrors,
 } from "../../../../__tests__/fixtures/graph-activity.fixture.ts";
-import { createTestSlackDestinations, fixedQueryFlag } from "../../../../__tests__/testing.ts";
+import {
+  createTestSlackDestinations,
+  fixedQueryFlag,
+  followUpMonitor,
+  monitorGateOver,
+} from "../../../../__tests__/testing.ts";
 import {
   AutomationGraphNotifier,
   type GraphAlertDispatchInput,
@@ -32,6 +42,8 @@ import { MemoryValueAlertIncidentRepository } from "../../../../repositories/mem
 import {
   assertValueAlertAction,
   isValueAlertDue,
+  valueAlertMetricLabel,
+  valueAlertMetricName,
   valueAlertStatement,
   valueAlertWindow,
 } from "../../../../rules/value-alert.rules.ts";
@@ -42,12 +54,12 @@ import { ValueAlertSweepService } from "../value-alert-sweep.service.ts";
 const PROJECT = "project-1";
 const NOW = Temporal.Instant.from("2026-12-18T12:00:00Z");
 const MONITOR = "EvaluatorId = 'monitor_1'";
-const IN_PERIOD = "EvaluatedAt >= {dashboard_context_period_start:DateTime64(3)}";
+const IN_PERIOD = "ScheduledAt >= {dashboard_context_period_start:DateTime64(3)}";
 const QUERY =
   "SELECT Model, countIf(Passed = 0) / count() AS value, count() AS n FROM evaluations " +
   `WHERE ${MONITOR} AND ${IN_PERIOD} GROUP BY Model`;
 const GUARD = "(Origin = 'online' OR IsGuardrail = 1)";
-const UNTIL_END = "EvaluatedAt < {dashboard_context_period_end:DateTime64(3)}";
+const UNTIL_END = "ScheduledAt < {dashboard_context_period_end:DateTime64(3)}";
 
 function valuePlan(output: TriggerValueOutput): TriggerMatchPlan {
   return {
@@ -212,6 +224,9 @@ describe("ValueAlertEvaluatorService", () => {
   let rows: Record<string, unknown>[];
   let executed: LangWatchQLExecuteInput[];
   let now: Instant;
+  let monitors: Monitor[];
+  let refusal: unknown;
+  let latestEvaluations: TriggerLatestEvaluationService;
 
   beforeEach(() => {
     store = MemoryAutomationStore.create();
@@ -220,6 +235,12 @@ describe("ValueAlertEvaluatorService", () => {
     rows = [];
     executed = [];
     now = NOW;
+    monitors = [];
+    refusal = undefined;
+    latestEvaluations = TriggerLatestEvaluationService.create({
+      repository: MemoryTriggerLatestEvaluationRepository.create(),
+      logger: new SilentLogger(),
+    });
   });
 
   function evaluator() {
@@ -233,6 +254,7 @@ describe("ValueAlertEvaluatorService", () => {
       }),
       executeLangWatchQL: async (input) => {
         executed.push(input);
+        if (refusal) throw refusal;
         return {
           columns: [],
           rows,
@@ -245,16 +267,14 @@ describe("ValueAlertEvaluatorService", () => {
     });
     return ValueAlertEvaluatorService.create({
       triggers: MemoryTriggerRepository.create(store),
+      monitorGate: monitorGateOver(monitors, () => now),
       incidents,
       analytics,
       projects: new OneProject(),
       notifier,
       slackDestinations: createTestSlackDestinations(),
       dispatchErrors: new TestDispatchErrors(),
-      latestEvaluations: TriggerLatestEvaluationService.create({
-        repository: MemoryTriggerLatestEvaluationRepository.create(),
-        logger: new SilentLogger(),
-      }),
+      latestEvaluations,
       clock: { now: () => now },
       logger: new SilentLogger(),
       baseHost: "http://automation.test",
@@ -287,7 +307,7 @@ describe("ValueAlertEvaluatorService", () => {
   /** @scenario "The statement runs over the window, held back for ingestion" */
   it("bounds a statement written only from the period start by the held-back end too", () => {
     const plan = valuePlan({ groupBy: ["Model"], counts: true });
-    const bounded = `${QUERY} AND EvaluatedAt < {dashboard_context_period_end:DateTime64(3)}`;
+    const bounded = `${QUERY} AND ScheduledAt < {dashboard_context_period_end:DateTime64(3)}`;
 
     expect(valueAlertStatement({ sql: QUERY, plan })).toContain(UNTIL_END);
     expect(valueAlertStatement({ sql: bounded, plan })).not.toContain(`${GUARD} AND ${UNTIL_END}`);
@@ -306,6 +326,18 @@ describe("ValueAlertEvaluatorService", () => {
     expect(sql.startsWith(`-- WHERE ${MONITOR}\n/* WHERE ${MONITOR} */\n`)).toBe(true);
     expect(sql).toContain(`WHERE /* first */ ${GUARD} AND ${UNTIL_END} AND (${MONITOR}) AND`);
     expect(sql.split(GUARD)).toHaveLength(2);
+  });
+
+  /** @scenario "The origin guard lands on the statement's own WHERE, not in a comment" */
+  it("guards a WHERE whose conditions sit inside parentheses", () => {
+    const plan = valuePlan({ groupBy: ["Model"], counts: true });
+    const wrapped =
+      "SELECT Model, countIf(Passed = 0) / count() AS value FROM evaluations " +
+      `WHERE ( ${MONITOR} AND ${IN_PERIOD}) GROUP BY Model`;
+
+    expect(valueAlertStatement({ sql: wrapped, plan })).toContain(
+      `WHERE ( ${GUARD} AND ${UNTIL_END} AND (${MONITOR}) AND ${IN_PERIOD})`,
+    );
   });
 
   /** @scenario "A value past the threshold made of at least minResults results fires an incident" */
@@ -393,12 +425,57 @@ describe("ValueAlertEvaluatorService", () => {
     await check();
 
     expect(notifier.sent.map((sent) => sent.context.metric.label)).toEqual([
-      "Model=gpt-5",
-      "Model=claude",
+      "fail rate (Model=gpt-5)",
+      "fail rate (Model=claude)",
     ]);
     const open = await incidents.findOpen({ projectId: PROJECT, triggerId: "trigger-1" });
     expect(open.map((row) => row.groupKey).toSorted()).toEqual(
       [groupKey("claude"), groupKey("gpt-5")].toSorted(),
+    );
+  });
+
+  /** @scenario "A notification names the value for what it measures" */
+  it("labels the metric by what the value measures and keeps seriesName value", async () => {
+    const rate =
+      "SELECT countIf(Passed = 1) / count() AS value, count() AS n FROM evaluations " +
+      `WHERE ${MONITOR} AND ${IN_PERIOD}`;
+    store.triggers.set(
+      "trigger-1",
+      valueTrigger({
+        query: rate,
+        matchPlan: valuePlan({ groupBy: [], counts: true }),
+        actionParams: { ...valueTrigger().actionParams, operator: "lt", threshold: 0.8 },
+      }),
+    );
+    rows = [{ value: 0.2, n: 30 }];
+
+    await check();
+
+    expect(notifier.sent[0]?.context.metric).toEqual({ label: "pass rate", seriesName: "value" });
+    const named = (expression: string) =>
+      valueAlertMetricName({ statement: `SELECT ${expression} AS value FROM traces` });
+    expect(named("countIf(Passed = 0) / count()")).toBe("fail rate");
+    expect(named("avg(Score)")).toBe("average score");
+    expect(named("count()")).toBe("count");
+    expect(named("quantile(0.95)(DurationMs)")).toBe("quantile(0.95)(DurationMs)");
+    expect(named("ifNull(avg(Score), 0)")).toBe("ifNull(avg(Score), 0)");
+    expect(named("countIf(CapturedOutput = 'it\\'s, BAD')")).toBe(
+      "countIf(CapturedOutput = 'it\\'s, BAD')",
+    );
+    expect(
+      valueAlertMetricName({
+        statement:
+          "SELECT EvaluatorId, EvaluatorName, count() AS value FROM evaluations " +
+          "WHERE ScheduledAt >= now() GROUP BY EvaluatorId, EvaluatorName",
+      }),
+    ).toBe("count");
+    expect(
+      valueAlertMetricName({
+        statement: "SELECT Model, countIf(Passed = 1) / count() AS value FROM evaluations",
+      }),
+    ).toBe("pass rate");
+    expect(valueAlertMetricLabel({ statement: QUERY, groupLabel: "Model=gpt-5" })).toBe(
+      "fail rate (Model=gpt-5)",
     );
   });
 
@@ -426,7 +503,7 @@ describe("ValueAlertEvaluatorService", () => {
       throw new Error("the second recipient's mail server is down");
     };
 
-    await expect(check()).rejects.toThrow("mail server is down");
+    expect(await check()).toMatchObject({ status: "not_delivered" });
     await check();
     const [open] = await incidents.findOpen({ projectId: PROJECT, triggerId: "trigger-1" });
     if (!open) throw new Error("the retried fire opened no incident");
@@ -439,6 +516,95 @@ describe("ValueAlertEvaluatorService", () => {
     expect(next).not.toBe(retried);
   });
 
+  /** @scenario "A notification that fails is recorded and tried again at the next due check, not on every sweep" */
+  it("records a failed notification as not delivered and frees the incident for the next check", async () => {
+    store.triggers.set("trigger-1", valueTrigger());
+    rows = [{ Model: "gpt-5", value: 0.5, n: 30 }];
+    notifier.dispatch = async () => {
+      throw new Error('Webhook for trigger "pass rate" received HTTP 500');
+    };
+    const service = evaluator();
+
+    const result = await service.evaluate({ triggerId: "trigger-1", projectId: PROJECT });
+
+    expect(result).toMatchObject({ status: "not_delivered", value: 0.5 });
+    expect(await incidents.findOpen({ projectId: PROJECT, triggerId: "trigger-1" })).toEqual([]);
+    const [latest] = await latestEvaluations.findByTriggerId({
+      projectId: PROJECT,
+      triggerId: "trigger-1",
+    });
+    expect(latest).toMatchObject({ verdict: "not_delivered", observedValue: 0.5 });
+  });
+
+  /** @scenario "A notification whose incident cannot be freed is sent again once its send lease ends" */
+  it("sends again after the send lease when the failed send's incident could not be freed", async () => {
+    store.triggers.set("trigger-1", valueTrigger());
+    rows = [{ Model: "gpt-5", value: 0.5, n: 30 }];
+    const dispatch = notifier.dispatch.bind(notifier);
+    let sendFails = true;
+    notifier.dispatch = async (input) => {
+      if (!sendFails) return dispatch(input);
+      sendFails = false;
+      throw new Error("the mail server is down");
+    };
+    const release = incidents.deleteOpenClaim.bind(incidents);
+    let releaseFails = true;
+    incidents.deleteOpenClaim = async (input) => {
+      if (!releaseFails) return release(input);
+      releaseFails = false;
+      throw new Error("the database is unavailable");
+    };
+
+    expect(await check()).toMatchObject({ status: "not_delivered" });
+    const [stuck] = await incidents.findOpen({ projectId: PROJECT, triggerId: "trigger-1" });
+    expect(stuck?.sendPendingAt).toEqual(NOW);
+    now = NOW.add({ minutes: 1 });
+    expect(await check()).toMatchObject({ status: "not_delivered" });
+    expect(notifier.sent).toHaveLength(0);
+
+    now = NOW.add({ minutes: 3 });
+    await check();
+    now = NOW.add({ minutes: 4 });
+    await check();
+
+    expect(notifier.sent).toHaveLength(1);
+    const [open] = await incidents.findOpen({ projectId: PROJECT, triggerId: "trigger-1" });
+    expect(open?.sendPendingAt).toBeNull();
+  });
+
+  /** @scenario "A sent notification whose incident cannot be marked sent keeps its incident open" */
+  it("records a sent notification as fired even when its incident cannot be marked sent", async () => {
+    store.triggers.set("trigger-1", valueTrigger());
+    rows = [{ Model: "gpt-5", value: 0.5, n: 30 }];
+    incidents.markSent = async () => {
+      throw new Error("the database is unavailable");
+    };
+
+    expect(await check()).toMatchObject({ status: "fired" });
+
+    expect(notifier.sent).toHaveLength(1);
+    expect(await incidents.findOpen({ projectId: PROJECT, triggerId: "trigger-1" })).toHaveLength(
+      1,
+    );
+  });
+
+  /** @scenario "A check that sends nothing and cannot free its claim is recorded as not delivered" */
+  it("records a check that sent nothing as not delivered when its claim cannot be freed", async () => {
+    store.triggers.set("trigger-1", valueTrigger());
+    rows = [{ Model: "gpt-5", value: 0.5, n: 30 }];
+    notifier.dispatch = async () => ({
+      channel: "email",
+      didSend: false,
+      missingVariables: [],
+      renderErrors: [],
+    });
+    incidents.deleteOpenClaim = async () => {
+      throw new Error("the database is unavailable");
+    };
+
+    expect(await check()).toMatchObject({ status: "not_delivered" });
+  });
+
   it("checks an ungrouped value with no count on the value alone", async () => {
     store.triggers.set(
       "trigger-1",
@@ -449,7 +615,10 @@ describe("ValueAlertEvaluatorService", () => {
     const result = await check();
 
     expect(result).toMatchObject({ status: "fired" });
-    expect(notifier.sent[0]?.context.metric.label).toBe("value");
+    expect(notifier.sent[0]?.context.metric.label).toBe("fail rate");
+    expect(notifier.sent[0]?.context.graph.url).toMatch(
+      /^http:\/\/automation\.test\/[^/]+\/automations\?startDate=/,
+    );
   });
 
   it("skips a trigger with no stored rule as incomplete_configuration", async () => {
@@ -460,5 +629,94 @@ describe("ValueAlertEvaluatorService", () => {
       skipCode: "incomplete_configuration",
     });
     expect(executed).toEqual([]);
+  });
+
+  describe("given a value alert that follows up on an online evaluation", () => {
+    const openIncident = () =>
+      incidents.claimOpen({
+        projectId: PROJECT,
+        triggerId: "trigger-1",
+        groupKey: groupKey("gpt-5"),
+      });
+    const openIncidents = () => incidents.findOpen({ projectId: PROJECT, triggerId: "trigger-1" });
+
+    /** @scenario "The value alert sweep skips a value alert whose evaluation is gone" */
+    it("skips as subject_missing without running the statement when the evaluation is gone", async () => {
+      store.triggers.set("trigger-1", valueTrigger({ monitorId: "monitor_1" }));
+
+      expect(await check()).toMatchObject({ status: "skipped", skipCode: "subject_missing" });
+      expect(executed).toEqual([]);
+    });
+
+    /** @scenario "A value alert on a paused evaluation holds its incident and never fires on no data" */
+    it("skips as evaluation_paused and holds the incident while the evaluation is paused", async () => {
+      store.triggers.set("trigger-1", valueTrigger({ monitorId: "monitor_1" }));
+      monitors.push(followUpMonitor({ id: "monitor_1", enabled: false }));
+      await openIncident();
+
+      expect(await check()).toMatchObject({ status: "skipped", skipCode: "evaluation_paused" });
+      expect(executed).toEqual([]);
+      expect(notifier.sent).toEqual([]);
+      expect(await openIncidents()).toHaveLength(1);
+    });
+
+    it("reads an evaluation capped until later as paused, and one capped in the past as running", async () => {
+      store.triggers.set("trigger-1", valueTrigger({ monitorId: "monitor_1" }));
+      monitors.push(
+        followUpMonitor({
+          id: "monitor_1",
+          cappedUntil: new Date(NOW.add({ hours: 1 }).epochMilliseconds),
+        }),
+      );
+      expect(await check()).toMatchObject({ skipCode: "evaluation_paused" });
+
+      monitors.splice(
+        0,
+        1,
+        followUpMonitor({ id: "monitor_1", cappedUntil: new Date("2026-12-17T00:00:00Z") }),
+      );
+      rows = [{ Model: "gpt-5", value: 0.5, n: 20 }];
+      expect(await check()).toMatchObject({ status: "fired" });
+    });
+
+    /** @scenario "A value alert on an online evaluation links to the evaluation" */
+    it("links the alert to the evaluation it follows up on", async () => {
+      store.triggers.set("trigger-1", valueTrigger({ monitorId: "monitor_1" }));
+      monitors.push(followUpMonitor({ id: "monitor_1" }));
+      rows = [{ Model: "gpt-5", value: 0.5, n: 20 }];
+
+      expect(await check()).toMatchObject({ status: "fired" });
+      expect(notifier.sent[0]?.context.graph.url).toMatch(
+        /^http:\/\/automation\.test\/[^/]+\/online-evaluations\/monitor_1\?startDate=/,
+      );
+    });
+  });
+
+  describe("given the alert sweep's own LangWatchQL budget", () => {
+    /** @scenario "A value alert's statement is counted against the alert sweep budget" */
+    it("runs the statement with rateBudget alert_sweep", async () => {
+      store.triggers.set("trigger-1", valueTrigger());
+
+      await check();
+
+      expect(executed[0]?.rateBudget).toBe("alert_sweep");
+    });
+
+    /** @scenario "A check refused by the sweep budget records a skip and keeps its incident" */
+    it("skips as sweep_budget_spent, keeps the open incident and sends nothing", async () => {
+      store.triggers.set("trigger-1", valueTrigger());
+      await incidents.claimOpen({
+        projectId: PROJECT,
+        triggerId: "trigger-1",
+        groupKey: groupKey("gpt-5"),
+      });
+      refusal = new LangWatchQLRateLimitedError({ retryAfterSeconds: 30 });
+
+      expect(await check()).toMatchObject({ status: "skipped", skipCode: "sweep_budget_spent" });
+      expect(notifier.sent).toEqual([]);
+      expect(await incidents.findOpen({ projectId: PROJECT, triggerId: "trigger-1" })).toHaveLength(
+        1,
+      );
+    });
   });
 });

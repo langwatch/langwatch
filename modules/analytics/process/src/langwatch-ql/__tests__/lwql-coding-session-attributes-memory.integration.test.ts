@@ -164,6 +164,7 @@ describe.each(RELATIONS)(
       harness = await startLangWatchQLClickHouse({
         suite: `coding-session-attributes-memory${suffix}`,
         facts: "migrated",
+        server: "native-when-configured",
       });
       const { names, factDatabase: facts } = harness;
       await harness.applyAsAdmin(

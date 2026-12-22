@@ -16,7 +16,11 @@ export const monitorLevelInputSchema = z.enum(["trace", "thread", "conversation"
 export type MonitorLevelInput = z.infer<typeof monitorLevelInputSchema>;
 
 /** The statement as stored: no LIMIT and no time bounds, which the runtime adds per run. */
-export const monitorQueryStatementSchema = z.string().trim().min(1).max(20_000);
+export const monitorQueryStatementSchema = z
+  .string()
+  .trim()
+  .min(1, "Write a query.")
+  .max(20_000, "A query can be at most 20,000 characters. Shorten it and save again.");
 
 /**
  * When a conversation ends: the reserved span attribute `langwatch.conversation.ended`, a
@@ -87,17 +91,44 @@ function isTimeZone(value: string): boolean {
   }
 }
 
-/** When a batch runs: a five-field cron in a time zone, over the last `windowDays` days. */
+/**
+ * When a batch runs: a five-field cron in a time zone. Each window runs from the previous slot to
+ * the slot that just passed; `windowDays`, when sent, sets its length back from the slot. ADR-261.
+ */
 const monitorScheduleSchemaDefinition = z
   .object({
     cron: z.string().trim().refine(isFiveFieldCron, "Write a five-field cron, such as 0 9 * * 1."),
     timezone: z.string().refine(isTimeZone, "Name an IANA time zone, such as Europe/Amsterdam."),
-    windowDays: z.number().int().min(1).max(90),
+    windowDays: z.number().int().min(1).max(90).optional(),
   })
   .strict();
 export interface MonitorScheduleSchema extends Named<typeof monitorScheduleSchemaDefinition> {}
 export const monitorScheduleSchema: MonitorScheduleSchema = monitorScheduleSchemaDefinition;
 export type MonitorSchedule = z.infer<typeof monitorScheduleSchema>;
+
+/** An enabled batch-level evaluation the batch clock reads, across projects. ADR-261. */
+export type MonitorBatchSchedule = Readonly<{
+  id: string;
+  projectId: string;
+  schedule: MonitorSchedule;
+  /** Where its first window starts, when set at creation (ADR-266). */
+  batchStartsAtMs?: number | null;
+}>;
+
+/** The periods the editor offers, each one cron; a window is one period long. ADR-261. */
+export const MONITOR_BATCH_PERIODS = {
+  hourly: "0 * * * *",
+  daily: "0 0 * * *",
+  weekly: "0 0 * * 1",
+} as const;
+export type MonitorBatchPeriod = keyof typeof MONITOR_BATCH_PERIODS;
+
+/** The period a stored cron is, when it is one the editor offers; "custom" for any other cron. */
+export function monitorBatchPeriodOf(cron: string): MonitorBatchPeriod | "custom" {
+  const normalised = cron.trim().split(/\s+/).join(" ");
+  const entry = Object.entries(MONITOR_BATCH_PERIODS).find(([, value]) => value === normalised);
+  return entry ? (entry[0] as MonitorBatchPeriod) : "custom";
+}
 
 /** The most an online evaluation may spend in a UTC day; null spends without a cap. */
 export const monitorDailyCapUsdSchema = z
@@ -293,6 +324,28 @@ export function storedMonitorLevel(level: MonitorLevelInput): "trace" | "thread"
 export function monitorQueryLevelOf(stored: string): MonitorQueryLevel {
   if (stored === "thread" || stored === "conversation") return "conversation";
   return stored === "batch" ? "batch" : "trace";
+}
+
+/** Whether a stored monitor runs a conversation-level query, so it judges conversation ends. */
+export function monitorRunsConversationQuery(input: {
+  level: string;
+  query?: string | null;
+}): boolean {
+  return monitorQueryLevelOf(input.level) === "conversation" && !!input.query;
+}
+
+/**
+ * Whether a conversation-level query checks its end on each arriving trace: on the reserved
+ * attribute or an "Also ends when" condition, rather than only after quiet minutes. ADR-260.
+ */
+export function monitorEndsOnArrival(input: {
+  level: string;
+  query?: string | null;
+  endRule?: unknown;
+}): boolean {
+  if (!monitorRunsConversationQuery(input)) return false;
+  const parsed = monitorEndRuleSchema.safeParse(input.endRule);
+  return parsed.success && (parsed.data.onEndedAttribute || parsed.data.alsoEndsWhen !== null);
 }
 
 /** A stored JSON query setting a later release may have written in a shape this one cannot read. */

@@ -28,8 +28,8 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
   @unit
   Scenario: The route table refuses a slot without an instant entry
     Given a route table whose slot names no instant entry, or an escalation with neither a threshold nor a gate
-    When the deployment boots
-    Then the configuration is refused, naming the slot
+    When the deployment starts
+    Then the table is refused as malformed, naming the slot, and the judge runs unrouted
 
   @unit @regression
   Scenario: The route table refuses an entry that can never answer as written
@@ -38,21 +38,41 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
       | an escalation to its own primary                      |
       | a threshold with neither an escalation nor a gate     |
       | a yes-or-no slot key that is not a bucket or the arithmetic slot |
-    When the deployment boots
-    Then the configuration is refused, naming the slot
+    When the deployment starts
+    Then the table is refused as malformed, naming the slot, and the judge runs unrouted
     And a stray slot key's own entries are checked as every other slot's are
 
   @unit
   Scenario: A decision-model backend names its model in the table
     Given a route table with a Decisions backend that names no model
-    When the deployment boots
-    Then the configuration is refused, naming the backend, since the code holds no default model
+    When the deployment starts
+    Then the table is refused as malformed, naming the backend, since the code holds no default model
+
+  @unit @regression
+  Scenario: The app starts with a malformed route table and the judge runs unrouted
+    Given INSTANT_EVAL_JUDGE_ROUTES is set to a value that is not JSON or that the route table refuses
+    And INSTANT_EVAL_JUDGE_PRICING is valid or unset
+    When the deployment starts
+    Then the app starts, as no optional feature's config may stop it
+    And one error is logged with the problem code "routes_malformed" and the parse reason, never the value
+    And both routing variables are set aside, so the judge runs unrouted as with neither set
+
+  @unit @regression
+  Scenario: The app starts with malformed route prices and the judge runs unrouted
+    Given INSTANT_EVAL_JUDGE_PRICING is set to a value that is not JSON or not a valid price list
+    And INSTANT_EVAL_JUDGE_ROUTES is valid or unset
+    When the deployment starts
+    Then the app starts
+    And one error is logged with the problem code "pricing_malformed" and the parse reason, never the value
+    And both routing variables are set aside, so the judge runs unrouted as with neither set
+    And with both malformed, each is logged under its own code
 
   @unit
-  Scenario: A route table that cannot bill or call a backend refuses to boot
+  Scenario: A route table backend this install cannot bill or call is logged and switched off, and the judge starts
     Given a configured route table
     When a backend a slot or an enabled fallback can reach has no price, key or channel
-    Then the deployment refuses to boot, naming each such backend
+    Then the judge starts, logging each such backend at error under "route_backend_unpriced" or "route_backend_not_held"
+    And that backend is switched off: no route, fallback or send reaches it, and an instant entry naming it fails as not configured
     And bucket bounds must rise with unique names and only the last bucket open
     And no backend may list itself as a fallback
     And an escalation's fallbacks never ask the primary again
@@ -76,8 +96,8 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
   @unit
   Scenario: A pair names decision models only
     Given a route table pairing an LLM backend, or a pair member whose fallback is an LLM
-    When the deployment boots
-    Then the configuration is refused, since an LLM's yes or no would always win the pair
+    When the deployment starts
+    Then the table is refused as malformed, since an LLM's yes or no would always win the pair
 
   @unit
   Scenario: A slot is picked by job, length bucket and arithmetic flag
@@ -325,6 +345,20 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then the forced evaluation tool takes a number bounded by the range, or a label from the offered names
     And a score's framing names the asked scale and maps a scale the prompt states onto it
     And a number outside the range, or a name never offered, is no answer rather than a guess
+
+  @unit @regression
+  Scenario: A routed judgement carries the output tokens of every paid leg
+    Given a routed call whose legs report input and output tokens
+    When it is judged as one kind, or as several kinds merged
+    Then the judgement carries the summed output tokens of every paid leg beside its input tokens
+    And the priced fact the judge records carries them too, at the same price as before
+
+  @unit @regression
+  Scenario: A stopped routed call bills its paid legs' output tokens too
+    Given a routed call whose paid legs reported output tokens
+    When the caller stops it
+    Then the stop carries the paid legs' output tokens beside their input tokens and cost
+    And the priced fact the judge records for the stop carries them
 
   @unit
   Scenario: A routed judgement is priced from the summed cost of every call

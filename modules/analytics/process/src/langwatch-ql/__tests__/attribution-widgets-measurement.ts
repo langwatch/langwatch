@@ -68,6 +68,9 @@ export type Run = {
 
 export const median = (runs: readonly Run[]): number =>
   runs.map((run) => run.peakBytes).toSorted((a, b) => a - b)[Math.floor(runs.length / 2)] ?? 0;
+/** The lowest peak: allocator noise only adds to a run, so growth reads cleanest off the floor. */
+export const lowest = (runs: readonly Run[]): number =>
+  runs.length === 0 ? 0 : Math.min(...runs.map((run) => run.peakBytes));
 export const mib = (bytes: number) => Number((bytes / 2 ** 20).toFixed(1));
 export const described = (runs: readonly Run[]) =>
   runs

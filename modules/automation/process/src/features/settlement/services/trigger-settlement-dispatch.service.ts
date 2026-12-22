@@ -1,4 +1,4 @@
-import type { IntentContext } from "@langwatch/eventing";
+import { type IntentContext, isCapacityRefusal } from "@langwatch/eventing";
 import { refusesRetry } from "@langwatch/group-queue";
 import { createLogger, createWarnThrottle } from "@langwatch/observability";
 
@@ -10,12 +10,14 @@ import {
   type PersistMatchIntent,
   TRIGGER_SETTLEMENT_INTENT_TYPES,
 } from "../../../eventing/trigger-settlement.intent.ts";
+import type { AutomationPersistCapRepository } from "../../../repositories/automation-persist-cap.repository.ts";
 import type { AutomationSettlementLedgerRepository } from "../../../repositories/automation-settlement-ledger.repository.ts";
 import type { AutomationSettlementTraceRepository } from "../../../repositories/automation-settlement-read.repository.ts";
 import type { AutomationClock } from "../../../repositories/automation.repositories.ts";
 import { isCustomerConfigurationRefusal } from "../../../rules/settlement-refusal.rules.ts";
 import type { AutomationWebhookProvider } from "../../../services/automation-webhook-secrets.service.ts";
 import type { AutomationProjectDirectory } from "../../../services/automation.service.ts";
+import type { TriggerMonitorGateService } from "../../../services/trigger-monitor-gate.service.ts";
 import type { AutomationEmailCapService } from "../../runaway/services/email-cap.service.ts";
 import type { AutomationPersistActionService } from "../../runaway/services/persist-action.service.ts";
 import type { SlackDestinationService } from "../../slack/services/slack-destination.service.ts";
@@ -29,6 +31,8 @@ const REFUSAL_LOG_WINDOW_MS = 60 * 60 * 1000;
 
 type SettlementComposition = {
   automation: AutomationSettlementLedgerRepository;
+  notifyCaps: Pick<AutomationPersistCapRepository, "consumeSlot" | "findCounts">;
+  monitorGate: Pick<TriggerMonitorGateService, "classify">;
   projects: AutomationProjectDirectory;
   traces: AutomationSettlementTraceRepository;
   confirmation: AutomationSettlementMatchConfirmation;
@@ -94,6 +98,7 @@ export class AutomationSettlementDispatchService extends AutomationSettlementExe
         traceIds,
         confirmedTraceIds: ("confirmedTraceIds" in payload && payload.confirmedTraceIds) || [],
         checkedQueries: ("checkedQueries" in payload && payload.checkedQueries) || {},
+        redelivered: context.attempt > 1,
       });
     } catch (error) {
       this.rethrowIfRetryable({
@@ -123,9 +128,9 @@ export class AutomationSettlementDispatchService extends AutomationSettlementExe
   }
 
   /**
-   * A refusal the customer fixes is a warning, once per automation per window,
-   * and ends the dispatch. Anything else is captured once and rethrown when a
-   * retry could succeed.
+   * A capacity refusal (ClickHouse out of slots, a rate limit) goes back unreported for the
+   * outbox to wait out. A refusal the customer fixes warns once per automation per window and
+   * ends the dispatch. Anything else is captured once and rethrown when a retry could succeed.
    */
   private rethrowIfRetryable({
     error,
@@ -134,6 +139,7 @@ export class AutomationSettlementDispatchService extends AutomationSettlementExe
     error: unknown;
     context: Record<string, unknown> & { triggerId: string };
   }): void {
+    if (isCapacityRefusal(error)) throw error;
     const retryable = !refusesRetry(error);
     if (!retryable && isCustomerConfigurationRefusal(error)) {
       const suppressedRefusals = this.refusalLog.claim({

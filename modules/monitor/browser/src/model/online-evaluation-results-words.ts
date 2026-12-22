@@ -5,17 +5,24 @@
  */
 
 import { formatCurrency } from "@langwatch/design-system/format-currency";
-import type {
-  OnlineEvaluationResultTotals,
-  OnlineEvaluationSummaries,
+import {
+  ONLINE_EVALUATION_RESULTS_MAX_WINDOW_DAYS,
+  type OnlineEvaluationResults,
+  type OnlineEvaluationResultTotals,
+  type OnlineEvaluationSummaries,
 } from "@langwatch/evaluation-contract";
 import {
   engineRunsCode,
+  evaluatorModelsOf,
   readEvaluatorEngine,
+  PII_DETECTION_EVALUATOR,
+  TOPIC_CLUSTERING_EVALUATOR_TYPE,
   type EvaluatorEngineKind,
 } from "@langwatch/evaluator-contract";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
 import { Temporal } from "@langwatch/time";
+
+import { batchItemOf } from "./online-evaluation-batch.ts";
 
 export type OnlineEvaluationSummary = OnlineEvaluationSummaries["evaluations"][number];
 
@@ -29,6 +36,8 @@ export type OnlineEvaluationSummaryRow = {
   autoPausedReason: string | null;
   executionMode: string;
   createdByName: string | null;
+  /** Epoch milliseconds; null when the list did not carry it. */
+  createdAt: number | null;
   evaluator: { type: string; config: unknown; engine?: unknown; workflowId?: string | null } | null;
   summary: OnlineEvaluationSummary | undefined;
 };
@@ -54,6 +63,12 @@ const ENGINE_PALETTES: Record<EvaluatorEngineKind, string> = {
 
 export type EngineBadge = { name: string; palette: string };
 
+/** Topic clustering runs the specialised engine but reads as its own kind (ADR-262). */
+const TOPIC_CLUSTERING_BADGE: EngineBadge = { name: "Topic clustering", palette: "cyan" };
+
+/** PII detection runs the specialised engine but reads as its own kind, as the editor shows it. */
+const PII_DETECTION_BADGE: EngineBadge = { name: "PII detection", palette: "pink" };
+
 /** The engine an evaluation's evaluator runs; one named by its check type when it has none. */
 export function engineBadgeOf({
   checkType,
@@ -70,8 +85,22 @@ export function engineBadgeOf({
     isDecisionModel: isDecisionModelId,
   });
   if (read.kind !== "engine") return null;
+  if (
+    read.engine.kind === "specialised" &&
+    read.engine.evaluatorType === TOPIC_CLUSTERING_EVALUATOR_TYPE
+  ) {
+    return TOPIC_CLUSTERING_BADGE;
+  }
+  if (read.engine.kind === "specialised" && read.engine.evaluatorType === PII_DETECTION_EVALUATOR) {
+    return PII_DETECTION_BADGE;
+  }
   const kind = engineRunsCode(read.engine) ? "code" : read.engine.kind;
   return { name: ENGINE_NAMES[kind], palette: ENGINE_PALETTES[kind] };
+}
+
+/** The models an evaluation's evaluator calls, which its own settings name at run time. */
+export function evaluationModelsOf(evaluator: { type: string; config: unknown } | null): string[] {
+  return evaluator ? evaluatorModelsOf(evaluator) : [];
 }
 
 /** How a deterministic evaluation's verdicts read as matches: a match fails, or a match passes. */
@@ -128,8 +157,18 @@ export function judgedNounOf(level: string | undefined): { one: string; many: st
   if (level === "thread" || level === "conversation") {
     return { one: "conversation", many: "conversations" };
   }
-  if (level === "batch") return { one: "batch", many: "batches" };
   return { one: "trace", many: "traces" };
+}
+
+/** The level its results count at: a batch counts the items it judges, never batches. */
+export function resultsLevelOf({
+  level,
+  query,
+}: {
+  level: string | undefined;
+  query: string | null | undefined;
+}): string | undefined {
+  return level === "batch" ? batchItemOf(query ?? undefined) : level;
 }
 
 /** "1 trace", "8 traces": a count with the level's noun. */
@@ -153,6 +192,47 @@ export function notJudgedWordsOf({
     ...(totals.skipped > 0 ? [`${judgedCountOf({ value: totals.skipped, level })} skipped`] : []),
   ];
   return parts.length > 0 ? parts.join(", ") : undefined;
+}
+
+export type FailureReasonRow = {
+  status: "error" | "skipped";
+  /** The chip: "Error" or "Skipped". */
+  kind: string;
+  message: string;
+  /** "3 traces", in the level's noun. */
+  count: string;
+  /** Its share of every trace in the window, judged or not, 0 to 1. */
+  share: number;
+  /** "21% of the traces in this window". */
+  shareText: string;
+};
+
+const KIND: Record<FailureReasonRow["status"], string> = { error: "Error", skipped: "Skipped" };
+
+/** Why results were not judged, one row per stored text, the most frequent first. */
+export function failureReasonRowsOf({
+  reasons,
+  totals,
+  level,
+}: {
+  reasons: OnlineEvaluationResults["failureReasons"];
+  totals: OnlineEvaluationResultTotals;
+  level?: string | undefined;
+}): FailureReasonRow[] {
+  const all = totals.runs + totals.errors + totals.skipped;
+  return (reasons ?? [])
+    .toSorted((left, right) => right.count - left.count)
+    .map((reason) => {
+      const share = all > 0 ? Math.min(reason.count / all, 1) : 0;
+      return {
+        status: reason.status,
+        kind: KIND[reason.status],
+        message: reason.message,
+        count: judgedCountOf({ value: reason.count, level }),
+        share,
+        shareText: `${formatPercent(share)} of the ${judgedNounOf(level).many} in this window`,
+      };
+    });
 }
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;
@@ -416,6 +496,26 @@ export function windowBoundsOf({ window, now }: { window: ResultWindowValue; now
   const days = RESULT_WINDOWS.find((one) => one.value === window)?.days ?? 7;
   const end = Math.ceil((now + 1) / 60_000) * 60_000;
   return { start: end - days * DAY_MS, end };
+}
+
+/** The window a link names with `startDate` and `endDate`, as an alert's does, when readable. */
+export function linkedWindowOf(
+  query: Readonly<Record<string, string | undefined>>,
+): { start: number; end: number } | undefined {
+  const start = epochMsOf(query.startDate);
+  const end = epochMsOf(query.endDate);
+  if (start === undefined || end === undefined || start < 0 || start >= end) return undefined;
+  if (end - start > ONLINE_EVALUATION_RESULTS_MAX_WINDOW_DAYS * DAY_MS) return undefined;
+  return { start, end };
+}
+
+function epochMsOf(iso: string | undefined): number | undefined {
+  if (!iso) return undefined;
+  try {
+    return Temporal.Instant.from(iso).epochMilliseconds;
+  } catch {
+    return undefined;
+  }
 }
 
 /**

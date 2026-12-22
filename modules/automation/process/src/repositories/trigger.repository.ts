@@ -77,6 +77,12 @@ export abstract class TriggerRepository {
     traceIds: string[];
     projectId: string;
   }): Promise<Set<string>>;
+  /** When each of these traces last fired, for fires older than the reuse window only. */
+  abstract findLapsedSends(input: {
+    triggerId: string;
+    traceIds: string[];
+    projectId: string;
+  }): Promise<Map<string, number>>;
   /** Deletes the project's sent-alert records of traces deleted forever (ADR-217); repeat-safe. */
   abstract eraseSendsOfTraces(input: {
     projectId: string;
@@ -94,6 +100,8 @@ export abstract class TriggerRepository {
     projectId: string;
     customGraphIds: string[];
   }): Promise<Trigger[]>;
+  /** The project's undeleted triggers that follow up on this online evaluation. */
+  abstract findByMonitorId(input: { projectId: string; monitorId: string }): Promise<Trigger[]>;
   /** Every undeleted Slack automation of these projects, oldest first. */
   abstract findSlackTriggers(input: { projectIds: readonly string[] }): Promise<Trigger[]>;
   /** Active, undeleted Slack automations across every project, by id, after `after`. */

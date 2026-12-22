@@ -8,6 +8,7 @@ import { useState, type ReactElement } from "react";
 import {
   conditionWords,
   printCondition,
+  type ConditionScope,
   type QueryCondition,
 } from "../../model/online-evaluation-query-words.ts";
 import { ConditionForm } from "./condition-form.tsx";
@@ -18,8 +19,12 @@ export function ConditionPopover({
   disabled,
   onSave,
   onRemove,
+  scope,
+  title,
 }: {
   condition?: QueryCondition;
+  scope?: ConditionScope;
+  title?: string;
   trigger: ReactElement;
   disabled?: boolean;
   onSave: (condition: QueryCondition) => void;
@@ -44,6 +49,8 @@ export function ConditionPopover({
           <ConditionForm
             condition={condition}
             words={words}
+            scope={scope}
+            title={title}
             onDone={(next) => {
               onSave(printCondition(next));
               setIsOpen(false);

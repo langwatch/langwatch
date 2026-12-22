@@ -23,6 +23,8 @@ export type SavedMonitor = Pick<
   | "name"
   | "checkType"
   | "query"
+  | "endRule"
+  | "schedule"
   | "level"
   | "executionMode"
   | "evaluatorId"
@@ -73,9 +75,6 @@ export function editReadingOf(monitor: SavedMonitor): EditReading {
       kind: "not_here",
       reason: "It was set up before online evaluations had a query. Edit it in the drawer.",
     };
-  }
-  if (monitor.level !== "trace") {
-    return { kind: "not_here", reason: "It judges threads; the editor writes trace evaluations." };
   }
   if (monitor.executionMode !== "ON_MESSAGE") {
     return { kind: "not_here", reason: "It is a guardrail. Edit it in the drawer." };

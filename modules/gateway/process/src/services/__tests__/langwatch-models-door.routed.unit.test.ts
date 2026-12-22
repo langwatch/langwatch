@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { LangwatchModelsDoorService } from "../langwatch-models-door.service.ts";
 import { INSTANT_ROUTING_READ_WAIT_MS } from "../langwatch-models-instant-routing.service.ts";
+import { modelCreditsNotReleased } from "./langwatch-models-payer.fixture.ts";
 
 const PREDICATE = { type: "predicate", name: "backs_it", instructions: "Does it back it?" };
 const CHOICE = {
@@ -59,7 +60,9 @@ function doorOver({
   const door = LangwatchModelsDoorService.create({
     judge: createApiFixture<InstantEvalJudgeApi>({ judge, routedSearchCall }),
     pii: createApiFixture<DataPrivacyApi>({}),
+    payer: modelCreditsNotReleased(),
     isInstantRouted,
+    isModelsApiReleased: async () => true,
   });
   const call = (operation: "decisions" | "systemone", payload: unknown) =>
     door.answer({

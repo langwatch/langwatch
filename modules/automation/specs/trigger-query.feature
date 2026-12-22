@@ -60,16 +60,26 @@ Feature: A trigger written as one LangWatchQL statement
       And that condition runs on the micro-batch and the plan needs ClickHouse
 
     @unit
-    Scenario: A rows statement that filters after the WHERE is checked in ClickHouse
+    Scenario: A rows statement that filters after the WHERE is refused
       Given the statement "SELECT TraceId FROM traces WHERE TotalCost > 0.5 GROUP BY TraceId HAVING count() > 5"
       When its plan is derived
-      Then the HAVING condition runs on the micro-batch and the plan needs ClickHouse
+      Then it is refused with the reason "having", since the micro-batch reads a short window and its groups would not be whole
 
     @unit
     Scenario: A rows statement bound by the dashboard period is refused
-      Given the statement "SELECT TraceId FROM evaluations WHERE Passed = 0 AND EvaluatedAt >= {dashboard_context_period_start:DateTime64(3)}"
+      Given the statement "SELECT TraceId FROM evaluations WHERE Passed = 0 AND ScheduledAt >= {dashboard_context_period_start:DateTime64(3)}"
       When its plan is derived
       Then it is refused with the reason "period", since a rows trigger has no window to bind
+      And a period parameter inside a trace subquery is refused the same way
+
+  Rule: The query flag is cheap on the hot path
+
+    @unit
+    Scenario: The query flag is read once per project for a short while
+      Given a project whose triggers hold queries
+      When many traces and evaluation results of it land within thirty seconds
+      Then the flag and the project's organization are read once for all of them
+      And a read that fails answers off and is read again on the next event
 
   Rule: A write with a query is validated and stored with its plan
 

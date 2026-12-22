@@ -29,6 +29,9 @@ import type {
   TraceSpendSummary,
 } from "./features/analytics/trace-model-spend.ts";
 import type {
+  TraceConversationPresence,
+  TraceTopicAssignmentPage,
+  TraceTopicAssignmentPageInput,
   TraceTopicClusteringCounts,
   TraceTopicClusteringPage,
   TraceTopicClusteringPageInput,
@@ -69,6 +72,7 @@ import type {
 } from "./features/export/trace-export.vocabulary.ts";
 import type { TraceOtlpIngestApi } from "./features/ingest/otlp-ingest.rest.ts";
 import type {
+  AssignEvaluationTopicInput,
   AssignTopicCommandData,
   RecordCapturedSpanInput,
   RecordMetricCorrelationCommandData,
@@ -76,6 +80,7 @@ import type {
 } from "./features/ingest/trace-processing.commands.ts";
 import type { LogRecordReceivedEventData } from "./features/ingest/trace-processing.events.ts";
 import type { TraceSummaryData } from "./features/ingest/trace-projection.ts";
+import type { SetTraceLabelsInput, TracePlatformLabel } from "./features/label/trace-labels.ts";
 import type {
   DiscoverResult,
   FacetValuesResult,
@@ -490,9 +495,9 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     protections: unknown;
   }): Promise<Trace[]>;
   /**
-   * Every trace of the named threads. `maxTraces` is the ceiling across all of
-   * them together: a caller asking for many threads at once sizes it by the
-   * threads, because a ceiling below what they hold drops the rest silently.
+   * The named threads' newest traces. `maxTraces` is the ceiling across all of them together;
+   * `maxBytesPerThread` cuts each thread to its newest traces whose stored spans fit, weighed
+   * before any span is read, always keeping the newest.
    */
   readThreadsTraces(input: {
     projectId: string;
@@ -500,9 +505,10 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     protections: unknown;
     withEditOverlay?: boolean;
     maxTraces?: number;
+    maxBytesPerThread?: number;
   }): Promise<Trace[]>;
   /**
-   * The trace ids of the named threads, one list per thread, oldest first. Reads
+   * The newest trace ids of the named threads, one list per thread, oldest first. Reads
    * the trace summaries' keys only: no content, so it needs no protections.
    * `maxTraces` is the ceiling across all of the threads together.
    */
@@ -551,6 +557,10 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
    * reading its own run's trace (ADR-229). Content restricted to no one stays hidden.
    */
   resolveAdminProtections(input: { projectId: string }): Promise<Protections>;
+  /** Adds and removes platform labels on one trace for one source; idempotent. */
+  setTraceLabels(input: SetTraceLabelsInput): Promise<void>;
+  /** The platform labels one trace holds now, with who wrote each. */
+  findTraceLabels(input: { projectId: string; traceId: string }): Promise<TracePlatformLabel[]>;
   findExistingTraceIds(input: {
     projectId: string;
     traceIds: readonly string[];
@@ -1148,6 +1158,8 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
   recordMetricCorrelations(input: readonly RecordMetricCorrelationCommandData[]): Promise<void>;
   /** Sends trace_processing's assignTopic command; refuses where this process registered none. */
   assignTopic(input: AssignTopicCommandData): Promise<void>;
+  /** Labels one trace with a topic its project's default topic evaluation found (ADR-266). */
+  assignEvaluationTopic(input: AssignEvaluationTopicInput): Promise<void>;
   deriveScenarioRoleMetrics(input: ScenarioRoleMetricsInput): Promise<ScenarioRoleMetrics>;
   /** A saved query against one folded trace, in memory; fails closed on anything it cannot read. */
   matchesFilterQuery(input: {
@@ -1168,6 +1180,14 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
   readTopicClusteringPage(input: TraceTopicClusteringPageInput): Promise<TraceTopicClusteringPage>;
   /** Ids and counts only (ADR-202): hot-tier conversations by how their topic label resolves. */
   readTopicLabelCounts(input: TraceTopicLabelCountsInput): Promise<TraceTopicLabelCounts>;
+  /** Ids only (ADR-202): the traces that carry a topic, newest first, for the topic move. */
+  readTopicAssignmentPage(input: TraceTopicAssignmentPageInput): Promise<TraceTopicAssignmentPage>;
+  /** Whether the traces in `[occurredSinceMs, occurredBeforeMs)` carry conversation ids. */
+  readConversationPresence(input: {
+    projectId: string;
+    occurredSinceMs: number;
+    occurredBeforeMs: number;
+  }): Promise<TraceConversationPresence>;
   /** The project's distinct traces over the last 24 hours. */
   countTracesInLastDay(input: { projectId: string }): Promise<number>;
   /**

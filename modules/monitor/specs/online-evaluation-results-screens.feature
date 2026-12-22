@@ -24,6 +24,28 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens the online evaluations list
       Then its row reads "LLM judge", "Trace", "85% pass, 18 of 120 failed", "120", "$0.42" and a status switch that is on
 
+    # An evaluation set up by a former teammate keeps judging, and spending, unnoticed.
+    @integration
+    Scenario: Each row names who created the evaluation, when, and when it last ran
+      Given an evaluation Ana created at 23:30 UTC on 3 December 2026 that last judged a trace 2 hours ago
+      And the project's time zone is Europe/Amsterdam
+      When the viewer opens the online evaluations list
+      Then its row reads "Created by Ana on 4 Dec 2026", the day in the project's zone
+      And it reads "Last ran 2 hours ago"
+
+    @integration
+    Scenario: An evaluation without a recorded creator still says when it was created
+      Given an evaluation created on 3 December 2026 before creators were recorded, with no run this week
+      When the viewer opens the online evaluations list
+      Then its row reads "Created 3 Dec 2026" and no last run
+
+    @integration @regression
+    Scenario: Each row names the model its evaluator calls beside the cost a day
+      Given an LLM judge evaluation whose evaluator calls "openai/gpt-6-luna"
+      When the viewer opens the online evaluations list
+      Then its row reads "openai/gpt-6-luna" under the engine
+      And an evaluation whose evaluator calls no model names none
+
     @integration
     Scenario: A scored evaluation shows its mean score and a category evaluation its leading label
       Given an evaluation that only scored, with a mean of 0.72
@@ -172,6 +194,16 @@ Feature: The online evaluations list and an evaluation's Results tab
       And the header shows its name, engine, level and status
 
     @integration
+    Scenario: A link that names a window, as an alert's does, opens the results over it
+      Given a link to the details page with startDate and endDate one hour apart, as an alert writes it
+      When the viewer opens it
+      Then the results are read for that hour, not the last seven days
+      And no preset window is picked, and the page says the window comes from the link
+      And a link without both dates opens on the last seven days
+      And a link whose window is longer than 400 days, or starts before 1970, opens on the last seven days
+      And moving to a link with another window reads that window
+
+    @integration
     Scenario: Picking another window reads that window
       Given the viewer is on the Results tab
       When the viewer picks "30 days"
@@ -222,6 +254,94 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given a window where 2 traces failed with an error and 1 was skipped
       When its judged count is read
       Then the hint reads "2 traces failed with an error, 1 trace skipped"
+
+    @integration
+    Scenario: The Results tab lists why traces failed or were skipped
+      Given a window where 3 traces failed with "The judge model refused the request." and 1 trace was skipped with "The trace had no output to judge."
+      When the viewer opens its Results tab
+      Then "Why some traces were not judged" shows one row per reason, the most frequent first
+      And the first row reads "Error", "The judge model refused the request." and "3 traces"
+      And the second row reads "Skipped", "The trace had no output to judge." and "1 trace"
+      And each row draws its share of the window's traces as a bar
+
+    @integration
+    Scenario: A long reason is cut to one line and shows in full on hover
+      Given a window where traces failed with an error text longer than the row
+      When the viewer opens its Results tab
+      Then the row shows the text on one line and the whole text on hover
+
+    @integration
+    Scenario: The results come before why some traces were not judged
+      Given a window where traces were judged, others failed with an error and others were skipped
+      When the viewer opens its Results tab
+      Then the counts come first, then the chart, then the results by version
+      And "Why some traces were not judged" comes last
+
+    @integration
+    Scenario: The reasons show the five most frequent and keep the rest behind a button
+      Given a window with 7 different reasons why traces were not judged
+      When the viewer opens its Results tab
+      Then the 5 most frequent reasons show
+      And "Show 2 more" shows the other 2
+
+    @integration
+    Scenario: The judged count leads down to why some traces were not judged
+      Given a window where 2 traces failed with an error and 1 was skipped
+      When the viewer picks "2 traces failed with an error, 1 trace skipped" under the judged count
+      Then the page scrolls to "Why some traces were not judged"
+
+    @integration
+    Scenario: Each reason opens the traces behind it
+      Given a window where traces failed with an error and others were skipped
+      When the viewer picks "View traces" on an error reason
+      Then the trace explorer opens on "(evaluator:<id> AND evaluatorVerdict:error)"
+      And the link on a skip reason opens "(evaluator:<id> AND evaluatorVerdict:skipped)"
+
+    @integration
+    Scenario: The Results tab opens the traces it judged, and only the failed ones
+      Given a window where 2 of 10 judged traces failed
+      When the viewer opens its Results tab
+      Then "View failed traces" opens the trace explorer on "(evaluator:<id> AND evaluatorVerdict:fail)" over the window
+      And "View traces" opens it on "evaluator:<id>"
+      And a window where nothing failed offers no failed link
+
+    @integration
+    Scenario: A click on a chart point opens the traces of that point
+      Given a window charted by hour
+      When the viewer clicks the second hour on the chart
+      Then the trace explorer opens on "evaluator:<id>" over exactly that hour
+
+    @unit
+    Scenario: A conversation or batch evaluation's links reach back to the traces it judged
+      Given the explorer bounds traces and results by the same window
+      Then a trace evaluation's links open exactly the window
+      And a conversation evaluation's reach back over its quiet period and one more hour
+      And a batch evaluation's reach back over the span its batches read
+
+    @integration
+    Scenario: A conversation-level evaluation names conversations in its failure reasons
+      Given a conversation-level evaluation where 2 conversations failed with one error
+      When the viewer opens its Results tab
+      Then the reason reads "2 conversations"
+
+    @integration
+    Scenario: The Results tab shows why when every trace in the window was skipped
+      Given a window where nothing was judged and 4 traces were skipped for one reason
+      When the viewer opens its Results tab
+      Then it reads "Nothing judged in this window" and lists the skip reason with "4 traces"
+
+    @integration
+    Scenario: Results without failure reasons show no reasons list
+      Given a results read without failure reasons, as the previous release answers
+      When the viewer opens its Results tab
+      Then no reasons list is shown
+      And the judged count's note does not lead anywhere
+
+    @integration
+    Scenario: A window where nothing failed or was skipped shows no reasons
+      Given a window where every trace was judged
+      When the viewer opens its Results tab
+      Then no reasons list and no empty card is shown
 
     @integration
     Scenario: A window without runs says so

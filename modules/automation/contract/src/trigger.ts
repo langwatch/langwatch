@@ -11,6 +11,7 @@ export const triggerActionSchema = z.enum([
   "ADD_TO_ANNOTATION_QUEUE",
   "SEND_SLACK_MESSAGE",
   "SEND_WEBHOOK",
+  "ADD_LABEL",
 ]);
 export const triggerKindSchema = z.enum(["AUTOMATION", "ALERT", "REPORT"]);
 export const alertTypeSchema = z.enum(["CRITICAL", "WARNING", "INFO"]);

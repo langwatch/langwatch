@@ -1,0 +1,218 @@
+/**
+ * The staged base: the rows a staged delta replaced a table with, kept beside it on the target.
+ * After the flip, what shared gained since the last staged delta is its rows now less the base.
+ * Spec: specs/private-dataplane/clickhouse-organization-copy.feature
+ */
+import { createHash } from "node:crypto";
+
+import type { CopyCatalogueTable } from "./organization-copy.plan.ts";
+
+/**
+ * The tables a catch-up keeps beside a table on the target; the copy plan skips names starting
+ * with `_`. `base` holds the rows the last staged delta left. A catch-up builds its rows in
+ * `pending`, renames the base to `applying` while it adds them, then to `done`.
+ */
+export type CopyTableRole = "base" | "pending" | "applying" | "done";
+
+export const COPY_TABLE_ROLES: readonly CopyTableRole[] = ["base", "pending", "applying", "done"];
+
+/** The prefix of one organization's tables of one role on the target. */
+export function copyTablePrefix({
+  organizationId,
+  role = "base",
+}: {
+  organizationId: string;
+  role?: CopyTableRole;
+}): string {
+  const hash = createHash("md5").update(organizationId).digest("hex").slice(0, 12);
+  return `_org_copy_${role}_${hash}_`;
+}
+
+export function stagedBaseOf({
+  table,
+  organizationId,
+  role = "base",
+}: {
+  table: string;
+  organizationId: string;
+  role?: CopyTableRole;
+}): string {
+  return `${copyTablePrefix({ organizationId, role })}${table}`;
+}
+
+/** How the shared server's gain since the base is added to a live table. */
+export type CatchUpKind =
+  /** Rows cancel by Sign: the base rows go in again with the Sign flipped, then shared's rows. */
+  | { readonly kind: "negate-sign" }
+  /** Sums go in negated from the base, then shared's rows; min and max need no undoing. */
+  | { readonly kind: "negate-sums"; readonly sums: readonly string[] }
+  /** Only shared's rows the base does not hold, so a view on the table fires once for each. */
+  | { readonly kind: "new-rows" };
+
+const AGGREGATE_TYPE = /^(Simple)?AggregateFunction\(\s*(\w+)/;
+
+/** Aggregates whose state a later value can only move one way, so an old row does no harm. */
+const MONOTONE_AGGREGATES = new Set(["min", "max", "argMin", "argMax"]);
+
+/** How a table catches up from its base, or null when it cannot. */
+export function catchUpKindOf({
+  table,
+  versionedReplacing,
+}: {
+  table: CopyCatalogueTable;
+  versionedReplacing: boolean;
+}): CatchUpKind | null {
+  if (table.engine.endsWith("CollapsingMergeTree")) {
+    return table.columns.some((column) => column.name === "Sign") ? { kind: "negate-sign" } : null;
+  }
+  if (table.engine.endsWith("AggregatingMergeTree")) {
+    const sums: string[] = [];
+    for (const column of table.columns) {
+      const match = AGGREGATE_TYPE.exec(column.type);
+      if (match === null) continue;
+      const [, simple, aggregate = ""] = match;
+      if (simple !== undefined && aggregate === "sum") sums.push(column.name);
+      else if (!MONOTONE_AGGREGATES.has(aggregate)) return null;
+    }
+    return { kind: "negate-sums", sums };
+  }
+  return versionedReplacing ? { kind: "new-rows" } : null;
+}
+
+/**
+ * One statement on the target. On a Replicated target, `quorum` waits until the insert reached a
+ * quorum of replicas, and `consistent` reads only what quorum inserts left, so a statement that
+ * reaches another replica than the one before it still sees every row of a helper table.
+ */
+export interface CopyTableStatement {
+  query: string;
+  sync?: boolean;
+  /** The catch-up's insert into the live table, run under its pending table's query id. */
+  apply?: boolean;
+  quorum?: boolean;
+  consistent?: boolean;
+}
+
+/**
+ * Statements that replace the organization's rows of `into` with the source's and leave the same
+ * rows in the base. The rows land in the base first and go into the live table from there, so both
+ * hold one read of the source. The marks of an earlier catch-up go, so the next one starts here.
+ */
+export function replaceStatements({
+  into,
+  base,
+  marks,
+  remote,
+  columns,
+  where,
+  engine,
+}: {
+  into: string;
+  base: string;
+  /** The `pending`, `applying` and `done` tables of an earlier catch-up. */
+  marks: readonly string[];
+  remote: string;
+  columns: string;
+  where: string;
+  /** The helper tables' engine, from mergeTreeEngineOf. */
+  engine: string;
+}): CopyTableStatement[] {
+  return [
+    ...marks.map((mark) => ({ query: `DROP TABLE IF EXISTS ${mark} SYNC` })),
+    { query: `CREATE TABLE IF NOT EXISTS ${base} AS ${into} ENGINE = ${engine} ORDER BY tuple()` },
+    { query: `ALTER TABLE ${base} DELETE WHERE ${where}`, sync: true },
+    {
+      query: `INSERT INTO ${base} (${columns}) SELECT ${columns} FROM ${remote} WHERE ${where}`,
+      quorum: true,
+    },
+    {
+      query: `INSERT INTO ${into} (${columns}) SELECT ${columns} FROM ${base} WHERE ${where}`,
+      consistent: true,
+    },
+  ];
+}
+
+/**
+ * Adds the source's gain since the base to the live table. The rows are built in `pending`, so a
+ * failed read changes nothing; the base is `applying` for the one local insert (`apply`), then
+ * `done`. A retry skips `done`, and resolves `applying` from the query log by the insert's id.
+ */
+export function catchUpStatements({
+  into,
+  base,
+  pending,
+  applying,
+  done,
+  remote,
+  columns,
+  where,
+  catchUp,
+  engine,
+}: {
+  into: string;
+  base: string;
+  pending: string;
+  applying: string;
+  done: string;
+  remote: string;
+  /** Quoted column names, in insert order. */
+  columns: readonly string[];
+  where: string;
+  catchUp: CatchUpKind;
+  /** The helper tables' engine, from mergeTreeEngineOf. */
+  engine: string;
+}): CopyTableStatement[] {
+  const list = columns.join(", ");
+  const fromSource = `INSERT INTO ${pending} (${list}) SELECT ${list} FROM ${remote} WHERE ${where}`;
+  const hash = `cityHash64(${list})`;
+  const build: CopyTableStatement[] =
+    catchUp.kind === "new-rows"
+      ? [
+          {
+            query: `${fromSource} AND ${hash} GLOBAL NOT IN (SELECT ${hash} FROM ${base} WHERE ${where})`,
+            quorum: true,
+            consistent: true,
+          },
+        ]
+      : [
+          {
+            query: `INSERT INTO ${pending} (${list}) SELECT ${undoOf({ columns, catchUp })} FROM ${base} WHERE ${where}`,
+            quorum: true,
+            consistent: true,
+          },
+          { query: fromSource, quorum: true },
+        ];
+  return [
+    { query: `DROP TABLE IF EXISTS ${pending} SYNC` },
+    { query: `CREATE TABLE ${pending} AS ${into} ENGINE = ${engine} ORDER BY tuple()` },
+    ...build,
+    { query: `RENAME TABLE ${base} TO ${applying}` },
+    {
+      query: `INSERT INTO ${into} (${list}) SELECT ${list} FROM ${pending}`,
+      apply: true,
+      consistent: true,
+    },
+    { query: `RENAME TABLE ${applying} TO ${done}` },
+    { query: `TRUNCATE TABLE ${done}` },
+    { query: `DROP TABLE ${pending} SYNC` },
+  ];
+}
+
+/** The query id of the insert that adds a pending table's rows, unique to that table's build. */
+export function applyQueryIdOf({ pendingId }: { pendingId: string }): string {
+  return `org_copy_apply_${pendingId}`;
+}
+
+/** The base's columns, with the ones that cancel a row negated. */
+function undoOf({
+  columns,
+  catchUp,
+}: {
+  columns: readonly string[];
+  catchUp: Exclude<CatchUpKind, { kind: "new-rows" }>;
+}): string {
+  const negated = new Set(
+    catchUp.kind === "negate-sign" ? ["`Sign`"] : catchUp.sums.map((name) => `\`${name}\``),
+  );
+  return columns.map((column) => (negated.has(column) ? `-${column}` : column)).join(", ");
+}

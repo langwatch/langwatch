@@ -9,8 +9,11 @@ import {
   type OnlineEvaluationResultsInput,
   type OnlineEvaluationSummaries,
   type OnlineEvaluationSummariesInput,
+  type OnlineEvaluationTopics,
+  type OnlineEvaluationTopicsInput,
 } from "@langwatch/evaluation-contract";
-import type { MonitorApi } from "@langwatch/monitor-contract";
+import { type MonitorApi, MonitorNotFoundError } from "@langwatch/monitor-contract";
+import { createLogger } from "@langwatch/observability";
 import { type Instant, nowInstant } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
@@ -18,9 +21,11 @@ import type {
   OnlineEvaluationResultBucket,
   OnlineEvaluationResultsRepository,
 } from "../../../repositories/online-evaluation-results.repository.ts";
+import { countsLatestPerConversation } from "../../../rules/evaluation-conversation.rules.ts";
 import {
   activeDays,
   bucketStartsIn,
+  FAILURE_REASONS_SHOWN,
   granularityFor,
   metricOf,
   pointsOver,
@@ -36,6 +41,11 @@ import {
   withoutCostResults,
   withoutCostSummaries,
 } from "../../../rules/online-evaluation-results.rules.ts";
+import {
+  pickTopicOutcome,
+  topicOutcomesOf,
+  topicsOf,
+} from "../../../rules/online-evaluation-topics.rules.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 
 type OnlineEvaluationResultsDeps = Readonly<{
@@ -46,6 +56,8 @@ type OnlineEvaluationResultsDeps = Readonly<{
   editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   now?: () => Instant;
 }>;
+
+const logger = createLogger("langwatch:evaluation:online-evaluation-results");
 
 export class OnlineEvaluationResultsService {
   static create(deps: OnlineEvaluationResultsDeps): OnlineEvaluationResultsService {
@@ -89,6 +101,9 @@ export class OnlineEvaluationResultsService {
             granularity: "day",
             timeZone,
             byVersion: false,
+            conversationMonitorIds: monitors
+              .filter((monitor) => countsLatestPerConversation(monitor))
+              .map((monitor) => monitor.id),
           });
     const days = bucketStartsIn({
       startMs: window.start,
@@ -123,6 +138,7 @@ export class OnlineEvaluationResultsService {
           costPerDayUsd: totals.costUsd === null ? null : totals.costUsd / over,
           ...promptCacheShareFieldOf(counts),
           cappedUntil: cappedUntil !== null && cappedUntil > nowMs ? cappedUntil : null,
+          lastRunAt: Number.isFinite(counts.lastRunAt) ? counts.lastRunAt : null,
         };
       }),
     };
@@ -149,19 +165,33 @@ export class OnlineEvaluationResultsService {
     const window = { startMs: input.start, endMs: input.end };
     const granularity = granularityFor(window);
     const query = { tenantId: input.projectId, ...window };
-    const [buckets, spread] = await Promise.all([
+    const [buckets, spread, failureReasons] = await Promise.all([
       this.deps.repository.findBuckets({
         ...query,
         monitorIds: [monitor.id],
         granularity,
         timeZone,
         byVersion: true,
+        ...(countsLatestPerConversation(monitor) ? { conversationMonitorIds: [monitor.id] } : {}),
       }),
       this.deps.repository.findScoreSpread({
         ...query,
         monitorId: monitor.id,
         bins: SCORE_HISTOGRAM_BINS,
+        byConversation: countsLatestPerConversation(monitor),
       }),
+      // The reasons are optional on the wire: a failed read leaves them out, not the whole tab.
+      this.deps.repository
+        .findFailureReasons({
+          ...query,
+          monitorId: monitor.id,
+          limit: FAILURE_REASONS_SHOWN,
+          byConversation: countsLatestPerConversation(monitor),
+        })
+        .catch((error: unknown) => {
+          logger.warn({ error, monitorId: monitor.id }, "could not read the failure reasons");
+          return undefined;
+        }),
     ]);
     const starts = bucketStartsIn({ ...window, granularity, timeZone });
     const totals = totalsOf({ counts: sumCounts(buckets), labelsShown: RESULTS_LABELS_SHOWN });
@@ -192,7 +222,41 @@ export class OnlineEvaluationResultsService {
       series: pointsOver({ starts, buckets, labelsShown: RESULTS_LABELS_SHOWN }),
       versions,
       scoreHistogram: scoreHistogramOf(spread),
+      ...(failureReasons ? { failureReasons } : {}),
     };
+  }
+
+  /**
+   * A topic clustering evaluation's topics over the window, each item once at its latest topic,
+   * with the share the outcome evaluation passed (ADR-262 §10).
+   */
+  async listTopics(input: OnlineEvaluationTopicsInput): Promise<OnlineEvaluationTopics> {
+    await this.assertEditorOn(input.projectId);
+    const monitors = await this.deps.monitors.list({ projectId: input.projectId });
+    if (!monitors.some((monitor) => monitor.id === input.monitorId)) {
+      throw new MonitorNotFoundError(input.monitorId);
+    }
+    const others = monitors.filter((monitor) => monitor.id !== input.monitorId);
+    const window = {
+      tenantId: input.projectId,
+      monitorId: input.monitorId,
+      startMs: input.start,
+      endMs: input.end,
+    };
+    const overlaps = await this.deps.repository.findTopicOutcomeOverlap({
+      ...window,
+      candidateMonitorIds: others.map((monitor) => monitor.id),
+    });
+    const outcomes = topicOutcomesOf({
+      overlaps,
+      names: new Map(others.map((monitor) => [monitor.id, monitor.name])),
+    });
+    const outcome = pickTopicOutcome({ outcomes, picked: input.outcomeMonitorId });
+    const counts = await this.deps.repository.findTopicCounts({
+      ...window,
+      outcomeMonitorId: outcome?.monitorId ?? null,
+    });
+    return { monitorId: input.monitorId, ...topicsOf(counts), outcome, outcomes };
   }
 
   private async canSeeCosts({

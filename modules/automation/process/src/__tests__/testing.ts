@@ -1,9 +1,14 @@
 import { TRIGGER_MATCH_PLAN_VERSION, type TriggerMatchPlan } from "@langwatch/automation-contract";
+import type { Monitor, MonitorApi } from "@langwatch/monitor-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { nowInstant, type Instant } from "@langwatch/time";
+import type { SetTraceLabelsInput, TraceApi, TracePlatformLabel } from "@langwatch/trace-contract";
 
 import type { AutomationGraphNotifier } from "../channels/automation-graph-alert.channel.ts";
 import type { AutomationRunawayNotice } from "../channels/automation-runaway-notice.channel.ts";
 import { AutomationTestFire } from "../channels/automation-test-fire.channel.ts";
 import { AutomationDispatchError } from "../features/graph-alert/services/automation-graph-activity.service.ts";
+import { TriggerLabelRemovalService } from "../features/label/services/trigger-label-removal.service.ts";
 import type { AutomationMicrobatchQueue } from "../features/microbatch/services/automation-microbatch-queue.service.ts";
 import { AutomationEmailCapService } from "../features/runaway/services/email-cap.service.ts";
 import type { AutomationRunawaySignals } from "../features/runaway/services/runaway-containment.service.ts";
@@ -12,6 +17,7 @@ import { SlackDestinationService } from "../features/slack/services/slack-destin
 import { AutomationRunawayRepository } from "../repositories/automation-runaway.repository.ts";
 import type { TriggerSecretSeal } from "../repositories/trigger.repository.ts";
 import { AutomationLogger } from "../services/automation.service.ts";
+import { TriggerMonitorGateService } from "../services/trigger-monitor-gate.service.ts";
 import type { TriggerQueryFlag } from "../services/trigger-query-flag.service.ts";
 
 /** Stores secrets as given, as the memory trigger repository does, for fixtures that read none. */
@@ -164,7 +170,12 @@ export function createAutomationTestRuntime(): {
 
 /** The editor flag as a trigger reads it, fixed on or off for the test. */
 export function fixedQueryFlag(on: boolean): TriggerQueryFlag {
-  return { isOn: async () => on };
+  return { isOn: async () => on, readState: async () => (on ? "on" : "off") };
+}
+
+/** The editor flag when its organization or flag store cannot be read. */
+export function unreadableQueryFlag(): TriggerQueryFlag {
+  return { isOn: async () => false, readState: async () => "unreadable" };
 }
 
 /** A rows plan over traces whose settled-trace conditions are `traceFilter`. */
@@ -284,4 +295,62 @@ export function valueRatePlan(): TriggerMatchPlan {
     usesPeriod: true,
     value: { groupBy: [], counts: true },
   };
+}
+
+/** A stored online evaluation a trigger may follow up on; running unless told otherwise. */
+export function followUpMonitor(input: {
+  id: string;
+  enabled?: boolean;
+  cappedUntil?: Date | null;
+}): Monitor {
+  const at = new Date("2026-12-01T00:00:00Z");
+  return {
+    id: input.id,
+    projectId: "project-1",
+    experimentId: null,
+    evaluatorId: null,
+    checkType: "langevals/llm_boolean",
+    name: input.id,
+    slug: input.id,
+    executionMode: "ON_MESSAGE",
+    enabled: input.enabled ?? true,
+    preconditions: [],
+    parameters: {},
+    mappings: null,
+    sample: 1,
+    level: "trace",
+    threadIdleTimeout: null,
+    createdAt: at,
+    updatedAt: at,
+    cappedUntil: input.cappedUntil ?? null,
+  };
+}
+
+/** Label removal over a trace holding `held`; each label write lands in `writes`. */
+export function labelRemovalOver(
+  input: { held?: readonly TracePlatformLabel[]; writes?: SetTraceLabelsInput[] } = {},
+): TriggerLabelRemovalService {
+  const writes = input.writes ?? [];
+  return TriggerLabelRemovalService.create({
+    labels: createApiFixture<TraceApi>({
+      findTraceLabels: async () => [...(input.held ?? [])],
+      setTraceLabels: async (write) => {
+        writes.push(write);
+      },
+    }),
+  });
+}
+
+/** The gate over a fixed set of stored monitors, as monitor answers `getAllByIds`. */
+export function monitorGateOver(
+  monitors: readonly Monitor[],
+  now: () => Instant = () => nowInstant(),
+): TriggerMonitorGateService {
+  return TriggerMonitorGateService.create({
+    monitors: createApiFixture<MonitorApi>({
+      getAllByIds: async ({ monitorIds }) =>
+        monitors.filter((monitor) => monitorIds.includes(monitor.id)),
+    }),
+    now,
+  });
 }

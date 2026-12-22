@@ -190,6 +190,7 @@ import {
   type EvaluationTraceEvent,
   type EvaluationTraceSpan,
   type TracesForProjectResult,
+  type AssignEvaluationTopicInput,
   type AssignTopicCommandData,
   type CanonicalizeLogRecordInput,
   type CanonicalizeLogRecordResult,
@@ -211,6 +212,9 @@ import {
   type TraceTopicClusteringPageInput,
   type TraceTopicLabelCounts,
   type TraceTopicLabelCountsInput,
+  type TraceConversationPresence,
+  type TraceTopicAssignmentPage,
+  type TraceTopicAssignmentPageInput,
   type TraceServerConfig,
   traceConfig,
   DEFAULT_OTLP_TRACES_MAX_BODY_BYTES,
@@ -249,6 +253,8 @@ import {
   type AgentCallGraph,
   type OwnedSpan,
   type TraceAgentSeen,
+  type SetTraceLabelsInput,
+  type TracePlatformLabel,
   type TraceWithholding,
   traceWithholdingOf,
   filtersReadSpanType,
@@ -335,6 +341,7 @@ import {
   TraceIngressCommand,
   type RecordSpanOutcome,
 } from "../features/ingestion/services/trace-span-collection.service.ts";
+import { TraceLabelService } from "../features/label/services/trace-label.service.ts";
 import type {
   ResolveTraceSpansBatchFn,
   ResolveTraceSpansFn,
@@ -444,6 +451,7 @@ import {
   type TraceSpanCostSuggestion,
 } from "../features/span/services/span-cost-suggestion.service.ts";
 import { SpanCostService } from "../features/span/services/span-cost.service.ts";
+import { TraceEvaluationTopicService } from "../features/topic/services/trace-evaluation-topic.service.ts";
 import { TraceTopicClusteringReadService } from "../features/topic/services/trace-topic-clustering-read.service.ts";
 import {
   ResolverTraceClickHouse,
@@ -848,7 +856,7 @@ export interface TraceAppDependencies {
   annotationCommands?: TraceAnnotationCommands;
   traces: Readonly<{
     existence: TraceExistenceRepository;
-    erasedIngest: Pick<TraceErasedIngestService, "erasedTraceIds">;
+    erasedIngest: Pick<TraceErasedIngestService, "erasedTraceIds" | "confirmedErasedTraceIds">;
     /** The braid dialog's, Braids page's and header's reads (ADR-201 §7). */
     braidReads: TraceBraidReadsRepository;
     /** The legacy trace read the `traces.*` and `spans.*` surfaces call. */
@@ -1174,6 +1182,10 @@ export class TraceModule implements TraceApi, CollectorApp {
       refusals: setup.repositories.planLimitRefusals,
     });
     app.#agentTraffic = setup.repositories.agentTraffic;
+    app.#labels = TraceLabelService.create({
+      labels: setup.repositories.labels,
+      retention: setup.dependencies.dataRetention,
+    });
     app.#spanAnalyticsFloor = setup.repositories.spanAnalyticsFloor;
     app.#managedPromptVersionFloor = TraceManagedPromptVersionFloorService.create({
       ledger: setup.repositories.managedPromptVersionLedger,
@@ -1216,6 +1228,11 @@ export class TraceModule implements TraceApi, CollectorApp {
       anchors: traceAnchors,
       commands,
       logger: createLogger("langwatch:trace:evaluation-outcomes"),
+    });
+    app.#evaluationTopics = TraceEvaluationTopicService.create({
+      anchors: traceAnchors,
+      assign: (input) => app.assignTopic(input),
+      logger: createLogger("langwatch:trace:evaluation-topics"),
     });
     app.#evaluationOutcomesBackfill = TraceEvaluationOutcomesMigrationService.create({
       projects: setup.dependencies.projects,
@@ -1580,6 +1597,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   #milestones: TraceProjectMilestonesService | null = null;
   #traceMonthIds: TraceMonthIdsMigrationService | null = null;
   #evaluationOutcomesBackfill: TraceEvaluationOutcomesMigrationService | null = null;
+  #evaluationTopics: TraceEvaluationTopicService | null = null;
   #mediaOwnerLinks: TraceMediaOwnerLinkBackfillService | null = null;
   #retention: RetentionPolicyResolver | null = null;
   #otlpTracesMaxBodyBytes = DEFAULT_OTLP_TRACES_MAX_BODY_BYTES;
@@ -1591,6 +1609,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   #usageCount: TraceUsageCountRepository | null = null;
   #ingestionCounts: TraceIngestionCountService | null = null;
   #agentTraffic: TraceAgentTrafficRepository | null = null;
+  #labels: TraceLabelService | null = null;
   #spanAnalyticsFloor: SpanAnalyticsFloorRepository | null = null;
   #managedPromptVersionFloor = TraceManagedPromptVersionFloorService.create({ ledger: null });
   #preconditionSamples: TracePreconditionSampleService | null = null;
@@ -2791,6 +2810,16 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#dependencies.protections.resolveForApiKey(input);
   }
 
+  setTraceLabels(input: SetTraceLabelsInput): Promise<void> {
+    if (!this.#labels) throw new TraceCapabilityUnavailableError("this process", "trace labels");
+    return this.#labels.setTraceLabels(input);
+  }
+
+  findTraceLabels(input: { projectId: string; traceId: string }): Promise<TracePlatformLabel[]> {
+    if (!this.#labels) throw new TraceCapabilityUnavailableError("this process", "trace labels");
+    return this.#labels.findTraceLabels(input);
+  }
+
   resolveAdminProtections(input: { projectId: string }): Promise<Protections> {
     if (!this.#dependencies.protections)
       throw new Error("Trace protections service is unavailable");
@@ -2893,6 +2922,11 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#composed("topicAssignment", "A topic assignment").assignTopic(input);
   }
 
+  async assignEvaluationTopic(input: AssignEvaluationTopicInput): Promise<void> {
+    if (!this.#evaluationTopics) throw new Error("An evaluation topic reached Trace uncomposed");
+    return this.#evaluationTopics.assign(input);
+  }
+
   async deriveScenarioRoleMetrics(input: ScenarioRoleMetricsInput): Promise<ScenarioRoleMetrics> {
     return this.#composed("scenarioRoleMetrics", "A scenario role metrics derivation").derive(
       input,
@@ -2938,6 +2972,23 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#composed("topicClustering", "A topic label count").readLabelCounts(input);
   }
 
+  async readTopicAssignmentPage(
+    input: TraceTopicAssignmentPageInput,
+  ): Promise<TraceTopicAssignmentPage> {
+    return this.#composed("topicClustering", "A topic assignment read").readAssignmentPage(input);
+  }
+
+  async readConversationPresence(input: {
+    projectId: string;
+    occurredSinceMs: number;
+    occurredBeforeMs: number;
+  }): Promise<TraceConversationPresence> {
+    return this.#composed(
+      "topicClustering",
+      "A conversation presence read",
+    ).readConversationPresence(input);
+  }
+
   #composed<K extends "scenarioRoleMetrics" | "topicClustering" | "topicAssignment">(
     key: K,
     capability: string,
@@ -2961,11 +3012,16 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#dependencies.traces.existence.findProjectsHoldingRemovedTraces(input);
   }
 
-  async findErasedTraceIds({ projectId, traceIds }: ErasedTraceIdsInput): Promise<string[]> {
-    const erased = await this.#dependencies.traces.erasedIngest.erasedTraceIds({
-      tenantId: projectId,
-      traceIds,
-    });
+  async findErasedTraceIds({
+    projectId,
+    traceIds,
+    strict,
+  }: ErasedTraceIdsInput): Promise<string[]> {
+    const { erasedIngest } = this.#dependencies.traces;
+    const lookup = { tenantId: projectId, traceIds };
+    const erased = strict
+      ? await erasedIngest.confirmedErasedTraceIds(lookup)
+      : await erasedIngest.erasedTraceIds(lookup);
     return [...erased];
   }
 

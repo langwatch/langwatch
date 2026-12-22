@@ -315,6 +315,13 @@ Feature: Instant Evals decision model column in Default models
     When the provider answers 503 on every attempt
     Then the text is skipped as "classifier_provider_unavailable"
 
+  @unit
+  Scenario: A transcript past 64k tokens is cut to fit and judged, never skipped for its length
+    Given a conversation whose text runs past 64,000 tokens, its deciding reply last
+    When an own decision model judges it
+    Then one request is sent, within the text budget, keeping the first and the last turns
+    And the verdict is read, with the text marked as truncated
+
   # --- Metering ---
 
   # ADR-223's gateway revision: the sign-up screening sends its decision model through
@@ -381,6 +388,14 @@ Feature: Instant Evals decision model column in Default models
     When the page is judged
     Then the run fails with "instant_eval_decision_model_key_invalid"
     And nothing is written for that page
+
+  @unit
+  Scenario: A run whose own decision model was not found for every row fails
+    Given a run page whose own decision model's provider answered that the model or deployment does not exist, for every row
+    When the page is judged
+    Then the run fails with "instant_eval_decision_model_not_found"
+    And nothing is written for that page, so no later page is sent
+    But a page on LangWatch's judge with no classifier for every row is recorded as skips
 
   @integration
   Scenario: The search bar stays on LangWatch's classifier with an own decision model

@@ -161,6 +161,9 @@ class Triggers extends TriggerRepository {
   isSendClaimed() {
     return Promise.resolve(false);
   }
+  findByMonitorId(): Promise<Trigger[]> {
+    return Promise.resolve([]);
+  }
   findSlackTriggers(): Promise<Trigger[]> {
     return Promise.resolve([]);
   }
@@ -184,6 +187,9 @@ class Triggers extends TriggerRepository {
   }
   findClaimedTraceIds() {
     return Promise.resolve(new Set<string>());
+  }
+  findLapsedSends() {
+    return Promise.resolve(new Map<string, number>());
   }
   eraseSendsOfTraces() {
     return Promise.resolve(0);

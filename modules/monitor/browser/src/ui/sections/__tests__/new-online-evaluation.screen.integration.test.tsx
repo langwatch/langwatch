@@ -252,6 +252,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
       },
     },
     evaluations: {
+      availableEvaluators: {
+        useQuery: () => ({ data: undefined, isFetching: false, isError: false }),
+      },
       testOnlineEvaluation: { useMutation: () => ({ mutateAsync: vi.fn() }) },
       previewOnlineEvaluationTest: {
         useQuery: () => ({ data: undefined, isFetching: false, isError: false }),
@@ -295,10 +298,10 @@ beforeEach(() => {
   state.projectMonitors = [];
 });
 
-function renderEditor({ microbatchEnabled = false }: { microbatchEnabled?: boolean } = {}) {
+function renderEditor({ editorEnabled = false }: { editorEnabled?: boolean } = {}) {
   return renderWithMonitorHost(
     <NewOnlineEvaluationScreen />,
-    new FakeMonitorHost({ microbatchEnabled }),
+    new FakeMonitorHost({ editorEnabled }),
   );
 }
 
@@ -494,7 +497,7 @@ describe("given a project with the editor on", () => {
 
     beforeEach(async () => {
       user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderEditor({ microbatchEnabled: true });
+      renderEditor({ editorEnabled: true });
       await openTab("Variables");
       await user.click(screen.getByTestId("variables-add-variable"));
       await user.click(await screen.findByTestId("variable-source-span_output"));
@@ -835,7 +838,7 @@ describe("given a project with the editor on", () => {
     /** @scenario "A member writes a custom condition" */
     it("writes a custom condition into the WHERE, wrapped, as one Custom condition token", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderEditor({ microbatchEnabled: true });
+      renderEditor({ editorEnabled: true });
 
       await user.click(screen.getByTestId("plain-add-condition"));
       const form = await screen.findByTestId("condition-form");
@@ -855,7 +858,7 @@ describe("given a project with the editor on", () => {
     /** @scenario "A custom condition opens as editable SQL" */
     it("opens a custom condition's SQL in an editable box and writes the edit back", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderEditor({ microbatchEnabled: true });
+      renderEditor({ editorEnabled: true });
       await openTab("Query");
       typeStatement(`SELECT TraceId, CapturedInput AS input FROM traces WHERE (${CUSTOM})`);
       await waitFor(() => expect(state.described.at(-1)).toContain(CUSTOM));
@@ -875,7 +878,7 @@ describe("given a project with the editor on", () => {
     /** @scenario "A custom condition with no SQL names the box" */
     it("asks for the SQL when Done is pressed on an empty custom condition", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderEditor({ microbatchEnabled: true });
+      renderEditor({ editorEnabled: true });
 
       await user.click(screen.getByTestId("plain-add-condition"));
       const form = await screen.findByTestId("condition-form");
@@ -954,7 +957,7 @@ describe("given a project with the editor on", () => {
 
     /** @scenario "A query that runs on the micro-batch says when it is judged" */
     it("says a micro-batch query is checked once a minute", async () => {
-      renderEditor({ microbatchEnabled: true });
+      renderEditor({ editorEnabled: true });
       await openTab("Query");
       typeStatement(`SELECT TraceId, CapturedInput AS input FROM traces WHERE (${CUSTOM})`);
 
@@ -986,7 +989,7 @@ describe("given the project runs the micro-batch and has an evaluation Task reso
 
   /** @scenario "The editor offers another evaluation as a condition and prints it into the query" */
   it("prints the condition on Task resolved's label and names it in the sentence", async () => {
-    renderEditor({ microbatchEnabled: true });
+    renderEditor({ editorEnabled: true });
 
     await addAfterTaskResolved({ op: "=", value: "unresolved" });
 
@@ -1001,7 +1004,7 @@ describe("given the project runs the micro-batch and has an evaluation Task reso
 
   /** @scenario "A pass or fail answer prints as the verdict" */
   it("prints a failed answer as Passed = 0", async () => {
-    renderEditor({ microbatchEnabled: true });
+    renderEditor({ editorEnabled: true });
 
     await addAfterTaskResolved({ op: "failed" });
 
@@ -1014,7 +1017,7 @@ describe("given the project runs the micro-batch and has an evaluation Task reso
 
   /** @scenario "A query that runs after another evaluation says when it runs and what the judge can read" */
   it("says it runs when Task resolved lands and names the upstream variables", async () => {
-    renderEditor({ microbatchEnabled: true });
+    renderEditor({ editorEnabled: true });
 
     await addAfterTaskResolved({ op: "=", value: "unresolved" });
 

@@ -5,11 +5,23 @@
  * what was written and parses the statements these tests use with the real match plan.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  * @see modules/monitor/specs/monitor-dependent-evaluations.feature
+ * @see modules/monitor/specs/online-evaluation-editor-pii.feature
  */
+import {
+  UiHostServicesContextProvider,
+  type UiHostServices,
+} from "@langwatch/browser-host/capabilities";
+import { uiDeclarations } from "@langwatch/browser-host/declarations";
+import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
+import {
+  OnlineEvaluationFollowUpActionsToken,
+  type OnlineEvaluationFollowUpActionsProps,
+} from "@langwatch/monitor-client";
 import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MonitorApiMap } from "../../../behavior/monitor-api.ts";
@@ -138,6 +150,14 @@ const store = vi.hoisted(() => ({
   /** The list's summaries the edit screen reads the prompt cache share from. */
   promptCacheShares: {} as Record<string, number | null>,
   summariesAsked: 0,
+  /** The project's PII redaction level, or "fail" when the read fails. */
+  piiLevel: "DISABLED" as "DISABLED" | "ESSENTIAL" | "STRICT" | "fail",
+  /** Why the PII model cannot run here, as the evaluator catalogue says it. */
+  piiUnavailable: undefined as
+    | { reason: string; howToEnable: string; upgrade?: boolean }
+    | undefined,
+  turnOnRefusal: undefined as unknown,
+  invalidated: [] as string[],
 }));
 
 /** The selections between SELECT and FROM. */
@@ -244,6 +264,47 @@ function wrote(procedure: string): Record<string, unknown>[] {
   return store.writes.filter((write) => write.procedure === procedure).map((write) => write.input);
 }
 
+/** A read as react-query answers it. */
+function answeredRead(data: unknown, isError = false) {
+  return { data, isLoading: false, isFetching: false, isError, error: null, refetch: () => {} };
+}
+
+/** The evaluator catalogue as the PII body reads it: whether the PII model runs here. */
+function piiCatalogueRead(_input: unknown, options: { enabled: boolean }) {
+  if (!options.enabled) return answeredRead(undefined);
+  const entry = store.piiUnavailable ? { unavailable: store.piiUnavailable } : {};
+  return answeredRead({ "presidio/pii_detection": entry });
+}
+
+/** Data privacy's PII redaction level and the action that turns it on. */
+function dataPrivacyFixture() {
+  return createApiFixture(
+    {
+      getPiiRedactionLevel: {
+        useQuery: (_input: unknown, options: { enabled: boolean }) => {
+          if (!options.enabled) return answeredRead(undefined);
+          if (store.piiLevel === "fail") return answeredRead(undefined, true);
+          return answeredRead({ level: store.piiLevel });
+        },
+      },
+      turnOnPiiRedaction: {
+        useMutation: () => ({
+          isPending: false,
+          mutate: (
+            input: Record<string, unknown>,
+            handlers: { onSuccess: () => void; onError: (error: unknown) => void },
+          ) => {
+            store.writes.push({ procedure: "dataPrivacy.turnOnPiiRedaction", input });
+            if (store.turnOnRefusal === undefined) handlers.onSuccess();
+            else handlers.onError(store.turnOnRefusal);
+          },
+        }),
+      },
+    } as never,
+    "monitorApi.dataPrivacy",
+  );
+}
+
 vi.mock("../../../behavior/monitor-api.ts", () => {
   const invalidate = { invalidate: () => Promise.resolve() };
   const mutation = (procedure: string, answer: (input: Record<string, unknown>) => unknown) => ({
@@ -277,7 +338,19 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         useUtils: (() => ({
           monitors: { getAllForProject: invalidate, getById: invalidate },
           evaluators: { listVersions: invalidate },
+          dataPrivacy: Object.fromEntries(
+            ["getPiiRedactionLevel", "getSnapshot", "getOrganizationSnapshot"].map((read) => [
+              read,
+              {
+                invalidate: () => {
+                  store.invalidated.push(`dataPrivacy.${read}`);
+                  return Promise.resolve();
+                },
+              },
+            ]),
+          ),
         })) as never,
+        dataPrivacy: dataPrivacyFixture() as never,
         monitors: createApiFixture(
           {
             getAllForProject: {
@@ -343,6 +416,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         ),
         evaluations: createApiFixture(
           {
+            availableEvaluators: { useQuery: piiCatalogueRead },
             listOnlineEvaluationSummaries: {
               useQuery: (_input: unknown, options: { enabled: boolean }) => {
                 if (!options.enabled) return answered(undefined);
@@ -498,6 +572,10 @@ beforeEach(() => {
   store.describePendingFor = undefined;
   store.describeRefusedFor = undefined;
   store.summariesAsked = 0;
+  store.piiLevel = "DISABLED";
+  store.piiUnavailable = undefined;
+  store.turnOnRefusal = undefined;
+  store.invalidated = [];
 });
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
@@ -512,11 +590,11 @@ const EDITOR_GRANTS = new Set([
 
 function renderNew({
   grants = EDITOR_GRANTS,
-  microbatchEnabled,
-}: { grants?: ReadonlySet<string>; microbatchEnabled?: boolean } = {}) {
+  editorEnabled,
+}: { grants?: ReadonlySet<string>; editorEnabled?: boolean } = {}) {
   return renderWithMonitorHost(
     <NewOnlineEvaluationScreen />,
-    new FakeMonitorHost({ grants, microbatchEnabled }),
+    new FakeMonitorHost({ grants, editorEnabled }),
   );
 }
 
@@ -555,15 +633,12 @@ function setPrompt(text: string) {
 
 describe("given a new online evaluation", () => {
   /** @scenario "A new evaluation asks to pick an engine first" */
-  it("offers four engines, shows two it cannot pick without a label, and asks to pick one", () => {
-    renderNew({ microbatchEnabled: true });
-    for (const kind of ["llm_judge", "decision", "code", "query"]) {
+  it("offers five engines, a way to the specialised models, no agent judge, and asks to pick one", () => {
+    renderNew({ editorEnabled: true });
+    for (const kind of ["llm_judge", "decision", "code", "query", "pii", "specialised"]) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeEnabled();
     }
-    for (const kind of ["agent", "specialised"]) {
-      expect(screen.getByTestId(`engine-${kind}`)).toBeDisabled();
-      expect(screen.getByTestId(`engine-${kind}`)).not.toHaveTextContent(/soon/i);
-    }
+    expect(screen.queryByTestId("engine-agent")).not.toBeInTheDocument();
     expect(screen.getByTestId("engine-empty")).toHaveTextContent("Pick how to judge");
   });
 
@@ -783,7 +858,7 @@ describe("given a new online evaluation", () => {
     await pickEngine("llm_judge");
     await waitFor(() =>
       expect(store.estimated.at(-1)).toMatchObject({
-        engine: { kind: "llm_judge", model: "openai/gpt-5-mini" },
+        engine: { kind: "llm_judge", model: "openai/gpt-6-luna" },
       }),
     );
     expect((store.estimated.at(-1) as { engine: { prompt: string } }).engine.prompt).toContain(
@@ -872,7 +947,7 @@ describe("given Test it", () => {
         level: "trace",
         query: START,
         evaluatorType: "langevals/llm_boolean",
-        settings: { model: "openai/gpt-5-mini" },
+        settings: { model: "openai/gpt-6-luna" },
       },
     });
     expect(
@@ -992,7 +1067,7 @@ describe("given Test it", () => {
     await pickEngine("llm_judge");
     await user().click(screen.getByTestId("run-test"));
     expect(await screen.findByTestId("test-empty")).toHaveTextContent(
-      "No trace of the last 7 days matches the query.",
+      "No trace in this window matches the query.",
     );
   });
 
@@ -1087,6 +1162,31 @@ describe("given Test it", () => {
     expect(within(rows).getByTestId("test-run-trace_1")).toBeEnabled();
   });
 
+  /** @scenario "Test it runs one listed trace on its own" */
+  it("sends the conversation a listed row was previewed with", async () => {
+    store.preview = {
+      window: TEST_RESULT.window,
+      traces: [
+        {
+          traceId: "trace_2",
+          conversationId: "conversation_2",
+          variables: { input: "Where is it?", output: "Here." },
+        },
+      ],
+      hasMore: false,
+    };
+    renderNew();
+    await pickEngine("llm_judge");
+    await user().click(await screen.findByTestId("test-run-trace_2"));
+
+    await waitFor(() =>
+      expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({
+        traceIds: ["trace_2"],
+        conversationIds: ["conversation_2"],
+      }),
+    );
+  });
+
   /** @scenario "Test it says when a listed trace no longer matches the query" */
   it("marks the row when the test leaves the trace out", async () => {
     store.preview = {
@@ -1122,7 +1222,7 @@ describe("given Save on a new evaluation", () => {
       type: "evaluator",
       config: {
         evaluatorType: "langevals/llm_boolean",
-        settings: { model: "openai/gpt-5-mini" },
+        settings: { model: "openai/gpt-6-luna" },
       },
     });
     expect(wrote("monitors.create")[0]).toMatchObject({
@@ -1158,16 +1258,26 @@ describe("given Save on a new evaluation", () => {
     expect(wrote("monitors.create")[0]).toMatchObject({ sample: 0.52 });
   });
 
-  /** @scenario "The engines the editor does not offer say why" */
-  it("says why Agent judge, Specialised model and Deterministic are off", () => {
+  /** @scenario "Deterministic says why it is off where checks do not run every minute" */
+  it("says why Deterministic is off", () => {
     renderNew();
-    expect(screen.getByTestId("engine-agent")).toBeDisabled();
-    expect(screen.getByTestId("engine-specialised")).toBeDisabled();
     expect(screen.getByTestId("engine-query")).toBeDisabled();
-    expect(screen.getByTestId("engine-unavailable-note")).toHaveTextContent(
-      "Agent judge and Specialised model cannot be set up here yet. Deterministic needs checks " +
-        "that run every minute, which this project does not have.",
+    expect(screen.getByTestId("engine-note")).toHaveTextContent(
+      "Deterministic needs checks that run every minute, which this project does not have.",
     );
+  });
+
+  /** @scenario "Specialised model opens the form for ready-made evaluators" */
+  it("opens the drawer from Specialised model and says where those evaluators are set up", async () => {
+    const view = renderNew({ editorEnabled: true });
+    const note = screen.getByTestId("engine-note");
+    expect(note).toHaveTextContent(
+      "Specialised model opens the form for ready-made evaluators, such as RAG checks and content safety.",
+    );
+    expect(note).not.toHaveTextContent(/cannot be set up/);
+    await user().click(screen.getByTestId("engine-specialised"));
+    expect(view.host.overlays).toEqual([{ drawer: "onlineEvaluation" }]);
+    expect(screen.getByTestId("engine-empty")).toHaveTextContent("Pick how to judge");
   });
 
   /** @scenario "Save names what is missing" */
@@ -1427,8 +1537,8 @@ describe("given a saved online evaluation", () => {
   });
 
   /** @scenario "An evaluation the editor cannot write back whole is not edited here" */
-  it("says why and offers the drawer for no query, threads and a guardrail", async () => {
-    const cases = [{ query: null }, { level: "thread" }, { executionMode: "AS_GUARDRAIL" }];
+  it("says why and offers the drawer for no query and a guardrail", async () => {
+    const cases = [{ query: null }, { executionMode: "AS_GUARDRAIL" }];
     for (const overrides of cases) {
       store.saved = { kind: "found", monitor: savedMonitor(overrides) };
       const view = renderEdit();
@@ -1737,7 +1847,7 @@ describe("given the micro-batch is on for the project", () => {
     const screenElement = host ? <EditOnlineEvaluationScreen /> : <NewOnlineEvaluationScreen />;
     return renderWithMonitorHost(
       screenElement,
-      new FakeMonitorHost({ ...host, grants: EDITOR_GRANTS, microbatchEnabled: true }),
+      new FakeMonitorHost({ ...host, grants: EDITOR_GRANTS, editorEnabled: true }),
     );
   }
 
@@ -1757,10 +1867,35 @@ describe("given the micro-batch is on for the project", () => {
     }
     expect(screen.getByTestId("engine-query")).toHaveTextContent("Deterministic");
     expect(screen.getByTestId("engine-query")).not.toHaveTextContent(/soon/i);
-    expect(screen.getByTestId("engine-unavailable-note")).toHaveTextContent(
-      "Agent judge and Specialised model cannot be set up here yet.",
+    expect(screen.getByTestId("engine-note")).toHaveTextContent(
+      "Specialised model opens the form for ready-made evaluators",
     );
-    expect(screen.getByTestId("engine-unavailable-note")).not.toHaveTextContent("Deterministic");
+    expect(screen.getByTestId("engine-note")).not.toHaveTextContent("Deterministic");
+  });
+
+  /** @scenario "Deterministic over the default query asks for a true or false column" */
+  it("asks for a true or false column instead of matching on the input", async () => {
+    renderWithMicrobatch();
+    await name("Token spike");
+    await pickEngine("query");
+    await user().click(screen.getByText("Plain words", { selector: "span" }));
+    const sentence = screen.getByTestId("plain-words-sentence");
+    expect(sentence).toHaveTextContent(
+      "Every trace needs a true or false column to be matched, such as a condition AS matched.",
+    );
+    expect(sentence).not.toHaveTextContent("CapturedInput");
+
+    await save();
+    expect(store.writes).toEqual([]);
+    expect(
+      screen.getByText("input is text, not true or false. Pick a column that is true or false."),
+    ).toBeInTheDocument();
+
+    await user().click(screen.getByText("Score", { selector: "span" }));
+    await user().click(screen.getByText("Plain words", { selector: "span" }));
+    expect(screen.getByTestId("plain-words-sentence")).toHaveTextContent(
+      "Every trace needs a number column to be scored, such as a count AS score.",
+    );
   });
 
   /** @scenario "The plain-words sentence fits the engine picked" */
@@ -2039,7 +2174,7 @@ describe("given the micro-batch is on for the project", () => {
           },
         },
       };
-      const host = new FakeMonitorHost({ grants: EDITOR_GRANTS, microbatchEnabled: true });
+      const host = new FakeMonitorHost({ grants: EDITOR_GRANTS, editorEnabled: true });
       renderWithMonitorHost(<NewOnlineEvaluationScreen />, host);
       await name("Why not resolved");
       await writeStatement(
@@ -2067,7 +2202,7 @@ describe("given the micro-batch is on for the project", () => {
           },
         },
       };
-      const host = new FakeMonitorHost({ grants: EDITOR_GRANTS, microbatchEnabled: true });
+      const host = new FakeMonitorHost({ grants: EDITOR_GRANTS, editorEnabled: true });
       renderWithMonitorHost(<NewOnlineEvaluationScreen />, host);
       await name("Why not resolved");
       await writeStatement(statement);
@@ -2160,5 +2295,301 @@ describe("given the micro-batch is on for the project", () => {
       await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
       expect(screen.queryByText(/which the query does not select/)).toBeNull();
     });
+  });
+});
+
+/** A follow-up actions row as a peer lends it: it registers a save that resolves or refuses. */
+function lendFollowUps({
+  refuses,
+  blocked = false,
+  until,
+}: {
+  refuses: boolean;
+  blocked?: boolean;
+  until?: Promise<void>;
+}) {
+  const saves: { monitorId: string; name: string }[] = [];
+  const shown: { showIssues: boolean } = { showIssues: false };
+  function LentRow({
+    registerSave,
+    onBlockedChange,
+    showIssues,
+  }: OnlineEvaluationFollowUpActionsProps) {
+    registerSave(async (saved) => {
+      saves.push(saved);
+      await until;
+      if (refuses) throw new Error("refused");
+    });
+    shown.showIssues = showIssues;
+    useEffect(() => onBlockedChange(blocked), [onBlockedChange]);
+    return <span>the lent follow-up actions</span>;
+  }
+  const services: UiHostServices = {
+    ...createUiHostServicesFromHost({
+      route: () => ({ params: {}, query: {} }),
+      navigate: () => void 0,
+    }),
+    declarations: uiDeclarations([
+      {
+        name: "automation",
+        installation: {
+          capabilities: {},
+          lends: [
+            {
+              token: OnlineEvaluationFollowUpActionsToken,
+              load: async () => ({ default: LentRow }),
+            },
+          ],
+        },
+      },
+    ]),
+  };
+  const rendered = renderWithMonitorHost(
+    <UiHostServicesContextProvider value={services}>
+      <NewOnlineEvaluationScreen />
+    </UiHostServicesContextProvider>,
+    new FakeMonitorHost({ grants: EDITOR_GRANTS }),
+  );
+  return { ...rendered, saves, shown };
+}
+
+describe("given a peer lends the follow-up actions row", () => {
+  /** @scenario "The evaluation does not save while a follow-up action is blocked" */
+  it("saves nothing and asks to fix the marked fields while the row is blocked", async () => {
+    const { host, saves, shown } = lendFollowUps({ refuses: false, blocked: true });
+    await screen.findByText("the lent follow-up actions");
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+
+    expect(await screen.findByTestId("save-issues")).toHaveTextContent(
+      "Fix the marked fields to save.",
+    );
+    expect(shown.showIssues).toBe(true);
+    expect(saves).toEqual([]);
+    expect(host.successes).toEqual([]);
+    expect(host.navigations).toEqual([]);
+  });
+
+  /** @scenario "A lent row replaces the disabled follow-up actions" */
+  it("draws the lent row in place of the disabled actions", async () => {
+    lendFollowUps({ refuses: false });
+    const row = screen.getByTestId("follow-up-actions");
+    expect(await within(row).findByText("the lent follow-up actions")).toBeInTheDocument();
+    expect(row).not.toHaveTextContent("Follow-up actions cannot be set up here yet.");
+  });
+
+  it("runs the lent save with the new evaluation's id and name, then returns to the list", async () => {
+    const { host, saves } = lendFollowUps({ refuses: false });
+    await screen.findByText("the lent follow-up actions");
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+
+    await waitFor(() => expect(host.navigations).toEqual(["/web-app/online-evaluations"]));
+    expect(saves).toEqual([{ monitorId: expect.any(String), name: "Polite answers" }]);
+  });
+
+  /** @scenario "Save stays busy while the follow-up actions save" */
+  it("creates one evaluation when Save is pressed again before the follow-up save settles", async () => {
+    let settle: () => void = () => undefined;
+    const until = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    const { host, saves } = lendFollowUps({ refuses: false, until });
+    await screen.findByText("the lent follow-up actions");
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+    await waitFor(() => expect(saves).toHaveLength(1));
+    await save();
+
+    expect(wrote("monitors.create")).toHaveLength(1);
+    expect(host.navigations).toEqual([]);
+    settle();
+    await waitFor(() => expect(host.navigations).toEqual(["/web-app/online-evaluations"]));
+    expect(wrote("monitors.create")).toHaveLength(1);
+  });
+
+  /** @scenario "A failed follow-up save keeps the evaluation saved and says so" */
+  it("says the follow-up actions were not saved and opens the saved evaluation", async () => {
+    const { host } = lendFollowUps({ refuses: true });
+    await screen.findByText("the lent follow-up actions");
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+
+    await waitFor(() =>
+      expect(host.failures).toEqual([
+        {
+          error: expect.any(Error),
+          fallbackTitle: "Couldn't save the follow-up actions",
+          title: "Couldn't save the follow-up actions",
+        },
+      ]),
+    );
+    expect(host.successes).toEqual([{ title: "Online evaluation saved" }]);
+    expect(host.navigations.at(-1)).toMatch(/^\/web-app\/online-evaluations\/.+\/edit$/);
+  });
+});
+
+describe("given PII detection", () => {
+  const MANAGER_GRANTS = new Set([...EDITOR_GRANTS, "project:manage"]);
+
+  /** @scenario "Picking PII detection shows what it looks for" */
+  it("names the PII model and ticks names, locations, emails and phone numbers at 0.5", async () => {
+    renderNew();
+    await pickEngine("pii");
+
+    expect(screen.getByTestId("pii-model")).toHaveTextContent("LangWatch PII model");
+    for (const kind of ["person", "location", "email_address", "phone_number"]) {
+      expect(within(screen.getByTestId(`pii-kind-${kind}`)).getByRole("checkbox")).toBeChecked();
+    }
+    expect(screen.getByTestId("pii-threshold")).toHaveValue(0.5);
+  });
+
+  /** @scenario "With redaction off the note offers to turn it on" */
+  it("says redaction is off and offers Turn on redaction", async () => {
+    renderNew({ grants: MANAGER_GRANTS });
+    await pickEngine("pii");
+
+    const note = screen.getByTestId("pii-redaction-note");
+    expect(note).toHaveTextContent("PII redaction is off for this project.");
+    expect(note).toHaveTextContent("replaces personal data as traces arrive, before it is stored");
+    expect(note).toHaveTextContent("Strict also covers names and addresses");
+    expect(within(note).getByTestId("pii-turn-on-redaction")).toHaveTextContent(
+      "Turn on redaction",
+    );
+  });
+
+  /** @scenario "Turn on redaction switches the project to Essential and lands in Data privacy" */
+  it("confirms, turns redaction on and lands in Data privacy", async () => {
+    const { host } = renderNew({ grants: MANAGER_GRANTS });
+    await pickEngine("pii");
+    await user().click(screen.getByTestId("pii-turn-on-redaction"));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(
+      "replaces emails, phone numbers, card numbers, IP addresses and national IDs",
+    );
+    expect(dialog).toHaveTextContent("at no cost");
+    await user().click(within(dialog).getByRole("button", { name: "Turn on redaction" }));
+
+    expect(wrote("dataPrivacy.turnOnPiiRedaction")).toEqual([{ projectId: "proj-1" }]);
+    expect(store.invalidated).toEqual([
+      "dataPrivacy.getPiiRedactionLevel",
+      "dataPrivacy.getSnapshot",
+      "dataPrivacy.getOrganizationSnapshot",
+    ]);
+    expect(host.navigations).toEqual(["/settings/data-privacy"]);
+  });
+
+  /** @scenario "Turn on redaction that fails says so and stays in the editor" */
+  it("shows a failure notice and stays with the draft", async () => {
+    store.turnOnRefusal = new Error("forbidden");
+    const { host } = renderNew({ grants: MANAGER_GRANTS });
+    await name("Personal data");
+    await pickEngine("pii");
+    await user().click(screen.getByTestId("pii-turn-on-redaction"));
+    const dialog = await screen.findByRole("dialog");
+    await user().click(within(dialog).getByRole("button", { name: "Turn on redaction" }));
+
+    expect(host.failures).toEqual([
+      { error: store.turnOnRefusal, fallbackTitle: "Couldn't turn on PII redaction" },
+    ]);
+    expect(host.navigations).toEqual([]);
+    expect(screen.getByTestId("evaluation-name")).toHaveValue("Personal data");
+    expect(screen.getByTestId("pii-body")).toBeInTheDocument();
+  });
+
+  /** @scenario "A member who cannot manage the project is sent to Data privacy instead" */
+  it("asks a project admin and links to Data privacy, with no button", async () => {
+    renderNew();
+    await pickEngine("pii");
+
+    const note = screen.getByTestId("pii-redaction-note");
+    expect(note).toHaveTextContent("Ask a project admin to turn it on in Data privacy.");
+    expect(within(note).getByTestId("pii-data-privacy-link")).toHaveAttribute(
+      "href",
+      "/settings/data-privacy",
+    );
+    expect(screen.queryByTestId("pii-turn-on-redaction")).toBeNull();
+  });
+
+  /** @scenario "With Essential on the note says names are kept as sent" */
+  it("says emails and IDs are replaced and names are kept as sent", async () => {
+    store.piiLevel = "ESSENTIAL";
+    renderNew({ grants: MANAGER_GRANTS });
+    await pickEngine("pii");
+
+    const note = screen.getByTestId("pii-redaction-note");
+    expect(note).toHaveTextContent("Emails, phone numbers, card numbers and IDs are replaced");
+    expect(note).toHaveTextContent("Person names and addresses are kept as sent");
+    expect(within(note).getByTestId("pii-data-privacy-link")).toHaveTextContent(
+      "Change it in Data privacy",
+    );
+    expect(screen.queryByTestId("pii-turn-on-redaction")).toBeNull();
+  });
+
+  /** @scenario "With Strict on the note says stored traces hold markers, not values" */
+  it("says stored traces hold markers, each still found, and Save stays available", async () => {
+    store.piiLevel = "STRICT";
+    renderNew({ grants: MANAGER_GRANTS });
+    await name("Personal data");
+    await pickEngine("pii");
+
+    const note = screen.getByTestId("pii-redaction-note");
+    expect(note).toHaveTextContent("markers such as [PERSON]");
+    expect(note).toHaveTextContent("Each marker still counts as found.");
+    await save();
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("evaluators.create")[0]).toMatchObject({
+      config: { evaluatorType: "presidio/pii_detection" },
+    });
+  });
+
+  /** @scenario "A redaction level that cannot be read shows no note" */
+  it("shows no note and keeps the body", async () => {
+    store.piiLevel = "fail";
+    renderNew({ grants: MANAGER_GRANTS });
+    await pickEngine("pii");
+
+    expect(screen.queryByTestId("pii-redaction-note")).toBeNull();
+    expect(screen.getByTestId("pii-body")).toBeInTheDocument();
+  });
+
+  /** @scenario "A deployment with no PII model says so and Save is refused" */
+  it("says the model is not set up, how to set it up, and Save writes nothing", async () => {
+    store.piiUnavailable = {
+      reason: "PII detection runs on the LangWatch PII model, which is not set up on this server.",
+      howToEnable: "Set PII_REDACTION_MODEL_ENDPOINT to the model's address and restart LangWatch.",
+    };
+    renderNew();
+    await name("Personal data");
+    await pickEngine("pii");
+
+    const unavailable = screen.getByTestId("pii-unavailable");
+    expect(unavailable).toHaveTextContent("which is not set up on this server.");
+    expect(unavailable).toHaveTextContent("Set PII_REDACTION_MODEL_ENDPOINT");
+    await save();
+    expect(store.writes).toEqual([]);
+    expect(screen.getByTestId("pii-body")).toHaveTextContent("PII detection cannot run here.");
+  });
+
+  /** @scenario "An organization without a plan for the PII model is told to upgrade" */
+  it("says a paid plan is needed and Save writes nothing", async () => {
+    store.piiUnavailable = {
+      reason: "PII detection runs on the LangWatch PII model, which needs a paid plan.",
+      howToEnable: "Upgrade your plan to use it.",
+      upgrade: true,
+    };
+    renderNew();
+    await name("Personal data");
+    await pickEngine("pii");
+
+    expect(screen.getByTestId("pii-unavailable")).toHaveTextContent("which needs a paid plan.");
+    await save();
+    expect(store.writes).toEqual([]);
+    expect(screen.getByTestId("pii-body")).toHaveTextContent("PII detection cannot run here.");
   });
 });

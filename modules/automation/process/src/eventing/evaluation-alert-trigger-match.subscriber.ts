@@ -8,6 +8,7 @@ import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import { isTraceOlderThanMaxAge } from "@langwatch/trace-contract";
 
+import type { TriggerLabelRemovalService } from "../features/label/services/trigger-label-removal.service.ts";
 import type { AutomationMicrobatchQueue } from "../features/microbatch/services/automation-microbatch-queue.service.ts";
 import type { AutomationMatchRecordMetricsSink } from "../features/runaway/services/automation-match-record-metrics.service.ts";
 import type { AutomationTriggerMatchRecorder } from "../features/settlement/services/automation-trigger-match-dispatcher.service.ts";
@@ -15,10 +16,13 @@ import {
   isStaleEvaluationEvent,
   isTerminalEvaluationStatus,
 } from "../rules/evaluation-match-dedup.rules.ts";
+import { deriveLabelRemovedOnPass } from "../rules/trigger-label.rules.ts";
 import { anyTriggerHasQuery, triggerMatchPathFor } from "../rules/trigger-match-path.rules.ts";
+import { isTraceSampledIn } from "../rules/trigger-sample.rules.ts";
 import { triggerQueryDigest } from "../rules/trigger-settlement.rules.ts";
 import type { AutomationEvaluationTraceSummary } from "../services/automation-evaluation-subscriber.service.ts";
 import type { AutomationEvaluationTriggerFilter } from "../services/automation-evaluation-trigger-filter.service.ts";
+import type { TriggerMonitorGateService } from "../services/trigger-monitor-gate.service.ts";
 import type { TriggerQueryFlag } from "../services/trigger-query-flag.service.ts";
 
 const NOTIFY_TRIGGER_ACTIONS = new Set(["SEND_EMAIL", "SEND_SLACK_MESSAGE", "SEND_WEBHOOK"]);
@@ -38,9 +42,11 @@ interface ActiveTraceTriggerReader {
     {
       id: string;
       action: TriggerMatchRecordedEventData["action"];
+      actionParams: Record<string, unknown>;
       filters: Record<string, unknown>;
       filterQuery: string | null;
       query?: string | null;
+      monitorId?: string | null;
       matchPlan?: TriggerMatchPlan | null;
       traceDebounceMs: number;
       notificationCadence: TriggerMatchRecordedEventData["notificationCadence"];
@@ -61,6 +67,9 @@ type EvaluationAlertTriggerMatchDeps = {
   queryFlag: TriggerQueryFlag;
   traceResults: AutomationTraceResultRows;
   microbatchQueue: AutomationMicrobatchQueue;
+  /** Leaves out a woken trigger whose evaluation is gone, until the deleted fact deletes it. */
+  monitorGate: Pick<TriggerMonitorGateService, "findWithLiveSubject">;
+  labels: Pick<TriggerLabelRemovalService, "removeTriggerLabel">;
 };
 
 /** One result already stored on a trace: its id and the row an evaluations plan reads. */
@@ -116,8 +125,8 @@ function wakes(input: {
 
 /**
  * The results queued for an evaluations micro-batch plan: each holds the plan's evaluation-row
- * conditions, so the queue holds only results ClickHouse may still match. When the carried result
- * misses, a result collapsed into the same job is found among the trace's stored results.
+ * conditions, so the queue holds only results ClickHouse may still match. Results collapsed into
+ * the same job are found among the trace's stored results, whether or not the carried one holds.
  */
 async function resultsQueued(input: {
   plan: TriggerMatchPlan;
@@ -126,12 +135,12 @@ async function resultsQueued(input: {
 }): Promise<string[]> {
   const { plan, evaluation } = input;
   if (plan.subject !== "evaluations" || !evaluation.evaluationId) return [];
-  if (evaluation.row === undefined || matchesTriggerEvaluationRow({ plan, row: evaluation.row })) {
-    return [evaluation.evaluationId];
-  }
-  return (await input.rows()).flatMap(({ evaluationId, row }) =>
+  const holds =
+    evaluation.row === undefined || matchesTriggerEvaluationRow({ plan, row: evaluation.row });
+  const stored = (await input.rows()).flatMap(({ evaluationId, row }) =>
     matchesTriggerEvaluationRow({ plan, row }) ? [evaluationId] : [],
   );
+  return [...new Set([...(holds ? [evaluation.evaluationId] : []), ...stored])];
 }
 
 /** The triggers a landed result wakes, and the results queued for a micro-batch trigger. */
@@ -161,6 +170,68 @@ async function triggersWoken(input: {
   return { triggers, queued };
 }
 
+/** A passing result of the evaluation a label trigger watches takes its label off the trace. */
+async function removeLabelsOnPass(input: {
+  deps: EvaluationAlertTriggerMatchDeps;
+  active: readonly ActiveTrigger[];
+  queryFlagOn: boolean;
+  row: TriggerEvaluationRow | undefined;
+  tenantId: string;
+  traceId: string;
+}): Promise<void> {
+  for (const trigger of input.active) {
+    const label = deriveLabelRemovedOnPass({
+      trigger,
+      queryFlagOn: input.queryFlagOn,
+      row: input.row,
+    });
+    if (label === undefined) continue;
+    await input.deps.labels.removeTriggerLabel({
+      tenantId: input.tenantId,
+      traceId: input.traceId,
+      triggerId: trigger.id,
+      label,
+    });
+  }
+}
+
+/** Records one match per sampled-in trigger; returns how many it recorded. */
+async function sendTriggerMatches({
+  deps,
+  triggers,
+  tenantId,
+  traceId,
+  occurredAt,
+}: {
+  deps: EvaluationAlertTriggerMatchDeps;
+  triggers: readonly ActiveTrigger[];
+  tenantId: string;
+  traceId: string;
+  occurredAt: number;
+}): Promise<number> {
+  let recorded = 0;
+  for (const trigger of triggers) {
+    if (!isTraceSampledIn({ trigger, traceId })) continue;
+    // Same idempotency contract as traceAlertTriggerMatch.subscriber: all
+    // idempotency-key inputs (triggerId, traceId, occurredAt) derive from
+    // the committed event or trigger config — never wall-clock at handling
+    // time — so redelivery re-sends identical, store-deduped commands.
+    await deps.triggerMatches.send({
+      tenantId: tenantId,
+      occurredAt,
+      triggerId: trigger.id,
+      traceId,
+      action: trigger.action,
+      actionClass: NOTIFY_TRIGGER_ACTIONS.has(trigger.action) ? "notify" : "persist",
+      traceDebounceMs: trigger.traceDebounceMs,
+      notificationCadence: trigger.notificationCadence,
+      ...(trigger.query ? { checkedQuery: triggerQueryDigest(trigger.query) } : {}),
+    });
+    recorded++;
+  }
+  return recorded;
+}
+
 export async function handleEvaluationAlertTriggerMatch(
   deps: EvaluationAlertTriggerMatchDeps,
   event: EvaluationEvent,
@@ -169,21 +240,36 @@ export async function handleEvaluationAlertTriggerMatch(
   const now = nowInstant().epochMilliseconds;
   if (isStaleEvaluationEvent({ event, now })) return;
   const evaluation = context.state;
+  // A result written for history starts no automation, and adds or removes no label.
+  if (evaluation.row?.origin === "backfill") return;
   if (!isTerminalEvaluationStatus(evaluation.status)) return;
   if (!evaluation.traceId) return;
   const traceId = evaluation.traceId;
   // The cached trigger list comes first: a project with no evaluation trigger pays no trace read.
   const active = await deps.automation.findActiveTraceTriggersForProject(context.tenantId);
   const queryFlagOn = anyTriggerHasQuery(active) && (await deps.queryFlag.isOn(context.tenantId));
+  await removeLabelsOnPass({
+    deps,
+    active,
+    queryFlagOn,
+    row: evaluation.row,
+    tenantId: context.tenantId,
+    traceId,
+  });
   let stored: Promise<AutomationTraceResult[]> | undefined;
   const rows = () =>
     (stored ??= deps.traceResults.findTraceResultRows({ tenantId: context.tenantId, traceId }));
-  const { triggers, queued } = await triggersWoken({
+  const woken = await triggersWoken({
     deps,
     active,
     queryFlagOn,
     evaluation,
     rows,
+  });
+  const { queued } = woken;
+  const triggers = await deps.monitorGate.findWithLiveSubject({
+    projectId: context.tenantId,
+    triggers: woken.triggers,
   });
   if (triggers.length === 0 && queued.size === 0) return;
   const traceSummary = await deps.traces.findSummary({
@@ -207,24 +293,12 @@ export async function handleEvaluationAlertTriggerMatch(
       occurredAt: event.occurredAt,
     });
   }
-  let recorded = 0;
-  for (const trigger of triggers) {
-    // Same idempotency contract as traceAlertTriggerMatch.subscriber: all
-    // idempotency-key inputs (triggerId, traceId, occurredAt) derive from
-    // the committed event or trigger config — never wall-clock at handling
-    // time — so redelivery re-sends identical, store-deduped commands.
-    await deps.triggerMatches.send({
-      tenantId: context.tenantId,
-      occurredAt: event.occurredAt,
-      triggerId: trigger.id,
-      traceId,
-      action: trigger.action,
-      actionClass: NOTIFY_TRIGGER_ACTIONS.has(trigger.action) ? "notify" : "persist",
-      traceDebounceMs: trigger.traceDebounceMs,
-      notificationCadence: trigger.notificationCadence,
-      ...(trigger.query ? { checkedQuery: triggerQueryDigest(trigger.query) } : {}),
-    });
-    recorded++;
-  }
+  const recorded = await sendTriggerMatches({
+    deps,
+    triggers,
+    tenantId: context.tenantId,
+    traceId,
+    occurredAt: event.occurredAt,
+  });
   deps.metrics.countRecorded({ path: "evaluation", count: recorded });
 }

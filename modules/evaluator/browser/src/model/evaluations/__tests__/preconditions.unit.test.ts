@@ -1469,6 +1469,37 @@ describe("preconditionsNeedEvents()", () => {
 // ---------------------------------------------------------------------------
 
 describe("buildPreconditionTraceDataFromTrace()", () => {
+  describe("when the sample trace carries its own events and none are passed", () => {
+    /** @scenario "Try it out reads a sample trace's own events for an event precondition" */
+    it("reads them, so an event precondition holds as it does on the server", () => {
+      const traceData = buildPreconditionTraceDataFromTrace({
+        trace: {
+          events: [
+            {
+              event_id: "event_1",
+              event_type: "thumbs_up_down",
+              project_id: "project_1",
+              trace_id: "trace_1",
+              metrics: { vote: 1 },
+              event_details: { comment: "great" },
+              timestamps: { started_at: 1, inserted_at: 1, updated_at: 1 },
+            },
+          ],
+        },
+        spans: [],
+      });
+
+      expect(
+        evaluatePreconditions({
+          traceData,
+          preconditions: [
+            { field: "events.metrics.key", rule: "is", value: "vote", key: "thumbs_up_down" },
+          ],
+        }),
+      ).toBe(true);
+    });
+  });
+
   describe("when given a trace with input/output values", () => {
     it("maps input/output values correctly", () => {
       const result = buildPreconditionTraceDataFromTrace({

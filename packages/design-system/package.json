@@ -198,6 +198,14 @@
       "types": "./dist/components/brand/enterprise-badge.d.ts",
       "default": "./src/components/brand/enterprise-badge.tsx"
     },
+    "./claude-mark": {
+      "types": "./dist/components/brand/claude-mark.d.ts",
+      "default": "./src/components/brand/claude-mark.tsx"
+    },
+    "./provider-mark": {
+      "types": "./dist/components/brand/provider-mark.d.ts",
+      "default": "./src/components/brand/provider-mark.tsx"
+    },
     "./access-state": {
       "types": "./dist/components/states/access-state.d.ts",
       "default": "./src/components/states/access-state.tsx"
@@ -482,6 +490,10 @@
     "./code-textarea": {
       "types": "./dist/components/forms/code-textarea.d.ts",
       "default": "./src/components/forms/code-textarea.tsx"
+    },
+    "./statement-editor": {
+      "types": "./dist/components/forms/statement-editor.d.ts",
+      "default": "./src/components/forms/statement-editor.tsx"
     },
     "./inline-code": {
       "types": "./dist/components/display/inline-code.d.ts",

@@ -20,9 +20,11 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@langwatch/analytics-client": "workspace:*",
     "@langwatch/api": "workspace:*",
     "@langwatch/browser": "workspace:*",
     "@langwatch/browser-host": "workspace:*",
+    "@langwatch/data-privacy-contract": "workspace:*",
     "@langwatch/design-system": "workspace:*",
     "@langwatch/error-views": "workspace:*",
     "@langwatch/evaluation-contract": "workspace:*",
@@ -32,7 +34,9 @@
     "@langwatch/handled-error": "workspace:*",
     "@langwatch/model-provider-client": "workspace:*",
     "@langwatch/model-provider-contract": "workspace:*",
+    "@langwatch/monitor-client": "workspace:*",
     "@langwatch/monitor-contract": "workspace:*",
+    "@langwatch/redaction": "workspace:*",
     "@langwatch/time": "workspace:*",
     "@langwatch/trace-client": "workspace:*",
     "@langwatch/trace-contract": "workspace:*",
