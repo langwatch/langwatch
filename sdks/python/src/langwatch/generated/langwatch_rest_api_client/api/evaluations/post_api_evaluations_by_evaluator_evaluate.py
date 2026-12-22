@@ -196,7 +196,7 @@ def sync_detailed(
     HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a
     proxy between you and LangWatch closes requests that stay silent for long. A plain JSON call waits
     at most 95 seconds for the judge, then answers 504 `evaluation_response_timeout`; the judge keeps
-    going and its result is recorded if it finishes.
+    going and its result may still be recorded.
 
     Args:
         evaluator (str):
@@ -252,7 +252,7 @@ def sync(
     HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a
     proxy between you and LangWatch closes requests that stay silent for long. A plain JSON call waits
     at most 95 seconds for the judge, then answers 504 `evaluation_response_timeout`; the judge keeps
-    going and its result is recorded if it finishes.
+    going and its result may still be recorded.
 
     Args:
         evaluator (str):
@@ -302,7 +302,7 @@ async def asyncio_detailed(
     HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a
     proxy between you and LangWatch closes requests that stay silent for long. A plain JSON call waits
     at most 95 seconds for the judge, then answers 504 `evaluation_response_timeout`; the judge keeps
-    going and its result is recorded if it finishes.
+    going and its result may still be recorded.
 
     Args:
         evaluator (str):
@@ -356,7 +356,7 @@ async def asyncio(
     HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a
     proxy between you and LangWatch closes requests that stay silent for long. A plain JSON call waits
     at most 95 seconds for the judge, then answers 504 `evaluation_response_timeout`; the judge keeps
-    going and its result is recorded if it finishes.
+    going and its result may still be recorded.
 
     Args:
         evaluator (str):

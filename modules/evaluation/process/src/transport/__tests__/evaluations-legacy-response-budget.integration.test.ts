@@ -51,8 +51,12 @@ const timedOutResult = {
 } as SingleEvaluationResult;
 
 /** A door whose judge answers only when the test says so. */
-function slowJudgeDoor({ refusedReports = 0 }: { refusedReports?: number } = {}) {
+function slowJudgeDoor({
+  refusedReports = 0,
+  holdFirstReport = false,
+}: { refusedReports?: number; holdFirstReport?: boolean } = {}) {
   let refusalsLeft = refusedReports;
+  let releaseFirstReport: ((error: Error) => void) | undefined;
   const reportAttempts: ReportEvaluationCommandData[] = [];
   const reported: ReportEvaluationCommandData[] = [];
   const costs: EvaluationCostRecord[] = [];
@@ -83,6 +87,11 @@ function slowJudgeDoor({ refusedReports = 0 }: { refusedReports?: number } = {})
         },
         reportEvaluation: async (data) => {
           reportAttempts.push(data);
+          if (holdFirstReport && reportAttempts.length === 1) {
+            await new Promise<void>((_, reject) => {
+              releaseFirstReport = reject;
+            });
+          }
           if (refusalsLeft > 0) {
             refusalsLeft -= 1;
             throw new Error("the event pipeline refused the verdict");
@@ -116,7 +125,10 @@ function slowJudgeDoor({ refusedReports = 0 }: { refusedReports?: number } = {})
     resolve(result);
   };
 
-  return { call, judgeAnswers, reported, reportAttempts, costs, runs };
+  /** The held first publication fails now. */
+  const failFirstReport = () => releaseFirstReport?.(new Error("the event pipeline refused it"));
+
+  return { call, judgeAnswers, failFirstReport, reported, reportAttempts, costs, runs };
 }
 
 beforeEach(() => {
@@ -214,6 +226,28 @@ describe("given a plain JSON evaluate call that answered 504 because its judge w
       expect(door.costs).toHaveLength(1);
       expect(door.reportAttempts).toHaveLength(3);
       expect(new Set(door.reportAttempts.map((attempt) => attempt.evaluationId)).size).toBe(1);
+    });
+  });
+
+  describe("when a publication started before the 504 fails after it", () => {
+    /** @scenario "A judge that finishes after its plain JSON caller stopped waiting is recorded once" */
+    it("publishes the same verdict again without calling the judge again", async () => {
+      const door = slowJudgeDoor({ holdFirstReport: true });
+      const answered = door.call();
+      await vi.waitFor(() => expect(door.runs).toHaveLength(1));
+      await vi.advanceTimersByTimeAsync(PLAIN_JSON_WAIT_MS - 1_000);
+      door.judgeAnswers(verdict);
+      await vi.waitFor(() => expect(door.reportAttempts).toHaveLength(1));
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect((await answered).status).toBe(504);
+      door.failFirstReport();
+      await vi.waitFor(() => expect(door.reportAttempts).toHaveLength(1));
+      await vi.advanceTimersByTimeAsync(1_000);
+      await vi.waitFor(() => expect(door.reported).toHaveLength(1));
+
+      expect(door.runs).toHaveLength(1);
+      expect(door.reportAttempts).toHaveLength(2);
     });
   });
 

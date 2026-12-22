@@ -72,7 +72,7 @@ export class EvaluationResponseTimeoutError extends HandledError {
     super(
       "evaluation_response_timeout",
       `The judge did not finish within ${Math.round(waitedMs / 1000)} seconds, the longest a plain JSON request can stay open. ` +
-        "The judge keeps going, and its result is recorded if it finishes. To wait for the grade, send the header " +
+        "The judge keeps going, and its result may still be recorded. To wait for the grade, send the header " +
         "`Accept: text/event-stream` (the LangWatch SDKs send it from their next release), " +
         "or grade the traces you already send with online evaluations.",
       {

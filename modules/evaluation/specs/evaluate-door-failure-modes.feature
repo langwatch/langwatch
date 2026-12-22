@@ -74,6 +74,7 @@ Feature: The evaluate and guardrail doors fail cleanly
     Then the verdict and its cost are each recorded once
     And the judge is not called again, even when its late answer is a timeout
     And a verdict the pipeline refuses at first is published again, without calling the judge again
+    And so is one whose publication started before the 504 and failed after it
 
   @integration
   Scenario: An event stream caller still waits for a judge slower than the plain JSON limit

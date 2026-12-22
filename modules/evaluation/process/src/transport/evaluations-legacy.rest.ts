@@ -182,7 +182,7 @@ const EVALUATE_RESPONSES = {
   },
   504: {
     description:
-      "A plain JSON call whose judge did not finish within 95 seconds; `code` is `evaluation_response_timeout`. The judge keeps going and its result is recorded if it finishes. Send `Accept: text/event-stream` to wait for the grade",
+      "A plain JSON call whose judge did not finish within 95 seconds; `code` is `evaluation_response_timeout`. The judge keeps going and its result may still be recorded. Send `Accept: text/event-stream` to wait for the grade",
     content: { [PRODUCES_JSON]: { schema: resolver(apiErrorSchema) } },
   },
 } as const;
@@ -257,7 +257,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     summary: "Run an evaluator",
     requestBody: { schema: evaluationInputSchema },
     description:
-      'Run one evaluator over a single input and get its score back. Built-in evaluators whose id has two segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies up to 30MB are accepted. A caller that sends `Accept: text/event-stream` gets an event stream instead: a comment line every 25 seconds while the evaluator runs, then one `result` event whose data is `{"status": <evaluation status>, "body": <the JSON answer>}`. Once the stream is open the response is HTTP 200, and every outcome arrives as the `status` inside the event, including the evaluator input checks (a 400 for invalid settings, data or a missing required field) and any failure. Framework refusals (authentication, body limit, a body that is not JSON) answer as a normal HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a proxy between you and LangWatch closes requests that stay silent for long. A plain JSON call waits at most 95 seconds for the judge, then answers 504 `evaluation_response_timeout`; the judge keeps going and its result is recorded if it finishes.',
+      'Run one evaluator over a single input and get its score back. Built-in evaluators whose id has two segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies up to 30MB are accepted. A caller that sends `Accept: text/event-stream` gets an event stream instead: a comment line every 25 seconds while the evaluator runs, then one `result` event whose data is `{"status": <evaluation status>, "body": <the JSON answer>}`. Once the stream is open the response is HTTP 200, and every outcome arrives as the `status` inside the event, including the evaluator input checks (a 400 for invalid settings, data or a missing required field) and any failure. Framework refusals (authentication, body limit, a body that is not JSON) answer as a normal HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a proxy between you and LangWatch closes requests that stay silent for long. A plain JSON call waits at most 95 seconds for the judge, then answers 504 `evaluation_response_timeout`; the judge keeps going and its result may still be recorded.',
     tags: ["Evaluations"],
     responses: EVALUATE_RESPONSES,
   })
@@ -936,24 +936,39 @@ async function runAndReport({
       costId,
     });
 
-  await (wait.callerWaiting() ? report() : reportedLate(report));
+  await published({ report, callerWaiting: wait.callerWaiting });
 
   return answer(publishedResult({ result, isGuardrail }), 200);
 }
 
 const STOPPED = Symbol("the request ended before the run finished");
 
-/** The same verdict and cost published again, never re-judged, until the pipeline takes it. */
-async function reportedLate(report: () => Promise<void>): Promise<void> {
-  for (const delayMs of LATE_REPORT_RETRY_DELAYS_MS) {
-    try {
-      return await report();
-    } catch {
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
-    }
+/**
+ * The verdict published. A failure while the caller waits is theirs to resend (a retryable 503);
+ * one after they stopped waiting is published again with the same verdict and cost, never
+ * re-judged.
+ */
+async function published({
+  report,
+  callerWaiting,
+}: {
+  report: () => Promise<void>;
+  callerWaiting: () => boolean;
+}): Promise<void> {
+  try {
+    return await report();
+  } catch (error) {
+    if (callerWaiting()) throw error;
   }
 
-  return report();
+  for (const [attempt, delayMs] of LATE_REPORT_RETRY_DELAYS_MS.entries()) {
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    try {
+      return await report();
+    } catch (error) {
+      if (attempt === LATE_REPORT_RETRY_DELAYS_MS.length - 1) throw error;
+    }
+  }
 }
 
 /**
