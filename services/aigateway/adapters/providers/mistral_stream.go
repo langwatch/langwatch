@@ -4,11 +4,14 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/bytedance/sonic"
@@ -47,11 +50,27 @@ type mistralStreamCall struct {
 // Mistral and streams the answer back through bifrostStreamIterator, so role
 // repair, usage and the params_dropped signal stay as for every other chat.
 func (r *BifrostRouter) dispatchMistralChatStream(ctx context.Context, call mistralStreamCall) (domain.StreamIterator, error) {
-	req, err := r.mistralStreamRequest(ctx, call)
+	laneCtx, cancel := context.WithCancel(ctx)
+	req, err := r.mistralStreamRequest(laneCtx, call)
 	if err != nil {
+		cancel()
 		return nil, err
 	}
-	//nolint:bodyclose // the returned stream owns the body and closes it
+	body, err := r.openMistralStream(ctx, req)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	ch := make(chan *bfschemas.BifrostStreamChunk, bfschemas.DefaultStreamBufferSize)
+	pump := &mistralPump{ctx: laneCtx, ch: ch, model: call.bfReq.Model, started: time.Now()}
+	go pump.run(body)
+	return &bifrostStreamIterator{ch: ch, paramsDropped: call.dropped, cancel: cancel}, nil
+}
+
+// openMistralStream sends the request and returns the event-stream body,
+// wrapped so a silence longer than the idle limit ends it. Anything else
+// Mistral answers comes back as an error, as Bifrost's handler reports it.
+func (r *BifrostRouter) openMistralStream(ctx context.Context, req *http.Request) (io.ReadCloser, error) {
 	resp, err := r.mistralClient.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -64,13 +83,54 @@ func (r *BifrostRouter) dispatchMistralChatStream(ctx context.Context, call mist
 			"fault":  "provider",
 		})
 	}
+	resp.Body = newIdleLimitedBody(resp.Body, r.mistralIdleTimeout)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, mistralUpstreamError(resp)
 	}
-	ch := make(chan *bfschemas.BifrostStreamChunk, bfschemas.DefaultStreamBufferSize)
-	pump := &mistralPump{ctx: ctx, ch: ch, model: call.bfReq.Model, started: time.Now()}
-	go pump.run(resp.Body)
-	return &bifrostStreamIterator{ch: ch, paramsDropped: call.dropped}, nil
+	if mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type")); err != nil || mediaType != "text/event-stream" {
+		_ = resp.Body.Close()
+		return nil, herr.New(ctx, domain.ErrProviderError, herr.M{
+			"message":  "mistral answered a stream request without an event stream",
+			"provider": string(bfschemas.Mistral),
+			"fault":    "provider",
+		})
+	}
+	return resp.Body, nil
+}
+
+// idleLimitedBody closes the body when no bytes arrive for the idle limit,
+// the gap Bifrost bounds with StreamIdleTimeoutInSeconds. A read cut short
+// that way reports errMistralStreamIdle.
+type idleLimitedBody struct {
+	io.ReadCloser
+	limit    time.Duration
+	timer    *time.Timer
+	timedOut atomic.Bool
+}
+
+var errMistralStreamIdle = errors.New("mistral sent no data within the stream idle limit")
+
+func newIdleLimitedBody(body io.ReadCloser, limit time.Duration) *idleLimitedBody {
+	b := &idleLimitedBody{ReadCloser: body, limit: limit}
+	b.timer = time.AfterFunc(limit, func() {
+		b.timedOut.Store(true)
+		_ = body.Close()
+	})
+	return b
+}
+
+func (b *idleLimitedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if b.timedOut.Load() {
+		return n, errMistralStreamIdle
+	}
+	b.timer.Reset(b.limit)
+	return n, err
+}
+
+func (b *idleLimitedBody) Close() error {
+	b.timer.Stop()
+	return b.ReadCloser.Close()
 }
 
 // mistralUpstreamError keeps Mistral's status, body, message and retry
@@ -213,17 +273,29 @@ func mistralChunkFromLine(line string) (chunk *bfschemas.BifrostStreamChunk, don
 		return nil, true
 	}
 	if errField := gjson.Get(payload, "error"); errField.Exists() {
-		message := errField.Get("message").String()
-		if errField.Type == gjson.String {
-			message = errField.String()
-		}
-		return mistralStreamError(message), true
+		return mistralInBandError(errField), true
 	}
 	var resp bfschemas.BifrostChatResponse
 	if err := sonic.UnmarshalString(foldMistralContentParts(payload), &resp); err != nil {
 		return mistralStreamError(fmt.Sprintf("unreadable mistral stream chunk: %v", err)), true
 	}
 	return &bfschemas.BifrostStreamChunk{BifrostChatResponse: &resp}, false
+}
+
+// mistralInBandError keeps the message, type and code of an error object
+// Mistral sent inside the stream.
+func mistralInBandError(errField gjson.Result) *bfschemas.BifrostStreamChunk {
+	if errField.Type == gjson.String {
+		return mistralStreamError(errField.String())
+	}
+	chunk := mistralStreamError(errField.Get("message").String())
+	if v := errField.Get("type").String(); v != "" {
+		chunk.BifrostError.Error.Type = bfschemas.Ptr(v)
+	}
+	if v := errField.Get("code").String(); v != "" {
+		chunk.BifrostError.Error.Code = bfschemas.Ptr(v)
+	}
+	return chunk
 }
 
 func mistralStreamError(message string) *bfschemas.BifrostStreamChunk {

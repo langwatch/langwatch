@@ -97,6 +97,8 @@ type BifrostRouter struct {
 	mistralClient *http.Client
 	// mistralBaseURL replaces mistralEUBaseURL for that lane (tests only).
 	mistralBaseURL string
+	// mistralIdleTimeout ends that lane's stream after a silence this long.
+	mistralIdleTimeout time.Duration
 	// openAIBaseURL overrides OpenAI's host for the direct audio lanes
 	// (tests only), the same override the Bifrost account carries.
 	openAIBaseURL string
@@ -224,11 +226,12 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 		typeSafeClient:  newTypeSafeClient(endpointPolicy),
 		realtimeClient:  newRealtimeClient(endpointPolicy),
 
-		elevenLabsClient: newHostedProviderClient(endpointPolicy),
-		mistralClient:    newMistralStreamClient(endpointPolicy),
-		mistralBaseURL:   opts.MistralBackendURL,
-		openAIBaseURL:    opts.OpenAIBackendURL,
-		ambientAWS:       opts.AllowAmbientBedrockCredentials,
+		elevenLabsClient:   newHostedProviderClient(endpointPolicy),
+		mistralClient:      newMistralStreamClient(endpointPolicy),
+		mistralIdleTimeout: ProviderRequestTimeoutSeconds * time.Second,
+		mistralBaseURL:     opts.MistralBackendURL,
+		openAIBaseURL:      opts.OpenAIBackendURL,
+		ambientAWS:         opts.AllowAmbientBedrockCredentials,
 
 		allowedBedrockRegions: opts.BedrockAllowedRegions,
 		privateProxy:          privateProxy,
@@ -2425,6 +2428,8 @@ type bifrostStreamIterator struct {
 	// carry the same extra_fields.params_dropped signal as sync ones.
 	// Never set on raw-framing passthrough streams.
 	paramsDropped []string
+	// cancel stops a stream the gateway reads itself (mistral_stream.go).
+	cancel context.CancelFunc
 	// usageTail carries the unterminated remainder of the previous
 	// passthrough chunk. Bifrost's passthrough adapter forwards raw
 	// socket reads, not whole SSE events, so a usage-bearing frame can
@@ -2736,7 +2741,15 @@ func (it *bifrostStreamIterator) RawFraming() bool { return it.rawFraming }
 func (it *bifrostStreamIterator) Chunk() []byte       { return it.current }
 func (it *bifrostStreamIterator) Usage() domain.Usage { return it.usage }
 func (it *bifrostStreamIterator) Err() error          { return it.err }
-func (it *bifrostStreamIterator) Close() error        { return nil }
+
+// Close cancels a lane that owns its stream (the Mistral lane), so its
+// reader stops; Bifrost's own streams end with the request context.
+func (it *bifrostStreamIterator) Close() error {
+	if it.cancel != nil {
+		it.cancel()
+	}
+	return nil
+}
 
 // --- Bifrost logger adapter ---
 

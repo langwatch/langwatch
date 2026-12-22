@@ -7,12 +7,14 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 	"go.uber.org/zap"
 
+	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
@@ -185,5 +187,87 @@ func TestDispatchStream_MistralLaneDialsEUThroughOutboundProxy(t *testing.T) {
 		assert.Equal(t, "api.eu.mistral.ai:443", host)
 	default:
 		t.Fatal("the stream never reached the outbound proxy")
+	}
+}
+
+func TestDispatchStream_MistralNonStreamAnswerIsAnError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"cmpl","object":"chat.completion","choices":[]}`))
+	}))
+	t.Cleanup(srv.Close)
+	cred := domain.Credential{ID: "m", ProviderID: domain.ProviderMistral, APIKey: "k"}
+	_, err := mistralStreamRouter(t, srv.URL).DispatchStream(context.Background(), mistralStreamRequest(), cred)
+	require.Error(t, err)
+	assert.True(t, herr.IsCode(err, domain.ErrProviderError), "got %v", err)
+}
+
+func TestDispatchStream_MistralInBandErrorKeepsTypeAndCode(t *testing.T) {
+	backend := openAISSEBackend(t, mistralChunk(`{"role":"assistant","content":"ALPHA"}`)+
+		`data: {"error":{"message":"limited","type":"rate_limited","code":"1300"}}`+"\n\n")
+	cred := domain.Credential{ID: "m", ProviderID: domain.ProviderMistral, APIKey: "k"}
+	iter, err := mistralStreamRouter(t, backend.URL).DispatchStream(context.Background(), mistralStreamRequest(), cred)
+	require.NoError(t, err)
+	for iter.Next(context.Background()) {
+	}
+	var upstream *domain.UpstreamError
+	require.ErrorAs(t, iter.Err(), &upstream)
+	assert.Equal(t, "limited", upstream.Message)
+	assert.Equal(t, "rate_limited", upstream.ErrorType)
+	assert.Equal(t, "1300", upstream.ErrorCode)
+}
+
+// stallingMistral sends one chunk, then holds the stream open until the test
+// ends, reporting when the gateway hangs up.
+func stallingMistral(t *testing.T) (*httptest.Server, <-chan struct{}) {
+	t.Helper()
+	hungUp, release := make(chan struct{}), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte(mistralChunk(`{"role":"assistant","content":"ALPHA"}`)))
+		w.(http.Flusher).Flush()
+		select {
+		case <-r.Context().Done():
+			close(hungUp)
+		case <-release:
+		}
+	}))
+	t.Cleanup(func() { close(release); srv.Close() })
+	return srv, hungUp
+}
+
+func TestDispatchStream_MistralSilenceEndsTheStream(t *testing.T) {
+	srv, _ := stallingMistral(t)
+	router := mistralStreamRouter(t, srv.URL)
+	router.mistralIdleTimeout = 100 * time.Millisecond
+	cred := domain.Credential{ID: "m", ProviderID: domain.ProviderMistral, APIKey: "k"}
+	iter, err := router.DispatchStream(context.Background(), mistralStreamRequest(), cred)
+	require.NoError(t, err)
+	done := make(chan struct{})
+	go func() {
+		for iter.Next(context.Background()) {
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a silent stream must end at the idle limit")
+	}
+	require.Error(t, iter.Err())
+	assert.Contains(t, iter.Err().Error(), "idle limit")
+}
+
+func TestDispatchStream_MistralCloseReleasesTheStream(t *testing.T) {
+	srv, hungUp := stallingMistral(t)
+	cred := domain.Credential{ID: "m", ProviderID: domain.ProviderMistral, APIKey: "k"}
+	iter, err := mistralStreamRouter(t, srv.URL).DispatchStream(context.Background(), mistralStreamRequest(), cred)
+	require.NoError(t, err)
+	require.True(t, iter.Next(context.Background()))
+	require.NoError(t, iter.Close())
+	select {
+	case <-hungUp:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close must end the upstream request while the caller's context is still alive")
 	}
 }
