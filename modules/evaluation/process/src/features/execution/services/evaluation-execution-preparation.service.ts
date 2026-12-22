@@ -98,9 +98,6 @@ function resolvedVersionOf(monitor: Monitor): ResolvedEvaluatorVersion {
   };
 }
 
-/** The drop a trace the preconditions refuse records, on either path. */
-export const PRECONDITIONS_NOT_MET = "Preconditions not met";
-
 /**
  * Whether a match still answers to the stored preconditions: on a row the move or a write naming
  * them marked (ADR-274), for a match the arriving trace or conversation end makes, never a batch
@@ -151,7 +148,7 @@ export class EvaluationExecutionPreparationService {
   }): EvaluationExecutionPreparationService {
     return new EvaluationExecutionPreparationService(
       input,
-      EvaluationTracePreconditionCheckService.create({ traces: input.traces }),
+      EvaluationTracePreconditionCheckService.create(input),
       EvaluatorSettingsService.create(),
     );
   }
@@ -228,10 +225,8 @@ export class EvaluationExecutionPreparationService {
 
     // A match answers to the stored preconditions too, as the old path does (ADR-274).
     if (appliesPreconditions({ data, monitor, match }) || match.kind !== "matched") {
-      const checked = await this.withTraceContent({ data, monitor });
-      if (!(await this.traceChecks.areMet({ data: checked, monitor, spans }))) {
-        return drop(PRECONDITIONS_NOT_MET);
-      }
+      const decision = await this.traceChecks.decide({ data, monitor, spans });
+      if (decision.kind !== "met") return { ...decision, resolved: resolvedVersion };
     }
 
     if (match.kind === "matched") {
@@ -273,22 +268,11 @@ export class EvaluationExecutionPreparationService {
       !isEmptyPreconditions(monitor.preconditions)
     ) {
       const spans = await this.traceChecks.spansOf(data);
-      const checked = await this.withTraceContent({ data, monitor });
-      if (!(await this.traceChecks.areMet({ data: checked, monitor, spans }))) {
-        return { kind: "drop", reason: PRECONDITIONS_NOT_MET, resolved: resolvedVersion };
-      }
+      const decision = await this.traceChecks.decide({ data, monitor, spans });
+      if (decision.kind !== "met") return { ...decision, resolved: resolvedVersion };
     }
     const ready = await this.readyEvaluation({ data, monitor, resolvedVersion, isHistorical });
     return { kind: "ready", value: { ...ready, variables: match.variables } };
-  }
-
-  private async withTraceContent(input: { data: ExecuteEvaluationCommandData; monitor: Monitor }) {
-    const { data, monitor } = input;
-    const loaded = await this.deps.queryMatch?.withTraceContent({
-      data,
-      preconditions: monitor.preconditions,
-    });
-    return loaded ?? data;
   }
 
   /** The monitor the run judges with; a micro-batch match keeps the version it matched at. */

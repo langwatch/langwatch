@@ -3,6 +3,7 @@
  * @see modules/monitor/specs/monitor-move-to-queries.feature
  */
 import {
+  findPreconditionProblems,
   matchesPreconditions,
   PRECONDITION_FIELD_RULES,
   type PreconditionTraceData,
@@ -43,6 +44,8 @@ describe("the query-only precondition", () => {
   /** @scenario "An evaluation written with a query judges nothing on the old path" */
   it("is a field and rule the old path offers", () => {
     expect(PRECONDITION_FIELD_RULES["traces.error"]).toContain(QUERY_ONLY_PRECONDITION.rule);
+    // A problem here would report a skip on every trace, where the mark drops it quietly.
+    expect(findPreconditionProblems([QUERY_ONLY_PRECONDITION])).toEqual([]);
   });
 
   /** @scenario "An evaluation written with a query judges nothing on the old path" */

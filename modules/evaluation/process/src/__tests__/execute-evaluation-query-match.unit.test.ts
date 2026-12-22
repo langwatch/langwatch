@@ -25,6 +25,17 @@ import {
   skippedBecause,
 } from "./support/evaluation-query-match.fixtures.ts";
 
+/** A plan only the micro-batch can match, with one variable for the evaluator. */
+const TEXT_SEARCH_PLAN = planOf(
+  [
+    call("greater", call("positionCaseInsensitive", column("CapturedInput"), literal("hello")), {
+      kind: "literal",
+      value: 0,
+    }),
+  ],
+  [{ text: "CapturedInput", alias: "question", appFunction: null }],
+);
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -147,6 +158,25 @@ describe("a trace-level monitor with a stored match plan", () => {
       expect(await judged([])).toBe(1);
     });
 
+    /** @scenario "A precondition no run can apply is reported after a match too" */
+    it.each([
+      ["on arrival", undefined],
+      ["as a micro-batch match with variables", { variables: { question: "hello?" } }],
+    ])("reports a skip naming a pattern that does not compile, %s", async (_when, microbatch) => {
+      const { deps, events } = await prepare({
+        monitor: queryMonitor({
+          plan: microbatch ? TEXT_SEARCH_PLAN : planOf([CHANNEL_WEB]),
+          preconditions: [{ field: "input", rule: "matches_regex", value: "([unclosed" }],
+        }),
+        harness: matchHarness({ withMicrobatch: microbatch !== undefined }),
+        attempt: 1,
+        ...(microbatch ? { overrides: { microbatch } } : {}),
+      });
+
+      expect(events).toEqual(skippedBecause(expect.stringContaining("Precondition 0")));
+      expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+    });
+
     /** @scenario "The stored preconditions still decide after the plan matches" */
     it("reads a queued run's input from the trace when its preconditions read it", async () => {
       const judged = async (value: string) => {
@@ -154,17 +184,9 @@ describe("a trace-level monitor with a stored match plan", () => {
           withMicrobatch: true,
           summary: { ...SUMMARY, computedInput: "hello there" },
         });
-        const textSearch = call(
-          "greater",
-          call("positionCaseInsensitive", column("CapturedInput"), literal("hello")),
-          { kind: "literal", value: 0 },
-        );
         const { deps } = await prepare({
           monitor: queryMonitor({
-            plan: planOf(
-              [textSearch],
-              [{ text: "CapturedInput", alias: "question", appFunction: null }],
-            ),
+            plan: TEXT_SEARCH_PLAN,
             preconditions: [{ field: "input", rule: "contains", value }],
           }),
           harness,

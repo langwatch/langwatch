@@ -8,19 +8,30 @@ import { EvaluationPreconditionService } from "./evaluation-precondition.service
 
 const logger = createLogger("langwatch:evaluation-processing:execute-evaluation");
 
+/** The drop a trace the preconditions refuse records, on either path. */
+const PRECONDITIONS_NOT_MET = "Preconditions not met";
+
+type PreconditionDecision =
+  | { kind: "met" }
+  | { kind: "reported-skip"; details: string }
+  | { kind: "drop"; reason: string };
+
 /** What a run checks on the trace itself: the required fields and the preconditions. */
 export class EvaluationTracePreconditionCheckService {
   static create(input: {
     traces: ExecuteEvaluationCommandDeps["traces"];
+    queryMatch?: ExecuteEvaluationCommandDeps["queryMatch"];
   }): EvaluationTracePreconditionCheckService {
     return new EvaluationTracePreconditionCheckService(
       input.traces,
+      input.queryMatch,
       EvaluationPreconditionService.create(),
     );
   }
 
   private constructor(
     private readonly traces: ExecuteEvaluationCommandDeps["traces"],
+    private readonly queryMatch: ExecuteEvaluationCommandDeps["queryMatch"],
     private readonly preconditions: EvaluationPreconditionService,
   ) {}
 
@@ -53,8 +64,29 @@ export class EvaluationTracePreconditionCheckService {
     return present;
   }
 
+  /**
+   * Whether the stored preconditions let a run judge: a reported skip names an element no run can
+   * apply, a trace that does not meet them drops.
+   */
+  async decide({
+    data,
+    monitor,
+    spans,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    monitor: MonitorWithEvaluator;
+    spans: EvaluationTraceSpan[];
+  }): Promise<PreconditionDecision> {
+    const { preconditions } = monitor;
+    const [held] = this.preconditions.findHeldReasons(preconditions);
+    if (held) return { kind: "reported-skip", details: held };
+    const loaded = await this.queryMatch?.withTraceContent({ data, preconditions });
+    if (await this.areMet({ data: loaded ?? data, monitor, spans })) return { kind: "met" };
+    return { kind: "drop", reason: PRECONDITIONS_NOT_MET };
+  }
+
   /** The monitor's preconditions on the trace's spans, and its events when one reads them. */
-  async areMet({
+  private async areMet({
     data,
     monitor,
     spans,

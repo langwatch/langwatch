@@ -48,6 +48,13 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
     And a queued run, whose queue entry leaves out the input and output, reads them from the trace when its preconditions do
 
   @unit
+  Scenario: A precondition no run can apply is reported after a match too
+    Given a monitor the move gave its query, with a stored pattern that does not compile
+    When a trace meets the plan, on arrival or as a micro-batch match with variables
+    Then the evaluation is reported as skipped with a reason naming the precondition, as on the old path
+    And no evaluator is called
+
+  @unit
   Scenario: A query-only precondition holds back only the old path
     Given a trace-level monitor with a query, saved with the query-only precondition "traces.error is query_only"
     And a settled trace that meets every condition of the plan
