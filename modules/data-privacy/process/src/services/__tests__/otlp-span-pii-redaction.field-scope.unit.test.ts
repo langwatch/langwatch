@@ -248,4 +248,43 @@ describe("OtlpSpanPiiRedactionService under a model field rule", () => {
       });
     });
   });
+
+  describe("when the Strict policy names no fields", () => {
+    const policy = strictPolicy({});
+
+    /** @scenario "Trace metadata reaches the model with no field rule" */
+    it("sends the metadata values and stores no email", async () => {
+      const { service, calls } = serviceFor(policy);
+      const span = spanWith({
+        "langwatch.metadata": JSON.stringify({
+          customer_email: "ana@example.com",
+          customer_name: "Ana Lima",
+        }),
+        "metadata.customer_email": "rui@example.com",
+        "metadata.customer_name": "Rui Costa",
+      });
+
+      await service.redactSpan({
+        span,
+        resource: null,
+        piiRedactionLevel: "ESSENTIAL",
+        tenantId: TENANT,
+      });
+
+      const sent = calls.flat();
+      expect(sent.some((text) => text.includes("Ana Lima"))).toBe(true);
+      expect(sent).toContain("Rui Costa");
+      const stored = [
+        "langwatch.metadata",
+        "metadata.customer_email",
+        "metadata.customer_name",
+      ].map((key) => attr(span, key));
+      for (const value of stored) {
+        expect(value).not.toBe("");
+        for (const clear of ["ana@example.com", "Ana Lima", "rui@example.com", "Rui Costa"]) {
+          expect(value).not.toContain(clear);
+        }
+      }
+    });
+  });
 });

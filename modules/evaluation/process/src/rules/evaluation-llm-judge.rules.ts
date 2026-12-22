@@ -219,6 +219,11 @@ function sectionsOf({
   return sections.join("\n\n");
 }
 
+/** A score some models (gpt-6-luna on Bedrock) send as text, read as its number; else as sent. */
+function numberFromNumericText(value: unknown): unknown {
+  return typeof value === "string" && /^\s*-?\d+(?:\.\d+)?\s*$/.test(value) ? Number(value) : value;
+}
+
 /** The verdict tool's arguments for a result type. */
 export function llmJudgeVerdictSchemaOf({
   resultType,
@@ -236,7 +241,9 @@ export function llmJudgeVerdictSchemaOf({
   if (resultType === "score") {
     return z.object({
       reasoning: REASONING,
-      score: z.number().describe("The final score the instructions ask for."),
+      score: z
+        .preprocess(numberFromNumericText, z.number())
+        .describe("The final score the instructions ask for."),
     });
   }
   const [first, ...rest] = categories.map((category) => category.name);

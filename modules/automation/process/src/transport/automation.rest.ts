@@ -375,11 +375,10 @@ export function createAutomationRest(): Readonly<{
         };
       })
 
-      // Destruction deliberately stays at `:manage`.
       .delete("/:triggerId", "deleteApiTriggersById")
       .withAudit("automation.deleteById")
       .withParams(automationRestIdParamsSchema)
-      .withPermission("triggers:manage")
+      .withPermission("triggers:delete")
       .withConfirmation(automationConfirmation({ action: "delete" }))
       .responds({ 200: automationRestDeletedSchema, 404: badRequestSchema })
       .withDocs({ tags: ["Triggers"], description: "Delete (soft-delete) a trigger" })

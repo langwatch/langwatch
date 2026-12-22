@@ -153,7 +153,7 @@ export class ModelProviderJudgeStructuredService {
       // format does not (the proxy handle drops it without structured outputs), see ADR-236.
       const result = await generateText({
         model: handle,
-        ...judgePromptOf({ system: input.system, messages, ...cacheOption }),
+        ...judgePromptOf({ model, system: input.system, messages, ...cacheOption }),
         tools: {
           [VERDICT_TOOL]: tool({
             description: VERDICT_TOOL_DESCRIPTION,

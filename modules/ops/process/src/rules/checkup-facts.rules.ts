@@ -1,4 +1,8 @@
-import type { InstanceIdentityView } from "@langwatch/enterprise-licensing-contract";
+import type {
+  ConnectServiceAccess,
+  InstanceIdentityView,
+} from "@langwatch/enterprise-licensing-contract";
+import type { SelfHostedJudgeAccess } from "@langwatch/instant-eval-contract";
 import type { SignUpScreeningGatewayKeysCheck } from "@langwatch/organization-contract";
 import type { Instant } from "@langwatch/time";
 import type { UpgradeReader } from "@langwatch/upgrade/reader";
@@ -121,4 +125,8 @@ export interface CheckupFacts {
   readonly canary: (name: CanaryName, params: Record<string, string>) => Promise<CanaryAnswer>;
   /** The sign-up screening's two AI gateway keys, as states: a key never leaves organization. */
   readonly signUpScreeningKeys: () => Promise<SignUpScreeningGatewayKeysCheck>;
+  /** Instant-eval's answer: LangWatch's judge for this organization, or the one reason not. */
+  readonly langWatchJudge: () => Promise<SelfHostedJudgeAccess>;
+  /** Licensing's answer: managed models for this organization, or the one reason not. */
+  readonly langWatchManagedModels: () => Promise<ConnectServiceAccess>;
 }
