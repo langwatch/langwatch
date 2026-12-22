@@ -826,11 +826,17 @@ async function insertInitialVersion({
 }
 
 // Must run BEFORE goose so goose_db_version is created with correct engine for replication
-async function bootstrapDatabase(
-  config: ClickHouseConfig,
-  verbose: boolean | undefined,
-  waitSeconds: number,
-): Promise<void> {
+async function bootstrapDatabase({
+  config,
+  verbose,
+  waitSeconds,
+  signal,
+}: {
+  config: ClickHouseConfig;
+  verbose: boolean | undefined;
+  waitSeconds: number;
+  signal: AbortSignal | undefined;
+}): Promise<void> {
   logger.debug(
     { database: config.database, clusterName: config.clusterName },
     "Bootstrapping ClickHouse database",
@@ -893,6 +899,7 @@ async function bootstrapDatabase(
       run: () => insertInitialVersion({ client, config, verbose }),
       waitSeconds,
       phase: "bootstrap",
+      signal,
     });
   });
 
@@ -1143,7 +1150,13 @@ export async function migrateUp(options: GooseOptions = {}): Promise<string> {
   const waitLeftSeconds = () =>
     Math.max(0, waitSeconds - (globalThis.performance.now() - bootstrapStartedAt) / 1000);
   await retryWhileReplicasMissing({
-    run: () => bootstrapDatabase(config, options.verbose, waitLeftSeconds()),
+    run: () =>
+      bootstrapDatabase({
+        config,
+        verbose: options.verbose,
+        waitSeconds: waitLeftSeconds(),
+        signal: options.signal,
+      }),
     waitSeconds,
     phase: "bootstrap",
     signal: options.signal,
