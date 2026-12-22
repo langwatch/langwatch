@@ -159,13 +159,37 @@ describe("resultOf", () => {
     });
   });
 
-  describe("given runs that were all skipped for a reason with no plain words", () => {
-    /** @scenario "A skip reason the list does not know reads as skipped without a reason" */
-    it("says they were skipped without naming the reason", () => {
+  describe("given runs that were all skipped for a reason stored as a sentence", () => {
+    /** @scenario "A skip for a missing field names the field" */
+    it("names the field the traces miss", () => {
+      const result = resultOf({
+        metric: null,
+        totals: totals({ skipped: 8 }),
+        skipReason: "This trace has no expected output, so the evaluator skipped it",
+      });
+
+      expect(result.text).toBe("All 8 traces skipped: no expected output");
+    });
+
+    /** @scenario "A skip reason stored as a sentence reads as stored" */
+    it("reads any other sentence as stored, without its full stop", () => {
       const result = resultOf({
         metric: null,
         totals: totals({ skipped: 3 }),
         skipReason: "The trace had no output to judge.",
+      });
+
+      expect(result.text).toBe("All 3 traces skipped: The trace had no output to judge");
+    });
+  });
+
+  describe("given runs that were all skipped for a code with no plain words", () => {
+    /** @scenario "A skip code the list does not know reads as skipped without a reason" */
+    it("says they were skipped without showing the code", () => {
+      const result = resultOf({
+        metric: null,
+        totals: totals({ skipped: 3 }),
+        skipReason: "Instant Evals skipped this evaluation: some_new_code",
       });
 
       expect(result.text).toBe("All 3 traces skipped");

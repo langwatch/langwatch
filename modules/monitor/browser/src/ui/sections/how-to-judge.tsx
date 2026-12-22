@@ -127,7 +127,7 @@ function DecisionModelField({
       )}
       {models.status === "ready" && (models.models.length > 0 || !!judge.decisionModel) && (
         <HStack gap={2} flexWrap="wrap">
-          <NativeSelect.Root size="sm" flex="1" minWidth="160px" maxWidth="220px">
+          <NativeSelect.Root size="sm" flex="1" minWidth="160px" maxWidth="320px">
             <NativeSelect.Field
               aria-label="Decision model"
               aria-describedby={error ? errorId : undefined}

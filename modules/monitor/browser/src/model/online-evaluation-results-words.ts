@@ -267,7 +267,21 @@ export function skipReasonWordsOf(message: string | null | undefined): string | 
   return code && Object.hasOwn(SKIP_REASON_WORDS, code) ? (SKIP_REASON_WORDS[code] ?? null) : null;
 }
 
-/** "All 12 conversations skipped: nothing to judge"; "1 trace skipped" without a known reason. */
+/** A skip the judge stored by a code; one with no words here is never shown as is. */
+const CODED_SKIP = /skipped this evaluation: [a-z_]+\s*$/;
+const MISSING_FIELD_SKIP = /^This trace has no (.+), so the evaluator skipped it$/;
+
+/** Why every run was skipped: the code's words, "no input" for a missing field, else its text. */
+function skipDetailOf(message: string | null | undefined): string | null {
+  const words = skipReasonWordsOf(message);
+  if (words) return words;
+  const text = message?.trim().replace(/\.$/, "");
+  if (!text || CODED_SKIP.test(text)) return null;
+  const field = text.match(MISSING_FIELD_SKIP)?.[1];
+  return field ? `no ${field}` : text;
+}
+
+/** "All 12 conversations skipped: nothing to judge"; "1 trace skipped" when no reason reads. */
 function allSkippedWordsOf({
   skipped,
   level,
@@ -279,7 +293,7 @@ function allSkippedWordsOf({
 }): string {
   const counted = judgedCountOf({ value: skipped, level });
   const head = skipped === 1 ? `${counted} skipped` : `All ${counted} skipped`;
-  const words = skipReasonWordsOf(skipReason);
+  const words = skipDetailOf(skipReason);
   return words ? `${head}: ${words}` : head;
 }
 
