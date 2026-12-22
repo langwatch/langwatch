@@ -120,13 +120,14 @@ function pathOfExpression({
   expression: string;
   level: EditorLevel;
 }): string[] | undefined {
-  const normalised = expression.replace(/\s+/g, " ").trim();
+  const trimmed = expression.trim();
+  const normalised = trimmed.replace(/\s+/g, " ");
   const fixed = fixedFieldsOf(level).find((field) => field.expression === normalised);
   if (fixed) return [fixed.key];
   if (level !== "trace") return undefined;
   const metadataKey = METADATA_EXPRESSION.exec(normalised)?.[1];
   if (metadataKey !== undefined) return ["metadata", metadataKey];
-  const span = readSpanOutput(normalised);
+  const span = readSpanOutput(trimmed);
   return span?.path === "$" ? ["spans", span.spanName, "output"] : undefined;
 }
 
@@ -194,20 +195,27 @@ function variableNameOfPath(path: readonly string[]): string {
   return name === "" ? "variable" : name;
 }
 
+/** The names the judge reads from the evaluation this one runs after. */
+export const UPSTREAM_VARIABLE_NAMES = ["upstream_result", "upstream_details"] as const;
+
 /** The parts reading one more variable from a picked mapping; the parts as they were otherwise. */
 export function withMappedVariable({
   parts,
   mapping,
   level,
+  reserved = [],
 }: {
   parts: QueryParts;
   mapping: FieldMapping;
   level: EditorLevel;
+  /** Names the judge already reads from somewhere else, such as an upstream result. */
+  reserved?: readonly string[];
 }): QueryParts {
   const expression = expressionOfMapping({ mapping, level });
   if (expression === undefined) return parts;
   const base = mapping.type === "source" ? variableNameOfPath(mapping.path) : "variable";
-  const name = freeVariableName(base, parts.variables);
+  const held = [...parts.variables, ...reserved.map((name) => ({ name, expression: "" }))];
+  const name = freeVariableName(base, held);
   return { ...parts, variables: [...parts.variables, { name, expression }] };
 }
 

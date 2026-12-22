@@ -305,10 +305,12 @@ function boundingOf({ statement, pieces }: { statement: string; pieces: readonly
   const sent = pieces.map((piece) => piece.text).join("");
   const shownAt = (at: StatementAt): StatementAt | undefined => {
     const offset = offsetOf({ text: sent, at });
+    const isEnd = offset === sent.length;
     let start = 0;
     for (const piece of pieces) {
       const stop = start + piece.text.length;
-      if (offset >= start && offset <= stop && piece.from !== null) {
+      const isInside = offset >= start && (offset < stop || (isEnd && offset === stop));
+      if (isInside && piece.from !== null) {
         return atOf({ text: statement, offset: piece.from + offset - start });
       }
       start = stop;

@@ -108,6 +108,28 @@ describe("the variable mapping", () => {
       name: "get_order",
       expression: "span_output(TraceId, 'Get Order', '$')",
     });
+    const spacedSpan = "span_output(TraceId, 'Get  Order', '$')";
+    expect(
+      variableMappingOf({
+        variable: { name: "order", expression: ` ${spacedSpan} ` },
+        level: "trace",
+      }),
+    ).toEqual({
+      type: "source",
+      sourceId: VARIABLE_SOURCE_ID,
+      path: ["spans", "Get  Order", "output"],
+    });
+    const upstreamPick = withMappedVariable({
+      parts: DEFAULT_QUERY_PARTS,
+      mapping: {
+        type: "source",
+        sourceId: VARIABLE_SOURCE_ID,
+        path: ["metadata", "upstream_result"],
+      },
+      level: "trace",
+      reserved: ["upstream_result", "upstream_details"],
+    });
+    expect(upstreamPick.variables.at(-1)?.name).toBe("upstream_result_2");
     expect(
       variableMappingOf({
         variable: { name: "input", expression: "CapturedInput" },

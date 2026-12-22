@@ -209,6 +209,7 @@ export function PlainWordsSentence({
   reading = { kind: "reads", words: "the judge reads" },
   levelSettings = TRACE_LEVEL,
   projectFields = NO_PROJECT_FIELDS,
+  reservedNames = [],
 }: {
   parts: QueryParts;
   isEditable: boolean;
@@ -219,6 +220,8 @@ export function PlainWordsSentence({
   levelSettings?: LevelSettingsValue;
   /** The span names and metadata keys the project's traces carry, offered by Add variable. */
   projectFields?: ProjectFields;
+  /** Names the judge already reads from the evaluation this one runs after. */
+  reservedNames?: readonly string[];
 }) {
   const disabled = !isEditable;
   const { level } = levelSettings;
@@ -317,7 +320,7 @@ export function PlainWordsSentence({
         onPickSpanOutput={(words) => onChange(withSpanOutputVariable({ parts, words }))}
         sources={sources}
         onPickMapping={(mapping) => {
-          const next = withMappedVariable({ parts, mapping, level });
+          const next = withMappedVariable({ parts, mapping, level, reserved: reservedNames });
           if (next === parts) return false;
           onChange(next);
           return true;

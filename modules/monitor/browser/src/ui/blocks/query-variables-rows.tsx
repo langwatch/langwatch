@@ -35,6 +35,7 @@ import {
   type ProjectFields,
   variableMappingOf,
   variableMappingSourcesOf,
+  UPSTREAM_VARIABLE_NAMES,
   withMappedVariable,
   withVariableExpression,
 } from "../../model/online-evaluation-variable-mapping.ts";
@@ -148,7 +149,7 @@ function VariableMappingRows({
 }) {
   const [problem, setProblem] = useState<string | undefined>();
   const errorId = useId();
-  const reserved = upstream ? UPSTREAM_VARIABLES.map((variable) => variable.identifier) : [];
+  const reserved = upstream ? UPSTREAM_VARIABLE_NAMES : [];
   const mappings = Object.fromEntries(
     parts.variables.map((variable) => [variable.name, variableMappingOf({ variable, level })]),
   );
@@ -383,7 +384,8 @@ export function QueryVariablesRows({
               onPickSpanOutput={(words) => onChange(withSpanOutputVariable({ parts, words }))}
               sources={sources}
               onPickMapping={(mapping) => {
-                const next = withMappedVariable({ parts, mapping, level });
+                const reserved = upstream ? UPSTREAM_VARIABLE_NAMES : [];
+                const next = withMappedVariable({ parts, mapping, level, reserved });
                 if (next === parts) return false;
                 onChange(next);
                 return true;

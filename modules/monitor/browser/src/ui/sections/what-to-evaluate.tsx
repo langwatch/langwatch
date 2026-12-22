@@ -14,6 +14,7 @@ import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { EndRuleIssues } from "../../model/online-evaluation-end-rule.ts";
 import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
 import type { EditorLevel } from "../../model/online-evaluation-query-words.ts";
+import { UPSTREAM_VARIABLE_NAMES } from "../../model/online-evaluation-variable-mapping.ts";
 import type { LevelSettingsValue } from "../blocks/level-settings.tsx";
 import { PlainWordsSentence } from "../blocks/plain-words-sentence.tsx";
 import { QueryVariablesRows } from "../blocks/query-variables-rows.tsx";
@@ -81,11 +82,13 @@ function PlainWordsPane({
   projectId,
   reading,
   levelSettings,
+  isUpstream,
 }: {
   what: WhatToEvaluate;
   projectId: string | undefined;
   reading: SentenceReading | undefined;
   levelSettings: LevelSettingsValue;
+  isUpstream: boolean;
 }) {
   const projectFields = useProjectFields({ projectId });
   return (
@@ -96,6 +99,7 @@ function PlainWordsPane({
       reading={reading}
       levelSettings={levelSettings}
       projectFields={projectFields}
+      reservedNames={isUpstream ? UPSTREAM_VARIABLE_NAMES : []}
     />
   );
 }
@@ -156,6 +160,7 @@ export function WhatToEvaluateSection({
             projectId={projectId}
             reading={reading}
             levelSettings={levelSettings}
+            isUpstream={isUpstream}
           />
         ),
         variables: (
