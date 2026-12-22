@@ -162,7 +162,10 @@ export function shouldMapPullRequests(
   );
 }
 
-/** Dedup id; host absent, owner/name lowercased, branch and tenant verbatim; pairs "|"-joined. */
+/**
+ * Dedup id; host absent, owner/name lowercased, branch and tenant verbatim;
+ * several pairs as a JSON array.
+ */
 function pullRequestMappingJobId({
   tenantId,
   targets,
@@ -193,7 +196,7 @@ function pullRequestMappingGroupKey({
   return pullRequestMappingJobId({ tenantId, targets });
 }
 
-/** Asks GitHub about each target branch; a failure is logged and the GitHub sweep retries it. */
+/** Asks GitHub about each target branch; a failure is logged and a later declaration asks again. */
 export function createPullRequestMappingHandler(
   github: CodingAgentPullRequestMapping,
 ): (
@@ -222,7 +225,7 @@ export function createPullRequestMappingHandler(
             repositoryName: target.repositoryName,
             gitBranch: target.gitBranch,
           },
-          "pull-request mapping failed, non-fatal, the GitHub sweep asks again",
+          "pull-request mapping failed, non-fatal, a later declaration asks again",
         );
       }
     }
