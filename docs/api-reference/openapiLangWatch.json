@@ -55635,9 +55635,91 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "A plain JSON call whose judge did not finish within 95 seconds; `code` is `evaluation_response_timeout`. The judge keeps going and its result may still be recorded. Send `Accept: text/event-stream` to wait for the grade",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "retryable": {
+                      "type": "boolean"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "trace_id": {
+                      "type": "string"
+                    },
+                    "span_id": {
+                      "type": "string"
+                    },
+                    "trace": {
+                      "type": "object",
+                      "properties": {
+                        "traceId": {
+                          "type": "string"
+                        },
+                        "spanId": {
+                          "type": "string"
+                        },
+                        "traceUrl": {
+                          "type": "string"
+                        },
+                        "logsUrl": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "tips": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "docs_url": {
+                      "type": "string"
+                    },
+                    "fault": {
+                      "type": "string",
+                      "enum": [
+                        "customer",
+                        "platform",
+                        "provider",
+                        "presumed_platform"
+                      ]
+                    },
+                    "reasons": {
+                      "type": "array",
+                      "items": {}
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "code",
+                    "message",
+                    "retryable"
+                  ]
+                }
+              }
+            }
           }
         },
-        "description": "Run one evaluator over a single input and get its score back. Built-in evaluators whose id has two segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies up to 30MB are accepted. A caller that sends `Accept: text/event-stream` gets an event stream instead: a comment line every 25 seconds while the evaluator runs, then one `result` event whose data is `{\"status\": <evaluation status>, \"body\": <the JSON answer>}`. Once the stream is open the response is HTTP 200, and every outcome arrives as the `status` inside the event, including the evaluator input checks (a 400 for invalid settings, data or a missing required field) and any failure. Framework refusals (authentication, body limit, a body that is not JSON) answer as a normal HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a proxy between you and LangWatch closes requests that stay silent for long.",
+        "description": "Run one evaluator over a single input and get its score back. Built-in evaluators whose id has two segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies up to 30MB are accepted. A caller that sends `Accept: text/event-stream` gets an event stream instead: a comment line every 25 seconds while the evaluator runs, then one `result` event whose data is `{\"status\": <evaluation status>, \"body\": <the JSON answer>}`. Once the stream is open the response is HTTP 200, and every outcome arrives as the `status` inside the event, including the evaluator input checks (a 400 for invalid settings, data or a missing required field) and any failure. Framework refusals (authentication, body limit, a body that is not JSON) answer as a normal HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a proxy between you and LangWatch closes requests that stay silent for long. A plain JSON call waits at most 95 seconds for the judge, then answers 504 `evaluation_response_timeout`; the judge keeps going and its result may still be recorded.",
         "summary": "Run an evaluator",
         "tags": [
           "Evaluations"
@@ -56051,6 +56133,88 @@
                   },
                   "required": [
                     "error"
+                  ]
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "A plain JSON call whose judge did not finish within 95 seconds; `code` is `evaluation_response_timeout`. The judge keeps going and its result may still be recorded. Send `Accept: text/event-stream` to wait for the grade",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "retryable": {
+                      "type": "boolean"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "trace_id": {
+                      "type": "string"
+                    },
+                    "span_id": {
+                      "type": "string"
+                    },
+                    "trace": {
+                      "type": "object",
+                      "properties": {
+                        "traceId": {
+                          "type": "string"
+                        },
+                        "spanId": {
+                          "type": "string"
+                        },
+                        "traceUrl": {
+                          "type": "string"
+                        },
+                        "logsUrl": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "tips": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "docs_url": {
+                      "type": "string"
+                    },
+                    "fault": {
+                      "type": "string",
+                      "enum": [
+                        "customer",
+                        "platform",
+                        "provider",
+                        "presumed_platform"
+                      ]
+                    },
+                    "reasons": {
+                      "type": "array",
+                      "items": {}
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "code",
+                    "message",
+                    "retryable"
                   ]
                 }
               }
@@ -56480,6 +56644,88 @@
                   },
                   "required": [
                     "error"
+                  ]
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "A plain JSON call whose judge did not finish within 95 seconds; `code` is `evaluation_response_timeout`. The judge keeps going and its result may still be recorded. Send `Accept: text/event-stream` to wait for the grade",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "retryable": {
+                      "type": "boolean"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "trace_id": {
+                      "type": "string"
+                    },
+                    "span_id": {
+                      "type": "string"
+                    },
+                    "trace": {
+                      "type": "object",
+                      "properties": {
+                        "traceId": {
+                          "type": "string"
+                        },
+                        "spanId": {
+                          "type": "string"
+                        },
+                        "traceUrl": {
+                          "type": "string"
+                        },
+                        "logsUrl": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "tips": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "docs_url": {
+                      "type": "string"
+                    },
+                    "fault": {
+                      "type": "string",
+                      "enum": [
+                        "customer",
+                        "platform",
+                        "provider",
+                        "presumed_platform"
+                      ]
+                    },
+                    "reasons": {
+                      "type": "array",
+                      "items": {}
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "code",
+                    "message",
+                    "retryable"
                   ]
                 }
               }

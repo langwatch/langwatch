@@ -39,8 +39,8 @@ export function findUnavailability(input: {
     return {
       reason: "Language detection is not installed on this server.",
       howToEnable:
-        `Set ${LINGUA_ENABLE_ENV_VAR}=true and restart LangWatch. It downloads ~95MB of ` +
-        "language models the first time, which is why it is left out by default.",
+        `Set ${LINGUA_ENABLE_ENV_VAR}=true and restart LangWatch; it downloads about 95MB ` +
+        "of language models once.",
     };
   }
 
