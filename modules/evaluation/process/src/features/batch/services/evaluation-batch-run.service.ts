@@ -202,7 +202,6 @@ export class EvaluationBatchRunService {
     return this.deps.windows.reclaimCrashed({ ...claim, error: BATCH_STALE_REASON });
   }
 
-  /** The monitor, when it still runs at batch level with a query and a readable schedule. */
   /** The editor flag decides, except for a batch that needs none (topic clustering). */
   private async runsNow({
     projectId,
@@ -215,6 +214,7 @@ export class EvaluationBatchRunService {
     return this.deps.flag.isOnStrictly(projectId);
   }
 
+  /** The monitor, when it still runs at batch level with a query and a readable schedule. */
   private async runnableMonitor({
     projectId,
     monitorId,
