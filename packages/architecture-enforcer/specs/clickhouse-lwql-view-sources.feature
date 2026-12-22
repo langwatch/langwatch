@@ -3,7 +3,7 @@ Feature: LangWatchQL view sources in the table-ownership policy
   so analytics reads each view's source table at runtime. The
   clickhouse-table-ownership policy counts a view's `sourceTable: "<table>"`
   as a read by the module declaring it, admitted only by that table's share
-  declaration (ADR-202, Decided 21). A view is a `*ViewDefinition` declaration
+  declaration (ADR-272, Decided 21). A view is a `*ViewDefinition` declaration
   or a `defineTableCatalogue({ ... })` table; no other object's key counts.
 
   Background:

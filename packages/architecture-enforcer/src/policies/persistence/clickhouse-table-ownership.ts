@@ -42,7 +42,7 @@ const NAMES_TABLE_BY_BINDING = new RegExp(
   "i",
 );
 const READING_VERBS = new Set(["from", "join"]);
-/** The builder methods that take a table descriptor as the table they read (ADR-202). */
+/** The builder methods that take a table descriptor as the table they read (ADR-272). */
 const DESCRIPTOR_READS = new Set(["from", "innerJoin", "leftJoin"]);
 const DESCRIPTOR_NAME = ".$table.name";
 /** The key a LangWatchQL view (or its catalogue table) names the ClickHouse table it reads by. */
@@ -83,7 +83,7 @@ export type DeclaredOwnership = {
 };
 
 const LEGACY = "no writer on this release";
-/** A LangWatchQL view reads its source table (ADR-202, Decided 21). */
+/** A LangWatchQL view reads its source table (ADR-272, Decided 21). */
 const lwqlView = (view: string): string => `analytics' LangWatchQL view ${view} reads it`;
 const SUBQUERY =
   "a WHERE-clause subquery inside trace's one statement; an *Api call can only return an unbounded id list";
@@ -1006,7 +1006,7 @@ function readTable(reader: Reader, property: ts.Node): string | undefined {
 }
 
 /**
- * A LangWatchQL view's `sourceTable: "<table>"` reads that table (ADR-202, Decided 21):
+ * A LangWatchQL view's `sourceTable: "<table>"` reads that table (ADR-272, Decided 21):
  * a `*ViewDefinition` declaration's own key, or a `defineTableCatalogue({ ... })` one.
  */
 function viewSource(property: ts.Node): string | undefined {

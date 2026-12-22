@@ -1,5 +1,5 @@
 Feature: ClickHouse table descriptors in the table-ownership policy
-  The typed builder (ADR-202) names a table through a descriptor,
+  The typed builder (ADR-272) names a table through a descriptor,
   `defineClickHouseTable({ name: "..." })`, instead of a string literal. The
   clickhouse-table-ownership policy resolves a descriptor to its table, so a
   ported repository keeps its owner, its writes and its reads. A module that
