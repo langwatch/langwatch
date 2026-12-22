@@ -57,7 +57,7 @@ func formatJobProblems(called *prFile) []string {
 				return []string{fmt.Sprintf("%s: job %s and its format step must have no if and no needs", FormatWorkflow, name)}
 			}
 
-			if !job.Tolerates.IsZero() || !step.Tolerates.IsZero() {
+			if job.Tolerates != nil || step.Tolerates != nil {
 				return []string{fmt.Sprintf("%s: job %s and its format step must not set continue-on-error", FormatWorkflow, name)}
 			}
 
