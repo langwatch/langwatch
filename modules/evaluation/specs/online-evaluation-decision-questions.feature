@@ -107,7 +107,7 @@ Feature: A decision model judge asks several questions in one request, with a re
 
   @unit
   Scenario: Questions and reasons are saved on a decision model judge's engine
-    Given a project with release_online_evaluations_foundations on
+    Given a project with release_online_evaluations_editor on
     When a user saves a pass/fail judge on a decision model with a "tone" question and reasons
     Then the evaluator records the decision engine with the question and the reasons
     And a later save that does not name them keeps them, and sending null clears them
@@ -124,7 +124,7 @@ Feature: A decision model judge asks several questions in one request, with a re
 
   @unit
   Scenario: Questions and reasons are refused while the project records no engine
-    Given a project with release_online_evaluations_foundations off
+    Given a project with release_online_evaluations_editor off
     When a user saves a decision model judge with reasons
     Then the save is refused, so they are never silently dropped
 

@@ -16,6 +16,8 @@ import {
   placementsOn,
   sidebarLabel,
   starOnAreas,
+  starredOnProjectIds,
+  starredOnProjects,
   withPlacementsOn,
 } from "../model/sidebar-placements.ts";
 
@@ -265,46 +267,71 @@ describe("My dashboard in my sidebar", () => {
 
 describe('"Star on…"', () => {
   const OPS = { id: "proj-ops", slug: "ops", name: "Ops" };
+  const BILLING = { id: "proj-billing", slug: "billing", name: "Billing" };
   const PERSONAL = { id: "proj-mine", slug: "mine", name: "Personal Workspace" };
   const THEIRS = { id: "proj-theirs", slug: "theirs", name: "Their Workspace" };
-  const areas = (mayOpen: (area: "gateway" | "governance") => boolean) =>
-    starOnAreas({
-      boards: [
-        AGENT_HEALTH,
-        board({ id: "in-ops", project: OPS }),
-        board({ id: "x", project: PERSONAL }),
-        board({ id: "y", project: THEIRS }),
-      ],
-      // My personal project is one I may store in, so the library's store list names it too.
-      storeProjects: [SHOP, PERSONAL],
-      isPersonal: (projectId) => projectId === PERSONAL.id || projectId === THEIRS.id,
-      mayOpen,
-    }).map(({ label }) => label);
+  const isPersonal = (projectId: string) => projectId === PERSONAL.id || projectId === THEIRS.id;
+  const areas = ({
+    mayOpen = () => true,
+    onBoard = AGENT_HEALTH,
+    inView,
+    starredOn = [],
+  }: {
+    mayOpen?: (area: "gateway" | "governance") => boolean;
+    onBoard?: LibraryBoard;
+    inView?: typeof SHOP;
+    starredOn?: readonly (typeof SHOP)[];
+  } = {}) =>
+    starOnAreas({ board: onBoard, inView, starredOn, isPersonal, mayOpen }).map(
+      ({ label }) => label,
+    );
 
-  /** @scenario '"Star on…" places a board on any area, for me only' */
-  it("lists Dashboards, Coding agents, Governance, Gateway and each non-personal project", () => {
-    expect(areas(() => true)).toEqual([
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+  it("lists the products, the board's project, the one in view and any it is on", () => {
+    expect(areas({ inView: OPS, starredOn: [BILLING] })).toEqual([
       "Dashboards",
       "Coding agents",
       "Governance",
       "Gateway",
+      "Billing",
       "Ops",
       "Shop",
     ]);
   });
 
-  /** @scenario '"Star on…" places a board on any area, for me only' */
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+  it("lists each project once", () => {
+    expect(areas({ inView: SHOP, starredOn: [SHOP] })).toEqual([
+      "Dashboards",
+      "Coding agents",
+      "Governance",
+      "Gateway",
+      "Shop",
+    ]);
+  });
+
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+  it("never lists a personal project, mine or another member's", () => {
+    const inMine = board({ id: "x", project: PERSONAL, openProject: PERSONAL });
+    expect(areas({ onBoard: inMine, inView: PERSONAL, starredOn: [THEIRS] })).toEqual([
+      "Dashboards",
+      "Coding agents",
+      "Governance",
+      "Gateway",
+    ]);
+  });
+
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
   it("offers Gateway and Governance only where I may open them", () => {
-    expect(areas((area) => area === "gateway")).toEqual([
+    expect(areas({ mayOpen: (area) => area === "gateway" })).toEqual([
       "Dashboards",
       "Coding agents",
       "Gateway",
-      "Ops",
       "Shop",
     ]);
   });
 
-  /** @scenario '"Star on…" places a board on any area, for me only' */
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
   it("ticks an area where the board is in my sidebar: its home less a removal, or an addition", () => {
     type Placing = Parameters<typeof isOnSidebar>[0];
     const on = (sidebar: Placing["sidebar"], placements: Placing["placements"] = NONE) =>
@@ -326,7 +353,7 @@ describe('"Star on…"', () => {
     ).toBe(true);
   });
 
-  /** @scenario '"Star on…" places a board on any area, for me only' */
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
   it("keeps each project's placements apart from another's and from Coding agents", () => {
     const shop = { area: "llm-ops", projectId: SHOP.id } as const;
     const ops = { area: "llm-ops", projectId: OPS.id } as const;
@@ -341,6 +368,53 @@ describe('"Star on…"', () => {
     expect(placementsOn({ all, sidebar: { area: "me" } })).toEqual(NONE);
     expect(sidebarLabel({ sidebar: shop, projectName: "Shop" })).toBe("Shop");
     expect(sidebarLabel({ sidebar: { area: "me" }, projectName: "Shop" })).toBe("Coding agents");
+  });
+
+  describe("given my placements, when it names the projects I starred a board on", () => {
+    // The graph says more about a project than "Star on…" needs.
+    const inGraph = { ...BILLING, apiKeyCount: 2 };
+    const graph = [{ teams: [{ isPersonal: false, projects: [SHOP, inGraph] }] }];
+    const starredOn = (
+      sidebar: Parameters<typeof placementsOn>[0]["sidebar"],
+      addedIds = [TEAM_SPEND.id],
+    ) =>
+      starredOnProjects({
+        ids: starredOnProjectIds({
+          boardId: TEAM_SPEND.id,
+          all: { sidebars: [{ sidebar, addedIds, removedIds: [] }] },
+        }),
+        graph,
+      });
+
+    /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+    it("adds no project for a placement outside LLM Ops", () => {
+      expect(starredOn({ area: "me" })).toEqual([]);
+      expect(starredOn({ area: "gateway" })).toEqual([]);
+    });
+
+    /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+    it("leaves out a project whose sidebar I added other boards to only", () => {
+      expect(starredOn({ area: "llm-ops", projectId: BILLING.id }, [AGENT_HEALTH.id])).toEqual([]);
+    });
+
+    /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+    it("leaves out a project the scope graph does not name", () => {
+      expect(starredOn({ area: "llm-ops", projectId: OPS.id })).toEqual([]);
+    });
+
+    /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+    it("names a project the scope graph holds by its id, slug and name", () => {
+      expect(starredOn({ area: "llm-ops", projectId: BILLING.id })).toEqual([BILLING]);
+    });
+
+    /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+    it("drops a project kept since the menu opened once the scope graph stops naming it", () => {
+      const kept = [BILLING.id, SHOP.id];
+      const lostShop = [{ teams: [{ isPersonal: false, projects: [inGraph] }] }];
+
+      expect(starredOnProjects({ ids: kept, graph })).toEqual([BILLING, SHOP]);
+      expect(starredOnProjects({ ids: kept, graph: lostShop })).toEqual([BILLING]);
+    });
   });
 });
 

@@ -1,37 +1,52 @@
 /**
- * Connector configs stored before scenario fixtures were dropped: their keys read and save back.
+ * Connector configs stored before scenario fixtures were removed: they still load, and a save
+ * writes them without the removed keys (ADR-230).
  * @vitest-environment node
  * @see modules/agent/specs/scenario-connector-agent.feature
  */
 import { describe, expect, it } from "vitest";
 
-import { parseAgentConfig } from "../index.ts";
+import { agentConfigSchema, parseAgentConfig } from "../index.ts";
 
 const call = { language: "python", code: "def execute(input):\n    return {'reply': 'hi'}\n" };
+const current = { call, secretNames: [] };
 
-describe("a connector config stored before fixtures were dropped", () => {
+describe("a connector config stored before fixtures were removed", () => {
   describe("given a config stored with a fixtures dataset", () => {
-    /** @scenario "A stored connector config with a fixtures dataset still parses and keeps it" */
-    it("keeps the fixturesDatasetId", () => {
-      const stored = { call, secretNames: [], fixturesDatasetId: "dataset_1" };
+    const stored = { ...current, fixturesDatasetId: "dataset_1" };
 
-      expect(parseAgentConfig("connector", stored)).toEqual(stored);
+    /** @scenario "A stored connector config with a fixtures dataset still loads, and a save drops it" */
+    it("loads without the fixturesDatasetId", () => {
+      expect(parseAgentConfig("connector", stored)).toEqual(current);
+    });
+
+    /** @scenario "A stored connector config with a fixtures dataset still loads, and a save drops it" */
+    it("saves without the fixturesDatasetId", () => {
+      const saved = agentConfigSchema.parse({ type: "connector", config: stored });
+
+      expect(saved.config).toEqual(current);
     });
   });
 
   describe("given a config stored with fixture types, one of them not a valid schema", () => {
-    /** @scenario "A stored connector config with fixture types still parses and keeps them unread" */
-    it("keeps the fixtureTypes exactly as stored", () => {
-      const stored = {
-        call,
-        secretNames: [],
-        fixtureTypes: [
-          { name: "users", list: true, schema: { type: "object", properties: {} } },
-          { name: "broken", list: "yes", schema: { type: "nonsense" } },
-        ],
-      };
+    const stored = {
+      ...current,
+      fixtureTypes: [
+        { name: "users", list: true, schema: { type: "object", properties: {} } },
+        { name: "broken", list: "yes", schema: { type: "nonsense" } },
+      ],
+    };
 
-      expect(parseAgentConfig("connector", stored)).toEqual(stored);
+    /** @scenario "A stored connector config with fixture types still loads, and a save drops them" */
+    it("loads without the fixtureTypes", () => {
+      expect(parseAgentConfig("connector", stored)).toEqual(current);
+    });
+
+    /** @scenario "A stored connector config with fixture types still loads, and a save drops them" */
+    it("saves without the fixtureTypes", () => {
+      const saved = agentConfigSchema.parse({ type: "connector", config: stored });
+
+      expect(saved.config).toEqual(current);
     });
   });
 });

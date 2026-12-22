@@ -203,4 +203,21 @@ describe("given facts a write committed to user's fact outbox", () => {
       await lifecycle.close();
     }
   });
+
+  /** @scenario "The erased fact names the projects deleted with the account" */
+  it("records the projects deleted with the account on the erased fact", async () => {
+    const record = vi.fn(async (_intent: UserFactIntent) => undefined);
+    const { store, dispatcher } = factOutboxOver(record);
+    const erased = {
+      type: USER_FACTS_RECORD_ERASED_INTENT,
+      data: { ...FACT, erasedProjectIds: ["project_1"] },
+    };
+
+    await store.appendIntents(
+      userFactsAppend({ userId: "user_1", intents: [erased], now: FACT.occurredAt }),
+    );
+    await dispatcher.runOnce({ now: nowInstant().epochMilliseconds + 1 });
+
+    expect(record).toHaveBeenCalledExactlyOnceWith(erased);
+  });
 });

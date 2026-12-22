@@ -4,6 +4,7 @@
  * Spec: specs/model-provider-judge-structured.feature
  */
 import {
+  AiCallFailedError,
   findFeatureByKey,
   getStaticModelCostRates,
   judgeMessageSchema,
@@ -19,13 +20,18 @@ import { createLogger, type Logger } from "@langwatch/observability";
 import { generateText, tool } from "ai";
 import { z } from "zod";
 
+import type { ExecutionDialect } from "../rules/execution-handle.rules.ts";
 import {
   judgeCostOf,
-  judgeModelMessagesOf,
+  judgeInvalidVerdictReasonOf,
+  judgePromptOf,
+  type JudgePromptCache,
+  judgeTemperatureOptionOf,
   judgeUsageOf,
   unreadableMediaKindsOf,
   unsendableAudioMediaTypesOf,
 } from "../rules/judge-structured.rules.ts";
+import { hourCacheWritesOf } from "../rules/vercel-provider-usage.rules.ts";
 import type { AiCallFailureService } from "./ai-call-failure.service.ts";
 import type { ModelProviderExecutionHandleService } from "./model-provider-execution-handle.service.ts";
 
@@ -69,6 +75,37 @@ function judgeAbortSignal({
   return controller.signal;
 }
 
+/** What the execution handle is asked: a cache marker prefers the Messages route (ADR-249). */
+function executionRequestOf(input: ModelProviderJudgeStructuredInput<z.ZodType>): {
+  projectId: string;
+  featureKey: string;
+  model?: string;
+  preferMessagesDialect?: boolean;
+} {
+  return {
+    projectId: input.projectId,
+    featureKey: input.featureKey,
+    ...(input.model === undefined ? {} : { model: input.model }),
+    ...(input.promptCache?.ttl ? { preferMessagesDialect: true } : {}),
+  };
+}
+
+/** The call's prompt-cache request, when it asked for one. */
+function cacheOptionOf({
+  input,
+  dialect,
+  model,
+}: {
+  input: ModelProviderJudgeStructuredInput<z.ZodType>;
+  dialect: ExecutionDialect;
+  model: string;
+}): { cache?: JudgePromptCache } {
+  const promptCache = input.promptCache;
+  if (!promptCache) return {};
+  const ttl = promptCache.ttl === undefined ? {} : { ttl: promptCache.ttl };
+  return { cache: { dialect, model, key: promptCache.key, ...ttl } };
+}
+
 type JudgeStructuredDependencies = {
   execution: Pick<ModelProviderExecutionHandleService, "resolveWithModel">;
   aiCallFailures: AiCallFailureService;
@@ -107,19 +144,17 @@ export class ModelProviderJudgeStructuredService {
     const messages = judgeMessagesSchema.parse(input.messages);
 
     const answered = await this.aiCallFailures.wrapAiCall(feature, async () => {
-      const { handle, model } = await this.execution.resolveWithModel({
-        projectId: input.projectId,
-        featureKey: input.featureKey,
-        ...(input.model === undefined ? {} : { model: input.model }),
-      });
+      const { handle, model, dialect } = await this.execution.resolveWithModel(
+        executionRequestOf(input),
+      );
       refuseUnsendableMedia({ model, messages });
+      const cacheOption = cacheOptionOf({ input, dialect, model });
 
       // A forced tool call carries the schema on every OpenAI-compatible wire; a JSON response
       // format does not (the proxy handle drops it without structured outputs), see ADR-236.
       const result = await generateText({
         model: handle,
-        system: input.system,
-        messages: judgeModelMessagesOf(messages),
+        ...judgePromptOf({ model, system: input.system, messages, ...cacheOption }),
         tools: {
           [VERDICT_TOOL]: tool({
             description: VERDICT_TOOL_DESCRIPTION,
@@ -129,16 +164,33 @@ export class ModelProviderJudgeStructuredService {
         toolChoice: { type: "tool", toolName: VERDICT_TOOL },
         abortSignal: judgeAbortSignal(input),
         ...(input.maxRetries === undefined ? {} : { maxRetries: input.maxRetries }),
-        ...(input.temperature === undefined ? {} : { temperature: input.temperature }),
+        ...judgeTemperatureOptionOf({
+          model,
+          temperature: input.temperature,
+          deterministic: input.deterministic,
+        }),
       });
-      // The SDK already parsed the arguments with the schema; parsing again re-runs transforms.
       const verdict = result.toolCalls.find((call) => call.toolName === VERDICT_TOOL);
-      if (!verdict) throw new Error("The judge model answered without calling the verdict tool");
-      if (verdict.invalid) throw verdict.error;
-      // The SDK types a generic schema's arguments as unknown; it validated them against `Schema`.
-      const object = verdict.input as z.infer<Schema>;
-      return { model, object, usage: result.usage };
+      const hourWrites = hourCacheWritesOf(result.usage.raw);
+      return { model, verdict, usage: result.usage, hourWrites };
     });
+    // The model answered: a missing or invalid verdict is its answer, not a passing failure.
+    const { verdict } = answered;
+    if (!verdict || verdict.invalid) {
+      const reason = verdict?.invalid
+        ? judgeInvalidVerdictReasonOf(verdict.error)
+        : "The judge model answered without calling the verdict tool";
+      this.logger.warn({ featureKey: feature.key, reason }, "The judge gave no valid verdict");
+      throw new AiCallFailedError({
+        featureKey: feature.key,
+        role: feature.role,
+        featureDisplayName: feature.displayName,
+        originalErrorMessage: reason.split("\n")[0]!.slice(0, 600),
+        retryable: false,
+      });
+    }
+    // The SDK parsed the arguments with the schema and types a generic one's as unknown.
+    const object = verdict.input as z.infer<Schema>;
 
     const usage = judgeUsageOf(answered.usage);
     const projectRates = await this.projectRates(input.projectId);
@@ -146,12 +198,13 @@ export class ModelProviderJudgeStructuredService {
       ? judgeCostOf({
           model: answered.model,
           usage,
+          cacheWrite1hTokens: answered.hourWrites,
           projectRates: projectRates.rates,
           catalogueRates: getStaticModelCostRates(),
         })
       : undefined;
     const costUsd = cost?.priced ? cost.usd : null;
-    return { object: answered.object, model: answered.model, usage, costUsd };
+    return { object, model: answered.model, usage, costUsd };
   }
 
   /**

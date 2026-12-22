@@ -27,7 +27,10 @@ export interface LangyConversationRow {
   lastModel: string | null;
   messageCount: number;
   lastActivityAtMs: number;
-  /** Raw nullable sort value; unlike lastActivityAtMs, this never falls back. */
+  /**
+   * Raw nullable value the read ordered by; unlike lastActivityAtMs, this never falls back. The
+   * last activity, or the creation time for `findVisibleTeamRowsByCreation`.
+   */
   cursorActivityAtMs?: number | null;
   createdAtMs: number;
   /**
@@ -43,10 +46,19 @@ export interface LangyConversationResumeState {
   runToken: string | null;
 }
 
-/** Stable keyset cursor for the recent-conversations ordering. */
+/** Stable keyset cursor for the recent-conversations ordering: the row's list time and id. */
 export interface LangyConversationListCursor {
   lastActivityAtMs: number | null;
   id: string;
+}
+
+/** Which team rows a list read holds: every one (a member), or none. Absent: own and shared. */
+export type LangyConversationListTeamRows = "all" | "none";
+
+/** Where a read by creation time resumes; a null id keeps every row created at that time. */
+export interface LangyConversationCreatedBefore {
+  createdAtMs: number;
+  id: string | null;
 }
 
 /** Application-facing reads over the rebuildable operational projection. */
@@ -97,15 +109,36 @@ export abstract class LangyConversationRepository {
     userId: string;
   }): Promise<LangyConversationOwnership>;
 
-  /** Own and shared conversations, and with `includeTeam` the team ones, newest first. */
+  /** Own and shared conversations, plus or minus the team ones, newest activity first. */
   abstract findAllForUser(params: {
     projectId: string;
     userId: string;
-    includeTeam?: boolean;
+    teamRows?: LangyConversationListTeamRows;
     limit: number;
     cursor?: LangyConversationListCursor;
     query?: string;
   }): Promise<LangyConversationRow[]>;
+
+  /**
+   * Team conversations the reader started, newest created first, keyed by creation time: a former
+   * member's closed rows, which today are the only team chats they could write in (ADR-232 d9).
+   */
+  abstract findVisibleTeamRowsByCreation(params: {
+    projectId: string;
+    userId: string;
+    limit: number;
+    before?: LangyConversationCreatedBefore;
+    query?: string;
+  }): Promise<LangyConversationRow[]>;
+
+  /**
+   * The project's unarchived team conversations, most recently active first. The caller asked
+   * membership live (ADR-232): the read itself checks no reader.
+   */
+  abstract findRecentTeamConversationIds(params: {
+    projectId: string;
+    limit: number;
+  }): Promise<string[]>;
 
   /**
    * The user's own unarchived conversations, shared ones included; team ones belong to the

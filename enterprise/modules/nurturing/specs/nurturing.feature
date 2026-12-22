@@ -156,6 +156,18 @@ Feature: Nurturing sends the signals its owners record
     Then Customer.io receives no group call for it
 
   @unit
+  Scenario: A reported evaluation is counted as a settled evaluation of its project
+    Given evaluation reports a batch of a project's evaluations
+    When nurturing's reported lane handles the batch
+    Then the evaluations are counted in one call, each under the event's tenant as its project
+    And the same evaluation reaching the settled lane is counted under the same project and evaluation, so its claim holds
+
+  @unit
+  Scenario: A failed evaluation attempt is not counted
+    Given nurturing's pipeline
+    Then no lane counts evaluation's attempt-failed fact
+
+  @unit
   Scenario: A redelivered settled evaluation is counted once
     Given an evaluation settled and was counted
     When the same settled evaluation is delivered again, in the same batch or a later one

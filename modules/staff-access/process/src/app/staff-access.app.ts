@@ -88,6 +88,7 @@ import { StaffAccessCopyService } from "../services/staff-access-copy.service.ts
 import { StaffAccessDigestFunctionService } from "../services/staff-access-digest-function.service.ts";
 import { StaffAccessDoorService } from "../services/staff-access-door.service.ts";
 import { StaffAccessExperimentFunctionReadsService } from "../services/staff-access-experiment-function-reads.service.ts";
+import { StaffAccessExperimentReplayFunctionService } from "../services/staff-access-experiment-replay-function.service.ts";
 import { StaffAccessFeatureFlagRuleService } from "../services/staff-access-feature-flag-rule.service.ts";
 import { StaffAccessFunctionReadsService } from "../services/staff-access-function-reads.service.ts";
 import { StaffAccessFunctionService } from "../services/staff-access-function.service.ts";
@@ -96,6 +97,7 @@ import { StaffAccessLangyFunctionReadsService } from "../services/staff-access-l
 import { StaffAccessLeaseService } from "../services/staff-access-lease.service.ts";
 import { StaffAccessNoticeService } from "../services/staff-access-notice.service.ts";
 import { StaffAccessObservabilityFunctionReadsService } from "../services/staff-access-observability-function-reads.service.ts";
+import { StaffAccessOnlineEvaluationConfigReadsService } from "../services/staff-access-online-evaluation-config-reads.service.ts";
 import { StaffAccessOpsReadService } from "../services/staff-access-ops-read.service.ts";
 import { StaffAccessPeopleFunctionReadsService } from "../services/staff-access-people-function-reads.service.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../services/staff-access-platform-function-reads.service.ts";
@@ -335,12 +337,17 @@ export class StaffAccessModule implements StaffAccessApiContract {
           automations: dependencies.automations,
           dataPrivacy: dependencies.dataPrivacy,
           gateway: dependencies.gateway,
+          billing: dependencies.billing,
           lease,
         }),
         billing: StaffAccessBillingFunctionReadsService.create({ billing: dependencies.billing }),
         experiments: StaffAccessExperimentFunctionReadsService.create({
           projects: dependencies.projects,
           experiments: dependencies.experiments,
+        }),
+        experimentReplay: StaffAccessExperimentReplayFunctionService.create({
+          projects: dependencies.projects,
+          ops: dependencies.ops,
         }),
         observability: StaffAccessObservabilityFunctionReadsService.create({ channels }),
         platformTraces: StaffAccessTraceFunctionReadsService.create({
@@ -358,6 +365,12 @@ export class StaffAccessModule implements StaffAccessApiContract {
         topics: StaffAccessTopicFunctionReadsService.create({
           projects: dependencies.projects,
           topics: dependencies.topics,
+        }),
+        onlineEvaluations: StaffAccessOnlineEvaluationConfigReadsService.create({
+          projects: dependencies.projects,
+          monitors: dependencies.monitors,
+          featureFlags: dependencies.featureFlags,
+          modelProviders: dependencies.modelProviders,
         }),
         digest: StaffAccessDigestFunctionService.create({ digest: dependencies.digest }),
         privacy: StaffAccessPrivacyFunctionService.create({

@@ -60,6 +60,7 @@ import { WebhookEndpointService } from "../services/webhook-endpoint.service.ts"
 import { WebhookEnvelopeService } from "../services/webhook-envelope.service.ts";
 import { WebhookErasedCallerService } from "../services/webhook-erased-caller.service.ts";
 import { WebhookEventsService } from "../services/webhook-events.service.ts";
+import { WebhookGatewayEventRequestService } from "../services/webhook-gateway-event-request.service.ts";
 import { WebhookGovernanceDeliveryService } from "../services/webhook-governance-delivery.service.ts";
 import { WebhookHealthService } from "../services/webhook-health.service.ts";
 import { WebhookRequestService } from "../services/webhook-request.service.ts";
@@ -247,8 +248,7 @@ export class WebhookModule implements WebhookApiContract, WebhookSpendReplayDoor
   #erasure:
     | Readonly<{ deliveries: WebhookDeliveryErasureService; traces: WebhookTraceErasureService }>
     | undefined;
-  #requestSpendDelivery: EventingCommandSender<unknown> | undefined;
-  #requestGovernanceDelivery: EventingCommandSender<unknown> | undefined;
+  #gatewayEvents: WebhookGatewayEventRequestService | undefined;
 
   /** webhook_delivery for this role: the worker also hosts the delivery process manager. */
   deliveryPipeline({
@@ -299,8 +299,14 @@ export class WebhookModule implements WebhookApiContract, WebhookSpendReplayDoor
   }
 
   connectDelivery(commands: Readonly<Record<string, EventingCommandSender<unknown>>>): void {
-    this.#requestSpendDelivery = commands.requestSpendDelivery;
-    this.#requestGovernanceDelivery = commands.requestGovernanceDelivery;
+    const { requestSpendDelivery, requestGovernanceDelivery } = commands;
+    if (!requestSpendDelivery || !requestGovernanceDelivery) return;
+    const parts = this.#delivery;
+    this.#gatewayEvents = WebhookGatewayEventRequestService.create({
+      requestSpendDelivery,
+      requestGovernanceDelivery,
+      ...(parts ? { audience: { endpoints: parts.endpoints, getPlan: parts.getPlan } } : {}),
+    });
   }
 
   /** webhook_trace_erasure: this owner's part of a GDPR erasure (ADR-217). */
@@ -317,14 +323,12 @@ export class WebhookModule implements WebhookApiContract, WebhookSpendReplayDoor
     return this.#erasure.traces;
   }
 
-  /** Spend keeps its own command, wire and idempotency; a governance fact takes the other. */
+  /** Queues a gateway fact; a spend fact no endpoint of its organization listens to is dropped. */
   requestGatewayEventDelivery: WebhookApiContract["requestGatewayEventDelivery"] = async (
     input,
   ) => {
-    const sender = "spend" in input ? this.#requestSpendDelivery : this.#requestGovernanceDelivery;
-    if (!sender) throw new Error("webhook_delivery is not registered in this process");
-    const tenantId = "spend" in input ? input.spend.data.tenantId : input.governance.data.tenantId;
-    await sender.send({ ...input, tenantId });
+    if (!this.#gatewayEvents) throw new Error("webhook_delivery is not registered in this process");
+    await this.#gatewayEvents.request(input);
   };
 
   /** Compatibility construction used by process roots and tests not yet on

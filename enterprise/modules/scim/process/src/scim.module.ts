@@ -57,7 +57,7 @@ export const scimProcessModule: PublishedProcessModule<"scim", ScimApi, ScimServ
       scimRestCredential: (request) => {
         const credential = scimCredentialOfRequest(request);
 
-        return { connectionId: credential.connectionId };
+        return { connectionId: credential.connectionId, tokenId: credential.id };
       },
       scimWebhookDelivery: (request) => ({
         signature: request.headers.get(SCIM_WEBHOOK_SIGNATURE_HEADER) ?? null,

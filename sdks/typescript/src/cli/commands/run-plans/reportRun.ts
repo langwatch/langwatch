@@ -30,6 +30,21 @@ export function reportSkippedArchived(result: RunPlanRunResult): void {
   }
 }
 
+/**
+ * Names each plan evaluator a test suite in the run already attaches with a
+ * different mapping: the suite's mapping is the one that runs. A server that
+ * predates the field sends none, and nothing is printed.
+ */
+export function reportShadowedEvaluators(result: RunPlanRunResult): void {
+  for (const { evaluatorId, suiteId } of result.shadowedEvaluators ?? []) {
+    console.log(
+      chalk.yellow(
+        `  Evaluator ${evaluatorId} is also attached by test suite ${suiteId} with a different mapping, so the suite's mapping is used. To change it, edit the suite's attachment or drop the evaluator from this plan.`,
+      ),
+    );
+  }
+}
+
 /** The block printed when the caller did not ask to wait. */
 export function reportScheduledRun({
   result,
@@ -81,7 +96,10 @@ export async function emitRunResult({
 
   // The skipped names are already inside the document, and prose printed before
   // it would corrupt the parser's stdout.
-  if (!machine) reportSkippedArchived(result);
+  if (!machine) {
+    reportSkippedArchived(result);
+    reportShadowedEvaluators(result);
+  }
 
   // A run that scheduled nothing can never see a completion arrive. Polling
   // would run out the full timeout and report a timeout for a run that is

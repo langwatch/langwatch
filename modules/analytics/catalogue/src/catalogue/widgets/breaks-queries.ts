@@ -117,7 +117,8 @@ const LOOP_CANDIDATES = `SELECT sipHash128(TraceId, SpanId)
 
 // Loops compare CapturedInput on the gated spans view: no analytics view holds input (#6856).
 // The candidate calls are gathered, input hashed, before any is grouped: grouped while the spans
-// view was still being read, the grouping spilled every block and ran out of memory.
+// view was still being read, the grouping spilled every block and ran out of memory. The call's
+// time is not named StartTime: an alias of that name would keep the spans read off its twin.
 const LOOP_CALLS = unfoldedRows({
   gather: `SELECT groupArray(tuple(TraceId, SpanName, sipHash128(CapturedInput), StartTime,
         ifNull(Cost, 0), Cost IS NULL))
@@ -126,11 +127,11 @@ const LOOP_CALLS = unfoldedRows({
         AND sipHash128(TraceId, SpanId) IN (
           ${LOOP_CANDIDATES}
         )`,
-  columns: ["TraceId", "SpanName", "input", "StartTime", "price", "unpriced"],
+  columns: ["TraceId", "SpanName", "input", "called_at", "price", "unpriced"],
 });
 
-const LOOPS = `SELECT TraceId, min(StartTime) AS at, SpanName AS step, 1 AS looped,
-    sum(price) - argMin(price, StartTime) AS cost,
+const LOOPS = `SELECT TraceId, min(called_at) AS at, SpanName AS step, 1 AS looped,
+    sum(price) - argMin(price, called_at) AS cost,
     countIf(unpriced) AS uncosted
   FROM (${LOOP_CALLS})
   GROUP BY TraceId, SpanName, input

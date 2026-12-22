@@ -1,6 +1,6 @@
 {
   "name": "@langwatch/server",
-  "version": "3.35.0",
+  "version": "3.37.0",
   "description": "Run LangWatch locally with one command — `npx @langwatch/server`. Complete LangWatch stack: observability, evaluations, AI gateway, agent simulations.",
   "keywords": [
     "ai",
@@ -57,7 +57,7 @@
     "ora": "catalog:",
     "pg": "catalog:",
     "prompts": "catalog:",
-    "tar": "^8.0.5",
+    "tar": "^8.1.6",
     "zod": "catalog:"
   },
   "devDependencies": {

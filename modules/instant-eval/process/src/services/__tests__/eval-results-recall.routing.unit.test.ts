@@ -103,14 +103,12 @@ function routedProject() {
   const projects = createApiFixture<ProjectApi>(
     {
       findOrganizationId: async () => ORGANIZATION_ID,
-      listIdsByOrganization: async () => [PROJECT_ID],
     },
     "ProjectApi",
   );
-  // Nothing spent yet and no gateway budget set, so every hold fits.
+  // No gateway budget set, so every hold fits.
   const gateway = createApiFixture<GatewayApi>(
     {
-      sumSpendNanoUsdByRequestType: async () => 0,
       checkBudget: async () => ({
         decision: "allow",
         warnings: [],
@@ -121,10 +119,16 @@ function routedProject() {
     },
     "GatewayApi",
   );
+  const reservations = MemoryInstantEvalBudgetReservationsRepository.create({ now: () => AT });
   const judges = createApiFixture<InstantEvalJudgeApi>(
     {
-      recordSpend: async () => undefined,
+      // The judge's spend row releases the hold the record names, once it counts the spend.
+      recordSpend: async ({ organizationId, holdId }) => {
+        if (holdId) await reservations.release({ organizationId, reservationId: holdId });
+      },
       queryHoldPricing: async () => INSTANT_EVAL_PRICING,
+      // Nothing spent yet.
+      getSpendTotal: async () => ({ spendNanoUsd: 0 }),
     },
     "InstantEvalJudgeApi",
   );
@@ -161,12 +165,11 @@ function routedProject() {
     budget: InstantEvalFreeBudgetService.create({
       peers: {
         findOrganizationId: ({ projectId }) => projects.findOrganizationId(projectId),
-        listProjectIds: ({ organizationId }) => projects.listIdsByOrganization({ organizationId }),
         isFreePlan: async () => true,
-        sumSpendNanoUsdByRequestType: (input) => gateway.sumSpendNanoUsdByRequestType(input),
+        getSpendTotal: (input) => judges.getSpendTotal(input),
         isOwnDecisionModel: (input) => judge.isOwnDecisionModel(input),
       },
-      reservations: MemoryInstantEvalBudgetReservationsRepository.create({ now: () => AT }),
+      reservations,
       now: () => AT,
     }),
     gatewayBudget: InstantEvalGatewayBudgetService.create({
@@ -183,7 +186,12 @@ function routedProject() {
     }),
     holdPricing: () => judges.queryHoldPricing(),
     queryTokenBudget: 4_000_000,
-    searchRouting: InstantEvalSearchRoutingService.create({ flags, projects }),
+    searchRouting: InstantEvalSearchRoutingService.create({
+      flags,
+      projects,
+      judges: { routedSearchCall: async () => ({ outcome: "unrouted" }) },
+      ownModels: judge,
+    }),
     ownModels: judge,
     now: () => AT,
   });

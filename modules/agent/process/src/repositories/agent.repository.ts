@@ -89,6 +89,7 @@ export type AgentReferenceStateRecord = AgentReferenceState & { config: unknown 
 
 export interface AgentRepository {
   findWorkflowConfigs(input: AgentWorkflowInput): Promise<AgentWorkflowConfig[]>;
+  findLinkedWorkflowIds(input: AgentProjectInput): Promise<string[]>;
   updateWorkflowConfig(input: UpdateAgentWorkflowConfigInput): Promise<void>;
   getById(input: GetAgentInput): Promise<Agent>;
   getByIdOnly(id: string): Promise<Agent>;

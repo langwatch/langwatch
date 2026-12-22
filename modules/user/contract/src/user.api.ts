@@ -165,6 +165,8 @@ export interface UserApi {
     userId: string;
   }): Promise<{ providerAccountId: string } | null>;
   listLinkedAccounts(input: { userId: string }): Promise<UserLinkedAccount[]>;
+  /** Mounted sign-in providers a release flag holds back, so Settings offers none of them. */
+  findHeldBackSignInMethods(): Promise<string[]>;
   unlinkAccount(input: UnlinkUserAccountInput): Promise<UnlinkUserAccountOutcome>;
   /** Removes one of the caller's own sign-in methods, refusing the last one. */
   unlinkOwnAccount(input: UnlinkUserAccountInput): Promise<void>;

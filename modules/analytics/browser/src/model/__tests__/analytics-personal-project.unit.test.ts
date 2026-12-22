@@ -10,8 +10,8 @@ import { isPersonalProject, type AnalyticsScopeGraph } from "../analytics-person
 const GRAPH: AnalyticsScopeGraph = [
   {
     teams: [
-      { isPersonal: true, projects: [{ id: "project-mine" }] },
-      { isPersonal: false, projects: [{ id: "project-team" }] },
+      { isPersonal: true, projects: [{ id: "project-mine", slug: "mine", name: "Mine" }] },
+      { isPersonal: false, projects: [{ id: "project-team", slug: "team", name: "Team" }] },
     ],
   },
 ];

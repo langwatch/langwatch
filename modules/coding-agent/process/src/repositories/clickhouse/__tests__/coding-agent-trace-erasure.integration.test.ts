@@ -76,6 +76,7 @@ const TABLES = [
   "coding_agent_trace_sessions",
   "coding_agent_trace_sessions_id_index",
   "coding_agent_session_events",
+  "coding_agent_session_declarations",
 ] as const;
 
 const rowsOf = async (seeded: Seeded): Promise<number[]> =>
@@ -150,18 +151,21 @@ describe.skipIf(!clickHouseUrl)("erasing coding agent's per-trace rows (real Cli
     await clickHouse?.close();
   });
 
-  /** @scenario The background job erases the trace's rows from storage */
-  it("erases the trace's session mapping, index row and session events, and keeps the rest", async () => {
-    expect(await rowsOf({ tenantId: project, traceId: erased })).toEqual([1, 1, 1]);
+  /**
+   * @scenario The background job erases the trace's rows from storage
+   * @scenario "A trace's erasure deletes its rows from the declarations copy"
+   */
+  it("erases the trace's mapping, index row, events and their declarations copy", async () => {
+    expect(await rowsOf({ tenantId: project, traceId: erased })).toEqual([1, 1, 1, 1]);
     expect(
       await repository.sessionIdsOfTraces({ tenantId: project, traceIds: [erased, "unknown"] }),
     ).toEqual([session]);
 
     await repository.eraseTraces({ tenantId: project, traceIds: [erased] });
 
-    expect(await rowsOf({ tenantId: project, traceId: erased })).toEqual([0, 0, 0]);
-    expect(await rowsOf({ tenantId: project, traceId: kept })).toEqual([1, 1, 1]);
-    expect(await rowsOf({ tenantId: otherProject, traceId: erased })).toEqual([1, 1, 1]);
+    expect(await rowsOf({ tenantId: project, traceId: erased })).toEqual([0, 0, 0, 0]);
+    expect(await rowsOf({ tenantId: project, traceId: kept })).toEqual([1, 1, 1, 1]);
+    expect(await rowsOf({ tenantId: otherProject, traceId: erased })).toEqual([1, 1, 1, 1]);
   });
 
   it("deletes a session's row and its id-index row, keeping another session's", async () => {
@@ -194,7 +198,7 @@ describe.skipIf(!clickHouseUrl)("erasing coding agent's per-trace rows (real Cli
   it("treats a repeat as a no-op", async () => {
     await repository.eraseTraces({ tenantId: project, traceIds: [erased] });
 
-    expect(await rowsOf({ tenantId: project, traceId: erased })).toEqual([0, 0, 0]);
-    expect(await rowsOf({ tenantId: project, traceId: kept })).toEqual([1, 1, 1]);
+    expect(await rowsOf({ tenantId: project, traceId: erased })).toEqual([0, 0, 0, 0]);
+    expect(await rowsOf({ tenantId: project, traceId: kept })).toEqual([1, 1, 1, 1]);
   });
 });

@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The portable signed-license capability supplied to process peers.
 
-Peers call these through the token, declared at `../contract/src/licensing.api.ts:79`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/licensing.api.ts:80`; nothing else in this package is public.
 
 #### `resolve`
 
@@ -298,6 +298,14 @@ Whether the license names one hosted service, and whether it is still on; no net
 
 ```typescript
 getConnectServiceState(input: { organizationId: string; service: ConnectService; }): Promise<ConnectServiceState>;
+```
+
+#### `getConnectServiceAccess`
+
+Available, or the one reason not: Connect first, then the license, then the switch.
+
+```typescript
+getConnectServiceAccess(input: { organizationId: string; service: ConnectService; }): Promise<ConnectServiceAccess>;
 ```
 
 #### `classifyThroughConnect`
@@ -800,9 +808,9 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                             | Environment variable                 | Declared at                              |
 | ------ | -------------------------------- | ------------------------------------ | ---------------------------------------- |
-| secret | `instanceLicenseKey`             | `LANGWATCH_LICENSE_KEY`              | `src/app/licensing.app.ts:185`           |
-| secret | `licensePrivateKey`              | `LANGWATCH_LICENSE_PRIVATE_KEY`      | `src/app/licensing.app.ts:186`           |
-| secret | `upgradeDiagnosticsSlackWebhook` | `SLACK_CHANNEL_UPGRADE_DIAGNOSTICS`  | `src/app/licensing.app.ts:187`           |
+| secret | `instanceLicenseKey`             | `LANGWATCH_LICENSE_KEY`              | `src/app/licensing.app.ts:186`           |
+| secret | `licensePrivateKey`              | `LANGWATCH_LICENSE_PRIVATE_KEY`      | `src/app/licensing.app.ts:187`           |
+| secret | `upgradeDiagnosticsSlackWebhook` | `SLACK_CHANNEL_UPGRADE_DIAGNOSTICS`  | `src/app/licensing.app.ts:188`           |
 | config | `publicKey`                      | `LANGWATCH_LICENSE_PUBLIC_KEY`       | `../contract/src/licensing.config.ts:46` |
 | config | `connectDisabled`                | `LANGWATCH_CONNECT_DISABLED`         | `../contract/src/licensing.config.ts:54` |
 | config | `connectGatewayEndpoint`         | `LANGWATCH_CONNECT_GATEWAY_ENDPOINT` | `../contract/src/licensing.config.ts:61` |

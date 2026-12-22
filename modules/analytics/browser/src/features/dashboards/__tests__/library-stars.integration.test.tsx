@@ -192,7 +192,14 @@ describe("a library row's menu", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
-    ).toEqual(["Rename", "Star on…", "Duplicate", "Remove from sidebar", "Delete"]);
+    ).toEqual([
+      "Rename",
+      "Move to product…",
+      "Star on…",
+      "Duplicate",
+      "Remove from sidebar",
+      "Delete",
+    ]);
     await user.click(within(menu).getByRole("menuitem", { name: "Remove from sidebar" }));
 
     await waitFor(() => expect(successTitles(host)).toEqual(["Removed from the sidebar"]));

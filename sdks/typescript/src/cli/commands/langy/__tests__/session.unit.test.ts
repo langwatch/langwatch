@@ -217,11 +217,11 @@ describe("given a folder connected to a Langy conversation", () => {
       expect((registered!.cli as { name: string }).name).toBe("langwatch");
 
       register();
-      expect(lines.join("\n")).toContain(CONVERSATION.title);
-      expect(lines.join("\n")).toContain(CONVERSATION.url);
-      expect(lines.join("\n")).toContain(
-        "Permission questions are answered on the card in LangWatch",
-      );
+      // The banner wraps by width, so a long folder path can break the title across lines
+      const printed = lines.join(" ").replace(/\s+/g, " ");
+      expect(printed).toContain(CONVERSATION.title);
+      expect(printed).toContain(CONVERSATION.url);
+      expect(printed).toContain("Permission questions are answered on the card in LangWatch");
     });
 
     /** @scenario "A folder that is not a git repository still works, with a note" */
@@ -321,12 +321,12 @@ describe("given a folder connected to a Langy conversation", () => {
       socket.deliver(
         callFrame({
           tool: "local_bash",
-          params: { command: "pnpm typecheck", timeout: 3_600 },
+          params: { command: "pnpm typecheck", timeout: 7_200 },
         }),
       );
       await settle();
       const [command] = socket.sentOf("permission_required");
-      expect(command!.timeoutSeconds).toBe(900);
+      expect(command!.timeoutSeconds).toBe(3_600);
 
       socket.deliver({
         ...callFrame({ tool: "local_read", params: { path: ".env" } }),

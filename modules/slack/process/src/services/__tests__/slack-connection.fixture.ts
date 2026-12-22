@@ -47,6 +47,7 @@ function settings({ organizationId }: { organizationId: string }): OrganizationS
     s3Endpoint: null,
     s3AccessKeyId: null,
     s3Bucket: null,
+    directorySeat: "FULL" as const,
     createdAt: at,
     updatedAt: at,
   };

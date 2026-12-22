@@ -51,7 +51,7 @@ dev = [
   "toml>=0.10.2",
   "tomli-w>=1.0.0",
   "grevillea>=0.0.1",
-  "litellm>=1.79.0",
+  "litellm>=1.112.2", # security: GHSA-mr5r-2ffj-28wp, fixed in 1.112.2
   "instructor>=1.2.2",
   "pytest-xdist>=3.5.0",
   "flaky>=3.8.1",
@@ -67,11 +67,15 @@ packages = ["langevals"]
 
 [tool.uv]
 exclude-newer = "7 days"
-# Emergency exceptions: sqlalchemy 2.0.59 (GHSA-R8F3-R58R-X62G, published 2026-12-04T21:49Z),
-# temporary, remove after 2026-12-11. litellm 1.112.2 (GHSA-MR5R-2FFJ-28WP, published
-# 2026-12-04T22:26Z) is admitted only up to a fixed date so no newer litellm slips in;
+# Emergency exception: sqlalchemy 2.0.59 (GHSA-R8F3-R58R-X62G, published 2026-12-04T21:49Z),
 # temporary, remove after 2026-12-11.
-exclude-newer-package = { litellm = "2026-12-05T00:00:00Z", sqlalchemy = false }
+# Temporary security exception: litellm 1.112.9 fixes GHSA-6g5v-v6mm-qqfv
+# (CVSS 9.9) plus GHSA-9wxp-g93x-vmcv, GHSA-p8hg-wgxh-3m7x and GHSA-w3rf-r5cc-8jcg;
+# it was published 2026-12-18T03:44Z, inside the 7-day window above. It is
+# admitted up to a fixed date, and the litellm override below caps it under
+# 1.113, so no newer litellm slips in (dev/docs/best_practices/dependency-age-gates.md).
+# temporary security exception, remove after 2026-12-25 (and the <1.113 cap with it)
+exclude-newer-package = { litellm = "2026-12-18T04:00:00Z", sqlalchemy = false, urllib3 = false }
 # uv 0.9.25+ supports the exclude-newer-package emergency exceptions (dev/docs/best_practices/dependency-age-gates.md).
 required-version = ">=0.9.25"
 override-dependencies = [
@@ -104,8 +108,8 @@ override-dependencies = [
   # security: PyJWT advisories covering <=2.14.0, including a CRITICAL; patched in 2.15.0. An override replaces the requirement, so the
   # crypto extra that mcp asks for has to be restated here.
   "pyjwt[crypto]>=2.15.0",
-  # security: urllib3 HTTPS-proxy TLS and chunked-read advisories; patched in 2.8.0.
-  "urllib3>=2.8.0",
+  # security: urllib3 HTTPS-proxy TLS and chunked-read advisories; patched in 2.8.0; 2.8.1 fixes GHSA-3964-798m-7ccq, GHSA-8qhf-47q9-4g2j, GHSA-rhw4-jf8v-p749, GHSA-c576-wqhc-7pm8.
+  "urllib3>=2.8.1",
   # --- Security floors below carry no API change for this workspace. Each is
   # the first patched release named by the advisory that produced the alert;
   # raise a floor rather than removing it, so a transitive downgrade can never
@@ -115,8 +119,11 @@ override-dependencies = [
   # key collision (both CRITICAL), plus four further advisories fixed across
   # 1.83.7 / 1.83.10 / 1.83.14, then GHSA-7hp6-4w63-5g45 fixed in 1.100.4, then
   # CVE-2026-93355, GHSA-2364-6whj-g7vx, GHSA-fjxr-j47c-4x2x,
-  # GHSA-wpm4-hgr2-xjwr and GHSA-w4c7-34wj-hqm8 fixed in 1.110.0.
-  "litellm>=1.110.0",
+  # GHSA-wpm4-hgr2-xjwr and GHSA-w4c7-34wj-hqm8 fixed in 1.110.0, then
+  # GHSA-mr5r-2ffj-28wp fixed in 1.112.2, then GHSA-6g5v-v6mm-qqfv (CVSS 9.9),
+  # GHSA-9wxp-g93x-vmcv, GHSA-p8hg-wgxh-3m7x and GHSA-w3rf-r5cc-8jcg fixed in
+  # 1.112.9. The <1.113 cap goes with the release-age exception after 2026-12-25.
+  "litellm>=1.112.9,<1.113",
   # Pillow: heap overflow / DoS across several decoders, then 28 advisories
   # covering <13.0.0, three of them critical.
   "pillow>=13.0.0",
@@ -168,13 +175,16 @@ constraint-dependencies = [
   "langgraph-sdk>=0.4.6", # langgraph-sdk advisories covering <=0.4.3 and 0.4.0-0.4.5 (#3301)
   "langgraph>=1.2.14", # LangGraph SDK v3 streaming identifiers advisory (#3302)
   "joserfc>=1.7.7", # joserfc advisories covering <1.7.5 (high) and <1.7.6, then JWE recipients and compact JWS size (#3364, #3365)
-  "filelock>=4.2.1", # filelock lock-file advisories covering <=4.2.0 (#3303, #3304)
+  "filelock>=4.4.2", # filelock lock-file advisories covering <=4.2.0 (#3303, #3304), then GHSA-57mj-2m8m-5rrq, GHSA-fc9f-wpf7-548x and GHSA-wr33-425q-xc9r covering <=4.4.1
   # pydantic-ai-slim advisories covering <2.53.0 (#2770-#2772, #2774, #2775). Nothing
   # here needs it now; a dependency that pulls it back must take a fixed release.
   "pydantic-ai-slim>=2.53.0",
   "certifi>=2026.10.19", # certifi advisory covering <2026.10.19 (GHSA-6q48-6c7w-9gw2, critical)
   "mcp>=1.30.0,!=2.0.*,!=2.1.*", # MCP SDK unbounded StreamableHTTP sessions, fixed in 1.30.0 and 2.2.0 (#2828)
   "opentelemetry-api>=1.45.2", # quadratic-time traceparent parsing covering <=1.45.1 (#3465)
+  "markdown>=3.11.4", # CVE-2019-25781: quadratic link-bracket parsing covering 3.0-3.11.2, fixed in 3.11.4 (#798)
+  "websockets>=17.4", # GHSA-6m5v-9gmr-5665 covering <17.4
+  "pydantic>=2.14.2", # CVE-2026-133424, CVE-2026-133426, CVE-2026-133428 and CVE-2026-133429, fixed in 2.14.0 and 2.14.2
 ]
 
 [tool.uv.workspace]

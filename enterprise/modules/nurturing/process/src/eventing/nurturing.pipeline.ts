@@ -17,6 +17,8 @@ import {
 import {
   CHECKOUT_COMPLETED_EVENT_TYPE,
   checkoutCompletedEventDataSchema,
+  CREDITS_PURCHASED_EVENT_TYPE,
+  creditsPurchasedEventDataSchema,
   SUBSCRIPTION_STARTED_EVENT_TYPE,
   subscriptionStartedEventDataSchema,
 } from "@langwatch/enterprise-billing-contract";
@@ -49,6 +51,7 @@ import {
   evaluationLifecycleCompletedEventDataSchema,
   evaluationOnlineEvaluationCappedEventDataSchema,
   evaluationRanEventDataSchema,
+  evaluationReportedEventDataSchema,
   evaluationRunDataSchema,
 } from "@langwatch/evaluation-contract";
 import {
@@ -154,6 +157,7 @@ import {
 import { onlineEvaluationCappedSignal } from "../rules/nurturing-online-evaluation-capped.rules.ts";
 import {
   checkoutCompletedSignal,
+  creditsPurchasedSignal,
   emailVerifiedSignal,
   evaluationRanSignal,
   experimentRanSignal,
@@ -183,6 +187,7 @@ import {
   scenarioRunGraceEndedSignal,
   scenarioRunsThresholdSignal,
 } from "../rules/nurturing-scenario-run-cap.rules.ts";
+import { settledEvaluationOfReported } from "../rules/nurturing-settled-evaluation.rules.ts";
 import { nurturingBatchLane } from "./nurturing-batch.subscriber.ts";
 import { nurturingSignalKey, RecordNurturingSignalCommand } from "./nurturing-signal.commands.ts";
 import {
@@ -193,6 +198,15 @@ import {
   nurturingSignalRecordedEventSchema,
   type RecordNurturingSignalCommandData,
 } from "./nurturing-signal.events.ts";
+
+/** What nurturing reads of a reported evaluation: who judged it, how and why it ran. */
+const reportedEvaluationSchema = evaluationReportedEventDataSchema.pick({
+  evaluationId: true,
+  evaluatorType: true,
+  score: true,
+  passed: true,
+  origin: true,
+});
 
 /** Main's Customer.io evaluation job: the settled evaluation's event and its run's fold state. */
 const mainEvaluationSyncJobSchema = z.object({
@@ -404,6 +418,28 @@ export function buildNurturingPipeline(deps: {
         },
       })
       .withPeerSubscriber(
+        "evaluationReported",
+        nurturingBatchLane({
+          eventType: EVALUATION_REPORTED_EVENT_TYPE,
+          data: reportedEvaluationSchema,
+          handleBatch: (items) =>
+            deps.evaluationsCompleted({
+              // A result written for history is no use of the product.
+              evaluations: items
+                .filter(({ data }) => data.origin !== "backfill")
+                .map(({ data, context }) =>
+                  settledEvaluationOfReported({
+                    data,
+                    tenantId: context.tenantId,
+                    occurredAt: context.occurredAt,
+                  }),
+                ),
+              deliver: deliverSignal,
+            }),
+        }),
+      )
+      // Evaluation no longer records this fact; the lane stays so facts already queued are counted.
+      .withPeerSubscriber(
         "evaluationCompleted",
         nurturingBatchLane({
           eventType: EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE,
@@ -449,6 +485,14 @@ export function buildNurturingPipeline(deps: {
           return deliverSignal(
             onlineEvaluationCappedSignal({ data, organizationId, memberUserIds }),
           );
+        },
+      })
+      .withPeerSubscriber("creditsPurchased", {
+        eventType: CREDITS_PURCHASED_EVENT_TYPE,
+        data: creditsPurchasedEventDataSchema,
+        handle: (data, { aggregateId }) => {
+          const signal = creditsPurchasedSignal({ data, aggregateId });
+          return deliverSignal(signal);
         },
       })
       .withPeerSubscriber("checkoutCompleted", {

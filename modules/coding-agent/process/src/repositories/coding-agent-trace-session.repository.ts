@@ -19,8 +19,8 @@ export abstract class CodingAgentTraceSessionRepository {
   }): Promise<CodingAgentTraceSessionRecord[]>;
 
   /**
-   * Deletes these traces' per-trace rows on the tenant: their session mapping and the session
-   * events they produced (ADR-217). The session rows, which span many traces, stay.
+   * Deletes these traces' per-trace rows on the tenant: their session mapping, the session events
+   * they produced and those events' declarations copy (ADR-217). The session rows stay.
    */
   abstract eraseTraces(input: { tenantId: string; traceIds: readonly string[] }): Promise<void>;
 

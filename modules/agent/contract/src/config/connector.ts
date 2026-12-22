@@ -52,6 +52,10 @@ export interface ConnectorBlockSchema extends Named<typeof connectorBlockSchemaD
 export const connectorBlockSchema: ConnectorBlockSchema = connectorBlockSchemaDefinition;
 export type ConnectorBlock = z.infer<typeof connectorBlockSchema>;
 
+/**
+ * Not strict: a row stored with the removed `fixturesDatasetId` or `fixtureTypes` still loads, and
+ * the keys drop on its next save (ADR-230).
+ */
 const connectorAgentConfigSchemaDefinition = z.object({
   ...baseAgentConfigSchema.shape,
   /** Runs each turn: sends the scenario's message to the customer's API, returns the reply. */
@@ -75,15 +79,6 @@ const connectorAgentConfigSchemaDefinition = z.object({
       `A connector names at most ${CONNECTOR_SECRET_NAMES_MAX} secrets.`,
     )
     .default([]),
-  fixturesDatasetId: z
-    .string()
-    .min(1)
-    .optional()
-    .describe("Deprecated and ignored. Kept so stored configs read and save unchanged."),
-  fixtureTypes: z
-    .array(z.unknown())
-    .optional()
-    .describe("Deprecated and ignored. Kept so stored configs read and save unchanged."),
   /** The call block's budget per turn, in milliseconds. */
   timeoutMs: z
     .number()

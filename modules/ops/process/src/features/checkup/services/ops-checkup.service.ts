@@ -221,6 +221,9 @@ export class OpsCheckupService {
       ...modelProviderFacts({ peers, organizationId, requestedBy }),
       canary: canaryFact({ peers, channels, publicBaseUrl: facts.publicBaseUrl, organizationId }),
       signUpScreeningKeys: () => peers.organizationDirectory.checkSignUpScreeningGatewayKeys(),
+      langWatchJudge: () => peers.instantEvals.getSelfHostedJudgeAccess({ organizationId }),
+      langWatchManagedModels: () =>
+        peers.licensing.getConnectServiceAccess({ organizationId, service: "managed_models" }),
     });
 
     return new OpsCheckupService(facts.isSaas, usageReports, factsFor);

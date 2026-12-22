@@ -40,7 +40,7 @@ open:
 
 # Prose linter: the judged half of the writing rules, run by hand because the
 # Jev key is not in CI. It lives outside docs/ because Mintlify serves every
-# .mdx under this directory as a page, and its fixtures break the rules on
+# .mdx under this directory as a page, and its test samples break the rules on
 # purpose. ../dev/scripts/prose-lint/README.md has the rules and the cost.
 PROSE_LINT = ../dev/scripts/prose-lint/lint.mjs
 RULES ?= docs

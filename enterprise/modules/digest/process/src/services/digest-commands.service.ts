@@ -32,6 +32,12 @@ export class DigestCommandsService {
     await this.#activityCommands().recordProjectActivity.send(activity);
   }
 
+  /** One batched append: each activity keeps its own source-key dedup. */
+  async recordProjects(activities: readonly ProjectActivity[]): Promise<void> {
+    if (activities.length === 0) return;
+    await this.#activityCommands().recordProjectActivity.sendBatch([...activities]);
+  }
+
   async recordUser(activity: UserActivity): Promise<void> {
     await this.#activityCommands().recordUserActivity.send(activity);
   }

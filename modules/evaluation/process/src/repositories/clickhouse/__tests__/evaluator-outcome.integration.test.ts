@@ -66,6 +66,9 @@ type SeededRun = {
   updatedAt?: number;
 };
 
+/** An evaluator error quoting customer text, which the counts must never carry. */
+const CUSTOMER_ERROR = "Request timed out while judging 'the customer said their card is 4111'";
+
 const runRow = (run: SeededRun) => ({
   ProjectionId: `projection-${generate("test").toString()}`,
   TenantId: run.tenantId,
@@ -97,7 +100,7 @@ describe.skipIf(!clickHouseUrl)("evaluator outcome counts", () => {
         evaluatorId,
         status: "error",
         scheduledAt: lastErrorAt,
-        error: "Request timed out while judging 'the customer said their card is 4111'",
+        error: CUSTOMER_ERROR,
       },
       { tenantId: projectId, evaluatorId, status: "skipped", scheduledAt: since + 4 * HOUR_MS },
       { tenantId: projectId, evaluatorId, status: "error", scheduledAt: since - HOUR_MS },
@@ -155,10 +158,15 @@ describe.skipIf(!clickHouseUrl)("evaluator outcome counts", () => {
       runs: 3,
       errors: 1,
       skipped: 1,
-      errorsByCode: [{ code: "timeout", count: 1 }],
+      errorsByCode: [{ code: "evaluator_timeout", count: 1 }],
       lastErrorAt,
     });
-    expect(JSON.stringify(counts)).not.toContain("4111");
+    // The seeded ids and timestamp are random and may hold any digits, so mask them first.
+    const counted = JSON.stringify(counts)
+      .replaceAll(projectId, "<project>")
+      .replaceAll(String(lastErrorAt), "<last-error-at>");
+    expect(counted).not.toContain("4111");
+    expect(counted).not.toContain("the customer said");
     expect(JSON.stringify(counts)).not.toContain("Secret evaluator name");
   });
 
@@ -190,7 +198,7 @@ describe.skipIf(!clickHouseUrl)("evaluator outcome counts", () => {
     });
     expect(both.find((count) => count.projectId === otherProjectId)).toMatchObject({
       evaluatorId: otherEvaluatorId,
-      errorsByCode: [{ code: "rate_limited", count: 1 }],
+      errorsByCode: [{ code: "evaluator_rate_limited", count: 1 }],
     });
   });
 
@@ -225,7 +233,7 @@ describe.skipIf(!clickHouseUrl)("evaluator outcome counts", () => {
     expect(firstRowOf.get(projectId)).toMatchObject({ evaluatorId, errorCode: "", runs: 2 });
     expect(firstRowOf.get(otherProjectId)).toMatchObject({
       evaluatorId: otherEvaluatorId,
-      errorCode: "rate_limited",
+      errorCode: "evaluator_rate_limited",
       runs: 1,
     });
   });

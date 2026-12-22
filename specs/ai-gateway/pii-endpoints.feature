@@ -29,6 +29,14 @@ Feature: The gateway's PII endpoints find and mask personal data with PII Redact
     When the client POSTs /v1/pii/redact with a 2,000 character text
     Then exactly one priced fact is recorded at 2,000 characters times the PII price per character
 
+  @unit @regression
+  Scenario: A PII call whose charge cannot be recorded answers no cost
+    Given the priced fact is refused on every retry, with no write left that could still land
+    When the client POSTs /v1/pii/redact
+    Then the response text is redacted as usual
+    And the response usage reports a cost of 0, since nothing is billed
+    And no priced fact is recorded
+
   @unit
   Scenario: A PII call is refused until the price is accepted
     Given no organization admin accepted the PII Redaction 1 price
@@ -77,7 +85,14 @@ Feature: The gateway's PII endpoints find and mask personal data with PII Redact
     And nothing is charged
 
   @unit
-  Scenario: Every PII call runs and is charged once, whatever its Idempotency-Key
-    When the client POSTs the same /v1/pii/redact call twice with the same Idempotency-Key
+  Scenario: A PII call carrying an Idempotency-Key is refused before it runs
+    When the client POSTs /v1/pii/detect or /v1/pii/redact with the header "Idempotency-Key"
+    Then the response is 400 with code "operation_unsupported"
+    And the message names Idempotency-Key and says replay is not supported yet
+    And the PII model is not called and nothing is charged
+
+  @unit
+  Scenario: The same PII call sent twice without an Idempotency-Key runs and is charged twice
+    When the client POSTs the same /v1/pii/redact call twice without an Idempotency-Key
     Then the model answers both calls
     And two priced facts are recorded

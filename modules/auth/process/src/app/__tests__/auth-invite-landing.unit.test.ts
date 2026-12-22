@@ -41,6 +41,7 @@ async function appWith(organizations: OrganizationApi): Promise<AuthModule> {
         github: undefined,
         gitlab: undefined,
         microsoft: undefined,
+        claude: undefined,
       },
       cliRefreshTokenTtlSeconds: undefined,
       turnstileSiteKey: undefined,

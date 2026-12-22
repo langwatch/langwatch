@@ -410,6 +410,36 @@ Feature: outboundsim, a local stand-in for Slack, webhook receivers and SQS
       Then a turn is refused 429 usage_limit_reached, or 401 for an expired token
       And a refresh is refused 400 invalid_grant, and a poll answers slow_down, expired_token or access_denied
 
+    @unit
+    Scenario: Outboundsim's Codex approves as the account the control API names
+      Given the control API names an email for the approving account
+      When a code is approved and exchanged
+      Then the id token carries that email, verified
+
+    @unit
+    Scenario: Outboundsim's Codex keeps the email a code was approved with
+      Given a code was approved while the control API named one email
+      When the control API names another email before the exchange and the refresh
+      Then the id tokens from the exchange and from the refresh still carry the first email
+
+    @unit
+    Scenario: Outboundsim's Codex refresh tokens are single use
+      Given a refresh token was exchanged for a new one
+      When the spent refresh token is used again
+      Then it is refused 400 invalid_grant, and the new refresh token still works
+
+    @unit
+    Scenario: Outboundsim's Codex grants stay unique across a restart
+      Given an authorization code or refresh token was issued before outboundsim restarted
+      When it is used after the restart, once new grants were issued
+      Then it is refused 400 invalid_grant
+
+    @unit
+    Scenario: Outboundsim's Codex puts a grant back when a fault answers instead
+      Given a fault answers the token endpoint once with 503
+      When a refresh hits the fault and is retried
+      Then the retry succeeds with the same refresh token
+
   Rule: Cloud stand-ins (AWS STS, Azure Blob, Web Push)
 
     @unit
