@@ -49,6 +49,13 @@ Feature: A typed ClickHouse read builder renders the tenant predicate and the te
     And "SQL_langwatch_tenant_ids" lists exactly the tenants the fence binds
 
   @unit
+  Scenario: A proof-scoped read of a trace-bearing table leaves removed traces out, as the fence does
+    Given a proof with own projects and a shared window
+    When a read of a table carrying TraceId is built within its windows
+    Then the predicate also leaves out every trace whose latest removal is not a restore
+    And a single-tenant read of the same table carries no such anti-join, as a hand-written one does not
+
+  @unit
   Scenario: An all-tenants read goes out on the system identity and carries no tenant setting
     Given a read scoped to all tenants with a stated reason
     When it is built

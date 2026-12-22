@@ -177,12 +177,19 @@ const span = (
   UpdatedAt: at(NOW - updatedAgo),
   SpanAttributes: { orchestrator },
 });
+/** `trace_removals` as migration 00139 creates it, without its codecs. */
+const TRACE_REMOVALS_DDL = `CREATE TABLE ${DATABASE}.trace_removals (TenantId String,
+  TraceId String, State LowCardinality(String), OccurredAt DateTime64(3), RemovedAt DateTime64(3),
+  RemovedByUserId String, EraseAt Nullable(DateTime64(3)), RequestId String DEFAULT '',
+  UpdatedAt DateTime64(3)) ENGINE = ReplacingMergeTree(UpdatedAt) ORDER BY (TenantId, TraceId, State)`;
+
 const SPANS = [
   span(A, "t0", "s0", "root-old", "web", 200),
   span(A, "t0", "s0", "root", "web"),
   span(A, "t0", "s1", "llm.call", "web"),
   span(A, "t1", "s2", "root", "api"),
-  span(B, "t0", "s0", "b-root", "web"),
+  // A child of A's s1, so A holds B's trace t0 for the braid (ADR-201 §3).
+  { ...span(B, "t0", "s0", "b-root", "web"), ParentSpanId: "s1" },
   span(B, "t0", "s1", "b-llm", "api"),
   span(C, "t0", "s0", "c-root", "web"),
   span(C, "t1", "s2", "c-root", "web"),
@@ -996,7 +1003,8 @@ const SHAPES: Record<string, { statement: () => Sendable; rows: string[] }> = {
         .distinct()
         .select({ TenantId: spans.TenantId, SpanId: spans.SpanId })
         .build(),
-    rows: [`${A}|s0`, `${A}|s1`, `${A}|s2`],
+    // s2 sits in A's archived trace t1, which the fence leaves out (ADR-217 §4).
+    rows: [`${A}|s0`, `${A}|s1`],
   },
   "a braided read": {
     statement: () =>
@@ -1006,7 +1014,7 @@ const SHAPES: Record<string, { statement: () => Sendable; rows: string[] }> = {
         .distinct()
         .select({ TenantId: spans.TenantId, SpanId: spans.SpanId })
         .build(),
-    rows: [`${A}|s0`, `${A}|s1`, `${A}|s2`, `${B}|s0`],
+    rows: [`${A}|s0`, `${A}|s1`, `${B}|s0`],
   },
 };
 
@@ -1173,7 +1181,7 @@ describe("given builder statements sent as a reader under a row policy on ClickH
     for (const query of [
       `CREATE DATABASE IF NOT EXISTS ${DATABASE}`,
       `CREATE TABLE ${DATABASE}.stored_spans (TenantId String, TraceId String, SpanId String,
-         SpanName String, StartTime DateTime64(9), UpdatedAt DateTime64(3),
+         ParentSpanId String DEFAULT '', SpanName String, StartTime DateTime64(9), UpdatedAt DateTime64(3),
          SpanAttributes Map(String, String)) ENGINE = ReplacingMergeTree(UpdatedAt)
          ORDER BY (TenantId, TraceId, SpanId)`,
       `CREATE TABLE ${DATABASE}.trace_summaries (TenantId String, TraceId String,
@@ -1184,6 +1192,10 @@ describe("given builder statements sent as a reader under a row policy on ClickH
       `GRANT SELECT ON ${DATABASE}.* TO ${READER}`,
       `CREATE ROW POLICY ${READER}_spans ON ${DATABASE}.stored_spans USING ${POLICY} TO ${READER}`,
       `CREATE ROW POLICY ${READER}_summaries ON ${DATABASE}.trace_summaries USING ${POLICY} TO ${READER}`,
+      TRACE_REMOVALS_DDL,
+      `CREATE ROW POLICY ${READER}_removals ON ${DATABASE}.trace_removals USING ${POLICY} TO ${READER}`,
+      `INSERT INTO ${DATABASE}.trace_removals (TenantId, TraceId, State, OccurredAt, RemovedAt,
+         RemovedByUserId, UpdatedAt) VALUES ('${A}', 't1', 'archived', now64(3), now64(3), 'u', now64(3))`,
       `CREATE TABLE ${DATABASE}.simulation_runs (TenantId String, ScenarioRunId String,
          TraceId String, Name String, UpdatedAt DateTime64(3), Metadata Nullable(String),
          Messages Nested(Id String, Role String), \`Criteria.Status\` Array(LowCardinality(String)))

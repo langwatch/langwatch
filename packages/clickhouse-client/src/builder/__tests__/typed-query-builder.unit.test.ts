@@ -257,6 +257,25 @@ describe("the typed read builder", () => {
       expect(built.routeTenantId).toBe(READER);
     });
 
+    /** @scenario "A proof-scoped read of a trace-bearing table leaves removed traces out, as the fence does" */
+    it("ANDs the removed-trace anti-join on a proof read only", () => {
+      const scope = proofScope({ grants: [own(), memberWindow] });
+      const hidden = hiddenTracesExpression(scope.fence);
+      const proofRead = clickhouseRead({ scope })
+        .from(traceSummaries)
+        .withinWindows()
+        .select({ TraceId: traceSummaries.TraceId })
+        .build();
+      const singleRead = clickhouseRead({ scope: single })
+        .from(traceSummaries)
+        .select({ TraceId: traceSummaries.TraceId })
+        .build();
+
+      expect(proofRead.sql).toContain(` AND ${hidden.sql})`);
+      expect(proofRead.params).toMatchObject(hidden.params);
+      expect(singleRead.sql).not.toContain("trace_removals");
+    });
+
     /** @scenario "A proof-scoped read that names no window treatment is refused" */
     it("refuses a read that neither stays within windows nor reads braided", () => {
       const read = clickhouseRead({ scope: proofScope({ grants: [own(), memberWindow] }) })

@@ -160,6 +160,11 @@ describe("given a negated set subquery sent as a reader on ClickHouse 26.8", () 
       `GRANT SELECT ON ${DATABASE}.* TO ${READER}`,
       `CREATE ROW POLICY ${READER}_summaries ON ${DATABASE}.trace_summaries USING ${POLICY} TO ${READER}`,
       `CREATE ROW POLICY ${READER}_spans ON ${DATABASE}.stored_spans USING ${POLICY} TO ${READER}`,
+      // A proof read of a trace-bearing table also reads the removals (ADR-217 §4); none here.
+      `CREATE TABLE ${DATABASE}.trace_removals (TenantId String, TraceId String,
+         State LowCardinality(String), UpdatedAt DateTime64(3))
+         ENGINE = ReplacingMergeTree(UpdatedAt) ORDER BY (TenantId, TraceId, State)`,
+      `CREATE ROW POLICY ${READER}_removals ON ${DATABASE}.trace_removals USING ${POLICY} TO ${READER}`,
     ]) {
       await admin.command({ query });
     }
