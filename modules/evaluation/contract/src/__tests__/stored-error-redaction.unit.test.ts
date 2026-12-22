@@ -469,6 +469,43 @@ describe("redactStoredErrorTexts", () => {
   });
 });
 
+describe("redactStoredErrorTexts after a failed page", () => {
+  it("saves the rows a failed page wrote before its failure, and counts them on retry", async () => {
+    const rows = rowsOf({
+      tenant_a: [
+        { key: "a1", traceIds: ["trace_a1"], text: LEAKED },
+        { key: "a2", traceIds: ["trace_a2"], text: LEAKED },
+      ],
+    });
+    const rewrite = rows.rewriteErrorTexts.bind(rows);
+    const writeFailed = new Error("write failed");
+    let fail = true;
+    rows.rewriteErrorTexts = async (params) => {
+      if (fail && params.row.key === "a2") throw writeFailed;
+      return rewrite(params);
+    };
+    const saved: StoredErrorRedactionReport[] = [];
+    const run = (resumeFrom: unknown) =>
+      redactStoredErrorTexts({
+        rows,
+        redact,
+        findErasedTraceIds: async () => [],
+        dryRun: false,
+        signal: new AbortController().signal,
+        resumeFrom,
+        save: async (report) => void saved.push(report),
+      });
+
+    await expect(run(null)).rejects.toBe(writeFailed);
+    const stopped = saved.at(-1)!;
+    fail = false;
+    const report = await run(stopped);
+
+    expect(stopped.pendingErasureCheck?.writtenKeys).toEqual(["a1"]);
+    expect(report.rowsRewritten).toBe(2);
+  });
+});
+
 describe("SECRET_SHAPED_TEXT_RE2", () => {
   const prefilter = new RegExp(SECRET_SHAPED_TEXT_RE2.replace("(?i)", ""), "i");
 

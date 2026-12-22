@@ -100,19 +100,30 @@ interface Sweep<Row extends StoredErrorRow> {
 const isSameRow = <Row>(left: Row, right: Row): boolean =>
   JSON.stringify(left) === JSON.stringify(right);
 
-/** Writes each changed row; counts those written and names the first a newer version replaced. */
+/** What rewriting a page did: the rows written and kept, and the first a newer version replaced. */
+interface PageRewrite {
+  written: Set<string>;
+  kept: string[];
+  firstStaleKey: string | null;
+}
+
+/**
+ * Writes each changed row into `written` as it goes, so a caller sees the rows written before a
+ * failure; returns the rows kept and the first a newer version replaced.
+ */
 async function rewriteAll<Row extends StoredErrorRow>({
   rows,
   tenantId,
   changed,
   signal,
+  written,
 }: {
   rows: StoredErrorRows<Row>;
   tenantId: string;
   changed: Row[];
   signal: AbortSignal;
-}): Promise<{ written: Set<string>; kept: string[]; firstStaleKey: string | null }> {
-  const written = new Set<string>();
+  written: Set<string>;
+}): Promise<PageRewrite> {
   const kept: string[] = [];
   let firstStaleKey: string | null = null;
   for (const row of changed) {
@@ -172,6 +183,45 @@ async function checkErasures<Row extends StoredErrorRow>({
     return pending.writtenKeys.filter((key) => !erased.has(key)).length;
   } catch (error) {
     await save({ ...afterPage, pendingErasureCheck: pending });
+    throw error;
+  }
+}
+
+/**
+ * Rewrites one page with its erasure check saved first, so a run that fails mid-page still checks
+ * the page's copies; on a failure the check is saved again with the rows written until then.
+ */
+async function rewritePage<Row extends StoredErrorRow>({
+  sweep: { rows, signal, save },
+  tenantId,
+  changed,
+  checkRows,
+  progress,
+  before,
+}: {
+  sweep: Pick<Sweep<Row>, "rows" | "signal" | "save">;
+  tenantId: string;
+  changed: Row[];
+  checkRows: NonNullable<StoredErrorRedactionReport["pendingErasureCheck"]>["rows"];
+  progress: { current: StoredErrorRedactionReport };
+  before: StoredErrorRedactionReport;
+}): Promise<PageRewrite> {
+  const written = new Set<string>();
+  const checkpoint = (): StoredErrorRedactionReport => ({
+    ...before,
+    pendingErasureCheck: {
+      tenantId,
+      rows: checkRows,
+      writtenKeys: [...written],
+    },
+  });
+  progress.current = checkpoint();
+  await save(progress.current);
+  try {
+    return await rewriteAll({ rows, tenantId, changed, signal, written });
+  } catch (error) {
+    progress.current = checkpoint();
+    await save(progress.current);
     throw error;
   }
 }
@@ -279,13 +329,14 @@ async function sweepTenantPages<Row extends StoredErrorRow>({
     let kept: string[] = [];
     if (!dryRun && changed.length > 0) {
       const checkRows = changed.map(({ key, traceIds }) => ({ key, traceIds: [...traceIds] }));
-      // Saved before any copy is written: a run that fails mid-page still checks the page's copies.
-      progress.current = {
-        ...current,
-        pendingErasureCheck: { tenantId, rows: checkRows, writtenKeys: [] },
-      };
-      await save(progress.current);
-      const rewrite = await rewriteAll({ rows, tenantId, changed, signal });
+      const rewrite = await rewritePage({
+        sweep: { rows, signal, save },
+        tenantId,
+        changed,
+        checkRows,
+        progress,
+        before: current,
+      });
       firstStaleKey = rewrite.firstStaleKey;
       kept = rewrite.kept;
       const afterPage = {
