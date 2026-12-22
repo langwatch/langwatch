@@ -30,8 +30,10 @@ code, or a deterministic query; none runs on a langevals evaluator. Customer cop
 1. **Templates are code, owned by the evaluator module.** Each template is a value in
    `modules/evaluator/process/src/features/evaluator-templates/rules/`, parsed by
    `evaluatorTemplateSchema` (contract): an id, a version, the name and question, the level, its
-   use cases and a `security` mark, the LangWatchQL statement it reads, an optional span slot and
-   the judge (`llm_judge`, `decision`, `code` or `query`). A unit test proves every prompt and code
+   use cases and a `security` mark, the words people search for that its name and question do
+   not say (`searchWords`: hallucination, jailbreak), the LangWatchQL statement it reads, an
+   optional span slot and the judge (`llm_judge`, `decision`, `code` or `query`). The list order
+   is the gallery order, most asked-for first. A unit test proves every prompt and code
    parameter reads only variables the query selects. Changing what a template judges bumps its
    version; evaluators already made keep the version they recorded.
 2. **An evaluator records its template.** `Evaluator` gains nullable `templateId` and
@@ -53,9 +55,11 @@ code, or a deterministic query; none runs on a langevals evaluator. Customer cop
 5. **Span slots.** A template that judges one tool call writes `{{slot:span}}` in its query. The
    request names the span (filled as an escaped quoted literal), or is refused with
    `monitor_template_needs_span`. `GET /api/monitors/template-span-names` lists the tool span names
-   the project sent in the last 7 days, read as the project; the gallery fills the slot when exactly
-   one name fits and otherwise opens the template in the editor to pick one.
-6. **Flag.** Everything rides `release_online_evaluations_editor`: with it off the template list
+   the project sent in the last 7 days, read as the project; the editor offers them to pick one.
+6. **The gallery opens, it does not turn on.** A gallery card opens its template in the editor,
+   unsaved, so a member sees what it judges and tests it before saving; nothing is ticked and
+   turned on blind. `applyTemplates` stays the bulk path for the API and agents.
+7. **Flag.** Everything rides `release_online_evaluations_editor`: with it off the template list
    is empty, and span names and turning on refuse with `monitor_templates_not_enabled`.
 
 ## Consequences
