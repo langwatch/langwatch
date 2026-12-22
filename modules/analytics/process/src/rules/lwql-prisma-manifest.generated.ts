@@ -1111,9 +1111,9 @@ export interface LwqlPrismaRows {
     readonly projectId: "String";
     readonly data: "Json";
     readonly status: "String";
-    readonly score: "Float";
+    readonly score: "Float?";
     readonly label: "String?";
-    readonly passed: "Boolean";
+    readonly passed: "Boolean?";
     readonly details: "String";
     readonly cost: "Float";
     readonly datasetSlug: "String";
@@ -3169,6 +3169,17 @@ export interface LwqlPrismaRows {
     readonly keptAt: "DateTime?";
     readonly refundedAt: "DateTime?";
     readonly depletionNoticeSentAt: "DateTime?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
+  readonly CreditPurchaseDispute: {
+    readonly id: "String";
+    readonly organizationId: "String";
+    readonly creditPurchaseId: "String";
+    readonly stripePaymentIntentId: "String";
+    readonly stripeDisputeId: "String";
+    readonly disputedAt: "DateTime";
+    readonly keptAt: "DateTime?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };

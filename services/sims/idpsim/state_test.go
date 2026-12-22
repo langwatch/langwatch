@@ -180,3 +180,30 @@ func TestLoadConfigIncludesStateDirectory(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, os.Getenv("IDPSIM_DATA_DIR"), cfg.DataDir)
 }
+
+// @scenario "The simulator's Claude keeps its signing key and settings across a restart"
+func TestStateSavedBeforeClaudeMintsAndKeepsAClaudeKey(t *testing.T) {
+	dir := t.TempDir()
+	persistentServer(t, dir, 1)
+	path := filepath.Join(dir, "state.json")
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	var saved map[string]any
+	require.NoError(t, json.Unmarshal(raw, &saved))
+	for _, tenant := range saved["tenants"].([]any) {
+		delete(tenant.(map[string]any), "claudeKey")
+	}
+	legacy, err := json.Marshal(saved)
+	require.NoError(t, err)
+	require.NotContains(t, string(legacy), "claudeKey")
+	require.NoError(t, os.WriteFile(path, legacy, 0o600))
+
+	claudeKid := func(s *Server) any {
+		keys := getJSON(t, s, "/t/1/social/claude/.well-known/jwks.json")["keys"].([]any)
+		require.Len(t, keys, 1)
+		return keys[0].(map[string]any)["kid"]
+	}
+	upgraded := claudeKid(persistentServer(t, dir, 1))
+	assert.NotEmpty(t, upgraded)
+	assert.Equal(t, upgraded, claudeKid(persistentServer(t, dir, 1)), "the minted key is saved at startup")
+}

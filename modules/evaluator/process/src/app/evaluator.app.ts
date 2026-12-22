@@ -626,7 +626,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return this.#dependencies.evaluators.update(input);
   }
 
-  /** Moves a workflow evaluator to the workflow version it names, or the published one. */
+  /** Pins a workflow evaluator to the version its workflow publishes now. */
   useWorkflowVersion(input: {
     id: string;
     projectId: string;
@@ -634,6 +634,15 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     caller?: EvaluatorCaller;
   }): Promise<Evaluator> {
     return this.#dependencies.workflowVersions.useWorkflowVersion(input);
+  }
+
+  /** Unpins a workflow evaluator, so it follows each version its workflow publishes. */
+  followLatestWorkflowVersion(input: {
+    id: string;
+    projectId: string;
+    caller?: EvaluatorCaller;
+  }): Promise<Evaluator> {
+    return this.#dependencies.workflowVersions.followLatestWorkflowVersion(input);
   }
 
   /** The workflow version a run of the workflow as an evaluator uses. */

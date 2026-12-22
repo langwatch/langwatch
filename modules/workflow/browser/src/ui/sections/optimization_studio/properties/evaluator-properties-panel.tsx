@@ -7,6 +7,7 @@ import {
   AVAILABLE_EVALUATORS,
   type EvaluatorTypes,
   evaluatorSettingsSchemaFor,
+  savedSettingsForEditing,
 } from "@langwatch/evaluator-contract";
 import type { Evaluator, Field } from "@langwatch/workflow-contract";
 import { type Node, useUpdateNodeInternals } from "@xyflow/react";
@@ -121,7 +122,10 @@ function DbEvaluatorForm({
 
   const evaluatorType = config?.evaluatorType;
   const dbName = evaluator?.name ?? "";
-  const dbSettings = useMemo(() => config?.settings ?? {}, [config?.settings]);
+  const dbSettings = useMemo(
+    () => savedSettingsForEditing({ evaluatorType, settings: config?.settings }),
+    [evaluatorType, config?.settings],
+  );
 
   const evaluatorDef = evaluatorType
     ? AVAILABLE_EVALUATORS[evaluatorType as EvaluatorTypes]
@@ -154,7 +158,9 @@ function DbEvaluatorForm({
   const localConfig = node.data.localConfig;
   const valuesRef = useRef<EvaluatorEditorValues>({
     name: localConfig?.name ?? dbName,
-    settings: localConfig?.settings ?? dbSettings,
+    settings: localConfig?.settings
+      ? savedSettingsForEditing({ evaluatorType, settings: localConfig.settings })
+      : dbSettings,
   });
   const [editorGeneration, setEditorGeneration] = useState(0);
 

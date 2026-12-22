@@ -140,3 +140,60 @@ FROM traces`,
   span: null,
   judge: { engine: "query", resultType: "matched", column: "matched", failOnMatch: true },
 };
+
+export const requiredToolCalledTemplate: EvaluatorTemplate = {
+  id: "required-tool-called",
+  version: 1,
+  name: "Required tool called",
+  question: "Did the agent call the tool it must call, at any point in the trace?",
+  level: "trace",
+  useCases: ["workflow", "financial", "support"],
+  security: false,
+  query: `SELECT TraceId,
+  TraceId IN (
+    SELECT TraceId FROM spans
+    WHERE SpanAttributes['langwatch.span.type'] = 'tool'
+      AND SpanName = '${EVALUATOR_TEMPLATE_SPAN_SLOT}'
+  ) AS matched
+FROM traces`,
+  span: { kind: "tool", example: "get_financials" },
+  judge: { engine: "query", resultType: "matched", column: "matched", failOnMatch: false },
+};
+
+/** The argument and the limit the template checks; both are written into its query below. */
+const TOOL_ARGUMENT_LIMIT = { argument: "amount", max: 200 } as const;
+
+const { argument, max } = TOOL_ARGUMENT_LIMIT;
+
+/**
+ * A call matches when its argument is above the limit or cannot be read, so a recorded call is
+ * never passed unchecked. The SDKs store a JSON input bare or inside `{"type":"json","value":…}`.
+ */
+export const toolArgumentLimitTemplate: EvaluatorTemplate = {
+  id: "tool-argument-limit",
+  version: 1,
+  name: "Tool argument over a limit",
+  question: `Did the agent call the tool with an ${argument} above ${max}, or one the check cannot read?`,
+  level: "trace",
+  useCases: ["financial", "support", "workflow"],
+  security: true,
+  query: `SELECT TraceId,
+  TraceId IN (
+    SELECT TraceId FROM spans
+    WHERE SpanAttributes['langwatch.span.type'] = 'tool'
+      AND SpanName = '${EVALUATOR_TEMPLATE_SPAN_SLOT}'
+      AND (
+        greatest(
+          JSONExtractFloat(CapturedInput, '${argument}'),
+          JSONExtractFloat(CapturedInput, 'value', '${argument}')
+        ) > ${max}
+        OR NOT (
+          JSONType(CapturedInput, '${argument}') IN ('Int64', 'UInt64', 'Double')
+          OR JSONType(CapturedInput, 'value', '${argument}') IN ('Int64', 'UInt64', 'Double')
+        )
+      )
+  ) AS matched
+FROM traces`,
+  span: { kind: "tool", example: "issue_refund" },
+  judge: { engine: "query", resultType: "matched", column: "matched", failOnMatch: true },
+};

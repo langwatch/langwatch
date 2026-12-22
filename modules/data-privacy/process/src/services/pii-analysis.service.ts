@@ -91,7 +91,11 @@ export class PiiAnalysisService {
     effectivePiiLevel?: PiiLevel | undefined;
     levelUnresolved?: true | undefined;
     spareNamesAndPlaces?: readonly boolean[] | undefined;
+    /** Per text, the listed field's key it is the whole value of; read only by the model. */
+    fields?: readonly (string | undefined)[] | undefined;
     recordKey?: string | undefined;
+    /** Per text, its record's key, when the batch holds texts of several records. */
+    recordKeys?: readonly string[] | undefined;
   }): Promise<(string | null)[]> {
     const cleared = await this.deps.model.findClearing(input);
     if (cleared) return cleared;

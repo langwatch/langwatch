@@ -201,6 +201,57 @@ describe("InternalNetworkGate", () => {
     });
   });
 
+  describe("when the operator limits internal routes to its own ranges", () => {
+    const narrowed = InternalNetworkGate.create({
+      enabled: true,
+      logger: recordingLogger(),
+      networks: ["10.20.0.0/16"],
+    });
+
+    /** @scenario "INTERNAL_ROUTES_NETWORKS limits internal routes to the operator's own ranges" */
+    it.each(["10.20.7.17", "10.20.255.1", "127.0.0.1", "::1"])(
+      "lets listed or loopback address %s through",
+      (socketAddress) => {
+        expect(
+          narrowed.handle(exchange({ path: "/api/internal/gateway/changes", socketAddress })),
+        ).toBeUndefined();
+      },
+    );
+
+    /** @scenario "INTERNAL_ROUTES_NETWORKS limits internal routes to the operator's own ranges" */
+    it.each(["10.30.5.9", "172.16.0.4", "192.168.1.4", "::ffff:10.30.5.9"])(
+      "refuses private address %s outside those ranges",
+      async (socketAddress) => {
+        const answer = narrowed.handle(
+          exchange({ path: "/api/internal/gateway/config/vk1", socketAddress }),
+        );
+
+        expect((await refusalOf(answer)).reason).toBe("internal_route_public_peer");
+      },
+    );
+
+    it("still widens with the extra networks", () => {
+      const withExtra = InternalNetworkGate.create({
+        enabled: true,
+        logger: recordingLogger(),
+        networks: ["10.20.0.0/16"],
+        extraNetworks: ["2600:1f18::/32"],
+      });
+
+      expect(
+        withExtra.handle(
+          exchange({ path: "/api/internal/gateway/changes", socketAddress: "2600:1f18:4:5::9" }),
+        ),
+      ).toBeUndefined();
+    });
+
+    it("refuses to build with an unreadable range", () => {
+      expect(() =>
+        InternalNetworkGate.create({ enabled: true, logger, networks: ["pods"] }),
+      ).toThrow("not an IPv4/IPv6 address or CIDR range: pods");
+    });
+  });
+
   describe("when the socket peer is unknown", () => {
     /** @scenario "a call whose socket peer is unknown is refused" */
     it("refuses the call", async () => {

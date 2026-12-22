@@ -282,6 +282,8 @@ app:
   internalRoutesPrivateNetworkOnly: true
   ## @param app.internalRoutesExtraNetworks [string] Comma-separated CIDR ranges added to the private set /api/internal/* answers (INTERNAL_ROUTES_EXTRA_NETWORKS). Set it to the pod range when pods use IPv6 global or non-RFC 1918 addresses (EKS IPv6, GKE dual-stack, privately used public IPv4).
   internalRoutesExtraNetworks: ""
+  ## @param app.internalRoutesNetworks [string] Comma-separated CIDR ranges that replace the private set /api/internal/* answers, loopback always included (INTERNAL_ROUTES_NETWORKS). Set it to narrow internal routes to the ranges your gateway and Langy agent run in.
+  internalRoutesNetworks: ""
 
   # Encryption key for securing sensitive credentials
   # This key is used to encrypt/decrypt stored API keys and secrets
@@ -755,8 +757,8 @@ app:
   nextAuth:
     # Authentication provider to use. This value is passed to the app verbatim
     # as AUTH_PROVIDER, so it has to be one the app recognises:
-    #   email (default), google, github, gitlab, azure-ad, auth0, okta,
-    #   cognito, onelogin, oidc
+    #   email (default), google, github, gitlab, claude, azure-ad, auth0,
+    #   okta, cognito, onelogin, oidc
     # Note that Azure AD is 'azure-ad' here while its credentials live under
     # providers.azureAd below — the first is the app's provider id, the second
     # is this chart's key for the AZURE_AD_* variables.
@@ -807,6 +809,19 @@ app:
           ## @param app.nextAuth.providers.azureAd.tenantId.value [string] Azure AD tenant ID.
           value: ""
           ## @param app.nextAuth.providers.azureAd.tenantId.secretKeyRef [object] Secret ref for Azure AD tenant ID.
+          secretKeyRef: { name: "", key: "" }
+      # Claude OAuth integration
+      ## @extra app.nextAuth.providers.claude Claude OAuth configuration.
+      claude:
+        clientId:
+          ## @param app.nextAuth.providers.claude.clientId.value [string] Claude client ID.
+          value: ""
+          ## @param app.nextAuth.providers.claude.clientId.secretKeyRef [object] Secret ref for Claude client ID.
+          secretKeyRef: { name: "", key: "" }
+        clientSecret:
+          ## @param app.nextAuth.providers.claude.clientSecret.value [string] Claude client secret.
+          value: ""
+          ## @param app.nextAuth.providers.claude.clientSecret.secretKeyRef [object] Secret ref for Claude client secret.
           secretKeyRef: { name: "", key: "" }
       # AWS Cognito OAuth integration
       ## @extra app.nextAuth.providers.cognito AWS Cognito OAuth configuration.

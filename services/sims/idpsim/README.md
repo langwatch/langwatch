@@ -164,9 +164,9 @@ served from the host root. The product's `AUTH_PROVIDER=azure-ad` hard-wires
 `https://login.microsoftonline.com`, so resolve that host to idpsim over https;
 `legacy env <t>` prints `AZURE_AD_TENANT_ID` (the GUID) instead of an issuer.
 
-### Social sign-in (Google, GitHub, GitLab, Microsoft)
+### Social sign-in (Google, GitHub, GitLab, Microsoft, Claude)
 
-Every tenant also plays the four social providers the sign-in page offers,
+Every tenant also plays the five social providers the sign-in page offers,
 under `/t/<n>/social/<provider>`, in each provider's own path layout and
 response shapes, signing in as the tenant's users. Any client id and secret
 are accepted, as for an unregistered OIDC client.
@@ -177,6 +177,7 @@ are accepted, as for an unregistered OIDC client.
 | GitHub    | `<b>`                                      | `/login/oauth/authorize`, `/login/oauth/access_token` (a form unless `Accept` asks for JSON), `/user`, `/user/emails` |
 | GitLab    | `<b>` is Better Auth's `issuer`            | `/oauth/authorize`, `/oauth/token`, `/api/v4/user`                                                                    |
 | Microsoft | `<b>` is Better Auth's `authority`         | `/<directory>/oauth2/v2.0/authorize`, `/<directory>/oauth2/v2.0/token`, `/<directory>/discovery/v2.0/keys`            |
+| Claude    | `<b>` is the issuer (no trailing slash)    | `/.well-known/openid-configuration`, `/oauth/authorize`, `/oauth/token`, `/.well-known/jwks.json` (no userinfo)       |
 
 Google and Microsoft return a signed ID token (a 21-digit Google `sub`; Entra
 v2.0 `oid`, `tid`, `ver` under the issuer `<b>/<tenant GUID>/v2.0`). GitHub and
@@ -189,6 +190,53 @@ names the provider it plays and has a **Cancel** button: that sends the client
 `error=access_denied` with its state (scripts: `cancel=1` on the authorize
 request). Every step lands in the tenant's activity feed as
 `social.<provider>.authorize|token|userinfo` (and `social.github.emails`).
+
+#### Sign in with Claude
+
+Claude is login-only OpenID Connect, and stricter than the others:
+
+- Discovery (`<b>/.well-known/openid-configuration`) advertises code flow only,
+  PKCE `S256` only, `client_secret_post` or `none`, `ES256`, `pairwise`
+  subjects and `authorization_response_iss_parameter_supported`; no
+  `userinfo_endpoint`.
+- Authorize needs `response_type=code`, `client_id`, `redirect_uri`, a `scope`
+  with `openid`, `state` and an `S256` `code_challenge`; `nonce` is echoed. With
+  no `client_id` or `redirect_uri`, or a registered client's `redirect_uri` it
+  did not register, it answers a 400 page; any other fault goes back as
+  `error` + `error_description`. Every redirect back, success or error, carries
+  `iss=<b>` (RFC 9207).
+- Token takes the client id and secret in the form body; an
+  `Authorization: Basic` header is refused with `invalid_client` (401). It
+  needs `redirect_uri` (matching) and `code_verifier`; a wrong verifier, a reused
+  code or a code another provider minted is `invalid_grant`. The answer is
+  `{access_token, token_type: "Bearer", expires_in, id_token, scope}`, no
+  refresh token.
+- The ID token is ES256, signed by a per-tenant P-256 key (kept with the
+  tenant's state) published at the JWKS: `iss`, `aud`, an opaque pairwise
+  `sub` (differs per client id), `iat`, `nbf`, `exp` (10 minutes), `jti`,
+  `auth_time`, `amr: ["pwd"]`, `nonce`, `email`, `name`, and
+  `email_verified: true`, or no `email_verified` at all for an unverified
+  address (never `false`).
+
+The cases a test drives, from the tenant page's **Users** tab (the _Sign in with
+Claude_ panel) or the control API. Each list takes addresses or user ids of the
+tenant's people; a field left out keeps its value; a reset clears them all.
+
+```bash
+# Unverified address: the ID token has no email_verified claim.
+curl -X POST localhost:5565/control/t/1/social/claude -d '{"unverified":["member@acme1.test"]}'
+# App in testing: only listed test users (at most 10) get in; the rest get access_denied.
+curl -X POST localhost:5565/control/t/1/social/claude -d '{"testing":true,"testUsers":["admin@acme1.test"]}'
+# Enterprise-managed: always access_denied, test user or not.
+curl -X POST localhost:5565/control/t/1/social/claude -d '{"enterprise":["admin@acme1.test"]}'
+# Back to live, everyone verified.
+curl -X POST localhost:5565/control/t/1/social/claude -d '{"testing":false,"testUsers":[],"unverified":[],"enterprise":[]}'
+curl localhost:5565/control/t/1/social/claude   # the current settings
+```
+
+The picker notes what Claude will do with each person and its **Decline**
+button (scripts: `cancel=1`) sends `access_denied`. The feed records
+`social.claude.authorize`, `social.claude.token` and `config.social.claude`.
 
 ## Provisioning into LangWatch
 

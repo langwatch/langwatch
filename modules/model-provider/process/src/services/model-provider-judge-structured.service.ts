@@ -25,6 +25,7 @@ import {
   judgeCostOf,
   judgePromptOf,
   type JudgePromptCache,
+  judgeTemperatureOptionOf,
   judgeUsageOf,
   unreadableMediaKindsOf,
   unsendableAudioMediaTypesOf,
@@ -152,7 +153,7 @@ export class ModelProviderJudgeStructuredService {
       // format does not (the proxy handle drops it without structured outputs), see ADR-236.
       const result = await generateText({
         model: handle,
-        ...judgePromptOf({ system: input.system, messages, ...cacheOption }),
+        ...judgePromptOf({ model, system: input.system, messages, ...cacheOption }),
         tools: {
           [VERDICT_TOOL]: tool({
             description: VERDICT_TOOL_DESCRIPTION,
@@ -162,7 +163,11 @@ export class ModelProviderJudgeStructuredService {
         toolChoice: { type: "tool", toolName: VERDICT_TOOL },
         abortSignal: judgeAbortSignal(input),
         ...(input.maxRetries === undefined ? {} : { maxRetries: input.maxRetries }),
-        ...(input.temperature === undefined ? {} : { temperature: input.temperature }),
+        ...judgeTemperatureOptionOf({
+          model,
+          temperature: input.temperature,
+          deterministic: input.deterministic,
+        }),
       });
       const verdict = result.toolCalls.find((call) => call.toolName === VERDICT_TOOL);
       const hourWrites = hourCacheWritesOf(result.usage.raw);
