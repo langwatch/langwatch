@@ -7,17 +7,23 @@ import { uppercaseFirstLetter } from "@langwatch/design-system/string-casing";
  */
 
 /**
- * `evaluations.evaluation_passed` names are query values, not display copy:
- * `unknown` covers three populations (score-only, still-processing, errored),
- * so it stays deliberately vague. Splitting it is a backend fix (#5080).
+ * `evaluations.evaluation_passed` names are query values, not display copy. Each result state
+ * has its own bucket; `unknown` holds only processed results with no verdict (score-only).
  */
 const VERDICT_LABELS: Record<string, string> = {
   passed: "Evaluation Passed",
   failed: "Evaluation Failed",
   unknown: "No verdict",
+  error: "Errored",
+  processing: "Processing",
+  skipped: "Skipped",
 };
 
 const GROUP_BY_WITH_VERDICT_LABELS = "evaluations.evaluation_passed";
+
+/** Results with no label (or an empty one) share the `unknown` bucket. */
+const GROUP_BY_LABEL = "evaluations.evaluation_label";
+export const NO_LABEL_LABEL = "No label";
 
 /** The query buckets by topic id; the topic's stored name is the label, as in Top Topics. */
 const GROUP_BY_TOPIC = "topics.topics";
@@ -69,6 +75,9 @@ export const formatSeriesGroupName = (input: SeriesGroupNameInput): string => {
     // exactly the "evaluation passed unknown" string this replaces.
     const verdict = VERDICT_LABELS[groupKey === "" ? "unknown" : groupKey];
     if (verdict) return verdict;
+  }
+  if (groupBy === GROUP_BY_LABEL && (groupKey === "" || groupKey === "unknown")) {
+    return NO_LABEL_LABEL;
   }
 
   // An empty group key still names a bucket, so it is labelled rather than

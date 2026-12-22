@@ -1,0 +1,39 @@
+Feature: An own decision model's provider usage reaches the spend ledger even when the ledger fails
+  An organization judging with its own decision model writes the provider tokens
+  each call used to the gateway spend ledger as instant_eval_decision_model spend
+  (ADR-193). The provider has already answered and billed the call, so the verdict
+  never fails on a ledger error. A write that throws is handed to the worker,
+  which retries it until it lands or ends dead in the outbox where an operator
+  sees it. A refusal no retry can change (no spend pipeline, no team to bill) is
+  logged with every figure and not retried. A hand-off that fails too, or misses
+  its 5 second bound, is logged with every figure; a late send can still land.
+  The request id names the call's retry key and the model, so a retry is one row.
+
+  @unit @regression
+  Scenario: An own decision model usage write that fails once is retried and recorded exactly once
+    Given an own decision model call whose first ledger write fails
+    When the classification answers
+    Then the usage is handed to the worker under its request id
+    And the worker's retry writes it to the ledger
+    And a second delivery of the hand-off writes nothing more
+
+  @unit @integration @regression
+  Scenario: An own decision model usage write that keeps failing ends dead in the outbox, not dropped
+    Given an own decision model call whose every ledger write fails
+    When the worker's retries run out
+    Then the outbox message for its request id is dead, with every figure it carried
+    And it is written once an operator redrives it after the ledger is back
+
+  @unit
+  Scenario: Own decision model usage the ledger refuses for good is logged once, not retried
+    Given a deployment with no spend pipeline, or a project with no team to bill
+    When an own decision model's usage is written, by the call or by a handed-off retry
+    Then nothing more is handed to the worker and no retry is scheduled
+    And the usage is logged as not written to the ledger, with every figure it carried
+
+  @unit
+  Scenario: Own decision model usage the hand-off cannot take either is logged with every figure
+    Given a ledger write that fails and a hand-off that fails too or does not answer within 5 seconds
+    When the classification answers
+    Then the call returns after waiting on the hand-off at most 5 seconds
+    And the usage is logged as not written to the ledger, with every figure it carried

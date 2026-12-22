@@ -1621,7 +1621,7 @@ func credentialToBifrostKey(cred domain.Credential, provider bfschemas.ModelProv
 		// only "endpoint" left every Azure scenario/playground call dispatching
 		// with an empty endpoint → Bifrost "endpoint not set" (#5760). Mirrors the
 		// dual-name tolerance credBaseURL already applies to vLLM.
-		endpoint := credExtra(cred, "endpoint", "api_base")
+		endpoint := azureResourceEndpoint(credExtra(cred, "endpoint", "api_base"))
 		// bifrost v1.5 dropped the per-key api-version field; the Azure
 		// provider now injects its own and a caller-supplied override is
 		// no longer forwarded (see the warning below).

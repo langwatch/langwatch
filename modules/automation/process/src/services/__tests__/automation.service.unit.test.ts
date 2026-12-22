@@ -188,6 +188,9 @@ class Triggers extends TriggerRepository {
   findClaimedTraceIds() {
     return Promise.resolve(new Set<string>());
   }
+  findLapsedSends() {
+    return Promise.resolve(new Map<string, number>());
+  }
   eraseSendsOfTraces() {
     return Promise.resolve(0);
   }

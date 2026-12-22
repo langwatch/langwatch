@@ -100,6 +100,24 @@ describe("sorting result rows", () => {
     ).toEqual(["2", "10"]);
   });
 
+  /** @scenario "A row's cost sort counts its evaluations, as its badge does" */
+  it("sorts a target by its cost plus its evaluations' cost, rows with no cost last", () => {
+    const rows = [
+      row({ id: "a", cost: 0.002, evaluations: [evaluator({ cost: 0.02 })] }),
+      row({ id: "b", cost: 0.01, evaluations: [evaluator({ cost: 0.001 })] }),
+      row({ id: "c" }),
+    ];
+
+    expect(
+      apply(
+        rows,
+        view({
+          sort: { column: { kind: "target", targetId: "t1" }, field: "cost", direction: "asc" },
+        }),
+      ),
+    ).toEqual(["b", "a", "c"]);
+  });
+
   /** @scenario "A target column sorts by output, cost, duration or an evaluator's score" */
   it("sorts a target by cost and by an evaluator's score", () => {
     const rows = [

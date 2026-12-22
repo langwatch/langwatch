@@ -74,7 +74,10 @@ import { PiiRedactionModelService } from "../services/pii-redaction-model.servic
 import { PiiRedactionOutcomeTallyService } from "../services/pii-redaction-outcome-tally.service.ts";
 import { PiiRedactionPayerService } from "../services/pii-redaction-payer.service.ts";
 import { DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH } from "../services/pii-redaction-policy.service.ts";
-import { PiiRedactionSpendService } from "../services/pii-redaction-spend.service.ts";
+import {
+  PiiRedactionSpendService,
+  PiiRedactionSpendNotConnectedError,
+} from "../services/pii-redaction-spend.service.ts";
 import { PresidioRedactionService } from "../services/presidio-redaction.service.ts";
 
 /** A project's place in the organization chain, plus the name it renders under. */
@@ -247,7 +250,9 @@ export class DataPrivacyModule implements DataPrivacyApi {
       requestIdKey: requestIdKey.kind === "keyed" ? requestIdKey.key : void 0,
       recordSpendPriced: async (fact) => {
         if (!spendCommands.current) {
-          throw new Error("the PII redaction spend pipeline is not connected");
+          throw new PiiRedactionSpendNotConnectedError(
+            "the PII redaction spend pipeline is not connected",
+          );
         }
         await spendCommands.current.recordSpendPriced.send(fact);
       },
@@ -516,6 +521,20 @@ export class DataPrivacyModule implements DataPrivacyApi {
       span: input.span,
       resource: input.resource,
       piiRedactionLevel: input.piiRedactionLevel,
+      tenantId: createTenantId(input.tenantId),
+    });
+  }
+
+  async redactSpans(input: {
+    spans: {
+      span: OtlpSpan;
+      resource: OtlpResource | null;
+      piiRedactionLevel: DataPrivacyPiiRedactionLevel;
+    }[];
+    tenantId: string;
+  }): Promise<void> {
+    await this.#redaction.redactSpans({
+      spans: input.spans,
       tenantId: createTenantId(input.tenantId),
     });
   }
