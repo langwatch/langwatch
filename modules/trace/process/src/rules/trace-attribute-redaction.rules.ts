@@ -73,9 +73,8 @@ function redactMatched({
   const placeholder = redactedPlaceholder(rule.visibleTo);
   const identityKeys = rule.identityKeys ?? [];
   if (!isPlainObject(value)) return placeholder;
-  if (!Object.keys(value).some((key) => identityKeys.includes(`${path}.${key}`))) {
-    return placeholder;
-  }
+  const hasIdentity = Object.keys(value).some((key) => identityKeys.includes(`${path}.${key}`));
+  if (!hasIdentity) return placeholder;
 
   return Object.fromEntries(
     Object.entries(value).map(([key, item]) => {
