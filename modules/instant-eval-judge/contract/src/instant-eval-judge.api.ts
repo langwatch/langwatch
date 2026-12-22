@@ -264,6 +264,8 @@ export interface InstantEvalJudgeSpendRecord {
   readonly requestId: string;
   /** Input tokens the classifier billed for. Zero records nothing. */
   readonly inputTokens: number;
+  /** Output tokens the classifications reported: stored on the row, never priced. */
+  readonly outputTokens?: number;
   /** The summed cost of routed calls, priced for the routed tokens instead of the rate. */
   readonly costNanoUsd?: number;
   /** The input tokens `costNanoUsd` covers; absent or zero, the spend is unrouted. */
