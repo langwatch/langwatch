@@ -66,6 +66,18 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens the online evaluations list
       Then its last seven days read "8 traces failed with an error"
 
+    @integration
+    Scenario: An evaluation whose runs were all skipped says why instead of waiting for traces
+      Given a conversation-level evaluation whose 12 runs this week were all skipped as nothing to judge
+      When the viewer opens the online evaluations list
+      Then its last seven days read "All 12 conversations skipped: nothing to judge"
+
+    @unit
+    Scenario: A skip reason the list does not know reads as skipped without a reason
+      Given an evaluation whose 3 runs this week were all skipped for a reason with no plain words
+      When the viewer opens the online evaluations list
+      Then its last seven days read "All 3 traces skipped"
+
     @unit
     Scenario: Counts name conversations for a conversation-level evaluation
       Given a conversation-level evaluation whose one run errored

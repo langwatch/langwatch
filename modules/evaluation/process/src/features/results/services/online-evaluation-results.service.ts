@@ -113,35 +113,75 @@ export class OnlineEvaluationResultsService {
     });
     const byMonitor = groupBy({ buckets, keyOf: (bucket) => bucket.monitorId });
 
+    const evaluations = monitors.map((monitor) => {
+      const monitorBuckets = byMonitor.get(monitor.id) ?? [];
+      const counts = sumCounts(monitorBuckets);
+      const totals = totalsOf({ counts, labelsShown: SUMMARY_LABELS_SHOWN });
+      const over = activeDays({
+        startMs: window.start,
+        endMs: window.end,
+        createdAtMs: monitor.createdAt.getTime(),
+      });
+      const cappedUntil = monitor.cappedUntil?.getTime() ?? null;
+      return {
+        monitorId: monitor.id,
+        metric: metricOf(totals),
+        totals,
+        days: pointsOver({
+          starts: days,
+          buckets: monitorBuckets,
+          labelsShown: SUMMARY_LABELS_SHOWN,
+        }),
+        runsPerDay: totals.runs / over,
+        costPerDayUsd: totals.costUsd === null ? null : totals.costUsd / over,
+        ...promptCacheShareFieldOf(counts),
+        cappedUntil: cappedUntil !== null && cappedUntil > nowMs ? cappedUntil : null,
+        lastRunAt: Number.isFinite(counts.lastRunAt) ? counts.lastRunAt : null,
+      };
+    });
     return {
       window: { ...window, timeZone },
-      evaluations: monitors.map((monitor) => {
-        const monitorBuckets = byMonitor.get(monitor.id) ?? [];
-        const counts = sumCounts(monitorBuckets);
-        const totals = totalsOf({ counts, labelsShown: SUMMARY_LABELS_SHOWN });
-        const over = activeDays({
-          startMs: window.start,
-          endMs: window.end,
-          createdAtMs: monitor.createdAt.getTime(),
-        });
-        const cappedUntil = monitor.cappedUntil?.getTime() ?? null;
-        return {
-          monitorId: monitor.id,
-          metric: metricOf(totals),
-          totals,
-          days: pointsOver({
-            starts: days,
-            buckets: monitorBuckets,
-            labelsShown: SUMMARY_LABELS_SHOWN,
+      evaluations: await Promise.all(
+        evaluations.map(async (summary, index) => ({
+          ...summary,
+          topSkipReason: await this.topSkipReasonOf({
+            projectId,
+            window,
+            monitor: monitors[index],
+            totals: summary.totals,
           }),
-          runsPerDay: totals.runs / over,
-          costPerDayUsd: totals.costUsd === null ? null : totals.costUsd / over,
-          ...promptCacheShareFieldOf(counts),
-          cappedUntil: cappedUntil !== null && cappedUntil > nowMs ? cappedUntil : null,
-          lastRunAt: Number.isFinite(counts.lastRunAt) ? counts.lastRunAt : null,
-        };
-      }),
+        })),
+      ),
     };
+  }
+
+  /** Why an evaluation skipped everything it ran, read only for one that judged nothing. */
+  private async topSkipReasonOf({
+    projectId,
+    window,
+    monitor,
+    totals,
+  }: {
+    projectId: string;
+    window: { start: number; end: number };
+    monitor: Awaited<ReturnType<MonitorApi["list"]>>[number] | undefined;
+    totals: { runs: number; errors: number; skipped: number };
+  }): Promise<string | null> {
+    if (!monitor || totals.runs > 0 || totals.errors > 0 || totals.skipped === 0) return null;
+    const reasons = await this.deps.repository
+      .findFailureReasons({
+        tenantId: projectId,
+        startMs: window.start,
+        endMs: window.end,
+        monitorId: monitor.id,
+        limit: 1,
+        byConversation: countsLatestPerConversation(monitor),
+      })
+      .catch((error: unknown) => {
+        logger.warn({ error, monitorId: monitor.id }, "could not read the skip reason");
+        return [];
+      });
+    return reasons.find((reason) => reason.status === "skipped")?.message ?? null;
   }
 
   /** One monitor over the window, its chart split by version and its score spread. */

@@ -184,6 +184,25 @@ describe("OnlineEvaluationResultsService", () => {
       expect(evaluations.map((summary) => summary.lastRunAt)).toEqual([yesterday, null]);
     });
 
+    /** @scenario "The list reads why an evaluation skipped everything only when it judged nothing" */
+    it("carries the most common skip only for an evaluation that judged nothing", async () => {
+      const nothing = "Instant Evals skipped this evaluation: nothing_to_judge";
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "skipping" }), monitor({ id: "judging" })],
+        runs: [
+          run({ evaluatorId: "skipping", status: "skipped", details: nothing }),
+          run({ evaluatorId: "skipping", status: "skipped", details: nothing }),
+          run({ evaluatorId: "skipping", status: "skipped", details: "Too long." }),
+          run({ evaluatorId: "judging", status: "skipped", details: nothing }),
+          run({ evaluatorId: "judging", passed: true }),
+        ],
+      });
+
+      const { evaluations } = await service.listSummaries({ projectId: PROJECT });
+
+      expect(evaluations.map((summary) => summary.topSkipReason)).toEqual([nothing, null]);
+    });
+
     /** @scenario "A caller without cost:view reads every cost as null" */
     it("nulls the list's and the Results tab's costs for a viewer without cost:view", async () => {
       const { service } = await serviceOver({

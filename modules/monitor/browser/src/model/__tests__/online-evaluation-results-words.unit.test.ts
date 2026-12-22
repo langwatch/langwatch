@@ -144,6 +144,39 @@ describe("resultOf", () => {
       expect(resultOf({ metric: null, totals: totals() }).text).toBe("Waiting for traces");
     });
   });
+
+  describe("given runs that were all skipped as nothing to judge", () => {
+    it("says every conversation was skipped and why, instead of waiting for traces", () => {
+      const result = resultOf({
+        metric: null,
+        totals: totals({ skipped: 12 }),
+        level: "thread",
+        skipReason: "Instant Evals skipped this evaluation: nothing_to_judge",
+      });
+
+      expect(result.text).toBe("All 12 conversations skipped: nothing to judge");
+      expect(result.waiting).toBe(false);
+    });
+  });
+
+  describe("given runs that were all skipped for a reason with no plain words", () => {
+    /** @scenario "A skip reason the list does not know reads as skipped without a reason" */
+    it("says they were skipped without naming the reason", () => {
+      const result = resultOf({
+        metric: null,
+        totals: totals({ skipped: 3 }),
+        skipReason: "The trace had no output to judge.",
+      });
+
+      expect(result.text).toBe("All 3 traces skipped");
+    });
+
+    it("reads one skip without 'All'", () => {
+      expect(resultOf({ metric: null, totals: totals({ skipped: 1 }) }).text).toBe(
+        "1 trace skipped",
+      );
+    });
+  });
 });
 
 describe("costWordsOf", () => {

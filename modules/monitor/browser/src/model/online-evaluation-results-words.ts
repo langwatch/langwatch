@@ -254,15 +254,46 @@ export type WeekResult = {
 /** Labels have no verdict, so one neutral colour; red is kept for answers marked as failing. */
 const NEUTRAL = "fg.subtle";
 
+/** Plain words for the skips a stored skip text names by its code; null for any other text. */
+const SKIP_REASON_WORDS: Readonly<Record<string, string>> = {
+  nothing_to_judge: "nothing to judge",
+  classifier_input_too_large: "too long to judge",
+  guardrail_stream_chunk: "only part of a streamed reply",
+};
+
+/** A stored skip text in plain words, when it names a skip we know; null otherwise. */
+export function skipReasonWordsOf(message: string | null | undefined): string | null {
+  const code = message?.match(/skipped this evaluation: ([a-z_]+)\s*$/)?.[1];
+  return code ? (SKIP_REASON_WORDS[code] ?? null) : null;
+}
+
+/** "All 12 conversations skipped: nothing to judge"; "1 trace skipped" without a known reason. */
+function allSkippedWordsOf({
+  skipped,
+  level,
+  skipReason,
+}: {
+  skipped: number;
+  level: string | undefined;
+  skipReason: string | null | undefined;
+}): string {
+  const counted = judgedCountOf({ value: skipped, level });
+  const head = skipped === 1 ? `${counted} skipped` : `All ${counted} skipped`;
+  const words = skipReasonWordsOf(skipReason);
+  return words ? `${head}: ${words}` : head;
+}
+
 /** A score or label window, else what the runs did without a verdict. */
 function scoreOrLabelOf({
   metric,
   totals,
   level,
+  skipReason,
 }: {
   metric: ResultMetric;
   totals: OnlineEvaluationResultTotals;
   level: string | undefined;
+  skipReason: string | null | undefined;
 }): WeekResult {
   if (metric === "score" && totals.meanScore !== null) {
     const inRange = totals.meanScore >= 0 && totals.meanScore <= 1;
@@ -287,6 +318,13 @@ function scoreOrLabelOf({
       waiting: false,
     };
   }
+  if (totals.skipped > 0) {
+    return {
+      text: allSkippedWordsOf({ skipped: totals.skipped, level, skipReason }),
+      bar: [],
+      waiting: false,
+    };
+  }
   return { text: "Waiting for traces", bar: [], waiting: true };
 }
 
@@ -299,12 +337,15 @@ export function resultOf({
   totals,
   matches,
   level,
+  skipReason,
 }: {
   metric: ResultMetric;
   totals: OnlineEvaluationResultTotals;
   matches?: MatchReading | undefined;
   /** The evaluation's level, so counts name traces or conversations. */
   level?: string | undefined;
+  /** The stored text of the most common skip, for a window that skipped everything. */
+  skipReason?: string | null | undefined;
 }): WeekResult {
   const reading = matchReadingFor({ totals, matches });
   if (metric === "pass_rate" && reading) {
@@ -331,7 +372,7 @@ export function resultOf({
       waiting: false,
     };
   }
-  return scoreOrLabelOf({ metric, totals, level });
+  return scoreOrLabelOf({ metric, totals, level, skipReason });
 }
 
 /** The result's headline figure on the Results tab; a deterministic one leads with its matches. */
