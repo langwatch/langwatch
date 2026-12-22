@@ -608,6 +608,30 @@ describe("toScenarioEvaluationResult", () => {
     );
   });
 
+  /** @scenario "A processed result with neither a pass nor a score is recorded as skipped" */
+  it("records a result with no pass and no score as skipped, never as scored", () => {
+    const result = toScenarioEvaluationResult({
+      ...base,
+      result: processed({ details: "nothing to compare" }),
+    });
+    expect(result).toEqual({
+      evaluatorId: "eval-1",
+      name: "Judge",
+      required: false,
+      status: "skipped",
+      details: "nothing to compare",
+    });
+    expect("score" in result).toBe(false);
+  });
+
+  it("keeps a category result that carries only a label as scored", () => {
+    const result = toScenarioEvaluationResult({
+      ...base,
+      result: processed({ label: "refund" }),
+    });
+    expect(result).toMatchObject({ status: "scored", label: "refund" });
+  });
+
   /** @scenario "A result with no label and no details is recorded without them" */
   it("leaves out a label and details the runner spelled as null", () => {
     const result = toScenarioEvaluationResult({
