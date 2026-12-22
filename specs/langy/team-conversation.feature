@@ -529,6 +529,13 @@ Feature: Team and private Langy conversations
       And the answer's text keeps arriving live for the person who pressed Stop
 
     @unit
+    Scenario: A timed-out Stop keeps the earlier answer on a tab not yet showing the turn
+      Given a team member's tab has picked up a teammate's running answer it is not showing yet
+      When asking membership does not answer within a few seconds while they stop the answer
+      Then the earlier answer stays on their screen
+      And their tab picks up the running answer as any tab that was not showing it does
+
+    @unit
     Scenario: An authz outage still lists a person's private conversations
       Given a person with a private conversation and a team conversation in the project
       When asking their membership fails while they list their conversations

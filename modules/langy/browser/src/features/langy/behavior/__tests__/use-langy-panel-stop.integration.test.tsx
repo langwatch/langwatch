@@ -244,7 +244,52 @@ describe("useLangyPanelStop settling a stopped turn", () => {
       expect(resumeStream).toHaveBeenCalledTimes(1);
     });
 
+    /** @scenario "A timed-out Stop keeps the earlier answer on a tab not yet showing the turn" */
+    it("leaves an adopted turn that attached during the check to its own stream", async () => {
+      startStoppedTurn();
+      const resumeStream = vi.fn(async () => {});
+      const resumedTurnIdRef = { current: null as string | null };
+      const { result } = renderHook(() =>
+        useLangyPanelStop({
+          projectId: "proj-1",
+          foldInFlightTurnId: null,
+          stop: async () => {},
+          dispatchedTurnIdRef: { current: null },
+          resumedTurnIdRef,
+          resumeStream,
+        }),
+      );
+
+      act(() => result.current());
+      // The transcript lands and the adopted-turn resume attaches before the refusal.
+      resumedTurnIdRef.current = "turn-1";
+      await refuseStop(timedOut);
+
+      expect(resumeStream).not.toHaveBeenCalled();
+    });
+
     /** @scenario "A membership check that does not answer in time asks the person to stop again" */
+    it("reattaches a tab that had already picked up the turn, once", async () => {
+      startStoppedTurn();
+      const resumeStream = vi.fn(async () => {});
+      const { result } = renderHook(() =>
+        useLangyPanelStop({
+          projectId: "proj-1",
+          foldInFlightTurnId: null,
+          stop: async () => {},
+          dispatchedTurnIdRef: { current: null },
+          resumedTurnIdRef: { current: "turn-1" },
+          resumeStream,
+        }),
+      );
+
+      act(() => result.current());
+      await refuseStop(timedOut);
+
+      expect(resumeStream).toHaveBeenCalledTimes(1);
+    });
+
+    /** @scenario "A timed-out Stop keeps the earlier answer on a tab not yet showing the turn" */
     it("keeps the earlier answer when the adopted turn is not on screen yet", async () => {
       startStoppedTurn();
       const reconnectToStream = vi.fn(async () => replayFromTurnStart());

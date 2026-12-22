@@ -99,6 +99,10 @@ export function useLangyPanelStop({
   // would kill the very request about to answer with the ids this stop needs.
   const dispatchStop = useCallback(
     (target: StopTarget) => {
+      // Read at the press: an adopted-turn resume that attaches during the check
+      // is not ours to redo.
+      const streamedHere =
+        dispatchedTurnIdRef.current === target.turnId || resumedTurnIdRef.current === target.turnId;
       void stop();
       useLangyDevLog.getState().recordOutbound("stop", `stop turn ${target.turnId}`, {
         conversationId: target.conversationId,
@@ -137,15 +141,7 @@ export function useLangyPanelStop({
               conversationId: target.conversationId,
             });
           },
-          (error: unknown) =>
-            abandonRefusedStop({
-              error,
-              target,
-              streamedHere:
-                dispatchedTurnIdRef.current === target.turnId ||
-                resumedTurnIdRef.current === target.turnId,
-              resumeStream,
-            }),
+          (error: unknown) => abandonRefusedStop({ error, target, streamedHere, resumeStream }),
         );
     },
     [stop, dispatchedTurnIdRef, resumedTurnIdRef, resumeStream, stopTurn, utils],
