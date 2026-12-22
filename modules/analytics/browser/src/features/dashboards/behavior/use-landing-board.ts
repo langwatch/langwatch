@@ -1,13 +1,14 @@
 /**
- * `/[project]/dashboards` opens My dashboard, made and starred when missing. A member who may
- * not make boards (Lite) opens the first board listed, else the first From LangWatch board.
- * The ref keeps a re-run effect (strict mode) from making a second.
+ * `/[project]/dashboards` opens My dashboard, made and starred when missing. Who may not make one
+ * (Lite, or not the personal project's owner) opens the first board listed, else the first From
+ * LangWatch board. The ref keeps a re-run effect (strict mode) from making a second.
  */
 
 import { useEffect, useRef } from "react";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
 import { useAnalyticsHost } from "../../../model/analytics-host.ts";
+import { isAnotherMembersProject } from "../../../model/analytics-personal-project.ts";
 import {
   curatedBoardPath,
   dashboardsPath,
@@ -27,14 +28,23 @@ export function useLandingBoard() {
   const userId = host.userId();
   const { projectSlug, isLoading, loadError } = saved;
   const myId = myDashboardId({ boards: saved.boards, userId });
-  const mayCreate = host.hasPermission("analytics:create");
+  // The shell reads this same graph to place the project in view, so it is normally cached.
+  const scopeGraph = analyticsApi.organization.getScopeGraph.useQuery({});
+  const holdsCreate = host.hasPermission("analytics:create");
+  const mayCreate =
+    holdsCreate && !isAnotherMembersProject({ graph: scopeGraph.data ?? [], projectId, userId });
+  // Whose project it is only decides whether to make a board; a My dashboard opens either way.
+  const awaitsOwner =
+    holdsCreate && myId === void 0 && scopeGraph.data === void 0 && !scopeGraph.isError;
   const firstListed = saved.boards[0]?.id ?? saved.organizationBoards[0]?.id;
   const landingId = myId ?? (mayCreate ? void 0 : firstListed);
   const firstCurated = CURATED_BOARDS[0]?.templateId;
   const { mutate: createBoard } = create;
 
   useEffect(() => {
-    if (!projectSlug || isLoading || loadError || userId === void 0) return;
+    const knowsWhatToOpen =
+      projectSlug && !isLoading && !loadError && userId !== void 0 && !awaitsOwner;
+    if (!knowsWhatToOpen) return;
     if (landingId !== void 0) {
       host.navigate(dashboardsPath({ projectSlug, dashboardId: landingId }), { replace: true });
       return;
@@ -66,6 +76,7 @@ export function useLandingBoard() {
     landingId,
     firstCurated,
     mayCreate,
+    awaitsOwner,
     createBoard,
   ]);
 

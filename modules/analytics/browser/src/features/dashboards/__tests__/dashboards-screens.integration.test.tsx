@@ -43,12 +43,23 @@ const listed = ({
   updatedAt: new Date("2026-01-01"),
 });
 
-/** Answers the board list, a create and the star writes; every call is kept. */
-function boardsServer(boards: ReturnType<typeof listed>[]) {
+/** The scope graph placing the project in view in a team, or in a member's personal project. */
+const graphOf = (personalOf: string | null) => [
+  {
+    teams: [{ isPersonal: personalOf !== null, personalOf, projects: [{ id: "proj-1" }] }],
+  },
+];
+
+/** Answers the board list, whose project it is, a create and the star writes; keeps every call. */
+function boardsServer(
+  boards: ReturnType<typeof listed>[],
+  { graph = Promise.resolve(graphOf(null)) }: { graph?: Promise<unknown> } = {},
+) {
   const state = { boards: [...boards], calls: [] as UiProcedureCall[] };
   const answer = (call: UiProcedureCall): Promise<unknown> => {
     state.calls.push(call);
     if (call.path === "boards.getAll") return Promise.resolve([...state.boards]);
+    if (call.path === "organization.getScopeGraph") return graph;
     if (call.path === "boards.create") {
       const created = listed({ id: "board-new", name: (call.input as { name: string }).name });
       state.boards.push(created);
@@ -264,6 +275,75 @@ describe("the Dashboards screens", () => {
         );
         expect(screen.queryByTestId("dashboards-none-to-open")).toBeNull();
         expect(server.state.calls.map(({ path }) => path)).not.toContain("boards.create");
+      });
+    });
+
+    describe("when an admin opens a colleague's personal project", () => {
+      const COLLEAGUES = graphOf("user-2");
+
+      /** @scenario "AC160h An admin in a colleague's personal project lands on a board, making none" */
+      it.each([
+        {
+          given: "the first board listed",
+          boards: [listed({ id: "shared", name: "Shared", createdById: "user-2" })],
+          opens: "/test-project/dashboards/shared",
+        },
+        {
+          given: "the first From LangWatch board when none is listed",
+          boards: [],
+          opens: "/test-project/dashboards/curated/release",
+        },
+      ])("opens $given, making none", async ({ boards, opens }) => {
+        const server = boardsServer(boards, { graph: Promise.resolve(COLLEAGUES) });
+        const host = hostOpening({ flags: FLAG_ON });
+        renderDashboards({ element: <DashboardsIndexScreen />, host, answer: server.answer });
+
+        await waitFor(() => expect(host.navigations).toEqual([opens]));
+        expect(server.state.calls.map(({ path }) => path)).not.toContain("boards.create");
+      });
+
+      /** @scenario "AC160h An admin in a colleague's personal project lands on a board, making none" */
+      it("neither makes nor opens a board until it knows whose project it is", async () => {
+        let answerGraph: (graph: unknown) => void = () => void 0;
+        const graph = new Promise<unknown>((resolve) => {
+          answerGraph = resolve;
+        });
+        const server = boardsServer([listed({ id: "shared", createdById: "user-2" })], { graph });
+        const host = hostOpening({ flags: FLAG_ON });
+        const { queryClient } = renderDashboards({
+          element: <DashboardsIndexScreen />,
+          host,
+          answer: server.answer,
+        });
+
+        // Only the graph is still being read: the board list has landed.
+        await waitFor(() => {
+          expect(server.state.calls.map(({ path }) => path)).toContain("boards.getAll");
+          expect(queryClient.isFetching()).toBe(1);
+        });
+        expect(host.navigations).toEqual([]);
+        expect(server.state.calls.map(({ path }) => path)).not.toContain("boards.create");
+
+        answerGraph(COLLEAGUES);
+        await waitFor(() => expect(host.navigations).toEqual(["/test-project/dashboards/shared"]));
+        expect(server.state.calls.map(({ path }) => path)).not.toContain("boards.create");
+      });
+    });
+
+    describe("when the owner opens their own personal project with no My dashboard", () => {
+      /** @scenario "AC160i The owner of a personal project still gets My dashboard made there" */
+      it("makes My dashboard and opens it", async () => {
+        const server = boardsServer([listed({ id: "shared", name: "Shared" })], {
+          graph: Promise.resolve(graphOf("user-1")),
+        });
+        const host = hostOpening({ flags: FLAG_ON });
+        renderDashboards({ element: <DashboardsIndexScreen />, host, answer: server.answer });
+
+        await waitFor(() =>
+          expect(host.navigations).toEqual(["/test-project/dashboards/board-new"]),
+        );
+        const paths = server.state.calls.map(({ path }) => path);
+        expect(paths.filter((path) => path === "boards.create")).toHaveLength(1);
       });
     });
 

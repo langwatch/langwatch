@@ -242,9 +242,9 @@ export class DashboardAccessService {
   }
 
   /**
-   * The projects of these boards that are the viewer's own personal project and hold a board a
-   * key naming nobody made: there the viewer reaches those boards as the owner. Asks the project
-   * peer only when there are some.
+   * The projects of these boards that are the viewer's own personal project and hold an Only me
+   * board a key naming nobody made: there the viewer reaches those boards as the owner. Asks the
+   * project peer only when there are some: ownership decides nothing at a wider scope.
    */
   async findViewersKeyBoardProjects({
     boards,
@@ -254,7 +254,9 @@ export class DashboardAccessService {
     viewer: DashboardViewer | undefined;
   }): Promise<ReadonlySet<string>> {
     if (viewer === undefined) return new Set();
-    const keyBoards = boards.filter(isAuthorlessKeyBoard);
+    const keyBoards = boards.filter(
+      (board) => board.scope === "PRIVATE" && isAuthorlessKeyBoard(board),
+    );
     const projectIds = [...new Set(keyBoards.map((board) => board.projectId))];
     const personal = await this.#personalOwners(projectIds);
     const owned = [...personal].filter(([, ownerUserId]) => ownerUserId === viewer.userId);

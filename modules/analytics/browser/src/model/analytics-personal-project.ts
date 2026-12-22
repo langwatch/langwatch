@@ -46,6 +46,29 @@ export function projectWorkspace({
 }
 
 /**
+ * Whether the project is another member's personal one, where only its owner makes boards; false
+ * until the graph names it.
+ */
+export function isAnotherMembersProject({
+  graph,
+  projectId,
+  userId,
+}: {
+  graph: AnalyticsScopeGraph;
+  projectId: string | undefined;
+  userId: string | undefined;
+}): boolean {
+  return graph
+    .flatMap((organization) => organization.teams)
+    .some(
+      (team) =>
+        team.isPersonal &&
+        team.personalOf !== userId &&
+        team.projects.some((project) => project.id === projectId),
+    );
+}
+
+/**
  * The member's own personal project in the organization, where their coding agents' data is;
  * null when they have none there. An admin also sees other members' personal teams: never those.
  */

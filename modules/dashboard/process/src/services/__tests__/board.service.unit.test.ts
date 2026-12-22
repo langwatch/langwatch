@@ -3,6 +3,8 @@
  * the Prisma ones are the twins of. Spec: dashboards-v2.feature.
  */
 import { DashboardNotFoundError, MY_DASHBOARD_NAME } from "@langwatch/dashboard-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -359,6 +361,39 @@ describe("BoardService", () => {
         ),
         reports: (await reportsIds(reports)).includes(legacy.id),
       }).toEqual({ deleted: "dashboard_not_found", reports: true });
+    });
+  });
+
+  describe("given a board a key that names nobody made at Project in a team project", () => {
+    it("opens it for a member without looking up the project", async () => {
+      const directory = createDashboardTestProjects();
+      const lookups: (readonly string[])[] = [];
+      const projects = createApiFixture<ProjectApi>({
+        ...directory,
+        listNamesByIds: (input) => {
+          lookups.push(input.projectIds);
+          return directory.listNamesByIds(input);
+        },
+      });
+      const { access, service } = serviceWith({ projects });
+      const made = await service.createBoard({
+        projectId: PROJECT,
+        name: "Key's",
+        createdByApiKeyId: "key-1",
+      });
+      lookups.length = 0;
+
+      const opened = await access.getWritable({
+        projectId: PROJECT,
+        dashboardId: made.id,
+        viewer: { userId: "member-1" },
+      });
+
+      expect({ opened: opened.id, scope: opened.scope, lookups }).toEqual({
+        opened: made.id,
+        scope: "PROJECT",
+        lookups: [],
+      });
     });
   });
 

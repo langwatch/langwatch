@@ -1483,6 +1483,21 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     Then "Ready to ship?", the first From LangWatch board, opens
     And no board is made, and no "no dashboards" page shows
 
+  # Only its owner may make a board in a personal project, whatever an admin's role grants.
+  @integration
+  Scenario: AC160h An admin in a colleague's personal project lands on a board, making none
+    Given a colleague's personal project, and an admin with analytics:create and no My dashboard there
+    When the admin opens /[project]/dashboards
+    Then the first board listed opens, or "Ready to ship?" when none is listed
+    And no board is made, so no owner-only refusal shows
+    And nothing is made or opened until it is known whose project it is
+
+  @integration
+  Scenario: AC160i The owner of a personal project still gets My dashboard made there
+    Given my personal project, where I have no My dashboard
+    When I open /[project]/dashboards
+    Then one "My dashboard" is made for me and opens
+
   @integration
   Scenario: AC160g A member who cannot make boards and has none listed sees no empty Your dashboards heading
     Given a member with analytics:view but not analytics:create
