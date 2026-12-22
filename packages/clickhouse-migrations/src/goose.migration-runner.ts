@@ -829,12 +829,13 @@ async function insertInitialVersion({
 async function bootstrapDatabase({
   config,
   verbose,
-  waitSeconds,
+  waitLeftSeconds,
   signal,
 }: {
   config: ClickHouseConfig;
   verbose: boolean | undefined;
-  waitSeconds: number;
+  /** The wait left on the run's one bootstrap deadline, read when the replica retry starts. */
+  waitLeftSeconds: () => number;
   signal: AbortSignal | undefined;
 }): Promise<void> {
   logger.debug(
@@ -897,7 +898,7 @@ async function bootstrapDatabase({
     await syncClusterVersionTable({ client, config, verbose });
     await retryWhileReplicasMissing({
       run: () => insertInitialVersion({ client, config, verbose }),
-      waitSeconds,
+      waitSeconds: waitLeftSeconds(),
       phase: "bootstrap",
       signal,
     });
@@ -1154,7 +1155,7 @@ export async function migrateUp(options: GooseOptions = {}): Promise<string> {
       bootstrapDatabase({
         config,
         verbose: options.verbose,
-        waitSeconds: waitLeftSeconds(),
+        waitLeftSeconds,
         signal: options.signal,
       }),
     waitSeconds,
