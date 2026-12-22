@@ -62,6 +62,7 @@ function doorOver({
     pii: createApiFixture<DataPrivacyApi>({}),
     payer: modelCreditsNotReleased(),
     isInstantRouted,
+    isModelsApiReleased: async () => true,
   });
   const call = (operation: "decisions" | "systemone", payload: unknown) =>
     door.answer({

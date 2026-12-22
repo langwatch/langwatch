@@ -2,11 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildRateRule,
+  buildScoreRule,
+  isDrawableWhen,
   parseFollowUpWhen,
   printFailStatement,
   printFollowUpStatement,
   printRateStatement,
+  printScoreStatement,
 } from "../follow-up-statement.ts";
+import { followUpWhenWords } from "../trigger-condition-words.ts";
 
 describe("follow-up statements", () => {
   /** @scenario "On fail writes a rows statement over the evaluation's results" */
@@ -59,6 +63,54 @@ describe("follow-up statements", () => {
         },
       }),
     ).toEqual({ kind: "rate", thresholdPercent: 85, windowMinutes: 1440 });
+  });
+
+  /** @scenario "The average score control writes a value statement and its rule" */
+  it("writes the average score as value, the count as n, under the line over the window", () => {
+    const when = { kind: "score", threshold: 0.7, windowMinutes: 1440 } as const;
+    const statement = printFollowUpStatement({ monitorId: "monitor_1", when });
+    expect(statement).toContain("avg(Score) AS value, count() AS n");
+    expect(statement).toContain(
+      "Score IS NOT NULL AND ScheduledAt >= {dashboard_context_period_start:DateTime64}",
+    );
+    expect(buildScoreRule(when)).toEqual({
+      operator: "lt",
+      threshold: 0.7,
+      timePeriod: 1440,
+      minResults: 20,
+      cooldownMinutes: 60,
+    });
+    expect(followUpWhenWords(when)).toBe("average score under 0.7 over 1 day");
+  });
+
+  /** @scenario "A saved average score alert reads back into its controls" */
+  it("reads a saved average score alert back into the average score control", () => {
+    expect(
+      parseFollowUpWhen({
+        monitorId: "monitor_1",
+        trigger: {
+          query: printScoreStatement("monitor_1"),
+          actionParams: { ...buildScoreRule({ threshold: 0.7, windowMinutes: 1440 }) },
+          notificationCadence: "immediate",
+        },
+      }),
+    ).toEqual({ kind: "score", threshold: 0.7, windowMinutes: 1440 });
+  });
+
+  /** @scenario "A trigger edited into something else cannot be drawn" */
+  it("leaves an alert over a window the picker does not offer undrawn", () => {
+    const when = parseFollowUpWhen({
+      monitorId: "monitor_1",
+      trigger: {
+        query: printScoreStatement("monitor_1"),
+        actionParams: { ...buildScoreRule({ threshold: 0.7, windowMinutes: 5 }) },
+        notificationCadence: "immediate",
+      },
+    });
+
+    expect(when).toEqual({ kind: "score", threshold: 0.7, windowMinutes: 5 });
+    expect(when && isDrawableWhen(when)).toBe(false);
+    expect(isDrawableWhen({ kind: "score", threshold: 0.7, windowMinutes: 1440 })).toBe(true);
   });
 
   /** @scenario "A trigger edited into something else cannot be drawn" */

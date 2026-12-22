@@ -24,10 +24,10 @@ export type BillingPaymentCheckoutRequest = Readonly<{
 /** The card a paid checkout saved for later, with what the screens show of it. */
 export type BillingSavedCard = Readonly<{ paymentMethodId: string; brand: string; last4: string }>;
 
-/** Where a one-off payment stands at Stripe now: refunded at all, and each dispute's status. */
+/** Where a one-off payment stands at Stripe now: refunded at all, and each dispute by id. */
 export type BillingPaymentStanding = Readonly<{
   refunded: boolean;
-  disputeStatuses: readonly string[];
+  disputes: readonly Readonly<{ id: string; status: string }>[];
 }>;
 
 export abstract class StripePaymentsChannel {

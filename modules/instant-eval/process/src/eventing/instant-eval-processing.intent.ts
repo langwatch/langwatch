@@ -64,6 +64,8 @@ export interface InstantEvalPageOutcome {
   /** The last span id of the page, for a statement keyed by the pair. */
   readonly cursorSpanId: string | null;
   readonly hasNextPage: boolean;
+  /** The run already reads as stalled, so the page judged nothing and the run fails as stalled. */
+  readonly stalled?: true;
 }
 
 /** What finishing a run cost. */
@@ -395,6 +397,10 @@ export function createInstantEvalJudgePageHandler(
         context,
       });
 
+      return;
+    }
+    if (outcome.stalled) {
+      await recordInstantEvalPageFailure({ deps, payload, code: "instant_eval_stalled", context });
       return;
     }
 

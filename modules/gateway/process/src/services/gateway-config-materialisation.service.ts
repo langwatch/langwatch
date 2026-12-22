@@ -188,7 +188,7 @@ export class GatewayConfigMaterialiserService {
     const bindings = await this.bindingsOf(vk.organizationId);
     const parts = [token, ...keyIds, ...(a2a ? [a2a] : []), ...(epoch ? [epoch] : [])];
     parts.push(...privateEndpointsVersion(bindings));
-    return [...parts, ...langwatchModelsVersionParts({ vkId: vk.id })].join(".");
+    return [...parts, ...langwatchModelsVersionParts({ vk, traceProject })].join(".");
   }
 
   /** The key's trace project as materialise resolves it; versionToken reads the same one. */
@@ -311,7 +311,7 @@ export class GatewayConfigMaterialiserService {
       expires_at: toExpiresAtWire(vk.expiresAt),
       ...privateEndpointsField(await this.bindingsOf(vk.organizationId)),
     };
-    return confineToLangwatchModels({ vkId: vk.id, payload });
+    return confineToLangwatchModels({ vk, traceProject, payload });
   }
 
   /** Routing over the key's scope graph: the providers it reaches, then the hosted upstream. */

@@ -2,7 +2,11 @@
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
-import { ModelNotConfiguredError } from "@langwatch/model-provider-contract";
+import {
+  AiCallFailedError,
+  AiContentFilteredError,
+  ModelNotConfiguredError,
+} from "@langwatch/model-provider-contract";
 import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -10,6 +14,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/memory/memory.evaluation-batch-window.repository.ts";
+import { TOPIC_WINDOW_FAILURE } from "../../../../rules/evaluation-topic-clustering.rules.ts";
 import type { DailyCapHold } from "../../../execution/services/evaluation-daily-cap.service.ts";
 import { EvaluationBatchRunService } from "../evaluation-batch-run.service.ts";
 
@@ -317,8 +322,11 @@ describe("a topic clustering window", () => {
     expect(sent).toHaveLength(0);
     expect(released).toBe(1);
     const [window] = await recorded();
-    expect(window).toMatchObject({ status: "failed", matched: 300 });
-    expect(window!.error).toContain("analytics.topic_clustering_embeddings");
+    expect(window).toMatchObject({
+      status: "failed",
+      matched: 300,
+      error: TOPIC_WINDOW_FAILURE.noEmbeddingsModel,
+    });
   });
 
   /** @scenario "A grouping that fails after its embeddings still counts what they cost" */
@@ -327,9 +335,9 @@ describe("a topic clustering window", () => {
       kind: "failed",
       costUsd: 0.02,
       error: new ModelNotConfiguredError({
-        featureKey: "analytics.topic_clustering_naming",
-        role: "DEFAULT" as never,
-        featureDisplayName: "Topic naming",
+        featureKey: "analytics.topic_clustering_llm",
+        role: "FAST",
+        featureDisplayName: "Topic clustering",
         projectId: PROJECT,
       }),
     }));
@@ -341,7 +349,62 @@ describe("a topic clustering window", () => {
     expect(settled).toEqual([0.02]);
     expect(released).toBe(0);
     const [window] = await recorded();
-    expect(window).toMatchObject({ status: "failed" });
-    expect(window!.error).toContain("analytics.topic_clustering_naming");
+    expect(window).toMatchObject({ status: "failed", error: TOPIC_WINDOW_FAILURE.noNamingModel });
+  });
+
+  describe("when a model refuses or does not answer", () => {
+    const aiFailure = ({ role, retryable }: { role: "EMBEDDINGS" | "FAST"; retryable: boolean }) =>
+      new AiCallFailedError({
+        featureKey:
+          role === "EMBEDDINGS"
+            ? "analytics.topic_clustering_embeddings"
+            : "analytics.topic_clustering_llm",
+        role,
+        featureDisplayName: "Topic clustering",
+        originalErrorMessage: "403 You have insufficient permissions for this operation",
+        retryable,
+      });
+
+    /** @scenario "A failed topic window names the model that failed" */
+    it.each([
+      [
+        "a key that cannot embed",
+        aiFailure({ role: "EMBEDDINGS", retryable: false }),
+        "embeddingsRefused",
+      ],
+      [
+        "a naming model that refuses the call",
+        aiFailure({ role: "FAST", retryable: false }),
+        "namingRefused",
+      ],
+      [
+        "a busy or unavailable embeddings provider",
+        aiFailure({ role: "EMBEDDINGS", retryable: true }),
+        "embeddingsBusy",
+      ],
+      [
+        "a busy or unavailable naming model",
+        aiFailure({ role: "FAST", retryable: true }),
+        "namingBusy",
+      ],
+      [
+        "a content filter on the texts",
+        new AiContentFilteredError({
+          featureKey: "analytics.topic_clustering_llm",
+          role: "FAST",
+          featureDisplayName: "Topic clustering",
+        }),
+        "contentFiltered",
+      ],
+      ["an unexpected error", new Error("socket hang up"), "unexplained"],
+    ] as const)("fails the window naming %s", async (_case, failure, reason) => {
+      topics.answerWith(async () => ({ kind: "failed", costUsd: 0.02, error: failure }));
+
+      await run();
+
+      expect(sent).toHaveLength(0);
+      const [window] = await recorded();
+      expect(window).toMatchObject({ status: "failed", error: TOPIC_WINDOW_FAILURE[reason] });
+    });
   });
 });

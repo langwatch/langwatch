@@ -35,7 +35,7 @@ class DownPieceAnswerRepository extends PiiPieceAnswerRepository {
   findValues(): Promise<KeptPieceAnswer[]> {
     return Promise.reject(new Error("connection refused"));
   }
-  setValues(): Promise<number> {
+  mergeValues(): Promise<number> {
     return Promise.reject(new Error("connection refused"));
   }
 }
@@ -45,7 +45,7 @@ class HungPieceAnswerRepository extends PiiPieceAnswerRepository {
   findValues(): Promise<KeptPieceAnswer[]> {
     return new Promise(() => undefined);
   }
-  setValues({ entries }: { entries: readonly KeptPieceAnswer[] }): Promise<number> {
+  mergeValues({ entries }: { entries: readonly KeptPieceAnswer[] }): Promise<number> {
     return Promise.resolve(entries.length);
   }
 }
@@ -217,8 +217,8 @@ class LateReadPieceAnswerRepository extends PiiPieceAnswerRepository {
     this.onRead();
     return this.kept.findValues(input);
   }
-  setValues(input: { entries: readonly KeptPieceAnswer[]; ttlMs: number }): Promise<number> {
-    return this.kept.setValues(input);
+  mergeValues(input: { entries: readonly KeptPieceAnswer[]; ttlMs: number }): Promise<number> {
+    return this.kept.mergeValues(input);
   }
 }
 
@@ -279,7 +279,8 @@ describe("given the Redis connection is reconnecting", () => {
       const redis: PiiPieceAnswerRedis = {
         status: "reconnecting",
         get: () => Promise.resolve(null),
-        set: () => Promise.resolve("OK"),
+        evalsha: () => Promise.resolve(1),
+        eval: () => Promise.resolve(1),
       };
       const process = setup({ pieceAnswers: RedisPiiPieceAnswerRepository.create({ redis }) });
       const text = filler(8_000).trim();

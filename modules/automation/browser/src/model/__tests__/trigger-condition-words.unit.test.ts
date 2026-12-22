@@ -86,6 +86,17 @@ describe("describeTriggerCondition", () => {
     expect(describeTriggerCondition(trigger)).toBe("pass rate under 90% over 1 hour");
   });
 
+  /** @scenario "A pass rate alert reads as the rate under its line over its window" */
+  it("reads a pass rate alert over a window the picker does not offer", () => {
+    const trigger = triggerOf({
+      query: printRateStatement("monitor_1"),
+      monitorId: "monitor_1",
+      matchPlan: planOf({ subject: "evaluations", shape: "value" }),
+      actionParams: { ...buildRateRule({ thresholdPercent: 90, windowMinutes: 5 }) },
+    });
+    expect(describeTriggerCondition(trigger)).toBe("pass rate under 90% over 5 min");
+  });
+
   /** @scenario "A rows statement names the conditions its author wrote" */
   it("names the written conditions and leaves out the added guard", () => {
     const condition = { kind: "comparison", runsOn: "settled_trace", filter: null } as const;
