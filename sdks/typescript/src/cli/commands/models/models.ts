@@ -12,6 +12,11 @@ import {
 } from "@/client-sdk/services/models/models-api.service";
 
 import { resolveCredentials } from "../../utils/apiKey";
+import {
+  commandValidationError,
+  readCommandError,
+  reportCommandError,
+} from "../../utils/errorOutput";
 import { formatTable } from "../../utils/formatting";
 import { savedGatewayUrl } from "../../utils/governance/config";
 import type { CommandResult } from "../../utils/output";
@@ -64,10 +69,25 @@ export const listModelsCommand = async (): Promise<CommandResult | void> => {
     spinner.succeed(`Found ${models.length} LangWatch model${models.length === 1 ? "" : "s"}`);
     return { data: models, table: () => printModels(models) };
   } catch (error) {
-    failSpinner({ spinner, error, action: "list LangWatch models" });
+    failSpinner({ spinner, error: gatewayRefusalOf(error), action: "list LangWatch models" });
     process.exit(1);
   }
 };
+
+/** A gateway refusal as a handled error, so `-f json` prints its `code` on stdout. */
+const gatewayRefusalOf = (error: unknown): unknown =>
+  error instanceof ModelsApiError
+    ? {
+        isLangWatchHandledError: true,
+        code: error.code ?? `status_${error.status ?? 0}`,
+        kind: error.code ?? `status_${error.status ?? 0}`,
+        message: error.message,
+        httpStatus: error.status ?? 0,
+        meta: {},
+        isHandled: error.code !== undefined,
+        retryable: false,
+      }
+    : error;
 
 const isPermissionRefusal = (error: unknown): boolean => {
   if (typeof error !== "object" || error === null) return false;
@@ -80,10 +100,15 @@ const isPermissionRefusal = (error: unknown): boolean => {
   );
 };
 
+const NEEDS_ORGANIZATION_VIEW =
+  "It needs the organization:view permission at the organization. Use an organization API key, or log in as a member who has it.";
+
 function printCredits(credits: CreditsRead): void {
   console.log();
   if (!credits.available) {
-    console.log(chalk.gray("Credits are not available on this install."));
+    console.log(chalk.gray("Credits are not available for this organization."));
+    if (credits.balanceUsd > 0)
+      console.log(`Credits        ${chalk.bold(usd(credits.balanceUsd))}`);
     return;
   }
   const { autoTopUp } = credits;
@@ -113,14 +138,14 @@ export const modelsCreditsCommand = async (): Promise<CommandResult | void> => {
     spinner.succeed("Read the organization's credits");
     return { data: credits, table: () => printCredits(credits) };
   } catch (error) {
-    if (isPermissionRefusal(error)) {
-      spinner.fail("This key cannot read the organization's credits");
-      console.error(
-        "It needs the organization:view permission at the organization. Use an organization API key, or log in as a member who has it.",
-      );
-      process.exit(1);
-    }
-    failSpinner({ spinner, error, action: "read credits" });
+    const refusal = isPermissionRefusal(error)
+      ? {
+          ...readCommandError(error),
+          isLangWatchHandledError: true,
+          suggestions: [NEEDS_ORGANIZATION_VIEW],
+        }
+      : error;
+    failSpinner({ spinner, error: refusal, action: "read credits" });
     process.exit(1);
   }
 };
@@ -179,9 +204,11 @@ export const tryModelCommand = async (
   options: TryModelOptions = {},
 ): Promise<CommandResult | void> => {
   if (model.startsWith(PII_MODEL_PREFIX) && options.input !== undefined) {
-    console.error(
-      `${model} redacts the text you pass as its argument; it takes no --input. Run: langwatch models try ${model} "<text>"`,
-    );
+    reportCommandError({
+      error: commandValidationError(
+        `${model} redacts the text you pass as its argument; it takes no --input. Run: langwatch models try ${model} "<text>"`,
+      ),
+    });
     process.exit(1);
   }
   const { endpoint } = await resolveCredentials();
@@ -191,12 +218,7 @@ export const tryModelCommand = async (
     spinner.succeed(`${model} answered`);
     return { data: result, table: () => printTry(result) };
   } catch (error) {
-    if (error instanceof ModelsApiError) {
-      spinner.fail(`${model} refused: ${error.code ?? `status ${error.status}`}`);
-      console.error(`${error.code ?? error.status}: ${error.message}`);
-      process.exit(1);
-    }
-    failSpinner({ spinner, error, action: `ask ${model}` });
+    failSpinner({ spinner, error: gatewayRefusalOf(error), action: `ask ${model}` });
     process.exit(1);
   }
 };

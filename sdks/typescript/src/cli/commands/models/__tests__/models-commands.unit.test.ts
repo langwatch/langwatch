@@ -23,6 +23,7 @@ import path from "node:path";
 
 import { resolveCredentials } from "../../../utils/apiKey";
 import type { CommandResult } from "../../../utils/output";
+import { setOutputFormat } from "../../../utils/outputScope";
 import { listModelsCommand, modelsCreditsCommand, tryModelCommand } from "../models";
 
 const mockFetch = vi.fn();
@@ -157,13 +158,14 @@ describe("langwatch models", () => {
   });
 
   /** @scenario "models credits says when credits are not offered" */
-  it("credits says credits are not available on this install", async () => {
-    mockFetch.mockResolvedValueOnce(json({ ...CREDITS, available: false }));
+  it("credits says they are not available for this organization, and still shows a balance", async () => {
+    mockFetch.mockResolvedValueOnce(json({ ...CREDITS, available: false, balanceUsd: 3 }));
 
     const result = (await modelsCreditsCommand()) as CommandResult;
     result.table();
 
-    expect(printed()).toContain("Credits are not available on this install.");
+    expect(printed()).toContain("Credits are not available for this organization.");
+    expect(printed()).toContain("$3");
   });
 
   /** @scenario "models try asks a model one yes or no question and prints its answer" */
@@ -225,7 +227,7 @@ describe("langwatch models", () => {
     ).rejects.toMatchObject({ code: 1 });
 
     expect(printed()).toContain("Your LangWatch organisation is out of model credits.");
-    expect(errored.join("\n")).toContain("credits_exhausted");
+    expect(printed()).toContain("credits_exhausted");
   });
 
   describe("when a login saved a gateway", () => {
@@ -283,5 +285,36 @@ describe("langwatch models", () => {
 
     expect(mockFetch).not.toHaveBeenCalled();
     expect(errored.join("\n")).toContain("takes no --input");
+  });
+
+  /** @scenario "models try prints a refusal's code on stdout under -f json" */
+  it("try prints the refusal as a JSON error document with its code under -f json", async () => {
+    setOutputFormat("json");
+    mockFetch.mockResolvedValueOnce(
+      json(
+        {
+          error: {
+            type: "credits_exhausted",
+            code: "credits_exhausted",
+            message: "Your LangWatch organisation is out of model credits.",
+          },
+        },
+        402,
+      ),
+    );
+
+    try {
+      await expect(
+        tryModelCommand("langwatch/evals-preview", "Did the agent answer?"),
+      ).rejects.toMatchObject({ code: 1 });
+    } finally {
+      setOutputFormat(undefined);
+    }
+
+    expect(logged).toHaveLength(1);
+    expect(JSON.parse(logged[0]!)).toMatchObject({
+      ok: false,
+      error: { code: "credits_exhausted" },
+    });
   });
 });

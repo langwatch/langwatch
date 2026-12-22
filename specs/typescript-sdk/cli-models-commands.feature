@@ -32,9 +32,10 @@ Feature: langwatch models lists LangWatch models, shows credits and tries a mode
 
   @unit
   Scenario: models credits says when credits are not offered
-    Given the credits read says credits are not available here
+    Given the credits read says credits are not available for this organisation, with $3 left
     When I run "langwatch models credits"
-    Then it says credits are not available on this install
+    Then it says credits are not available for this organisation
+    And it still prints the $3 balance
 
   @unit
   Scenario: models try asks a model one yes or no question and prints its answer
@@ -76,4 +77,11 @@ Feature: langwatch models lists LangWatch models, shows credits and tries a mode
     When I run "langwatch models try langwatch/pii-redaction-1 \"Write to ada@example.com\" --input \"other text\""
     Then nothing is sent
     And it says the PII model redacts the text passed as its argument
+    And it exits with code 1
+
+  @unit
+  Scenario: models try prints a refusal's code on stdout under -f json
+    Given the gateway refuses with 402 "credits_exhausted" and a message
+    When I run "langwatch models try langwatch/evals-preview \"Did the agent answer?\" -f json"
+    Then stdout is one JSON error document whose error code is "credits_exhausted"
     And it exits with code 1
