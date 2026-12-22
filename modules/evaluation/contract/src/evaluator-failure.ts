@@ -25,6 +25,7 @@ export const evaluatorFailureCauseSchema = z.enum([
   "evaluator_model_disabled",
   "evaluator_model_retired",
   "evaluator_out_of_credit",
+  "evaluator_free_evals_used_up",
   "evaluator_rate_limited",
   "evaluator_input_too_large",
   "evaluator_missing_field",
@@ -135,6 +136,13 @@ const CAUSE_RULES: readonly CauseRule[] = [
     hint: "This trace has nothing the evaluator can read.",
   },
   {
+    // LangWatch's own judge: a free organization's Instant Evals allowance is spent (ADR-174).
+    cause: "evaluator_free_evals_used_up",
+    kind: "evaluator_error",
+    pattern: "instant_eval_free_budget_exhausted|free instant evals budget is used up",
+    hint: "Your free Instant Evals budget is used up. Upgrade your plan under Settings, Plan & billing to keep judging.",
+  },
+  {
     cause: "evaluator_out_of_credit",
     kind: "evaluator_error",
     pattern:
@@ -199,6 +207,8 @@ const FALLBACK_HINT = "The evaluator returned an error.";
 const PLAIN_LINE_MAX_LENGTH = 200;
 /** The log reference a judge failure ends with, kept so support can find the log line. */
 const REFERENCE_SUFFIX = /\(reference [A-Za-z0-9_]+\)$/;
+/** The fields a judge's refused verdict broke: names and schema rules only, never values. */
+const SCHEMA_REFUSAL = /What the judge got wrong: .+?\.(?= \(reference |$)/;
 
 function escapedForPattern(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -309,7 +319,11 @@ export function evaluatorFailureOf(details: string | null | undefined): Evaluato
 export function evaluatorErrorTextOf(details: string | null | undefined): string {
   const { cause, hint } = evaluatorFailureOf(details);
   const reference = REFERENCE_SUFFIX.exec(details?.trim() ?? "")?.[0];
-  if (cause !== "evaluator_error") return reference ? `${hint} ${reference}` : hint;
+  if (cause !== "evaluator_error") {
+    const refusal =
+      cause === "evaluator_no_verdict" ? SCHEMA_REFUSAL.exec(details ?? "")?.[0] : undefined;
+    return [hint, refusal, reference].filter(Boolean).join(" ");
+  }
   const line = plainErrorLineOf(details);
   // The extracted line can name a cause the raw text hid (an escaped newline inside JSON).
   const lineFailure = evaluatorFailureOf(line);

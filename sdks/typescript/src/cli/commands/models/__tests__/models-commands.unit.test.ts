@@ -21,6 +21,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { setRequestedProject } from "@/internal/credentialContext";
+
 import { resolveCredentials } from "../../../utils/apiKey";
 import type { CommandResult } from "../../../utils/output";
 import { setOutputFormat } from "../../../utils/outputScope";
@@ -316,5 +318,43 @@ describe("langwatch models", () => {
       ok: false,
       error: { code: "credits_exhausted" },
     });
+  });
+
+  describe("when a project is named on the command line", () => {
+    beforeEach(() => {
+      setRequestedProject("other-project");
+    });
+
+    afterEach(() => {
+      setRequestedProject(undefined);
+    });
+
+    /** @scenario "models list refuses a named project the gateway would not see" */
+    it("list refuses before any request", async () => {
+      await expect(listModelsCommand()).rejects.toMatchObject({ code: 1 });
+
+      expect(mockFetch).not.toHaveBeenCalled();
+      expect(errored.join("\n")).toContain("reads the project from the API key");
+    });
+
+    /** @scenario "models try refuses a named project the gateway would not see" */
+    it("try refuses before any request", async () => {
+      await expect(
+        tryModelCommand("langwatch/instant-preview", "Is it urgent?"),
+      ).rejects.toMatchObject({ code: 1 });
+
+      expect(mockFetch).not.toHaveBeenCalled();
+      expect(errored.join("\n")).toContain("reads the project from the API key");
+    });
+  });
+
+  /** @scenario "models try says it cannot ask the Judge model" */
+  it("try refuses the Judge model before any request", async () => {
+    await expect(
+      tryModelCommand("langwatch/judge-preview", "Did the agent answer?"),
+    ).rejects.toMatchObject({ code: 1 });
+
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(errored.join("\n")).toContain("models try cannot ask it");
   });
 });

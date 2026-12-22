@@ -167,6 +167,7 @@ export function getAllModels(): Record<string, LLMModelEntry> {
 }
 
 export function findModelById(modelId: string): LLMModelEntry[] {
+  if (!Object.hasOwn(llmModels.models, modelId)) return [];
   const entry = llmModels.models[modelId];
   return entry ? [entry] : [];
 }
