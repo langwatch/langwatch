@@ -8,7 +8,6 @@ import * as os from "node:os";
 
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { createLogger } from "@langwatch/observability";
-import { gauge } from "@langwatch/observability/metrics";
 import type {
   DashboardData,
   DetailSnapshot,
@@ -25,10 +24,6 @@ import type { OpsQueueMetricsSourceRepository } from "../../../repositories/ops-
 import type { OpsSnapshotRead } from "../../../repositories/ops-snapshot.repository.ts";
 import { totalInFlight as computeTotalInFlight } from "../../../rules/ops-in-flight.rules.ts";
 import { computeEngineCpuPercent } from "../../../rules/ops-redis-engine-cpu.rules.ts";
-import {
-  redisMemoryPressure,
-  shouldReportRedisFull,
-} from "../../../rules/ops-redis-memory.rules.ts";
 import { OpsDashboardViewService } from "../../../services/ops-dashboard-view.service.ts";
 import { OpsMetricsPublicationService } from "./ops-metrics-publication.service.ts";
 import { OpsMetricsSamplingService } from "./ops-metrics-sampling.service.ts";
@@ -37,19 +32,10 @@ import {
   OpsMetricsWindowService,
   THROUGHPUT_BUFFER_SIZE,
 } from "./ops-metrics-window.service.ts";
+import { OpsRedisMemoryReportService } from "./ops-redis-memory-report.service.ts";
 import { OpsTenantBacklogService } from "./ops-tenant-backlog.service.ts";
 
 const logger = createLogger("langwatch:ops:metrics-collector");
-
-const REDIS_FULL_REPEAT_MS = 5 * 60_000;
-const REDIS_FULL_NEXT_STEP =
-  "raise the Redis memory limit (chart: redis.master.resources.limits.memory) or let the backlog drain";
-
-const redisMemoryUsedRatio = gauge({
-  name: "langwatch_redis_memory_used_ratio",
-  description:
-    "Redis used_memory over maxmemory, sampled by the ops metrics writer. Under noeviction Redis refuses writes near 1, which stops every queue; alert well before it.",
-});
 
 const PENDING_RECONCILE_INTERVAL_MS = 60_000;
 const QUEUE_DISCOVERY_INTERVAL_MS = 10_000;
@@ -73,8 +59,7 @@ export class OpsMetricsCollectorService {
    * instance measured. See {@link reconcilePending}.
    */
   private isCollecting = false;
-  /** When the last Redis-full error was logged; null while Redis is under its ceiling. */
-  private redisFullReportedAt: number | null = null;
+  private readonly redisMemory = OpsRedisMemoryReportService.create();
   private starting: Promise<void> | null = null;
   private isStopped = false;
   /** Ticks still talking to Redis; `stop` waits for them so none runs on a closed client. */
@@ -318,7 +303,7 @@ export class OpsMetricsCollectorService {
     try {
       // Read before the lease: a full Redis refuses the lease write, and INFO is a read it serves.
       const redisInfo = await this.sampling.getRedisInfo();
-      this.recordRedisMemory(redisInfo);
+      this.redisMemory.record(redisInfo);
       if (!(await this.claimLease())) {
         return;
       }
@@ -380,35 +365,6 @@ export class OpsMetricsCollectorService {
   }
 
   /** Redis reports CPU as cumulative seconds; a percent needs the previous sample. */
-  /**
-   * A Redis at its ceiling refuses every queue write under noeviction, so the pipeline stops:
-   * logged at error level on entering that state and every few minutes while it lasts.
-   */
-  private recordRedisMemory(redisInfo: RedisInfo): void {
-    const { usedMemoryBytes, maxMemoryBytes } = redisInfo;
-    if (maxMemoryBytes > 0) redisMemoryUsedRatio.set(usedMemoryBytes / maxMemoryBytes);
-    const pressure = redisMemoryPressure({ usedMemoryBytes, maxMemoryBytes });
-    const now = nowInstant().epochMilliseconds;
-    if (
-      shouldReportRedisFull({
-        pressure,
-        lastReportedAt: this.redisFullReportedAt,
-        now,
-        repeatMs: REDIS_FULL_REPEAT_MS,
-      })
-    ) {
-      this.redisFullReportedAt = now;
-      logger.error(
-        { usedMemoryBytes, maxMemoryBytes, next: REDIS_FULL_NEXT_STEP },
-        "Redis is at its memory ceiling and refuses writes: queued jobs cannot be sent and the pipeline stalls",
-      );
-    }
-    if (pressure !== "full" && this.redisFullReportedAt !== null) {
-      this.redisFullReportedAt = null;
-      logger.info({ usedMemoryBytes, maxMemoryBytes }, "Redis is back under its memory ceiling");
-    }
-  }
-
   private recordRedisCpu(redisInfo: RedisInfo): void {
     const sampledAt = nowInstant().epochMilliseconds;
     this.window.currentRedisEngineCpuPercent = computeEngineCpuPercent({
