@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
@@ -41,6 +42,12 @@ func buildResponsesRequest(bfCtx *bfschemas.BifrostContext, call translatedRespo
 	if err := sonic.Unmarshal(call.req.Body, &oaReq); err != nil {
 		return nil, fmt.Errorf("parse responses body: %w", err)
 	}
+	var stored struct {
+		Prompt json.RawMessage `json:"prompt"`
+	}
+	if err := sonic.Unmarshal(call.req.Body, &stored); err == nil && len(stored.Prompt) > 0 && string(stored.Prompt) != "null" {
+		return nil, refusedFunctionally("prompt", "mistral/"+call.model, "Mistral keeps no stored prompts, so the prompt would silently be missing")
+	}
 	bfReq := oaReq.ToBifrostResponsesRequest(bfCtx)
 	if bfReq == nil {
 		return nil, fmt.Errorf("responses body could not be converted")
@@ -54,17 +61,21 @@ func buildResponsesRequest(bfCtx *bfschemas.BifrostContext, call translatedRespo
 	instructionsAsSystem(bfReq)
 	developerAsSystem(bfReq)
 	keepOnlyForcedTool(bfReq)
+	toolChoiceModeAsString(bfReq)
 	return bfReq, nil
 }
 
 // refusedOnChatLane refuses the Responses fields a chat completion cannot
 // carry, so the answer is never one the caller did not ask for.
 func refusedOnChatLane(bfReq *bfschemas.BifrostResponsesRequest, model string) *paramRefusalError {
+	label := "mistral/" + model
+	if hasItemReference(bfReq.Input) {
+		return refusedFunctionally("input", label, "Mistral keeps no stored items, so an item_reference would silently be missing")
+	}
 	p := bfReq.Params
 	if p == nil {
 		return nil
 	}
-	label := "mistral/" + model
 	switch {
 	case p.PreviousResponseID != nil:
 		return refusedFunctionally("previous_response_id", label, "Mistral keeps no stored responses, so the earlier turns would silently be missing")
@@ -100,6 +111,15 @@ func refusedToolChoice(p *bfschemas.ResponsesParameters, label string) *paramRef
 	default:
 		return refusedFunctionally("tool_choice", label, fmt.Sprintf("Mistral cannot force a %q tool choice, so the model would answer unforced", choice.Type))
 	}
+}
+
+func hasItemReference(input []bfschemas.ResponsesMessage) bool {
+	for i := range input {
+		if input[i].Type != nil && *input[i].Type == bfschemas.ResponsesMessageTypeItemReference {
+			return true
+		}
+	}
+	return false
 }
 
 func hasNonFunctionTool(tools []bfschemas.ResponsesTool) bool {
@@ -154,6 +174,21 @@ func keepOnlyForcedTool(bfReq *bfschemas.BifrostResponsesRequest) {
 		}
 	}
 	bfReq.Params.Tools = forced
+}
+
+// toolChoiceModeAsString sends an object-form mode choice ({"type":"none"})
+// as its string: bifrost turns every object choice into "any" for Mistral,
+// which would force a tool call the caller ruled out.
+func toolChoiceModeAsString(bfReq *bfschemas.BifrostResponsesRequest) {
+	if bfReq.Params == nil || bfReq.Params.ToolChoice == nil || bfReq.Params.ToolChoice.ResponsesToolChoiceStruct == nil {
+		return
+	}
+	switch mode := bfReq.Params.ToolChoice.ResponsesToolChoiceStruct.Type; mode {
+	case bfschemas.ResponsesToolChoiceTypeNone, bfschemas.ResponsesToolChoiceTypeAuto,
+		bfschemas.ResponsesToolChoiceTypeAny, bfschemas.ResponsesToolChoiceTypeRequired:
+		bfReq.Params.ToolChoice = &bfschemas.ResponsesToolChoice{ResponsesToolChoiceStr: bfschemas.Ptr(string(mode))}
+	default:
+	}
 }
 
 // developerAsSystem renames the Responses "developer" role to "system": a chat

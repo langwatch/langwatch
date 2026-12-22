@@ -64,9 +64,15 @@ Feature: Mistral model provider
   @unit
   Scenario: A Responses call to Mistral refuses the fields a chat completion cannot carry
     Given a Mistral credential
-    When a /v1/responses call sets previous_response_id, conversation, background, max_tool_calls, a hosted tool, a hosted or allowed_tools tool_choice, or a named tool_choice that matches no tool
-    Then the gateway answers 400 unsupported_parameter naming the field
+    When a /v1/responses call sets previous_response_id, conversation, background, max_tool_calls, a stored prompt, an item_reference input, a hosted tool, a hosted or allowed_tools tool_choice, or a named tool_choice that matches no tool
+    Then the gateway answers 400 unsupported_parameter naming the field, streaming or not
     And the call never reaches Mistral
+
+  @unit
+  Scenario: A Responses call to Mistral keeps the caller's tool_choice mode
+    Given a Mistral credential
+    When a /v1/responses call sets tool_choice to auto, none or required, as a string or as an object
+    Then Mistral receives that mode as a string tool_choice
 
   @unit
   Scenario: The credential check asks the models route the gateway will call

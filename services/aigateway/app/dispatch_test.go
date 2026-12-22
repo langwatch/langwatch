@@ -812,3 +812,11 @@ func TestClassifyProviderError_HonorsNoFallbackMarker(t *testing.T) {
 
 	assert.Equal(t, retry.ReasonNonRetryable, classifyProviderError(domain.WithNoFallback(retryable)))
 }
+
+// @scenario "A parameter refusal leaves the credential's circuit breaker alone"
+func TestClassifyProviderError_ParameterRefusalIsNotDialed(t *testing.T) {
+	reason := classifyProviderError(herr.New(context.Background(), domain.ErrUnsupportedParameter, nil))
+
+	assert.Equal(t, retry.ReasonNotDialed, reason,
+		"a refusal decided before dialing says nothing about the slot, so it must neither fall back nor credit the breaker")
+}

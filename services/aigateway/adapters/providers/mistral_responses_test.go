@@ -280,27 +280,33 @@ func TestMistral_RefusesFieldsAChatCompletionCannotCarry(t *testing.T) {
 }
 
 // @scenario "A Responses call to Mistral refuses the fields a chat completion cannot carry"
-func TestMistral_RefusesToolsAndChoicesAChatCompletionCannotCarry(t *testing.T) {
+func TestMistral_RefusesToolsChoicesAndStoredItemsAChatCompletionCannotCarry(t *testing.T) {
 	lookup := `{"type":"function","name":"lookup","parameters":{"type":"object"}}`
 	cases := map[string]struct {
 		field string
-		extra string
+		body  string
 	}{
-		"hosted tool":                   {"tools", `"tools":[` + lookup + `,{"type":"web_search"}]`},
-		"hosted tool choice":            {"tool_choice", `"tools":[` + lookup + `],"tool_choice":{"type":"web_search_preview"}`},
-		"allowed_tools choice":          {"tool_choice", `"tools":[` + lookup + `],"tool_choice":{"type":"allowed_tools","mode":"required","tools":[{"type":"function","name":"lookup"}]}`},
-		"named choice matching no tool": {"tool_choice", `"tools":[` + lookup + `],"tool_choice":{"type":"function","name":"answer"}`},
+		"hosted tool":                   {"tools", `"input":"hi","tools":[` + lookup + `,{"type":"web_search"}]`},
+		"hosted tool choice":            {"tool_choice", `"input":"hi","tools":[` + lookup + `],"tool_choice":{"type":"web_search_preview"}`},
+		"allowed_tools choice":          {"tool_choice", `"input":"hi","tools":[` + lookup + `],"tool_choice":{"type":"allowed_tools","mode":"required","tools":[{"type":"function","name":"lookup"}]}`},
+		"named choice matching no tool": {"tool_choice", `"input":"hi","tools":[` + lookup + `],"tool_choice":{"type":"function","name":"answer"}`},
+		"named choice without a name":   {"tool_choice", `"input":"hi","tools":[` + lookup + `],"tool_choice":{"type":"function"}`},
+		"stored prompt":                 {"prompt", `"input":"hi","prompt":{"id":"pmpt_123"}`},
+		"item_reference input":          {"input", `"input":[{"type":"item_reference","id":"msg_123"},{"role":"user","content":"hi"}]`},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			upstream := newRecordedUpstream(t, http.StatusOK, mistralToolCallAnswer)
 			router := newTestRouter(t)
-			body := `{"model":"mistral/mistral-5-nano","input":"hi",` + tc.extra + `}`
+			body := `{"model":"mistral/mistral-5-nano",` + tc.body + `}`
 
 			_, err := router.Dispatch(context.Background(), mistralResponsesRequest(body), mistralCredAt(upstream.server.URL))
 			require.Error(t, err)
 			assert.True(t, herr.IsCode(err, domain.ErrUnsupportedParameter), "got %v", err)
-			assert.Contains(t, err.Error(), tc.field)
+			assert.Contains(t, err.Error(), "'"+tc.field+"'")
+
+			_, err = router.DispatchStream(context.Background(), mistralResponsesRequest(body), mistralCredAt(upstream.server.URL))
+			assert.True(t, herr.IsCode(err, domain.ErrUnsupportedParameter), "stream: got %v", err)
 
 			_, _, _, hits := upstream.snapshot()
 			assert.Zero(t, hits, "a refused call never reaches Mistral")
@@ -308,9 +314,19 @@ func TestMistral_RefusesToolsAndChoicesAChatCompletionCannotCarry(t *testing.T) 
 	}
 }
 
-// @scenario "A Responses call to Mistral is converted to a chat completion"
-func TestMistral_ToolChoiceModesPassThrough(t *testing.T) {
-	for _, choice := range []string{`"auto"`, `"required"`, `"none"`} {
+// A mode choice reaches Mistral as its string, in object form too: bifrost
+// would turn an object choice into "any" and force a call the caller ruled out.
+// @scenario "A Responses call to Mistral keeps the caller's tool_choice mode"
+func TestMistral_ToolChoiceModesReachMistralAsStrings(t *testing.T) {
+	cases := map[string]string{
+		`"auto"`:              "auto",
+		`"required"`:          "required",
+		`"none"`:              "none",
+		`{"type":"auto"}`:     "auto",
+		`{"type":"none"}`:     "none",
+		`{"type":"required"}`: "required",
+	}
+	for choice, want := range cases {
 		t.Run(choice, func(t *testing.T) {
 			upstream := newRecordedUpstream(t, http.StatusOK, mistralToolCallAnswer)
 			router := newTestRouter(t)
@@ -318,8 +334,16 @@ func TestMistral_ToolChoiceModesPassThrough(t *testing.T) {
 
 			_, err := router.Dispatch(context.Background(), mistralResponsesRequest(body), mistralCredAt(upstream.server.URL))
 			require.NoError(t, err)
-			_, _, _, hits := upstream.snapshot()
-			assert.Equal(t, 1, hits)
+
+			_, sent, _, hits := upstream.snapshot()
+			require.Equal(t, 1, hits)
+			var upstreamBody struct {
+				Tools      []json.RawMessage `json:"tools"`
+				ToolChoice json.RawMessage   `json:"tool_choice"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(sent), &upstreamBody), sent)
+			assert.Len(t, upstreamBody.Tools, 1, sent)
+			assert.JSONEq(t, `"`+want+`"`, string(upstreamBody.ToolChoice), sent)
 		})
 	}
 }
