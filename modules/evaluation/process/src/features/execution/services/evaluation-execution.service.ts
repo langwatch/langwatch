@@ -21,7 +21,7 @@ import {
 } from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
-import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import { EvaluatorConfigError, type ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { Trace, TraceApi } from "@langwatch/trace-contract";
 
@@ -30,7 +30,11 @@ import { maxCausalityDepthOfSpans } from "../../../rules/evaluation-causality.ru
 import { executionResultOf } from "../../../rules/evaluation-execution-result.rules.ts";
 import { evaluationRenderBudget } from "../../../rules/evaluation-render-budget.rules.ts";
 import { hasThreadMappings } from "../../../rules/evaluation-thread-mapping-service.rules.ts";
-import { type EvaluatorInstallEnvironment } from "../../../rules/evaluator-availability-service.rules.ts";
+import {
+  type EvaluatorInstallEnvironment,
+  findUnavailability,
+  unavailableEvaluatorMessage,
+} from "../../../rules/evaluator-availability-service.rules.ts";
 import { instantEvalJudgeOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
 import { EvaluationDataService } from "../../../services/evaluation-data.service.ts";
 import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluator-model-env.service.ts";
@@ -357,6 +361,19 @@ export class EvaluationExecutionService {
     });
   }
 
+  /** An evaluator this install left out fails with how to get it, never langevals' bare 404. */
+  private assertInstalled(evaluatorType: EvaluatorTypes): void {
+    const unavailability = findUnavailability({
+      evaluatorType,
+      environment: this.deps.installEnvironment,
+    });
+    if (unavailability) {
+      throw new EvaluatorConfigError(unavailableEvaluatorMessage({ unavailability }), {
+        meta: { evaluatorType },
+      });
+    }
+  }
+
   private async runEvaluation(params: RunEvaluationParams): Promise<SingleEvaluationResult> {
     const { projectId, evaluatorType, data, settings, trace, idempotencyKey, signal } = params;
 
@@ -369,6 +386,7 @@ export class EvaluationExecutionService {
     if (!evaluator) {
       throw new EvaluatorNotFoundError(evaluatorType);
     }
+    this.assertInstalled(builtInType);
 
     const droppedCategories = trace?.privacy?.droppedCategories ?? [];
     const here = await this.deps.llmJudge?.judgeHere({ ...params, droppedCategories });

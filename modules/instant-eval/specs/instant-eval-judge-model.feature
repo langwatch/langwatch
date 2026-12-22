@@ -208,17 +208,23 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       Then the reported error text names the <code> code
 
       Examples:
-        | code                  |
-        | free budget exhausted |
-        | project unknown       |
+        | code            |
+        | project unknown |
+
+    @unit
+    Scenario: A free budget refusal is reported as its own cause with the way to upgrade
+      Given a judge result that is an error with the free budget exhausted code
+      When the evaluation's outcome is reported
+      Then the reported error says the free Instant Evals budget is used up and how to upgrade
+      And it is filed under evaluator_free_evals_used_up
 
     @integration
-    Scenario: A refused monitor evaluation is stored as an error naming its code
+    Scenario: A refused monitor evaluation is stored as an error naming its cause
       Given a monitor whose judge is on Instant Evals
       And an organization whose free budget is spent
       When the monitor evaluates a trace
       Then the stored evaluation is an error
-      And its error text names the free budget exhausted code
+      And its error is filed under evaluator_free_evals_used_up
 
     @unit
     Scenario: Off LangWatch cloud a judge call is not configured

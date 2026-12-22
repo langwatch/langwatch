@@ -57,3 +57,28 @@ Feature: The evaluate and guardrail doors fail cleanly
     Given an evaluator that finishes with a verdict just as the request's signal aborts
     When the evaluate door settles
     Then the verdict is recorded
+
+  # An edge proxy cuts a plain request at 100 seconds with an opaque 524, after the judge was paid.
+  @integration
+  Scenario: A plain JSON call whose judge outlasts the wait answers a named timeout
+    Given an evaluate call that does not ask for an event stream
+    And a judge that is still working 95 seconds after the call started
+    When 95 seconds pass
+    Then it answers 504 with code "evaluation_response_timeout"
+    And the message says to send Accept text/event-stream or use online evaluations to get a grade
+
+  @integration
+  Scenario: A judge that finishes after its plain JSON caller stopped waiting is recorded once
+    Given a plain JSON evaluate call that answered 504 because its judge was slow
+    When the judge finishes later with a verdict and a cost
+    Then the verdict and its cost are each recorded once
+    And the judge is not called again, even when its late answer is a timeout
+    And a verdict the pipeline refuses at first is published again, without calling the judge again
+    And so is one whose publication started before the 504 and failed after it
+
+  @integration
+  Scenario: An event stream caller still waits for a judge slower than the plain JSON limit
+    Given an evaluate call that sends Accept text/event-stream
+    And a judge that answers after more than 95 seconds
+    When the judge answers
+    Then the one result event carries the verdict

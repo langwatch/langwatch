@@ -3302,6 +3302,11 @@ const presentations = {
     describe: () =>
       "The evaluation ran, but its result could not be recorded just now. Send the same request again in a few seconds.",
   },
+  evaluation_response_timeout: {
+    title: "The judge took too long to answer",
+    describe: () =>
+      "The judge did not finish before a plain JSON request had to close. The judge keeps going, and its result may still be recorded. To wait for the grade, send Accept: text/event-stream, or grade traces with online evaluations.",
+  },
   evaluation_trace_not_evaluatable: {
     title: "This trace cannot be evaluated",
     describe: () =>
