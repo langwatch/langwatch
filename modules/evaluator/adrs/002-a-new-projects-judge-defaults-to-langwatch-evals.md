@@ -35,6 +35,10 @@ key, and the judge picker already offers it where it is released (`use-instant-e
 4. **Only the form's starting value changes.** The fallback fills a new judge in the evaluator
    editor, the monitor check form and the Studio evaluator; the saved id is the one the picker saves
    (`langwatch/instant-evals`). Existing evaluators, and the SDK's runtime fallback, are unchanged.
+   Rejected for now: the same fallback on the public API create (`createWithResolvedDefaults`). An
+   API caller never sees the model before it is saved, so it would move onto a metered model
+   unseen; it keeps refusing with `ModelNotConfiguredError` until that is decided
+   ([issue #10900](https://github.com/langwatch/langwatch/issues/10900)).
 
 ## Money
 
@@ -50,3 +54,4 @@ and the project can pick another.
 - Positive: a new project's first judge runs without a provider key.
 - Negative: the form waits for two more reads (hosted access and the provider list) before it fills.
 - Follow-up: the SDK's runtime fallback in `evaluations-legacy.rest.ts` stays `openai/gpt-5`.
+- Follow-up: a judge created through the public API in a new project ([#10900](https://github.com/langwatch/langwatch/issues/10900)).
