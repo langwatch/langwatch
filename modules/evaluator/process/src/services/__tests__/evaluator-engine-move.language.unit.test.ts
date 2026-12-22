@@ -178,7 +178,7 @@ describe("EvaluatorEngineMoveService", () => {
     /** @scenario "Self-hosted keeps language detection while its previous release cannot read the moved model id" */
     it.each([
       ["upgraded from 3.29.0", ["3.37.0", "3.29.0", "3.18.1"]],
-      ["installed fresh on 3.37.0", ["3.37.0"]],
+      ["upgraded from 3.29.0 to 3.31.0 and then 3.37.0", ["3.37.0", "3.31.0", "3.29.0"]],
     ] as const)("moves language detection on an install %s", async (_case, releases) => {
       const { service, create } = setup({ releases, oldestSupportedRelease: "3.18.1" });
       await create({ id: "lang", config: { evaluatorType: "lingua/language_detection" } });
@@ -191,6 +191,7 @@ describe("EvaluatorEngineMoveService", () => {
     /** @scenario "Self-hosted keeps language detection while its previous release cannot read the moved model id" */
     it.each([
       ["records no upgrade run", []],
+      ["records only the release being installed", ["3.37.0"]],
       ["cannot be read", new Error("ledger unreadable")],
     ] as const)(
       "falls back to the oldest supported release when the ledger %s",

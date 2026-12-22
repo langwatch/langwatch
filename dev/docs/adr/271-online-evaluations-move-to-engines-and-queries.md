@@ -67,7 +67,8 @@ every row the move writes, and so does this release with the editor flag turned 
    (`InstantEvalJudgeApi.isClassifierConfigured`). It is left `previous_release_cannot_read` unless
    the rollback target reads `langwatch/instant-preview` (3.29.0 or later, langwatch/langwatch#9782).
    The rollback target is the highest release in this install's upgrade ledger below the installed
-   one; an unreadable ledger reads as the oldest supported release (3.18.1). Cloud always moves.
+   one, never the installed one; with none below, or an unreadable ledger, it is the oldest
+   supported release (3.18.1). Cloud always moves.
    PII moves only when `DataPrivacyApi.getPiiEvaluationAccess` (the picker's check: Enterprise
    licence and PII model configured) answers `available`; `unknown` holds the organization
    `pending`. Leaving an evaluator `pii_model_unavailable`, `instant_unavailable` or
@@ -210,11 +211,13 @@ preconditions, which judge the same traces (decision 9). The previous release do
 preconditions after a query matches (decision 6), so with the flag on it judges every trace, or
 every conversation end, of a moved monitor whose preconditions are not empty. A rollback on Cloud
 turns the editor flag off for moved organizations first. A self-hosted rollback (Helm or Compose)
-turns `release_online_evaluations_editor` off for all projects first, as the self-hosting upgrade
-page says, with the flag removed from `FEATURE_FLAG_FORCE_ENABLE` and
+removes any enabled targeting rules on `release_online_evaluations_editor` and turns it off for all
+projects first, as the self-hosting upgrade page says, with the flag removed from `FEATURE_FLAG_FORCE_ENABLE` and
 `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` set on the app and the workers, the rolled-back deployment
-included, since an environment override wins over Ops; the upgrade framework has no per-step
-rollback note, so the docs carry it.
+included, since an environment override wins over Ops. `helm rollback` restores the old
+revision's environment, so when that revision forces the flag on the page says to `helm upgrade`
+to its chart version without the override instead; Compose edits the env file the same way. The
+upgrade framework has no per-step rollback note, so the docs carry it.
 
 Rolling back the move itself is not needed and not offered. Every moved evaluator stays readable
 on the release the install can roll back to, and its labels stay on the moved version. A judge or
@@ -225,10 +228,11 @@ kind the move writes (langwatch/langwatch#10538). Only language detection change
 model, and it moves only when the rollback target reads `langwatch/instant-preview` (decision 2).
 A monitor's query can be cleared by an edit; the preconditions were never touched.
 
-The serving gate admits any image whose own blocking steps are done, so a self-hosted operator
-can roll back to an image older than the ledger's rollback target. Rolling back past that release
-is not supported for moved evaluators, and the self-hosting upgrade page says so; a restore task
-for that case would only serve rollbacks outside the supported window.
+Two rules bound a rollback, and the self-hosting upgrade page states both: rollback is supported
+only to the release the install upgraded from, and with moved language detection evaluators only
+to 3.29.0 or later. The serving gate admits any image whose own blocking steps are done, so an
+operator can still start an older image; a restore task for that case would only serve rollbacks
+outside the supported window.
 
 ## Consequences
 

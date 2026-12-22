@@ -63,7 +63,6 @@ describe("EvaluatorModule.moveToEngines", () => {
   describe("when the ledger's releases name the rollback target", () => {
     /** @scenario "Self-hosted keeps language detection while its previous release cannot read the moved model id" */
     it.each([
-      [["3.37.0"], "3.37.0"],
       [["3.37.0", "3.28.0"], "3.28.0"],
       [["3.37.0", "3.30.0", "3.22.0"], "3.30.0"],
       [["3.30.0", "3.37.0", "3.22.0"], "3.22.0"],
@@ -74,6 +73,12 @@ describe("EvaluatorModule.moveToEngines", () => {
     /** @scenario "Self-hosted keeps language detection while its previous release cannot read the moved model id" */
     it("names no release when the ledger has no run", () => {
       expect(rollbackReleaseOf([])).toEqual({ kind: "no_runs" });
+    });
+
+    /** @scenario "Self-hosted keeps language detection while its previous release cannot read the moved model id" */
+    it("never names the release being installed", () => {
+      expect(rollbackReleaseOf(["3.37.0"])).toEqual({ kind: "no_runs" });
+      expect(rollbackReleaseOf(["3.37.0", "3.37.0"])).toEqual({ kind: "no_runs" });
     });
   });
 
