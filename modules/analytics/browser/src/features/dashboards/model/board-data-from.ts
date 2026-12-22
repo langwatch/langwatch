@@ -325,6 +325,81 @@ export const OUTSIDE_DATA_FROM_ERROR: ChartQueryError = {
     "projects, or pick a wider Data from.",
 };
 
+/**
+ * The projects a widget names past its Data from, each once; all of them where
+ * it cannot narrow.
+ */
+export function outsideDataFromProjects({
+  reads,
+  named,
+}: {
+  reads: DataFromReads;
+  named: readonly string[];
+}): readonly string[] {
+  const distinct = [...new Set(named)];
+  return reads.narrows ? distinct.filter((id) => !reads.projects.includes(id)) : distinct;
+}
+
+/** "Ops", "Ops and Billing", "Ops, Billing and Shop". */
+function spokenList(parts: readonly string[]): string {
+  if (parts.length <= 1) return parts.join("");
+  return `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+}
+
+/** How many readable projects a card names before it counts the rest: a short card fits them. */
+export const OUTSIDE_DATA_FROM_NAMED_MAX = 3;
+
+/** A widget's outside-Data-from copy; `everyProject` is the uncapped list, set only when capped. */
+export type OutsideDataFromCopy = Pick<ChartQueryError, "title" | "message"> & {
+  everyProject?: string;
+};
+
+/**
+ * What the card of a widget reading past Data from says, naming the projects outside that the
+ * reader can read and only counting the rest: an unreadable project's name or id never shows.
+ * Past {@link OUTSIDE_DATA_FROM_NAMED_MAX} names, the rest are counted as "N more".
+ * @see modules/dashboard/specs/dashboards-v4.feature
+ */
+export function outsideDataFromMessage({
+  outside,
+  readable,
+  narrows,
+}: {
+  outside: readonly string[];
+  readable: readonly { id: string; name: string }[];
+  narrows: boolean;
+}): OutsideDataFromCopy {
+  const { title } = OUTSIDE_DATA_FROM_ERROR;
+  if (!narrows) {
+    return {
+      title,
+      message:
+        "This board's Data from can't be narrowed to projects, so a widget naming projects " +
+        "reads nothing. Remove its projects, or pick another Data from.",
+    };
+  }
+  const names = outside.flatMap((id) => readable.find((project) => project.id === id)?.name ?? []);
+  const unseen = outside.length - names.length;
+  const parts = [
+    ...names,
+    ...(unseen === 1 ? ["a project you can't see"] : []),
+    ...(unseen > 1 ? [`${unseen} projects you can't see`] : []),
+  ];
+  if (parts.length === 0) return { title, message: OUTSIDE_DATA_FROM_ERROR.message };
+  const capped = names.length > OUTSIDE_DATA_FROM_NAMED_MAX;
+  const said = capped
+    ? [
+        ...names.slice(0, OUTSIDE_DATA_FROM_NAMED_MAX),
+        `${outside.length - OUTSIDE_DATA_FROM_NAMED_MAX} more`,
+      ]
+    : parts;
+  const which = outside.length === 1 ? "which isn't" : "which aren't";
+  const message =
+    `This widget names ${spokenList(said)}, ${which} in this board's Data from, so it reads ` +
+    "nothing. Edit its projects, or pick a wider Data from.";
+  return capped ? { title, message, everyProject: spokenList(parts) } : { title, message };
+}
+
 /** The one project the widgets read, which a card's projects line leaves unsaid. */
 export function dataFromSingleProject(reads: DataFromReads): string | null {
   if (reads.projects.length !== 1) return null;
