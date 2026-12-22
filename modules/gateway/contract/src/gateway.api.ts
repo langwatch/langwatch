@@ -93,6 +93,7 @@ import type {
   VirtualKeyStatus,
   VirtualKeyWithScopes,
 } from "./gateway.rows.ts";
+import type { PlaygroundRunInput, PlaygroundRunResult } from "./langwatch-models-playground.ts";
 import type { VirtualKeyConfig } from "./virtual-key-config.ts";
 import type {
   GatewayVirtualKeyProviderCredentialDto,
@@ -1049,6 +1050,8 @@ export interface GatewayApi extends GatewayInternalProtocol {
     fromDay: string;
     toDay: string;
   }): Promise<GatewayLangWatchModelsUsage>;
+  /** One Models Playground run through the models door, paid-only (ADR-272). */
+  runLangwatchModelsPlayground(input: PlaygroundRunInput): Promise<PlaygroundRunResult>;
   /** Every budget binding this member's own keys in this organization, with
    * spend and scope phrasing. */
   budgetOverviewForUser(input: {

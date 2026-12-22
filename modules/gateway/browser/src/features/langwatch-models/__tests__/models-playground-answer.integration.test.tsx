@@ -1,0 +1,120 @@
+/**
+ * @vitest-environment jsdom
+ * Spec: modules/gateway/specs/langwatch-models-playground.feature
+ */
+import { renderWithDesignSystem } from "@langwatch/design-system/testing";
+import { cleanup, screen } from "@testing-library/react";
+import "@testing-library/jest-dom/vitest";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { ModelsPlaygroundAnswer } from "../ui/blocks/models-playground-answer.tsx";
+
+afterEach(cleanup);
+
+const LINKS = { addCreditsHref: "/settings/subscription?credits=add", dataPrivacyHref: "/dp" };
+
+describe("given a run the model could not finish", () => {
+  /** @scenario "An unfinished run that was charged shows what it cost" */
+  it("shows the cost it was charged beside the refusal", () => {
+    renderWithDesignSystem(
+      <ModelsPlaygroundAnswer
+        {...LINKS}
+        outcome={{
+          state: "refused",
+          refusal: { kind: "other" },
+          copy: { title: "The model could not finish this call", description: "Check it." },
+          costUsd: 0.000001037,
+        }}
+      />,
+    );
+
+    expect(screen.getByText("The model could not finish this call")).toBeVisible();
+    expect(screen.getByTestId("playground-Cost")).toHaveTextContent("Cost 0.000001037 USD");
+  });
+
+  it("shows no cost for a refusal that charged nothing", () => {
+    renderWithDesignSystem(
+      <ModelsPlaygroundAnswer
+        {...LINKS}
+        outcome={{
+          state: "refused",
+          refusal: { kind: "add_credits", message: "Add credits to run a model." },
+          copy: { title: "", description: "" },
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Nothing was charged")).toBeVisible();
+    expect(screen.queryByTestId("playground-Cost")).toBeNull();
+  });
+});
+
+describe("given a Judge answer with a long score", () => {
+  it("shows the score to two decimals", () => {
+    renderWithDesignSystem(
+      <ModelsPlaygroundAnswer
+        {...LINKS}
+        outcome={{
+          state: "answered",
+          result: {
+            mode: "judge",
+            model: "langwatch/evals-preview",
+            latencyMs: 300,
+            costUsd: 0.0000221,
+            passed: true,
+            score: 0.8333333,
+            reasoning: "It holds.",
+          },
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Score 0.83 of 1")).toBeVisible();
+  });
+});
+
+describe("given an answer that cost a long-tail amount", () => {
+  it("shows the cost to the nano-dollar, not rounded", () => {
+    renderWithDesignSystem(
+      <ModelsPlaygroundAnswer
+        {...LINKS}
+        outcome={{
+          state: "answered",
+          result: {
+            mode: "decision",
+            model: "langwatch/instant-preview",
+            latencyMs: 90,
+            costUsd: 0.001234567,
+            question: "Is it?",
+            answer: true,
+          },
+        }}
+      />,
+    );
+
+    expect(screen.getByTestId("playground-Cost")).toHaveTextContent("Cost 0.001234567 USD");
+  });
+});
+
+describe("given an answer that cost under a millionth of a dollar", () => {
+  it("writes the cost out in full, never in exponent form", () => {
+    renderWithDesignSystem(
+      <ModelsPlaygroundAnswer
+        {...LINKS}
+        outcome={{
+          state: "answered",
+          result: {
+            mode: "decision",
+            model: "langwatch/instant-preview",
+            latencyMs: 90,
+            costUsd: 0.0000005,
+            question: "Is it?",
+            answer: true,
+          },
+        }}
+      />,
+    );
+
+    expect(screen.getByTestId("playground-Cost")).toHaveTextContent("Cost 0.0000005 USD");
+  });
+});

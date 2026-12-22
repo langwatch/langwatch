@@ -1,0 +1,80 @@
+# ADR-272: The Models Playground runs through the models door, paid as a model call
+
+**Date:** 2026-12-22
+
+**Status:** Accepted (Feature LW Models plan, 2026-12-22). Amends [ADR-252](./252-prepaid-credits-pay-for-langwatch-models-calls.md) decision 5 (credits pay API calls) to include one in-app caller, the Playground, and narrows the evaluator's ADR-002 money rule (in-app hosted calls are Instant Evals) by that one exception.
+
+> One line: a **Playground run** is one call through the **LangWatch models door** under the **project's managed key** (`lwm_<projectId>`), asked by a member holding **`models:call`**, served only when **`release_langwatch_models_api` and `release_model_credits`** are both on, and **paid like an API call** (credits, then the monthly bill), never the $1 free allowance.
+
+## Context
+
+- The Models area (Overview, Usage, API keys) shows prices and a quickstart but offers no way to try a model without code. The design promises a Playground: pick one of the four models, a mode, paste text, Run, see the answer, latency and exact cost; PII shows its price per character first.
+- Every LangWatch models call already goes through one place, `LangwatchModelsDoorService.answer` (`modules/gateway/process/src/services/langwatch-models-door.service.ts:142`): it checks the body, asks who pays (`paymentOf`, lines 290-325), calls the judge or the PII model and answers the exact `cost_usd`.
+- A LangWatch API key (`sk-lw-`) calls the door under its project's managed key `lwm_<projectId>` after a `models:call` check (`langwatch-models-door-key.service.ts:56-69`). That key carries no virtual key budget (`spendKeyOf`, `gateway-config-wire.rules.ts:639`).
+- With `release_model_credits` off, the door's payer answers `not_released` and the call draws the free allowance as `instant_eval` (ADR-252 decision 8). The Prompt Playground (`/api/playground`) cannot call `langwatch/*` and draws no credits.
+
+## Decision
+
+1. **One route, in the gateway module.** `langwatchModelsPlayground.run`, a tRPC mutation beside `gatewayUsage.langwatchModels` (`gateway-usage.trpc.ts:47`), declared with `.withPermission("models:call")` at the route's project. `models:call` is the permission a member's key needs to run these models and a viewer's never has (`modules/authz/contract/src/roles.ts:103-104`). Rejected: `gatewayUsage:view` (a viewer would spend money); an organisation-wide check (runs land in a project's usage).
+2. **Through the door, never beside it.** The service ensures the project's managed key (`ensureForProjectInternal`, the API key path's upsert) and hands the door the same envelope the gateway would sign: `virtual_key_id = lwm_<projectId>`, the organisation, the project and a wire body built from the mode. Body checks, refusals, judge routing, PII pricing and the ledger rows are the door's. Rejected: calling `InstantEvalJudgeApi` and `DataPrivacyApi` directly (a second payer path to keep in step); extending the Prompt Playground (it cannot reach `langwatch/*`).
+3. **Paid only, or not at all.** The door is asked in a paid-only mode: a payer answer of `not_released` is refused `models_playground_not_enabled` (403) before any judge call, so a Playground run never draws the free allowance. `release_langwatch_models_api` off is refused the same way. The page reads both flags and shows a not-enabled state instead of Run. Rejected: inheriting the door's `not_released` path (challenge round 1: the run would be paid from the $1 and refuse `budget_exceeded` at zero, no Add credits).
+4. **One table of modes.** Instant: Decision. Evals: Judge, Decision. Judge: Judge. PII Redaction 1: PII. Judge becomes a chat call with a fixed verdict schema (`passed`, `score`, `reasoning`), because chat requires a JSON schema (`langwatch-models-completion-wire.rules.ts:92-96`); Decision becomes System One with the member's one yes or no question; PII becomes `pii-redact`.
+5. **Refusals keep the door's code.** A refusal is thrown as `LangwatchModelsRunRefusedError` carrying the door's code and status (`credits_required`, `credits_exhausted`, `pii_credits_required`, `pii_price_not_accepted`, `payload_too_large`, `rate_limited`, `hosted_service_unavailable`, `model_call_incomplete`). The page answers the three credit codes with Add credits (Plan & billing, `credits-client.ts:27-34`).
+6. **Cloud only.** Self-hosted shows the quickstart line as Usage does (`langwatch-models-usage.screen.tsx:37-58`); the route refuses `models_playground_not_enabled` off Cloud.
+7. **The balance is billing's.** The page reads `credits.summary` only with `release_model_credits` on and `organization:view` (`data-privacy-host-mount.tsx:146-160`) and refetches it after a run.
+
+## Constants
+
+| name | value | purpose |
+|------|-------|---------|
+| `PLAYGROUND_MAX_TEXT_CHARACTERS` | 8,000 (`PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS`) | one limit for every mode, the PII model's batch |
+| `PLAYGROUND_MAX_QUESTION_CHARACTERS` | 1,000 | a Decision question |
+| Judge verdict schema | `{ passed: boolean, score: number 0..1, reasoning: string }` | the Judge mode's answer |
+| refusal code | `models_playground_not_enabled` (403) | a flag off, or off Cloud |
+
+## Invariants
+
+| invariant | how |
+|-----------|-----|
+| A run is charged once, by the door | one door call per run, fresh request key (door `getRequestKey`); unit test counts door calls |
+| A run never draws the free allowance | paid-only mode refuses `not_released`; unit test with `release_model_credits` off |
+| The shown cost is the drawn cost | the result's `costUsd` is the door's `usage.cost_usd`; prove: balance drops by exactly that |
+| A viewer never spends | `.withPermission("models:call")`; integration test |
+| Nothing runs at zero | door refuses `credits_*` before the judge (ADR-252 decision 3); test keeps the code |
+
+## Assumptions
+
+| assumption | breaks if false |
+|------------|-----------------|
+| The door stays the only charge path | a run could be charged outside the credits rules |
+| `lwm_<projectId>` stays budget-free | a key budget would cap Playground runs silently |
+| Members press Run at human speed | no per-member rate limit: a script on the route spends credits as fast as the API would |
+
+## Gates
+
+| path | reversible? | blast radius | gate |
+|------|-------------|--------------|------|
+| run route and service | yes (flags) | large: money | unit and integration tests above; proof on paymentsim that the balance drops by the shown cost |
+| the screen | yes | small | component tests per state; before and after screenshots |
+| new app code | yes | small | presentation and remediation entries, lint |
+
+## Rejected alternatives
+
+- A free Playground allowance: new pricing the owner ruled out.
+- Paying from the $1 in-app allowance: the owner ruled a run is a model call (ledger default).
+- A browser call to the public gateway with a model key: needs a key the member may not have, and shows it in the page.
+
+## Consequences
+
+- Positive: one charge path; Playground runs show in Usage under the project, like API key calls.
+- Negative: no rate limit beyond the payer's own; the 60 s paying cache admits runs for a minute after the balance reaches zero (ADR-252 decision 7, LangWatch absorbs it).
+- Neutral: Add credits returns to Plan & billing, not the Playground; a `models` return value is a billing contract change.
+
+## Open questions
+
+- A trace id as input (ledger R2, after this lands). Owner: Models lane.
+- Add credits returning to the Playground. Owner: billing.
+
+## Revisions
+
+- v1, 2026-12-22: forks decided by precedent (paths above); challenge round 1 (two refuters, other-vendor judge, FAIL on the `release_model_credits` off case) added decision 3, the balance gate in decision 7 and the not-enabled refusal. Captain: the Feature LW Models plan's ledger defaults; the precedents cited per decision.

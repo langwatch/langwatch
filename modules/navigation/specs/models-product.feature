@@ -57,14 +57,14 @@ Feature: LangWatch Models is a product of its own
       When the switch resolves where to land
       Then I do not land on Models
 
-  Rule: The sidebar lists four entries
+  Rule: The sidebar lists five entries on LangWatch cloud
 
     @integration
-    Scenario: The sidebar shows exactly Overview, Usage, API keys and Docs
+    Scenario: The sidebar shows exactly Overview, Playground, Usage, API keys and Docs
       Given I am on a Models page
       When the sidebar renders
-      Then it lists Overview, Usage, API keys and Docs
-      And it lists no Playground and no Credits
+      Then it lists Overview, Playground, Usage, API keys and Docs, in that order
+      And it lists no Credits
 
     @integration
     Scenario: Usage and API keys are left out where the models API cannot be called

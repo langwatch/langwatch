@@ -1,0 +1,143 @@
+Feature: LangWatch Models Playground
+  As someone deciding whether LangWatch's own models fit my product
+  I want to run a model on my own text from the app, without code
+  So that I see its answer, how long it took and exactly what it cost
+
+  A run is one model call through the models door under the project's managed key, paid
+  like an API call: from prepaid credits, then the monthly bill, never the free allowance.
+  Why: dev/docs/adr/272-the-models-playground-runs-through-the-models-door.md
+
+  Background:
+    Given LangWatch cloud
+    And the organisation has LangWatch models and prepaid credits switched on
+    And a member who may run models has a project open
+
+  Rule: A model offers only the modes it runs
+
+    @unit
+    Scenario: Each model offers its own modes
+      Then PII Redaction 1 offers PII
+      And LangWatch Instant offers Decision
+      And LangWatch Evals offers Judge and Decision
+      And LangWatch Judge offers Judge
+
+    @integration
+    Scenario: A Judge run needs what to check, and a Decision run a question
+      When a Judge run has no "What to check", or a Decision run no question
+      Then the run is refused before any model is called
+
+    @integration
+    Scenario: A run asking a mode its model lacks is refused
+      When a run asks LangWatch Judge for PII
+      Then the run is refused before any model is called
+
+  Rule: The page shows the price before the run and the exact cost after it
+
+    @integration
+    Scenario: The page opens on PII Redaction 1 with its price per character
+      When the member opens the Playground
+      Then PII Redaction 1 is picked in PII mode
+      And the price reads "0.50 USD per 1M characters"
+      And Run is off until there is text
+
+    @integration
+    Scenario: Pasted text is priced before the run
+      When the member pastes 70 characters for PII Redaction 1
+      Then the page reads "0.000035 USD for 70 characters"
+
+    @integration
+    Scenario: A PII run answers with the masked text, the latency and the cost
+      When the member runs PII Redaction 1 on text holding a name, an email and a phone number
+      Then the answer shows the text with each one masked by its kind
+      And the answer shows the latency and the exact cost the credits paid
+
+    @unit
+    Scenario: A Judge run answers with a verdict, a score and the reasoning
+      When the member runs LangWatch Evals in Judge mode with what to check
+      Then the judge is asked to check the text against exactly that
+      And the answer shows passed or failed, a score out of 1 and the reasoning
+      And the answer shows the latency and the exact cost
+
+    @integration
+    Scenario: A Decision run answers yes or no to the member's question
+      When the member runs LangWatch Instant with the question "Does the reply share a phone number?"
+      Then the answer shows Yes or No
+      And the answer shows the latency and the exact cost
+
+    @unit
+    Scenario: The cost shown is the cost the credits paid
+      When a run is answered
+      Then the cost shown is the cost the models door charged for that call
+      And the door was called once
+
+  Rule: A refused run is charged nothing and says what to do
+
+    @integration
+    Scenario: No credits bought yet offers Add credits
+      Given the organisation has never bought credits
+      When the member runs a model
+      Then the answer says nothing was charged and runs are paid from prepaid credits
+      And it offers Add credits, which opens Plan & billing
+
+    @integration
+    Scenario: Credits used up offers Add credits
+      Given the organisation's credits are used up
+      When the member runs a model
+      Then the answer says nothing was charged and the credits are used up
+      And it offers Add credits
+
+    @integration
+    Scenario: A zero balance offers Add credits before any run
+      Given the organisation's balance is 0.00 USD
+      When the member opens the Playground
+      Then Add credits shows beside the balance
+      And Run stays on, because the monthly bill may still pay
+
+    @integration
+    Scenario: PII price not accepted sends an admin to Data privacy
+      Given no admin has accepted the PII Redaction 1 price
+      When the member runs PII Redaction 1
+      Then the answer says nothing was charged and an admin must accept the price
+      And it offers Open Data privacy
+
+    @integration
+    Scenario: An unfinished run that was charged shows what it cost
+      When a run is charged but the model could not finish it
+      Then the answer shows why, and the cost it was charged
+
+    @integration
+    Scenario: Any other refusal shows its own words
+      When a run is refused for too many requests
+      Then the answer shows that refusal's title and what to do
+
+  Rule: Only who may spend can run, and only where it is switched on
+
+    @integration
+    Scenario: A viewer sees the page but cannot run
+      Given a viewer has a project open
+      When the viewer opens the Playground
+      Then Run is off and the page says, under the price, that they have view-only access
+
+    @integration
+    Scenario: A viewer's run is refused before anything runs
+      Given a viewer calls the run route directly
+      Then the call is refused for permission and the door is never called
+
+    @integration
+    Scenario: With models or credits switched off the page says so
+      Given the organisation has prepaid credits switched off
+      When the member opens the Playground
+      Then the page says it opens once LangWatch models and prepaid credits are on
+      And no balance is read
+
+    @unit
+    Scenario: With credits switched off a run is refused, never paid from the free allowance
+      Given the organisation has prepaid credits switched off
+      When a run reaches the server
+      Then it is refused "models_playground_not_enabled" before any model is called
+
+    @integration
+    Scenario: Self-hosted shows how to reach the models instead
+      Given a self-hosted install
+      When the member opens the Playground
+      Then the page shows how to reach LangWatch models and no Run
