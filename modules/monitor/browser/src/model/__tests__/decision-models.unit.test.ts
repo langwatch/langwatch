@@ -18,4 +18,17 @@ describe("unofferedDecisionModelLabelOf", () => {
       "Model no longer offered",
     );
   });
+
+  /** @scenario "The judge editor never shows a saved model it does not offer by its raw id" */
+  it("names an offered model whose key is missing by its catalog name and what it needs", () => {
+    expect(unofferedDecisionModelLabelOf("openai/decisions:gpt-6-luna")).toBe(
+      "OpenAI Decisions (needs a key)",
+    );
+  });
+
+  it("names an id the catalog does not know as no longer offered", () => {
+    expect(unofferedDecisionModelLabelOf("someone/decisions:unknown")).toBe(
+      "Model no longer offered",
+    );
+  });
 });

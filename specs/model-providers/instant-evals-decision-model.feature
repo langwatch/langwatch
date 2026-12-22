@@ -218,7 +218,8 @@ Feature: Instant Evals decision model column in Default models
     Given a judge saved on a decision model the picker does not offer
     When the editor shows the decision model picker
     Then a LangWatch model reads by its product name
-    And any other reads "Model no longer offered"
+    And a model still offered but missing its key reads by its catalog name and "(needs a key)"
+    And a retired or unknown model reads "Model no longer offered"
 
   @unit
   Scenario: A config row offers the models its own scope runs, not the page's project
