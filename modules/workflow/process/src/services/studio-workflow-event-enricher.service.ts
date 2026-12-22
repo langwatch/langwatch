@@ -1,5 +1,7 @@
 import { AgentNotFoundError, type AgentApi, type HttpAgentConfig } from "@langwatch/agent-contract";
-import type { ApiKeyApi } from "@langwatch/api-key-contract";
+import type { ApiKeyApi, MintRunKeyInput } from "@langwatch/api-key-contract";
+import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
+import { nowInstant } from "@langwatch/time";
 import {
   LlmModelNotSetError,
   httpAgentIdsOf,
@@ -24,6 +26,8 @@ import type {
 
 const workflowLlmConfigSchema = llmConfigSchema.passthrough().nullish();
 
+const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 type StudioWorkflowEventEnricherOptions = {
   projectEnvironment: WorkflowProjectEnvironment;
   llmParameters: WorkflowLlmParameters;
@@ -34,7 +38,14 @@ type StudioWorkflowEventEnricherOptions = {
   runKeys: Pick<ApiKeyApi, "mintRunKey">;
   /** The life a dispatch's key must still have when handed out: the engine's own bound. */
   dispatchKeyFloorMs: number;
+  /** Waits between mints of a key whose grants have not landed; a timer unless a test drives it. */
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
 };
+
+/** Longer than a shared mint's claim (30 s), so a claimant that died mid-deploy is outlived. */
+const PENDING_GRANT_BUDGET_MS = 45_000;
+const PENDING_GRANT_RETRY_MS = 1_000;
 
 type WorkflowEvent = Exclude<StudioClientEvent, { type: "is_alive" | "stop_execution" }>;
 
@@ -107,7 +118,7 @@ export class StudioWorkflowEventEnricherService implements StudioEventEnricher {
       }),
     ]);
 
-    const apiKey = await this.options.runKeys.mintRunKey({
+    const apiKey = await this.mintRunKey({
       userId: input.principal?.userId ?? null,
       ...(input.principal?.callerApiKeyId
         ? { callerApiKeyId: input.principal.callerApiKeyId }
@@ -134,6 +145,26 @@ export class StudioWorkflowEventEnricherService implements StudioEventEnricher {
         nodes: await this.enrichNodes({ nodes: withStored, resolutions }),
       },
     };
+  }
+
+  /**
+   * The run's key, minted again while its grants have not landed (a retryable
+   * authz_grant_not_confirmed): a retry resumes the same pending key, never writes another.
+   */
+  private async mintRunKey(input: MintRunKeyInput): Promise<string> {
+    const now = this.options.now ?? (() => nowInstant().epochMilliseconds);
+    const sleep = this.options.sleep ?? defaultSleep;
+    const deadline = now() + PENDING_GRANT_BUDGET_MS;
+    while (now() < deadline) {
+      try {
+        return await this.options.runKeys.mintRunKey(input);
+      } catch (error) {
+        const isPendingGrant = AuthzGrantNotConfirmedError.is(error) && error.retryable;
+        if (!isPendingGrant) throw error;
+        await sleep(Math.min(error.retryAfterMs ?? PENDING_GRANT_RETRY_MS, deadline - now()));
+      }
+    }
+    return this.options.runKeys.mintRunKey(input);
   }
 
   private async withStoredAgentSecrets(input: {

@@ -1,5 +1,6 @@
 import { AgentNotFoundError, agentOverviewSchema, type AgentApi } from "@langwatch/agent-contract";
 import type { MintRunKeyInput } from "@langwatch/api-key-contract";
+import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
 import {
   LlmModelNotSetError,
   WorkflowModelProviderUnavailableError,
@@ -432,5 +433,83 @@ describe("StudioWorkflowEventEnricherService", () => {
 
     const parameters = result.payload.workflow.nodes[0]?.data.parameters ?? [];
     expect(parameters.find(({ identifier }) => identifier === "auth_token")?.value).toBe("");
+  });
+});
+
+describe("StudioWorkflowEventEnricherService run key whose grants have not landed", () => {
+  class PendingRunKeys {
+    calls = 0;
+
+    constructor(private readonly failures: readonly Error[]) {}
+
+    async mintRunKey(): Promise<string> {
+      const failure = this.failures[this.calls];
+      this.calls += 1;
+      if (failure) throw failure;
+
+      return "minted-run-key";
+    }
+  }
+
+  const clockedEnricher = (runKeys: PendingRunKeys) => {
+    const clock = { nowMs: 0, waits: [] as number[] };
+    const enricher = StudioWorkflowEventEnricherService.create({
+      projectEnvironment: new FakeProjectEnvironment(),
+      llmParameters: new FakeLlmParameters(),
+      agents: fakeAgents(),
+      runKeys,
+      dispatchKeyFloorMs: DISPATCH_FLOOR_MS,
+      now: () => clock.nowMs,
+      sleep: async (ms) => {
+        clock.waits.push(ms);
+        clock.nowMs += ms;
+      },
+    });
+
+    return { enricher, clock };
+  };
+
+  const pending = (retryAfterMs?: number) =>
+    new AuthzGrantNotConfirmedError({
+      retryable: true,
+      ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+    });
+
+  /** @scenario "A run waits out a run key whose grants have not landed yet" */
+  it("mints again after the wait the error asks for, until the grants land", async () => {
+    const runKeys = new PendingRunKeys([pending(), pending(2_500)]);
+    const { enricher, clock } = clockedEnricher(runKeys);
+
+    const result = await enricher.enrich({ event: event(), projectId });
+    if (!("workflow" in result.payload)) throw new Error("expected workflow payload");
+
+    expect(result.payload.workflow.api_key).toBe("minted-run-key");
+    expect(runKeys.calls).toBe(3);
+    expect(clock.waits).toEqual([1_000, 2_500]);
+  });
+
+  /** @scenario "A run waits out a run key whose grants have not landed yet" */
+  it("fails with authz_grant_not_confirmed once the key is still pending after 45 seconds", async () => {
+    const runKeys = new PendingRunKeys(Array.from({ length: 100 }, () => pending()));
+    const { enricher, clock } = clockedEnricher(runKeys);
+
+    await expect(enricher.enrich({ event: event(), projectId })).rejects.toMatchObject({
+      code: "authz_grant_not_confirmed",
+      retryable: true,
+    });
+    expect(clock.nowMs).toBe(45_000);
+  });
+
+  /** @scenario "A run waits out a run key whose grants have not landed yet" */
+  it("fails at once on any other mint failure", async () => {
+    const runKeys = new PendingRunKeys([new AuthzGrantNotConfirmedError({ retryable: false })]);
+    const { enricher, clock } = clockedEnricher(runKeys);
+
+    await expect(enricher.enrich({ event: event(), projectId })).rejects.toMatchObject({
+      code: "authz_grant_not_confirmed",
+      retryable: false,
+    });
+    expect(runKeys.calls).toBe(1);
+    expect(clock.waits).toEqual([]);
   });
 });
