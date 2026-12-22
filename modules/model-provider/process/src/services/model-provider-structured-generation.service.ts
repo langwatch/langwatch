@@ -1,7 +1,9 @@
 import type { ModelProviderStructuredGenerationInput } from "@langwatch/model-provider-contract";
-import { generateObject } from "ai";
+import { generateText, tool } from "ai";
 
 import type { ModelProviderExecutionHandleService } from "./model-provider-execution-handle.service.ts";
+
+const ANSWER_TOOL = "answer";
 
 /** Executes feature-owned structured prompts without exposing a vendor model handle to peers. */
 export class ModelProviderStructuredGenerationService {
@@ -22,15 +24,21 @@ export class ModelProviderStructuredGenerationService {
       projectId: input.projectId,
       featureKey: input.featureKey,
     });
-    const result = await generateObject({
+    // A forced tool call carries the schema on every provider; a JSON response format is
+    // refused on lanes without structured outputs (Anthropic on Bedrock), see ADR-236.
+    const result = await generateText({
       model,
-      schema: input.schema,
       system: input.system,
       prompt: input.prompt,
+      tools: {
+        [ANSWER_TOOL]: tool({ description: "Give the answer.", inputSchema: input.schema }),
+      },
+      toolChoice: { type: "tool", toolName: ANSWER_TOOL },
       maxRetries: input.maxRetries,
       abortSignal: AbortSignal.timeout(input.timeoutMs),
     });
+    const answer = result.toolCalls.find((call) => call.toolName === ANSWER_TOOL);
 
-    return input.schema.parse(result.object);
+    return input.schema.parse(answer?.input);
   }
 }

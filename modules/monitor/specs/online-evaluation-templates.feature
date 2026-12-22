@@ -111,6 +111,12 @@ Feature: Start an online evaluation from templates
     And the gallery shows no checkboxes and no Turn on
 
   @integration
+  Scenario: The catalogue opens in guardrail mode on Security
+    When the catalogue opens to start a guardrail
+    Then the header reads "New guardrail"
+    And the Security templates are shown
+
+  @integration
   Scenario: Explain my use case leads the gallery and starts Describe it from the search
     Given a member searched "refund"
     Then "Explain my use case" sits above the templates, starting from "refund"

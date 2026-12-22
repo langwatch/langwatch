@@ -9,9 +9,12 @@ import type { LanguageModel } from "ai";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-const ai = vi.hoisted(() => ({ generateObject: vi.fn() }));
+const ai = vi.hoisted(() => ({ generateText: vi.fn() }));
 
-vi.mock("ai", () => ({ generateObject: ai.generateObject }));
+vi.mock("ai", () => ({
+  generateText: ai.generateText,
+  tool: (definition: unknown) => definition,
+}));
 
 import { ModelProviderExecutionHandleService } from "../model-provider-execution-handle.service.ts";
 import { ModelProviderStructuredGenerationService } from "../model-provider-structured-generation.service.ts";
@@ -36,15 +39,17 @@ function harness() {
 }
 
 afterEach(() => {
-  ai.generateObject.mockReset();
+  ai.generateText.mockReset();
   vi.restoreAllMocks();
 });
 
 describe("ModelProviderStructuredGenerationService", () => {
-  it("resolves the project's feature model, passes the timeout to the SDK, and returns parsed data", async () => {
+  it("resolves the project's feature model, forces the answer tool with the timeout, and returns parsed data", async () => {
     const { generate, model, resolve } = harness();
     const timeout = vi.spyOn(AbortSignal, "timeout");
-    ai.generateObject.mockResolvedValue({ object: { name: "Refund request" } });
+    ai.generateText.mockResolvedValue({
+      toolCalls: [{ toolName: "answer", input: { name: "Refund request" } }],
+    });
 
     await expect(
       generate({
@@ -62,10 +67,10 @@ describe("ModelProviderStructuredGenerationService", () => {
       projectId: "project_1",
       featureKey: "scenarios.generator",
     });
-    expect(ai.generateObject).toHaveBeenCalledWith(
+    expect(ai.generateText).toHaveBeenCalledWith(
       expect.objectContaining({
         model,
-        schema: resultSchema,
+        toolChoice: { type: "tool", toolName: "answer" },
         system: "You generate scenarios.",
         prompt: "A refund request",
         maxRetries: 1,
@@ -77,7 +82,7 @@ describe("ModelProviderStructuredGenerationService", () => {
 
   it("refuses an SDK object that does not satisfy the portable schema", async () => {
     const { generate } = harness();
-    ai.generateObject.mockResolvedValue({ object: { name: 42 } });
+    ai.generateText.mockResolvedValue({ toolCalls: [{ toolName: "answer", input: { name: 42 } }] });
 
     await expect(
       generate({

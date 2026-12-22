@@ -170,6 +170,25 @@ export function galleryTabOf(value: string | undefined): GalleryTab {
   return value === "evaluators" || value === "describe" ? value : "templates";
 }
 
+/** What the catalogue starts: an online evaluation, or a guardrail (opens on Security). */
+export type GalleryMode = "online" | "guardrail";
+
+/** The mode the address names; an online evaluation when it names none. */
+export function galleryModeOf(value: string | undefined): GalleryMode {
+  return value === "guardrail" ? "guardrail" : "online";
+}
+
+/** Where the catalogue opens in a mode; a guardrail opens on the Security section. */
+export function catalogueHrefOf({ listHref, mode }: { listHref: string; mode: GalleryMode }) {
+  const base = `${listHref}/templates`;
+  return mode === "guardrail" ? `${base}?mode=guardrail&use=security` : base;
+}
+
+/** The header's name for what the catalogue starts. */
+export function galleryTitleOf(mode: GalleryMode): string {
+  return mode === "guardrail" ? "New guardrail" : "New online evaluation";
+}
+
 /** A saved evaluator's engine chip; PII detection and topic clustering read as their own kind. */
 export function savedEngineChipOf(judge: JudgeDraft): EngineBadge {
   const kind = judge.engine ?? "llm_judge";

@@ -447,6 +447,19 @@ describe("given a project with the online evaluation editor on", () => {
     });
   });
 
+  describe("when the catalogue opens to start a guardrail", () => {
+    /** @scenario "The catalogue opens in guardrail mode on Security" */
+    it("names a new guardrail in the header and shows the Security templates", () => {
+      renderWithMonitorHost(
+        <OnlineEvaluationTemplatesScreen />,
+        new FakeMonitorHost({ editorEnabled: true, query: { mode: "guardrail", use: "security" } }),
+      );
+
+      expect(screen.getByTestId("templates-title")).toHaveTextContent("New guardrail");
+      expect(shownCards()).toEqual(["prompt-injection", "tool-loop"]);
+    });
+  });
+
   describe("when a member clicks a template card", () => {
     /** @scenario "Clicking a template card opens it in the editor unsaved" */
     it("opens the editor filled in from the template, and saving records the template", async () => {
