@@ -51,8 +51,9 @@ Feature: Mistral model provider
   Scenario: A Responses call to Mistral is converted to a chat completion
     Given a Mistral credential
     When the gateway dispatches a /v1/responses call with a forced tool, streaming or not
-    Then Mistral receives a chat completion with messages, the developer turn as system, and the forced tool
+    Then Mistral receives a chat completion with messages, the developer turn as system, and only the forced tool
     And the caller gets the tool call back as a Responses function_call with its usage
+    And a stream ends on the response.completed event
 
   @unit
   Scenario: The credential check asks the models route the gateway will call

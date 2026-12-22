@@ -3,9 +3,17 @@ package providers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	bfopenai "github.com/maximhq/bifrost/core/providers/openai"
+	bfschemas "github.com/maximhq/bifrost/core/schemas"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -27,7 +35,8 @@ const judgeResponsesBody = `{
   ],
   "max_output_tokens": 300,
   "store": false,
-  "tools": [{"type": "function", "name": "answer", "description": "The verdict", "parameters": {"type": "object", "properties": {"result": {"type": "boolean"}}, "required": ["result"]}, "strict": false}],
+  "tools": [{"type": "function", "name": "answer", "description": "The verdict", "parameters": {"type": "object", "properties": {"result": {"type": "boolean"}}, "required": ["result"]}, "strict": false},
+    {"type": "function", "name": "lookup", "description": "Not forced", "parameters": {"type": "object", "properties": {}}, "strict": false}],
   "tool_choice": {"type": "function", "name": "answer"}
 }`
 
@@ -119,21 +128,97 @@ func TestMistral_ResponsesAreConvertedToChatCompletions(t *testing.T) {
 	assert.Equal(t, 5, answer.Usage.OutputTokens)
 }
 
+// mistralToolCallStream is Mistral's chat stream for one forced tool call,
+// ending with a usage chunk and [DONE].
+var mistralToolCallStream = []string{
+	`{"id":"cmpl-1","object":"chat.completion.chunk","created":1,"model":"mistral-5-nano","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}`,
+	`{"id":"cmpl-1","object":"chat.completion.chunk","created":1,"model":"mistral-5-nano","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"answer","arguments":"{\"result\":true}"}}]},"finish_reason":null}]}`,
+	`{"id":"cmpl-1","object":"chat.completion.chunk","created":1,"model":"mistral-5-nano","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":20,"completion_tokens":5,"total_tokens":25}}`,
+}
+
 // @scenario "A Responses call to Mistral is converted to a chat completion"
 func TestMistral_StreamingResponsesAreConvertedToChatCompletions(t *testing.T) {
-	upstream := newRecordedUpstream(t, http.StatusTeapot, `{"message":"teapot"}`)
+	var (
+		mu   sync.Mutex
+		path string
+		sent string
+	)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		path, sent = r.URL.Path, string(body)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, chunk := range mistralToolCallStream {
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", chunk)
+		}
+		_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	t.Cleanup(upstream.Close)
 	router := newTestRouter(t)
 
-	_, _ = router.DispatchStream(
-		context.Background(),
-		mistralResponsesRequest(`{"model":"mistral/mistral-5-nano","input":"hi","stream":true}`),
-		mistralCredAt(upstream.server.URL),
-	)
+	body := strings.Replace(judgeResponsesBody, `"store": false,`, `"store": false, "stream": true,`, 1)
+	it, err := router.DispatchStream(context.Background(), mistralResponsesRequest(body), mistralCredAt(upstream.URL))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = it.Close() })
 
-	// The local server refuses on purpose: what matters is what it was sent.
-	path, sent, _, hits := upstream.snapshot()
-	require.Equal(t, 1, hits)
+	var events []map[string]any
+	for it.Next(context.Background()) {
+		var event map[string]any
+		require.NoError(t, json.Unmarshal(it.Chunk(), &event), string(it.Chunk()))
+		events = append(events, event)
+	}
+	require.NoError(t, it.Err())
+
+	mu.Lock()
 	assert.Equal(t, "/v1/chat/completions", path)
 	assert.Contains(t, sent, `"messages"`)
 	assert.NotContains(t, sent, `"input"`)
+	mu.Unlock()
+
+	require.NotEmpty(t, events)
+	var call map[string]any
+	for _, event := range events {
+		if item, ok := event["item"].(map[string]any); ok && item["type"] == "function_call" {
+			call = item
+		}
+	}
+	require.NotNil(t, call, "the tool call streams back as a function_call item: %v", events)
+	assert.Equal(t, "answer", call["name"])
+	assert.JSONEq(t, `{"result":true}`, call["arguments"].(string))
+	assert.Equal(t, "response.completed", events[len(events)-1]["type"], "the stream ends on the terminal event")
+	assert.Equal(t, 20, it.Usage().PromptTokens)
+	assert.Equal(t, 5, it.Usage().CompletionTokens)
+}
+
+// On the stock Mistral provider (no base URL), bifrost replaces a named
+// tool_choice with "any". The request keeps only the forced tool, so "any"
+// cannot pick another one.
+// @scenario "A Responses call to Mistral is converted to a chat completion"
+func TestMistral_NamedToolChoiceKeepsOnlyTheForcedTool(t *testing.T) {
+	bfCtx := bfschemas.NewBifrostContext(context.Background(), time.Time{})
+	bfReq, err := buildResponsesRequest(bfCtx, translatedResponses{
+		req:      mistralResponsesRequest(judgeResponsesBody),
+		provider: bfschemas.Mistral,
+		model:    "mistral-5-nano",
+	})
+	require.NoError(t, err)
+
+	wire := bfopenai.ToOpenAIChatRequest(bfCtx, bfReq.ToChatRequest())
+	require.NotNil(t, wire)
+	sent, err := json.Marshal(wire)
+	require.NoError(t, err)
+
+	var upstreamBody struct {
+		Tools []struct {
+			Function struct {
+				Name string `json:"name"`
+			} `json:"function"`
+		} `json:"tools"`
+		ToolChoice string `json:"tool_choice"`
+	}
+	require.NoError(t, json.Unmarshal(sent, &upstreamBody), string(sent))
+	require.Len(t, upstreamBody.Tools, 1, string(sent))
+	assert.Equal(t, "answer", upstreamBody.Tools[0].Function.Name)
+	assert.Equal(t, "any", upstreamBody.ToolChoice)
 }

@@ -50,7 +50,31 @@ func buildResponsesRequest(bfCtx *bfschemas.BifrostContext, call translatedRespo
 	bfReq.Model = call.model
 	bfReq.Fallbacks = nil
 	developerAsSystem(bfReq)
+	keepOnlyForcedTool(bfReq)
 	return bfReq, nil
+}
+
+// keepOnlyForcedTool narrows the tools to the one a named tool_choice forces.
+// Mistral takes no named choice: bifrost sends "any" in its place, which with
+// several tools lets the model call one the caller did not force.
+func keepOnlyForcedTool(bfReq *bfschemas.BifrostResponsesRequest) {
+	if bfReq.Params == nil || bfReq.Params.ToolChoice == nil {
+		return
+	}
+	choice := bfReq.Params.ToolChoice.ResponsesToolChoiceStruct
+	if choice == nil || choice.Type != bfschemas.ResponsesToolChoiceTypeFunction || choice.Name == nil {
+		return
+	}
+	var forced []bfschemas.ResponsesTool
+	for i := range bfReq.Params.Tools {
+		tool := &bfReq.Params.Tools[i]
+		if tool.Type == bfschemas.ResponsesToolTypeFunction && tool.Name != nil && *tool.Name == *choice.Name {
+			forced = append(forced, *tool)
+		}
+	}
+	if len(forced) > 0 {
+		bfReq.Params.Tools = forced
+	}
 }
 
 // developerAsSystem renames the Responses "developer" role to "system": a chat
