@@ -89,6 +89,14 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       And its details read "Instant Evals: true, 82% confident"
 
     @unit
+    Scenario: A judgement read from a shortened input says so, and its verdict is unchanged
+      Given the classifier gives true a probability of 0.82 from a text it was given cut
+      When the result is mapped
+      Then the judge passes with score 1, as it does for a whole text
+      And its details say the input was shortened, from about so many tokens to so many
+      And its raw response carries the size before and after, as original_tokens and fitted_tokens
+
+    @unit
     Scenario Outline: A score judge returns on its own range
       Given a score judge with range <min> to <max>
       When the classifier answers at the top of the scale it was asked

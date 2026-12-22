@@ -5,8 +5,10 @@
  */
 
 import {
+  estimateJudgedTextTokens,
   INSTANT_EVAL_CLASSIFIER_LIMITS,
   type InstantEvalClassifierLimits,
+  type InstantEvalTextFitting,
 } from "@langwatch/instant-eval-judge-contract";
 import { cutToEstimatedTokensKeepingEnds } from "@langwatch/trace-contract";
 
@@ -14,6 +16,37 @@ import { cutToEstimatedTokensKeepingEnds } from "@langwatch/trace-contract";
 interface PreparedInstantEvalText {
   readonly text: string;
   readonly isTruncated: boolean;
+  /** What the cut cost, present only when the text was cut. */
+  readonly fitting?: InstantEvalTextFitting;
+}
+
+/** The size of a text before and after it was cut, in the judge's own estimated tokens. */
+export function instantEvalTextFittingOf({
+  original,
+  fitted,
+  limits = INSTANT_EVAL_CLASSIFIER_LIMITS,
+}: {
+  original: string;
+  fitted: string;
+  limits?: InstantEvalClassifierLimits;
+}): InstantEvalTextFitting {
+  return {
+    originalTokens: estimateJudgedTextTokens({ text: original, limits }),
+    fittedTokens: estimateJudgedTextTokens({ text: fitted, limits }),
+  };
+}
+
+/** Of several cuts one judgement made, the one that dropped the most, as a field to spread. */
+export function instantEvalTextFittingFieldOf(
+  fittings: readonly (InstantEvalTextFitting | undefined)[],
+): { textFitting?: InstantEvalTextFitting } {
+  let widest: InstantEvalTextFitting | undefined;
+  for (const fitting of fittings) {
+    if (!fitting) continue;
+    const dropped = fitting.originalTokens - fitting.fittedTokens;
+    if (!widest || dropped > widest.originalTokens - widest.fittedTokens) widest = fitting;
+  }
+  return widest ? { textFitting: widest } : {};
 }
 
 /** JSON punctuation shares: at or below the first a transcript, at or above the second JSON. */
@@ -75,9 +108,15 @@ export function prepareInstantEvalText({
   if (new TextEncoder().encode(text).length <= Math.floor(budgetTokens * bytesPerToken)) {
     return { text, isTruncated: false };
   }
+  const cut = cutToEstimatedTokensKeepingEnds({
+    text,
+    maxTokens: budgetTokens,
+    bytesPerToken,
+  });
   return {
-    text: cutToEstimatedTokensKeepingEnds({ text, maxTokens: budgetTokens, bytesPerToken }),
+    text: cut,
     isTruncated: true,
+    fitting: instantEvalTextFittingOf({ original: text, fitted: cut, limits }),
   };
 }
 

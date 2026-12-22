@@ -9,6 +9,7 @@ import type {
   InstantEvalCategoryQuestion,
   InstantEvalScoreQuestion,
 } from "@langwatch/instant-eval-judge-contract";
+import { createTestLogger } from "@langwatch/test-harness";
 import { MockAgent } from "undici";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -93,6 +94,63 @@ describe("HttpInstantEvalLlmJudgeChannel", () => {
     expect(JSON.stringify(sent.messages)).toContain(
       "Answer this question about the text above with true (yes) or false (no): Is the user upset?",
     );
+  });
+
+  /** @scenario "An LLM leg tells the caller when it shortened a text too long for it" */
+  it("reports the size before and after when it cuts a text, and logs it", async () => {
+    const { logger, lines } = createTestLogger();
+    const channel = HttpInstantEvalLlmJudgeChannel.create({
+      keys: { anthropic_messages: "lw-anthropic" },
+      dispatcher: agent,
+      gatewayBaseUrl: GATEWAY,
+      logger,
+    });
+    let sent = "";
+    agent
+      .get(GATEWAY)
+      .intercept({ path: "/v1/messages", method: "POST" })
+      .reply(200, (options) => {
+        sent = sentText(options.body);
+        return {
+          content: [
+            { type: "tool_use", name: "evaluation", input: { reasoning: "r", result: true } },
+          ],
+          usage: { input_tokens: 13_000, output_tokens: 10 },
+        };
+      });
+    const text = `${"first ".repeat(100)}${"middle ".repeat(300_000)}${"last ".repeat(100)}`;
+
+    const answer = await channel.judge({ ...request("anthropic_messages"), text });
+
+    expect(answer.outcome).toBe("answered");
+    const fitting = answer.outcome === "answered" ? answer.textFitting : undefined;
+    expect(fitting?.originalTokens).toBeGreaterThan(500_000);
+    expect(fitting?.fittedTokens).toBeLessThanOrEqual(128_000);
+    expect(sent.length).toBeLessThan(text.length);
+    // Both ends are kept, with the marker between them; the middle is what was cut.
+    expect(sent).toContain("first first");
+    expect(sent).toContain("last last");
+    expect(sent).toMatch(/tokens omitted from the middle/);
+    expect(
+      lines.filter((line) => line.level === 40 && String(line.msg).includes("shortened")),
+    ).toHaveLength(1);
+  });
+
+  /** @scenario "An LLM leg tells the caller when it shortened a text too long for it" */
+  it("reports no sizes for a text within its budget", async () => {
+    agent
+      .get(GATEWAY)
+      .intercept({ path: "/v1/messages", method: "POST" })
+      .reply(200, {
+        content: [
+          { type: "tool_use", name: "evaluation", input: { reasoning: "r", result: true } },
+        ],
+        usage: { input_tokens: 20, output_tokens: 10 },
+      });
+
+    const answer = await llm().judge(request("anthropic_messages"));
+
+    expect(answer).not.toHaveProperty("textFitting");
   });
 
   /** @scenario "The LLM legs send one forced yes-or-no tool call and read it back" */

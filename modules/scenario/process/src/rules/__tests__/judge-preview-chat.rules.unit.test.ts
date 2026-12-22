@@ -298,6 +298,30 @@ describe("judgePreviewChatCompletionOf", () => {
     });
   });
 
+  /** @scenario "A verdict read from a shortened call says so" */
+  it("carries the size before and after when the call was cut, and none when it was not", () => {
+    const answer = {
+      outcome: "judged" as const,
+      phase: "verdict" as const,
+      criteria: [{ key: "the_agent_apologises", result: "met" as const }],
+      inputTokens: 13_500,
+      priceUsd: 0.001,
+    };
+    const completionOf = (textFitting?: { originalTokens: number; fittedTokens: number }) =>
+      judgePreviewChatCompletionOf({
+        answer: { ...answer, ...(textFitting ? { textFitting } : {}) },
+        call,
+        id: "chatcmpl_1",
+        createdAtSeconds: 1_760_000_000,
+      });
+
+    expect(completionOf({ originalTokens: 100_000, fittedTokens: 13_500 }).input_fitted).toEqual({
+      original_tokens: 100_000,
+      fitted_tokens: 13_500,
+    });
+    expect(completionOf()).not.toHaveProperty("input_fitted");
+  });
+
   /** @scenario "A verdict is answered as the judge's finish_test tool call" */
   it("answers an unsettled criterion as inconclusive", () => {
     const completion = format([

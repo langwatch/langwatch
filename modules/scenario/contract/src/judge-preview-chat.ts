@@ -71,6 +71,12 @@ const judgePreviewChatCompletionSchemaDefinition = z.object({
     completion_tokens: z.number().int(),
     total_tokens: z.number().int(),
   }),
+  input_fitted: z
+    .object({ original_tokens: z.number().int(), fitted_tokens: z.number().int() })
+    .optional()
+    .describe(
+      "Present only when the call was too long for the judge and was shortened before it was read: its size before and after, in estimated tokens",
+    ),
 });
 export interface JudgePreviewChatCompletionSchema extends Named<
   typeof judgePreviewChatCompletionSchemaDefinition

@@ -25,6 +25,7 @@ import type {
 } from "../channels/instant-eval-classifier.channel.ts";
 import type { InstantEvalHostedDecisionsChannel } from "../channels/instant-eval-hosted-decisions.channel.ts";
 import type { InstantEvalLlmJudgeChannel } from "../channels/instant-eval-llm-judge.channel.ts";
+import { instantEvalTextFittingFieldOf } from "../rules/instant-eval-classifier-text.rules.ts";
 import {
   instantEvalJudgeSendWorstCaseNanoUsd,
   instantEvalJudgeSpendAfterCall,
@@ -430,13 +431,19 @@ export class InstantEvalJudgeRouteRunService {
     pick?: (questionId: string) => InstantEvalJudgeAnsweredLeg | undefined;
     waitMs?: number;
   }): InstantEvalJudgement {
-    const { verdicts, answeredBy } = instantEvalRoutedVerdictsOf({ questions, legs, pick });
+    const { verdicts, answeredBy, supplyingLegs } = instantEvalRoutedVerdictsOf({
+      questions,
+      legs,
+      pick,
+    });
     const waits = legs.map((leg) => leg.limiterWaitMs);
     const legsWaitMs =
       waitMs ?? (pick ? Math.max(0, ...waits) : waits.reduce((sum, ms) => sum + ms, 0));
     return {
       verdicts,
       isTextTruncated: legs.some((leg) => leg.isTextTruncated),
+      // Only a leg whose verdict is returned tells what its text lost.
+      ...instantEvalTextFittingFieldOf(supplyingLegs.map((leg) => leg.textFitting)),
       limiterWaitMs: legsWaitMs,
       ...this.spent(),
       routing: this.routing({ answeredBy, escalated }),

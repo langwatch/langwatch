@@ -24,10 +24,12 @@ import {
   type InstantEvalQuestion,
   type InstantEvalQuestionKind,
   type InstantEvalSkipReason,
+  type InstantEvalTextFitting,
   type InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
 
 import type { InstantEvalPermit } from "../channels/instant-eval-classifier.channel.ts";
+import { instantEvalTextFittingFieldOf } from "./instant-eval-classifier-text.rules.ts";
 import { instantEvalVerdictSurenessOf } from "./instant-eval-judge-sureness.rules.ts";
 
 export interface InstantEvalJudgeRoutePlan {
@@ -323,6 +325,8 @@ export type InstantEvalJudgeLeg =
       backend: string;
       answers: ReadonlyMap<string, InstantEvalJudgeRoutedAnswer>;
       isTextTruncated: boolean;
+      /** What cutting the text cost; present only when `isTextTruncated`. */
+      textFitting?: InstantEvalTextFitting;
       limiterWaitMs: number;
     }>
   | Readonly<{ outcome: "failed"; reason: InstantEvalSkipReason; error?: unknown }>;
@@ -397,6 +401,7 @@ export function instantEvalJudgeLegsJoined({
     ...first,
     answers,
     isTextTruncated: first.isTextTruncated || next.isTextTruncated,
+    ...instantEvalTextFittingFieldOf([first.textFitting, next.textFitting]),
     limiterWaitMs: first.limiterWaitMs + next.limiterWaitMs,
   };
 }
@@ -413,19 +418,24 @@ export function instantEvalRoutedVerdictsOf({
 }): {
   verdicts: InstantEvalVerdict[];
   answeredBy: Record<string, number>;
+  /** The legs that supplied a returned verdict; a leg whose answers all lost supplied none. */
+  supplyingLegs: InstantEvalJudgeAnsweredLeg[];
 } {
   const answeredBy: Record<string, number> = {};
   const verdicts: InstantEvalVerdict[] = [];
+  const supplyingLegs = new Set<InstantEvalJudgeAnsweredLeg>();
   for (const question of questions) {
     const leg = pick?.(question.id) ?? legs.find((l) => l.answers.has(question.id));
     const answer = leg?.answers.get(question.id);
     if (!leg || !answer) continue;
     verdicts.push(answer.verdict);
+    supplyingLegs.add(leg);
     const backend = answer.backend ?? leg.backend;
     answeredBy[backend] = (answeredBy[backend] ?? 0) + 1;
   }
-  return { verdicts, answeredBy };
+  return { verdicts, answeredBy, supplyingLegs: [...supplyingLegs] };
 }
+
 /** One send's ask of the limiter: a tenant share per leg kind, under the shared global cap. */
 export function instantEvalJudgeLegPermitOf({
   projectId,
