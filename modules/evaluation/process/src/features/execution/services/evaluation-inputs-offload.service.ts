@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { EvaluationInputRepository } from "../../../repositories/evaluation-input.repository.ts";
 import type { EvaluationRetentionLookup } from "../../../repositories/evaluation.repository.ts";
 import {
+  inputsPreviewOf,
   isSha256Hex,
   legacyEvaluationInputKey,
   retentionClassOf,
@@ -208,16 +209,7 @@ export class EvaluationInputsOffloadService {
   }
 
   private preview(serialized: string): { value: string; truncated: boolean } {
-    if (Buffer.byteLength(serialized, "utf8") <= this.config.previewBytes) {
-      return { value: serialized, truncated: false };
-    }
-
-    return {
-      value: Buffer.from(serialized.slice(0, this.config.previewBytes), "utf8")
-        .subarray(0, this.config.previewBytes)
-        .toString("utf8"),
-      truncated: true,
-    };
+    return inputsPreviewOf({ serialized, previewBytes: this.config.previewBytes });
   }
 
   private marker(input: {

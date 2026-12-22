@@ -27,6 +27,9 @@ from ...models.post_api_evaluations_by_evaluator_evaluate_response_403 import (
 from ...models.post_api_evaluations_by_evaluator_evaluate_response_404 import (
     PostApiEvaluationsByEvaluatorEvaluateResponse404,
 )
+from ...models.post_api_evaluations_by_evaluator_evaluate_response_499 import (
+    PostApiEvaluationsByEvaluatorEvaluateResponse499,
+)
 from ...types import Response, safe_http_status
 
 
@@ -62,6 +65,7 @@ def _parse_response(
     | PostApiEvaluationsByEvaluatorEvaluateResponse401
     | PostApiEvaluationsByEvaluatorEvaluateResponse403
     | PostApiEvaluationsByEvaluatorEvaluateResponse404
+    | PostApiEvaluationsByEvaluatorEvaluateResponse499
     | None
 ):
     if response.status_code == 200:
@@ -119,6 +123,11 @@ def _parse_response(
 
         return response_404
 
+    if response.status_code == 499:
+        response_499 = PostApiEvaluationsByEvaluatorEvaluateResponse499.from_dict(response.json())
+
+        return response_499
+
     if client.raise_on_unexpected_status:
         raise errors.UnexpectedStatus(response.status_code, response.content)
     else:
@@ -135,6 +144,7 @@ def _build_response(
     | PostApiEvaluationsByEvaluatorEvaluateResponse401
     | PostApiEvaluationsByEvaluatorEvaluateResponse403
     | PostApiEvaluationsByEvaluatorEvaluateResponse404
+    | PostApiEvaluationsByEvaluatorEvaluateResponse499
 ]:
     # LangWatch override: use safe_http_status to tolerate non-IANA status codes
     # (Cloudflare 520-527, AWS WAF 561, etc). Upstream still crashes here.
@@ -160,6 +170,7 @@ def sync_detailed(
     | PostApiEvaluationsByEvaluatorEvaluateResponse401
     | PostApiEvaluationsByEvaluatorEvaluateResponse403
     | PostApiEvaluationsByEvaluatorEvaluateResponse404
+    | PostApiEvaluationsByEvaluatorEvaluateResponse499
 ]:
     r"""Run an evaluator
 
@@ -183,7 +194,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[PostApiEvaluationsByEvaluatorEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorEvaluateResponse400 | PostApiEvaluationsByEvaluatorEvaluateResponse401 | PostApiEvaluationsByEvaluatorEvaluateResponse403 | PostApiEvaluationsByEvaluatorEvaluateResponse404]
+        Response[PostApiEvaluationsByEvaluatorEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorEvaluateResponse400 | PostApiEvaluationsByEvaluatorEvaluateResponse401 | PostApiEvaluationsByEvaluatorEvaluateResponse403 | PostApiEvaluationsByEvaluatorEvaluateResponse404 | PostApiEvaluationsByEvaluatorEvaluateResponse499]
     """
 
     kwargs = _get_kwargs(
@@ -211,6 +222,7 @@ def sync(
     | PostApiEvaluationsByEvaluatorEvaluateResponse401
     | PostApiEvaluationsByEvaluatorEvaluateResponse403
     | PostApiEvaluationsByEvaluatorEvaluateResponse404
+    | PostApiEvaluationsByEvaluatorEvaluateResponse499
     | None
 ):
     r"""Run an evaluator
@@ -235,7 +247,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        PostApiEvaluationsByEvaluatorEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorEvaluateResponse400 | PostApiEvaluationsByEvaluatorEvaluateResponse401 | PostApiEvaluationsByEvaluatorEvaluateResponse403 | PostApiEvaluationsByEvaluatorEvaluateResponse404
+        PostApiEvaluationsByEvaluatorEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorEvaluateResponse400 | PostApiEvaluationsByEvaluatorEvaluateResponse401 | PostApiEvaluationsByEvaluatorEvaluateResponse403 | PostApiEvaluationsByEvaluatorEvaluateResponse404 | PostApiEvaluationsByEvaluatorEvaluateResponse499
     """
 
     return sync_detailed(
@@ -258,6 +270,7 @@ async def asyncio_detailed(
     | PostApiEvaluationsByEvaluatorEvaluateResponse401
     | PostApiEvaluationsByEvaluatorEvaluateResponse403
     | PostApiEvaluationsByEvaluatorEvaluateResponse404
+    | PostApiEvaluationsByEvaluatorEvaluateResponse499
 ]:
     r"""Run an evaluator
 
@@ -281,7 +294,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[PostApiEvaluationsByEvaluatorEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorEvaluateResponse400 | PostApiEvaluationsByEvaluatorEvaluateResponse401 | PostApiEvaluationsByEvaluatorEvaluateResponse403 | PostApiEvaluationsByEvaluatorEvaluateResponse404]
+        Response[PostApiEvaluationsByEvaluatorEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorEvaluateResponse400 | PostApiEvaluationsByEvaluatorEvaluateResponse401 | PostApiEvaluationsByEvaluatorEvaluateResponse403 | PostApiEvaluationsByEvaluatorEvaluateResponse404 | PostApiEvaluationsByEvaluatorEvaluateResponse499]
     """
 
     kwargs = _get_kwargs(
@@ -307,6 +320,7 @@ async def asyncio(
     | PostApiEvaluationsByEvaluatorEvaluateResponse401
     | PostApiEvaluationsByEvaluatorEvaluateResponse403
     | PostApiEvaluationsByEvaluatorEvaluateResponse404
+    | PostApiEvaluationsByEvaluatorEvaluateResponse499
     | None
 ):
     r"""Run an evaluator
@@ -331,7 +345,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        PostApiEvaluationsByEvaluatorEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorEvaluateResponse400 | PostApiEvaluationsByEvaluatorEvaluateResponse401 | PostApiEvaluationsByEvaluatorEvaluateResponse403 | PostApiEvaluationsByEvaluatorEvaluateResponse404
+        PostApiEvaluationsByEvaluatorEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorEvaluateResponse400 | PostApiEvaluationsByEvaluatorEvaluateResponse401 | PostApiEvaluationsByEvaluatorEvaluateResponse403 | PostApiEvaluationsByEvaluatorEvaluateResponse404 | PostApiEvaluationsByEvaluatorEvaluateResponse499
     """
 
     return (

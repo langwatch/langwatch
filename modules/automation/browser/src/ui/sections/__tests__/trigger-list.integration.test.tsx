@@ -153,6 +153,25 @@ describe("given release_online_evaluations_editor is on", () => {
     expect(screen.getByRole("columnheader", { name: /Last fired/ })).toBeInTheDocument();
   });
 
+  /** @scenario "A stored condition that can never match is flagged in the list and the view" */
+  it("flags a stored condition that can never match beside the condition words", () => {
+    triggers.rows = [
+      {
+        ...TRACE_TRIGGER,
+        id: "tr_legacy",
+        name: "Flag errored evaluations",
+        query: null,
+        matchPlan: null,
+        filters: { "evaluations.state": { monitor_1: ["Error_Message"] } },
+      },
+      FOLLOW_UP,
+    ];
+    openList({ flagOn: true });
+
+    expect(rowOf("Flag errored evaluations")).toHaveTextContent("never matches: Error_Message");
+    expect(rowOf("Refund check: alert on fail")).not.toHaveTextContent("never matches");
+  });
+
   /** @scenario "A trigger of a paused evaluation reads as paused with it" */
   it("reads a paused evaluation's follow-up action as paused with it", () => {
     triggers.rows = [{ ...FOLLOW_UP, pausedWithEvaluation: true }];

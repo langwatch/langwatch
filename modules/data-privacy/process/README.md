@@ -202,6 +202,14 @@ Redacts the span and its resource in place, at the level the ingest resolved.
 redactSpan(input: { span: OtlpSpan; resource: OtlpResource | null; piiRedactionLevel: DataPrivacyPiiRedactionLevel; tenantId: string; }): Promise<void>;
 ```
 
+#### `redactSpans`
+
+Redacts several spans of one tenant in place, each at its own level. Spans that go to the PII model share calls of up to 8,000 characters, so a trace's spans cost one call, not one each.
+
+```typescript
+redactSpans(input: { spans: { span: OtlpSpan; resource: OtlpResource | null; piiRedactionLevel: DataPrivacyPiiRedactionLevel; }[]; tenantId: string; }): Promise<void>;
+```
+
 #### `evaluatePiiOnModel`
 
 Checks one evaluator or guardrail text on the PII model (ADR-213), billed on a paid plan. `failed` when the model gave no answer; throws `PiiModelPlanRequiredError` without a plan.
@@ -409,10 +417,10 @@ Declared at `src/eventing/pii-redaction-spend.pipeline.ts:35`. Events: `piiRedac
 
 | Kind   | Leaf                           | Environment variable                 | Declared at                                 |
 | ------ | ------------------------------ | ------------------------------------ | ------------------------------------------- |
-| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:168`           |
-| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:170`           |
-| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:171`           |
-| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:172`           |
+| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:171`           |
+| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:173`           |
+| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:174`           |
+| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:175`           |
 | config | `googleDlpDisabled`            | `LANGWATCH_DISABLE_GOOGLE_DLP`       | `../contract/src/data-privacy.config.ts:17` |
 | config | `enforcement`                  | `LANGWATCH_DATA_PRIVACY_ENFORCEMENT` | `../contract/src/data-privacy.config.ts:22` |
 | config | `nodeEnvironment`              | `NODE_ENV`                           | `../contract/src/data-privacy.config.ts:24` |

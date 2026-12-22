@@ -51,6 +51,7 @@ import {
   SuiteNotFoundError,
   type SuiteRunParameters,
   type SuiteRunResult,
+  type ShadowedEvaluator,
   type HeldBackRunsTrpcInput,
   type SuiteRunHeldBackRun,
   type SuiteRunStateData,
@@ -679,7 +680,7 @@ export class SuiteModule implements SuiteApi {
    */
   async run(
     input: Omit<SuiteRunInput, "organizationId">,
-  ): Promise<SuiteRunResult & { planSlug: string }> {
+  ): Promise<SuiteRunResult & { planSlug: string; shadowedEvaluators: ShadowedEvaluator[] }> {
     const organizationId = await this.getOrganizationId(input.projectId);
     return this.#dependencies.suites.run({ ...input, organizationId });
   }

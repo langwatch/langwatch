@@ -1,6 +1,7 @@
 import {
   EVALUATION_ATTEMPT_FAILED_EVENT_TYPE,
   EVALUATION_COMPLETED_EVENT_TYPE,
+  EVALUATION_DAILY_CAP_SKIP_REASON,
   EVALUATION_REPORTED_EVENT_TYPE,
   EVALUATION_SCHEDULED_EVENT_TYPE,
   EVALUATION_STARTED_EVENT_TYPE,
@@ -74,6 +75,20 @@ export function isBackfillEvaluationReport(event: { type: string; data?: unknown
  */
 export function isSystemCreatedEvaluationReport(event: { type: string; data?: unknown }): boolean {
   return reportedDataHas({ event, key: "systemCreated", value: true });
+}
+
+/**
+ * A skip written because the monitor reached its daily cap (ADR-241): nothing was judged, so it
+ * is not billed. Read from the reason every capped skip has carried, so earlier ones match too.
+ */
+export function isDailyCapSkippedEvaluationReport(event: {
+  type: string;
+  data?: unknown;
+}): boolean {
+  return (
+    reportedDataHas({ event, key: "status", value: "skipped" }) &&
+    reportedDataHas({ event, key: "reason", value: EVALUATION_DAILY_CAP_SKIP_REASON })
+  );
 }
 
 function reportedDataHas({

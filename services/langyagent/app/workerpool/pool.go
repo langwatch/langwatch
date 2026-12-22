@@ -159,8 +159,13 @@ type Pool struct {
 	baseCtx    context.Context
 	baseCancel context.CancelFunc
 
-	mu            sync.Mutex
-	workers       map[string]*Worker
+	mu      sync.Mutex
+	workers map[string]*Worker
+	// parked holds retired workers whose teardown waits for their final to land.
+	// They are out of workers but still run, so they count toward maxWorkers and
+	// Shutdown tears them down.
+	parked        map[*Worker]struct{}
+	revokes       sync.WaitGroup
 	spawnLocks    map[string]chan struct{}
 	pendingSpawns int32
 	// uidToConv tracks every UID currently held by an active worker.
@@ -241,6 +246,7 @@ func New(ctx context.Context, opts Options) (*Pool, error) {
 		baseCtx:          baseCtx,
 		baseCancel:       baseCancel,
 		workers:          make(map[string]*Worker),
+		parked:           make(map[*Worker]struct{}),
 		spawnLocks:       make(map[string]chan struct{}),
 		uidToConv:        make(map[uint32]string),
 		stopCh:           make(chan struct{}),
@@ -293,8 +299,26 @@ func (p *Pool) Shutdown() {
 	for _, id := range ids {
 		p.kill(id, "shutdown")
 	}
+	for _, w := range p.parkedWorkers() {
+		p.teardownParked(w, "shutdown")
+	}
+	p.waitForRevokes(revokeTimeout)
 	p.sessionsRootLock.Release()
 	p.baseCancel()
+}
+
+// waitForRevokes holds Shutdown until the session-key revokes it started have
+// answered, up to limit, since canceling the pool context fails them.
+func (p *Pool) waitForRevokes(limit time.Duration) {
+	done := make(chan struct{})
+	go func() {
+		p.revokes.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(limit):
+	}
 }
 
 // ShutdownHandoff is the ADR-048 pre-drain SIGTERM step. For each live worker it
@@ -436,7 +460,9 @@ func (p *Pool) revokeKey(apiKeyID, projectID, endpoint, conversationID, reason s
 	if p.revoker == nil || apiKeyID == "" {
 		return
 	}
+	p.revokes.Add(1)
 	go func() {
+		defer p.revokes.Done()
 		defer clog.HandlePanic(p.baseCtx, false)
 		ctx, cancel := context.WithTimeout(p.baseCtx, revokeTimeout)
 		defer cancel()
@@ -532,8 +558,9 @@ func (p *Pool) acquire(ctx context.Context, conversationID, turnID string, creds
 				return w, nil
 			}
 			delete(p.workers, conversationID)
+			p.parked[w] = struct{}{}
 			p.mu.Unlock()
-			p.teardown(w, "max worker age reached")
+			p.retireAfterDelivery(w, "max worker age reached")
 			return p.acquire(ctx, conversationID, turnID, creds, forTurn)
 		}
 		// A warm is a speculative hint, so a signature mismatch returns the
@@ -606,7 +633,7 @@ func (p *Pool) acquire(ctx context.Context, conversationID, turnID string, creds
 	// len(workers)==0 and all pass the cap check. At capacity, a turn's spawn
 	// evicts idle workers (the reaper's own pick order) until a slot opens; the
 	// loop re-checks because a concurrent spawner can take the freed slot first.
-	for len(p.workers)+int(atomic.LoadInt32(&p.pendingSpawns)) >= p.maxWorkers {
+	for len(p.workers)+len(p.parked)+int(atomic.LoadInt32(&p.pendingSpawns)) >= p.maxWorkers {
 		reason := "evicted: capacity needed for a turn's worker"
 		if !forTurn {
 			reason = "evicted: capacity needed for a newer warm worker"
@@ -667,13 +694,63 @@ func (p *Pool) idleVictimLocked() (conversationID string, found bool) {
 func (p *Pool) Status() (active, capacity int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return len(p.workers), p.maxWorkers
+	return len(p.workers) + len(p.parked), p.maxWorkers
+}
+
+// retireAfterDelivery tears down a parked worker once its final has landed, or
+// at once when it is delivering none. The next turn gets a fresh worker now.
+func (p *Pool) retireAfterDelivery(w *Worker, reason string) {
+	if !w.deferUntilDelivered(func() { p.teardownParked(w, reason) }) {
+		p.teardownParked(w, reason)
+	}
+}
+
+// teardownParked tears down a parked worker once: the landed final and
+// Shutdown may both ask.
+func (p *Pool) teardownParked(w *Worker, reason string) {
+	p.mu.Lock()
+	_, ok := p.parked[w]
+	delete(p.parked, w)
+	p.mu.Unlock()
+	if ok {
+		p.teardown(w, reason)
+	}
+}
+
+func (p *Pool) parkedWorkers() []*Worker {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	workers := make([]*Worker, 0, len(p.parked))
+	for w := range p.parked {
+		workers = append(workers, w)
+	}
+	return workers
 }
 
 // KillSessionVanished is called when the agent reports the internal session id no
 // longer exists — recycle so the next turn spawns fresh.
 func (p *Pool) KillSessionVanished(conversationID string) {
 	p.kill(conversationID, "agent session vanished")
+}
+
+// KillWedgedTurn recycles the worker that ran the turn the watchdog stopped.
+// The registry entry is removed only when it is still that worker, so a
+// replacement for the conversation (even one redriven with the same turn id)
+// is left alone.
+func (p *Pool) KillWedgedTurn(conversationID string, worker app.Worker) {
+	w, ok := worker.(*Worker)
+	if !ok || w == nil {
+		return
+	}
+	p.mu.Lock()
+	owned := p.workers[conversationID] == w
+	if owned {
+		delete(p.workers, conversationID)
+	}
+	p.mu.Unlock()
+	if owned {
+		p.teardown(w, "turn watchdog stopped the turn")
+	}
 }
 
 // CancelTurn asks the conversation's live worker to abort the named in-flight
@@ -691,6 +768,14 @@ func (p *Pool) CancelTurn(conversationID, turnID string) {
 		return
 	}
 	w.AbortTurn(p.baseCtx, turnID)
+}
+
+// HoldsTurn reports whether the conversation's worker has turnID in flight.
+func (p *Pool) HoldsTurn(conversationID, turnID string) bool {
+	p.mu.Lock()
+	w := p.workers[conversationID]
+	p.mu.Unlock()
+	return w != nil && w.holds(turnID)
 }
 
 // reserveUIDLocked finds a free UID for conversationID. Must be called with
