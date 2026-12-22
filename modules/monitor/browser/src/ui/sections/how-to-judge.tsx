@@ -28,6 +28,7 @@ import {
   usePiiModelUnavailability,
   usePiiRedaction,
 } from "../../behavior/use-pii-redaction.ts";
+import { unofferedDecisionModelLabelOf } from "../../model/decision-models.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { withQueryColumnFor } from "../../model/online-evaluation-deterministic.ts";
 import {
@@ -141,7 +142,9 @@ function DecisionModelField({
               ))}
               {judge.decisionModel &&
                 !models.models.some((model) => model.value === judge.decisionModel) && (
-                  <option value={judge.decisionModel}>{judge.decisionModel}</option>
+                  <option value={judge.decisionModel}>
+                    {unofferedDecisionModelLabelOf(judge.decisionModel)}
+                  </option>
                 )}
             </NativeSelect.Field>
             <NativeSelect.Indicator />

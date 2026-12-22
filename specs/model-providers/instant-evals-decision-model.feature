@@ -199,6 +199,28 @@ Feature: Instant Evals decision model column in Default models
     And the Perplexity row is read once
 
   @unit
+  Scenario: A retired decision model is not offered for a new pick
+    Given the flag is on for the organization
+    And the project has enabled TypeSafe and OpenRouter rows with keys
+    When the project's pickable decision models are listed
+    Then no model running Jev is offered
+    And the OpenRouter models that are not retired are offered
+
+  @unit
+  Scenario: A judge already holding a retired decision model still runs
+    Given the flag is on for the organization
+    And the project's column holds TypeSafe's retired Jev model with a TypeSafe key
+    When the column is resolved
+    Then it runs on that model with the project's key
+
+  @unit
+  Scenario: The judge editor never shows a saved model it does not offer by its raw id
+    Given a judge saved on a decision model the picker does not offer
+    When the editor shows the decision model picker
+    Then a LangWatch model reads by its product name
+    And any other reads "Model no longer offered"
+
+  @unit
   Scenario: A config row offers the models its own scope runs, not the page's project
     Given the flag is on for the organization
     And project "A" has an enabled OpenAI row with a key
