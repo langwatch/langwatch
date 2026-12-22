@@ -113,6 +113,8 @@ function scopeOver(input: {
           organizationId: ORGANIZATION_ID,
         }),
       can: () => Promise.resolve(false),
+      hasPermission: ({ projectId = "", permission }) =>
+        Promise.resolve(input.grants[projectId]?.includes(permission) === true),
       canBatchPermissionsByIds: ({ permissions, projects }) =>
         Promise.resolve({
           organizationRole: null,
@@ -879,5 +881,109 @@ describe("given a member's card that names projects", () => {
     await expect(
       failing.readableByMember({ userId: "user-1", anchorProjectId: "a", projectIds: ["a"] }),
     ).rejects.toBe(outage);
+  });
+});
+
+describe("given two members, each with a personal project", () => {
+  const MEMBER = "user-member";
+  const OTHER_MEMBER = "user-other-member";
+  const MINE = project("mine", { isPersonal: true, ownerUserId: OTHER_MEMBER });
+  const THEIRS = project("theirs", { isPersonal: true, ownerUserId: MEMBER });
+  const OWNERLESS = project("ownerless", { isPersonal: true });
+  const SHARED = project("shared");
+  const AGGREGATE = project("agg", { kind: PROJECT_KIND.AGGREGATE });
+
+  // Permission is held constant, so only ownership decides.
+  const everywhere = () => {
+    const projects = [SHARED, MINE, THEIRS, OWNERLESS, AGGREGATE];
+    const grants = Object.fromEntries(projects.map(({ id }) => [id, ["analytics:view"]]));
+    return scopeOver({ projects, grants }).service;
+  };
+  const DOORS = {
+    "a card run": ({ userId, projectIds }: { userId: string; projectIds: string[] }) =>
+      everywhere()
+        .resolveMemberProjects({ userId, projectIds, anchorProjectId: SHARED.id })
+        .then(({ projects }) => projects),
+    "a widget save": ({ userId, projectIds }: { userId: string; projectIds: string[] }) =>
+      everywhere().readableByMember({ userId, projectIds, anchorProjectId: SHARED.id }),
+    "a personal key": ({ userId, projectIds }: { userId: string; projectIds: string[] }) =>
+      everywhere()
+        .resolve({ reach: { ...KEY, userId }, projects: projectIds })
+        .then(({ projects }) => projects),
+  };
+  const refusalOf = async (run: Promise<unknown>) => {
+    const { code, message, meta, httpStatus } = (await run.catch(
+      (error: unknown) => error,
+    )) as Record<string, unknown>;
+    return { code, message, meta, httpStatus };
+  };
+
+  describe.each(Object.entries(DOORS))("when %s names projects", (_door, ask) => {
+    /** @scenario "QP09d A member's personal project is read by its owner alone" */
+    it("refuses another member's personal project exactly as a missing one", async () => {
+      const refused = await refusalOf(ask({ userId: OTHER_MEMBER, projectIds: [THEIRS.id] }));
+
+      expect(refused).toMatchObject({ code: "project_not_found", httpStatus: 404 });
+      expect(refused).toEqual(await refusalOf(ask({ userId: OTHER_MEMBER, projectIds: ["nope"] })));
+    });
+
+    /** @scenario "QP09d A member's personal project is read by its owner alone" */
+    it("refuses the whole list when it stands beside a shared project", async () => {
+      await expect(
+        ask({ userId: OTHER_MEMBER, projectIds: [SHARED.id, THEIRS.id] }),
+      ).rejects.toMatchObject({ code: "project_not_found" });
+    });
+
+    /** @scenario "QP09d A member's personal project is read by its owner alone" */
+    it("refuses a personal project with no owner", async () => {
+      await expect(ask({ userId: OTHER_MEMBER, projectIds: [OWNERLESS.id] })).rejects.toMatchObject(
+        { code: "project_not_found" },
+      );
+    });
+
+    /** @scenario "QP09d A member's personal project is read by its owner alone" */
+    it("reads the owner their own, beside a shared project", async () => {
+      expect(await ask({ userId: MEMBER, projectIds: [SHARED.id, THEIRS.id] })).toEqual([
+        { id: "shared", lwqlKey: "lwql-shared" },
+        { id: "theirs", lwqlKey: "lwql-theirs" },
+      ]);
+    });
+  });
+
+  describe('when a key asks for "all"', () => {
+    const idsFor = async (userId: string | null) =>
+      (await everywhere().resolveAll({ reach: { ...KEY, userId } })).projects.map(({ id }) => id);
+
+    /** @scenario "QP09d A member's personal project is read by its owner alone" */
+    it("leaves other members' personal projects out of a person's key", async () => {
+      expect(await idsFor(OTHER_MEMBER)).toEqual(["agg", "mine", "shared"]);
+    });
+
+    /** @scenario "QP09d A member's personal project is read by its owner alone" */
+    it("applies the ownership rule only to a key that acts as a person", async () => {
+      expect(await idsFor(null)).toEqual(["agg", "mine", "ownerless", "shared", "theirs"]);
+    });
+  });
+
+  describe("when a write asks whether a person's key may store projects", () => {
+    const store = (projectIds: string[]) =>
+      everywhere().assertReadableByKey({ reach: { ...KEY, userId: OTHER_MEMBER }, projectIds });
+
+    /** @scenario "QP09d A member's personal project is read by its owner alone" */
+    it("refuses another member's personal project and passes a shared one", async () => {
+      await expect(store([THEIRS.id])).rejects.toMatchObject({ code: "project_not_found" });
+      await expect(store([SHARED.id])).resolves.toBeUndefined();
+    });
+  });
+
+  describe("when the card is an aggregate project's", () => {
+    const named = { userId: OTHER_MEMBER, projectIds: [THEIRS.id], anchorProjectId: AGGREGATE.id };
+
+    /** @scenario "QP09d A member's personal project is read by its owner alone" */
+    it("refuses a run naming another member's personal project", async () => {
+      await expect(everywhere().resolveMemberProjects(named)).rejects.toMatchObject({
+        code: "project_not_found",
+      });
+    });
   });
 });

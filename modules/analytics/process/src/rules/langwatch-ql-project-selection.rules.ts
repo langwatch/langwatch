@@ -3,6 +3,7 @@ import {
   type LangWatchQLCaller,
   type LangWatchQLMemberWindow,
 } from "@langwatch/analytics-contract";
+import type { ProjectIdentity } from "@langwatch/project-contract";
 
 /** The members an aggregate's statement runs over, and where each is read from. */
 export type MemberScope = Readonly<{
@@ -55,6 +56,21 @@ export function narrowAggregate({
       memberWindows: aggregate.memberWindows.filter((window) => wanted.has(window.projectId)),
     },
   };
+}
+
+/**
+ * Whether a project is shared or this person's own: a member's personal project is read by its
+ * owner alone, and one with no owner by nobody.
+ * @see modules/dashboard/adrs/002-organization-wide-dashboards-area.md (decision 9)
+ */
+export function isOwnOrShared({
+  project,
+  userId,
+}: {
+  project: Pick<ProjectIdentity, "isPersonal" | "ownerUserId">;
+  userId: string;
+}): boolean {
+  return !project.isPersonal || project.ownerUserId === userId;
 }
 
 /** Every project a key or member reads, in id order so the echoed list is stable. */

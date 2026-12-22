@@ -7,7 +7,7 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import { PROJECT_KIND, type ProjectApi } from "@langwatch/project-contract";
 
-import { inStableOrder } from "../rules/langwatch-ql-project-selection.rules.ts";
+import { inStableOrder, isOwnOrShared } from "../rules/langwatch-ql-project-selection.rules.ts";
 
 type Dependencies = Readonly<{ authz: AuthzApi; projects: ProjectApi }>;
 
@@ -19,7 +19,10 @@ export class LangWatchQLReadableProjectsService {
 
   private constructor(private readonly dependencies: Dependencies) {}
 
-  /** Archived and governance projects are left out, as are those without `analytics:view`. */
+  /**
+   * Archived and governance projects are left out, as are those without `analytics:view` and other
+   * members' personal projects. An aggregate reads its members by grant, so its card offers those.
+   */
   async listFor({
     projectId,
     userId,
@@ -43,8 +46,13 @@ export class LangWatchQLReadableProjectsService {
       projects: identities.map(({ id, teamId }) => ({ projectId: id, teamId })),
     });
 
+    const isOnAggregate = identities.some(
+      ({ id, kind }) => id === projectId && kind === PROJECT_KIND.AGGREGATE,
+    );
+
     return identities
       .filter(({ id }) => decided.projects.get(id) === true)
+      .filter((project) => isOnAggregate || isOwnOrShared({ project, userId }))
       .map(({ id, name }) => ({ id, name }));
   }
 

@@ -19,7 +19,7 @@ import type { Authorization, RestProjectCredentialPrincipal } from "@langwatch/a
 import { ValidationError } from "@langwatch/handled-error";
 import type { Project, ProjectApi } from "@langwatch/project-contract";
 
-import { inStableOrder } from "../rules/langwatch-ql-project-selection.rules.ts";
+import { inStableOrder, isOwnOrShared } from "../rules/langwatch-ql-project-selection.rules.ts";
 import { strictestLangWatchQLProtections } from "../rules/langwatch-ql-query-scope.rules.ts";
 import { dedupeInOrder } from "../rules/langwatch-ql-run-params.rules.ts";
 import { LWQL_TENANT_CAPABILITY_MAX_PROJECTS } from "./langwatch-ql-capability.service.ts";
@@ -142,8 +142,8 @@ export class LangWatchQLQueryScopeService {
 
   /**
    * The projects a signed-in member's card names and the strictest protections across them.
-   * Each must exist and hold `analytics:view` for the member; any that does not refuses the
-   * whole run with the one id-free answer, so a card never learns which of them was the cause.
+   * Each must exist, hold `analytics:view` for the member and not be another's personal project;
+   * any that fails refuses the whole run with the one id-free answer, never saying which.
    * @throws {LangWatchQLProjectNotFoundError} for a project missing, foreign or unreadable.
    */
   async resolveMemberProjects({
@@ -179,8 +179,7 @@ export class LangWatchQLQueryScopeService {
   }
 
   /**
-   * The named projects, each proven to be live in the anchor project's organization and to hold
-   * `analytics:view` for the member. A project of another organization is as missing as any.
+   * The named projects a widget may store, each proven as `resolveMemberProjects` proves a run's.
    * @throws {LangWatchQLProjectNotFoundError} for any that is not, with no id in the answer.
    */
   async readableByMember({
@@ -201,7 +200,10 @@ export class LangWatchQLQueryScopeService {
     return this.judgeMembers({ userId, ids, anchorProjectId });
   }
 
-  /** The deduped ids, each proven live in the anchor's organization and readable by the member. */
+  /**
+   * The deduped ids, each proven live in the anchor's organization, readable by the member and
+   * not another member's personal project.
+   */
   private async judgeMembers({
     userId,
     ids,
@@ -236,7 +238,7 @@ export class LangWatchQLQueryScopeService {
     const readable: LangWatchQLCaller[] = [];
     for (const id of ids) {
       const project = live.get(id);
-      if (!project || decided.projects.get(id) !== true)
+      if (!project || decided.projects.get(id) !== true || !isOwnOrShared({ project, userId }))
         throw new LangWatchQLProjectNotFoundError();
       readable.push({ id: project.id, lwqlKey: project.lwqlKey });
     }
@@ -332,9 +334,9 @@ export class LangWatchQLQueryScopeService {
   }
 
   /**
-   * Every live application project in the key's organization it holds `analytics:view` on,
-   * decided as `key ∩ owning user` at each project's own scope. One page, as main reads it, and an
-   * organization over the cap is refused. `stopAfter` bounds the permission checks, not the read.
+   * Every live project the key holds `analytics:view` on, as `key ∩ owning user`; a person's key
+   * reads no other member's personal project. One page: over the cap is refused. `stopAfter`
+   * bounds the permission checks, not the read.
    */
   private async readableProjects({
     reach,
@@ -359,9 +361,12 @@ export class LangWatchQLQueryScopeService {
     }
     // The id is the order and the dedupe: the same project can never be judged twice.
     const unique = [...new Map(listed.data.map((project) => [project.id, project])).values()];
+    const { userId } = reach;
+    const judged =
+      userId === null ? unique : unique.filter((project) => isOwnOrShared({ project, userId }));
     const readable = await this.permitted({
       reach,
-      projects: inStableOrder(unique),
+      projects: inStableOrder(judged),
       room: only === undefined ? stopAfter : Infinity,
     });
 

@@ -188,6 +188,9 @@ DEFAULT 'llm-ops'`, added by migration
    deliberate change to the public "all": another member's personal workspace
    is theirs, and "all" should not quietly include it.
 
+   One function, `isOwnOrShared`, holds this rule for "all" and for named projects.
+   The rule applies to people; service keys follow ADR-212 and aggregates ADR-177.
+
    **Amended 2026-11-23 (D2, by the owner).** An LLM Ops board with no project
    reads the project in view, switched from LLM Ops's top bar, not "All projects".
    Gateway and Governance boards read every project the viewer can read. Data

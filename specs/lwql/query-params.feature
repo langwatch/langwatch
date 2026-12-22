@@ -226,6 +226,18 @@ Feature: Every query door takes the same parameters and says what it ran with
       And REST and MCP carry the message "Project not found", and tRPC carries the code as its message
       # Evidence: the three answers quoted
 
+    @unit
+    Scenario: QP09d A member's personal project is read by its owner alone
+      Given a shared project "A", and the personal projects of two members
+      When one member's card or personal key names the other's personal project, alone or beside "A"
+      Then the whole run is refused as a missing project is (QP09b)
+      And no statement reaches the store
+      And "all", and the projects a card's editor offers, leave it out
+      And a personal project with no owner is refused to everyone
+      And the owner still reads their own, and "A" is read as before
+      # ADR-002 (dashboard), decision 9. The rule applies to people. Service keys follow ADR-212 and
+      # aggregates ADR-177.
+
     @integration
     Scenario: QP10 A hand-made request naming another organization's project is refused
       Given a member of organization "X" and a project "Z" of organization "Y"

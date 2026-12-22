@@ -1,10 +1,11 @@
 /**
  * The projects a card's editor offers a member: live ones the member holds `analytics:view` on.
  * @see modules/dashboard/specs/dashboards-v2.feature AC207
+ * @see specs/lwql/query-params.feature
  * @vitest-environment node
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
-import type { ProjectApi } from "@langwatch/project-contract";
+import { PROJECT_KIND, type ProjectApi, type ProjectIdentity } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
@@ -12,7 +13,16 @@ import { LangWatchQLReadableProjectsService } from "../langwatch-ql-readable-pro
 
 const NAMES = { a: "Alpha", b: "Beta", c: "Gamma" } as const;
 
-function serviceFor({ live, readable }: { live: readonly string[]; readable: readonly string[] }) {
+function serviceFor({
+  live,
+  readable,
+  rows = {},
+}: {
+  live: readonly string[];
+  readable: readonly string[];
+  /** What a project's row says beyond its name, by id: whose it is, or its kind. */
+  rows?: Readonly<Record<string, Partial<ProjectIdentity>>>;
+}) {
   return LangWatchQLReadableProjectsService.create({
     authz: createApiFixture<AuthzApi>({
       canBatchByIds: ({ projects }) =>
@@ -33,6 +43,9 @@ function serviceFor({ live, readable }: { live: readonly string[]; readable: rea
             id,
             name: NAMES[id as keyof typeof NAMES],
             teamId: `team-${id}`,
+            isPersonal: false,
+            ownerUserId: null,
+            ...rows[id],
           })) as never,
         ),
     }),
@@ -87,5 +100,45 @@ describe('given a member who asks for "all"', () => {
     await expect(service.allIdsFor({ projectId: "p0", userId: "user-1" })).rejects.toMatchObject({
       httpStatus: 422,
     });
+  });
+});
+
+describe("given personal projects of several members", () => {
+  const rows = {
+    a: { isPersonal: true, ownerUserId: "user-1" },
+    b: { isPersonal: true, ownerUserId: "user-2" },
+    d: { isPersonal: true, ownerUserId: null },
+  };
+  const everything = { live: ["a", "b", "c", "d"], readable: ["a", "b", "c", "d"] };
+  const idsOf = (projects: readonly { id: string }[]) => projects.map(({ id }) => id);
+
+  /** @scenario "QP09d A member's personal project is read by its owner alone" */
+  it("offers their own and the shared one, never another member's or an ownerless one", async () => {
+    const service = serviceFor({ ...everything, rows });
+
+    expect(idsOf(await service.listFor({ projectId: "c", userId: "user-1" }))).toEqual(["a", "c"]);
+  });
+
+  /** @scenario "QP09d A member's personal project is read by its owner alone" */
+  it('reads the same list for "all"', async () => {
+    const service = serviceFor({ ...everything, rows });
+
+    expect(await service.allIdsFor({ projectId: "c", userId: "user-1" })).toEqual(["a", "c"]);
+    expect(await service.allIdsFor({ projectId: "c", userId: "user-2" })).toEqual(["b", "c"]);
+  });
+
+  /** @scenario "QP09d A member's personal project is read by its owner alone" */
+  it("offers an aggregate's card its members, which it reads by grant", async () => {
+    const service = serviceFor({
+      ...everything,
+      rows: { ...rows, c: { kind: PROJECT_KIND.AGGREGATE } },
+    });
+
+    expect(idsOf(await service.listFor({ projectId: "c", userId: "user-1" }))).toEqual([
+      "a",
+      "b",
+      "c",
+      "d",
+    ]);
   });
 });
