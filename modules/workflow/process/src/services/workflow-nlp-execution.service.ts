@@ -134,6 +134,9 @@ export class WorkflowNlpExecutionService {
         event,
         projectId: input.projectId,
         principal: input.principal,
+        ...(input.waitForPendingGrant === undefined
+          ? {}
+          : { waitForPendingGrant: input.waitForPendingGrant }),
       }),
       origin,
       causalityDepth: input.causalityDepth,

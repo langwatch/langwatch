@@ -103,3 +103,53 @@ describe("given a workflow evaluator run", () => {
     });
   });
 });
+
+describe("given a code or workflow evaluator run whose run key may still be pending", () => {
+  const queued = { id: "monitor-1", isGuardrail: false, queued: true, isThreadLevel: false };
+
+  describe("when the run is a queued online run", () => {
+    /** @scenario "A queued online run waits for its run key in one place only" */
+    it("asks the evaluator not to wait for a pending key, since the queue retries", async () => {
+      const code = serviceRecordingCode();
+      const workflow = serviceRecordingWorkflowRuns();
+
+      await code.service.run({
+        projectId: "project-1",
+        evaluatorType: "code/evaluator-1",
+        data: {},
+        monitor: queued,
+      });
+      await workflow.service.run({
+        projectId: "project-1",
+        evaluatorType: "custom/workflow_1",
+        data: {},
+        monitor: queued,
+      });
+
+      expect(code.asked[0]).toMatchObject({ waitForPendingGrant: false });
+      expect(workflow.ran[0]).toMatchObject({ waitForPendingGrant: false });
+    });
+  });
+
+  describe("when the run is outside the queue", () => {
+    /** @scenario "A run outside the queue waits for its run key inside the run, then ends as an error" */
+    it("leaves the wait to the workflow module", async () => {
+      const code = serviceRecordingCode();
+      const workflow = serviceRecordingWorkflowRuns();
+
+      await code.service.run({
+        projectId: "project-1",
+        evaluatorType: "code/evaluator-1",
+        data: {},
+      });
+      await workflow.service.run({
+        projectId: "project-1",
+        evaluatorType: "custom/workflow_1",
+        data: {},
+      });
+
+      expect(code.asked[0]).not.toHaveProperty("waitForPendingGrant");
+      expect(workflow.ran[0]).not.toHaveProperty("waitForPendingGrant");
+    });
+  });
+});

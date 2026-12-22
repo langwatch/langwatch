@@ -95,6 +95,33 @@ describe("WorkflowNlpExecutionService", () => {
     expect(dispatchNlp.mock.calls[0]?.[0].signal).toBe(caller.signal);
   });
 
+  it("tells the run key's mint not to wait when the caller retries a pending key itself", async () => {
+    const enriched: { waitForPendingGrant?: boolean }[] = [];
+    const studioEvents = {
+      enrich: async (event: { event: StudioClientEvent; waitForPendingGrant?: boolean }) => {
+        enriched.push(event);
+        return event.event;
+      },
+      prepare: async (event: { event: StudioClientEvent }) => event.event,
+    };
+
+    await WorkflowNlpExecutionService.create({
+      ids: new FixedWorkflowId(),
+      modelProviders: new TestModelProviderService(),
+      nlpRuntime: new TestWorkflowNlpRuntime(
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          json: async () => ({ result: {}, status: "success" }),
+        }),
+      ),
+      studioEvents,
+    }).execute({ ...input, waitForPendingGrant: false });
+
+    expect(enriched[0]).toMatchObject({ waitForPendingGrant: false });
+  });
+
   it("dispatches the already-resolved version without a persistence dependency", async () => {
     const dispatchNlp = vi.fn().mockResolvedValue({
       ok: true,

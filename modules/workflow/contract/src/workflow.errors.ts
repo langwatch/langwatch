@@ -27,6 +27,20 @@ export class WorkflowVersionNotFoundError extends Error {
   }
 }
 
+/** A commit asked for a version number this workflow already holds. */
+export class WorkflowVersionTakenError extends HandledError {
+  declare readonly code: "workflow_version_taken";
+
+  constructor(input: { workflowId: string; version: string }) {
+    super(
+      "workflow_version_taken",
+      `Workflow ${input.workflowId} already has a version ${input.version}. Commit with a version number it does not hold yet.`,
+      { httpStatus: 409, fault: "customer", meta: { ...input } },
+    );
+    this.name = "WorkflowVersionTakenError";
+  }
+}
+
 export class WorkflowNotPublishedError extends Error {
   readonly code = "workflow_not_published" as const;
   constructor(readonly workflowId: string) {
