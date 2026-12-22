@@ -36,6 +36,8 @@ export const monitorProcessModule: PublishedProcessModule<
       requiresOperatorConfirmation: false,
       runsAutomaticallyOnSelfHosted: true,
       enrolledAutomatically: false,
+      // An evaluator waiting on a licence, model or release settles its organization (ADR-271).
+      migratedIsSteady: true,
       migrateTenant: (args) => app.moveTenantToQueries(args),
     }),
   ]);

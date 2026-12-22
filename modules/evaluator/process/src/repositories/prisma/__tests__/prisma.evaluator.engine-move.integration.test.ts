@@ -129,6 +129,7 @@ describe.skipIf(!databaseUrl)("Feature: The upgrade moves evaluators onto engine
       id,
       projectId,
       readUpdatedAt: fromDate(created.updatedAt),
+      readLatestVersion: 2,
       config: judge("openai/gpt-6-sol"),
       engine: { kind: "llm_judge", resultType: "pass_fail" },
       commitMessage: "stale",
@@ -137,6 +138,7 @@ describe.skipIf(!databaseUrl)("Feature: The upgrade moves evaluators onto engine
       id,
       projectId,
       readUpdatedAt: fromDate(before!.updatedAt),
+      readLatestVersion: 2,
       config: judge("openai/gpt-6-sol"),
       engine: { kind: "llm_judge", resultType: "pass_fail" },
       commitMessage: "Moved to LangWatch's LLM judge by the upgrade",
@@ -184,6 +186,39 @@ describe.skipIf(!databaseUrl)("Feature: The upgrade moves evaluators onto engine
     expect(first.items[0]).toMatchObject({ outcome: "moved", after: { version: 2 } });
     expect(second.items[0]).toMatchObject({ outcome: "already_moved", after: { version: 2 } });
     expect(await repository.findVersions({ projectId, evaluatorId: id })).toHaveLength(2);
+  });
+
+  /** @scenario "A write that finds the evaluator changed reads it again" */
+  it("lets only the first of two moves prepared from the same read write", async () => {
+    const id = `${namespace}-raced`;
+    await repository.create({
+      id,
+      projectId,
+      name: "Polite",
+      type: "evaluator",
+      config: judge("openai/gpt-6-sol"),
+    });
+    const read = await repository.findById({ id, projectId });
+    const latest = await repository.findVersion({ projectId, evaluatorId: id });
+    const prepared = {
+      id,
+      projectId,
+      readUpdatedAt: fromDate(read!.updatedAt),
+      readLatestVersion: latest?.version ?? null,
+      config: judge("openai/gpt-6-sol"),
+      engine: { kind: "llm_judge", resultType: "pass_fail" } as const,
+      commitMessage: "Moved to LangWatch's LLM judge by the upgrade",
+    };
+
+    const [first, second] = await Promise.all([
+      repository.appendEngineMove(prepared),
+      repository.appendEngineMove(prepared),
+    ]);
+
+    expect([first.kind, second.kind].toSorted()).toEqual(["stale", "written"]);
+    const versions = await repository.findVersions({ projectId, evaluatorId: id });
+    const moves = versions.filter((version) => version.commitMessage === prepared.commitMessage);
+    expect(moves).toHaveLength(1);
   });
 
   /** @scenario "Self-hosted keeps language detection while its previous release cannot read the moved model id" */

@@ -60,7 +60,7 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     Given a project with no decision model, whose own decision model cannot run, or on an install where LangWatch Instant is not set up
     When the move runs on its language detection evaluator
     Then the evaluator is left with reason "instant_unavailable" and nothing is written
-    And the organization stays open, waiting on a person
+    And the organization ends migrated with no hold, the reason in its report
     And a later run moves it once Instant Evals run for the project
 
   @unit @integration
@@ -68,6 +68,7 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     Given a self-hosted install whose upgrade ledger says it would roll back to a release older than 3.29.0, the first to read "langwatch/instant-preview"
     When the move runs on its language detection evaluator
     Then the evaluator is left with reason "previous_release_cannot_read" and nothing is written
+    And the organization ends migrated with no hold, the reason in its report
     And an install whose previous release is 3.29.0 or later, or that was installed fresh, moves it
     And when the ledger records no run or cannot be read, the oldest supported release decides
     And the whole ledger is read, and one too long to read to its end counts as unreadable
@@ -79,7 +80,7 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     Given an install without the Enterprise licence the PII model needs, or with no PII model set up
     When the move runs on its PII detection evaluator
     Then the evaluator is left with reason "pii_model_unavailable" and nothing is written
-    And the organization stays open, waiting on a person, or pending when the access cannot be read
+    And the organization ends migrated with no hold, the reason in its report, or held pending when the access cannot be read
     And a later run moves it once the licence or the model is there
 
   @unit
@@ -116,11 +117,12 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     Then it reports what it would move, with no new version number
     And no version, label or engine is written
 
-  @unit
+  @unit @integration
   Scenario: A write that finds the evaluator changed reads it again
     Given someone saves the evaluator after the move read it
     When the move writes
     Then the write is refused as stale and the move reads the evaluator again before writing
+    And of two passes that prepared the same move, only the first writes a version and moves labels
 
   # --- The tenant step ---
 
@@ -138,3 +140,11 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     Given a self-hosted install with release_online_evaluations_editor off
     When the step runs for an organization
     Then every project's evaluators are moved and the organization is finalized
+
+  # Automatic waits settle the organization; only a Cloud flag left off waits on a person (ADR-271).
+  @unit
+  Scenario: An evaluator waiting on the install never holds the organization for a person
+    Given an organization whose only evaluators left wait on a licence, a model or a release
+    When the step runs for it
+    Then the organization ends migrated with no hold, each evaluator's reason in its report
+    And on Cloud, a project whose editor flag is off still holds it for a person

@@ -70,8 +70,8 @@ every row the move writes, and so does this release with the editor flag turned 
    one; an unreadable ledger reads as the oldest supported release (3.18.1). Cloud always moves.
    PII moves only when `DataPrivacyApi.getPiiEvaluationAccess` (the picker's check: Enterprise
    licence and PII model configured) answers `available`; `unknown` holds the organization
-   `pending`. An organization with any evaluator left `pii_model_unavailable`,
-   `instant_unavailable` or `previous_release_cannot_read` is held `person`, so a later pass moves it.
+   `pending`. Leaving an evaluator `pii_model_unavailable`, `instant_unavailable` or
+   `previous_release_cannot_read` is an automatic wait; decision 12 says how it ends.
 
    `azure/*` and `openai/moderation` run today on the customer's own Azure or OpenAI key, and are
    mostly skipped without one. A model question would start judging and paying, so they stay.
@@ -183,6 +183,20 @@ every row the move writes, and so does this release with the editor flag turned 
     notes of decision 6. After the step ran it answers
     `already_moved` and `already_has_query`, so it doubles as the after-report.
 
+12. **Automatic waits finish the organization; a later pass re-checks them.** An evaluator that
+    waits on a licence, a model or a release needs nobody to act. Both steps declare
+    `migratedIsSteady`, so an organization whose only open items are such waits ends `migrated`
+    with no held reason: the step settles, Ops never counts it as held or failed, and the upgrade
+    status does not read as still waiting. Each evaluation left and its reason stay in the report,
+    and the evaluator keeps running on its current engine.
+    - The framework keeps an explicit `heldReason` on a steady step, so `person` is kept for a
+      Cloud project whose editor flag is off, and `pending` for a flag or PII access that cannot
+      be read (failed after 24 hours). "Held for a person" means only the Cloud flag.
+    - A steady step's `migrated` tenant wakes the worker's hourly re-drive, so the next pass after
+      the condition clears (a licence added, the next upgrade) moves the evaluator. The cost: an
+      install with any steady tenant runs one pass an hour, which `identity:secret-heal` now does
+      as well.
+
 ## Rollback
 
 The previous release reads every row the move writes. A stored engine parses on its schema
@@ -198,6 +212,10 @@ turns the editor flag off for moved organizations first.
 Rolling back the move itself is not needed and not offered: the old version stays, and pointing a
 label back at it restores the old evaluator. A monitor's query can be cleared by an edit; the
 preconditions were never touched.
+
+The serving gate admits any image whose own blocking steps are done, so a self-hosted operator
+can roll back to an image older than the ledger's rollback target. If that image cannot read a
+moved language detection model id, restore the evaluator's retained previous version.
 
 ## Consequences
 

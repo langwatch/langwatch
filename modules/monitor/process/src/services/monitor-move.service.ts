@@ -88,15 +88,14 @@ export class MonitorMoveService {
     if (aborted || raced || unreadable) {
       return { status: "migrated", heldReason: "pending", report };
     }
-    // An evaluator left until a model, licence or upgrade arrives moves on a later pass, which
-    // also updates its monitors' check type.
+    if (report.held.length > 0) return { status: "migrated", heldReason: "person", report };
+    // An evaluator left until a model, licence or upgrade arrives settles the organization with
+    // its reason in the report; a later pass moves it and updates its monitors' check type.
     const evaluatorWaits = report.items.some(
       ({ engine }) =>
         engine?.reason != null && EVALUATOR_ENGINE_MOVE_WAITING_REASONS.has(engine.reason),
     );
-    if (report.held.length > 0 || evaluatorWaits) {
-      return { status: "migrated", heldReason: "person", report };
-    }
+    if (evaluatorWaits) return { status: "migrated", report };
     return { status: "finalized", report };
   }
 

@@ -510,6 +510,26 @@ Feature: Running system migrations across organizations
     Then its record carries no held reason and no held-since moment
     And the migration has no unfinished tenant
 
+  @unit
+  Scenario: A steady step's outcome that names a held reason is still a hold
+    Given a migration declaring migratedIsSteady that reports "org_acme" migrated, held "pending"
+    When a pass records it
+    Then its record is held "pending" with a held-since moment
+    And the migration has an unfinished tenant
+
+  @unit
+  Scenario: A steady step's tenant held for a person settles the step
+    Given a migration declaring migratedIsSteady that reports "org_acme" migrated, held "person"
+    When a pass records it
+    Then its record is held "person"
+    And the migration has no unfinished tenant
+
+  @unit
+  Scenario: A steady step's settled tenant is re-checked by the next pass
+    Given a migration declaring migratedIsSteady that reported "org_acme" migrated with no hold
+    When the next pass runs
+    Then the migration is asked about "org_acme" again
+
   # ═══ Re-driving after startup ═════════════════════════════════════════
   # The preflight converges once and then stops. Every stored status but
   # `finalized` and `rolled_back` is re-entrant, so a tenant that parks an
@@ -546,6 +566,14 @@ Feature: Running system migrations across organizations
     Given a step whose only held tenant waits on a person
     When the worker asks whether a pass could still move a tenant
     Then it answers yes, so the tenant moves once the person acts
+
+  # A steady step's settled tenant may move once its condition clears; this costs a
+  # steady step such as identity:secret-heal one pass an hour (ADR-271).
+  @unit
+  Scenario: A steady step's settled tenant wakes the re-drive
+    Given a step whose only unfinalized tenant is migrated with no hold
+    When the worker asks whether a pass could still move a tenant
+    Then it answers yes, so the tenant moves once its condition clears
 
   @unit
   Scenario: Only a worker re-drives

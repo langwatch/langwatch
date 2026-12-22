@@ -329,6 +329,10 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
     ) {
       return { kind: "stale" };
     }
+    const latest = await this.findVersion({ projectId: input.projectId, evaluatorId: input.id });
+    // A move keeps updatedAt, so a pass that moved it first shows only as a newer version.
+    if ((latest?.version ?? null) !== input.readLatestVersion) return { kind: "stale" };
+    if (this.#rows.get(input.id) !== existing) return { kind: "stale" };
     await this.backfillFirstVersion({
       evaluator: existing,
       createdById: existing.createdById ?? null,

@@ -1,10 +1,12 @@
 /**
  * @vitest-environment node
  * @see specs/upgrade/online-evaluations-move.feature
- * A self-hosted install upgraded to this release over the test Postgres, holding rows written the
- * way the previous release writes them (editor flag off: no stored engine, no query). Both tenant
- * steps of ADR-271 run as an operator runs them, through ops, and their stored reports are read.
+ * A self-hosted install holding rows as the previous release writes them; both ADR-271 steps run
+ * through ops. The PII model is set up but no licence is held, so PII detection waits on one.
  */
+import { createSign, generateKeyPairSync } from "node:crypto";
+
+import { LicensingApi, type LicenseData } from "@langwatch/enterprise-licensing-contract";
 import {
   AVAILABLE_EVALUATORS,
   EVALUATOR_ENGINE_MOVE_LEFT_REASONS,
@@ -22,6 +24,8 @@ import {
 import { OpsApi } from "@langwatch/ops-contract";
 import { OrganizationApi } from "@langwatch/organization-contract";
 import { ProjectApi } from "@langwatch/project-contract";
+import { isHeldTenantFailed, type TenantMigrationRecord } from "@langwatch/system-migrations";
+import { nowInstant } from "@langwatch/time";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -36,6 +40,42 @@ const MONITOR_STEP = "monitor:move-to-queries";
 const OPERATOR = { id: "user_operator" };
 /** Its own Redis database keeps this worker's jobs from every other test process. */
 const REDIS_DB_INDEX = "13";
+const PII_TYPE = "presidio/pii_detection";
+/** How long the PII check keeps an organization's licence answer, plus a margin. */
+const LICENCE_ANSWER_KEPT_MS = 62_000;
+const LICENCE_KEYS = generateKeyPairSync("rsa", {
+  modulusLength: 2048,
+  publicKeyEncoding: { type: "spki", format: "pem" },
+  privateKeyEncoding: { type: "pkcs8", format: "pem" },
+});
+
+/** An Enterprise licence signed with the key this worker trusts. */
+function enterpriseLicence(): string {
+  const data: LicenseData = {
+    licenseId: `lic-${generate("test").toString().toLowerCase()}`,
+    version: 1,
+    organizationName: "Acme",
+    email: "admin@acme.example",
+    issuedAt: "2024-01-01T00:00:00Z",
+    expiresAt: "2099-12-31T23:59:59Z",
+    plan: {
+      type: "ENTERPRISE",
+      name: "Enterprise",
+      maxMembers: 100,
+      maxProjects: 500,
+      maxMessagesPerMonth: 10_000_000,
+      maxWorkflows: 1000,
+      maxPrompts: 1000,
+      maxEvaluators: 1000,
+      maxScenarios: 1000,
+      canPublish: true,
+    },
+  };
+  const signature = createSign("SHA256")
+    .update(JSON.stringify(data))
+    .sign(LICENCE_KEYS.privateKey, "base64");
+  return Buffer.from(JSON.stringify({ data, signature }), "utf-8").toString("base64");
+}
 
 type Application = LiveWorker["application"];
 
@@ -100,14 +140,30 @@ async function seedPreviousRelease(application: Application) {
   return { organizationId: organization.id, projectId: project.id, types };
 }
 
-/** Both steps for the organization as an operator runs them, then the monitor step's report. */
+/** One step's stored record for the organization, as Ops lists it. */
+async function tenantRecord({
+  application,
+  step,
+  organizationId,
+}: {
+  application: Application;
+  step: string;
+  organizationId: string;
+}): Promise<TenantMigrationRecord> {
+  const page = await application.service(OpsApi).listUpgradeTenants({ step, limit: 200 });
+  const row = page.items.find((item) => item.tenantId === organizationId);
+  if (!row) throw new Error(`no ${step} record for the organization`);
+  return row;
+}
+
+/** Both steps for the organization as an operator runs them, then the monitor step's record. */
 async function runBothSteps({
   application,
   organizationId,
 }: {
   application: Application;
   organizationId: string;
-}): Promise<{ status: string | null; report: MonitorMoveReport }> {
+}): Promise<{ status: string | null; record: TenantMigrationRecord; report: MonitorMoveReport }> {
   const ops = application.service(OpsApi);
   await ops.runSystemMigrationForOrganization({
     organizationId,
@@ -119,10 +175,20 @@ async function runBothSteps({
     migrationName: MONITOR_STEP,
     operator: OPERATOR,
   });
-  const page = await ops.listUpgradeTenants({ step: MONITOR_STEP, limit: 200 });
-  const row = page.items.find((item) => item.tenantId === organizationId);
-  return { status, report: monitorMoveReportSchema.parse(row?.report) };
+  const record = await tenantRecord({ application, step: MONITOR_STEP, organizationId });
+  return { status, record, report: monitorMoveReportSchema.parse(record.report) };
 }
+
+/** Both steps' ledger statuses, as the upgrade status reads them. */
+async function ledgerStatuses(application: Application): Promise<string[]> {
+  const ops = application.service(OpsApi);
+  const steps = await Promise.all(
+    [EVALUATOR_STEP, MONITOR_STEP].map((id) => ops.getUpgradeStep({ id })),
+  );
+  return steps.map((step) => step.status);
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe.skipIf(!liveStoresConfigured)(
   "given a self-hosted install upgrading from the previous release",
@@ -130,14 +196,23 @@ describe.skipIf(!liveStoresConfigured)(
     let worker: LiveWorker | undefined;
     let seeded: Awaited<ReturnType<typeof seedPreviousRelease>>;
     let first: Awaited<ReturnType<typeof runBothSteps>>;
+    let lastPassAt = 0;
 
     beforeAll(async () => {
-      worker = await bootIsolatedLiveWorker({ redisDbIndex: REDIS_DB_INDEX });
+      worker = await bootIsolatedLiveWorker({
+        redisDbIndex: REDIS_DB_INDEX,
+        environment: {
+          LANGWATCH_LICENSE_PUBLIC_KEY: LICENCE_KEYS.publicKey,
+          // Set up, never called: the move asks only whether PII detection may run on it.
+          PII_REDACTION_MODEL_ENDPOINT: "http://127.0.0.1:9/pii",
+        },
+      });
       seeded = await seedPreviousRelease(worker.application);
       first = await runBothSteps({
         application: worker.application,
         organizationId: seeded.organizationId,
       });
+      lastPassAt = Date.now();
     }, 600_000);
 
     afterAll(async () => {
@@ -151,7 +226,9 @@ describe.skipIf(!liveStoresConfigured)(
           ({ engine }) =>
             engine?.reason != null && EVALUATOR_ENGINE_MOVE_WAITING_REASONS.has(engine.reason),
         );
-        expect(first.status).toBe(waits ? "migrated" : "finalized");
+        expect(waits).toBe(true);
+        expect(first.status).toBe("migrated");
+        expect(first.record.heldReason).toBeUndefined();
         expect(first.report.held).toEqual([]);
         expect(first.report.items).toHaveLength(seeded.types.length + 4);
         expect(new Set(first.report.items.map((item) => item.checkTypeBefore))).toEqual(
@@ -194,7 +271,7 @@ describe.skipIf(!liveStoresConfigured)(
         const before = await monitors();
 
         const second = await runBothSteps({ application, organizationId: seeded.organizationId });
-        // A finalized tenant is latched and keeps its first report, so the move also runs directly.
+        lastPassAt = Date.now();
         const recomputed = await application
           .service(MonitorApi)
           .moveToQueries({ organizationId: seeded.organizationId, dryRun: false });
@@ -214,6 +291,66 @@ describe.skipIf(!liveStoresConfigured)(
           );
         expect(versionsAfter(recomputed)).toEqual(versionsAfter(first.report));
       });
+    });
+
+    describe("when the only evaluations left wait on the install", () => {
+      /** @scenario "An organization whose evaluations wait on the install finishes, and a later pass moves them" */
+      it("finishes unheld, lists each reason, and moves PII detection once a licence arrives", async () => {
+        const application = worker?.application;
+        if (!application) throw new Error("the worker did not boot");
+        const organizationId = seeded.organizationId;
+        const ops = application.service(OpsApi);
+
+        for (const step of [EVALUATOR_STEP, MONITOR_STEP]) {
+          const record = await tenantRecord({ application, step, organizationId });
+          expect({ step, status: record.status, held: record.heldReason ?? null }).toEqual({
+            step,
+            status: "migrated",
+            held: null,
+          });
+          const later = nowInstant().add({ hours: 25 });
+          expect(isHeldTenantFailed({ record, now: later })).toBe(false);
+        }
+        const waiting = first.report.items
+          .filter(
+            ({ engine }) =>
+              engine?.reason != null && EVALUATOR_ENGINE_MOVE_WAITING_REASONS.has(engine.reason),
+          )
+          .map((item) => ({ type: item.checkTypeBefore, reason: item.engine?.reason }));
+        expect(waiting).toContainEqual({ type: PII_TYPE, reason: "pii_model_unavailable" });
+
+        for (const status of await ledgerStatuses(application)) {
+          expect(["done", "not-needed"]).toContain(status);
+        }
+        expect((await ops.getUpgradeStatus()).reason).not.toBe("background-pending");
+
+        await application
+          .service(LicensingApi)
+          .validateAndStoreLicense({ organizationId, licenseKey: enterpriseLicence() });
+        await sleep(Math.max(0, lastPassAt + LICENCE_ANSWER_KEPT_MS - Date.now()));
+        const after = await runBothSteps({ application, organizationId });
+        const evaluatorRecord = await tenantRecord({
+          application,
+          step: EVALUATOR_STEP,
+          organizationId,
+        });
+
+        const piiEvaluatorId = first.report.items.find(
+          (item) => item.checkTypeBefore === PII_TYPE,
+        )?.evaluatorId;
+        const evaluatorItems = (evaluatorRecord.report as { items: unknown[] }).items;
+        expect(evaluatorItems).toContainEqual(
+          expect.objectContaining({
+            evaluatorId: piiEvaluatorId,
+            outcome: "moved",
+            after: expect.objectContaining({ engineKind: "specialised" }),
+          }),
+        );
+        expect(
+          after.report.items.find((item) => item.checkTypeBefore === PII_TYPE)?.engine?.reason ??
+            null,
+        ).toBeNull();
+      }, 240_000);
     });
   },
 );

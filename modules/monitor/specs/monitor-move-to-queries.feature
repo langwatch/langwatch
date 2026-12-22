@@ -77,7 +77,8 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     Then the monitor's check type reads "langevals/llm_boolean"
     And a monitor whose evaluator the move left keeps its check type
     And each monitor's report names the evaluator version it runs, its label's when that label stayed on an older version
-    And while that move waits on a model, a licence or an upgrade, the organization stays open, so a later pass updates the check type
+    And while that move waits on a model, a licence or an upgrade, the monitor still gets its query
+    And the organization ends migrated with no hold, the reason in its report, so a later pass updates the check type
 
   @unit
   Scenario: Moved evaluations keep their enabled state

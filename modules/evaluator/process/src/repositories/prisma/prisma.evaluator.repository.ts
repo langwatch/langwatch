@@ -630,16 +630,27 @@ export class PrismaEvaluatorRepository
     const scope = { id: input.id, projectId: input.projectId };
     const before = await transaction.evaluator.findFirst({ where: { ...scope, archivedAt: null } });
     if (!before || before.updatedAt.getTime() !== readAt.getTime()) return { kind: "stale" };
-    // updatedAt is written back as read, so the guard takes the row lock and a move is no edit.
-    const written = await transaction.evaluator.updateMany({
+    // updatedAt is written back as read: this takes the row lock and a move is no edit.
+    const locked = await transaction.evaluator.updateMany({
       where: { ...scope, archivedAt: null, updatedAt: readAt },
+      data: { updatedAt: readAt },
+    });
+    if (locked.count === 0) return { kind: "stale" };
+    const latest = await transaction.evaluatorVersion.findFirst({
+      where: { projectId: input.projectId, evaluatorId: input.id },
+      orderBy: { version: "desc" },
+      select: { version: true },
+    });
+    // A move keeps updatedAt, so a pass that moved it first shows only as a newer version.
+    if ((latest?.version ?? null) !== input.readLatestVersion) return { kind: "stale" };
+    await transaction.evaluator.updateMany({
+      where: { ...scope, archivedAt: null },
       data: {
         config: jsonInput(input.config),
         engine: engineInput(input.engine),
         updatedAt: readAt,
       },
     });
-    if (written.count === 0) return { kind: "stale" };
     const old = mapRow(before);
     await this.#firstVersion({ transaction, evaluator: old, createdById: old.createdById ?? null });
     const from = await transaction.evaluatorVersion.findFirst({

@@ -87,6 +87,13 @@ Feature: Ops shows an installation's release upgrades, read-only
     And only the parked user is listed as needing attention
     And the overview still reads "Up to date"
 
+  @unit
+  Scenario: A steady step's tenant held for queued work still needs attention
+    Given a step whose `migrated` is its steady state
+    And one organization settled in step and another held "pending"
+    When an operator opens the Organizations tab
+    Then only the held organization is counted as needing attention
+
   # Held until a person acts (the user proves the account, an operator lifts a pin): expected,
   # so counted apart rather than listed (2026-10-21).
   @integration

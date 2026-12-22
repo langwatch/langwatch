@@ -106,6 +106,8 @@ export type AppendEngineMoveInput = {
   projectId: string;
   /** The row's updatedAt as the caller read it; any later write makes this one `stale`. */
   readUpdatedAt: Instant;
+  /** The latest version number as the caller read it (null: none); a newer one is `stale`. */
+  readLatestVersion: number | null;
   config: EvaluatorConfig;
   engine: EvaluatorEngine;
   commitMessage: string;

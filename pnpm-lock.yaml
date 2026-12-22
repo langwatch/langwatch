@@ -2561,6 +2561,9 @@ importers:
       '@langwatch/data-privacy-contract':
         specifier: workspace:*
         version: link:../../modules/data-privacy/contract
+      '@langwatch/enterprise-licensing-contract':
+        specifier: workspace:*
+        version: link:../../enterprise/modules/licensing/contract
       '@langwatch/evaluation-contract':
         specifier: workspace:*
         version: link:../../modules/evaluation/contract
@@ -2606,6 +2609,9 @@ importers:
       '@langwatch/secrets':
         specifier: workspace:*
         version: link:../../packages/secrets
+      '@langwatch/system-migrations':
+        specifier: workspace:*
+        version: link:../../packages/system-migrations
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../packages/test-harness

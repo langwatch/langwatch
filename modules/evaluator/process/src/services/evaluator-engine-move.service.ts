@@ -1,22 +1,14 @@
-import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import {
   EVALUATOR_ENGINE_MOVE_WAITING_REASONS,
-  readEvaluatorEngine,
   type Evaluator,
-  type EvaluatorConfig,
-  type EvaluatorEngine,
   type EvaluatorEngineMoveInput,
   type EvaluatorEngineMoveItem,
-  type EvaluatorEngineMoveLeftReason,
   type EvaluatorEngineMoveReport,
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
-import {
-  isDecisionModelId,
-  LANGWATCH_DECISION_MODEL_ID,
-  type ModelProviderApi,
-} from "@langwatch/model-provider-contract";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { fromDate } from "@langwatch/time";
 
@@ -26,17 +18,12 @@ import type {
   EvaluatorVersionRecord,
 } from "../repositories/evaluator.repository.ts";
 import type { UpgradeHistoryRepository } from "../repositories/upgrade-history.repository.ts";
+import { engineMovePlanOf } from "../rules/evaluator-engine-move.rules.ts";
 import {
-  engineMoveCommitMessageOf,
-  engineMovePlanOf,
-  LINGUA_MOVED_ENGINE,
-  linguaMovedConfigOf,
-  linguaMoveAllowedOf,
-  linguaQuestionOf,
-  rollbackReleaseOf,
-  sameStoredEngine,
-  type RollbackRelease,
-} from "../rules/evaluator-engine-move.rules.ts";
+  EvaluatorEngineMoveTargetService,
+  type MoveTarget,
+  type ProjectReads,
+} from "./evaluator-engine-move-target.service.ts";
 import { ONLINE_EVALUATIONS_EDITOR_FLAG } from "./evaluator-engine.service.ts";
 
 /** A write that found the row changed reads it again, this many times at most. */
@@ -62,14 +49,6 @@ type Deps = Readonly<{
   oldestSupportedRelease: () => string;
 }>;
 
-/** What one project's move reads at most once, and whether a read failed and may pass later. */
-type ProjectReads = {
-  decisionPick: () => Promise<DecisionPick>;
-  piiAccess: () => Promise<PiiEvaluationAccess["kind"]>;
-  linguaAllowed: () => Promise<boolean>;
-  transient: boolean;
-};
-
 /** A project the organization pass did not move, as the monitor move reports it too. */
 export type EngineMoveHeldProject = {
   projectId: string;
@@ -79,26 +58,11 @@ export type EngineMoveHeldProject = {
 /** One organization pass's outcome, in the shape a tenant step returns. */
 export type EngineMoveTenantOutcome =
   | { status: "finalized"; report: EngineMoveTenantReport }
-  | { status: "migrated"; heldReason: "person" | "pending"; report: EngineMoveTenantReport };
+  | { status: "migrated"; heldReason?: "person" | "pending"; report: EngineMoveTenantReport };
 export type EngineMoveTenantReport = EvaluatorEngineMoveReport & {
   held: EngineMoveHeldProject[];
   aborted?: true;
 };
-
-/** The decision model a moved language check asks, and whether it is LangWatch's own. */
-type DecisionPick = { model: string; onLangWatch: boolean } | null;
-
-/** The version a move writes: its config, its engine and its history line. */
-type MoveTarget =
-  | {
-      kind: "write";
-      evaluatorType: string;
-      config: EvaluatorConfig;
-      engine: EvaluatorEngine;
-      commitMessage: string;
-    }
-  | { kind: "already_moved"; engine: EvaluatorEngine }
-  | { kind: "left"; reason: EvaluatorEngineMoveLeftReason };
 
 /** One attempt at one evaluator: its report item, not a candidate, or a stale write to retry. */
 type MoveAttempt =
@@ -116,10 +80,13 @@ type MoveItemBase = Pick<EvaluatorEngineMoveItem, "projectId" | "evaluatorId" | 
  */
 export class EvaluatorEngineMoveService {
   static create(deps: Deps): EvaluatorEngineMoveService {
-    return new EvaluatorEngineMoveService(deps);
+    return new EvaluatorEngineMoveService(deps, EvaluatorEngineMoveTargetService.create(deps));
   }
 
-  private constructor(private readonly deps: Deps) {}
+  private constructor(
+    private readonly deps: Deps,
+    private readonly targets: EvaluatorEngineMoveTargetService,
+  ) {}
 
   async moveToEngines(input: EvaluatorEngineMoveInput): Promise<EvaluatorEngineMoveReport> {
     const { items } = await this.#moveProject(input);
@@ -135,35 +102,13 @@ export class EvaluatorEngineMoveService {
     const evaluators = (await this.deps.repository.findAll({ projectId }))
       .filter((evaluator) => !wanted || wanted.has(evaluator.id))
       .toSorted((a, b) => a.id.localeCompare(b.id));
-    const reads = this.#projectReads(projectId);
+    const reads = this.targets.projectReads(projectId);
     const items: EvaluatorEngineMoveItem[] = [];
     for (const evaluator of evaluators) {
       const item = await this.#moveOne({ evaluator, dryRun, reads });
       if (item) items.push(item);
     }
     return { items, transient: reads.transient };
-  }
-
-  /** Each read once per project, on first use: most projects need none of them. */
-  #projectReads(projectId: string): ProjectReads {
-    let pick: Promise<DecisionPick> | undefined;
-    let access: Promise<PiiEvaluationAccess["kind"]> | undefined;
-    let lingua: Promise<boolean> | undefined;
-    const reads: ProjectReads = {
-      decisionPick: () => (pick ??= this.#decisionPick(projectId)),
-      piiAccess: () =>
-        (access ??= this.deps.privacy
-          .getPiiEvaluationAccess({ projectId })
-          .then(({ kind }) => kind)
-          .catch(() => "unknown" as const)
-          .then((kind) => {
-            if (kind === "unknown") reads.transient = true;
-            return kind;
-          })),
-      linguaAllowed: () => (lingua ??= this.#linguaMoveAllowed()),
-      transient: false,
-    };
-    return reads;
   }
 
   /** One organization: every project moved, or held on Cloud while its editor flag is off. */
@@ -259,7 +204,7 @@ export class EvaluatorEngineMoveService {
         version: latest?.version ?? null,
       },
     };
-    const target = await this.#targetOf({ evaluator, plan, latest, reads });
+    const target = await this.targets.targetOf({ evaluator, plan, latest, reads });
     if (target.kind !== "write") return { kind: "item", item: unwrittenItemOf({ base, target }) };
     const after = {
       evaluatorType: target.evaluatorType,
@@ -274,6 +219,7 @@ export class EvaluatorEngineMoveService {
       id: evaluatorId,
       projectId,
       readUpdatedAt: fromDate(evaluator.updatedAt),
+      readLatestVersion: latest?.version ?? null,
       config: target.config,
       engine: target.engine,
       commitMessage: target.commitMessage,
@@ -291,92 +237,6 @@ export class EvaluatorEngineMoveService {
         labelsLeft,
       },
     };
-  }
-
-  async #targetOf({
-    evaluator,
-    plan,
-    latest,
-    reads,
-  }: {
-    evaluator: Evaluator;
-    plan: Exclude<ReturnType<typeof engineMovePlanOf>, { kind: "not_candidate" }>;
-    latest: EvaluatorVersionRecord | undefined;
-    reads: ProjectReads;
-  }): Promise<MoveTarget> {
-    if (plan.kind === "left") return { kind: "left", reason: plan.reason };
-    if (plan.kind === "lingua") {
-      if (!(await reads.linguaAllowed())) {
-        return { kind: "left", reason: "previous_release_cannot_read" };
-      }
-      const question = linguaQuestionOf(evaluator.config);
-      if (question.kind === "no_question") return { kind: "left", reason: "no_move_defined" };
-      const picked = await reads.decisionPick();
-      if (!picked) return { kind: "left", reason: "instant_unavailable" };
-      return {
-        kind: "write",
-        evaluatorType: "langevals/llm_boolean",
-        config: linguaMovedConfigOf({ model: picked.model, prompt: question.prompt }),
-        engine: LINGUA_MOVED_ENGINE,
-        commitMessage: engineMoveCommitMessageOf({
-          kind: "lingua",
-          onLangWatch: picked.onLangWatch,
-          prompt: question.prompt,
-        }),
-      };
-    }
-    const reading = readEvaluatorEngine({
-      type: evaluator.type,
-      config: evaluator.config,
-      engine: evaluator.engine,
-      isDecisionModel: isDecisionModelId,
-    });
-    // A catalogue type always derives an engine; this guards a catalogue that lost the type.
-    if (reading.kind !== "engine") return { kind: "left", reason: "no_move_defined" };
-    const { engine } = reading;
-    const done =
-      latest !== undefined &&
-      sameStoredEngine(latest.engine, engine) &&
-      sameStoredEngine(evaluator.engine, engine);
-    if (done) return { kind: "already_moved", engine };
-    if (plan.kind === "pii" && (await reads.piiAccess()) !== "available") {
-      return { kind: "left", reason: "pii_model_unavailable" };
-    }
-    return {
-      kind: "write",
-      evaluatorType: plan.evaluatorType,
-      config: (evaluator.config ?? {}) as EvaluatorConfig,
-      engine,
-      commitMessage: engineMoveCommitMessageOf(
-        plan.kind === "pii" ? { kind: "pii" } : { kind: "judge", engine },
-      ),
-    };
-  }
-
-  /** Cloud always moves; self-hosted only when its rollback target reads the moved model id. */
-  async #linguaMoveAllowed(): Promise<boolean> {
-    if (this.deps.isSaas) return true;
-    const ledger = await this.#ledgerRollbackRelease();
-    const rollbackRelease = ledger.kind === "recorded" ? ledger.release : this.#oldestSupported();
-    return linguaMoveAllowedOf({ isSaas: false, rollbackRelease });
-  }
-
-  /** The release the ledger says this install upgraded from; an unreadable ledger says none. */
-  async #ledgerRollbackRelease(): Promise<RollbackRelease> {
-    try {
-      return rollbackReleaseOf(await this.deps.upgradeHistory.findSucceededReleases());
-    } catch {
-      return { kind: "no_runs" };
-    }
-  }
-
-  /** An unreadable baseline counts as the oldest release, which never moves language detection. */
-  #oldestSupported(): string {
-    try {
-      return this.deps.oldestSupportedRelease();
-    } catch {
-      return "0.0.0";
-    }
   }
 
   /** The labels a dry run would move (those on the latest version) and leave. */
@@ -398,22 +258,6 @@ export class EvaluatorEngineMoveService {
         .map(({ label, version }) => ({ label, version })),
     };
   }
-
-  /**
-   * The project's Instant Evals model: its own decision model when that resolves, else LangWatch
-   * Instant's id (never the judge router's) when its classifier is set up on this install. None
-   * when it lists no decision model, its own one cannot run, or LangWatch Instant does not run.
-   */
-  async #decisionPick(projectId: string): Promise<DecisionPick> {
-    const listed = await this.deps.modelProviders.listDecisionModelsForProject({ projectId });
-    if (listed.length === 0) return null;
-    const resolution = await this.deps.modelProviders.resolveDecisionModel({ projectId });
-    if (resolution.kind === "own_unavailable") return null;
-    if (resolution.kind === "own") return { model: resolution.model, onLangWatch: false };
-    const configured = await this.deps.instantJudge.isClassifierConfigured().catch(() => false);
-    if (!configured) return null;
-    return { model: LANGWATCH_DECISION_MODEL_ID, onLangWatch: true };
-  }
 }
 
 const NO_LABELS: { labelsMoved: string[]; labelsLeft: EngineMoveLeftLabel[] } = {
@@ -421,7 +265,10 @@ const NO_LABELS: { labelsMoved: string[]; labelsLeft: EngineMoveLeftLabel[] } = 
   labelsLeft: [],
 };
 
-/** An unreadable read retries on its own (failed after a day); the rest wait on a person. */
+/**
+ * An unreadable read retries on its own (failed after a day); a Cloud flag left off waits on a
+ * person; an automatic wait settles with its reasons in the report and every pass re-checks it.
+ */
 function tenantOutcomeOf({
   report,
   transient,
@@ -432,12 +279,11 @@ function tenantOutcomeOf({
   if (transient || report.held.some(({ reason }) => reason === "editor_flag_unreadable")) {
     return { status: "migrated", heldReason: "pending", report };
   }
+  if (report.held.length > 0) return { status: "migrated", heldReason: "person", report };
   const waiting = report.items.some(
     ({ reason }) => reason !== null && EVALUATOR_ENGINE_MOVE_WAITING_REASONS.has(reason),
   );
-  if (report.held.length > 0 || waiting) {
-    return { status: "migrated", heldReason: "person", report };
-  }
+  if (waiting) return { status: "migrated", report };
   return { status: "finalized", report };
 }
 

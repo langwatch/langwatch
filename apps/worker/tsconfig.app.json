@@ -237,6 +237,9 @@
       "path": "../../packages/test-harness/tsconfig.build.json"
     },
     {
+      "path": "../../packages/system-migrations/tsconfig.build.json"
+    },
+    {
       "path": "../../packages/secrets/tsconfig.build.json"
     },
     {
@@ -280,6 +283,9 @@
     },
     {
       "path": "../../modules/evaluation/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../enterprise/modules/licensing/contract/tsconfig.build.json"
     },
     {
       "path": "../../modules/data-privacy/contract/tsconfig.build.json"
