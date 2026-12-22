@@ -52,23 +52,68 @@ func (r *BifrostRouter) dispatchMistralChatStream(ctx context.Context, call mist
 	}
 	resp, err := r.mistralClient.Do(req)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, herr.New(ctx, domain.ErrRequestAbandoned, herr.M{
+				"message": "the caller went away before the provider answered",
+			})
+		}
 		return nil, herr.New(ctx, domain.ErrProviderConnectionFailed, herr.M{
 			"reason": fmt.Sprintf("mistral stream dispatch: %v", err),
+			"fault":  "provider",
 		})
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		defer func() { _ = resp.Body.Close() }()
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
-		return nil, &domain.UpstreamError{
-			StatusCode: resp.StatusCode,
-			Body:       raw,
-			Message:    fmt.Sprintf("mistral HTTP %d", resp.StatusCode),
-		}
+		return nil, mistralUpstreamError(resp)
 	}
 	ch := make(chan *bfschemas.BifrostStreamChunk, bfschemas.DefaultStreamBufferSize)
 	pump := &mistralPump{ctx: ctx, ch: ch, model: call.bfReq.Model, started: time.Now()}
 	go pump.run(resp.Body)
 	return &bifrostStreamIterator{ch: ch, paramsDropped: call.dropped}, nil
+}
+
+// mistralUpstreamError keeps Mistral's status, body, message and retry
+// headers, as errFromBifrost does on the Bifrost path (bifrost_error.go).
+func mistralUpstreamError(resp *http.Response) *domain.UpstreamError {
+	defer func() { _ = resp.Body.Close() }()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	headers := make(map[string]string, len(resp.Header))
+	for name := range resp.Header {
+		headers[name] = resp.Header.Get(name)
+	}
+	message := mistralErrorField(raw, "error.message", "message", "detail")
+	if message == "" {
+		message = fmt.Sprintf("mistral HTTP %d", resp.StatusCode)
+	}
+	return &domain.UpstreamError{
+		StatusCode: resp.StatusCode,
+		Body:       raw,
+		Message:    message,
+		ErrorType:  mistralErrorField(raw, "error.type", "type"),
+		ErrorCode:  mistralErrorField(raw, "error.code", "code"),
+		Headers:    forwardableUpstreamHeaders(headers),
+	}
+}
+
+// mistralErrorField returns the first non-empty string at the given paths.
+func mistralErrorField(raw []byte, paths ...string) string {
+	for _, path := range paths {
+		if v := gjson.GetBytes(raw, path); v.Type == gjson.String && v.String() != "" {
+			return v.String()
+		}
+	}
+	return ""
+}
+
+// newMistralStreamClient is the hosted client without an overall deadline:
+// a reasoning stream may run longer than one. Only the response head is
+// bounded; the request context cancels the rest.
+func newMistralStreamClient(policy customerEndpointPolicy) *http.Client {
+	client := newHostedProviderClient(policy)
+	client.Timeout = 0
+	if transport, ok := client.Transport.(*http.Transport); ok {
+		transport.ResponseHeaderTimeout = ProviderRequestTimeoutSeconds * time.Second
+	}
+	return client
 }
 
 // mistralStreamRequest builds the outbound request from Bifrost's own OpenAI

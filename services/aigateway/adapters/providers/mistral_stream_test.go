@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 	"go.uber.org/zap"
 
 	"github.com/langwatch/langwatch/services/aigateway/domain"
@@ -101,14 +103,59 @@ func TestDispatchStream_MistralInBandErrorEndsStreamWithError(t *testing.T) {
 func TestDispatchStream_MistralHTTPErrorIsForwarded(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = w.Write([]byte(`{"message":"Unauthorized"}`))
+		w.Header().Set("Retry-After", "30")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"object":"error","message":"Requests rate limit exceeded","type":"rate_limited","code":"1300"}`))
 	}))
 	t.Cleanup(srv.Close)
-	cred := domain.Credential{ID: "m", ProviderID: domain.ProviderMistral, APIKey: "bad"}
+	cred := domain.Credential{ID: "m", ProviderID: domain.ProviderMistral, APIKey: "k"}
 	_, err := mistralStreamRouter(t, srv.URL).DispatchStream(context.Background(), mistralStreamRequest(), cred)
 	var upstream *domain.UpstreamError
 	require.ErrorAs(t, err, &upstream)
-	assert.Equal(t, http.StatusUnauthorized, upstream.StatusCode)
-	assert.JSONEq(t, `{"message":"Unauthorized"}`, string(upstream.Body))
+	assert.Equal(t, http.StatusTooManyRequests, upstream.StatusCode)
+	assert.Equal(t, "Requests rate limit exceeded", upstream.Message)
+	assert.Equal(t, "rate_limited", upstream.ErrorType)
+	assert.Equal(t, "1300", upstream.ErrorCode)
+	assert.Equal(t, map[string]string{"Retry-After": "30"}, upstream.Headers)
+}
+
+func TestDispatchStream_MistralSendsBifrostsRequestBody(t *testing.T) {
+	var path, auth, body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		path, auth, body = r.URL.Path, r.Header.Get("Authorization"), string(raw)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte(mistralChunk(`{"role":"assistant","content":"ok"}`) + "data: [DONE]\n\n"))
+	}))
+	t.Cleanup(srv.Close)
+	req := mistralStreamRequest()
+	req.Body = []byte(`{"model":"mistral-5-flash","messages":[{"role":"user","content":"hi"}],"max_completion_tokens":64,"stream":true}`)
+	cred := domain.Credential{ID: "m", ProviderID: domain.ProviderMistral, APIKey: "mistral-test-key"}
+	iter, err := mistralStreamRouter(t, srv.URL).DispatchStream(context.Background(), req, cred)
+	require.NoError(t, err)
+	collectChatStream(t, iter)
+
+	assert.Equal(t, "/v1/chat/completions", path)
+	assert.Equal(t, "Bearer mistral-test-key", auth)
+	assert.Equal(t, "mistral-5-flash", gjson.Get(body, "model").String())
+	assert.Equal(t, "hi", gjson.Get(body, "messages.0.content").String())
+	assert.True(t, gjson.Get(body, "stream").Bool())
+	assert.True(t, gjson.Get(body, "stream_options.include_usage").Bool())
+	assert.Equal(t, int64(64), gjson.Get(body, "max_tokens").Int(), "Bifrost's Mistral conversion still applies")
+}
+
+// A saved base URL keeps the credential on Bifrost's OpenAI-compatible route.
+func TestDispatchStream_MistralBaseURLStaysOffTheLane(t *testing.T) {
+	lane := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("a base-URL credential must not reach the Mistral lane")
+		w.WriteHeader(http.StatusTeapot)
+	}))
+	t.Cleanup(lane.Close)
+	own := openAISSEBackend(t, mistralChunk(`{"role":"assistant","content":"bonjour"}`)+"data: [DONE]\n\n")
+	cred := domain.Credential{ID: "m", ProviderID: domain.ProviderMistral, APIKey: "k", Extra: map[string]string{"base_url": own.URL + "/v1"}}
+	iter, err := mistralStreamRouter(t, lane.URL).DispatchStream(context.Background(), mistralStreamRequest(), cred)
+	require.NoError(t, err)
+	deltas := deltasForChoice(collectChatStream(t, iter), 0)
+	require.NotEmpty(t, deltas)
+	assert.Equal(t, "bonjour", deltas[0]["content"])
 }

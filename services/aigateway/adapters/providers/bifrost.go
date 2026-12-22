@@ -225,7 +225,7 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 		realtimeClient:  newRealtimeClient(endpointPolicy),
 
 		elevenLabsClient: newHostedProviderClient(endpointPolicy),
-		mistralClient:    newHostedProviderClient(endpointPolicy),
+		mistralClient:    newMistralStreamClient(endpointPolicy),
 		mistralBaseURL:   opts.MistralBackendURL,
 		openAIBaseURL:    opts.OpenAIBackendURL,
 		ambientAWS:       opts.AllowAmbientBedrockCredentials,
