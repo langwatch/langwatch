@@ -4,6 +4,7 @@
  * @see modules/model-provider/specs/model-provider-judge-structured.feature
  */
 import {
+  type AiCallFailedError,
   findMatchingModelCost,
   getStaticModelCostRates,
   type JudgeMessage,
@@ -306,6 +307,10 @@ describe("ModelProviderJudgeStructuredService", () => {
       code: "ai_call_failed",
       retryable: false,
     });
+    const refused = await invalid.judge(request).catch((error: unknown) => error);
+    expect((refused as AiCallFailedError).originalErrorMessage).toMatch(
+      /^The judge model returned no verdict the tool schema accepts \(.*verdict: /,
+    );
 
     const prose = harness({ provider: chatting() });
     await expect(prose.judge(request)).rejects.toMatchObject({

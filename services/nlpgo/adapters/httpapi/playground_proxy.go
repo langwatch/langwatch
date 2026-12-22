@@ -284,16 +284,53 @@ func reasoningOverridesModelID(model, bareModel string, catalog litellm.OutputTo
 // the in-process llmexecutor path. The actual rewrite logic lives in
 // litellm.ApplyReasoningOverrides (translator.go) — this is the
 // raw-bytes-in / raw-bytes-out wrapper for the playground proxy.
+//
+// Only the top-level fields the overrides change are re-encoded; every other
+// field keeps its bytes. Decoding the whole body into map[string]any sorted
+// every nested key, so a tool schema's `reasoning` property went after
+// `label` and judges answered before justifying.
 func applyReasoningOverridesToBody(body []byte, modelID string, catalog litellm.OutputTokensLookup) ([]byte, error) {
 	if len(body) == 0 {
 		return body, nil
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, err
 	}
 	var generic map[string]any
 	if err := json.Unmarshal(body, &generic); err != nil {
 		return nil, err
 	}
-	litellm.ApplyReasoningOverrides(modelID, generic, catalog)
-	return json.Marshal(generic)
+	if !litellm.ApplyReasoningOverrides(modelID, generic, catalog) {
+		return body, nil
+	}
+	for key := range raw {
+		if _, kept := generic[key]; !kept {
+			delete(raw, key)
+		}
+	}
+	for key, value := range generic {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return nil, err
+		}
+		if original, ok := raw[key]; ok && jsonEqual(original, encoded) {
+			continue
+		}
+		raw[key] = encoded
+	}
+	return json.Marshal(raw)
+}
+
+// jsonEqual reports whether two encoded JSON values decode to the same value.
+func jsonEqual(a, b []byte) bool {
+	var left, right any
+	if json.Unmarshal(a, &left) != nil || json.Unmarshal(b, &right) != nil {
+		return false
+	}
+	leftCanon, errLeft := json.Marshal(left)
+	rightCanon, errRight := json.Marshal(right)
+	return errLeft == nil && errRight == nil && bytes.Equal(leftCanon, rightCanon)
 }
 
 // peekBodyMetadata reads the body once to extract the OpenAI-shape

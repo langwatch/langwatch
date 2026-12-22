@@ -262,3 +262,29 @@ export function judgeTemperatureOptionOf({
   if (temperature !== undefined) return { temperature };
   return deterministic && accepts ? { temperature: 0 } : {};
 }
+
+type SchemaIssue = { path: PropertyKey[]; message: string };
+
+/** The schema issues an error carries, on itself or on a cause up to three levels down. */
+function schemaIssuesOf(error: unknown): SchemaIssue[] {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && current && typeof current === "object"; depth++) {
+    const issues = (current as { issues?: unknown }).issues;
+    if (Array.isArray(issues)) return issues as SchemaIssue[];
+    current = (current as { cause?: unknown }).cause;
+  }
+  return [];
+}
+
+/**
+ * Why the schema refused a verdict: each field and the rule it broke, never the values, which can
+ * quote the judged content. Worded as "no verdict", the failure the evaluation records.
+ */
+export function judgeInvalidVerdictReasonOf(error: unknown): string {
+  const issues = schemaIssuesOf(error).map(({ path, message }) => {
+    const field = path.map(String).join(".") || "verdict";
+    return `${field}: ${message.split("\n")[0]}`;
+  });
+  const detail = issues.length > 0 ? issues.join("; ") : "the answer did not match the tool schema";
+  return `The judge model returned no verdict the tool schema accepts (${detail})`;
+}

@@ -23,6 +23,7 @@ import { z } from "zod";
 import type { ExecutionDialect } from "../rules/execution-handle.rules.ts";
 import {
   judgeCostOf,
+  judgeInvalidVerdictReasonOf,
   judgePromptOf,
   type JudgePromptCache,
   judgeTemperatureOptionOf,
@@ -177,14 +178,14 @@ export class ModelProviderJudgeStructuredService {
     const { verdict } = answered;
     if (!verdict || verdict.invalid) {
       const reason = verdict?.invalid
-        ? String(verdict.error)
+        ? judgeInvalidVerdictReasonOf(verdict.error)
         : "The judge model answered without calling the verdict tool";
       this.logger.warn({ featureKey: feature.key, reason }, "The judge gave no valid verdict");
       throw new AiCallFailedError({
         featureKey: feature.key,
         role: feature.role,
         featureDisplayName: feature.displayName,
-        originalErrorMessage: reason.split("\n")[0]!.slice(0, 200),
+        originalErrorMessage: reason.split("\n")[0]!.slice(0, 600),
         retryable: false,
       });
     }

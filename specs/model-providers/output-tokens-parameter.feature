@@ -24,6 +24,7 @@ Feature: The model catalog says how each model takes its output token limit
   #   services/langevals/langevals_core/tests/test_output_tokens_parameter.py
   #   services/nlpgo/adapters/modelcatalog/catalog_test.go
   #   services/nlpgo/adapters/litellm/translator_test.go
+  #   services/nlpgo/adapters/httpapi/playground_proxy_test.go
 
   Rule: The catalog records which name each model takes
 
@@ -104,6 +105,13 @@ Feature: The model catalog says how each model takes its output token limit
       Given a workflow LLM node with an output token limit on a model the catalog carries and does not mark
       When the node calls the model
       Then the limit is sent as max_tokens
+
+    @unit
+    Scenario: Renaming the limit keeps the tool schema's property order
+      Given a judge call on a reasoning model whose verdict tool lists "reasoning" before "label"
+      When the proxy renames the limit and pins the temperature
+      Then the tool schema reaches the provider with "reasoning" still before "label"
+      And every field the overrides do not change keeps its bytes
 
     @unit
     Scenario: The engine reads the catalog the image ships with
