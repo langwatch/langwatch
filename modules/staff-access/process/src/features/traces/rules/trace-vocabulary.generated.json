@@ -1620,6 +1620,7 @@
     "WorkflowStudioEventInvalidError",
     "WorkflowVersionNotFoundError",
     "WorkflowVersionRequiredError",
+    "WorkflowVersionTakenError",
     "ZodError"
   ],
   "errorCodes": [
