@@ -1,3 +1,4 @@
+import { HandledError } from "@langwatch/handled-error";
 import {
   ModelDefaultNotFoundError,
   ModelDefaultValidationError,
@@ -8,6 +9,7 @@ import {
   type ModelDefaultConfig,
   type ModelDefaultConfigWriteInput,
   type ModelDefaultDeleteInput,
+  type ModelDefaultScope,
 } from "@langwatch/model-provider-contract";
 
 import type { ModelDefaultRepository } from "../../../repositories/model-default.repository.ts";
@@ -72,9 +74,14 @@ export class ModelProviderDefaultsWriteService {
       return this.deleteEmptyConfig(parsed.actorId, existing);
     }
 
+    // A new config takes its scopes over from their current one; keys it leaves unset stay.
+    const kept =
+      existing || !parsed.config || !parsed.scopes
+        ? {}
+        : await this.keptOnTakeover({ scopes: parsed.scopes, config: parsed.config });
     const { config, droppedRestricted } = this.options.catalog.sanitizeDefaultConfig({
-      config: parsed.config ?? existing?.config ?? {},
-      stored: existing?.config,
+      config: parsed.config ? { ...kept, ...parsed.config } : (existing?.config ?? {}),
+      stored: existing?.config ?? kept,
     });
     if (Object.keys(config).length === 0 && droppedRestricted) {
       throw new ModelDefaultValidationError(
@@ -137,6 +144,38 @@ export class ModelProviderDefaultsWriteService {
     }
 
     await this.options.defaults.delete(input.id);
+  }
+
+  /**
+   * The keys every one of the scopes already sets to the same model and the new config leaves
+   * unset. Taking a scope over detaches it from its config, so without these a role the scope
+   * had (the provider's default model, say) would be dropped instead of kept.
+   */
+  private async keptOnTakeover({
+    scopes,
+    config,
+  }: {
+    scopes: ModelDefaultScope[];
+    config: Record<string, string>;
+  }): Promise<Record<string, string>> {
+    const held = await Promise.all(scopes.map((scope) => this.heldOn(scope)));
+    const [first, ...rest] = held;
+    if (!first || rest.some((other) => other === null)) return {};
+    return Object.fromEntries(
+      Object.entries(first).filter(
+        ([key, model]) =>
+          config[key] === undefined && rest.every((other) => other?.[key] === model),
+      ),
+    );
+  }
+
+  private async heldOn(scope: ModelDefaultScope): Promise<Record<string, string> | null> {
+    try {
+      return (await this.options.defaults.getByScope(scope)).config;
+    } catch (error) {
+      if (HandledError.isHandled(error) && error.code === "model_default_not_found") return null;
+      throw error;
+    }
   }
 
   private assertExistingConfig(existing: ModelDefaultConfig | null): void {

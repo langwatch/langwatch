@@ -413,3 +413,33 @@ Feature: Model default config cascade
     When it updates that config by id, empties its scopes, or deletes it by id
     Then the write is refused with model_default_scope_forbidden
     And the application is never reached
+
+  # A new config takes its scopes over from the config that held them (one
+  # config per scope). The keys it leaves unset used to go with the old
+  # config, so a project config holding only EMBEDDINGS dropped the DEFAULT
+  # the provider's default model had set there, and creating an evaluator
+  # then failed with model_not_configured.
+
+  @unit
+  Scenario: A new config that sets only some roles keeps the roles its scope already had
+    Given a scope's config { "DEFAULT": "openai/gpt-5-mini" } written from the provider's default model
+    When a new config { "EMBEDDINGS": "openai/text-embedding-3-small" } is saved on that scope
+    Then the scope's config holds both DEFAULT "openai/gpt-5-mini" and EMBEDDINGS "openai/text-embedding-3-small"
+
+  @unit
+  Scenario: A new config's own value wins over the one its scope had
+    Given a scope's config { "DEFAULT": "openai/gpt-5-mini", "FAST": "openai/gpt-5-nano" }
+    When a new config { "DEFAULT": "openai/gpt-5.5" } is saved on that scope
+    Then the scope's config holds DEFAULT "openai/gpt-5.5" and FAST "openai/gpt-5-nano"
+
+  @unit
+  Scenario: A role is kept only where every scope of the new config had it
+    Given one scope's config sets DEFAULT and a second scope has no config of its own
+    When a new config with only EMBEDDINGS is saved on both scopes
+    Then the new config holds no DEFAULT, so the second scope keeps falling back to the wider scope for it
+
+  @unit
+  Scenario: Editing a config by id keeps its keys as written
+    Given a config { "DEFAULT": "openai/gpt-5-mini", "EMBEDDINGS": "openai/text-embedding-3-small" }
+    When it is updated by id to { "EMBEDDINGS": "openai/text-embedding-3-large" }
+    Then it holds only EMBEDDINGS, since an edit by id removes the keys it leaves out
