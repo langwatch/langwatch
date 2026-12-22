@@ -23,10 +23,10 @@ Feature: Customer.io nurturing integration
   # ---------------------------------------------------------------------------
 
   @unit
-  Scenario: Identify call authenticates with Basic Auth using the configured API key
+  Scenario: Identify call authenticates with the configured API key as a bearer token
     Given a NurturingService created with an API key and region "us"
     When identifyUser is called with a user ID and traits
-    Then an HTTP request is sent to "cdp.customer.io/v1/identify" with Basic Auth using the API key
+    Then an HTTP request is sent to "cdp.customer.io/v1/identify" with the header "Authorization: Bearer <API key>"
     And the request body contains the user ID and traits
 
   @unit
