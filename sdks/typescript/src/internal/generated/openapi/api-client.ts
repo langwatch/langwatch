@@ -3514,6 +3514,8 @@ export interface operations {
                     }[];
                     groupBy?: string;
                     groupByKey?: string;
+                    onlineResultsOnly?: boolean;
+                    latestPerConversation?: boolean;
                     timeScale?: "full" | number;
                     timeZone: string;
                     shouldSkipPreviousPeriod?: boolean;
@@ -15314,6 +15316,13 @@ export interface operations {
                          * @description Where to watch this run in the LangWatch platform.
                          */
                         platformUrl: string;
+                        /** @description Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it. */
+                        shadowedEvaluators?: {
+                            /** @description The evaluator the plan attaches. */
+                            evaluatorId: string;
+                            /** @description The test suite whose own attachment of it runs. */
+                            suiteId: string;
+                        }[];
                     };
                 };
             };
@@ -15589,6 +15598,13 @@ export interface operations {
                          * @description Where to watch this run in the LangWatch platform.
                          */
                         platformUrl: string;
+                        /** @description Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it. */
+                        shadowedEvaluators?: {
+                            /** @description The evaluator the plan attaches. */
+                            evaluatorId: string;
+                            /** @description The test suite whose own attachment of it runs. */
+                            suiteId: string;
+                        }[];
                     };
                 };
             };
@@ -16301,6 +16317,13 @@ export interface operations {
                          * @description Where to watch this run in the LangWatch platform.
                          */
                         platformUrl: string;
+                        /** @description Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it. */
+                        shadowedEvaluators?: {
+                            /** @description The evaluator the plan attaches. */
+                            evaluatorId: string;
+                            /** @description The test suite whose own attachment of it runs. */
+                            suiteId: string;
+                        }[];
                     };
                 };
             };
@@ -17396,6 +17419,7 @@ export interface operations {
                                     passedCount: number;
                                     failedCount: number;
                                     erroredCount: number;
+                                    skippedCount?: number;
                                     scoreMin: number | null;
                                     scoreMax: number | null;
                                     hasScore: boolean;

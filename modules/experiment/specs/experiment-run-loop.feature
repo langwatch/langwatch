@@ -583,3 +583,9 @@ Feature: An experiment run executes on its pipeline
     Given a chip comparison and a column comparison, and no target output yet
     When the comparison set is built
     Then each comparison is listed under its verdict column with the rows in scope it covers
+
+  @unit
+  Scenario: A workbench verdict is reported against the trace its target produced
+    Given a cell whose target produced a trace
+    When its evaluator answers with a verdict
+    Then the verdict is reported with that trace's id, so analytics can plot and filter it

@@ -8,6 +8,7 @@ export const userSignInMethodSchema = z.enum([
   "github",
   "gitlab",
   "microsoft",
+  "claude",
   "sso",
 ]);
 export type UserSignInMethod = z.infer<typeof userSignInMethodSchema>;

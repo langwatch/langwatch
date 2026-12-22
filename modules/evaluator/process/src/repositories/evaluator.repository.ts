@@ -41,7 +41,15 @@ export type UpdatePersistedEvaluatorInput = Pick<
   engine?: EvaluatorEngine | null;
   /** The workflow version the write pins; absent keeps the stored one, null clears it. */
   workflowVersionId?: string | null;
+  /** Refuses the write unless the row is still a workflow evaluator on this workflow. */
+  onWorkflowId?: string;
 };
+
+/**
+ * One page of evaluators scanned for workflow pins: the pinned ones, and the last id scanned so a
+ * caller can checkpoint a page that held none. `lastId` is null once the table is done.
+ */
+export type WorkflowPinPage = { evaluators: Evaluator[]; lastId: string | null };
 
 /** One immutable version row; the evaluator row itself stays the latest. */
 export type EvaluatorVersionRecord = {
@@ -142,16 +150,16 @@ export interface EvaluatorRepository {
     workflowId: string;
     version: number;
   }): Promise<EvaluatorVersionRecord[]>;
-  /** The workflows the evaluator's versions ran that record no workflow version, each once. */
-  findUnpinnedVersionWorkflows(input: { id: string; projectId: string }): Promise<string[]>;
+  /** A page of evaluators by id, across projects, kept when the row or a version holds a pin. */
+  findWithWorkflowPins(input: { afterId: string | null; limit: number }): Promise<WorkflowPinPage>;
   /**
-   * Records `workflowVersionId` on the row and on each version that ran `workflowId` and records
-   * none, appending no version and keeping the row's updatedAt; how many rows it wrote.
+   * Clears the named pins, each only while it still holds the value read, appending no version
+   * and keeping the row's updatedAt. The row clears only while its updatedAt is unchanged.
    */
-  pinWorkflowVersion(input: {
+  clearWorkflowPins(input: {
     id: string;
     projectId: string;
-    workflowId: string;
-    workflowVersionId: string;
-  }): Promise<number>;
+    row: { workflowVersionId: string; updatedAt: Instant } | null;
+    versions: { id: string; workflowVersionId: string }[];
+  }): Promise<{ row: boolean; versions: number }>;
 }
