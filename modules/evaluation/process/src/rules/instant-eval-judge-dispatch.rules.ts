@@ -97,13 +97,24 @@ function defaultOf({ evaluatorType, key }: { evaluatorType: string; key: string 
   return settings?.[key]?.default;
 }
 
-/** The judge's mapped fields as text: structured values as JSON, each context as its text. */
+const NAMED_INPUTS: ReadonlySet<string> = new Set(["input", "output", "contexts"]);
+
+/**
+ * The judge's mapped fields as text: structured values as JSON, each context as its text. Any
+ * other variable, such as a conversation-level query's conversation, is judged under its name.
+ */
 export function instantEvalJudgeInputsOf(data: Record<string, unknown>): InstantEvalJudgeInputs {
   const contexts = contextsOf(data.contexts);
+  const others = Object.entries(data).flatMap(([name, value]) =>
+    NAMED_INPUTS.has(name) || value === undefined || value === null
+      ? []
+      : [{ name, text: textOf(value) }],
+  );
   return {
     ...(data.input === undefined || data.input === null ? {} : { input: textOf(data.input) }),
     ...(data.output === undefined || data.output === null ? {} : { output: textOf(data.output) }),
     ...(contexts.length === 0 ? {} : { contexts }),
+    ...(others.length === 0 ? {} : { others }),
   };
 }
 

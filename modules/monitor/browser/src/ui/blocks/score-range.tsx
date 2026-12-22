@@ -19,11 +19,7 @@ export function ScoreRange({
     if (text.trim() !== "" && Number.isFinite(value)) onChange({ ...judge, [key]: value });
   };
   return (
-    <FieldGroup
-      label="Score range"
-      error={error}
-      helper="A score judge records its score and never fails a trace."
-    >
+    <FieldGroup label="Score range" error={error}>
       <HStack gap={2}>
         <Input
           size="sm"

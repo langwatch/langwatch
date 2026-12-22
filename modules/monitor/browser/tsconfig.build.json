@@ -21,6 +21,9 @@
   ],
   "references": [
     {
+      "path": "../../workflow/client/tsconfig.build.json"
+    },
+    {
       "path": "../../trace/contract/tsconfig.build.json"
     },
     {
@@ -33,6 +36,9 @@
       "path": "../../../packages/redaction/tsconfig.build.json"
     },
     {
+      "path": "../../prompt/client/tsconfig.build.json"
+    },
+    {
       "path": "../contract/tsconfig.build.json"
     },
     {
@@ -43,6 +49,9 @@
     },
     {
       "path": "../../model-provider/client/tsconfig.build.json"
+    },
+    {
+      "path": "../../langy/client/tsconfig.build.json"
     },
     {
       "path": "../../../packages/handled-error/tsconfig.build.json"

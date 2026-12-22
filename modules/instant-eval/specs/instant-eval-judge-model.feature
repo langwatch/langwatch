@@ -51,6 +51,13 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       Then the text holds an input section, an output section and a contexts section
 
     @unit
+    Scenario: A variable named other than input or output is judged under its name
+      Given a conversation-level judge whose query selects only the conversation
+      When its question is built
+      Then the text holds a conversation section with the transcript
+      And the judge is not skipped for having nothing to judge
+
+    @unit
     Scenario: A long input does not push out the output
       Given an input far longer than the question leaves room for, and a short output
       When its question is built

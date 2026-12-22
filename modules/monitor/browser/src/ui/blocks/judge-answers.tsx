@@ -8,9 +8,9 @@ import {
   Wrap,
 } from "@langwatch/design-system/primitives";
 /**
- * A judge's answers and which of them count as a fail (failOn, ADR-238). Pass or fail always
- * offers true and false; a category judge lists its own answers, proposed from the prompt as an
- * aid. A score judge has no failing answers; its range is score-range.tsx.
+ * A judge's answers and which of them count as a fail (failOn, ADR-238). A category judge lists
+ * its own answers, proposed from the prompt. A score judge has none (score-range.tsx). Skipping
+ * is no answer, so a line under them says when it happens.
  */
 import { proposeJudgeAnswers } from "@langwatch/evaluator-contract";
 import { Plus, Sparkles, X } from "lucide-react";
@@ -75,30 +75,6 @@ function AnswerToggle({
   );
 }
 
-/** A trace the judge could not read gets no answer: it counts as neither a pass nor a fail. */
-function SkipChip() {
-  return (
-    <Text
-      as="span"
-      display="inline-flex"
-      alignItems="center"
-      height="28px"
-      paddingX={3}
-      borderRadius="full"
-      borderWidth="1px"
-      borderStyle="dashed"
-      borderColor="border.emphasized"
-      textStyle="sm"
-      fontWeight="medium"
-      color="fg.subtle"
-      title="A skipped trace counts as neither a pass nor a fail"
-      data-testid="answer-skip"
-    >
-      Skip
-    </Text>
-  );
-}
-
 export function JudgeAnswers({
   judge,
   onChange,
@@ -144,7 +120,6 @@ export function JudgeAnswers({
               }
             />
           ))}
-          {answers.length > 0 && <SkipChip />}
           {isCategory && answers.length === 0 && (
             <Text textStyle="sm" color="fg.muted">
               No answers yet.
@@ -182,9 +157,9 @@ export function JudgeAnswers({
             )}
           </HStack>
         )}
-        <Text textStyle="xs" color="fg.subtle">
-          Click an answer to switch it between pass and fail. Red answers count as fails in alerts
-          and the pass rate.
+        <Text textStyle="xs" color="fg.subtle" data-testid="answers-skip-note">
+          A trace with nothing to judge, such as an empty one, is skipped: it counts as neither a
+          pass nor a fail.
         </Text>
       </VStack>
     </FieldGroup>

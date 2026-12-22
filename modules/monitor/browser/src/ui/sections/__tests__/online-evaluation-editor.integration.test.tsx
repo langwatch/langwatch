@@ -25,7 +25,12 @@ import { useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MonitorApiMap } from "../../../behavior/monitor-api.ts";
-import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
+import {
+  FakeMonitorHost,
+  MONITOR_TEST_LENDERS,
+  langyAsks,
+  renderWithMonitorHost,
+} from "../../../testing.tsx";
 import EditOnlineEvaluationScreen from "../edit-online-evaluation.screen.tsx";
 import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
 
@@ -627,8 +632,8 @@ async function save() {
   await user().click(screen.getByTestId("save-evaluation"));
 }
 
-function setPrompt(text: string) {
-  fireEvent.change(screen.getByTestId("judge-prompt"), { target: { value: text } });
+async function setPrompt(text: string) {
+  fireEvent.change(await screen.findByTestId("judge-prompt"), { target: { value: text } });
 }
 
 describe("given a new online evaluation", () => {
@@ -664,7 +669,7 @@ describe("given a new online evaluation", () => {
     renderNew();
     await pickEngine("llm_judge");
     await pickResultType("Category");
-    setPrompt("Which one is {{output}}? Answer with one of: resolved, escalated, wrong_info");
+    await setPrompt("Which one is {{output}}? Answer with one of: resolved, escalated, wrong_info");
     await user().click(screen.getByTestId("propose-answers"));
     await user().click(answer("escalated"));
     await user().click(answer("wrong_info"));
@@ -679,7 +684,7 @@ describe("given a new online evaluation", () => {
     await name("Outcome");
     await pickEngine("llm_judge");
     await pickResultType("Category");
-    setPrompt("Which one is {{output}}? Answer with one of: resolved, escalated");
+    await setPrompt("Which one is {{output}}? Answer with one of: resolved, escalated");
     await user().click(screen.getByTestId("propose-answers"));
     await user().click(answer("resolved"));
     await user().click(answer("escalated"));
@@ -693,7 +698,7 @@ describe("given a new online evaluation", () => {
     renderNew();
     await pickEngine("llm_judge");
     await pickResultType("Category");
-    setPrompt("Read {{output}}. Answer with one of: resolved, escalated, wrong_info");
+    await setPrompt("Read {{output}}. Answer with one of: resolved, escalated, wrong_info");
     const propose = screen.getByTestId("propose-answers");
     expect(propose).toHaveTextContent("resolved, escalated, wrong_info");
     await user().click(propose);
@@ -717,7 +722,7 @@ describe("given a new online evaluation", () => {
     renderNew();
     await name("Grounded");
     await pickEngine("llm_judge");
-    setPrompt("Is {{output}} grounded in {{context}}?");
+    await setPrompt("Is {{output}} grounded in {{context}}?");
     await save();
     expect(store.writes).toEqual([]);
     expect(
@@ -725,43 +730,23 @@ describe("given a new online evaluation", () => {
     ).toBeInTheDocument();
   });
 
-  /** @scenario "A decision model judge asks extra questions and reads a reason on fail" */
-  it("saves the question and the reason as the evaluator's decision asks", async () => {
+  /** @scenario "A decision model judge asks only the question in its prompt" */
+  it("offers no extra questions and no reasons on fail", async () => {
     store.decision = {
       kind: "ready",
       own: [{ value: "openai/decisions:gpt-6-luna", label: "GPT-6 Luna decisions" }],
       hosted: false,
     };
     renderNew();
-    await name("Order status");
     await pickEngine("decision");
     fireEvent.change(screen.getByLabelText("Decision model"), {
       target: { value: "openai/decisions:gpt-6-luna" },
     });
-    await user().click(screen.getByRole("button", { name: /Add question/ }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Question 1" }), {
-      target: { value: "Did the agent ask for the order number?" },
-    });
-    await user().click(screen.getByRole("button", { name: /Add reason/ }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Reason 1" }), {
-      target: { value: "wrong_order_status" },
-    });
-    await save();
-
-    await waitFor(() => expect(wrote("evaluators.create")).toHaveLength(1));
-    expect(wrote("evaluators.create")[0]).toMatchObject({
-      decisionAsks: {
-        questions: [
-          {
-            id: "question_1",
-            kind: "boolean",
-            instructions: "Did the agent ask for the order number?",
-          },
-        ],
-        reasons: { options: [{ name: "wrong_order_status", description: "" }], askWhen: "fail" },
-      },
-      config: { settings: { model: "openai/decisions:gpt-6-luna" } },
-    });
+    const engine = screen.getByTestId("how-to-judge");
+    expect(within(engine).queryByRole("button", { name: /Add question/ })).toBeNull();
+    expect(within(engine).queryByRole("button", { name: /Add reason/ })).toBeNull();
+    expect(engine).not.toHaveTextContent("Also ask");
+    expect(engine).not.toHaveTextContent("Reasons on fail");
   });
 
   /** @scenario "A decision model judge without decision models says where to add one" */
@@ -792,6 +777,42 @@ describe("given a new online evaluation", () => {
     expect(store.refetched).toEqual(["modelProvider.listDecisionModelsForProject"]);
   });
 
+  /** @scenario "The prompt is written in the prompt editor the Prompts page uses" */
+  it("hands the lent prompt editor the query's input and output", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    const prompt = await screen.findByTestId("judge-prompt");
+    expect(prompt).toHaveAttribute("data-variables", "input,output");
+    expect(prompt).toHaveAccessibleName("Prompt");
+  });
+
+  /** @scenario "Renaming a variable renames it in the judge's prompt" */
+  it("rewrites {{output}} to {{answer}} when the query renames output", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    await setPrompt("Is {{output}} polite? Read {{input}} too.");
+    await user().click(screen.getByText("Query", { selector: "span" }));
+    const typeQuery = async (value: string) => {
+      fireEvent.change(screen.getByTestId("query-statement"), { target: { value } });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+      });
+    };
+    await typeQuery("SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces");
+    await typeQuery("SELECT TraceId, CapturedInput AS input, CapturedOutput AS answer FROM traces");
+
+    const prompt = (await screen.findByTestId("judge-prompt")) as HTMLTextAreaElement;
+    await waitFor(() => expect(prompt.value).toBe("Is {{answer}} polite? Read {{input}} too."));
+    expect(prompt).toHaveAttribute("data-variables", "input,answer");
+  });
+
+  /** @scenario "Code is written in the workflow code editor" */
+  it("hands the lent code editor the query's variables as its inputs", async () => {
+    renderNew();
+    await pickEngine("code");
+    expect(await screen.findByTestId("judge-code")).toHaveAttribute("data-inputs", "input,output");
+  });
+
   /** @scenario "Code takes the variables from What to evaluate by name" */
   it("starts code on the query's own variables and saves them as its inputs", async () => {
     renderNew();
@@ -806,7 +827,7 @@ describe("given a new online evaluation", () => {
       await new Promise((resolve) => setTimeout(resolve, 600));
     });
     await pickEngine("code");
-    expect((screen.getByTestId("judge-code") as HTMLTextAreaElement).value).toContain(
+    expect(((await screen.findByTestId("judge-code")) as HTMLTextAreaElement).value).toContain(
       "def __call__(self, question: str = None, answer: str = None)",
     );
     const hint = screen.getByText(/takes the variables by name/);
@@ -830,7 +851,7 @@ describe("given a new online evaluation", () => {
   it("points out code that takes other parameters and offers to take the variables", async () => {
     renderNew();
     await pickEngine("code");
-    fireEvent.change(screen.getByTestId("judge-code"), {
+    fireEvent.change(await screen.findByTestId("judge-code"), {
       target: { value: "class Code:\n    def __call__(self, question: str):\n        return {}\n" },
     });
     expect(screen.getByTestId("code-inputs-differ")).toHaveTextContent(
@@ -841,14 +862,15 @@ describe("given a new online evaluation", () => {
   });
 
   /** @scenario "The judge's prompt and answers say what to do in plain words" */
-  it("says where the variables go in the prompt and what clicking an answer does", async () => {
+  it("says where the variables go in the prompt and when a trace is skipped", async () => {
     renderNew();
     await pickEngine("llm_judge");
     const engine = screen.getByTestId("how-to-judge");
     expect(engine).toHaveTextContent(
       "Put {{input}}, {{output}} in the prompt where the judge should read them.",
     );
-    expect(engine).toHaveTextContent("Click an answer to switch it between pass and fail.");
+    expect(engine).toHaveTextContent("A trace with nothing to judge");
+    expect(engine).not.toHaveTextContent("Click an answer");
     expect(engine).not.toHaveTextContent("query's variables");
   });
 
@@ -921,12 +943,15 @@ describe("given a priced model", () => {
     ).toBeInTheDocument();
   });
 
-  /** @scenario "The answers read as coloured chips next to a Skip chip" */
-  it("shows the failing answer in red, the passing one in green and a Skip chip", async () => {
+  /** @scenario "The answers read as coloured chips with a line on when a trace is skipped" */
+  it("shows the failing answer in red, the passing one in green and a line on skipping", async () => {
     renderNew();
     await pickEngine("llm_judge");
     expect(screen.getByTestId("answer-false")).toHaveTextContent("false");
-    expect(screen.getByTestId("answer-skip")).toHaveTextContent("Skip");
+    expect(screen.queryByTestId("answer-skip")).toBeNull();
+    expect(screen.getByTestId("answers-skip-note")).toHaveTextContent(
+      "counts as neither a pass nor a fail",
+    );
     expect(answer("false")).toHaveAttribute("aria-pressed", "true");
     expect(answer("true")).toHaveAttribute("aria-pressed", "false");
   });
@@ -1077,7 +1102,7 @@ describe("given Test it", () => {
     await pickEngine("llm_judge");
     await user().click(screen.getByTestId("run-test"));
     await screen.findByTestId("test-rows");
-    setPrompt("Is {{output}} polite and short?");
+    await setPrompt("Is {{output}} polite and short?");
     await waitFor(() => expect(screen.queryByTestId("test-rows")).not.toBeInTheDocument());
     await user().click(screen.getByTestId("run-test"));
     expect(await screen.findByTestId("test-rows")).toBeInTheDocument();
@@ -1109,7 +1134,8 @@ describe("given Test it", () => {
   });
 
   /** @scenario "Test it lists the matching traces before anything runs" */
-  it("lists each matching trace with its input and reply before a run", async () => {
+  /** @scenario "Test it lists traces as the Trace Explorer draws them" */
+  it("lists each matching trace as the trace list row before a run", async () => {
     store.preview = {
       window: TEST_RESULT.window,
       traces: TEST_RESULT.traces.map(({ traceId, variables }) => ({ traceId, variables })),
@@ -1119,11 +1145,98 @@ describe("given Test it", () => {
     await pickEngine("llm_judge");
 
     const rows = await screen.findByTestId("test-rows");
-    expect(within(rows).getByTestId("test-row-trace_1")).toHaveTextContent("Where is my order?");
-    expect(within(rows).getByTestId("test-row-trace_1")).toHaveTextContent("It ships tomorrow.");
+    expect(await within(rows).findByTestId("trace-list-row-trace_1")).toBeInTheDocument();
+    expect(within(rows).getByTestId("trace-list-row-trace_2")).toBeInTheDocument();
+    expect(within(rows).queryByTestId("trace-list-snippet-trace_1")).toBeNull();
+    expect(within(rows).getByTestId("test-run-trace_1")).toBeInTheDocument();
     expect(within(rows).queryAllByTestId("test-verdict")).toHaveLength(0);
     expect(store.previewed.at(-1)).toMatchObject({ projectId: "proj-1", query: START, limit: 5 });
     expect(wrote("evaluations.testOnlineEvaluation")).toHaveLength(0);
+  });
+
+  /** @scenario "Test runs every listed trace side by side" */
+  it("runs each listed trace in its own call and keeps the list while they run", async () => {
+    store.preview = {
+      window: TEST_RESULT.window,
+      traces: TEST_RESULT.traces.map(({ traceId, variables }) => ({ traceId, variables })),
+      hasMore: false,
+    };
+    renderNew();
+    await pickEngine("llm_judge");
+    await screen.findByTestId("test-run-trace_1");
+    await user().click(screen.getByTestId("run-test"));
+
+    expect(screen.getByTestId("test-trace-trace_1")).toBeInTheDocument();
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).toHaveLength(2));
+    expect(
+      wrote("evaluations.testOnlineEvaluation")
+        .map((input) => (input as { traceIds: string[] }).traceIds.join(","))
+        .toSorted((a, b) => a.localeCompare(b)),
+    ).toEqual(["trace_1", "trace_2"]);
+    const rows = screen.getByTestId("test-rows");
+    await waitFor(() =>
+      expect(
+        within(rows)
+          .getAllByTestId("test-verdict")
+          .map((chip) => chip.textContent),
+      ).toEqual(["pass", "fail"]),
+    );
+  });
+
+  /** @scenario "A skipped row says why on hover" */
+  it("says in plain words why a skipped row has no verdict", async () => {
+    const skipped = {
+      ...TEST_RESULT.traces[0],
+      status: "skipped",
+      passed: null,
+      details: "Skipped: nothing_to_judge",
+    };
+    store.test = { kind: "answer", result: { ...TEST_RESULT, traces: [skipped] } };
+    renderNew();
+    await pickEngine("llm_judge");
+    await user().click(screen.getByTestId("run-test"));
+
+    await screen.findByTestId("trace-list-row-trace_1");
+    const why = screen.getByTestId("test-skip-why-trace_1");
+    await user().hover(why);
+    expect(
+      await screen.findByText(
+        "The judge had nothing to read: the variables it reads were empty.",
+        undefined,
+        { timeout: 2_000 },
+      ),
+    ).toBeInTheDocument();
+  });
+
+  /** @scenario "A verdict the member disagrees with goes to Langy with a note" */
+  it("sends the disagreed verdict, the prompt and the note to Langy", async () => {
+    langyAsks.length = 0;
+    renderNew();
+    await pickEngine("llm_judge");
+    await setPrompt("Is {{output}} polite and short?");
+    await user().click(screen.getByTestId("run-test"));
+    await user().click(await screen.findByTestId("test-disagree-trace_2"));
+
+    const feedback = await screen.findByTestId("test-feedback");
+    await user().type(within(feedback).getByRole("textbox"), "It was polite.");
+    await user().click(within(feedback).getByTestId("test-feedback-ask"));
+    await waitFor(() => expect(langyAsks).toHaveLength(1));
+    const question = (langyAsks[0] as { question: string }).question;
+    expect(question).toContain("Is {{output}} polite and short?");
+    expect(question).toContain("- trace trace_2: the judge said fail");
+    expect(question).toContain("What I expected: It was polite.");
+  });
+
+  /** @scenario "Backtest says why it cannot be opened yet" */
+  it("keeps Backtest closed and says on hover that it is coming", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    const backtest = screen.getByTestId("backtest-soon");
+    expect(backtest).toHaveTextContent("Soon");
+    await user().hover(backtest);
+    expect(
+      await screen.findByText(/Backtest runs the judge on a saved trace search/),
+    ).toBeInTheDocument();
   });
 
   /** @scenario "Test it says when it cannot list the matching traces and offers Retry" */
@@ -1333,7 +1446,7 @@ describe("given Save on a new evaluation", () => {
     renderNew();
     await name("Polite answers");
     await pickEngine("llm_judge");
-    setPrompt("Is {{output}} polite?");
+    await setPrompt("Is {{output}} polite?");
     store.describePendingFor = "AS question";
     await user().click(screen.getByText("Query", { selector: "span" }));
     fireEvent.change(screen.getByTestId("query-statement"), {
@@ -1415,7 +1528,7 @@ describe("given a new evaluation whose first save half failed", () => {
     await save();
     await waitFor(() => expect(host.failures).toHaveLength(1));
 
-    setPrompt("Is {{output}} polite and short?");
+    await setPrompt("Is {{output}} polite and short?");
     await save();
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(2));
     expect(wrote("evaluators.create")).toHaveLength(1);
@@ -1425,34 +1538,6 @@ describe("given a new evaluation whose first save half failed", () => {
       config: { settings: { prompt: "Is {{output}} polite and short?" } },
     });
     expect(wrote("monitors.create")[1]).toMatchObject({ evaluatorId: "evaluator_1" });
-  });
-
-  /** @scenario "Retrying a save after removing every extra question clears them on the saved evaluator" */
-  it("clears the decision asks the first save wrote when the retry has none", async () => {
-    store.decision = {
-      kind: "ready",
-      own: [{ value: "openai/decisions:gpt-6-luna", label: "GPT-6 Luna decisions" }],
-      hosted: false,
-    };
-    store.monitorCreateFailures = 1;
-    const { host } = renderNew();
-    await name("Order status");
-    await pickEngine("decision");
-    fireEvent.change(screen.getByLabelText("Decision model"), {
-      target: { value: "openai/decisions:gpt-6-luna" },
-    });
-    await user().click(screen.getByRole("button", { name: /Add question/ }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Question 1" }), {
-      target: { value: "Did the agent ask for the order number?" },
-    });
-    await save();
-    await waitFor(() => expect(host.failures).toHaveLength(1));
-
-    await user().click(screen.getByRole("button", { name: "Remove question 1" }));
-    await save();
-    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(2));
-    expect(wrote("evaluators.update")).toHaveLength(1);
-    expect(wrote("evaluators.update")[0]).toMatchObject({ id: "evaluator_1", decisionAsks: null });
   });
 });
 
@@ -1494,7 +1579,7 @@ describe("given a saved online evaluation", () => {
     store.saved = { kind: "found", monitor: savedMonitor() };
     renderEdit();
     expect(screen.getByTestId("evaluation-name")).toHaveValue("Polite answers");
-    expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{output}} polite?");
+    expect(await screen.findByTestId("judge-prompt")).toHaveValue("Is {{output}} polite?");
     expect(screen.getByTestId("sample-percent")).toHaveValue("25");
     expect(screen.getByLabelText("Daily cap")).toHaveValue("10");
     await user().click(screen.getByText("Query", { selector: "span" }));
@@ -1596,7 +1681,7 @@ describe("given a saved online evaluation", () => {
       availableLabels: [],
     };
     const { host } = renderEdit();
-    setPrompt("Is {{output}} polite and short?");
+    await setPrompt("Is {{output}} polite and short?");
     await save();
     const dialog = await screen.findByTestId("save-version-dialog");
     expect(dialog).toHaveTextContent("Save as v3");
@@ -1630,7 +1715,7 @@ describe("given a saved online evaluation", () => {
         grants: new Set(["evaluations:view", "evaluations:manage", "cost:view"]),
       }),
     );
-    setPrompt("Is {{output}} polite and short?");
+    await setPrompt("Is {{output}} polite and short?");
     await save();
     await screen.findByTestId("save-version-dialog");
     expect(screen.queryByTestId("move-label")).not.toBeInTheDocument();
@@ -1664,7 +1749,7 @@ describe("given a saved online evaluation", () => {
       }),
     };
     renderEdit();
-    setPrompt("Is {{output}} polite and short?");
+    await setPrompt("Is {{output}} polite and short?");
     await save();
     await screen.findByTestId("save-version-dialog");
     await user().click(screen.getByTestId("save-version"));
@@ -1677,7 +1762,7 @@ describe("given a saved online evaluation", () => {
   it("writes null decision asks so the new version does not inherit the latest ones", async () => {
     store.saved = { kind: "found", monitor: savedMonitor({ evaluatorLabel: "production" }) };
     renderEdit();
-    setPrompt("Is {{output}} polite and short?");
+    await setPrompt("Is {{output}} polite and short?");
     await save();
     await screen.findByTestId("save-version-dialog");
     await user().click(screen.getByTestId("save-version"));
@@ -1698,7 +1783,7 @@ describe("given a saved online evaluation", () => {
       availableLabels: ["production"],
     };
     renderEdit();
-    setPrompt("Is {{output}} polite and short?");
+    await setPrompt("Is {{output}} polite and short?");
     await save();
     await screen.findByTestId("save-version-dialog");
     expect(screen.getByTestId("move-label")).toHaveTextContent("Move production to");
@@ -1722,7 +1807,7 @@ describe("given a saved online evaluation", () => {
     };
     store.assignLabelFailures = 1;
     const { host } = renderEdit();
-    setPrompt("Is {{output}} polite and short?");
+    await setPrompt("Is {{output}} polite and short?");
     await save();
     await screen.findByTestId("save-version-dialog");
     await user().click(screen.getByTestId("save-version"));
@@ -1785,8 +1870,8 @@ describe("given a saved online evaluation", () => {
   });
 
   /** @scenario "Uses version picks the label the evaluation follows" */
-  it("saves the label picked under Uses version", async () => {
-    store.saved = { kind: "found", monitor: savedMonitor({ evaluatorLabel: "production" }) };
+  it("saves the label pinned from History", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor() };
     store.versions = {
       versions: [],
       labels: [
@@ -1796,7 +1881,10 @@ describe("given a saved online evaluation", () => {
       availableLabels: ["production", "staging"],
     };
     renderEdit();
-    await user().click(within(screen.getByTestId("when-it-runs")).getByRole("combobox"));
+    expect(screen.queryByTestId("uses-version")).toBeNull();
+    await user().click(screen.getByTestId("open-history"));
+    await user().click(await screen.findByTestId("pin-version-open"));
+    await user().click(within(screen.getByTestId("pin-version")).getByRole("combobox"));
     await user().click(await screen.findByRole("option", { name: /staging/ }));
     await save();
     await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
@@ -2234,7 +2322,7 @@ describe("given the micro-batch is on for the project", () => {
         },
       };
       renderEdit();
-      setPrompt("Is {{output}} polite and short?");
+      await setPrompt("Is {{output}} polite and short?");
       await save();
       await screen.findByTestId("save-version-dialog");
       await user().click(screen.getByTestId("save-version"));
@@ -2242,7 +2330,7 @@ describe("given the micro-batch is on for the project", () => {
       await user().keyboard("{Escape}");
       await waitFor(() => expect(screen.queryByTestId("save-version-dialog")).toBeNull());
 
-      setPrompt("Is {{output}} polite, short and kind?");
+      await setPrompt("Is {{output}} polite, short and kind?");
       await save();
       expect(await screen.findByTestId("save-version-dialog")).toBeInTheDocument();
     });
@@ -2260,7 +2348,7 @@ describe("given the micro-batch is on for the project", () => {
         "Task resolved",
       );
       await pickEngine("llm_judge");
-      setPrompt("Task resolved said {{upstream_result}}. Why, given {{output}}?");
+      await setPrompt("Task resolved said {{upstream_result}}. Why, given {{output}}?");
 
       await writeStatement(
         `SELECT TraceId, CapturedOutput AS output FROM traces WHERE ${TASK_NEVER_JUDGED}`,
@@ -2289,7 +2377,7 @@ describe("given the micro-batch is on for the project", () => {
         `SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces WHERE ${AFTER_TASK_RESOLVED}`,
       );
       await pickEngine("llm_judge");
-      setPrompt("Task resolved said {{upstream_result}}. Why, given {{output}}?");
+      await setPrompt("Task resolved said {{upstream_result}}. Why, given {{output}}?");
       await save();
 
       await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
@@ -2330,6 +2418,7 @@ function lendFollowUps({
       navigate: () => void 0,
     }),
     declarations: uiDeclarations([
+      ...MONITOR_TEST_LENDERS,
       {
         name: "automation",
         installation: {

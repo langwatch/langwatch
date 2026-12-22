@@ -35,6 +35,12 @@ import {
 import type { EditorLevel } from "../model/online-evaluation-query-words.ts";
 import { hasSpanSlot, type TemplateStart } from "../model/online-evaluation-templates.ts";
 import { upstreamVariablesOf } from "../model/online-evaluation-upstream.ts";
+import {
+  codeWithRename,
+  promptWithRename,
+  variableRenameOf,
+  type VariableRename,
+} from "../model/online-evaluation-variable-rename.ts";
 import { monitorApi } from "./monitor-api.ts";
 import { usePiiModelUnavailability } from "./use-pii-redaction.ts";
 import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
@@ -178,9 +184,20 @@ function useJudgeOverQuery({
   level: EditorLevel;
   isNew: boolean;
 }): JudgeDraft {
-  const judge = judgeOverQuery({ judge: heldJudge, variables, level: isNew ? level : undefined });
+  const [seenVariables, setSeenVariables] = useState(variables);
+  const rename = variableRenameOf({ before: seenVariables, after: variables });
+  if (seenVariables.join("\n") !== variables.join("\n")) setSeenVariables(variables);
+  const renamed = rename === undefined ? heldJudge : judgeWithRename({ judge: heldJudge, rename });
+  const judge = judgeOverQuery({ judge: renamed, variables, level: isNew ? level : undefined });
   if (judge !== heldJudge) setJudge(judge);
   return judge;
+}
+
+/** A renamed variable read under its new name by the prompt and the code. */
+function judgeWithRename({ judge, rename }: { judge: JudgeDraft; rename: VariableRename }) {
+  const prompt = promptWithRename({ prompt: judge.prompt, rename });
+  const code = codeWithRename({ code: judge.code, rename });
+  return prompt === judge.prompt && code === judge.code ? judge : { ...judge, prompt, code };
 }
 
 /**

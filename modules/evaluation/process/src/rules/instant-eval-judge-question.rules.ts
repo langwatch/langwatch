@@ -49,6 +49,8 @@ export interface InstantEvalJudgeInputs {
   readonly input?: string;
   readonly output?: string;
   readonly contexts?: readonly string[];
+  /** Any other variable a query selected, such as the conversation, by its name. */
+  readonly others?: readonly Readonly<{ name: string; text: string }>[];
 }
 
 type InstantEvalJudgeRequest =
@@ -167,7 +169,7 @@ interface Section {
 }
 
 /** The labels langevals `build_content_parts` writes, so a prompt can still point at them. */
-function sectionsOf({ input, output, contexts }: InstantEvalJudgeInputs): Section[] {
+function sectionsOf({ input, output, contexts, others }: InstantEvalJudgeInputs): Section[] {
   const sections: Section[] = [];
   if (input?.trim()) sections.push({ label: "Input", body: input });
   if (output?.trim()) sections.push({ label: "Output", body: output });
@@ -177,6 +179,9 @@ function sectionsOf({ input, output, contexts }: InstantEvalJudgeInputs): Sectio
       label: "Contexts",
       body: kept.map((context, index) => `${index + 1}. ${context}`).join("\n"),
     });
+  }
+  for (const { name, text } of others ?? []) {
+    if (text.trim()) sections.push({ label: name, body: text });
   }
   return sections;
 }

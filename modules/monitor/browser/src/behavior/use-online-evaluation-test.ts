@@ -1,7 +1,7 @@
 /**
- * Test it: the unsaved online evaluation run on traces of the last 7 days its query matches,
- * through evaluations.testOnlineEvaluation, either all at once or one listed trace at a time.
- * Nothing is reported; each priced call is an EVALUATION_TEST cost row (ADR-244).
+ * Test it: the unsaved online evaluation run on recent traces its query matches, through
+ * evaluations.testOnlineEvaluation: one listed trace, every listed trace side by side, or a
+ * batch's whole window. Nothing is reported; each priced call is an EVALUATION_TEST cost row.
  */
 import type {
   OnlineEvaluationTestInput,
@@ -87,6 +87,9 @@ function testInputOf({
   };
 }
 
+/** A listed row: its trace, and the conversation it ends at conversation level. */
+type ListedRowInput = Readonly<{ traceId: string; conversationId?: string }>;
+
 /** One listed row as a test's selection: its trace, and the conversation it ends if any. */
 function selectionOf(row: { traceId: string; conversationId?: string }): TestSelection {
   return {
@@ -122,29 +125,58 @@ function useRowRuns({
   const set = (traceId: string, row: RowRun) =>
     setRows((current) => ({ ...current, [traceId]: row }));
 
-  const startOne = async (input: StartInput & { traceId: string; conversationId?: string }) => {
+  /** Marks the rows running under the draft's generation, starting a new one for a new draft. */
+  const begin = (input: StartInput, traceIds: readonly string[]): number => {
     const key = draftKeyOf(input);
+    const running = Object.fromEntries(
+      traceIds.map((traceId) => [traceId, { status: "running" } as const]),
+    );
     if (owner.current.key !== key) {
       owner.current = { key, generation: owner.current.generation + 1 };
       setRowsFor(key);
-      setRows({ [input.traceId]: { status: "running" } });
+      setRows(running);
     } else {
-      set(input.traceId, { status: "running" });
+      setRows((current) => ({ ...current, ...running }));
     }
-    const generation = owner.current.generation;
+    return owner.current.generation;
+  };
+
+  const runOne = async ({
+    input,
+    row,
+    generation,
+  }: {
+    input: StartInput;
+    row: ListedRowInput;
+    generation: number;
+  }) => {
     const isCurrent = () => owner.current.generation === generation;
     try {
-      const result = await call(input, selectionOf(input));
-      const trace = result.traces.find((one) => one.traceId === input.traceId);
+      const result = await call(input, selectionOf(row));
+      const trace = result.traces.find((one) => one.traceId === row.traceId);
       if (isCurrent()) {
         set(
-          input.traceId,
+          row.traceId,
           trace ? { status: "done", trace, hasLateCosts: result.hasLateCosts } : { status: "gone" },
         );
       }
     } catch (error) {
-      if (isCurrent()) set(input.traceId, { status: "failed", error });
+      if (isCurrent()) set(row.traceId, { status: "failed", error });
     }
+  };
+
+  const startOne = async (input: StartInput & ListedRowInput) => {
+    const generation = begin(input, [input.traceId]);
+    await runOne({ input, row: input, generation });
+  };
+
+  /** Every listed row at once, each answering on its own row as it comes back. */
+  const startAll = async (input: StartInput, listed: readonly ListedRowInput[]) => {
+    const generation = begin(
+      input,
+      listed.map((row) => row.traceId),
+    );
+    await Promise.all(listed.map((row) => runOne({ input, row, generation })));
   };
   const clear = () => {
     owner.current = { key: undefined, generation: owner.current.generation + 1 };
@@ -153,7 +185,7 @@ function useRowRuns({
   };
   const rowsOf = (draft: Draft): Readonly<Record<string, RowRun>> =>
     rowsFor === draftKeyOf(draft) ? rows : {};
-  return { startOne, clear, rowsOf };
+  return { startOne, startAll, clear, rowsOf };
 }
 
 export function useOnlineEvaluationTest({ projectId }: { projectId: string }) {
@@ -183,5 +215,13 @@ export function useOnlineEvaluationTest({ projectId }: { projectId: string }) {
   const runFor = (draft: Draft): TestRun =>
     ranFor === draftKeyOf(draft) ? run : { status: "idle" };
 
-  return { runFor, rowsOf: rows.rowsOf, start, startOne: rows.startOne };
+  /** Every listed row at once: earlier results of the whole run are set aside, the list stays. */
+  const startAll = async (input: StartInput, listed: readonly ListedRowInput[]) => {
+    ++latest.current;
+    setRanFor(undefined);
+    setRun({ status: "idle" });
+    await rows.startAll(input, listed);
+  };
+
+  return { runFor, rowsOf: rows.rowsOf, start, startOne: rows.startOne, startAll };
 }

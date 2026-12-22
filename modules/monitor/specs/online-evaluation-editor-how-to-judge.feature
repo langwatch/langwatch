@@ -150,10 +150,11 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then both count as a fail and resolved does not
 
   @integration
-  Scenario: The answers read as coloured chips next to a Skip chip
+  Scenario: The answers read as coloured chips with a line on when a trace is skipped
     Given an LLM judge with the result type "Pass or fail"
     Then the answer that counts as a fail is a red chip and the other a green one
-    And a Skip chip says a skipped trace counts as neither
+    And no Skip chip sits among the answers, as if it were one to pick
+    And a line under them says a trace with nothing to judge is skipped and counts as neither
 
   @integration
   Scenario: The model shows what it costs per 1,000 judged traces
@@ -188,12 +189,41 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the prompt says {{context}} is not one of the query's variables
 
   @integration
-  Scenario: A decision model judge asks extra questions and reads a reason on fail
+  Scenario: A decision model judge asks only the question in its prompt
     Given the project has a decision model
     When the member picks Decision model and that model
-    And adds the question "Did the agent ask for the order number?"
-    And adds the reason wrong_order_status
-    Then the evaluator saves the question and the reason as its decision asks
+    Then How to judge offers no extra questions and no reasons on fail
+    And anything more to ask goes in the question itself, or in another evaluation
+
+  @integration
+  Scenario: The prompt is written in the prompt editor the Prompts page uses
+    Given the query selects input and output
+    When the member picks LLM judge
+    Then the prompt is edited in the prompt editor Prompts and Workflows use
+    And that editor is handed input and output as the variables it offers after {{
+
+  @integration
+  Scenario: Code is written in the workflow code editor
+    Given the query selects input and output
+    When the member picks Code
+    Then the code is edited in the code editor Workflows use
+    And that editor is handed input and output as the code's inputs
+
+  @integration
+  Scenario: Renaming a variable renames it in the judge's prompt
+    Given an LLM judge whose prompt reads {{output}}
+    When the member renames the variable output to answer in What to evaluate
+    Then the prompt reads {{answer}} where it read {{output}}
+    And the prompt editor offers answer after {{
+
+  @unit
+  Scenario: A rename reaches only the variable's own references
+    Given a prompt reading {{ output | upcase }} and {{output_text}}
+    And code reading output and the string "output"
+    When output is renamed to answer
+    Then the prompt reads {{ answer | upcase }} and keeps {{output_text}}
+    And the code reads answer and keeps the string "output"
+    And adding, removing or reordering variables is not read as a rename
 
   @integration
   Scenario: A decision model judge without decision models says where to add one
@@ -318,7 +348,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given a new evaluation whose query parses
     When the editor opens Test it
     Then Test it lists the traces of the last 7 days the query matches, the first variable as the title and the second under it
-    And no judge runs until the member presses Run on a trace or Run all
+    And no judge runs until the member presses Run on a trace or Test
 
   @integration
   Scenario: Test it says when it cannot list the matching traces and offers Retry
@@ -337,6 +367,38 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given Test it lists a trace the query has since stopped matching
     When the member presses Run on that trace
     Then its row says it no longer matches the query instead of offering Run again
+
+  @integration
+  Scenario: Test runs every listed trace side by side
+    Given Test it lists the matching traces
+    When the member presses Test
+    Then the list stays and every row shows that it is running
+    And each verdict shows on its own row as its trace answers
+
+  @integration
+  Scenario: Test it lists traces as the Trace Explorer draws them
+    Given Test it lists the matching traces
+    Then each row is drawn by the trace list row of the Trace Explorer, with its input and output
+    And a row whose judge reads a variable other than input and output shows that text as its snippet
+
+  @integration
+  Scenario: A skipped row says why on hover
+    Given Test it judged a trace and the judge skipped it because there was nothing to judge
+    When the member hovers its "skipped" verdict
+    Then it reads that the judge had nothing to read, in plain words
+
+  @integration
+  Scenario: A verdict the member disagrees with goes to Langy with a note
+    Given Test it judged a trace
+    When the member presses Disagree on it and writes what the judge should have said
+    And presses Ask Langy
+    Then Langy is asked with the prompt, the disagreed verdict and the note
+
+  @integration
+  Scenario: Backtest says why it cannot be opened yet
+    When the editor opens
+    Then the Backtest tab is marked Soon and cannot be opened
+    And hovering it says what Backtest will do
 
   @integration
   Scenario: Test it off for the project says so
@@ -424,12 +486,6 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the prompt changes and Save is pressed again
     Then the saved evaluator is updated with the new prompt
     And the online evaluation is created with that evaluator, with no second evaluator
-
-  @integration
-  Scenario: Retrying a save after removing every extra question clears them on the saved evaluator
-    Given a new decision judge with one extra question whose evaluator saved and whose online evaluation did not
-    When the question is removed and Save is pressed again
-    Then the saved evaluator is updated with no decision asks
 
   @integration
   Scenario: A saved evaluation opens with its query, judge, sample and cap
@@ -566,7 +622,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: The judge's prompt and answers say what to do in plain words
     When LLM judge is picked
     Then the prompt hint says to put {{input}} and {{output}} where the judge should read them
-    And the answers say clicking one switches it between pass and fail
+    And the answers say when a trace is skipped, with no line on clicking them
 
   @integration
   Scenario: Follow-up actions say they cannot be set up yet
@@ -577,7 +633,8 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: Uses version picks the label the evaluation follows
     Given a saved evaluation whose evaluator has the labels production and staging
-    When the member picks staging under Uses version and saves
+    Then the editor itself shows no Uses version picker
+    When the member opens History, presses Pin a version, picks staging and saves
     Then the online evaluation is updated to follow staging
 
   @integration
@@ -598,3 +655,15 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then its row reads "trace" and the trace id's last 8 characters, past any "trace_" prefix
     And the line under it reads each variable by name, such as "matched 0 · tokens 48,210"
     And a trace with text variables reads its first two texts, or one text over the short trace id and the other values
+
+  @unit
+  Scenario: A skip reason reads in plain words
+    Given a skipped verdict whose details name the reason nothing_to_judge
+    Then the hover reads that the judge had nothing to read
+    And details naming no known reason read as they are
+
+  @unit
+  Scenario: A conversation row's snippet drops the transcript's markdown frame
+    Given a conversation variable whose transcript opens with a heading and a list of totals
+    Then the row's snippet is the messages' text without the heading and totals
+    And a row whose variables are only input and output has no snippet

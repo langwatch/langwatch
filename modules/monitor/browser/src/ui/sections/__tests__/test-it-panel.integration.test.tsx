@@ -9,8 +9,8 @@ const TRANSCRIPT = "# Conversation `qa-run4`\n\n- **Turns:** 3\n\n## Turn 1\n**U
 const OTHER_TRACE_ID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9";
 const WINDOW = { from: "2026-12-11T00:00:00.000Z", to: "2026-12-18T00:00:00.000Z" };
 
-describe("TestItPanel after Run all at conversation level", () => {
-  /** @scenario "A judged Test it row keeps its conversation name after Run all" */
+describe("TestItPanel after a whole run at conversation level", () => {
+  /** @scenario "A judged Test it row keeps its conversation name after a whole run" */
   it("names the judged row by the conversation the run answered, not the preview's", () => {
     const variables = { conversation: TRANSCRIPT };
     renderWithMonitorHost(
@@ -50,7 +50,7 @@ describe("TestItPanel after Run all at conversation level", () => {
         onRunOne={() => undefined}
       />,
     );
-    const row = screen.getByTestId(`test-row-${TRACE_ID}`);
+    const row = screen.getByTestId(`test-trace-${TRACE_ID}`);
     expect(row).toHaveTextContent("Conversation qa-run4 · 3 turns");
     expect(row).not.toHaveTextContent("**Turns:**");
   });

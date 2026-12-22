@@ -26,7 +26,7 @@ None.
 
 ## Calls
 
-- Client packages (package.json): `@langwatch/analytics-client`, `@langwatch/model-provider-client`, `@langwatch/monitor-client`, `@langwatch/trace-client`.
+- Client packages (package.json): `@langwatch/analytics-client`, `@langwatch/langy-client`, `@langwatch/model-provider-client`, `@langwatch/monitor-client`, `@langwatch/prompt-client`, `@langwatch/trace-client`, `@langwatch/workflow-client`.
 - Host APIs it requires: `MonitorHostApi`.
 
 <!-- readme:generated:end -->

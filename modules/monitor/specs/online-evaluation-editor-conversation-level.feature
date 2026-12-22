@@ -143,7 +143,7 @@ Feature: Conversation level in the online evaluation editor
     And the transcript's markdown is not the row title
 
   @integration
-  Scenario: A judged Test it row keeps its conversation name after Run all
+  Scenario: A judged Test it row keeps its conversation name after a whole run
     Given Test it lists a conversation whose transcript has 3 turns
     When the member runs every listed row and the test answers
     Then the judged row still reads "Conversation <id> · 3 turns"

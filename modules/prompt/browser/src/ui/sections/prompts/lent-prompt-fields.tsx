@@ -5,6 +5,7 @@ import type {
   LlmConfigFieldProps,
   LlmConfigPopoverProps,
   OutputsSectionProps,
+  PromptTextareaProps,
   VariablesSectionProps,
 } from "@langwatch/prompt-client";
 
@@ -12,6 +13,7 @@ import { useModelSelectionOptions } from "../../../features/model-selection/beha
 import { OutputsSection } from "../outputs/outputs-section.tsx";
 import { LLMConfigField } from "../prompt-studio/model-selection/llm-config-field.tsx";
 import { LLMConfigPopover } from "../prompt-studio/model-selection/llm-config-popover.tsx";
+import { PromptTextAreaWithVariables } from "../variables/prompt-textarea/prompt-textarea-with-variables.tsx";
 import { VariablesSection } from "../variables/variables-section.tsx";
 
 /** The config row, with the chosen model resolved against this project's providers. */
@@ -34,4 +36,28 @@ export function LentOutputsSection(props: OutputsSectionProps) {
 
 export function LentVariablesSection(props: VariablesSectionProps) {
   return <VariablesSection {...props} />;
+}
+
+/** The prompt editor on its own, reading variables a form outside prompt owns. */
+export function LentPromptTextarea({
+  value,
+  onChange,
+  variables,
+  hasError,
+  placeholder,
+  minHeight,
+  ...rest
+}: PromptTextareaProps) {
+  const known = variables.map((identifier) => ({ identifier, type: "str" as const }));
+  return (
+    <PromptTextAreaWithVariables
+      value={value}
+      onChange={onChange}
+      variables={known}
+      hasError={hasError ?? false}
+      {...(placeholder === undefined ? {} : { placeholder })}
+      {...(minHeight === undefined ? {} : { minHeight })}
+      {...rest}
+    />
+  );
 }

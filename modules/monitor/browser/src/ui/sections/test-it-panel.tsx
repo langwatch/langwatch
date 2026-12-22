@@ -1,30 +1,41 @@
 /**
- * The editor's "Test it" column: the traces of the last 7 days the query matches, each run on its
- * own or all at once with the unsaved evaluation; read each verdict, and open a judged trace to
- * see the variables it was handed and why. Nothing is reported (ADR-244).
+ * The editor's "Test it" column: the query's recent matches drawn as the Trace Explorer draws
+ * them, each run alone or all side by side with the unsaved draft. A skipped row says why on
+ * hover; a disagreed verdict goes to Langy. Nothing is reported (ADR-244).
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
+import { Lent, useLentOperations } from "@langwatch/browser-host/lent";
 import {
   Alert,
   Badge,
   Box,
   Button,
   HStack,
+  IconButton,
   Skeleton,
   Spinner,
   Tabs,
   Text,
+  Textarea,
   VStack,
 } from "@langwatch/design-system/primitives";
+import { Tooltip } from "@langwatch/design-system/tooltip";
 import type {
   OnlineEvaluationTestResult,
   OnlineEvaluationTestTrace,
 } from "@langwatch/evaluation-contract";
-import { Play } from "lucide-react";
+import { LangyAskToken } from "@langwatch/langy-client";
+import { TraceListRowToken } from "@langwatch/trace-client";
+import { ChevronDown, ChevronRight, Play, Sparkles } from "lucide-react";
 import { useState } from "react";
 
 import type { RowRun, TestRun } from "../../behavior/use-online-evaluation-test.ts";
-import { testRowLinesOf } from "../../model/online-evaluation-test-row.ts";
+import {
+  langyFeedbackQuestionOf,
+  matchingSnippetOf,
+  skipWordsOf,
+  testRowLinesOf,
+} from "../../model/online-evaluation-test-row.ts";
 
 const USD = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -101,6 +112,12 @@ function costText({
   return canViewCost && costUsd !== null ? USD.format(costUsd) : "cost hidden";
 }
 
+/** The cost of the rows judged on their own, or null when none reported one. */
+function rowsCostOf(traces: readonly OnlineEvaluationTestTrace[]): number | null {
+  const costs = traces.flatMap((trace) => (trace.costUsd === null ? [] : [trace.costUsd]));
+  return costs.length === 0 ? null : costs.reduce((sum, cost) => sum + cost, 0);
+}
+
 function isBooleanLabel(label: string | null): boolean {
   return label === "true" || label === "false";
 }
@@ -166,7 +183,7 @@ function TraceDetail({
           <Text as="span" fontWeight="semibold" color="fg">
             Why:{" "}
           </Text>
-          {trace.details}
+          {trace.status === "skipped" ? skipWordsOf(trace.details) : trace.details}
         </Text>
       )}
       <Text textStyle="2xs" color="fg.subtle">
@@ -186,26 +203,79 @@ type ListedTrace = Readonly<{
   row: RowRun | undefined;
 }>;
 
+function VerdictBadge({
+  trace,
+  reading,
+}: {
+  trace: OnlineEvaluationTestTrace;
+  reading: VerdictReading;
+}) {
+  const verdict = verdictOf({ trace, reading });
+  const badge = (
+    <Badge colorPalette={TONE_PALETTE[verdict.tone]} data-testid="test-verdict">
+      {verdict.text}
+    </Badge>
+  );
+  if (trace.status !== "skipped") return badge;
+  return (
+    <Tooltip content={skipWordsOf(trace.details)} showArrow>
+      <span data-testid={`test-skip-why-${trace.traceId}`}>{badge}</span>
+    </Tooltip>
+  );
+}
+
 function RowEnd({
   trace,
   reading,
   canRun,
+  isRunningAll,
+  isOpen,
+  isDisagreed,
   onRun,
+  onToggleOpen,
+  onToggleDisagree,
 }: {
   trace: ListedTrace;
   reading: VerdictReading;
   canRun: boolean;
+  isRunningAll: boolean;
+  isOpen: boolean;
+  isDisagreed: boolean;
   onRun: () => void;
+  onToggleOpen: () => void;
+  onToggleDisagree: () => void;
 }) {
   if (trace.judged) {
-    const verdict = verdictOf({ trace: trace.judged, reading });
+    const canDisagree = trace.judged.status === "processed";
     return (
-      <Badge colorPalette={TONE_PALETTE[verdict.tone]} data-testid="test-verdict">
-        {verdict.text}
-      </Badge>
+      <HStack gap={1} flexShrink={0}>
+        {canDisagree && (
+          <Button
+            size="2xs"
+            variant={isDisagreed ? "subtle" : "ghost"}
+            colorPalette={isDisagreed ? "orange" : "gray"}
+            aria-pressed={isDisagreed}
+            onClick={onToggleDisagree}
+            data-testid={`test-disagree-${trace.traceId}`}
+          >
+            Disagree
+          </Button>
+        )}
+        <VerdictBadge trace={trace.judged} reading={reading} />
+        <IconButton
+          size="2xs"
+          variant="ghost"
+          aria-label={isOpen ? "Hide what the judge read" : "Show what the judge read"}
+          aria-expanded={isOpen}
+          onClick={onToggleOpen}
+          data-testid={`test-row-${trace.traceId}`}
+        >
+          {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        </IconButton>
+      </HStack>
     );
   }
-  if (trace.row?.status === "running") {
+  if (trace.row?.status === "running" || isRunningAll) {
     return <Spinner size="xs" color="fg.muted" data-testid={`test-running-${trace.traceId}`} />;
   }
   if (trace.row?.status === "gone") {
@@ -216,7 +286,7 @@ function RowEnd({
     );
   }
   return (
-    <HStack gap={2}>
+    <HStack gap={2} flexShrink={0}>
       {trace.row?.status === "failed" && (
         <Text textStyle="2xs" color="fg.error">
           {failureWords(trace.row.error)}
@@ -235,17 +305,40 @@ function RowEnd({
   );
 }
 
+/** The row's text when trace's row is not installed: read from the variables the query gave. */
+function RowLines({ trace }: { trace: ListedTrace }) {
+  const lines = testRowLinesOf(trace);
+  return (
+    <Box flex={1} minWidth={0}>
+      <Text textStyle="sm" fontWeight="medium" truncate lineHeight="1.35">
+        {lines.title}
+      </Text>
+      {lines.subtitle !== undefined && (
+        <Text textStyle="xs" color="fg.muted" truncate lineHeight="1.35">
+          {lines.subtitle}
+        </Text>
+      )}
+    </Box>
+  );
+}
+
 function TraceRows({
   traces,
   reading,
   canViewCost,
   canRun,
+  isRunningAll,
+  disagreed,
+  onToggleDisagree,
   onRunOne,
 }: {
   traces: readonly ListedTrace[];
   reading: VerdictReading;
   canViewCost: boolean;
   canRun: boolean;
+  isRunningAll: boolean;
+  disagreed: ReadonlySet<string>;
+  onToggleDisagree: (traceId: string) => void;
   onRunOne: (row: ListedRow) => void;
 }) {
   const [openId, setOpenId] = useState<string | undefined>(undefined);
@@ -260,9 +353,29 @@ function TraceRows({
       data-testid="test-rows"
     >
       {traces.map((trace) => {
-        const lines = testRowLinesOf(trace);
         const isOpen = openId === trace.traceId && !!trace.judged;
         const fails = !!trace.judged && verdictOf({ trace: trace.judged, reading }).tone === "bad";
+        const snippet = matchingSnippetOf(trace.variables);
+        const end = (
+          <RowEnd
+            trace={trace}
+            reading={reading}
+            canRun={canRun}
+            isRunningAll={isRunningAll}
+            isOpen={isOpen}
+            isDisagreed={disagreed.has(trace.traceId)}
+            onToggleOpen={() => setOpenId(isOpen ? undefined : trace.traceId)}
+            onToggleDisagree={() => onToggleDisagree(trace.traceId)}
+            onRun={() =>
+              onRunOne({
+                traceId: trace.traceId,
+                ...(trace.conversationId === undefined
+                  ? {}
+                  : { conversationId: trace.conversationId }),
+              })
+            }
+          />
+        );
         return (
           <Box
             key={trace.traceId}
@@ -271,44 +384,25 @@ function TraceRows({
             _last={{ borderBottomWidth: 0 }}
             bg={isOpen && fails ? "red.subtle/40" : undefined}
           >
-            <HStack gap={2} paddingRight={2}>
-              <Box
-                as={trace.judged ? "button" : "div"}
-                flex={1}
-                minWidth={0}
-                textAlign="left"
-                paddingLeft={3}
-                paddingY={1.5}
-                cursor={trace.judged ? "pointer" : "default"}
-                aria-expanded={trace.judged ? isOpen : undefined}
-                onClick={() => {
-                  if (trace.judged) setOpenId(isOpen ? undefined : trace.traceId);
+            <Box paddingX={3} paddingY={2} data-testid={`test-trace-${trace.traceId}`}>
+              <Lent
+                of={TraceListRowToken}
+                props={{
+                  traceId: trace.traceId,
+                  ...(trace.conversationId === undefined
+                    ? {}
+                    : { title: testRowLinesOf(trace).title }),
+                  ...(snippet === undefined ? {} : { snippet }),
+                  trailing: end,
                 }}
-                data-testid={`test-row-${trace.traceId}`}
-              >
-                <Text textStyle="sm" fontWeight="medium" truncate lineHeight="1.35">
-                  {lines.title}
-                </Text>
-                {lines.subtitle !== undefined && (
-                  <Text textStyle="xs" color="fg.muted" truncate lineHeight="1.35">
-                    {lines.subtitle}
-                  </Text>
-                )}
-              </Box>
-              <RowEnd
-                trace={trace}
-                reading={reading}
-                canRun={canRun}
-                onRun={() =>
-                  onRunOne({
-                    traceId: trace.traceId,
-                    ...(trace.conversationId === undefined
-                      ? {}
-                      : { conversationId: trace.conversationId }),
-                  })
+                fallback={
+                  <HStack gap={2}>
+                    <RowLines trace={trace} />
+                    {end}
+                  </HStack>
                 }
               />
-            </HStack>
+            </Box>
             {isOpen && trace.judged && (
               <TraceDetail trace={trace.judged} canViewCost={canViewCost} />
             )}
@@ -324,7 +418,7 @@ function hasLateRowCosts(rows: Readonly<Record<string, RowRun>>): boolean {
   return Object.values(rows).some((row) => row.status === "done" && row.hasLateCosts);
 }
 
-/** The traces the panel lists: a finished run's, else the query's matches with any single runs. */
+/** The traces the panel lists: a finished whole run's, else the query's matches with their runs. */
 function listedTraces({
   result,
   listed,
@@ -356,6 +450,118 @@ function Placeholder({ testId }: { testId: string }) {
   );
 }
 
+/** The member's disagreements, sent to Langy with a note on what the judge should have said. */
+function LangyFeedback({
+  prompt,
+  traces,
+  reading,
+  disagreed,
+}: {
+  prompt: string;
+  traces: readonly ListedTrace[];
+  reading: VerdictReading;
+  disagreed: ReadonlySet<string>;
+}) {
+  const loadLangy = useLentOperations(LangyAskToken);
+  const [note, setNote] = useState("");
+  const disagreements = traces.flatMap((trace) =>
+    trace.judged && disagreed.has(trace.traceId)
+      ? [{ traceId: trace.traceId, verdict: verdictOf({ trace: trace.judged, reading }).text }]
+      : [],
+  );
+  if (disagreements.length === 0 || loadLangy === undefined) return null;
+  const ask = async () => {
+    const langy = await loadLangy();
+    langy.ask({
+      question: langyFeedbackQuestionOf({ prompt, disagreements, note }),
+      askedFrom: "online-evaluation-editor",
+    });
+  };
+  return (
+    <VStack
+      align="stretch"
+      gap={2}
+      borderWidth="1px"
+      borderRadius="lg"
+      bg="bg.panel"
+      padding={3}
+      data-testid="test-feedback"
+    >
+      <Text textStyle="xs" color="fg.muted">
+        You disagree with {disagreements.length}{" "}
+        {disagreements.length === 1 ? "verdict" : "verdicts"}. Say what the judge should have said,
+        and Langy suggests how to change the prompt.
+      </Text>
+      <Textarea
+        size="sm"
+        rows={2}
+        autoresize
+        aria-label="What the judge should have said"
+        placeholder="Store credit is not a refund, so these should pass."
+        value={note}
+        onChange={(event) => setNote(event.target.value)}
+      />
+      <Button
+        size="xs"
+        variant="outline"
+        alignSelf="end"
+        onClick={() => void ask()}
+        data-testid="test-feedback-ask"
+      >
+        <Sparkles size={12} /> Ask Langy
+      </Button>
+    </VStack>
+  );
+}
+
+function toggled({ set, value }: { set: ReadonlySet<string>; value: string }): Set<string> {
+  const next = new Set(set);
+  if (next.has(value)) next.delete(value);
+  else next.add(value);
+  return next;
+}
+
+/** The window the panel reads, the fails and cost so far, and the Test button. */
+function TestToolbar({
+  windowLine,
+  summary,
+  isRunning,
+  isBlocked,
+  onRun,
+}: {
+  windowLine: string;
+  summary: string | undefined;
+  isRunning: boolean;
+  isBlocked: boolean;
+  onRun: () => void;
+}) {
+  return (
+    <HStack justify="space-between" gap={2} minHeight="32px">
+      <Text textStyle="xs" color="fg.muted">
+        {windowLine}
+      </Text>
+      <HStack gap={3} flexShrink={0}>
+        {summary !== undefined && (
+          <Text textStyle="xs" color="fg.muted" data-testid="test-summary">
+            {summary}
+          </Text>
+        )}
+        <Button
+          size="xs"
+          variant="outline"
+          bg="bg.panel"
+          onClick={onRun}
+          loading={isRunning}
+          disabled={isBlocked}
+          data-testid="run-test"
+        >
+          <Play size={12} /> Test
+        </Button>
+      </HStack>
+    </HStack>
+  );
+}
+
 function YourTraces({
   run,
   rows,
@@ -366,45 +572,39 @@ function YourTraces({
   reading,
   canViewCost,
   windowLine,
+  prompt,
 }: TestItPanelProps) {
+  const [disagreed, setDisagreed] = useState<ReadonlySet<string>>(new Set());
   const result = run.status === "done" ? run.result : undefined;
-  const summary = result ? summaryOf({ traces: result.traces, reading }) : "";
   const traces = listedTraces({ result, listed, rows });
-  const isRunning = run.status === "running";
+  const judged = traces.flatMap((trace) => (trace.judged ? [trace.judged] : []));
+  const isRunningAll = run.status === "running";
+  const isRunningRows = Object.values(rows).some((row) => row.status === "running");
   const hasNoMatch = result
     ? result.traces.length === 0
-    : run.status === "idle" && listed.status === "ready" && listed.traces.length === 0;
+    : run.status !== "running" && listed.status === "ready" && listed.traces.length === 0;
+  const totalCost = result ? result.totalCostUsd : rowsCostOf(judged);
+  const toggleDisagree = (traceId: string) =>
+    setDisagreed((current) => toggled({ set: current, value: traceId }));
   return (
     <VStack align="stretch" gap={2.5}>
-      <HStack justify="space-between" gap={2} minHeight="32px">
-        <Text textStyle="xs" color="fg.muted">
-          {windowLine}
-        </Text>
-        <HStack gap={3}>
-          {result && result.traces.length > 0 && (
-            <Text textStyle="xs" color="fg.muted" data-testid="test-summary">
-              {summary} · {costText({ costUsd: result.totalCostUsd, canViewCost })}
-            </Text>
-          )}
-          <Button
-            size="xs"
-            variant="outline"
-            bg="bg.panel"
-            onClick={onRun}
-            loading={isRunning}
-            disabled={!!blockedReason}
-            data-testid="run-test"
-          >
-            <Play size={12} /> Run all
-          </Button>
-        </HStack>
-      </HStack>
+      <TestToolbar
+        windowLine={windowLine}
+        summary={
+          judged.length > 0
+            ? `${summaryOf({ traces: judged, reading })} · ${costText({ costUsd: totalCost, canViewCost })}`
+            : undefined
+        }
+        isRunning={run.status === "running" || isRunningRows}
+        isBlocked={!!blockedReason}
+        onRun={onRun}
+      />
       {blockedReason && (
         <Text textStyle="xs" color="fg.muted" data-testid="test-blocked">
           {blockedReason}
         </Text>
       )}
-      {isRunning && <Placeholder testId="test-running" />}
+      {isRunningAll && traces.length === 0 && <Placeholder testId="test-running" />}
       {run.status === "failed" && (
         <Alert.Root status="error" size="sm" data-testid="test-failed">
           <Alert.Indicator />
@@ -418,10 +618,10 @@ function YourTraces({
           )}
         </Alert.Root>
       )}
-      {run.status === "idle" && listed.status === "loading" && (
+      {run.status !== "done" && listed.status === "loading" && (
         <Placeholder testId="test-preview-loading" />
       )}
-      {run.status === "idle" && listed.status === "failed" && (
+      {run.status !== "done" && listed.status === "failed" && (
         <Alert.Root status="error" size="sm" data-testid="test-preview-failed">
           <Alert.Indicator />
           <Alert.Content>
@@ -444,12 +644,15 @@ function YourTraces({
           No trace in this window matches the query.
         </Text>
       )}
-      {!isRunning && traces.length > 0 && (
+      {traces.length > 0 && (
         <TraceRows
           traces={traces}
           reading={reading}
           canViewCost={canViewCost}
-          canRun={!blockedReason}
+          canRun={!blockedReason && !isRunningAll}
+          isRunningAll={isRunningAll}
+          disagreed={disagreed}
+          onToggleDisagree={toggleDisagree}
           onRunOne={onRunOne}
         />
       )}
@@ -462,6 +665,9 @@ function YourTraces({
         <Text textStyle="xs" color="fg.muted">
           A call still running when the test stopped may add to this cost.
         </Text>
+      )}
+      {prompt !== undefined && (
+        <LangyFeedback prompt={prompt} traces={traces} reading={reading} disagreed={disagreed} />
       )}
     </VStack>
   );
@@ -497,23 +703,32 @@ type TestItPanelProps = Readonly<{
   onRun: () => void;
   onRunOne: (row: ListedRow) => void;
   reading: VerdictReading;
+  /** The judge's prompt, which Langy reads when the member disagrees with a verdict. */
+  prompt?: string | undefined;
 }>;
+
+const BACKTEST_SOON =
+  "Coming soon. Backtest runs the judge on a saved trace search or a dataset and compares each answer with your labels.";
 
 export function TestItPanel(props: TestItPanelProps) {
   return (
     <VStack align="stretch" gap={2} data-testid="test-it">
-      <HStack gap={2} minHeight="28px">
-        <Play size={14} aria-hidden />
-        <Text as="h2" textStyle="sm" fontWeight="semibold">
-          Test it
-        </Text>
-      </HStack>
+      <Text as="h2" textStyle="sm" fontWeight="semibold" minHeight="28px" lineHeight="28px">
+        Test it
+      </Text>
       <Tabs.Root defaultValue="traces" size="sm" variant="line" colorPalette="orange">
         <Tabs.List>
           <Tabs.Trigger value="traces">Your traces</Tabs.Trigger>
-          <Tabs.Trigger value="backtest" disabled>
-            Backtest
-          </Tabs.Trigger>
+          <Tooltip content={BACKTEST_SOON} showArrow>
+            <span data-testid="backtest-soon">
+              <Tabs.Trigger value="backtest" disabled>
+                Backtest
+                <Badge size="xs" colorPalette="gray" marginLeft={1}>
+                  Soon
+                </Badge>
+              </Tabs.Trigger>
+            </span>
+          </Tooltip>
         </Tabs.List>
         <Tabs.Content value="traces" paddingTop={3}>
           <YourTraces {...props} />

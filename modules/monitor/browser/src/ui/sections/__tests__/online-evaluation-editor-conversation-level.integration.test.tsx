@@ -434,9 +434,9 @@ describe("given a new online evaluation", () => {
       await pause();
       await pickLevel("Conversation");
       await pause();
-      const row = await screen.findByTestId("test-row-d4e5f60718293a4b5c6d7e8f7f3a91c2");
+      const row = await screen.findByTestId("test-trace-d4e5f60718293a4b5c6d7e8f7f3a91c2");
       expect(row).toHaveTextContent("Conversation qa-run4 · 3 turns");
-      expect(row).toHaveTextContent("trace 7f3a91c2");
+      expect(row).toHaveTextContent("**User:** hi");
       expect(row).not.toHaveTextContent("**Turns:**");
     } finally {
       store.preview = undefined;

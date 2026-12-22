@@ -57,7 +57,7 @@ import { MonitorLink } from "../elements/monitor-link.tsx";
 import { HowToJudgeSection } from "./how-to-judge.tsx";
 import { TemplateOriginSection } from "./template-origin.tsx";
 import { type ListedRow, TestItPanel, type TestPreview } from "./test-it-panel.tsx";
-import { VersionHistoryDialog } from "./version-history-dialog.tsx";
+import { type UsesVersion, VersionHistoryDialog } from "./version-history-dialog.tsx";
 import { WhatToEvaluateSection } from "./what-to-evaluate.tsx";
 import { WhenItRunsSection } from "./when-it-runs.tsx";
 
@@ -189,7 +189,11 @@ function useEditorTest({
       timeZone: schedule?.timezone ?? "UTC",
     }),
     blockedReason,
-    onRun: () => void test.start(draft),
+    // Listed rows run side by side; a batch is judged as one window, so it runs whole.
+    onRun: () =>
+      void (!what.isBatch && listed.status === "ready" && listed.traces.length > 0
+        ? test.startAll(draft, listed.traces)
+        : test.start(draft)),
     onRunOne: (row: ListedRow) => void test.startOne({ ...draft, ...row }),
   };
 }
@@ -288,9 +292,11 @@ function VersionDialogs({
   onVersionClose,
   isHistoryOpen,
   onHistoryClose,
+  uses,
 }: {
   projectId: string;
   origin: EditOrigin;
+  uses: UsesVersion;
   form: OnlineEvaluationForm;
   nextVersion: number | null;
   isVersionOpen: boolean;
@@ -319,6 +325,7 @@ function VersionDialogs({
         onClose={onHistoryClose}
         projectId={projectId}
         evaluatorId={origin.evaluatorId}
+        uses={uses}
       />
     </>
   );
@@ -520,14 +527,6 @@ export function OnlineEvaluationEditor({
                     />
                   ) : undefined
                 }
-                uses={
-                  origin && {
-                    value: form.label,
-                    onChange: form.setLabel,
-                    labels: versions.labels,
-                    latestVersion: versions.latest,
-                  }
-                }
               />
             </VStack>
           </Box>
@@ -540,6 +539,7 @@ export function OnlineEvaluationEditor({
               canViewCost={canViewCost}
               blockedReason={test.blockedReason}
               reading={readingOf(form.judge)}
+              prompt={form.judge.prompt}
               onRun={test.onRun}
               onRunOne={test.onRunOne}
             />
@@ -567,6 +567,12 @@ export function OnlineEvaluationEditor({
           onVersionClose={() => setIsVersionOpen(false)}
           isHistoryOpen={isHistoryOpen}
           onHistoryClose={() => setIsHistoryOpen(false)}
+          uses={{
+            value: form.label,
+            onChange: form.setLabel,
+            labels: versions.labels,
+            latestVersion: versions.latest,
+          }}
         />
       )}
     </UpstreamEvaluationsProvider>

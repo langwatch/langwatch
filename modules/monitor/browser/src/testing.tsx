@@ -3,7 +3,17 @@
  * zone is fixed for deterministic assertions.
  */
 
+import {
+  UiHostServicesContextProvider,
+  type UiHostServices,
+} from "@langwatch/browser-host/capabilities";
+import { uiDeclarations } from "@langwatch/browser-host/declarations";
+import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
+import { type LangyAsk, LangyAskToken } from "@langwatch/langy-client";
+import { type PromptTextareaProps, PromptTextareaToken } from "@langwatch/prompt-client";
+import { type TraceListRowProps, TraceListRowToken } from "@langwatch/trace-client";
+import { type CodeBlockEditorProps, CodeBlockEditorToken } from "@langwatch/workflow-client";
 import type { ReactElement } from "react";
 
 import {
@@ -86,13 +96,115 @@ export class FakeMonitorHost extends MonitorHostApi {
   }
 }
 
-/** Renders the screen inside the Design System's provider and a host. */
+/** Prompt's text editor as a plain textarea: what a test types is what the form receives. */
+function PromptTextareaDouble({
+  value,
+  onChange,
+  variables,
+  hasError,
+  minHeight: _minHeight,
+  ...rest
+}: PromptTextareaProps) {
+  return (
+    <textarea
+      value={value}
+      data-variables={variables.join(",")}
+      aria-invalid={hasError || undefined}
+      onChange={(event) => onChange(event.target.value)}
+      {...rest}
+    />
+  );
+}
+
+/** Workflow's code editor as a plain textarea. */
+function CodeBlockEditorDouble({ code, onChange, inputs = [] }: CodeBlockEditorProps) {
+  return (
+    <textarea
+      aria-label="Code"
+      data-testid="judge-code"
+      data-inputs={inputs.map(({ identifier }) => identifier).join(",")}
+      value={code}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  );
+}
+
+/** Trace's list row as its id, snippet and trailing slot, so a test reads what it was handed. */
+function TraceListRowDouble({ traceId, title, snippet, trailing }: TraceListRowProps) {
+  return (
+    <div data-testid={`trace-list-row-${traceId}`}>
+      <span>{title ?? `trace row ${traceId}`}</span>
+      {snippet !== undefined && (
+        <span data-testid={`trace-list-snippet-${traceId}`}>{snippet}</span>
+      )}
+      {trailing}
+    </div>
+  );
+}
+
+/** What Langy was asked through the lent operations, newest last. */
+export const langyAsks: Parameters<LangyAsk["ask"]>[0][] = [];
+
+const LANGY_ASK_DOUBLE: LangyAsk = {
+  ask: (request) => void langyAsks.push(request),
+  startChat: () => void 0,
+  onScreen: () => void 0,
+};
+
+/** The editors, rows and Langy operations other modules lend the screens, as plain doubles. */
+export const MONITOR_TEST_LENDERS = [
+  {
+    name: "trace",
+    installation: {
+      capabilities: {},
+      lends: [{ token: TraceListRowToken, load: async () => ({ default: TraceListRowDouble }) }],
+    },
+  },
+  {
+    name: "langy",
+    installation: {
+      capabilities: {},
+      lends: [{ token: LangyAskToken, load: async () => ({ default: LANGY_ASK_DOUBLE }) }],
+    },
+  },
+  {
+    name: "prompt",
+    installation: {
+      capabilities: {},
+      lends: [
+        { token: PromptTextareaToken, load: async () => ({ default: PromptTextareaDouble }) },
+      ],
+    },
+  },
+  {
+    name: "workflow",
+    installation: {
+      capabilities: {},
+      lends: [
+        { token: CodeBlockEditorToken, load: async () => ({ default: CodeBlockEditorDouble }) },
+      ],
+    },
+  },
+];
+
+/** Renders the screen inside the Design System's provider, a host and the lent editors. */
 export function renderWithMonitorHost(
   element: ReactElement,
   host: FakeMonitorHost = new FakeMonitorHost(),
 ) {
+  const services: UiHostServices = {
+    ...createUiHostServicesFromHost({
+      route: () => ({ params: {}, query: {} }),
+      navigate: () => void 0,
+    }),
+    declarations: uiDeclarations(MONITOR_TEST_LENDERS),
+  };
   return {
     host,
-    ...renderWithDesignSystem(<MonitorHostProvider value={host}>{element}</MonitorHostProvider>),
+    ...renderWithDesignSystem(
+      <UiHostServicesContextProvider value={services}>
+        <MonitorHostProvider value={host}>{element}</MonitorHostProvider>
+      </UiHostServicesContextProvider>,
+    ),
   };
 }

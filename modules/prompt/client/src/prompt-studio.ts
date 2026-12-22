@@ -167,6 +167,20 @@ export type LlmConfigPopoverProps = {
   builtInModels?: readonly { value: string; label: string }[];
 };
 
+/** What a form hands prompt's text editor: `{{` offers the variables, each drawn as a badge. */
+export type PromptTextareaProps = {
+  value: string;
+  onChange: (value: string) => void;
+  /** The variables the text may read; one it reads that is not here is marked red. */
+  variables: readonly string[];
+  hasError?: boolean;
+  placeholder?: string;
+  minHeight?: string;
+  "aria-label"?: string;
+  "aria-describedby"?: string;
+  "data-testid"?: string;
+};
+
 const prompt = uiTokens("prompt");
 
 export const StudioPromptEditorToken =
@@ -175,3 +189,4 @@ export const VariablesSectionToken = prompt.component<VariablesSectionProps>("va
 export const OutputsSectionToken = prompt.component<OutputsSectionProps>("outputsSection");
 export const LlmConfigFieldToken = prompt.component<LlmConfigFieldProps>("llmConfigField");
 export const LlmConfigPopoverToken = prompt.component<LlmConfigPopoverProps>("llmConfigPopover");
+export const PromptTextareaToken = prompt.component<PromptTextareaProps>("promptTextarea");

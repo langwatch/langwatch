@@ -4,7 +4,6 @@
  * detection picks kinds of personal data. @see online-evaluation-editor-how-to-judge.feature
  */
 import { Lent } from "@langwatch/browser-host/lent";
-import { CodeTextarea } from "@langwatch/design-system/code-textarea";
 import {
   Alert,
   Box,
@@ -20,6 +19,8 @@ import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import type { EvaluatorJudgeResultType } from "@langwatch/evaluator-contract";
 import { ModelSelectorToken } from "@langwatch/model-provider-client";
 import { allModelOptions } from "@langwatch/model-provider-contract";
+import { PromptTextareaToken } from "@langwatch/prompt-client";
+import { CodeBlockEditorToken } from "@langwatch/workflow-client";
 import { useId, type ReactNode } from "react";
 
 import { useDecisionModels } from "../../behavior/use-decision-models.ts";
@@ -38,8 +39,6 @@ import {
   type JudgeEngineKind,
   type JudgeIssue,
 } from "../../model/online-evaluation-judge.ts";
-import { DecisionQuestions } from "../blocks/decision-asks.tsx";
-import { DecisionReasons } from "../blocks/decision-reasons.tsx";
 import { EnginePicker } from "../blocks/engine-picker.tsx";
 import { JudgeAnswers } from "../blocks/judge-answers.tsx";
 import { PiiJudgeBody } from "../blocks/pii-judge-body.tsx";
@@ -227,15 +226,19 @@ function JudgeBody({
       )}
 
       <RowField label={judge.engine === "decision" ? "Question" : "Prompt"} invalid={!!promptError}>
-        <CodeTextarea
-          language="template"
-          minLines={4}
-          invalid={!!promptError}
-          aria-label="Prompt"
-          aria-describedby={promptError ? promptErrorId : undefined}
-          value={judge.prompt}
-          onChange={(prompt) => onChange({ ...judge, prompt })}
-          data-testid="judge-prompt"
+        <Lent
+          of={PromptTextareaToken}
+          props={{
+            value: judge.prompt,
+            onChange: (prompt: string) => onChange({ ...judge, prompt }),
+            variables,
+            hasError: !!promptError,
+            minHeight: "96px",
+            "aria-label": "Prompt",
+            ...(promptError ? { "aria-describedby": promptErrorId } : {}),
+            "data-testid": "judge-prompt",
+          }}
+          fallback={<Skeleton height="96px" borderRadius="xl" />}
         />
         {promptError ? (
           <Field.ErrorText id={promptErrorId}>{promptError}</Field.ErrorText>
@@ -253,20 +256,17 @@ function JudgeBody({
 
       <JudgeAnswers judge={judge} onChange={onChange} error={issueOf(issues, "answers")} />
       <ScoreRange judge={judge} onChange={onChange} error={issueOf(issues, "score")} />
-
-      {judge.engine === "decision" && (
-        <>
-          <DecisionQuestions
-            judge={judge}
-            onChange={onChange}
-            error={issueOf(issues, "questions")}
-          />
-          <DecisionReasons judge={judge} onChange={onChange} error={issueOf(issues, "reasons")} />
-        </>
-      )}
     </VStack>
   );
 }
+
+/** What the code may return; the editor offers them inside `return {...}`. */
+const CODE_OUTPUTS = [
+  { identifier: "passed", type: "bool" },
+  { identifier: "score", type: "float" },
+  { identifier: "label", type: "str" },
+  { identifier: "details", type: "str" },
+];
 
 /** The parameters the code's entry line takes, read back from the code. */
 function codeParametersOf(code: string): string[] {
@@ -295,17 +295,23 @@ function CodeBody({
   return (
     <VStack align="stretch" gap={3} data-testid="code-body">
       <RowField label="Code" invalid={!!error}>
-        <CodeTextarea
-          language="python"
-          minLines={10}
-          invalid={!!error}
-          spellCheck={false}
-          aria-label="Code"
+        <Box
+          width="full"
           aria-describedby={error ? errorId : undefined}
-          value={judge.code}
-          onChange={(code) => onChange({ ...judge, code })}
-          data-testid="judge-code"
-        />
+          data-testid="judge-code-field"
+        >
+          <Lent
+            of={CodeBlockEditorToken}
+            props={{
+              code: judge.code,
+              onChange: (code: string) => onChange({ ...judge, code }),
+              language: "python",
+              inputs: variables.map((identifier) => ({ identifier, type: "str" })),
+              outputs: CODE_OUTPUTS,
+            }}
+            fallback={<Skeleton height="160px" borderRadius="md" />}
+          />
+        </Box>
         {error ? (
           <Field.ErrorText id={errorId}>{error}</Field.ErrorText>
         ) : (

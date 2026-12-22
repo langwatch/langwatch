@@ -90,3 +90,77 @@ export function testRowLinesOf({
   if (first === undefined) return { title: trace, subtitle: readout || undefined };
   return { title: first, subtitle: second ?? [trace, readout].filter(Boolean).join(" · ") };
 }
+
+/** Why a judge returned no verdict, in plain words, by the reason its details name. */
+const SKIP_WORDS: Readonly<Record<string, string>> = {
+  nothing_to_judge: "The judge had nothing to read: the variables it reads were empty.",
+  classifier_input_too_large: "The text was too long for the model to read.",
+  guardrail_stream_chunk: "This was part of a streamed reply; it is judged once the reply ends.",
+  classifier_not_configured: "The model is not set up for this project.",
+  classifier_rate_limited: "The model was busy. Try again in a moment.",
+  classifier_failed: "The model did not answer. Try again in a moment.",
+  classifier_provider_unavailable: "The model's provider did not answer. Try again later.",
+  classifier_key_invalid: "The model's key is missing or was refused. Check Model providers.",
+  query_cost_ceiling: "The cost limit had no room left for this call, so nothing was sent.",
+};
+
+/** The words a skipped row shows on hover: a known reason in plain words, else the details. */
+export function skipWordsOf(details: string | null): string {
+  const reason = /([a-z]+(?:_[a-z]+)+)\s*$/.exec(details?.trim() ?? "")?.[1];
+  const words = reason === undefined ? undefined : SKIP_WORDS[reason];
+  if (words !== undefined) return words;
+  return details?.trim() || "The judge returned no verdict for this trace.";
+}
+
+/** Markdown structure a conversation transcript carries around its messages. */
+const TRANSCRIPT_FRAME = /^(#{1,6}\s|-\s+\*\*[^*]+:\*\*|---$)/;
+
+/**
+ * What the judge reads that the trace's own input and output do not show: the first text
+ * variable other than input and output, its markdown frame dropped. Undefined when the
+ * variables are the input and output, which the trace row already shows.
+ */
+export function matchingSnippetOf(
+  variables: Readonly<Record<string, unknown>>,
+): string | undefined {
+  for (const [name, value] of Object.entries(variables)) {
+    if (name === "input" || name === "output" || typeof value !== "string") continue;
+    const text = value
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "" && !TRANSCRIPT_FRAME.test(line))
+      .join(" ");
+    if (text !== "") return text;
+  }
+  return undefined;
+}
+
+/** One verdict the member disagreed with, as Langy is told about it. */
+export type Disagreement = Readonly<{ traceId: string; verdict: string }>;
+
+/** The question Langy gets: the prompt, the verdicts the member disagreed with, and why. */
+export function langyFeedbackQuestionOf({
+  prompt,
+  disagreements,
+  note,
+}: {
+  prompt: string;
+  disagreements: readonly Disagreement[];
+  note: string;
+}): string {
+  const lines = disagreements.map(
+    ({ traceId, verdict }) => `- trace ${traceId}: the judge said ${verdict}`,
+  );
+  return [
+    "I am testing an online evaluation and disagree with some of its verdicts.",
+    "",
+    "The judge's prompt:",
+    prompt,
+    "",
+    "The verdicts I disagree with:",
+    ...lines,
+    ...(note.trim() ? ["", `What I expected: ${note.trim()}`] : []),
+    "",
+    "Read those traces and suggest how to change the prompt so it judges them the way I expect.",
+  ].join("\n");
+}

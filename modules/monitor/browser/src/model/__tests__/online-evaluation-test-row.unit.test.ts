@@ -1,6 +1,63 @@
 import { describe, expect, it } from "vitest";
 
-import { testRowLinesOf } from "../online-evaluation-test-row.ts";
+import {
+  langyFeedbackQuestionOf,
+  matchingSnippetOf,
+  skipWordsOf,
+  testRowLinesOf,
+} from "../online-evaluation-test-row.ts";
+
+describe("skipWordsOf", () => {
+  /** @scenario "A skip reason reads in plain words" */
+  it("reads a known reason at the end of the details in plain words", () => {
+    expect(skipWordsOf("Skipped: nothing_to_judge")).toBe(
+      "The judge had nothing to read: the variables it reads were empty.",
+    );
+  });
+
+  /** @scenario "A skip reason reads in plain words" */
+  it("reads details naming no known reason as they are, and none as a fallback", () => {
+    expect(skipWordsOf("The trace was deleted.")).toBe("The trace was deleted.");
+    expect(skipWordsOf("some_unknown_reason")).toBe("some_unknown_reason");
+    expect(skipWordsOf(null)).toBe("The judge returned no verdict for this trace.");
+  });
+});
+
+describe("matchingSnippetOf", () => {
+  /** @scenario "A conversation row's snippet drops the transcript's markdown frame" */
+  it("keeps the messages' text and drops the heading and totals", () => {
+    const conversation = [
+      "# Conversation c-1",
+      "- **Turns:** 2",
+      "- **Cost:** $0.01",
+      "---",
+      "user: where is my order?",
+      "assistant: it ships tomorrow",
+    ].join("\n");
+    expect(matchingSnippetOf({ conversation })).toBe(
+      "user: where is my order? assistant: it ships tomorrow",
+    );
+  });
+
+  /** @scenario "A conversation row's snippet drops the transcript's markdown frame" */
+  it("has no snippet when the variables are only input and output", () => {
+    expect(matchingSnippetOf({ input: "hi", output: "hello" })).toBeUndefined();
+  });
+});
+
+describe("langyFeedbackQuestionOf", () => {
+  /** @scenario "A verdict the member disagrees with goes to Langy with a note" */
+  it("names the prompt, each disagreed verdict and the member's note", () => {
+    const question = langyFeedbackQuestionOf({
+      prompt: "Is {{output}} polite?",
+      disagreements: [{ traceId: "trace_2", verdict: "fail" }],
+      note: " It was polite. ",
+    });
+    expect(question).toContain("Is {{output}} polite?");
+    expect(question).toContain("- trace trace_2: the judge said fail");
+    expect(question).toContain("What I expected: It was polite.");
+  });
+});
 
 const TRACE_ID = "d4e5f60718293a4b5c6d7e8f7f3a91c2";
 
