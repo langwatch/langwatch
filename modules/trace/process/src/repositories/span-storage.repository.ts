@@ -13,10 +13,9 @@ import type {
   SpanInsertData,
 } from "@langwatch/trace-contract";
 
-export type { ModelSpanSampleRow, ModelUsageStatsRow } from "@langwatch/trace-contract";
+import { MAX_DERIVATION_SPANS } from "../rules/trace-span-read-limits.rules.ts";
 
-// Safety ceiling for read-time derivations; prevents unbounded reads on pathological trace_ids
-export const MAX_DERIVATION_SPANS = 512;
+export type { ModelSpanSampleRow, ModelUsageStatsRow } from "@langwatch/trace-contract";
 
 // Safety ceiling for light per-trace projections that materialize all rows at once
 export const MAX_LIGHT_SPAN_READ_ROWS = 10_000;

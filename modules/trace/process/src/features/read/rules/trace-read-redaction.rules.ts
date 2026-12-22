@@ -37,7 +37,7 @@ import {
   TOOL_SPAN_CONTENT_KEYS,
   toolErrorRules,
 } from "../../../rules/trace-attribute-redaction.rules.ts";
-import { MAX_SPANS_PER_TRACE } from "../../legacy/repositories/trace-legacy-read.repository.ts";
+import { MAX_SPANS_PER_TRACE } from "../../../rules/trace-span-read-limits.rules.ts";
 import { evaluationEventContentGate } from "./trace-evaluation-event-redaction.rules.ts";
 import {
   findSerializedMediaRefsShownIn,

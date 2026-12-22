@@ -5,10 +5,12 @@
 import type { Protections, Span, Trace } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
-import { MAX_DERIVATION_SPANS } from "../../../../repositories/span-storage.repository.ts";
 import { traceReadMapperPorts } from "../../../../rules/trace-read-mapper-ports.rules.ts";
 import { mapSpansToDetailDtos } from "../../../../rules/trace-read-mappers.rules.ts";
-import { MAX_SPANS_PER_TRACE } from "../../../legacy/repositories/trace-legacy-read.repository.ts";
+import {
+  MAX_DERIVATION_SPANS,
+  MAX_SPANS_PER_TRACE,
+} from "../../../../rules/trace-span-read-limits.rules.ts";
 import { applyTraceProtections, traceToolCallFacts } from "../trace-read-redaction.rules.ts";
 
 const PLACEHOLDER = "[REDACTED] (visible to Admins)";

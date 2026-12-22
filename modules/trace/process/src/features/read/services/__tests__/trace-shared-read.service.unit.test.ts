@@ -16,8 +16,8 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { ownProofAuthorizer } from "../../../../__tests__/support/authorization-proofs.fixture.ts";
-import { MAX_DERIVATION_SPANS } from "../../../../repositories/span-storage.repository.ts";
 import { traceReadMapperPorts } from "../../../../rules/trace-read-mapper-ports.rules.ts";
+import { MAX_DERIVATION_SPANS } from "../../../../rules/trace-span-read-limits.rules.ts";
 import { TraceSharedReadService } from "../trace-shared-read.service.ts";
 
 const PROJECT_ID = "project-1";

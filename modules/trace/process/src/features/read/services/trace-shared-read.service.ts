@@ -27,7 +27,6 @@ import {
   type TraceResourceInfoDto,
 } from "@langwatch/trace-contract";
 
-import { MAX_DERIVATION_SPANS } from "../../../repositories/span-storage.repository.ts";
 import { sharedTraceImageAddresses } from "../../../rules/shared-trace-image-addresses.rules.ts";
 import {
   deriveTraceDropPrivacy,
@@ -37,6 +36,7 @@ import {
   redactV2Content,
   type TraceReadMapperMembers,
 } from "../../../rules/trace-read-mappers.rules.ts";
+import { MAX_DERIVATION_SPANS } from "../../../rules/trace-span-read-limits.rules.ts";
 import {
   gateEvaluations,
   gateHeaderCost,

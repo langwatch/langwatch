@@ -17,8 +17,8 @@ import {
 import { describe, expect, it, vi } from "vitest";
 
 import { ownProof } from "../../../../__tests__/support/authorization-proofs.fixture.ts";
-import { MAX_DERIVATION_SPANS } from "../../../../repositories/span-storage.repository.ts";
 import { traceReadMapperPorts } from "../../../../rules/trace-read-mapper-ports.rules.ts";
+import { MAX_DERIVATION_SPANS } from "../../../../rules/trace-span-read-limits.rules.ts";
 import { MemoryNullTraceBraidReadsRepository } from "../../../braid/repositories/memory/memory.null-trace-braid-reads.repository.ts";
 import { TraceBraidDetailService } from "../trace-braid-detail.service.ts";
 import { TraceBraidedTotalsService } from "../trace-braided-totals.service.ts";

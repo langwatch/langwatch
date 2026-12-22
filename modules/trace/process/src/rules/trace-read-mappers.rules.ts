@@ -42,7 +42,6 @@ import {
 } from "@langwatch/trace-contract";
 
 import { protectByOwner } from "../features/braid/rules/braided-span-owner.rules.ts";
-import { MAX_SPANS_PER_TRACE } from "../features/legacy/repositories/trace-legacy-read.repository.ts";
 import { evaluationEventContentGate } from "../features/read/rules/trace-evaluation-event-redaction.rules.ts";
 import {
   findSerializedMediaRefsShownIn,
@@ -60,7 +59,6 @@ import {
   hideEventToolTurns,
   hideToolTurns,
 } from "../features/read/rules/trace-tool-turn-redaction.rules.ts";
-import { MAX_DERIVATION_SPANS } from "../repositories/span-storage.repository.ts";
 import { readTruncatedAttributes } from "./trace-attribute-cap.rules.ts";
 import {
   createAttributeRedactor,
@@ -68,6 +66,7 @@ import {
   hiddenContentCategoryRules,
   redactedPlaceholder,
 } from "./trace-attribute-redaction.rules.ts";
+import { MAX_DERIVATION_SPANS, MAX_SPANS_PER_TRACE } from "./trace-span-read-limits.rules.ts";
 
 // ---------------------------------------------------------------------------
 // Ports

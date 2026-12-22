@@ -58,6 +58,7 @@ import {
 } from "../../../../rules/trace-evaluation-mapping.rules.ts";
 import { mapEventAttrsToEvent } from "../../../../rules/trace-event-attribute-mapping.rules.ts";
 import { type EventSpanRow } from "../../../../rules/trace-event-attribute-mapping.rules.ts";
+import { MAX_SPANS_PER_TRACE } from "../../../../rules/trace-span-read-limits.rules.ts";
 import {
   newestThreadTracesWithinBudget,
   type ThreadTraceRow,
@@ -70,7 +71,6 @@ import {
 import { summaryFromStoredSpans } from "../../rules/trace-legacy-spans-only-summary.rules.ts";
 import { traceStartedAt } from "../../rules/trace-legacy-summary-mapping.rules.ts";
 import {
-  MAX_SPANS_PER_TRACE,
   TraceLegacyReadRepository,
   type TraceLegacyPage,
   type TraceLegacyRow,

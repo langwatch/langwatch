@@ -59,6 +59,7 @@ import { z } from "zod";
 
 import { spanTreeAgentMarksOf } from "../../rules/agent-call-graph.rules.ts";
 import { TOOL_CALL_SPAN_KEYS } from "../../rules/trace-attribute-redaction.rules.ts";
+import { MAX_DERIVATION_SPANS } from "../../rules/trace-span-read-limits.rules.ts";
 import {
   AGENT_MARK_ATTRIBUTES_SELECT,
   chBoolean,
@@ -84,7 +85,6 @@ import {
   type TraceViewRead,
   type TraceEventRollupParams,
   LANGWATCH_SIGNAL_BUCKETS,
-  MAX_DERIVATION_SPANS,
   MAX_EVENT_NAMES_PER_TRACE,
   MAX_LIGHT_SPAN_READ_ROWS,
   MAX_STORED_TRACE_SPAN_ROWS,
