@@ -31,6 +31,7 @@ import {
 } from "../rules/instant-eval-judgments.rules.ts";
 import {
   cutPageAtStop,
+  EMPTY_INSTANT_EVAL_PAGE,
   pageDeadlineMs,
   pageOutcomeFor,
   pageStopFor,
@@ -65,23 +66,6 @@ import type {
 } from "./instant-eval-run-context.service.ts";
 
 const logger = createLogger("langwatch:instant-eval:judge-page");
-
-/** A page that judged nothing, which is also what a cancelled run answers. */
-const EMPTY_INSTANT_EVAL_PAGE: InstantEvalPageOutcome = {
-  rows: 0,
-  matched: 0,
-  matchedByQuestion: {},
-  failed: 0,
-  skipped: 0,
-  inputTokens: 0,
-  outputTokens: 0,
-  requests: 0,
-  costNanoUsd: 0,
-  routedInputTokens: 0,
-  cursor: null,
-  cursorSpanId: null,
-  hasNextPage: false,
-};
 
 type InstantEvalJudgePageInput = Parameters<InstantEvalRunExecutor["judgePage"]>[0];
 

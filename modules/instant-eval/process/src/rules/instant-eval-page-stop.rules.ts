@@ -19,6 +19,23 @@ import {
 } from "./instant-eval-row-keys.rules.ts";
 
 /** What stopped a page, when something did. */
+/** A page that judged nothing, which is also what a cancelled run answers. */
+export const EMPTY_INSTANT_EVAL_PAGE: InstantEvalPageOutcome = {
+  rows: 0,
+  matched: 0,
+  matchedByQuestion: {},
+  failed: 0,
+  skipped: 0,
+  inputTokens: 0,
+  outputTokens: 0,
+  requests: 0,
+  costNanoUsd: 0,
+  routedInputTokens: 0,
+  cursor: null,
+  cursorSpanId: null,
+  hasNextPage: false,
+};
+
 export type InstantEvalPageStop = "cancelled" | "deadline";
 
 /**
