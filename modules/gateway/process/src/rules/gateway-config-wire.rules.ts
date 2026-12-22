@@ -635,6 +635,11 @@ export function isLangwatchModelsKeyId(id: string): boolean {
   return id.startsWith(LANGWATCH_MODELS_KEY_PREFIX);
 }
 
+/** The key a LangWatch models call charges: any virtual key, a licence's too (ADR-271). */
+export function spendKeyOf(id: string): { virtualKeyId?: string } {
+  return isLangwatchModelsKeyId(id) ? {} : { virtualKeyId: id };
+}
+
 /** One LangWatch model a models-only key may call, as the gateway lists and prices it. */
 type HostedModelWire = {
   id: string;
@@ -727,15 +732,16 @@ export const NO_PROVIDER_EXCLUSIONS = {
 /**
  * A key's bundle as it may serve: a LangWatch models key gets the hosted models and none of its
  * project's provider credentials or agent targets (ruling 2), keeping its budgets; a customer key
- * with LangWatch models on gets them beside its own reach (ADR-270); others as built.
+ * with LangWatch models on, or an entitled licence key, gets its jobs beside its own reach.
  */
 export function confineToLangwatchModels({
   vk,
   traceProject,
+  licensed,
   payload,
 }: ServedKey & { payload: GatewayConfigPayload }): GatewayConfigPayload {
   if (!isLangwatchModelsKeyId(vk.id)) {
-    const models = servedLangwatchModels({ vk, traceProject });
+    const models = servedLangwatchModels({ vk, traceProject, licensed });
     return models.length === 0 ? payload : { ...payload, ...langwatchModelsBundleWire({ models }) };
   }
   return {
@@ -748,23 +754,36 @@ export function confineToLangwatchModels({
   };
 }
 
-/** A key and the trace project materialise resolved for it. */
-type ServedKey = { vk: VirtualKeyWithScopes; traceProject: { id: string; teamId: string } | null };
+/** A key, the trace project materialise resolved, and whether its licence names managed models. */
+type ServedKey = {
+  vk: VirtualKeyWithScopes;
+  traceProject: { id: string; teamId: string } | null;
+  licensed: boolean;
+};
 
-/** LangWatch models on, and a trace project the key reaches to carry the calls (ADR-270). */
-function servesLangwatchModels({ vk, traceProject }: ServedKey): boolean {
-  if (!traceProject || !parseVirtualKeyConfig(vk.config).langwatchModels) return false;
-  return keyScopesReachProject({ vk, project: traceProject });
+/**
+ * The jobs each kind of key calls: a customer key System One and Decisions only (ADR-270 decision
+ * 5); a licence key those and Judge, never PII, which runs in the install's cluster (ADR-271).
+ */
+const SERVED_JOBS = {
+  none: [],
+  customer: ["instant", "evals"],
+  licence: ["instant", "evals", "judge"],
+} as const satisfies Record<string, readonly LangWatchHostedModel["job"][]>;
+
+/** Which jobs a key serves: LangWatch models switched on, or an entitled licence (ADR-270, 271). */
+function servedKind({ vk, licensed }: ServedKey): keyof typeof SERVED_JOBS {
+  if (vk.purpose === "CONNECT") return licensed ? "licence" : "none";
+  return parseVirtualKeyConfig(vk.config).langwatchModels ? "customer" : "none";
 }
 
-/** The jobs a customer key calls: System One and Decisions only (ADR-270 decision 5). */
-const CUSTOMER_KEY_JOBS: readonly LangWatchHostedModel["job"][] = ["instant", "evals"];
-
-/** The LangWatch models a key serves; a customer key gets only those that answer questions. */
-function servedLangwatchModels({ vk, traceProject }: ServedKey): readonly LangWatchHostedModel[] {
-  if (isLangwatchModelsKeyId(vk.id)) return LANGWATCH_HOSTED_MODELS;
-  if (!servesLangwatchModels({ vk, traceProject })) return [];
-  return LANGWATCH_HOSTED_MODELS.filter((model) => CUSTOMER_KEY_JOBS.includes(model.job));
+/** The LangWatch models a key serves, carried by a trace project the key reaches. */
+function servedLangwatchModels(key: ServedKey): readonly LangWatchHostedModel[] {
+  if (isLangwatchModelsKeyId(key.vk.id)) return LANGWATCH_HOSTED_MODELS;
+  const jobs: readonly LangWatchHostedModel["job"][] = SERVED_JOBS[servedKind(key)];
+  if (jobs.length === 0 || !key.traceProject) return [];
+  if (!keyScopesReachProject({ vk: key.vk, project: key.traceProject })) return [];
+  return LANGWATCH_HOSTED_MODELS.filter((model) => jobs.includes(model.job));
 }
 
 /** A LangWatch models key's extra version part: its served list, so a changed price moves it. */
@@ -773,4 +792,9 @@ export function langwatchModelsVersionParts(key: ServedKey): string[] {
   if (models.length === 0) return [];
   const served = JSON.stringify(langwatchModelsBundleWire({ models }));
   return [createHash("sha256").update(served).digest("hex").slice(0, 16)];
+}
+
+/** A stored credential's key bag: a plain object, never an array or null. */
+export function isKeyBag(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

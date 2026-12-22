@@ -509,6 +509,8 @@ export interface InstantEvalJudgeCompletionCall {
   readonly schema: Readonly<{ name: string; schema: unknown }>;
   readonly requestKey?: string;
   readonly signal?: AbortSignal;
+  /** The gateway key that made the call, so its spend row names that key (ADR-270, ADR-271). */
+  readonly virtualKeyId?: string;
   readonly billedAs?: InstantEvalBilledAs;
   /** Instant only: the project's routed Instant flag is on, so a routable call sends `search`. */
   readonly isInstantRouted?: boolean;
