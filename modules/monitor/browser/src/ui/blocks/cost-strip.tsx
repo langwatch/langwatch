@@ -1,12 +1,13 @@
 /**
- * The strip under the editor: matched traces, model calls and cost a day for the statement, and
- * what they were counted on. ADR-243.
+ * The strip under the editor: matched traces, model calls and cost a day for the statement, the
+ * daily cap, and what they were counted on. ADR-243.
  */
 import { HStack, Separator, Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
 import { Clock } from "lucide-react";
 
 import type { CostEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
 import { promptCacheShareText } from "../../model/online-evaluation-price.ts";
+import { DailyCap, type DailyCapField } from "./daily-cap.tsx";
 
 const COUNT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const USD = new Intl.NumberFormat("en-US", {
@@ -88,9 +89,12 @@ function noteOf(estimate: CostEstimate): string {
 
 export function CostStrip({
   estimate,
+  dailyCap,
   promptCacheShare,
 }: {
   estimate: CostEstimate;
+  /** The spend cap; absent for a judge that calls no model. */
+  dailyCap?: DailyCapField | undefined;
   /** The share of the judge's input its saved runs read from the prompt cache (ADR-249). */
   promptCacheShare?: number | null | undefined;
 }) {
@@ -102,8 +106,6 @@ export function CostStrip({
   return (
     <HStack
       data-testid="cost-strip"
-      as="output"
-      aria-live="polite"
       gap={4}
       flexWrap={{ base: "wrap", md: "nowrap" }}
       minHeight="56px"
@@ -116,23 +118,31 @@ export function CostStrip({
       bg="bg.panel"
       flexShrink={0}
     >
-      <Cell
-        label="Matched"
-        value={figures ? perDay(figures.matched) : empty}
-        isLoading={isLoading}
-      />
-      <Separator orientation="vertical" height="28px" />
-      <Cell
-        label="Model calls"
-        value={figures ? perDay(figures.calls) : empty}
-        isLoading={isLoading}
-      />
-      <Separator orientation="vertical" height="28px" />
-      <Cell
-        label="Estimated cost"
-        value={figures ? costPerDay(figures.costPerDayUsd) : empty}
-        isLoading={isLoading}
-      />
+      <HStack as="output" aria-live="polite" gap={4} flexShrink={0}>
+        <Cell
+          label="Matched"
+          value={figures ? perDay(figures.matched) : empty}
+          isLoading={isLoading}
+        />
+        <Separator orientation="vertical" height="28px" />
+        <Cell
+          label="Model calls"
+          value={figures ? perDay(figures.calls) : empty}
+          isLoading={isLoading}
+        />
+        <Separator orientation="vertical" height="28px" />
+        <Cell
+          label="Estimated cost"
+          value={figures ? costPerDay(figures.costPerDayUsd) : empty}
+          isLoading={isLoading}
+        />
+      </HStack>
+      {dailyCap && (
+        <>
+          <Separator orientation="vertical" height="28px" />
+          <DailyCap cap={dailyCap} />
+        </>
+      )}
       {cached && (
         <>
           <Separator orientation="vertical" height="28px" />
@@ -144,7 +154,7 @@ export function CostStrip({
           />
         </>
       )}
-      <HStack gap={1.5} color="fg.muted" minWidth={0} flex={1}>
+      <HStack as="output" aria-live="polite" gap={1.5} color="fg.muted" minWidth={0} flex={1}>
         <Clock size={12} aria-hidden />
         <Text textStyle="xs" truncate data-testid="cost-strip-note">
           {noteOf(estimate)}

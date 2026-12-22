@@ -418,6 +418,39 @@ describe("given a new online evaluation", () => {
     });
   });
 
+  /** @scenario "A weekly batch of conversations saves from plain words alone" */
+  it("saves a weekly conversation batch picked in the level popover, never refused", async () => {
+    renderNew();
+    const isRefused = () => screen.queryByText(/Bound the batch by its window/) !== null;
+    await user().click(screen.getByTestId("plain-level"));
+    await screen.findByTestId("level-settings");
+    for (const [control, label] of [
+      ["level-picker", "Batch"],
+      ["batch-period", "Weekly"],
+      ["batch-item", "Conversation"],
+    ] as const) {
+      await pick(control, label);
+      await pause();
+      expect(isRefused()).toBe(false);
+    }
+    fireEvent.keyDown(screen.getByTestId("level-settings"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("level-settings")).toBeNull());
+
+    fireEvent.change(screen.getByTestId("evaluation-name"), { target: { value: "Weekly" } });
+    await user().click(screen.getByTestId("engine-llm_judge"));
+    await pause();
+    await user().click(screen.getByTestId("save-evaluation"));
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    const { hour, weekday } = nowSlot();
+    expect(wrote("monitors.create")[0]).toMatchObject({
+      level: "batch",
+      query: CONVERSATION_BATCH_STATEMENT,
+      schedule: { cron: `0 ${hour} * * ${weekday}`, timezone: VIEWER_ZONE },
+    });
+    expect(isRefused()).toBe(false);
+  });
+
   /** @scenario "The batch settings offer the day, the hour and the window" */
   it("offers the weekday, the hour and the window, and a picked hour reaches the save", async () => {
     renderNew();

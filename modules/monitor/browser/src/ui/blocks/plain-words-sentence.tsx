@@ -108,7 +108,8 @@ function VariableToken({
 
 /**
  * The level token: "Every trace" or "Every ended conversation", opening the level settings. It
- * stays open when the statement is beyond words: changing the level rewrites the statement.
+ * stays open when the statement is beyond words: changing the level rewrites the statement. The
+ * click that closes it reaches nothing behind it, and it hides once its word scrolls away.
  */
 function LevelToken({
   settings,
@@ -124,7 +125,8 @@ function LevelToken({
 }) {
   return (
     <Popover.Root
-      positioning={{ placement: "bottom-start" }}
+      modal
+      positioning={{ placement: "bottom-start", hideWhenDetached: true }}
       lazyMount
       unmountOnExit
       open={isOpen}

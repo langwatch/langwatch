@@ -1338,8 +1338,9 @@ describe("given Save on a new evaluation", () => {
   });
 
   /** @scenario "A new evaluation is on from its first save" */
-  it("never asks the first save to create the evaluation switched off", async () => {
+  it("turns the evaluation on with its first save", async () => {
     renderNew();
+    expect(screen.getByTestId("save-evaluation")).toHaveTextContent("Turn on");
     await name("Polite answers");
     await pickEngine("llm_judge");
     await save();
@@ -1578,18 +1579,32 @@ describe("given a saved online evaluation", () => {
     expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Kind answers");
   });
 
-  /** @scenario "The daily cap sits next to the follow-up actions" */
-  it("shows the daily cap under the follow-up actions, not on the cost strip", async () => {
+  /** @scenario "The daily cap sits right after the estimated cost" */
+  it("shows the daily cap on the cost strip after the estimated cost, not in the form", async () => {
     store.saved = { kind: "found", monitor: savedMonitor() };
     renderEdit();
-    const section = screen.getByTestId("when-it-runs");
-    const capRow = within(section).getByTestId("daily-cap-row");
-    expect(within(capRow).getByLabelText("Daily cap")).toHaveValue("10");
-    const followUps = within(section).getByTestId("follow-up-actions");
-    expect(
-      followUps.compareDocumentPosition(capRow) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(within(screen.getByTestId("cost-strip")).queryByLabelText("Daily cap")).toBeNull();
+    const strip = within(screen.getByTestId("cost-strip"));
+    const cap = strip.getByLabelText("Daily cap");
+    expect(cap).toHaveValue("10");
+    const { DOCUMENT_POSITION_FOLLOWING: AFTER } = Node;
+    expect(strip.getByText("Estimated cost").compareDocumentPosition(cap) & AFTER).toBeTruthy();
+    expect(cap.compareDocumentPosition(strip.getByTestId("cost-strip-note")) & AFTER).toBeTruthy();
+    expect(within(screen.getByTestId("when-it-runs")).queryByLabelText("Daily cap")).toBeNull();
+  });
+
+  /** @scenario "Closing the level settings changes nothing behind them" */
+  it("lets no click through the open level settings, then closes them", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    renderEdit();
+    const tile = screen.getByTestId("engine-code");
+    await user().click(screen.getByTestId("plain-level"));
+    await screen.findByTestId("level-settings");
+    await waitFor(() => expect(document.body).toHaveStyle({ pointerEvents: "none" }));
+    await expect(userEvent.setup().click(tile)).rejects.toThrow(/pointer-events/);
+
+    fireEvent.keyDown(screen.getByTestId("level-settings"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("level-settings")).toBeNull());
+    await waitFor(() => expect(document.body).not.toHaveStyle({ pointerEvents: "none" }));
   });
 
   /** @scenario "A saved evaluation sampling 0% saves without changing its sample" */

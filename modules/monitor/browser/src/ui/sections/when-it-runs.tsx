@@ -1,7 +1,6 @@
 /**
  * The editor's "When it runs and what happens" section: which version an existing evaluation
- * uses, whether it judges every match or a sample, the follow-up actions a peer lends and the
- * daily cap.
+ * uses, whether it judges every match or a sample, and the follow-up actions a peer lends.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
 import { Checkbox } from "@langwatch/design-system/checkbox";
@@ -12,7 +11,6 @@ import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { SimpleSlider } from "@langwatch/design-system/slider";
 import { useState, type ReactNode } from "react";
 
-import { DailyCap, type DailyCapField } from "../blocks/daily-cap.tsx";
 import { EditorRow, RowField } from "../elements/editor-row.tsx";
 import { EditorSection } from "../elements/editor-section.tsx";
 
@@ -140,7 +138,6 @@ export function WhenItRunsSection({
   batchItems,
   batchLimitNote,
   batchOverlapNote,
-  dailyCap,
 }: {
   sample: number;
   onSampleChange: (sample: number) => void;
@@ -155,8 +152,6 @@ export function WhenItRunsSection({
   batchLimitNote?: string | undefined;
   /** At batch level, said when windows overlap and an item is judged more than once. */
   batchOverlapNote?: string | undefined;
-  /** The spend cap; absent for a judge that calls no model. */
-  dailyCap?: DailyCapField | undefined;
 }) {
   const mode = sample < 1 || Number.isNaN(sample) ? "sample" : "every";
   return (
@@ -225,12 +220,6 @@ export function WhenItRunsSection({
           </EditorRow>
         ) : (
           <FollowUpActions isBatch={batchItems !== undefined} />
-        )}
-
-        {dailyCap && (
-          <EditorRow label="Daily cap" testId="daily-cap-row">
-            <DailyCap cap={dailyCap} />
-          </EditorRow>
         )}
       </VStack>
     </EditorSection>

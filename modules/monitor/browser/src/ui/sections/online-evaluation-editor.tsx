@@ -1,13 +1,12 @@
 /**
  * The online evaluation editor, new or existing: the name and Save in the header; What to
- * evaluate, How to judge and When it runs (with the daily cap) on the left; Test it on the
- * right; the cost strip at the foot.
+ * evaluate, How to judge and When it runs on the left; Test it on the right; the cost strip with
+ * the daily cap at the foot.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import {
   Box,
-  Button,
   Field,
   Flex,
   Grid,
@@ -205,8 +204,8 @@ function useEditorTest({
 }
 
 /**
- * The evaluation's name as the page title, the agent testing header's size and weight, with an
- * Edit button that turns it into a field. A new evaluation with no name opens as the field.
+ * The evaluation's name as the page title, the breadcrumb's size at rest and as a field, with an
+ * Edit button that turns it into one. A new evaluation with no name opens as the field.
  */
 function EditableName({
   form,
@@ -225,7 +224,9 @@ function EditableName({
     return (
       <HStack gap={1} minWidth={0}>
         <Box minWidth={0} flex="0 1 auto" data-testid="evaluation-title">
-          <PageLayout.Heading>{form.name}</PageLayout.Heading>
+          <PageLayout.Heading textStyle="sm" fontWeight="medium">
+            {form.name}
+          </PageLayout.Heading>
         </Box>
         <IconButton
           size="xs"
@@ -245,7 +246,7 @@ function EditableName({
       <HStack gap={2} width="full">
         <Input
           ref={field}
-          size="sm"
+          size="xs"
           aria-label="Name"
           placeholder="Name this evaluation"
           borderColor={nameError ? undefined : "transparent"}
@@ -311,19 +312,20 @@ function EditorHeader({
       </HStack>
       <HStack gap={1}>
         {isEdit && (
-          <Button size="sm" variant="ghost" onClick={onHistory} data-testid="open-history">
+          <PageLayout.HeaderButton onClick={onHistory} data-testid="open-history">
             <History size={14} /> History
-          </Button>
+          </PageLayout.HeaderButton>
         )}
-        <Button
-          size="sm"
+        <PageLayout.HeaderButton
+          primary
+          variant="solid"
           colorPalette="orange"
           onClick={onSave}
           loading={form.isSaving}
           data-testid="save-evaluation"
         >
-          {isEdit ? "Save changes" : "Save"}
-        </Button>
+          {isEdit ? "Save changes" : "Turn on"}
+        </PageLayout.HeaderButton>
       </HStack>
     </PageLayout.Header>
   );
@@ -563,12 +565,6 @@ export function OnlineEvaluationEditor({
                     ? batchOverlapNoteOf({ schedule: what.schedule, item: what.level })
                     : undefined
                 }
-                dailyCap={
-                  // A deterministic evaluation calls no model, so it has no spend to cap (ADR-247).
-                  form.judge.engine === "query"
-                    ? undefined
-                    : { value: form.dailyCap, onChange: form.setDailyCap, error: issues.dailyCap }
-                }
                 followUps={
                   hasFollowUps ? (
                     <LentFollowUpActions
@@ -606,7 +602,16 @@ export function OnlineEvaluationEditor({
             />
           </Box>
         </Grid>
-        <CostStrip estimate={estimate} promptCacheShare={promptCacheShare} />
+        <CostStrip
+          estimate={estimate}
+          promptCacheShare={promptCacheShare}
+          dailyCap={
+            // A deterministic evaluation calls no model, so it has no spend to cap (ADR-247).
+            form.judge.engine === "query"
+              ? undefined
+              : { value: form.dailyCap, onChange: form.setDailyCap, error: issues.dailyCap }
+          }
+        />
       </Flex>
 
       {origin && (

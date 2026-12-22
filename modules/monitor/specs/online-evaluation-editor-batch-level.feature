@@ -149,6 +149,13 @@ Feature: Batch level in the online evaluation editor
     And no end rule is sent
 
   @integration
+  Scenario: A weekly batch of conversations saves from plain words alone
+    Given a new evaluation on Plain words
+    When the member opens the level, picks Batch, Weekly and Conversation, then closes it and saves
+    Then no refusal about the batch's window is shown at any step
+    And the online evaluation is written over conversations bounded by the week, with the weekly schedule
+
+  @integration
   Scenario: At batch level the sample control and per-trace follow-up actions are hidden
     When the member picks Batch
     Then the sample control is not shown and every match in the batch is judged

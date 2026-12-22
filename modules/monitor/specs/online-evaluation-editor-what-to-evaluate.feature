@@ -347,3 +347,10 @@ Feature: What to evaluate in the online evaluation editor
     Given no module lends the LangWatchQL editor
     When the member opens the Query tab
     Then the statement is edited in the code box
+
+  @integration
+  Scenario: Closing the level settings changes nothing behind them
+    Given the level settings are open over the engine tiles
+    When the member clicks outside to close them
+    Then nothing behind them takes the click
+    And they close

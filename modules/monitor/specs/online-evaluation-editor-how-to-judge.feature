@@ -77,7 +77,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the member picks Deterministic
     Then How to judge says no model is called and the query computes the result
     And the result is "Matched or No match" on the column matched, and a match counts as a fail
-    And the cost strip shows no model calls and no daily cap is offered
+    And the cost strip shows no model calls and no daily cap
 
   @integration
   Scenario: A deterministic score reads a numeric column
@@ -349,9 +349,9 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: The name is the page title, with an Edit button
     Given a saved evaluation named "Polite answers"
     When the member opens its edit address
-    Then the header shows "Polite answers" as the page title, at the size of the agent testing title
-    And an Edit button turns it into a field, which a press on Enter closes
-    And the header holds History and Save changes, with no Cancel button
+    Then the header shows "Polite answers" as the page title, at the breadcrumb's size
+    And an Edit button turns it into a field of the same size, which a press on Enter closes
+    And the header holds History and Save changes as small header buttons, with no Cancel button
 
   @integration
   Scenario: A new evaluation with no name opens on the name field
@@ -361,14 +361,15 @@ Feature: How to judge, Test it and Save in the online evaluation editor
 
   @integration
   Scenario: A new evaluation is on from its first save
-    When the member saves a new evaluation
-    Then it is created switched on, with no step to turn it on
+    When the member opens a new evaluation
+    Then the header button reads "Turn on", where a saved evaluation reads "Save changes"
+    And pressing it creates the evaluation switched on
 
   @integration
-  Scenario: The daily cap sits next to the follow-up actions
+  Scenario: The daily cap sits right after the estimated cost
     When the member opens the editor
-    Then the daily cap is a row of When it runs and what happens, right under the follow-up actions
-    And the cost strip has no daily cap
+    Then the cost strip shows the daily cap right after the estimated cost, clear of the Ask Langy button
+    And When it runs and what happens has no daily cap
 
   # Save
 
