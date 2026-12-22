@@ -102,7 +102,7 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     When the step runs for an organization
     Then every project's evaluators are moved and the organization is finalized
 
-  # Automatic waits settle the organization; only a Cloud flag left off waits on a person (ADR-271).
+  # Automatic waits settle the organization; only a Cloud flag left off waits on a person (ADR-274).
   @unit
   Scenario: An evaluator waiting on the install never holds the organization for a person
     Given an organization whose only evaluators left wait on a licence or a model

@@ -103,7 +103,7 @@ export const PRECONDITIONS_NOT_MET = "Preconditions not met";
 
 /**
  * Whether a match still answers to the stored preconditions: on a row the move or a write naming
- * them marked (ADR-271), for a match the arriving trace or conversation end makes, never a batch
+ * them marked (ADR-274), for a match the arriving trace or conversation end makes, never a batch
  * item. An older query row keeps a match deciding alone (ADR-239).
  */
 function appliesPreconditions(input: {
@@ -206,7 +206,7 @@ export class EvaluationExecutionPreparationService {
           microbatchFlag,
         })
       : { kind: "preconditions" };
-    // The query-only precondition holds the old path back; a query match never reads it (ADR-271).
+    // The query-only precondition holds the old path back; a query match never reads it (ADR-274).
     if (match.kind === "matched") {
       monitor = { ...monitor, preconditions: withoutQueryOnlyPrecondition(monitor.preconditions) };
     }
@@ -226,7 +226,7 @@ export class EvaluationExecutionPreparationService {
       return drop("Evaluator required fields not met");
     }
 
-    // A match answers to the stored preconditions too, as the old path does (ADR-271).
+    // A match answers to the stored preconditions too, as the old path does (ADR-274).
     if (appliesPreconditions({ data, monitor, match }) || match.kind !== "matched") {
       const checked = await this.withTraceContent({ data, monitor });
       if (!(await this.traceChecks.areMet({ data: checked, monitor, spans }))) {

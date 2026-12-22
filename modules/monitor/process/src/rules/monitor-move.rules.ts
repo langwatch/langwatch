@@ -1,6 +1,6 @@
 /**
  * Pure rules of the upgrade's move onto queries: what a later write does to a moved query, and
- * whether a derived plan is the one the move writes (ADR-271).
+ * whether a derived plan is the one the move writes (ADR-274).
  * @see modules/monitor/specs/monitor-move-to-queries.feature
  */
 import { isDeepStrictEqual } from "node:util";
@@ -63,7 +63,7 @@ type QueryFieldsAfter = Partial<
 
 /**
  * The preconditions a write stores, from the monitor as it stands afterwards: with the query-only
- * mark when its query is not the move's mapping, so the old path judges nothing (ADR-271).
+ * mark when its query is not the move's mapping, so the old path judges nothing (ADR-274).
  */
 export function storedPreconditionsOf<P extends Monitor["preconditions"]>(input: {
   input: Readonly<{

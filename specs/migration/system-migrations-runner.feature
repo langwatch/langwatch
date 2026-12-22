@@ -568,7 +568,7 @@ Feature: Running system migrations across organizations
     Then it answers yes, so the tenant moves once the person acts
 
   # A steady step's settled tenant may move once its condition clears; this costs a
-  # steady step such as identity:secret-heal one pass an hour (ADR-271).
+  # steady step such as identity:secret-heal one pass an hour (ADR-274).
   @unit
   Scenario: A steady step's settled tenant wakes the re-drive
     Given a step whose only unfinalized tenant is migrated with no hold

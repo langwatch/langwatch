@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  * @see specs/upgrade/online-evaluations-move.feature
- * A self-hosted install holding rows as the previous release writes them; both ADR-271 steps run
+ * A self-hosted install holding rows as the previous release writes them; both ADR-274 steps run
  * through ops. The PII model is set up but no licence is held, so PII detection waits on one.
  */
 import { LicensingApi } from "@langwatch/enterprise-licensing-contract";

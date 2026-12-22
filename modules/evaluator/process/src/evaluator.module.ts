@@ -90,7 +90,7 @@ export const evaluatorProcessModule: PublishedProcessModule<
       requiresOperatorConfirmation: false,
       runsAutomaticallyOnSelfHosted: true,
       enrolledAutomatically: false,
-      // An evaluator waiting on a licence, model or release settles its organization (ADR-271).
+      // An evaluator waiting on a licence, model or release settles its organization (ADR-274).
       migratedIsSteady: true,
       migrateTenant: (args) => app.moveOrganizationToEngines(args),
     }),

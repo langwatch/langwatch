@@ -201,7 +201,7 @@ export class MonitorQueryService {
   /**
    * The query columns the upgrade's move writes as the system, whatever the editor flag says,
    * with the plan derived as a member's save of that statement and end rule derives it. Refuses a
-   * plan other than every trace, or every end of the rule, at conversation level (ADR-271).
+   * plan other than every trace, or every end of the rule, at conversation level (ADR-274).
    */
   async movedQueryColumns(input: {
     projectId: string;
@@ -395,7 +395,7 @@ function writtenColumns(input: {
 
 /**
  * The write as stored, the query fields it touches, and those that need the editor flag: a moved
- * query that no longer is the move's mapping is cleared with or without the flag (ADR-271).
+ * query that no longer is the move's mapping is cleared with or without the flag (ADR-274).
  */
 function writeAfterMove(input: {
   write: MonitorWriteQueryFields;

@@ -5,7 +5,7 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
   every-trace query (trace level) or the conversation statement with a quiet end (conversation
   level). The preconditions stay and the runtime checks them after the query matches, so they never
   block a move. What has no exact move stays with a reason. It never changes enabled, preconditions,
-  mappings, sample or parameters. ADR-271 (dev/docs/adr/271-online-evaluations-move-to-engines-and-queries.md).
+  mappings, sample or parameters. ADR-274 (dev/docs/adr/274-online-evaluations-move-to-engines-and-queries.md).
 
   Background:
     Given an organization with a project holding online evaluations

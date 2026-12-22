@@ -269,7 +269,7 @@ export class MonitorService {
       name,
       slug: `${slugifyMonitorName(name)}-${id.slice(-5)}`,
       mappings: monitorMappingsInputSchema.parse(parsed.mappings),
-      // A create always names its preconditions, so a query match answers to them (ADR-271).
+      // A create always names its preconditions, so a query match answers to them (ADR-274).
       preconditionsAfterQuery: true,
     });
   }

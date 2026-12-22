@@ -2,7 +2,7 @@ Feature: Online evaluations move to engines and queries on upgrade
   A self-hosted install upgrading from the previous release holds evaluators with no stored
   engine and online evaluations with preconditions and no query. The worker's two tenant steps
   (evaluator:move-to-engines, monitor:move-to-queries) leave every langevals evaluator moved or
-  left with a reason, and every online evaluation's query mapped or left with a reason. ADR-271.
+  left with a reason, and every online evaluation's query mapped or left with a reason. ADR-274.
 
   Background:
     Given a self-hosted install whose project holds one online evaluation per langevals evaluator type
@@ -25,7 +25,7 @@ Feature: Online evaluations move to engines and queries on upgrade
     Then no evaluator is moved again and no query is written again
     And every online evaluation and evaluator version is as the first pass left it
 
-  # Automatic waits finish the organization with their reasons; a later pass re-checks them (ADR-271).
+  # Automatic waits finish the organization with their reasons; a later pass re-checks them (ADR-274).
   @integration
   Scenario: An organization whose evaluations wait on the install finishes, and a later pass moves them
     Given the worker ran both tenant steps for the organization

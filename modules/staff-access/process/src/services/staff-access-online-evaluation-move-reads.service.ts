@@ -17,7 +17,7 @@ type Row = Output["items"][number];
 type MoveReadsDeps = Readonly<{ monitors: Pick<MonitorApi, "moveToQueries"> }>;
 
 /**
- * The online evaluations move function's read (ADR-271): a dry run of monitor's move, so it
+ * The online evaluations move function's read (ADR-274): a dry run of monitor's move, so it
  * writes nothing. Ids, types and reasons only; a stored query's text never leaves.
  */
 export class StaffAccessOnlineEvaluationMoveReadsService {

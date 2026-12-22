@@ -31,7 +31,7 @@ type MonitorSaveServiceOptions = Readonly<{
 
 /**
  * Writes a monitor's settings with the columns its query derives, and answers it as a reader
- * sees it. ADR-271. @see modules/monitor/specs/monitor-move-to-queries.feature
+ * sees it. ADR-274. @see modules/monitor/specs/monitor-move-to-queries.feature
  */
 export class MonitorSaveService {
   static create(options: MonitorSaveServiceOptions): MonitorSaveService {
@@ -115,7 +115,7 @@ export class MonitorSaveService {
   /**
    * Writes the monitor; only a full settings save may resume one that paused itself. A write that
    * names the preconditions, or gives a monitor its first query, makes a query match answer to
-   * them (ADR-271); any other patch keeps the mark, so an older query row stays as is (ADR-239).
+   * them (ADR-274); any other patch keeps the mark, so an older query row stays as is (ADR-239).
    */
   private async save({
     input,
@@ -155,7 +155,7 @@ export class MonitorSaveService {
     const repurposed = existing?.systemCreated === true && repurposesMonitor({ existing, write });
     const resumed = resumesAutoPause && resumesOnSave({ existing, write: input });
     const addsFirstQuery = !existing?.query && typeof columns.query === "string";
-    // The query-only mark reads the query this write keeps, so the write holds to it (ADR-271).
+    // The query-only mark reads the query this write keeps, so the write holds to it (ADR-274).
     const keepsQuery = existing && columns.query === undefined;
     try {
       return await this.asReaderSees(

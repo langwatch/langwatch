@@ -2,7 +2,7 @@ Feature: Online evaluations move ops function
   A staff session checks what the move to LangWatch engines and trace queries does, or did, to
   each online evaluation of the approved organization. The function runs the move as a dry run,
   so it writes nothing. Ids, types, outcomes and reasons only, never a name, a prompt or a stored
-  query's text. Monitor answers through its Api. ADR-271, ADR-202.
+  query's text. Monitor answers through its Api. ADR-274, ADR-202.
 
   @unit
   Scenario: org.online_evaluations_move answers each online evaluation's engine and query outcome

@@ -10,7 +10,7 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
   old path uses (a new evaluation from the editor writes none; an edit writes back the ones it
   kept). Monitors with no query, monitors at conversation level
   and projects without the flag run on their preconditions as before.
-  ADR-239 (dev/docs/adr/239-online-evaluation-trace-matching.md), ADR-271.
+  ADR-239 (dev/docs/adr/239-online-evaluation-trace-matching.md), ADR-274.
 
   Background:
     Given a project with release_online_evaluations_editor on

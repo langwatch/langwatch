@@ -180,7 +180,7 @@ export class EvaluationQueryMatchService {
       const queued = await this.deps.microbatch.queue.enqueue(asConversationEnd(data));
       if (queued !== "full") return { kind: "unmatched", reason: CONVERSATION_SKIP.endQueued };
       // A full queue never holds the end: the debounced thread command judges it itself, a
-      // per-trace end check drops as before (ADR-271).
+      // per-trace end check drops as before (ADR-274).
       if (data.conversation) return { kind: "unmatched", reason: CONVERSATION_SKIP.queueFull };
       if (!(await this.claimsEnd({ data, threadId: data.threadId }))) {
         return { kind: "unmatched", reason: CONVERSATION_SKIP.judged };
@@ -213,7 +213,7 @@ export class EvaluationQueryMatchService {
       readsConversationsView(monitor.query) &&
       (await flag.isOn());
     if (!microbatch || !runs) {
-      // A quiet end was the thread command; when the thread path runs again it judges it (ADR-271).
+      // A quiet end was the thread command; when the thread path runs again it judges it (ADR-274).
       if (!(await this.takesThreadPath({ data, monitor, flag }))) {
         return { kind: "unmatched", reason: MICROBATCH_SKIP.moved };
       }
@@ -383,7 +383,7 @@ export class EvaluationQueryMatchService {
     data: ExecuteEvaluationCommandData;
     plan: Extract<ArrivingTracePlan, { kind: "streaming" }>;
   }): Promise<EvaluationQueryMatch> {
-    // An every-trace plan holds before the trace settles, as empty preconditions do. ADR-271.
+    // An every-trace plan holds before the trace settles, as empty preconditions do. ADR-274.
     if (plan.filter === "" && !plan.readsSpans) return { kind: "matched", mappings: plan.mappings };
     const read = { tenantId: data.tenantId, traceId: data.traceId, occurredAtMs: data.occurredAt };
     const foldState = await this.deps.traces.findSummary({

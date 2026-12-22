@@ -47,7 +47,7 @@ export const monitorQueryMoveLeftReasonSchema = z.enum(MONITOR_QUERY_MOVE_LEFT_R
 export type MonitorQueryMoveLeftReason = z.infer<typeof monitorQueryMoveLeftReasonSchema>;
 
 /**
- * What a moved conversation-level monitor judges differently from the thread path (ADR-271): a
+ * What a moved conversation-level monitor judges differently from the thread path (ADR-274): a
  * sample below 1 keeps other conversations, a late end is lost, and the end fires at the latest
  * trace by time. `query_only_marked`: a row with its own query got the query-only precondition.
  */
@@ -225,7 +225,7 @@ export function sameMonitorEndRule(
 /**
  * A precondition no trace meets on any release from 3.18.1: `traces.error` reads only "true" or
  * "false". An evaluation whose query the old path cannot judge stores it, so that path judges
- * nothing; the query path drops it (ADR-271 decision 6).
+ * nothing; the query path drops it (ADR-274 decision 6).
  */
 export const QUERY_ONLY_PRECONDITION = Object.freeze({
   field: "traces.error",
@@ -266,7 +266,7 @@ export function preconditionsToStore(monitor: MonitorQueryFields): unknown {
 
 /**
  * Whether the move marks a row query-only: it has its own query, not the move's mapping, and empty
- * preconditions without the mark, as the editor saved them before writes added it (ADR-271).
+ * preconditions without the mark, as the editor saved them before writes added it (ADR-274).
  */
 export function needsQueryOnlyMark(monitor: MonitorQueryFields): boolean {
   const { preconditions } = monitor;

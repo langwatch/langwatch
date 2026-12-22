@@ -42,7 +42,7 @@ export type MoveTarget =
 
 /**
  * What an evaluator moves to, and whether this install can run it: an LLM judge keeps its config
- * on its engine, PII detection moves only where the PII model runs (ADR-271 decision 2).
+ * on its engine, PII detection moves only where the PII model runs (ADR-274 decision 2).
  */
 export class EvaluatorEngineMoveTargetService {
   static create(deps: Deps): EvaluatorEngineMoveTargetService {
