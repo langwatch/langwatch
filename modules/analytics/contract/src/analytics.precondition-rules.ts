@@ -71,13 +71,18 @@ export const PRECONDITION_OFFERED_FIELDS: readonly PreconditionField[] = (
   Object.keys(PRECONDITION_FIELD_RULES) as PreconditionField[]
 ).filter((field) => PRECONDITION_FIELD_RULES[field].length > 0);
 
-/** What a field reads on the trace: nothing, one text, or a list. */
+/**
+ * What a field reads on the trace: nothing, one text, a list, or the spellings of one text
+ * (`metadata.value` can find the same key under several attribute names).
+ */
 type FieldReading =
   | Readonly<{ kind: "absent" }>
   | Readonly<{ kind: "text"; value: string }>
-  | Readonly<{ kind: "list"; values: readonly string[] }>;
+  | Readonly<{ kind: "list" | "spellings"; values: readonly string[] }>;
 
 const ABSENT: FieldReading = { kind: "absent" };
+
+const SPELLINGS_FIELDS: ReadonlySet<string> = new Set<PreconditionField>(["metadata.value"]);
 
 function readField(condition: PreconditionCondition, data: PreconditionTraceData): FieldReading {
   if (!Object.hasOwn(PRECONDITION_FIELD_MATCHERS, condition.field)) return ABSENT;
@@ -85,21 +90,35 @@ function readField(condition: PreconditionCondition, data: PreconditionTraceData
   const { value, key, subkey } = condition;
   const read = matcher?.({ data, value, key, subkey });
   if (read == null) return ABSENT;
-  return Array.isArray(read) ? { kind: "list", values: read } : { kind: "text", value: read };
+  if (!Array.isArray(read)) return { kind: "text", value: read };
+  return { kind: SPELLINGS_FIELDS.has(condition.field) ? "spellings" : "list", values: read };
 }
 
 function anyValue(reading: FieldReading, test: (value: string) => boolean): boolean {
   if (reading.kind === "absent") return false;
-  return reading.kind === "list" ? reading.values.some(test) : test(reading.value);
+  return reading.kind === "text" ? test(reading.value) : reading.values.some(test);
 }
 
-/** A list also tests its serialised form, so patterns written for the old JSON form still match. */
+/** The texts a regex runs against: a list only as its JSON text, as stored monitors always ran. */
+function regexTexts(reading: FieldReading): readonly string[] {
+  switch (reading.kind) {
+    case "absent":
+      return [];
+    case "text":
+      return [reading.value];
+    case "list":
+      return [JSON.stringify(reading.values)];
+    case "spellings":
+      return reading.values;
+  }
+}
+
+/** So an anchored `^beta$` never hits the list `["alpha","beta"]`, while `beta` does. */
 function matchesRegex(reading: FieldReading, pattern: string): boolean {
   if (reading.kind === "absent" || !safe(pattern)) return false;
-  const candidates =
-    reading.kind === "list" ? [...reading.values, JSON.stringify(reading.values)] : [reading.value];
+  const texts = regexTexts(reading);
   try {
-    return candidates.some((candidate) => new RegExp(pattern, "gi").test(candidate));
+    return texts.some((text) => new RegExp(pattern, "gi").test(text));
   } catch {
     return false;
   }
