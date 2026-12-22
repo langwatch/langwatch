@@ -55,6 +55,12 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     And executeEvaluation is sent for the trace, carrying "question" with the trace's input
     And the trace leaves the queue
 
+  @unit
+  Scenario: A saved evaluation keeps matching in a project that restricts tool calls
+    Given an evaluation whose query selects tool calls, in a project that restricts them
+    When the project's micro-batch runs over a trace the query matches
+    Then executeEvaluation is sent for the trace, as it is without the restriction
+
   @integration
   Scenario: A trace that exists but does not match leaves the queue without a run
     Given a queued trace that is projected but the statement does not match

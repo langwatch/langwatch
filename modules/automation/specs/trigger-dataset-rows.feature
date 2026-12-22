@@ -19,6 +19,12 @@ Feature: A dataset trigger on a query appends the columns its query selects
       And the appended row holds TraceId, CapturedInput and TotalCost from that read
 
     @unit
+    Scenario: A saved automation keeps writing its rows in a project that restricts tool calls
+      Given a dataset trigger whose query selects tool calls, in a project that restricts them
+      When a matched trace is dispatched to the dataset
+      Then the appended row holds the selected columns, as it does without the restriction
+
+    @unit
     Scenario: An evaluations query adds the evaluation's variables from its inputs
       Given a dataset trigger with "SELECT TraceId, Passed, Reason FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0" and no mapping
       And the failing result of monitor_1 on the trace was judged on the variables input and output

@@ -44,7 +44,7 @@ export type ValueAlertEvaluatorDeps = Readonly<{
   incidents: ValueAlertIncidentRepository;
   analytics: Pick<
     AnalyticsApi,
-    "executeLangWatchQL" | "resolveApiKeyRunCaller" | "resolveProjectProtections"
+    "executeLangWatchQL" | "resolveApiKeyRunCaller" | "resolveSavedBackgroundQueryProtections"
   >;
   projects: AutomationProjectDirectory;
   notifier: AutomationGraphNotifier;
@@ -202,7 +202,7 @@ export class ValueAlertEvaluatorService {
     try {
       const [project, protections] = await Promise.all([
         this.deps.analytics.resolveApiKeyRunCaller({ projectId }),
-        this.deps.analytics.resolveProjectProtections({ projectId }),
+        this.deps.analytics.resolveSavedBackgroundQueryProtections({ projectId }),
       ]);
       return await this.deps.analytics.executeLangWatchQL({
         project,

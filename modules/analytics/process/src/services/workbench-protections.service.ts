@@ -215,6 +215,18 @@ export class WorkbenchProtectionsService {
     return this.publicProtections({ projectId: input.projectId, catalogue });
   }
 
+  /**
+   * The project's own view with tool calls visible, for a saved query's background run. Input and
+   * output stay gated, and every column or function gated on tools is gated on one of them too.
+   * Temporary: remove once background runs apply the tools gate.
+   */
+  async resolveSavedBackgroundQueryProtections(input: {
+    projectId: string;
+  }): Promise<LangWatchQLProtections> {
+    const protections = await this.resolveProjectProtections(input);
+    return { ...protections, contentCategories: { tools: { canSee: true } } };
+  }
+
   /** One permission, asked of the CREDENTIAL rather than of whoever holds it. */
   keyPermitted(input: {
     credential: RestCredentialPrincipal;

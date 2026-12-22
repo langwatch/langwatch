@@ -582,6 +582,34 @@ describe("given a policy that restricts only the tools content category", () => 
       contentCategories: { tools: { canSee: false } },
     });
   });
+
+  /** @scenario "A saved query's background run is not held back by the tools category" */
+  it("shows tool calls to a saved query's background run, and changes nothing else", async () => {
+    const { dataPrivacy } = dataPrivacyResolving(async () => toolsRestrictedToAdmins());
+    const { authz } = authzAnswering(false);
+    const service = serviceOver({ authz, dataPrivacy });
+    const input = { projectId: "project-1" };
+
+    expect(await service.resolveSavedBackgroundQueryProtections(input)).toEqual({
+      ...(await service.resolveProjectProtections(input)),
+      contentCategories: { tools: { canSee: true } },
+    });
+  });
+
+  /** @scenario "A thrown data-privacy read hides captured content rather than defaulting it open" */
+  it("hides input and output from a saved query's background run when the policy cannot be read", async () => {
+    const { dataPrivacy } = dataPrivacyResolving(async () => {
+      throw new Error("the policy store is away");
+    });
+    const { authz } = authzAnswering(false);
+
+    const resolved = await serviceOver({
+      authz,
+      dataPrivacy,
+    }).resolveSavedBackgroundQueryProtections({ projectId: "project-1" });
+
+    expect(resolved).toMatchObject({ canSeeCapturedInput: false, canSeeCapturedOutput: false });
+  });
 });
 
 describe("resolveRunCaller", () => {

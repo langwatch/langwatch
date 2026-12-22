@@ -152,7 +152,7 @@ validateLangWatchQLForRun(input: LangWatchQLValidationInput): Promise<LangWatchQ
 
 #### `describeLangWatchQLStatement`
 
-Judges a stored statement as the project's own jobs run it, then describes it: its view, its WHERE's top-level AND chain and its projection. Parse only, no ClickHouse; a refusal is a `valid: false` answer with the issues, never a throw (ADR-235).
+Judges a stored statement under the project's own view, then describes it: its view, its WHERE's top-level AND chain and its projection. Parse only, no ClickHouse; a refusal is a `valid: false` answer with the issues, never a throw (ADR-235).
 
 ```typescript
 describeLangWatchQLStatement(input: Readonly<{ projectId: string; sql: string }>): Promise<LangWatchQLStatementDescription>;
@@ -266,6 +266,14 @@ What the PROJECT itself may see, with nobody asking — the protections a job ju
 
 ```typescript
 resolveProjectProtections(input: Readonly<{ projectId: string }>): Promise<LangWatchQLProtections>;
+```
+
+#### `resolveSavedBackgroundQueryProtections`
+
+The project's own view without the tools gate, only for a saved alert, automation or online evaluation running in the background, never a query a person sends, previews or saves. Temporary: remove once background runs apply the tools gate.
+
+```typescript
+resolveSavedBackgroundQueryProtections(input: Readonly<{ projectId: string }>): Promise<LangWatchQLProtections>;
 ```
 
 #### `savedWorkbenchChartPlatformUrl`

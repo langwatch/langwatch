@@ -142,6 +142,9 @@ class FakeInputsResolution {
   resolveInputs = vi.fn(
     async (input: { tenantId: string; inputs: Record<string, unknown> }) => input.inputs,
   );
+  resolveInputsForBackgroundJob = vi.fn(
+    async (input: { tenantId: string; inputs: Record<string, unknown> }) => input.inputs,
+  );
 }
 
 class FakeMonitorPerformanceRepository extends MonitorPerformanceRepository {
@@ -501,7 +504,7 @@ describe("EvaluationService", () => {
       const repository = new FakeRepository();
       await repository.upsert({ data: { ...run, inputs: marker } });
       const inputResolution = new FakeInputsResolution();
-      inputResolution.resolveInputs.mockResolvedValue(resolved);
+      inputResolution.resolveInputsForBackgroundJob.mockResolvedValue(resolved);
       return EvaluationService.create({
         repository,
         execution: new FakeExecution(),

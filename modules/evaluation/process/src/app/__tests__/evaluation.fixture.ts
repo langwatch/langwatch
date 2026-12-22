@@ -35,11 +35,11 @@ import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
 import { MemoryLangevalsChannel } from "../../channels/memory/memory.langevals.channel.ts";
 import { evaluationProcessModule } from "../../evaluation.module.ts";
 import { EvaluationProcessingStoresAdapter } from "../../eventing/evaluation-processing-stores.pipeline.ts";
+import type { StoredInputsResolution } from "../../features/batch/services/evaluation-batch-item-inputs.service.ts";
 import type { EvaluatorEnvironmentService } from "../../features/evaluators/services/evaluator-environment.service.ts";
 import { LangevalsClusteringService } from "../../features/evaluators/services/langevals-clustering.service.ts";
 import { LangevalsPiiDetectionService } from "../../features/evaluators/services/langevals-pii-detection.service.ts";
 import type { EvaluationExecutionService } from "../../features/execution/services/evaluation-execution.service.ts";
-import type { EvaluationInputsOffloadService } from "../../features/execution/services/evaluation-inputs-offload.service.ts";
 import type { EvaluationRepositories } from "../../repositories/evaluation.repositories.ts";
 import type { EvaluationRetentionLookup } from "../../repositories/evaluation.repository.ts";
 import { MemoryEvaluationRepositories } from "../../repositories/memory/memory.evaluation.repositories.ts";
@@ -137,8 +137,15 @@ class PlatformDefaultRetention implements EvaluationRetentionLookup {
   }
 }
 
-class PassThroughInputsResolution implements Pick<EvaluationInputsOffloadService, "resolveInputs"> {
+class PassThroughInputsResolution implements StoredInputsResolution {
   async resolveInputs(input: {
+    tenantId: string;
+    inputs: Record<string, unknown>;
+  }): Promise<Record<string, unknown>> {
+    return input.inputs;
+  }
+
+  async resolveInputsForBackgroundJob(input: {
     tenantId: string;
     inputs: Record<string, unknown>;
   }): Promise<Record<string, unknown>> {

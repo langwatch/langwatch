@@ -142,10 +142,9 @@ export class EvaluationService {
     const run = await this.findRunByEvaluationId(input);
     if (run === null || run.inputs === null) return {};
     // A batch item read that failed is thrown, so the job retries rather than writing no inputs.
-    const inputs = await this.options.inputResolution.resolveInputs({
+    const inputs = await this.options.inputResolution.resolveInputsForBackgroundJob({
       tenantId: input.tenantId,
       inputs: run.inputs,
-      onReadFailure: "throw",
     });
 
     // An offload that could not be read back is gone, not a set of variables.

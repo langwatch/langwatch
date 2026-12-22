@@ -180,7 +180,7 @@ export interface AnalyticsApi {
     input: LangWatchQLValidationInput,
   ): Promise<LangWatchQLAcceptedStatement>;
   /**
-   * Judges a stored statement as the project's own jobs run it, then describes it: its view, its
+   * Judges a stored statement under the project's own view, then describes it: its view, its
    * WHERE's top-level AND chain and its projection. Parse only, no ClickHouse; a refusal is a
    * `valid: false` answer with the issues, never a throw (ADR-235).
    */
@@ -268,6 +268,14 @@ export interface AnalyticsApi {
    * session nor a credential to resolve.
    */
   resolveProjectProtections(
+    input: Readonly<{ projectId: string }>,
+  ): Promise<LangWatchQLProtections>;
+  /**
+   * The project's own view without the tools gate, only for a saved alert, automation or online
+   * evaluation running in the background, never a query a person sends, previews or saves.
+   * Temporary: remove once background runs apply the tools gate.
+   */
+  resolveSavedBackgroundQueryProtections(
     input: Readonly<{ projectId: string }>,
   ): Promise<LangWatchQLProtections>;
   /** The deep link back to the Workbench editor for a saved chart in this project. */

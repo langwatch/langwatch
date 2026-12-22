@@ -25,6 +25,10 @@ import {
   TestDispatchErrors,
 } from "../../../../__tests__/fixtures/graph-activity.fixture.ts";
 import {
+  refuseHiddenTools,
+  TOOLS_RESTRICTED_PROJECT,
+} from "../../../../__tests__/fixtures/tools-restricted-project.fixture.ts";
+import {
   createTestSlackDestinations,
   fixedQueryFlag,
   followUpMonitor,
@@ -246,14 +250,10 @@ describe("ValueAlertEvaluatorService", () => {
   function evaluator() {
     const analytics = createApiFixture<AnalyticsApi>({
       resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
-      resolveProjectProtections: async () => ({
-        catalogue: { permissions: [] },
-        canSeeCosts: true,
-        canSeeCapturedInput: true,
-        canSeeCapturedOutput: true,
-      }),
+      ...TOOLS_RESTRICTED_PROJECT,
       executeLangWatchQL: async (input) => {
         executed.push(input);
+        refuseHiddenTools(input.protections);
         if (refusal) throw refusal;
         return {
           columns: [],
@@ -353,6 +353,16 @@ describe("ValueAlertEvaluatorService", () => {
     expect(await incidents.findOpen({ projectId: PROJECT, triggerId: "trigger-1" })).toEqual([
       expect.objectContaining({ groupKey: groupKey("gpt-5") }),
     ]);
+  });
+
+  /** @scenario "A saved value alert keeps running in a project that restricts tool calls" */
+  it("fires on a query that reads tool calls while the project restricts them", async () => {
+    const query = QUERY.replace("Passed = 0", "position(Details, 'refund') > 0");
+    store.triggers.set("trigger-1", valueTrigger({ query }));
+    rows = [{ Model: "gpt-5", value: 0.5, n: 20 }];
+
+    expect(await check()).toMatchObject({ status: "fired" });
+    expect(executed[0]?.sql).toContain("Details");
   });
 
   /** @scenario "A value made of fewer than minResults results is recorded as not enough results and keeps the open incident" */

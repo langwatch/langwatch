@@ -233,6 +233,15 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
     And system instructions stay on the input gate
 
   @unit
+  Scenario: A saved query's background run is not held back by the tools category
+    Given a project whose data privacy policy restricts only the tools content category
+    When a saved alert, automation or online evaluation runs its query in the background
+    Then a column or function that carries tool calls executes, and its trace reads show them
+    And the same statement is refused when a member, an API key or an Instant Eval run sends it
+    And it is refused when it is described, as a save or a preview does
+    And a project that restricts input or output still refuses the background run
+
+  @unit
   Scenario: A pre-aggregated view declares that its rows merge rather than supersede
     Given the LangWatchQL analytics schema catalog
     When a view whose source aggregates is inspected

@@ -1453,7 +1453,7 @@ export class AnalyticsModule
     return this.#dependencies.langWatchQL.validate(input);
   }
 
-  /** Judged with the project's own protections, as the job that runs the statement is. */
+  /** Judged with the project's own protections, tools gate included: this is no background run. */
   async describeLangWatchQLStatement(
     input: Readonly<{ projectId: string; sql: string }>,
   ): Promise<LangWatchQLStatementDescription> {
@@ -1640,6 +1640,13 @@ export class AnalyticsModule
     input: Readonly<{ projectId: string }>,
   ): Promise<LangWatchQLProtections> {
     return this.#protections.resolveProjectProtections({ projectId: input.projectId });
+  }
+
+  /** The project's own view without the tools gate, for a saved query's background run only. */
+  resolveSavedBackgroundQueryProtections(
+    input: Readonly<{ projectId: string }>,
+  ): Promise<LangWatchQLProtections> {
+    return this.#protections.resolveSavedBackgroundQueryProtections({ projectId: input.projectId });
   }
 
   /**

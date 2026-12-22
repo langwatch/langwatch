@@ -6,6 +6,7 @@ import type { LangWatchQLProtections } from "@langwatch/analytics-contract";
 import { ALL_PERMISSIONS } from "@langwatch/authorization";
 import { describe, expect, it } from "vitest";
 
+import { LWQL_APP_FUNCTION_CATALOG } from "../../features/app-functions/rules/langwatch-ql-app-function-catalog.rules.ts";
 import { EVERY_CATALOGUE_PERMISSION } from "../../services/__tests__/lwql-catalogue-access.fixture.ts";
 import { LangWatchQLCatalogShapesService } from "../../services/langwatch-ql-catalog-shapes.service.ts";
 import { LangWatchQLSchemaService } from "../../services/langwatch-ql-schema.service.ts";
@@ -132,6 +133,23 @@ describe("given a caller whose project restricts only the tools content category
 
       expect(heldLwqlGates(withoutCategories).has("tools")).toBe(true);
     });
+  });
+});
+
+describe("given every column and function gated on tools", () => {
+  /** @scenario "A saved query's background run is not held back by the tools category" */
+  it("is gated on input or output too, so hiding those still refuses a background run", () => {
+    const gated = [
+      ...LWQL_VIEW_CATALOG.flatMap((view) =>
+        view.columns.map(({ name, gates }) => ({ name: `${view.name}.${name}`, gates })),
+      ),
+      ...LWQL_APP_FUNCTION_CATALOG.map(({ name, gates }) => ({ name, gates })),
+    ].filter(({ gates }) => gates.includes("tools"));
+
+    expect(gated.length).toBeGreaterThan(0);
+    expect(
+      gated.filter(({ gates }) => !gates.includes("input") && !gates.includes("output")),
+    ).toEqual([]);
   });
 });
 
