@@ -249,7 +249,7 @@ Permission `organization:view`. Credential `api_key`. Declared at `src/transport
 Answers at `/api/credits`, `/api/v1/credits`; also, undocumented, `/api/credits/2026-08-07`, `/api/v1/credits/2026-08-07`, `/api/credits/latest`, `/api/v1/credits/latest`.
 
 ```typescript
-type Response = z.infer<typeof creditsApiReadSchema>; // ../contract/src/credits.ts:185
+type Response = z.infer<typeof creditsApiReadSchema>; // ../contract/src/credits.ts:184
 ```
 
 ## tRPC transport
