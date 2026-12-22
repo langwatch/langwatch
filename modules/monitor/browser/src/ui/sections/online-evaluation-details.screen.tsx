@@ -468,6 +468,7 @@ export default function OnlineEvaluationDetailsScreen() {
               reason={data.autoPausedReason}
               canManage={canManage}
               onResume={() => toggle.setEnabled({ id: data.id, enabled: true })}
+              onNavigate={(to) => host.navigate(to)}
             />
           )}
 

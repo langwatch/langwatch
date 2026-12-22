@@ -1030,6 +1030,13 @@ const registry = {
       "If it persists, check the LangWatch status page or contact support",
     ],
   },
+  evaluation_response_timeout: {
+    tips: [
+      "Send the header `Accept: text/event-stream`: the answer then stays open with a keepalive every 25 seconds until the judge finishes",
+      "To grade traces you already send to LangWatch, set the evaluator up as an online evaluation instead of calling it inline",
+    ],
+    docsPath: "/evaluations/online-evaluation/overview",
+  },
   evaluator_input_too_large: {
     tips: [
       "Shorten the input sent to this evaluator; the payload exceeded the evaluator's size limit",

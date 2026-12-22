@@ -69,6 +69,19 @@ function judgeProviderUnavailable({
   });
 }
 
+/** The fields a refused verdict broke, e.g. a label outside the categories; names, never values. */
+function schemaRefusalOf({
+  failure,
+  error,
+}: {
+  failure: EvaluatorFailure;
+  error: AiCallFailedError;
+}): string {
+  if (failure.cause !== "evaluator_no_verdict") return "";
+  const fields = /tool schema accepts \((.+)\)$/.exec(error.originalErrorMessage)?.[1];
+  return fields ? ` What the judge got wrong: ${fields}.` : "";
+}
+
 /** The error result a failed judge call records, or the retryable refusal a queued one throws. */
 function judgeCallFailure({
   error,
@@ -91,7 +104,7 @@ function judgeCallFailure({
     "The LLM judge's model call failed",
   );
   const named = failure.cause === "evaluator_error" ? "The judge model call failed." : failure.hint;
-  const details = `${named} (reference ${reference})`;
+  const details = `${named}${schemaRefusalOf({ failure, error })} (reference ${reference})`;
   return { status: "error", error_type: "JudgeCallFailed", details, traceback: [] };
 }
 
