@@ -105,7 +105,7 @@ export function TemplateCard({
             </Text>
             {sectionNamesOf(template).map((name) => (
               <Badge key={name} size="sm" variant="outline" colorPalette="gray">
-                {name}
+                <Marked text={name} search={search} />
               </Badge>
             ))}
           </HStack>

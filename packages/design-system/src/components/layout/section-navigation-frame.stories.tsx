@@ -250,6 +250,43 @@ export const WithCounts: Story = {
   },
 };
 
+/** A catalogue people browse: 14px entries with icons, long names wrapping, never cut off. */
+export const Large: Story = {
+  args: {
+    label: "Templates",
+    header: header("All templates"),
+    size: "lg",
+    showIcons: true,
+    links: [{ label: "All templates", href: "/templates", icon: <Folder size={16} />, badge: 14 }],
+    groups: [
+      {
+        label: "Your use case",
+        links: [
+          {
+            label: "Customer support agent",
+            href: "/templates/support",
+            icon: <Users size={16} />,
+            badge: 7,
+          },
+          {
+            label: "Regulated financial assistant",
+            href: "/templates/financial",
+            icon: <KeyRound size={16} />,
+            badge: 6,
+          },
+          {
+            label: "Security",
+            href: "/templates/security",
+            icon: <ShieldCheck size={16} />,
+            badge: 6,
+          },
+        ],
+      },
+    ],
+    activeHref: "/templates",
+  },
+};
+
 /** Folded to its icons: each entry keeps its label as its name and title. */
 export const Collapsed: Story = {
   args: { ...RowActionsAndFooter.args, collapsed: true },

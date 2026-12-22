@@ -4,7 +4,8 @@ Feature: Start an online evaluation from templates
   editor, unsaved, so the member sees what it does before turning it on; "Skip, build your own"
   opens the empty editor. The API's Turn on creates one evaluator and one online evaluation per
   template, with the defaults: every match and a 1 USD daily cap each. A template whose query
-  names a span is filled with the one span name the project has sent in the last 7 days. ADR-265.
+  names a span needs the caller to name it; the editor offers the names sent in the last 7 days.
+  ADR-265.
 
   Background:
     Given a project with release_online_evaluations_editor on
@@ -77,12 +78,6 @@ Feature: Start an online evaluation from templates
     Given the project's spans cannot be read
     When the span names for the slot are asked for
     Then the request fails, so the editor offers Retry rather than saying no spans were sent
-
-  @unit
-  Scenario: A ticked template that needs a span fills it only when one span name fits
-    When Turn on reads a ticked template that needs a span
-    Then with exactly one span name seen it turns on with that name
-    And with none or several it opens in the editor instead
 
   @integration
   Scenario: The gallery lists templates by use case, Security among them

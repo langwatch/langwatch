@@ -90,11 +90,3 @@ export interface MonitorTemplateSpanNamesSchema extends Named<
 export const monitorTemplateSpanNamesSchema: MonitorTemplateSpanNamesSchema =
   monitorTemplateSpanNamesSchemaDefinition;
 export type MonitorTemplateSpanNames = z.infer<typeof monitorTemplateSpanNamesSchema>;
-
-/** What a ticked template that names a span turns on with: the one name seen, else the editor. */
-export function templateSpanPickOf(
-  names: readonly Readonly<{ name: string }>[],
-): Readonly<{ kind: "fill"; span: string }> | Readonly<{ kind: "open_editor" }> {
-  const [only, ...rest] = names;
-  return only && rest.length === 0 ? { kind: "fill", span: only.name } : { kind: "open_editor" };
-}

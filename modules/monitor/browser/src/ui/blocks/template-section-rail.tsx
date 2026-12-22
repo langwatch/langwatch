@@ -1,4 +1,8 @@
-import { Box, HStack, Stack, Text, chakra } from "@langwatch/design-system/primitives";
+import { Box } from "@langwatch/design-system/primitives";
+import {
+  SectionNavigationRail,
+  type SectionNavigationLink,
+} from "@langwatch/design-system/section-navigation-frame";
 /**
  * The gallery's left rail: All templates, then each use case with Security last, one list, each
  * entry with its own icon and colour and the count of templates under it.
@@ -36,120 +40,63 @@ const SECTION_LOOKS: Readonly<Record<GallerySection, { icon: LucideIcon; palette
   security: { icon: ShieldCheck, palette: "red" },
 };
 
-const EntryButton = chakra("button");
-
-function RailEntry({
-  entry,
-  isActive,
-  onPick,
-}: {
-  entry: GallerySectionEntry;
-  isActive: boolean;
-  onPick: (section: GallerySection) => void;
-}) {
-  const { icon: Icon, palette } = SECTION_LOOKS[entry.section];
+function SectionIcon({ section }: { section: GallerySection }) {
+  const { icon: Icon, palette } = SECTION_LOOKS[section];
   return (
-    <EntryButton
-      type="button"
-      onClick={() => onPick(entry.section)}
-      aria-current={isActive ? "true" : undefined}
-      data-testid={`template-section-${entry.section}`}
+    <Box
+      colorPalette={palette}
+      bg="colorPalette.subtle"
+      color="colorPalette.fg"
+      borderRadius="md"
+      width="28px"
+      height="28px"
       display="flex"
       alignItems="center"
-      gap={2.5}
-      minHeight="40px"
-      flexShrink={0}
-      paddingX={2}
-      paddingY={1.5}
-      borderRadius="lg"
-      borderWidth="1px"
-      borderColor={isActive ? "border" : "transparent"}
-      bg={isActive ? "bg.panel" : "transparent"}
-      boxShadow={isActive ? "xs" : "none"}
-      color={isActive ? "fg" : "fg.muted"}
-      fontWeight={isActive ? "medium" : "normal"}
-      textAlign="start"
-      cursor="pointer"
-      transition="background-color 0.15s ease-out, color 0.15s ease-out"
-      _hover={{ color: "fg", bg: isActive ? "bg.panel" : "bg.muted" }}
-      _focusVisible={{ outline: "2px solid", outlineColor: "orange.focusRing" }}
+      justifyContent="center"
+      aria-hidden
     >
-      <Box
-        colorPalette={palette}
-        bg="colorPalette.subtle"
-        color="colorPalette.fg"
-        borderRadius="md"
-        width="28px"
-        height="28px"
-        display="flex"
-        alignItems="center"
-        justifyContent="center"
-        flexShrink={0}
-        aria-hidden
-      >
-        <Icon size={16} />
-      </Box>
-      <Text as="span" textStyle="sm" flex={1} minWidth={0} lineHeight="1.3">
-        {entry.label}
-      </Text>
-      <Text as="span" textStyle="xs" color="fg.subtle" fontVariantNumeric="tabular-nums">
-        {entry.count}
-      </Text>
-    </EntryButton>
+      <Icon size={16} />
+    </Box>
   );
 }
 
+function sectionHrefOf({ base, section }: { base: string; section: GallerySection }): string {
+  return section === "all" ? base : `${base}?use=${section}`;
+}
+
 export function TemplateSectionRail({
+  base,
   entries,
   section,
   onPick,
 }: {
+  /** The gallery's address; each entry links to it with its use case. */
+  base: string;
   entries: readonly GallerySectionEntry[];
   section: GallerySection;
   onPick: (section: GallerySection) => void;
 }) {
+  const linkOf = (entry: GallerySectionEntry): SectionNavigationLink => ({
+    label: entry.label,
+    href: sectionHrefOf({ base, section: entry.section }),
+    icon: <SectionIcon section={entry.section} />,
+    badge: entry.count,
+    testId: `template-section-${entry.section}`,
+  });
   const [all, ...rest] = entries;
+  const bySectionHref = new Map(
+    entries.map((entry) => [sectionHrefOf({ base, section: entry.section }), entry.section]),
+  );
   return (
-    <Box
-      as="nav"
-      aria-label="Templates navigation"
-      width={{ base: "full", md: "264px" }}
-      flexShrink={0}
-      bg="bg.subtle"
-      borderRightWidth={{ base: 0, md: "1px" }}
-      borderBottomWidth={{ base: "1px", md: 0 }}
-      borderColor="border"
-      overflow="auto"
-      paddingX={3}
-      paddingY={4}
-    >
-      <Stack direction={{ base: "row", md: "column" }} gap={1}>
-        {all ? <RailEntry entry={all} isActive={section === all.section} onPick={onPick} /> : null}
-        <HStack
-          display={{ base: "none", md: "flex" }}
-          paddingX={2}
-          paddingTop={4}
-          paddingBottom={1}
-        >
-          <Text
-            textStyle="xs"
-            fontWeight="medium"
-            color="fg.muted"
-            textTransform="uppercase"
-            letterSpacing="0.03em"
-          >
-            Your use case
-          </Text>
-        </HStack>
-        {rest.map((entry) => (
-          <RailEntry
-            key={entry.section}
-            entry={entry}
-            isActive={section === entry.section}
-            onPick={onPick}
-          />
-        ))}
-      </Stack>
-    </Box>
+    <SectionNavigationRail
+      label="Templates"
+      showTitle={false}
+      size="lg"
+      showIcons
+      links={all ? [linkOf(all)] : []}
+      groups={[{ label: "Your use case", links: rest.map(linkOf) }]}
+      activeHref={sectionHrefOf({ base, section })}
+      onNavigate={(href) => onPick(bySectionHref.get(href) ?? "all")}
+    />
   );
 }

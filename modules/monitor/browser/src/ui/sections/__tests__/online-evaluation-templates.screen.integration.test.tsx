@@ -277,7 +277,7 @@ describe("given a project with the online evaluation editor on", () => {
 
       const rail = screen.getByRole("navigation", { name: "Templates navigation" });
       const entries = within(rail)
-        .getAllByRole("button")
+        .getAllByRole("link")
         .map((entry) => entry.getAttribute("data-testid"));
       expect(entries).toEqual([
         "template-section-all",
@@ -290,7 +290,7 @@ describe("given a project with the online evaluation editor on", () => {
         "template-section-sales",
         "template-section-security",
       ]);
-      for (const entry of within(rail).getAllByRole("button")) {
+      for (const entry of within(rail).getAllByRole("link")) {
         expect(entry.querySelector("svg")).not.toBeNull();
       }
       expect(shownCards()).toHaveLength(TEMPLATES.length);

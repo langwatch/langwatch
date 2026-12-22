@@ -149,6 +149,7 @@ function TemplateGallery({ projectId, projectSlug }: { projectId: string; projec
   return (
     <Flex flex={1} minHeight={0} width="full" direction={{ base: "column", md: "row" }}>
       <TemplateSectionRail
+        base={`${listHref}/templates`}
         entries={entries}
         section={section}
         onPick={(picked) => {
