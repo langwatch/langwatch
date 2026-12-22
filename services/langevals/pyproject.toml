@@ -67,17 +67,18 @@ packages = ["langevals"]
 
 [tool.uv]
 exclude-newer = "7 days"
-# Emergency exception: sqlalchemy 2.0.59 (GHSA-R8F3-R58R-X62G, published 2026-12-04T21:49Z),
-# temporary, remove after 2026-12-11.
 # Temporary security exception: litellm 1.112.9 fixes GHSA-6g5v-v6mm-qqfv
 # (CVSS 9.9) plus GHSA-9wxp-g93x-vmcv, GHSA-p8hg-wgxh-3m7x and GHSA-w3rf-r5cc-8jcg;
 # it was published 2026-12-18T03:44Z, inside the 7-day window above. It is
 # admitted up to a fixed date, and the litellm override below caps it under
 # 1.113, so no newer litellm slips in (dev/docs/best_practices/dependency-age-gates.md).
 # temporary security exception, remove after 2026-12-25 (and the <1.113 cap with it)
-exclude-newer-package = { litellm = "2026-12-18T04:00:00Z", sqlalchemy = false, urllib3 = false }
+exclude-newer-package = { litellm = "2026-12-18T04:00:00Z", urllib3 = false }
 # uv 0.9.25+ supports the exclude-newer-package emergency exceptions (dev/docs/best_practices/dependency-age-gates.md).
 required-version = ">=0.9.25"
+# langchain-community is archived and will never fix CVE-2026-72848. ragas declares it
+# but only imports it inside try/except, so it is left out of the resolution.
+exclude-dependencies = ["langchain-community"]
 override-dependencies = [
   # Security floor: fastapi 0.157.0 fixes GHSA-f56c-v883-vx8r.
   "fastapi>=0.157.0",
@@ -88,11 +89,6 @@ override-dependencies = [
   "langchain-core>=1.2.22",
   "langchain-openai>=1.1.14",
   "langchain-text-splitters>=1.1.2",
-  # langchain-community stays on 0.3.x, which is compatible with core 1.x by
-  # declaration and in practice. It is capped below 0.4 because 0.4.0 moved the
-  # vertexai integrations out; ragas 0.4.4 imports them optionally, so lifting the
-  # cap is possible but not exercised here. No advisory currently affects it.
-  "langchain-community>=0.3.31,<0.4",
   # security: GHSA-f4xh-w4cj-qxq8 — LangSmith SDK TracingMiddleware arbitrary
   # server-side file read; patched in 0.8.18.
   "langsmith>=0.8.18",
@@ -185,6 +181,7 @@ constraint-dependencies = [
   "markdown>=3.11.4", # CVE-2019-25781: quadratic link-bracket parsing covering 3.0-3.11.2, fixed in 3.11.4 (#798)
   "websockets>=17.4", # GHSA-6m5v-9gmr-5665 covering <17.4
   "pydantic>=2.14.2", # CVE-2026-133424, CVE-2026-133426, CVE-2026-133428 and CVE-2026-133429, fixed in 2.14.0 and 2.14.2
+  "pyyaml>=6.0.5", # CVE-2026-142207 covering <=6.0.4
 ]
 
 [tool.uv.workspace]
