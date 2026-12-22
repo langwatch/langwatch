@@ -359,12 +359,15 @@ export function translateMetric({
   index,
   key,
   subkey,
+  evaluationRows,
 }: {
   metric: string;
   aggregation: AggregationTypes;
   index: number;
   key?: string;
   subkey?: string;
+  /** A predicate on the joined evaluation row that every evaluation metric also requires. */
+  evaluationRows?: string;
 }): MetricTranslation {
   if (!isKnownMetricKey(metric)) {
     throw unknownMetricError(index);
@@ -392,6 +395,7 @@ export function translateMetric({
       alias,
       requiredJoins,
       evaluatorId: key,
+      evaluationRows,
     });
   }
 
@@ -725,12 +729,14 @@ function translateEvaluationMetric({
   alias,
   requiredJoins,
   evaluatorId,
+  evaluationRows,
 }: {
   metric: EvaluationMetricKey;
   aggregation: AggregationTypes;
   alias: string;
   requiredJoins: CHTable[];
   evaluatorId?: string;
+  evaluationRows?: string;
 }): MetricTranslation {
   requiredJoins.push("evaluation_runs");
   const es = tableAliases.evaluation_runs;
@@ -743,6 +749,7 @@ function translateEvaluationMetric({
     evaluatorCondition = `${es}.EvaluatorId = {${evalIdParam}:String}`;
     params[evalIdParam] = evaluatorId;
   }
+  if (evaluationRows) evaluatorCondition = `${evaluatorCondition} AND ${evaluationRows}`;
 
   switch (metric) {
     case "evaluations.evaluation_score":
@@ -994,6 +1001,7 @@ export function translatePipelineAggregation({
   index,
   key,
   subkey,
+  evaluationRows,
 }: {
   metric: string;
   aggregation: AggregationTypes;
@@ -1002,6 +1010,7 @@ export function translatePipelineAggregation({
   index: number;
   key?: string;
   subkey?: string;
+  evaluationRows?: string;
 }): MetricTranslation {
   if (!isKnownMetricKey(metric)) {
     throw unknownMetricError(index);
@@ -1032,7 +1041,7 @@ export function translatePipelineAggregation({
   }
 
   // Get the inner metric translation
-  const innerMetric = translateMetric({ metric, aggregation, index, key, subkey });
+  const innerMetric = translateMetric({ metric, aggregation, index, key, subkey, evaluationRows });
 
   // Special handling for threads.average_duration_per_thread with pipeline
   // This requires a 3-level aggregation:

@@ -77,7 +77,7 @@ export function setup() {
   const { app } = createEvaluatorTestApp({ repository, permissions, workflows: store.api });
   const versions = EvaluatorWorkflowVersionService.create({
     repository,
-    workflows: store.api as Pick<WorkflowApi, "getById" | "getFields">,
+    workflows: store.api as Pick<WorkflowApi, "getFields">,
   });
   const createEvaluator = (workflowId = "workflow_1") =>
     app.create({
@@ -89,5 +89,10 @@ export function setup() {
       workflowId,
       caller: ada,
     });
-  return { app, store, repository, versions, createEvaluator };
+  /** A workflow evaluator a person pinned to the published version in the editor. */
+  const createPinned = async (workflowId = "workflow_1") => {
+    const created = await createEvaluator(workflowId);
+    return app.useWorkflowVersion({ id: created.id, projectId, caller: ada });
+  };
+  return { app, store, repository, versions, createEvaluator, createPinned };
 }

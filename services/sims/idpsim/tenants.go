@@ -7,6 +7,8 @@
 package idpsim
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -122,6 +124,10 @@ type Tenant struct {
 	keyVersion   int
 	previousKey  *rsa.PrivateKey
 	previousCert *x509.Certificate
+	// claudeKey signs Sign in with Claude's ES256 ID tokens, and claude holds
+	// the cases a test drives there (social_claude.go); Reset clears claude.
+	claudeKey *ecdsa.PrivateKey
+	claude    ClaudeSettings
 }
 
 // SetSamlpSubjects toggles Auth0-style SAML-brokered subject minting.
@@ -156,6 +162,10 @@ type authCode struct {
 	CodeChallenge string
 	ChallengeMeth string
 	ExpiresAt     time.Time
+	// Provider is the social provider that minted the code ("" for the
+	// tenant's own OIDC); AuthTime is when the person chose their account.
+	Provider string
+	AuthTime time.Time
 }
 
 // accessGrant is one issued access token.
@@ -209,6 +219,7 @@ func (t *Tenant) Reset() {
 	t.skew, t.lastAssertionID = 0, ""
 	t.amr = nil
 	t.emailVerified = ""
+	t.claude = ClaudeSettings{}
 }
 
 // Users returns a snapshot of the tenant's users.
@@ -385,6 +396,9 @@ func newTenant(id int, externalBase string) (*Tenant, error) {
 	t.Cert, err = selfSignedCert(id, 1, key)
 	if err != nil {
 		return nil, fmt.Errorf("tenant %d: self-signing certificate: %w", id, err)
+	}
+	if t.claudeKey, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader); err != nil {
+		return nil, fmt.Errorf("tenant %d: generating the Claude signing key: %w", id, err)
 	}
 	t.seedUsers()
 	return t, nil

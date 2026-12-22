@@ -67,7 +67,7 @@ function suppliedMembers(
   });
 }
 
-function spine() {
+function spine({ usage = WORKFLOW_USAGE }: { usage?: GatewayProviderUsage } = {}) {
   // ProjectApi is another module's contract and project-process has no testing entry.
   const projects = createApiFixture<ProjectApi>({
     findWithTeam: async (id) => (id === PROJECT.id ? PROJECT : null),
@@ -114,23 +114,23 @@ function spine() {
       ref: {
         processName: GATEWAY_DEBITS_PROCESS_NAME,
         projectId: PROJECT.id,
-        processKey: WORKFLOW_USAGE.requestId,
+        processKey: usage.requestId,
       },
     });
   const debitRows = () =>
     repositories.budgetSpend.recentEventsForBudget([PROJECT.id], PROJECT_BUDGET.id, 10);
-  const expectedAmountUsd = nanoUsdToDecimalString(
-    rating.rate({
-      model: WORKFLOW_USAGE.model,
-      usage: spendUsageSchema.parse(WORKFLOW_USAGE.usage),
-    }).costNanoUsd,
-  );
+  const expectedNanoUsd = rating.rate({
+    model: usage.model,
+    usage: spendUsageSchema.parse(usage.usage),
+  }).costNanoUsd;
+  const expectedAmountUsd = nanoUsdToDecimalString(expectedNanoUsd);
   return {
     eventing,
     service,
     spendEvents,
     debitMessages,
     debitRows,
+    expectedNanoUsd,
     expectedAmountUsd,
   };
 }
@@ -165,6 +165,64 @@ describe("given a platform call's usage written to the spend spine", () => {
       const rows = spendEvents.latestRows();
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ gatewayRequestId: WORKFLOW_USAGE.requestId });
+      await eventing.close();
+    });
+  });
+});
+
+/** The ids the two hand-off pipelines derive: per evaluation and model, per decision call. */
+const HANDED_OFF_USAGES: readonly GatewayProviderUsage[] = [
+  {
+    ...WORKFLOW_USAGE,
+    requestId: "evaluation:eval-1:openai/gpt-5-mini",
+    requestType: "evaluation",
+  },
+  {
+    ...WORKFLOW_USAGE,
+    requestId: "instant_eval_decision_model:call-1:openai/gpt-5-mini",
+    requestType: "instant_eval_decision_model",
+  },
+];
+
+/** The ledger as a caller sees it when the first write stores its row and the answer is lost. */
+function answerLostOnce(service: GatewayInternalProtocolService) {
+  let calls = 0;
+  return async (usage: GatewayProviderUsage) => {
+    const result = await service.recordProviderUsage(usage);
+    if (calls++ === 0) throw new Error("socket hang up after the write was stored");
+    return result;
+  };
+}
+
+describe("given a usage write that stored its row but answered the caller with an error", () => {
+  describe.each(HANDED_OFF_USAGES)("when the hand-off replays $requestType usage", (usage) => {
+    /** @scenario "A usage write stored before its answer was lost is one row when the hand-off replays it" */
+    it("keeps one ledger row, counts its cost once and debits its budget once", async () => {
+      const { eventing, service, spendEvents, debitMessages, debitRows, ...expected } = spine({
+        usage,
+      });
+      const ledger = answerLostOnce(service);
+
+      await expect(ledger(usage)).rejects.toThrow("socket hang up");
+      expect(spendEvents.latestRows()).toHaveLength(1);
+      for (let replay = 0; replay < 2; replay++) {
+        expect(await ledger(usage)).toEqual({ status: "recorded" });
+      }
+      const rows = spendEvents.latestRows();
+      expect(rows.map((row) => row.gatewayRequestId)).toEqual([usage.requestId]);
+      const total = await spendEvents.sumCostNanoUsdByRequestType({
+        tenantIds: [PROJECT.id],
+        requestType: usage.requestType,
+      });
+      expect(total).toBe(expected.expectedNanoUsd);
+      await vi.waitFor(async () => {
+        const messages = await debitMessages();
+        expect(messages.length).toBeGreaterThan(0);
+        expect(messages.every((message) => message.status === "dispatched")).toBe(true);
+      });
+
+      expect(await debitMessages()).toHaveLength(1);
+      expect((await debitRows()).map((row) => row.amountUsd)).toEqual([expected.expectedAmountUsd]);
       await eventing.close();
     });
   });

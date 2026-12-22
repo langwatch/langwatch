@@ -617,6 +617,13 @@ export const selfHostedInstantEvalOfferSchema = z.enum([
 ]);
 export type SelfHostedInstantEvalOffer = z.infer<typeof selfHostedInstantEvalOfferSchema>;
 
+/** A self-hosted organization's judge on LangWatch's model: available, or the popover's reason. */
+export const selfHostedJudgeAccessSchema = z.enum([
+  "available",
+  ...selfHostedInstantEvalOfferSchema.options,
+]);
+export type SelfHostedJudgeAccess = z.infer<typeof selfHostedJudgeAccessSchema>;
+
 /**
  * What the refusal popover offers an organization that may not judge: its own
  * switch (`enable`), a word with an organization admin (`ask_admin`), a word
