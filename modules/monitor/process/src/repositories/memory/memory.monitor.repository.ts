@@ -47,6 +47,14 @@ function clearedWhenSwitched(enabled: boolean | undefined) {
 /** A stored row: the monitor, plus the evaluator name a listing reads off it. */
 type StoredMonitor = Monitor & { evaluator: MonitorWithEvaluator["evaluator"] };
 
+/** The marks a write sets: the system-created mark cleared, preconditions after the query set. */
+function writtenMarks(input: { systemCreated?: false; preconditionsAfterQuery?: true }) {
+  return {
+    ...(input.systemCreated === false ? { systemCreated: false } : {}),
+    ...(input.preconditionsAfterQuery ? { preconditionsAfterQuery: true } : {}),
+  };
+}
+
 export class MemoryMonitorRepository implements MonitorRepository {
   #rows: StoredMonitor[] = [];
   #evaluators: readonly Evaluator[] = [];
@@ -242,6 +250,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       slug: string;
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
+      preconditionsAfterQuery?: true;
     },
   ): Promise<Monitor> {
     const now = toDate(nowInstant());
@@ -272,6 +281,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       matchPlan: input.matchPlan ?? null,
       systemCreated: input.systemCreated ?? false,
       batchStartsAt: input.batchStartsAt ?? null,
+      preconditionsAfterQuery: input.preconditionsAfterQuery ?? false,
       createdAt: now,
       updatedAt: now,
     });
@@ -326,6 +336,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       row.query = input.query.statement;
       row.matchPlan = structuredClone(input.query.matchPlan);
       row.endRule = structuredClone(input.query.endRule);
+      row.preconditionsAfterQuery = true;
     }
     return true;
   }
@@ -337,6 +348,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       matchPlan?: MonitorMatchPlan | null;
       cappedUntil?: null;
       systemCreated?: false;
+      preconditionsAfterQuery?: true;
     },
   ): Promise<Monitor> {
     const row = this.#require(input);
@@ -368,7 +380,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
         : { threadIdleTimeout: input.threadIdleTimeout }),
       ...(input.evaluatorLabel === undefined ? {} : { evaluatorLabel: input.evaluatorLabel }),
       ...(input.actorId === undefined ? {} : { updatedById: input.actorId }),
-      ...(input.systemCreated === false ? { systemCreated: false } : {}),
+      ...writtenMarks(input),
       ...(input.query === undefined ? {} : { query: input.query }),
       ...(input.endRule === undefined ? {} : { endRule: input.endRule }),
       ...(input.schedule === undefined ? {} : { schedule: input.schedule }),

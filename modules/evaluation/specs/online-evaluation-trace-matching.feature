@@ -44,6 +44,14 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
     When the evaluation is prepared
     Then it is dropped because the preconditions were not met, recorded as the old path records it
     And a batch item, which carries no trace fields, is never checked against them
+    And this holds for a monitor the move gave its query, or saved by a write that names its preconditions
+
+  @unit
+  Scenario: An older query row keeps a match deciding alone
+    Given a trace-level monitor that had a query before the move, with preconditions no write named since
+    And a settled trace that meets every condition of the plan but not those preconditions
+    When the evaluation is prepared
+    Then it is judged, as a match decided alone before (ADR-239)
 
   @unit
   Scenario: Without the flag the preconditions decide

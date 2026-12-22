@@ -134,6 +134,11 @@ const monitorSchemaDefinition = z
     systemCreated: z.boolean().optional(),
     /** Where a batch-level evaluation's first window starts; the clock catches up from it. */
     batchStartsAt: z.date().nullish(),
+    /**
+     * Whether a query match still answers to the preconditions (ADR-271): set by the move and by a
+     * write that names them. Unset, a match decides alone (ADR-239). Never written by a caller.
+     */
+    preconditionsAfterQuery: z.boolean().optional(),
   })
   .strict();
 export interface MonitorSchema extends Named<typeof monitorSchemaDefinition> {}

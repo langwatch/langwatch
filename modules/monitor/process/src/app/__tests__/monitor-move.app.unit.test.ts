@@ -191,6 +191,34 @@ describe("a moved query after a later write", () => {
   );
 });
 
+describe("whether a query match answers to the preconditions", () => {
+  const olderQueryRow = () =>
+    harness({ editor: true, seed: movedMonitor({ preconditions: ORIGIN_IS_APPLICATION }) });
+
+  /** @scenario "A write that names the preconditions makes a query match answer to them" */
+  it("leaves an older query row unmarked on a patch that does not name them", async () => {
+    const { app, stored } = olderQueryRow();
+
+    await app.patch({ id: "monitor-moved", projectId: PROJECT, changes: { name: "Renamed" } });
+
+    expect((await stored())?.preconditionsAfterQuery).not.toBe(true);
+  });
+
+  /** @scenario "A write that names the preconditions makes a query match answer to them" */
+  it("marks it once a write names the preconditions", async () => {
+    const { app, stored } = olderQueryRow();
+
+    await app.patch({
+      id: "monitor-moved",
+      projectId: PROJECT,
+      changes: { preconditions: ORIGIN_IS_APPLICATION },
+    });
+    await app.patch({ id: "monitor-moved", projectId: PROJECT, changes: { name: "Renamed" } });
+
+    expect(await stored()).toMatchObject({ name: "Renamed", preconditionsAfterQuery: true });
+  });
+});
+
 describe("queryRunsAsPreconditions", () => {
   /** @scenario "A moved query runs as its preconditions while the editor flag is off" */
   it("holds only for the move's mapping of the monitor's own level, preconditions and idle timeout", () => {

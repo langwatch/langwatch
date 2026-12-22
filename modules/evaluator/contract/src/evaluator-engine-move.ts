@@ -13,19 +13,21 @@ export const EVALUATOR_ENGINE_MOVE_LEFT_REASONS = [
   "billing_would_change",
   "no_exact_engine",
   "no_move_defined",
-  /** Self-hosted: the release this install would roll back to cannot read the moved model id. */
-  "previous_release_cannot_read",
   /** The install cannot run the LangWatch PII model: no Enterprise licence or no model set up. */
   "pii_model_unavailable",
-  /** Instant Evals do not run for the project: no usable decision model on this install. */
-  "instant_unavailable",
+  /** Whether the project may run the PII model could not be read; the next pass asks again. */
+  "pii_access_unreadable",
 ] as const;
 export const evaluatorEngineMoveLeftReasonSchema = z.enum(EVALUATOR_ENGINE_MOVE_LEFT_REASONS);
 export type EvaluatorEngineMoveLeftReason = z.infer<typeof evaluatorEngineMoveLeftReasonSchema>;
 
-/** Left reasons a later run may clear (a licence, a model, an upgrade): the tenant stays open. */
+/** Left reasons a later run may clear (a licence or a model): the tenant stays open. */
 export const EVALUATOR_ENGINE_MOVE_WAITING_REASONS: ReadonlySet<EvaluatorEngineMoveLeftReason> =
-  new Set(["pii_model_unavailable", "instant_unavailable", "previous_release_cannot_read"]);
+  new Set(["pii_model_unavailable"]);
+
+/** Left reasons from a failed read: the tenant is held pending and the move retries on its own. */
+export const EVALUATOR_ENGINE_MOVE_UNREADABLE_REASONS: ReadonlySet<EvaluatorEngineMoveLeftReason> =
+  new Set(["pii_access_unreadable"]);
 
 export const EVALUATOR_ENGINE_MOVE_OUTCOMES = ["moved", "already_moved", "left"] as const;
 export type EvaluatorEngineMoveOutcome = (typeof EVALUATOR_ENGINE_MOVE_OUTCOMES)[number];

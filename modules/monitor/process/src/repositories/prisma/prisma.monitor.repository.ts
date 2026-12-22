@@ -133,6 +133,14 @@ function queryColumns(input: {
   };
 }
 
+/** The marks a write sets: the system-created mark cleared, preconditions after the query set. */
+function writtenMarks(input: { systemCreated?: false; preconditionsAfterQuery?: true }) {
+  return {
+    ...(input.systemCreated === false ? { systemCreated: false } : {}),
+    ...(input.preconditionsAfterQuery ? { preconditionsAfterQuery: true } : {}),
+  };
+}
+
 /** The monitor delegate, plus the raw read the batch clock makes across projects. */
 export type PrismaMonitorDatabase = Pick<PrismaClient, "monitor" | "$queryRaw">;
 
@@ -350,6 +358,7 @@ export class PrismaMonitorRepository
       slug: string;
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
+      preconditionsAfterQuery?: true;
     },
   ): Promise<Monitor> {
     const row = await this.prisma.monitor.create({
@@ -373,6 +382,7 @@ export class PrismaMonitorRepository
         updatedById: input.actorId ?? null,
         systemCreated: input.systemCreated ?? false,
         batchStartsAt: input.batchStartsAt ?? null,
+        preconditionsAfterQuery: input.preconditionsAfterQuery ?? false,
         ...queryColumns(input),
       },
     });
@@ -401,6 +411,7 @@ export class PrismaMonitorRepository
         evaluatorLabel: input.evaluatorLabel ?? null,
         createdById: input.createdById ?? null,
         updatedById: input.createdById ?? null,
+        preconditionsAfterQuery: input.preconditionsAfterQuery ?? false,
         ...queryColumns(input),
       },
     });
@@ -460,6 +471,7 @@ export class PrismaMonitorRepository
               query: query.statement,
               matchPlan: jsonOrNull(query.matchPlan),
               endRule: jsonOrNull(query.endRule),
+              preconditionsAfterQuery: true,
             }
           : {}),
       },
@@ -474,6 +486,7 @@ export class PrismaMonitorRepository
       matchPlan?: MonitorMatchPlan | null;
       cappedUntil?: null;
       systemCreated?: false;
+      preconditionsAfterQuery?: true;
     },
   ): Promise<Monitor> {
     const row = await whenPresent(input.id, () =>
@@ -497,7 +510,7 @@ export class PrismaMonitorRepository
             : {}),
           ...(input.evaluatorLabel !== undefined ? { evaluatorLabel: input.evaluatorLabel } : {}),
           ...(input.actorId !== undefined ? { updatedById: input.actorId } : {}),
-          ...(input.systemCreated === false ? { systemCreated: false } : {}),
+          ...writtenMarks(input),
           ...queryColumns(input),
           slug: input.slug,
         },

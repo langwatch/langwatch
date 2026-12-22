@@ -54,13 +54,11 @@ import {
 import { preconditionMatchInputSchema } from "@langwatch/evaluator-contract/evaluation-types";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ValidationError } from "@langwatch/handled-error";
-import { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { generate } from "@langwatch/ksuid";
 import { ModelNotConfiguredError, ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
 import type { Trace } from "@langwatch/trace-contract";
-import { loadReleaseBaseline } from "@langwatch/upgrade/manifest";
 import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 
@@ -167,8 +165,6 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     flags: FeatureFlagApi,
     /** Whether the PII model runs for a project, which the upgrade's PII evaluator move asks. */
     privacy: DataPrivacyApi,
-    /** Whether LangWatch Instant runs here, which the language detection move asks. */
-    instantJudge: InstantEvalJudgeApi,
   };
 
   static create(setup: EvaluatorSetup): EvaluatorModule {
@@ -240,14 +236,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       }),
       engineMoves: EvaluatorEngineMoveService.create({
         repository: repositories.evaluators,
-        modelProviders: dependencies.modelProviders,
         projects: dependencies.projects,
         flags: dependencies.flags,
         privacy: dependencies.privacy,
-        instantJudge: dependencies.instantJudge,
-        upgradeHistory: repositories.upgradeHistory,
         isSaas: config.isSaas,
-        oldestSupportedRelease: () => loadReleaseBaseline().release,
       }),
     });
   }

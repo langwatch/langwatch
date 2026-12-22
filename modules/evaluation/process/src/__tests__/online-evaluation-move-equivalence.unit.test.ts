@@ -88,7 +88,9 @@ function monitorWith(input: { moved: boolean }) {
       mapping: { question: { source: "input" }, answer: { source: "output" } },
       expansions: [],
     },
-    ...(input.moved ? { query: MONITOR_MOVED_QUERY, matchPlan: EVERY_TRACE_PLAN } : {}),
+    ...(input.moved
+      ? { query: MONITOR_MOVED_QUERY, matchPlan: EVERY_TRACE_PLAN, preconditionsAfterQuery: true }
+      : {}),
   });
 }
 

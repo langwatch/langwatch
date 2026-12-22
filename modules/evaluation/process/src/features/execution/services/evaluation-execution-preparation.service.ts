@@ -99,14 +99,20 @@ function resolvedVersionOf(monitor: Monitor): ResolvedEvaluatorVersion {
 export const PRECONDITIONS_NOT_MET = "Preconditions not met";
 
 /**
- * Whether a match still answers to the stored preconditions: every match the arriving trace or
- * conversation end makes, never a batch item, which carries no trace fields to check them on.
+ * Whether a match still answers to the stored preconditions: on a row the move or a write naming
+ * them marked (ADR-271), for a match the arriving trace or conversation end makes, never a batch
+ * item. An older query row keeps a match deciding alone (ADR-239).
  */
 function appliesPreconditions(input: {
   data: ExecuteEvaluationCommandData;
+  monitor: Monitor;
   match: EvaluationQueryMatch;
 }): boolean {
-  return input.match.kind === "matched" && !input.data.batch;
+  return (
+    input.monitor.preconditionsAfterQuery === true &&
+    input.match.kind === "matched" &&
+    !input.data.batch
+  );
 }
 
 /** Preconditions that hold for every trace without reading it. */
@@ -214,7 +220,7 @@ export class EvaluationExecutionPreparationService {
     }
 
     // A match answers to the stored preconditions too, as the old path does (ADR-271).
-    if (appliesPreconditions({ data, match }) || match.kind !== "matched") {
+    if (appliesPreconditions({ data, monitor, match }) || match.kind !== "matched") {
       if (!(await this.traceChecks.areMet({ data, monitor, spans }))) {
         return drop(PRECONDITIONS_NOT_MET);
       }
@@ -254,7 +260,10 @@ export class EvaluationExecutionPreparationService {
       return { kind: "reported-skip", details: match.reason, resolved: resolvedVersion };
     }
     if (match.kind !== "matched" || !match.variables) return null;
-    if (appliesPreconditions({ data, match }) && !isEmptyPreconditions(monitor.preconditions)) {
+    if (
+      appliesPreconditions({ data, monitor, match }) &&
+      !isEmptyPreconditions(monitor.preconditions)
+    ) {
       const spans = await this.traceChecks.spansOf(data);
       if (!(await this.traceChecks.areMet({ data, monitor, spans }))) {
         return { kind: "drop", reason: PRECONDITIONS_NOT_MET, resolved: resolvedVersion };

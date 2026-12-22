@@ -25,6 +25,7 @@ export const JUDGE = {
   settings: { model: "openai/gpt-5-mini", prompt: "Is the answer polite?" },
 };
 export const RAGAS = { evaluatorType: "ragas/faithfulness", settings: {} };
+export const PII = { evaluatorType: "presidio/pii_detection", settings: {} };
 
 export function monitorRow(overrides: Partial<Monitor> & { id: string }): Monitor {
   return monitorSchema.parse({
@@ -58,9 +59,11 @@ export async function harness(
     editor?: boolean;
     evaluatorApi?: (real: EvaluatorApi) => EvaluatorApi;
     repository?: (memory: MemoryMonitorRepository) => MonitorRepository;
+    /** Whether a project may run the PII model, or a read that fails; available unless said. */
+    piiAccess?: NonNullable<Parameters<typeof evaluatorOverMemory>[0]>["piiAccess"];
   } = {},
 ) {
-  const real = evaluatorOverMemory();
+  const real = evaluatorOverMemory(input.piiAccess ? { piiAccess: input.piiAccess } : {});
   for (const [id, config] of Object.entries(input.evaluators ?? {})) {
     await real.create({
       id,
@@ -98,8 +101,8 @@ export async function harness(
 export const itemOf = (items: readonly MonitorMoveItem[], monitorId: string) =>
   items.find((item) => item.monitorId === monitorId);
 
-/** The real evaluator module, with lingua's move written as the evaluator step writes it. */
-export function withLinguaMove(real: EvaluatorApi): EvaluatorApi {
+/** The real evaluator module, with one evaluator moved onto another type by its engine move. */
+export function withTypeChangingMove(real: EvaluatorApi): EvaluatorApi {
   return new Proxy(real, {
     get(target, property) {
       if (property !== "moveToEngines") return bound(target, property);

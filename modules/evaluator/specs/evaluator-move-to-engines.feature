@@ -25,63 +25,23 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     When the move runs
     Then a new version keeps the same config and stores the specialised engine naming the type
 
-  @unit
-  Scenario: Language detection checking input against output becomes a decision model question
-    Given a "lingua/language_detection" evaluator checking that the output matches the input language
-    And the project runs Instant Evals on LangWatch Instant
-    When the move runs
-    Then the new version is a "langevals/llm_boolean" judge on "langwatch/instant-preview"
-    And it asks "Is the output written in the same language as the input?"
-    And it stores the decision engine with a pass/fail result
-
-  @unit
-  Scenario: Language detection expecting one language asks for that language by name
-    Given a "lingua/language_detection" evaluator expecting the output in "FR"
-    When the move runs
-    Then the new version asks "Is the output written in French?"
-    And every language code the catalogue offers has an English name
-
-  @unit
-  Scenario: Language detection uses the project's own decision model when it has one
-    Given a project whose Instant Evals run on its own decision model
-    When the move runs on its language detection evaluator
-    Then the new version names that decision model
-
-  @unit
-  Scenario: A version the move writes for language detection runs on Instant Evals
-    Given the version the move wrote for a language detection evaluator
-    Then it parses with the evaluator schemas
-    And its model is a decision model, which Instant Evals answers
-
   # --- What stays ---
 
   @unit
-  Scenario: Language detection stays where Instant Evals do not run
-    Given a project with no decision model, whose own decision model cannot run, or on an install where LangWatch Instant is not set up
-    When the move runs on its language detection evaluator
-    Then the evaluator is left with reason "instant_unavailable" and nothing is written
-    And the organization ends migrated with no hold, the reason in its report
-    And a later run moves it once Instant Evals run for the project
-
-  @unit @integration
-  Scenario: Self-hosted keeps language detection while its previous release cannot read the moved model id
-    Given a self-hosted install whose upgrade ledger says it would roll back to a release older than 3.29.0, the first to read "langwatch/instant-preview"
-    When the move runs on its language detection evaluator
-    Then the evaluator is left with reason "previous_release_cannot_read" and nothing is written
-    And the organization ends migrated with no hold, the reason in its report
-    And an install whose previous release is 3.29.0 or later moves it
-    And the release being installed is never the rollback target
-    And when the ledger records no release below it, or cannot be read, the oldest supported release decides
-    And the whole ledger is read, and one too long to read to its end counts as unreadable
-    And a later run moves it once the install upgraded past a release that reads the id
-    And Cloud, whose previous release reads the id, moves it
+  Scenario: Language detection stays where it runs today
+    Given a "lingua/language_detection" evaluator, with any settings
+    When the move runs
+    Then the evaluator is left with reason "no_exact_engine" and nothing is written
+    # It skips texts under min_words or under its threshold, and combines expected_language
+    # with input_matches_output: no LangWatch engine judges the same traces.
 
   @unit
   Scenario: PII detection stays where the install cannot run the PII model
     Given an install without the Enterprise licence the PII model needs, or with no PII model set up
     When the move runs on its PII detection evaluator
     Then the evaluator is left with reason "pii_model_unavailable" and nothing is written
-    And the organization ends migrated with no hold, the reason in its report, or held pending when the access cannot be read
+    And the organization ends migrated with no hold, the reason in its report
+    And when the access cannot be read, the evaluator is left with reason "pii_access_unreadable" and the organization is held pending
     And a later run moves it once the licence or the model is there
 
   @unit
@@ -90,7 +50,7 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     When the move runs
     Then "ragas/*" checks are left with "ragas_port_pending"
     And "azure/*" checks and "openai/moderation" are left with "billing_would_change"
-    And "langevals/exact_match", "langevals/basic", "langevals/valid_format", "ragas/bleu_score" and "ragas/rouge_score" are left with "no_exact_engine"
+    And "lingua/language_detection", "langevals/exact_match", "langevals/basic", "langevals/valid_format", "ragas/bleu_score" and "ragas/rouge_score" are left with "no_exact_engine"
     And any other langevals type is left with "no_move_defined"
     And code, workflow, native and query evaluators are not reported
 
@@ -145,7 +105,7 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
   # Automatic waits settle the organization; only a Cloud flag left off waits on a person (ADR-271).
   @unit
   Scenario: An evaluator waiting on the install never holds the organization for a person
-    Given an organization whose only evaluators left wait on a licence, a model or a release
+    Given an organization whose only evaluators left wait on a licence or a model
     When the step runs for it
     Then the organization ends migrated with no hold, each evaluator's reason in its report
     And on Cloud, a project whose editor flag is off still holds it for a person

@@ -1,5 +1,6 @@
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import {
+  EVALUATOR_ENGINE_MOVE_UNREADABLE_REASONS,
   EVALUATOR_ENGINE_MOVE_WAITING_REASONS,
   type Evaluator,
   type EvaluatorEngineMoveInput,
@@ -7,8 +8,6 @@ import {
   type EvaluatorEngineMoveReport,
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
-import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { fromDate } from "@langwatch/time";
 
@@ -17,7 +16,6 @@ import type {
   EvaluatorRepository,
   EvaluatorVersionRecord,
 } from "../repositories/evaluator.repository.ts";
-import type { UpgradeHistoryRepository } from "../repositories/upgrade-history.repository.ts";
 import { engineMovePlanOf } from "../rules/evaluator-engine-move.rules.ts";
 import {
   EvaluatorEngineMoveTargetService,
@@ -34,19 +32,12 @@ type Deps = Readonly<{
     EvaluatorRepository,
     "findAll" | "findById" | "findVersion" | "findLabels" | "appendEngineMove"
   >;
-  /** The releases the install's upgrade ledger recorded, which name its rollback target. */
-  upgradeHistory: Pick<UpgradeHistoryRepository, "findSucceededReleases">;
-  modelProviders: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
   projects: Pick<ProjectApi, "listIdsByOrganization">;
   flags: Pick<FeatureFlagApi, "resolveEnabledState">;
   /** Whether the project may run the PII evaluator on the PII model, as the evaluation asks. */
   privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
-  /** Whether LangWatch Instant's classifier is set up on this install. */
-  instantJudge: Pick<InstantEvalJudgeApi, "isClassifierConfigured">;
   /** The hosted product: a project waits for its editor flag there; self-hosted moves anyway. */
   isSaas: boolean;
-  /** The oldest release this image upgrades from: the rollback target when the ledger is silent. */
-  oldestSupportedRelease: () => string;
 }>;
 
 /** A project the organization pass did not move, as the monitor move reports it too. */
@@ -89,15 +80,14 @@ export class EvaluatorEngineMoveService {
   ) {}
 
   async moveToEngines(input: EvaluatorEngineMoveInput): Promise<EvaluatorEngineMoveReport> {
-    const { items } = await this.#moveProject(input);
-    return { items };
+    return { items: await this.#moveProject(input) };
   }
 
   async #moveProject({
     projectId,
     evaluatorIds,
     dryRun,
-  }: EvaluatorEngineMoveInput): Promise<{ items: EvaluatorEngineMoveItem[]; transient: boolean }> {
+  }: EvaluatorEngineMoveInput): Promise<EvaluatorEngineMoveItem[]> {
     const wanted = evaluatorIds ? new Set(evaluatorIds) : null;
     const evaluators = (await this.deps.repository.findAll({ projectId }))
       .filter((evaluator) => !wanted || wanted.has(evaluator.id))
@@ -108,7 +98,7 @@ export class EvaluatorEngineMoveService {
       const item = await this.#moveOne({ evaluator, dryRun, reads });
       if (item) items.push(item);
     }
-    return { items, transient: reads.transient };
+    return items;
   }
 
   /** One organization: every project moved, or held on Cloud while its editor flag is off. */
@@ -121,7 +111,6 @@ export class EvaluatorEngineMoveService {
   }): Promise<EngineMoveTenantOutcome> {
     const projectIds = await this.deps.projects.listIdsByOrganization({ organizationId });
     const report: EngineMoveTenantReport = { items: [], held: [] };
-    let transient = false;
     for (const projectId of projectIds.toSorted()) {
       if (signal?.aborted) {
         return { status: "migrated", heldReason: "pending", report: { ...report, aborted: true } };
@@ -131,11 +120,9 @@ export class EvaluatorEngineMoveService {
         report.held.push({ projectId, reason: gate.reason });
         continue;
       }
-      const moved = await this.#moveProject({ projectId, dryRun: false });
-      report.items.push(...moved.items);
-      transient ||= moved.transient;
+      report.items.push(...(await this.#moveProject({ projectId, dryRun: false })));
     }
-    return tenantOutcomeOf({ report, transient });
+    return tenantOutcomeOf(report);
   }
 
   /** Cloud moves a project only once its editor flag is on; self-hosted moves every project. */
@@ -270,14 +257,11 @@ const NO_LABELS: { labelsMoved: string[]; labelsLeft: EngineMoveLeftLabel[] } = 
  * An unreadable read retries on its own (failed after a day); a Cloud flag left off waits on a
  * person; an automatic wait settles with its reasons in the report and every pass re-checks it.
  */
-function tenantOutcomeOf({
-  report,
-  transient,
-}: {
-  report: EngineMoveTenantReport;
-  transient: boolean;
-}): EngineMoveTenantOutcome {
-  if (transient || report.held.some(({ reason }) => reason === "editor_flag_unreadable")) {
+function tenantOutcomeOf(report: EngineMoveTenantReport): EngineMoveTenantOutcome {
+  const unreadable = report.items.some(
+    ({ reason }) => reason !== null && EVALUATOR_ENGINE_MOVE_UNREADABLE_REASONS.has(reason),
+  );
+  if (unreadable || report.held.some(({ reason }) => reason === "editor_flag_unreadable")) {
     return { status: "migrated", heldReason: "pending", report };
   }
   if (report.held.length > 0) return { status: "migrated", heldReason: "person", report };

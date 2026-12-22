@@ -295,7 +295,7 @@
     "kind": "tenant",
     "mode": "background",
     "owner": "evaluator",
-    "description": "Moves LLM judges, PII detection and language detection evaluators onto LangWatch's own engines, one new version each, and moves the latest version's labels to it."
+    "description": "Moves LLM judges and PII detection evaluators onto LangWatch's own engines, one new version each, and moves the latest version's labels to it."
   },
   {
     "id": "experiment:redact-stored-evaluator-errors",

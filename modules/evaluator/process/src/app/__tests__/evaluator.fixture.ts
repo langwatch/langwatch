@@ -7,7 +7,6 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EntitlementApi, Plan } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import type { ModelProviderResolution, ModelProviderApi } from "@langwatch/model-provider-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -18,7 +17,6 @@ import type { WorkflowApi } from "@langwatch/workflow-contract";
 import { vi } from "vitest";
 
 import { MemoryEvaluatorRepository } from "../../repositories/memory/memory.evaluator.repository.ts";
-import { MemoryUpgradeHistoryRepository } from "../../repositories/memory/memory.upgrade-history.repository.ts";
 import { EvaluatorModule, type EvaluatorGraph } from "../evaluator.app.ts";
 
 /** The workflow rows, as recording doubles. */
@@ -85,10 +83,7 @@ export function createEvaluatorTestApp(
     /** Whether release_online_evaluations_editor is on; off unless the case says so. */
     editorFlag?: boolean;
     flags?: FeatureFlagApi;
-    /** The upgrade ledger's succeeded releases; none unless the case records some. */
-    upgradeHistory?: MemoryUpgradeHistoryRepository;
     privacy?: Partial<DataPrivacyApi>;
-    instantJudge?: Partial<InstantEvalJudgeApi>;
   }> = {},
 ): Readonly<{
   app: EvaluatorModule;
@@ -114,10 +109,7 @@ export function createEvaluatorTestApp(
 
   const app = EvaluatorModule.createWithGraph(
     {
-      repositories: {
-        evaluators: repository,
-        upgradeHistory: input.upgradeHistory ?? MemoryUpgradeHistoryRepository.create(),
-      },
+      repositories: { evaluators: repository },
       dependencies: {
         permissions,
         auditLog:
@@ -144,10 +136,6 @@ export function createEvaluatorTestApp(
         privacy: createApiFixture<DataPrivacyApi>({
           getPiiEvaluationAccess: async () => ({ kind: "available" }),
           ...input.privacy,
-        }),
-        instantJudge: createApiFixture<InstantEvalJudgeApi>({
-          isClassifierConfigured: async () => true,
-          ...input.instantJudge,
         }),
       },
       config: { publicBaseUrl: "https://langwatch.test", isSaas: false },

@@ -81,6 +81,20 @@ describe("a trace-level monitor with a stored match plan", () => {
       },
     );
 
+    /** @scenario "An older query row keeps a match deciding alone" */
+    it("judges a matched trace on a query row the move never marked, leftover preconditions aside", async () => {
+      const { deps } = await prepare({
+        monitor: queryMonitor({
+          plan: planOf([CHANNEL_WEB]),
+          preconditions: REFUSING_PRECONDITIONS,
+          preconditionsAfterQuery: false,
+        }),
+        harness: matchHarness(),
+      });
+
+      expect(deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
+    });
+
     /** @scenario "The stored preconditions still decide after the plan matches" */
     it("checks the preconditions on a micro-batch match that carries variables", async () => {
       const textSearch = call(

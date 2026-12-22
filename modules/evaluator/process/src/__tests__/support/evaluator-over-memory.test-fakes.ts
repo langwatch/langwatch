@@ -5,11 +5,10 @@
  */
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
-import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -20,7 +19,6 @@ import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import { EvaluatorModule, type EvaluatorGraph } from "../../app/evaluator.app.ts";
 import { MemoryEvaluatorRepository } from "../../repositories/memory/memory.evaluator.repository.ts";
-import { MemoryUpgradeHistoryRepository } from "../../repositories/memory/memory.upgrade-history.repository.ts";
 
 function unreachable(what: string): () => never {
   return () => {
@@ -32,10 +30,13 @@ function unreachable(what: string): () => never {
 export function evaluatorOverMemory({
   workflows = {},
   enabledFlags = [],
+  piiAccess = { kind: "available" },
 }: {
   workflows?: Partial<WorkflowApi>;
   /** The feature flags on for every project, release_online_evaluations_editor among them. */
   enabledFlags?: readonly string[];
+  /** Whether a project may run the PII model, or a read that fails; available unless said. */
+  piiAccess?: PiiEvaluationAccess | Error;
 } = {}): EvaluatorApi {
   const graph: EvaluatorGraph = {
     findLinkedWorkflow: unreachable("a linked workflow"),
@@ -46,10 +47,7 @@ export function evaluatorOverMemory({
 
   return EvaluatorModule.createWithGraph(
     {
-      repositories: {
-        evaluators: MemoryEvaluatorRepository.create(),
-        upgradeHistory: MemoryUpgradeHistoryRepository.create(),
-      },
+      repositories: { evaluators: MemoryEvaluatorRepository.create() },
       dependencies: {
         permissions: createApiFixture<AuthzApi>({
           hasPermission: async () => true,
@@ -92,10 +90,10 @@ export function evaluatorOverMemory({
           }),
         }),
         privacy: createApiFixture<DataPrivacyApi>({
-          getPiiEvaluationAccess: async () => ({ kind: "available" }),
-        }),
-        instantJudge: createApiFixture<InstantEvalJudgeApi>({
-          isClassifierConfigured: async () => true,
+          getPiiEvaluationAccess: async () => {
+            if (piiAccess instanceof Error) throw piiAccess;
+            return piiAccess;
+          },
         }),
       },
       config: { publicBaseUrl: "https://langwatch.test", isSaas: false },

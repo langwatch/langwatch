@@ -505,6 +505,7 @@ function contractCases(backend: Backend): void {
         query: statement,
         matchPlan: MOVED_PLAN,
         endRule: QUIET_END,
+        preconditionsAfterQuery: true,
         updatedAt: written.updatedAt,
         enabled: written.enabled,
         preconditions: written.preconditions,

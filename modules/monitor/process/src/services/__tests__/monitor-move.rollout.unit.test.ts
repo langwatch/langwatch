@@ -12,10 +12,11 @@ import {
   CALLER,
   JUDGE,
   RAGAS,
+  PII,
   monitorRow,
   harness,
   itemOf,
-  withLinguaMove,
+  withTypeChangingMove,
   readsStale,
 } from "./monitor-move.fixture.ts";
 
@@ -38,7 +39,7 @@ describe("MonitorMoveService", () => {
           }),
         ],
         evaluators: { lingua, ragas: RAGAS },
-        evaluatorApi: (real) => withLinguaMove(real),
+        evaluatorApi: (real) => withTypeChangingMove(real),
       });
 
       const report = await move();
@@ -93,28 +94,39 @@ describe("MonitorMoveService", () => {
     /** @scenario "The check type follows a moved evaluator" */
     it("moves the query and settles the organization unheld while the evaluator's move waits", async () => {
       const { stored, app } = await harness({
-        seed: [
-          monitorRow({
-            id: "monitor-lingua",
-            evaluatorId: "lingua",
-            checkType: "lingua/language_detection",
-          }),
-        ],
-        evaluators: { lingua: { evaluatorType: "lingua/language_detection", settings: {} } },
+        seed: [monitorRow({ id: "monitor-pii", evaluatorId: "pii", checkType: PII.evaluatorType })],
+        evaluators: { pii: PII },
+        piiAccess: { kind: "not_configured" },
       });
 
       const outcome = await app.moveTenantToQueries({ tenantId: ORGANIZATION });
 
-      expect(await stored("monitor-lingua")).toMatchObject({
-        checkType: "lingua/language_detection",
+      expect(await stored("monitor-pii")).toMatchObject({
+        checkType: PII.evaluatorType,
         query: MONITOR_MOVED_QUERY,
       });
       expect(outcome.status).toBe("migrated");
       expect(outcome).not.toHaveProperty("heldReason");
-      const item = itemOf(monitorMoveReportSchema.parse(outcome.report).items, "monitor-lingua");
-      expect(["instant_unavailable", "previous_release_cannot_read"]).toContain(
-        item?.engine?.reason,
-      );
+      const item = itemOf(monitorMoveReportSchema.parse(outcome.report).items, "monitor-pii");
+      expect(item?.engine?.reason).toBe("pii_model_unavailable");
+    });
+
+    /** @scenario "An unreadable PII model access keeps the organization pending" */
+    it.each([
+      ["answers unknown", { kind: "unknown" } as const],
+      ["fails", new Error("data privacy unreachable")],
+    ])("holds the organization pending when the PII access read %s", async (_case, piiAccess) => {
+      const { app } = await harness({
+        seed: [monitorRow({ id: "monitor-pii", evaluatorId: "pii", checkType: PII.evaluatorType })],
+        evaluators: { pii: PII },
+        piiAccess,
+      });
+
+      const outcome = await app.moveTenantToQueries({ tenantId: ORGANIZATION });
+
+      expect(outcome).toMatchObject({ status: "migrated", heldReason: "pending" });
+      const item = itemOf(monitorMoveReportSchema.parse(outcome.report).items, "monitor-pii");
+      expect(item?.engine?.reason).toBe("pii_access_unreadable");
     });
   });
 

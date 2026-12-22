@@ -85,7 +85,9 @@ describe("a trace-level monitor the move gives the every-trace query, its precon
       preconditions: input.preconditions,
       sample: input.sample,
       mappings: ownMappings,
-      ...(moved ? { query: moved.query, matchPlan: moved.matchPlan } : {}),
+      ...(moved
+        ? { query: moved.query, matchPlan: moved.matchPlan, preconditionsAfterQuery: true }
+        : {}),
     });
   };
 
@@ -164,7 +166,14 @@ describe("a conversation-level monitor the move gives the conversation statement
       preconditions: input.preconditions,
       sample: input.sample,
       mappings: ownMappings,
-      ...(moved ? { query: moved.query, endRule: moved.endRule, matchPlan: moved.matchPlan } : {}),
+      ...(moved
+        ? {
+            query: moved.query,
+            endRule: moved.endRule,
+            matchPlan: moved.matchPlan,
+            preconditionsAfterQuery: true,
+          }
+        : {}),
     });
   };
   /** The thread path's delayed command: the conversation's last trace, after the idle timeout. */

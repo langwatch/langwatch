@@ -86,7 +86,7 @@ export const evaluatorProcessModule: PublishedProcessModule<
       tenants: "organization",
       title: "Evaluators move to LangWatch engines",
       description:
-        "Moves LLM judges, PII detection and language detection evaluators onto LangWatch's own engines, one new version each, and moves the latest version's labels to it.",
+        "Moves LLM judges and PII detection evaluators onto LangWatch's own engines, one new version each, and moves the latest version's labels to it.",
       requiresOperatorConfirmation: false,
       runsAutomaticallyOnSelfHosted: true,
       enrolledAutomatically: false,

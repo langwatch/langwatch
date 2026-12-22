@@ -60,8 +60,8 @@ export interface MonitorRepository {
   }): Promise<boolean>;
   /**
    * The upgrade move's write on a monitor still at `revision` (its `updatedAt`), which it keeps:
-   * the check type, and a query with its plan and end rule only where none is stored. False when
-   * it is gone, was changed since, got a query, or another pass moved its check type meanwhile.
+   * the check type, and a query with its plan and end rule (and preconditions after it) only where
+   * none is stored. False when it is gone, was changed since, got a query, or was moved meanwhile.
    */
   recordMove(input: {
     id: string;
@@ -82,6 +82,8 @@ export interface MonitorRepository {
       slug: string;
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
+      /** True when the write names the preconditions: a query match then answers to them. */
+      preconditionsAfterQuery?: true;
     },
   ): Promise<Monitor>;
   createReplica(input: Monitor): Promise<Monitor>;
@@ -94,6 +96,8 @@ export interface MonitorRepository {
       cappedUntil?: null;
       /** False clears the system-created mark, when the write repurposed the evaluation. */
       systemCreated?: false;
+      /** True when the write names the preconditions; absent keeps the stored mark. */
+      preconditionsAfterQuery?: true;
     },
   ): Promise<Monitor>;
   delete(input: { id: string; projectId: string }): Promise<void>;

@@ -345,12 +345,7 @@ The upgrade gives each online evaluation a query. An older version does not chec
 
 An environment variable overrides the setting in Ops. Remove `release_online_evaluations_editor` from `FEATURE_FLAG_FORCE_ENABLE` and set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` on the app and the workers, in the deployment you roll back to as well. The variable takes only `1` or `0`. Then check that **Ops > Feature flags** shows the flag off.
 
-The upgrade moves evaluators onto LangWatch engines only in a form that the release you upgraded from can read and run. After a rollback to that release, moved evaluators run as they are, and their deploy labels stay on the moved version.
-
-Two rules decide how far back you can go:
-
-- Roll back only to the release this install upgraded from. Rolling back further is not supported for moved evaluators.
-- If the upgrade moved language detection evaluators, roll back only to 3.29.0 or later. The upgrade moves them only when the release you upgraded from is 3.29.0 or later, so this holds when you follow the first rule.
+Evaluators the upgrade moves onto LangWatch engines keep their type and settings, so the older version runs them as before. Their deploy labels stay on the moved version.
 
 ### Helm
 

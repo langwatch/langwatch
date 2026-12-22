@@ -72,13 +72,20 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
 
   @unit
   Scenario: The check type follows a moved evaluator
-    Given a monitor whose language detection evaluator the move turns into a yes or no question
+    Given a monitor whose evaluator the move writes under another evaluator type
     When the move runs for the organization
-    Then the monitor's check type reads "langevals/llm_boolean"
+    Then the monitor's check type reads the moved version's type
     And a monitor whose evaluator the move left keeps its check type
     And each monitor's report names the evaluator version it runs, its label's when that label stayed on an older version
-    And while that move waits on a model, a licence or an upgrade, the monitor still gets its query
+    And while that move waits on a model or a licence, the monitor still gets its query
     And the organization ends migrated with no hold, the reason in its report, so a later pass updates the check type
+
+  @unit
+  Scenario: An unreadable PII model access keeps the organization pending
+    Given a monitor whose PII detection evaluator the move cannot check against the PII model access
+    When the move runs for the organization
+    Then the evaluator is left with reason "pii_access_unreadable"
+    And the step keeps the organization pending, so the next pass asks again
 
   @unit
   Scenario: Moved evaluations keep their enabled state
@@ -145,6 +152,13 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     Given a moved evaluation
     When a write without a query renames it, or sets other preconditions the runtime reads
     Then its query and match plan stay as they were
+
+  @unit
+  Scenario: A write that names the preconditions makes a query match answer to them
+    Given an evaluation that had a query before the move, with preconditions stored beside it
+    When a patch renames it without naming the preconditions
+    Then a query match still decides alone, as before (ADR-239)
+    And once a write names the preconditions, or the move gives the evaluation its query, a match answers to them too
 
   @unit
   Scenario: A moved query runs as its preconditions while the editor flag is off

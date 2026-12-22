@@ -53,7 +53,10 @@ import { MonitorEvaluatorInputsService } from "./monitor-evaluator-inputs.servic
 import type { MonitorLifecycleFactsService } from "./monitor-lifecycle-facts.service.ts";
 
 type MonitorUpdateWrite = MonitorUpdateInput &
-  Pick<Parameters<MonitorRepository["update"]>[0], "matchPlan" | "cappedUntil" | "systemCreated">;
+  Pick<
+    Parameters<MonitorRepository["update"]>[0],
+    "matchPlan" | "cappedUntil" | "systemCreated" | "preconditionsAfterQuery"
+  >;
 
 type MonitorServiceOptions = {
   repository: MonitorRepository;
@@ -268,6 +271,8 @@ export class MonitorService {
       name,
       slug: `${slugifyMonitorName(name)}-${id.slice(-5)}`,
       mappings: monitorMappingsInputSchema.parse(parsed.mappings),
+      // A create always names its preconditions, so a query match answers to them (ADR-271).
+      preconditionsAfterQuery: true,
     });
   }
 
@@ -275,6 +280,7 @@ export class MonitorService {
     matchPlan,
     cappedUntil,
     systemCreated,
+    preconditionsAfterQuery,
     ...input
   }: MonitorUpdateWrite): Promise<Monitor> {
     const parsed = monitorUpdateInputSchema.parse(input);
@@ -293,6 +299,7 @@ export class MonitorService {
       ...(matchPlan === undefined ? {} : { matchPlan }),
       ...(cappedUntil === undefined ? {} : { cappedUntil }),
       ...(systemCreated === undefined ? {} : { systemCreated }),
+      ...(preconditionsAfterQuery === undefined ? {} : { preconditionsAfterQuery }),
       slug: slugifyMonitorName(parsed.name),
       mappings: monitorMappingsInputSchema.parse(parsed.mappings),
     });

@@ -279,16 +279,22 @@ export class MonitorModule implements MonitorApi {
   }
 
   update(input: MonitorUpdateInput): Promise<Monitor> {
-    return this.#save({ input, resumesAutoPause: true });
+    return this.#save({ input, resumesAutoPause: true, namesPreconditions: true });
   }
 
-  /** Writes the monitor; only a full settings save may resume one that paused itself. */
+  /**
+   * Writes the monitor; only a full settings save may resume one that paused itself. A write that
+   * names the preconditions makes a query match answer to them (ADR-271); a patch that leaves
+   * them out keeps the stored mark, so an older query row keeps a match deciding alone (ADR-239).
+   */
   async #save({
     input,
     resumesAutoPause,
+    namesPreconditions,
   }: {
     input: MonitorUpdateInput;
     resumesAutoPause: boolean;
+    namesPreconditions: boolean;
   }): Promise<Monitor> {
     const [[existing], unreadable] = await Promise.all([
       this.#monitors.getAllByIds({ monitorIds: [input.id], projectId: input.projectId }),
@@ -319,6 +325,7 @@ export class MonitorModule implements MonitorApi {
         ...columns,
         ...(repurposed ? { systemCreated: false } : {}),
         ...(resumed ? { enabled: true } : {}),
+        ...(namesPreconditions ? { preconditionsAfterQuery: true as const } : {}),
       }),
     );
   }
@@ -353,6 +360,7 @@ export class MonitorModule implements MonitorApi {
 
     return this.#save({
       resumesAutoPause: false,
+      namesPreconditions: changes.preconditions !== undefined,
       input: {
         id,
         projectId,

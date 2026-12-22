@@ -5,7 +5,9 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { projectId, OWN_MODEL, setup, judge } from "./evaluator-engine-move.fixture.ts";
+import { projectId, setup, judge } from "./evaluator-engine-move.fixture.ts";
+
+const OWN_MODEL = "fireworks/decisions:rune";
 
 describe("EvaluatorEngineMoveService", () => {
   describe("when an LLM judge has no stored engine", () => {

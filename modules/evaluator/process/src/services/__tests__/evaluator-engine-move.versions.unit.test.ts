@@ -53,7 +53,6 @@ describe("EvaluatorEngineMoveService", () => {
       const { repository, service, create } = setup();
       await create({ id: "judge", config: judge("langevals/llm_boolean") });
       await create({ id: "pii", config: { evaluatorType: "presidio/pii_detection" } });
-      await create({ id: "lang", config: { evaluatorType: "lingua/language_detection" } });
 
       await service.moveToEngines({ projectId, dryRun: false });
       const second = await service.moveToEngines({ projectId, dryRun: false });
@@ -62,10 +61,9 @@ describe("EvaluatorEngineMoveService", () => {
         second.items.map((item) => [item.evaluatorId, item.outcome, item.after?.version]),
       ).toEqual([
         ["judge", "already_moved", 2],
-        ["lang", "already_moved", 2],
         ["pii", "already_moved", 2],
       ]);
-      for (const id of ["judge", "pii", "lang"]) {
+      for (const id of ["judge", "pii"]) {
         expect(await repository.findVersions({ projectId, evaluatorId: id })).toHaveLength(2);
       }
     });
@@ -73,14 +71,17 @@ describe("EvaluatorEngineMoveService", () => {
     /** @scenario "A second move changes nothing" */
     it("reports the current type, engine and version on an already moved evaluator", async () => {
       const { service, create } = setup();
-      await create({ id: "lang", config: { evaluatorType: "lingua/language_detection" } });
+      await create({
+        id: "dec",
+        config: judge("langevals/llm_boolean", "langwatch/instant-preview"),
+      });
       await create({ id: "pii", config: { evaluatorType: "presidio/pii_detection" } });
 
       await service.moveToEngines({ projectId, dryRun: false });
       const second = await service.moveToEngines({ projectId, dryRun: false });
 
       expect(second.items.map(({ evaluatorId, after }) => [evaluatorId, after])).toEqual([
-        ["lang", { evaluatorType: "langevals/llm_boolean", engineKind: "decision", version: 2 }],
+        ["dec", { evaluatorType: "langevals/llm_boolean", engineKind: "decision", version: 2 }],
         ["pii", { evaluatorType: "presidio/pii_detection", engineKind: "specialised", version: 2 }],
       ]);
     });

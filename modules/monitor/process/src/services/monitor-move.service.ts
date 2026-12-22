@@ -1,4 +1,5 @@
 import {
+  EVALUATOR_ENGINE_MOVE_UNREADABLE_REASONS,
   EVALUATOR_ENGINE_MOVE_WAITING_REASONS,
   type Evaluator,
   type EvaluatorApi,
@@ -84,12 +85,17 @@ export class MonitorMoveService {
       ...(input.signal ? { signal: input.signal } : {}),
     });
     const raced = report.items.some((item) => item.query.reason === "changed_during_move");
-    const unreadable = report.held.some((hold) => hold.reason === "editor_flag_unreadable");
+    const unreadable =
+      report.held.some((hold) => hold.reason === "editor_flag_unreadable") ||
+      report.items.some(
+        ({ engine }) =>
+          engine?.reason != null && EVALUATOR_ENGINE_MOVE_UNREADABLE_REASONS.has(engine.reason),
+      );
     if (aborted || raced || unreadable) {
       return { status: "migrated", heldReason: "pending", report };
     }
     if (report.held.length > 0) return { status: "migrated", heldReason: "person", report };
-    // An evaluator left until a model, licence or upgrade arrives settles the organization with
+    // An evaluator left until a model or licence arrives settles the organization with
     // its reason in the report; a later pass moves it and updates its monitors' check type.
     const evaluatorWaits = report.items.some(
       ({ engine }) =>

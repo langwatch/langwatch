@@ -50,17 +50,22 @@ describe("EvaluatorEngineMoveService", () => {
     });
 
     /** @scenario "PII detection stays where the install cannot run the PII model" */
-    it("holds the organization as pending when the access cannot be read", async () => {
-      const { service, create } = setup({ piiAccess: { kind: "unknown" } });
+    it.each([
+      ["answers unknown", { kind: "unknown" } as const],
+      ["fails", new Error("data privacy unreachable")],
+    ])("holds the organization as pending when the access read %s", async (_case, piiAccess) => {
+      const { service, create } = setup({ piiAccess });
       await create({ id: "pii", config: { evaluatorType: "presidio/pii_detection" } });
 
       const outcome = await service.migrateOrganization({ tenantId: organizationId });
+      const report = await service.moveToEngines({ projectId, dryRun: false });
 
       expect(outcome).toMatchObject({
         status: "migrated",
         heldReason: "pending",
-        report: { items: [{ outcome: "left", reason: "pii_model_unavailable" }] },
+        report: { items: [{ outcome: "left", reason: "pii_access_unreadable" }] },
       });
+      expect(report.items).toMatchObject([{ outcome: "left", reason: "pii_access_unreadable" }]);
     });
   });
 
@@ -107,7 +112,6 @@ describe("EvaluatorEngineMoveService", () => {
     it("settles an organization whose evaluators wait on the install, with each reason", async () => {
       const { service, create } = setup({
         piiAccess: { kind: "plan_required", selfHosted: true },
-        classifierConfigured: false,
       });
       await create({ id: "pii", config: { evaluatorType: "presidio/pii_detection" } });
       await create({ id: "lang", config: { evaluatorType: "lingua/language_detection" } });
@@ -121,7 +125,7 @@ describe("EvaluatorEngineMoveService", () => {
       ).toEqual(
         expect.arrayContaining([
           { evaluatorId: "pii", reason: "pii_model_unavailable" },
-          { evaluatorId: "lang", reason: "instant_unavailable" },
+          { evaluatorId: "lang", reason: "no_exact_engine" },
         ]),
       );
     });

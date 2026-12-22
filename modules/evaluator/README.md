@@ -28,18 +28,17 @@ Anything else evaluator needs belongs to another module and is reached through i
 
 ## Peers (static dependencies)
 
-| Name             | Token                 | Module                                                |
-| ---------------- | --------------------- | ----------------------------------------------------- |
-| `auditLog`       | `AuditLogApi`         | [audit-log](../audit-log/README.md)                   |
-| `flags`          | `FeatureFlagApi`      | [feature-flag](../feature-flag/README.md)             |
-| `instantJudge`   | `InstantEvalJudgeApi` | [instant-eval-judge](../instant-eval-judge/README.md) |
-| `modelProviders` | `ModelProviderApi`    | [model-provider](../model-provider/README.md)         |
-| `permissions`    | `AuthzApi`            | [authz](../authz/README.md)                           |
-| `plans`          | `EntitlementApi`      | [entitlement](../entitlement/README.md)               |
-| `privacy`        | `DataPrivacyApi`      | [data-privacy](../data-privacy/README.md)             |
-| `projects`       | `ProjectApi`          | [project](../project/README.md)                       |
-| `users`          | `UserApi`             | [user](../user/README.md)                             |
-| `workflows`      | `WorkflowApi`         | [workflow](../workflow/README.md)                     |
+| Name             | Token              | Module                                        |
+| ---------------- | ------------------ | --------------------------------------------- |
+| `auditLog`       | `AuditLogApi`      | [audit-log](../audit-log/README.md)           |
+| `flags`          | `FeatureFlagApi`   | [feature-flag](../feature-flag/README.md)     |
+| `modelProviders` | `ModelProviderApi` | [model-provider](../model-provider/README.md) |
+| `permissions`    | `AuthzApi`         | [authz](../authz/README.md)                   |
+| `plans`          | `EntitlementApi`   | [entitlement](../entitlement/README.md)       |
+| `privacy`        | `DataPrivacyApi`   | [data-privacy](../data-privacy/README.md)     |
+| `projects`       | `ProjectApi`       | [project](../project/README.md)               |
+| `users`          | `UserApi`          | [user](../user/README.md)                     |
+| `workflows`      | `WorkflowApi`      | [workflow](../workflow/README.md)             |
 
 ## Who depends on evaluator
 
