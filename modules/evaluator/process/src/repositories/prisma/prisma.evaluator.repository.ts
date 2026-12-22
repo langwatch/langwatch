@@ -23,7 +23,7 @@ import { z } from "zod";
 
 import { compareEvaluatorsForList } from "../../rules/evaluator-list-order.rules.ts";
 import { generateEvaluatorSlug } from "../../rules/evaluator-slug.rules.ts";
-import { evaluatorVersionChanged } from "../../rules/evaluator-version.rules.ts";
+import { evaluatorVersionChanged, readDiffers } from "../../rules/evaluator-version.rules.ts";
 import type {
   AppendEngineMoveInput,
   EngineMoveLeftLabel,
@@ -643,6 +643,12 @@ export class PrismaEvaluatorRepository
     });
     // A move keeps updatedAt, so a pass that moved it first shows only as a newer version.
     if ((latest?.version ?? null) !== input.readLatestVersion) return { kind: "stale" };
+    const current = await transaction.evaluator.findFirst({
+      where: { ...scope, archivedAt: null },
+    });
+    if (!current || readDiffers({ row: mapRow(current), read: input.read })) {
+      return { kind: "stale" };
+    }
     await transaction.evaluator.updateMany({
       where: { ...scope, archivedAt: null },
       data: {

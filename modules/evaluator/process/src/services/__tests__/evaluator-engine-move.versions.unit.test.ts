@@ -136,6 +136,7 @@ describe("EvaluatorEngineMoveService", () => {
         projectId,
         readUpdatedAt: fromDate(new Date(created.updatedAt.getTime() - 1)),
         readLatestVersion: null,
+        read: { config: created.config, engine: created.engine },
         config: judge("langevals/llm_boolean"),
         engine: { kind: "llm_judge", resultType: "pass_fail" },
         commitMessage: "x",
@@ -167,6 +168,7 @@ describe("EvaluatorEngineMoveService", () => {
         projectId,
         readUpdatedAt: fromDate(created.updatedAt),
         readLatestVersion: read?.version ?? null,
+        read: { config: created.config, engine: created.engine },
         config: judge("langevals/llm_boolean"),
         engine: { kind: "llm_judge", resultType: "pass_fail" },
         commitMessage: "x",
@@ -187,6 +189,7 @@ describe("EvaluatorEngineMoveService", () => {
         projectId,
         readUpdatedAt: fromDate(created.updatedAt),
         readLatestVersion: read?.version ?? null,
+        read: { config: created.config, engine: created.engine },
         config: judge("langevals/llm_boolean"),
         engine: { kind: "llm_judge", resultType: "pass_fail" } as const,
         commitMessage: "Moved to LangWatch's LLM judge by the upgrade",
@@ -200,6 +203,29 @@ describe("EvaluatorEngineMoveService", () => {
       const versions = await repository.findVersions({ projectId, evaluatorId: "judge" });
       const moves = versions.filter((version) => version.commitMessage === prepared.commitMessage);
       expect(moves).toHaveLength(1);
+    });
+
+    /** @scenario "A write that finds the evaluator changed reads it again" */
+    it("refuses a move that read the row before another pass moved it and the version after", async () => {
+      const { repository, service, create } = setup();
+      const created = await create({ id: "judge", config: judge("langevals/llm_boolean") });
+      await service.moveToEngines({ projectId, dryRun: false });
+      const latest = await repository.findVersion({ projectId, evaluatorId: "judge" });
+
+      const mixed = await repository.appendEngineMove({
+        id: "judge",
+        projectId,
+        readUpdatedAt: fromDate(created.updatedAt),
+        readLatestVersion: latest?.version ?? null,
+        read: { config: created.config, engine: created.engine },
+        config: judge("langevals/llm_boolean"),
+        engine: { kind: "llm_judge", resultType: "pass_fail" },
+        commitMessage: "mixed",
+      });
+
+      expect(mixed).toEqual({ kind: "stale" });
+      const versions = await repository.findVersions({ projectId, evaluatorId: "judge" });
+      expect(versions.filter((version) => version.commitMessage === "mixed")).toEqual([]);
     });
   });
 });

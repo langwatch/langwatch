@@ -130,6 +130,7 @@ describe.skipIf(!databaseUrl)("Feature: The upgrade moves evaluators onto engine
       projectId,
       readUpdatedAt: fromDate(created.updatedAt),
       readLatestVersion: 2,
+      read: { config: before!.config, engine: before!.engine },
       config: judge("openai/gpt-6-sol"),
       engine: { kind: "llm_judge", resultType: "pass_fail" },
       commitMessage: "stale",
@@ -139,6 +140,7 @@ describe.skipIf(!databaseUrl)("Feature: The upgrade moves evaluators onto engine
       projectId,
       readUpdatedAt: fromDate(before!.updatedAt),
       readLatestVersion: 2,
+      read: { config: before!.config, engine: before!.engine },
       config: judge("openai/gpt-6-sol"),
       engine: { kind: "llm_judge", resultType: "pass_fail" },
       commitMessage: "Moved to LangWatch's LLM judge by the upgrade",
@@ -205,6 +207,7 @@ describe.skipIf(!databaseUrl)("Feature: The upgrade moves evaluators onto engine
       projectId,
       readUpdatedAt: fromDate(read!.updatedAt),
       readLatestVersion: latest?.version ?? null,
+      read: { config: read!.config, engine: read!.engine },
       config: judge("openai/gpt-6-sol"),
       engine: { kind: "llm_judge", resultType: "pass_fail" } as const,
       commitMessage: "Moved to LangWatch's LLM judge by the upgrade",
@@ -219,6 +222,36 @@ describe.skipIf(!databaseUrl)("Feature: The upgrade moves evaluators onto engine
     const versions = await repository.findVersions({ projectId, evaluatorId: id });
     const moves = versions.filter((version) => version.commitMessage === prepared.commitMessage);
     expect(moves).toHaveLength(1);
+  });
+
+  /** @scenario "A write that finds the evaluator changed reads it again" */
+  it("refuses a move that read the row before another pass moved it and the version after", async () => {
+    const id = `${namespace}-mixed`;
+    await repository.create({
+      id,
+      projectId,
+      name: "Polite",
+      type: "evaluator",
+      config: judge("openai/gpt-6-sol"),
+    });
+    const read = await repository.findById({ id, projectId });
+    await service.moveToEngines({ projectId, evaluatorIds: [id], dryRun: false });
+    const latest = await repository.findVersion({ projectId, evaluatorId: id });
+
+    const mixed = await repository.appendEngineMove({
+      id,
+      projectId,
+      readUpdatedAt: fromDate(read!.updatedAt),
+      readLatestVersion: latest?.version ?? null,
+      read: { config: read!.config, engine: read!.engine },
+      config: judge("openai/gpt-6-sol"),
+      engine: { kind: "llm_judge", resultType: "pass_fail" },
+      commitMessage: "mixed",
+    });
+
+    expect(mixed).toEqual({ kind: "stale" });
+    const versions = await repository.findVersions({ projectId, evaluatorId: id });
+    expect(versions.filter((version) => version.commitMessage === "mixed")).toEqual([]);
   });
 
   /** @scenario "Self-hosted keeps language detection while its previous release cannot read the moved model id" */

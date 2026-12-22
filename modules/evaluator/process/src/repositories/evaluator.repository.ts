@@ -108,6 +108,8 @@ export type AppendEngineMoveInput = {
   readUpdatedAt: Instant;
   /** The latest version number as the caller read it (null: none); a newer one is `stale`. */
   readLatestVersion: number | null;
+  /** The row's config and engine as the caller read them; a locked row that differs is `stale`. */
+  read: Pick<Evaluator, "config" | "engine">;
   config: EvaluatorConfig;
   engine: EvaluatorEngine;
   commitMessage: string;

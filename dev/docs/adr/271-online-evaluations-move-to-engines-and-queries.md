@@ -133,7 +133,9 @@ every row the move writes, and so does this release with the editor flag turned 
 
    A conversation with a `null` or `0` idle timeout stays: the thread path judges every trace of it.
    With the editor flag off, a moved conversation-level monitor takes the thread path, sampled by
-   trace id, exactly as before.
+   trace id, exactly as before. A quiet end the micro-batch matched before the flag turned off (or
+   the query was cleared) was the thread command, so it goes back to the thread path and is judged
+   on its preconditions; an end the end attribute marked is dropped, as its thread command still runs.
 
 7. **The query stays the move's mapping after the move.** When a write without a query changes
    the level, execution mode, preconditions or idle timeout, and the stored query and end rule are
@@ -207,7 +209,9 @@ reads; on the previous release, and on this one with the flag off, the monitor r
 preconditions, which judge the same traces (decision 9). The previous release does not check
 preconditions after a query matches (decision 6), so with the flag on it judges every trace, or
 every conversation end, of a moved monitor whose preconditions are not empty. A rollback on Cloud
-turns the editor flag off for moved organizations first.
+turns the editor flag off for moved organizations first. A self-hosted rollback (Helm or Compose)
+turns `release_online_evaluations_editor` off for all projects first, as the self-hosting upgrade
+page says; the upgrade framework has no per-step rollback note, so the docs carry it.
 
 Rolling back the move itself is not needed and not offered: the old version stays, and pointing a
 label back at it restores the old evaluator. A monitor's query can be cleared by an edit; the

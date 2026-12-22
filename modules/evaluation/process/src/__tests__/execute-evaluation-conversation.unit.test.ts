@@ -471,6 +471,51 @@ describe("a conversation-level online evaluation", () => {
       expect(resumed.deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe("when the flag turns off after the micro-batch matched an end", () => {
+    /** @scenario "A matched quiet end goes back to the thread path when the flag turned off" */
+    it("judges a quiet end on the thread path and drops an end the trace's attribute marked", async () => {
+      const harness = matchHarness({ withMicrobatch: true, flag: false });
+      const monitor = conversationMonitor({ endRule: ATTRIBUTE_OR_QUIET });
+      const end = { threadId: CONVERSATION, conversation: ENDED, microbatch: MATCHED };
+
+      const quiet = await prepare({
+        monitor,
+        harness,
+        attempt: 1,
+        overrides: { ...end, threadIdleTimeout: QUIET_SECONDS },
+      });
+      const marked = await prepare({ monitor, harness, attempt: 1, overrides: end });
+
+      expect(quiet.deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
+      expect(marked.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+      expect(await queued(harness)).toEqual([]);
+    });
+
+    /** @scenario "A matched quiet end goes back to the thread path when the flag turned off" */
+    it("checks the stored preconditions on the thread path", async () => {
+      const harness = matchHarness({ withMicrobatch: true, flag: false });
+      const monitor = conversationMonitor({
+        endRule: QUIET_ONLY,
+        preconditions: REFUSING_PRECONDITIONS,
+      });
+
+      const quiet = await prepare({
+        monitor,
+        harness,
+        attempt: 1,
+        overrides: {
+          threadId: CONVERSATION,
+          threadIdleTimeout: QUIET_SECONDS,
+          conversation: ENDED,
+          microbatch: MATCHED,
+        },
+      });
+
+      expect(quiet.deps.traces.getEvaluationSpans).toHaveBeenCalledTimes(1);
+      expect(quiet.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe("the end check statement", () => {
