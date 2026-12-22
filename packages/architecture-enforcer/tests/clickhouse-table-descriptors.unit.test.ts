@@ -371,5 +371,25 @@ export const sql = \`SELECT TenantId FROM \${A}\`;
 
       expect(workspace.access("analytics")).toEqual([]);
     });
+
+    /** @scenario "A function-local constant set from a foreign descriptor's table name is a foreign read" */
+    it("reports a read through a function-local alias of the descriptor's table name", () => {
+      const workspace = fixture();
+      workspace.traceOwns();
+      workspace.write(`${ANALYTICS_CLICKHOUSE}/clickhouse.trace-summaries.table.ts`, DESCRIPTOR);
+      workspace.write(
+        `${ANALYTICS_CLICKHOUSE}/local-alias-read.repository.ts`,
+        `import { summaries } from "./clickhouse.trace-summaries.table.ts";
+export function read() {
+  const table = summaries.$table.name;
+  return \`SELECT TenantId FROM \${table}\`;
+}
+`,
+      );
+
+      expect(workspace.access("analytics")).toEqual([
+        { table: "trace_summaries", line: 4, write: false },
+      ]);
+    });
   });
 });

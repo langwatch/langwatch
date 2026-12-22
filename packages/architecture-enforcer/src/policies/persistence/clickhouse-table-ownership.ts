@@ -819,9 +819,24 @@ function substitutedTable({
 }): string | undefined {
   const name = text.endsWith(DESCRIPTOR_NAME) ? text.slice(0, -DESCRIPTOR_NAME.length) : "";
 
-  return /^[A-Za-z_$][\w$]*$/.test(name)
-    ? descriptorAt({ reader, node, name })
+  if (/^[A-Za-z_$][\w$]*$/.test(name)) return descriptorAt({ reader, node, name });
+
+  const alias = localDescriptorAlias({ node, text });
+
+  return alias
+    ? substitutedTable({ reader, node: alias.binding, text: alias.value })
     : reader.constant(text);
+}
+
+/** A function-local `const table = descriptor.$table.name` that `text` names at `node`. */
+function localDescriptorAlias({ node, text }: { node: ts.Node; text: string }) {
+  const binding = /^[A-Za-z_$][\w$]*$/.test(text) ? nearestBinding(node, text) : void 0;
+  if (!binding || !isPlainVariable(binding) || ts.isSourceFile(binding.parent.parent.parent))
+    return void 0;
+
+  const value = binding.initializer?.getText().replace(/\s+/g, "") ?? "";
+
+  return value.endsWith(DESCRIPTOR_NAME) ? { binding, value } : void 0;
 }
 
 /** `.from(descriptor)` and the builder's joins: the descriptor names the table read. */

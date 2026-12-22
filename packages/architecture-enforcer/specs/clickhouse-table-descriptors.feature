@@ -99,3 +99,9 @@ Feature: ClickHouse table descriptors in the table-ownership policy
     Given two files each export a constant aliasing the other's $table.name
     When analytics' repository reads from one of them in SQL
     Then the policy finishes and counts no read
+
+  @unit @architecture
+  Scenario: A function-local constant set from a foreign descriptor's table name is a foreign read
+    Given analytics' repository binds a constant inside a function to its descriptor of trace_summaries' $table.name
+    When it reads from that constant in SQL
+    Then the policy counts a read of trace_summaries
