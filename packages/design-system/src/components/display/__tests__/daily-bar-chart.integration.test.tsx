@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithDesignSystem } from "../../../testing/index.tsx";
 import { DailyBarChart, dailyBarShares } from "../daily-bar-chart.tsx";
@@ -47,5 +47,46 @@ describe("DailyBarChart", () => {
     expect(screen.getAllByTestId("daily-bar")[2]).toHaveAttribute("title", "3 Nov: 3 events");
     expect(screen.getByText("15 Nov")).toBeInTheDocument();
     expect(screen.getByText("Events per day this month, from 1 Nov.")).toBeInTheDocument();
+  });
+
+  /** @scenario "A rate fills the chart at its own top, each bar in its own colour" */
+  it("draws a rate against its own top with a colour per bar", () => {
+    expect(dailyBarShares([1, 0.8, 0], 1)).toEqual([1, 0.8, 0]);
+    renderWithDesignSystem(
+      <DailyBarChart
+        bars={[
+          { value: 1, title: "10:00: 100%", color: "green.solid" },
+          { value: 0.8, title: "11:00: 80%", color: "orange.solid" },
+          { value: 0, title: "12:00: nothing judged" },
+        ]}
+        axis={["10:00", "12:00"]}
+        summary="Pass rate per hour"
+        max={1}
+      />,
+    );
+    const bars = screen.getAllByTestId("daily-bar");
+    expect(bars[0]).toHaveAttribute("data-share", "1");
+    expect(bars[1]).toHaveAttribute("data-share", "0.8");
+    expect(bars[2]).toHaveAttribute("data-empty", "true");
+  });
+
+  /** @scenario "A marked bar shows its mark and a clickable bar opens what it counts" */
+  it("marks a bar and opens the clicked one", () => {
+    const onBarClick = vi.fn();
+    renderWithDesignSystem(
+      <DailyBarChart
+        bars={[
+          { value: 3, title: "1 Dec: 3 judged" },
+          { value: 5, title: "2 Dec: 5 judged", marker: "v8" },
+        ]}
+        axis={["1 Dec", "2 Dec"]}
+        summary="Judged per day"
+        onBarClick={onBarClick}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "2 Dec: 5 judged" }));
+    expect(onBarClick).toHaveBeenCalledWith({ index: 1 });
+    expect(screen.getByTestId("daily-bar-marker")).toHaveTextContent("v8");
+    expect(screen.getAllByRole("button")).toHaveLength(2);
   });
 });

@@ -232,8 +232,49 @@ Feature: The online evaluations list and an evaluation's Results tab
     @integration
     Scenario: The details header carries the engine, level and status
       When the viewer opens an active evaluation's details page
-      Then the header reads its name, its engine chip with its icon and its level as a chip with its icon
-      And "Active" reads as a green badge with the status switch beside Edit, at the right of the header
+      Then the header reads its name, then at its right its engine chip with its icon, its level as a chip with its icon
+      And "Active" as a green badge with the status switch
+
+    @integration
+    Scenario: The details page reads as Results and Settings tabs under its name
+      When a member who may manage evaluations opens an evaluation the editor writes
+      Then the header reads the evaluation's name, then the tabs "Results", picked, and "Settings"
+      And "Settings" opens the evaluation in the editor, in place of an Edit button
+      And a viewer who may not manage evaluations sees only the Results tab
+
+    @integration
+    Scenario: The pass rate reads as one bar per window, green when it held and orange when it dropped
+      Given an evaluation whose pass rate per hour read 100%, 80% and 95%
+      When the viewer opens its Results tab
+      Then the chart draws one bar per hour, each as tall as its pass rate
+      And the 100% and 95% bars are green and the 80% bar is orange
+      And the chart says a click on a bar opens those traces
+
+    @integration
+    Scenario: A click on a bar opens the traces of that window
+      Given a window charted by hour
+      When the viewer clicks the second bar
+      Then the trace explorer opens on "evaluator:<id>" over exactly that hour
+
+    @integration
+    Scenario: The Results tab lists the latest results with their verdicts
+      Given an evaluation whose newest results are a fail with details "No read back before booking", then a pass
+      When the viewer opens its Results tab
+      Then a Latest results list reads each one with when it ran and its details
+      And the fail reads as a red "Fail" badge and the pass as a green "Pass" badge
+      And a click on a result opens its trace
+
+    @integration
+    Scenario: A category, scored or skipped result reads as its label, score or reason
+      Given latest results that are labelled "billing", scored 0.82, and skipped as nothing_to_judge
+      When the viewer opens its Results tab
+      Then they read "billing", "0.82" and "Skipped" with "Nothing to judge" under it
+
+    @integration
+    Scenario: A window without results lists none, and a failed latest read offers a retry
+      Given a window whose latest results read none
+      Then the Latest results list says nothing was judged in this window
+      And when the latest results cannot be read the list says so and offers a retry, the rest of the tab still shown
 
     @integration
     Scenario: The Results tab opens on the last seven days
@@ -262,7 +303,7 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given an evaluation that ran on version 7 and then on version 8
       When the viewer opens its Results tab
       Then the pass rate, runs and cost show above the chart
-      And the chart marks where version 8 started
+      And the chart marks the bar where version 8 started
       And each version has its own row with its runs, result and cost
 
     @integration
@@ -366,12 +407,6 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then "View failed traces" opens the trace explorer on "(evaluator:<id> AND evaluatorVerdict:fail)" over the window
       And "View traces" opens it on "evaluator:<id>"
       And a window where nothing failed offers no failed link
-
-    @integration
-    Scenario: A click on a chart point opens the traces of that point
-      Given a window charted by hour
-      When the viewer clicks the second hour on the chart
-      Then the trace explorer opens on "evaluator:<id>" over exactly that hour
 
     @unit
     Scenario: A conversation or batch evaluation's links reach back to the traces it judged
@@ -488,7 +523,7 @@ Feature: The online evaluations list and an evaluation's Results tab
     @integration
     Scenario: Edit on the details page opens the evaluation in the editor
       Given an evaluation that was not published from an experiment and that the editor writes in full
-      When the viewer clicks Edit on its details page
+      When the viewer picks the Settings tab on its details page
       Then the evaluation's editor page opens, not the drawer
 
     @integration

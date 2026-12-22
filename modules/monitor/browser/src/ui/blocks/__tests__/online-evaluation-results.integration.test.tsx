@@ -5,7 +5,7 @@
  * @see modules/monitor/specs/online-evaluation-results-screens.feature
  */
 import type { OnlineEvaluationResults } from "@langwatch/evaluation-contract";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { resultTracesHrefOf } from "../../../model/online-evaluation-drilldown.ts";
@@ -111,6 +111,32 @@ afterAll(() => vi.restoreAllMocks());
 
 afterEach(cleanup);
 
+describe("OnlineEvaluationResultsBody pass rate bars", () => {
+  /** @scenario "The pass rate reads as one bar per window, green when it held and orange when it dropped" */
+  it("draws one bar per hour as tall as its pass rate, green when it held and orange when it dropped", () => {
+    const base = resultsOf({ overrides: {} });
+    const results: OnlineEvaluationResults = {
+      ...base,
+      series: [1, 0.8, 0.95].map((passRate, at) => ({
+        ...base.totals,
+        passRate,
+        start: DAY_ONE + at * HOUR_MS,
+      })),
+    };
+    renderBody({ results, drillsDown: true });
+
+    const chart = screen.getByTestId("results-chart");
+    const bars = within(chart).getAllByTestId("daily-bar");
+    expect(bars.map((bar) => bar.getAttribute("data-share"))).toEqual(["1", "0.8", "0.95"]);
+    expect(bars[0]).toHaveAttribute("title", expect.stringMatching(/: 100%$/));
+    expect(bars[1]).toHaveAttribute("title", expect.stringMatching(/: 80%$/));
+    expect(bars[0]).toHaveStyle({ background: "var(--chakra-colors-green-solid)" });
+    expect(bars[1]).toHaveStyle({ background: "var(--chakra-colors-orange-solid)" });
+    expect(bars[2]).toHaveStyle({ background: "var(--chakra-colors-green-solid)" });
+    expect(screen.getByText("per hour, click a bar to open those traces")).toBeInTheDocument();
+  });
+});
+
 describe("OnlineEvaluationResultsBody traces behind the results", () => {
   /** @scenario "The Results tab opens the traces it judged, and only the failed ones" */
   it("links the window's traces and its failed traces", () => {
@@ -139,8 +165,8 @@ describe("OnlineEvaluationResultsBody traces behind the results", () => {
     expect(screen.getByTestId("results-traces-link")).toBeInTheDocument();
   });
 
-  /** @scenario "A click on a chart point opens the traces of that point" */
-  it("opens the explorer over the clicked bucket", async () => {
+  /** @scenario "A click on a bar opens the traces of that window" */
+  it("opens the explorer over the clicked bar's hour", () => {
     const host = new FakeMonitorHost();
     const base = resultsOf({ overrides: {} });
     const results: OnlineEvaluationResults = {
@@ -149,14 +175,10 @@ describe("OnlineEvaluationResultsBody traces behind the results", () => {
     };
     renderBody({ results, drillsDown: true, host });
 
-    const surface = document.querySelector(".recharts-wrapper");
-    if (!surface) throw new Error("The chart drew no plot");
-    // The plot runs from x 56 to 632, so three points sit 288px apart.
-    fireEvent.mouseMove(surface, { clientX: 56 + 288, clientY: 100 });
-    await waitFor(() => expect(document.querySelector("[data-chart-tooltip]")).not.toBeNull());
-    fireEvent.click(surface, { clientX: 56 + 288, clientY: 100 });
+    const chart = screen.getByTestId("results-chart");
+    fireEvent.click(within(chart).getAllByTestId("daily-bar")[1]!);
 
-    await waitFor(() => expect(host.navigations).toHaveLength(1));
+    expect(host.navigations).toHaveLength(1);
     const opened = paramsOf(host.navigations[0] ?? "");
     expect(opened.get("q")).toBe("evaluator:mon_1");
     expect(opened.get("from")).toBe(String(DAY_ONE + HOUR_MS));

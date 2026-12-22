@@ -6,14 +6,13 @@
 
 import { Card } from "@langwatch/design-system/card";
 import { ChartEmptyState } from "@langwatch/design-system/chart-empty-state";
-import { DailyBarChart } from "@langwatch/design-system/daily-bar-chart";
+import { DailyBarChart, type DailyBar } from "@langwatch/design-system/daily-bar-chart";
 import { ListTable } from "@langwatch/design-system/list-table";
 import { MeterBar } from "@langwatch/design-system/meter-bar";
 import { Badge, Box, Button, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { StatTile, StatTileFigure, StatTileGrid } from "@langwatch/design-system/stat-tile";
-import { TimeSeriesChart, type TimeSeriesMarker } from "@langwatch/design-system/time-series-chart";
 import type { OnlineEvaluationResults } from "@langwatch/evaluation-contract";
-import { type Ref, useRef, useState } from "react";
+import { type ReactNode, type Ref, useRef, useState } from "react";
 
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { bucketEndOf, type ResultTracesHrefOf } from "../../model/online-evaluation-drilldown.ts";
@@ -133,7 +132,7 @@ function markersOf({
   results: OnlineEvaluationResults;
   drawn: ReadonlySet<string>;
   label: LabelOf;
-}): TimeSeriesMarker[] {
+}): { label: string; name: string }[] {
   return results.versions.slice(1).flatMap((version) => {
     // An errors-only first day has no value of its own, so the mark moves to its first result.
     const first = version.series.find(
@@ -141,6 +140,60 @@ function markersOf({
     );
     return first ? [{ label: labelOf(first.start), name: versionNameOf(version.version) }] : [];
   });
+}
+
+/** A pass rate at or above this held, and its bar is green; below it dropped, and it is orange. */
+const HELD_PASS_RATE = 0.9;
+
+/** One bar per bucket of the window: its value, what hover reads, its colour and version mark. */
+function barsOf({
+  results,
+  chart,
+  label: labelOf,
+  markers,
+}: {
+  results: OnlineEvaluationResults;
+  chart: ReturnType<typeof chartOf>;
+  label: LabelOf;
+  markers: readonly { label: string; name: string }[];
+}): DailyBar[] {
+  const marked = new Map(markers.map((marker) => [marker.label, marker.name]));
+  const valueAt = new Map(chart.points.map((point) => [point.start, point.value]));
+  return results.series.map((point) => {
+    const label = labelOf(point.start);
+    const value = valueAt.get(point.start);
+    const held = value !== undefined && value >= HELD_PASS_RATE;
+    return {
+      value: value ?? 0,
+      title:
+        value === undefined
+          ? `${label}: nothing judged`
+          : `${label}: ${chart.formatValue({ value })}`,
+      ...(results.metric === "pass_rate" && value !== undefined
+        ? { color: held ? "green.solid" : "orange.solid" }
+        : {}),
+      ...(marked.has(label) ? { marker: marked.get(label) } : {}),
+    };
+  });
+}
+
+/** The top a bar fills: 1 for a pass rate or a score within 0 to 1, else the busiest bar. */
+function barTopOf(results: OnlineEvaluationResults): number | undefined {
+  if (results.metric === "pass_rate") return 1;
+  if (results.metric === "score") {
+    const scores = results.series.flatMap((point) =>
+      point.meanScore === null ? [] : [point.meanScore],
+    );
+    return scores.every((score) => score >= 0 && score <= 1) ? 1 : undefined;
+  }
+  return undefined;
+}
+
+/** The first, middle and last bucket's labels, each once. */
+function axisOf({ results, label }: { results: OnlineEvaluationResults; label: LabelOf }) {
+  const { series } = results;
+  const picks = [series[0], series[Math.floor((series.length - 1) / 2)], series.at(-1)];
+  return [...new Set(picks.flatMap((point) => (point ? [label(point.start)] : [])))];
 }
 
 function LabelShares({ results }: { results: OnlineEvaluationResults }) {
@@ -425,6 +478,7 @@ export function OnlineEvaluationResultsBody({
   showsLabelShares = true,
   topicTiles,
   tracesHrefOf,
+  afterChart,
 }: {
   results: OnlineEvaluationResults;
   canViewCost: boolean;
@@ -439,6 +493,8 @@ export function OnlineEvaluationResultsBody({
   topicTiles?: TopicTiles | "unavailable" | null | undefined;
   /** The trace explorer behind the results, when the screen can open it. */
   tracesHrefOf?: ResultTracesHrefOf | undefined;
+  /** What sits right under the chart, such as the latest results. */
+  afterChart?: ReactNode;
 }) {
   const host = useMonitorHost();
   const { totals } = results;
@@ -490,14 +546,20 @@ export function OnlineEvaluationResultsBody({
   const drawn = new Set(chart.points.map((point) => point.label));
   const per = PER[results.window.granularity];
   const starts = results.series.map((point) => point.start);
-  const openPoint = tracesHrefOf
+  const openBar = tracesHrefOf
     ? ({ index }: { index: number }) => {
-        const point = chart.points[index];
+        const point = results.series[index];
         if (!point) return;
         const pointEnd = bucketEndOf({ starts, start: point.start, windowEnd: end });
         host.navigate(tracesHrefOf({ start: point.start, end: pointEnd }));
       }
     : undefined;
+  const bars = barsOf({
+    results,
+    chart,
+    label,
+    markers: markersOf({ results, drawn, label }),
+  });
 
   return (
     <VStack align="stretch" gap={4}>
@@ -533,7 +595,7 @@ export function OnlineEvaluationResultsBody({
       {topicTiles === undefined && (
         <Card
           title={chart.title}
-          description={openPoint ? `${per}, click a point to open its traces` : per}
+          description={openBar ? `${per}, click a bar to open those traces` : per}
           padding="lg"
           actions={
             tracesHrefOf && (
@@ -545,19 +607,20 @@ export function OnlineEvaluationResultsBody({
             )
           }
         >
-          <TimeSeriesChart
-            onPointClick={openPoint}
-            label={`${chart.title} ${per}`}
-            series={[{ name: chart.name, points: chart.points }]}
-            formatValue={chart.formatValue}
-            formatTick={"formatTick" in chart ? chart.formatTick : undefined}
-            markers={markersOf({ results, drawn, label })}
-            emptyDescription="Nothing was judged in this window."
+          <DailyBarChart
+            bars={bars}
+            axis={axisOf({ results, label })}
+            summary={`${chart.title} ${per}: ${bars.map((bar) => bar.title).join(", ")}.`}
+            height="160px"
+            colorPalette="blue"
+            max={barTopOf(results)}
+            onBarClick={openBar}
             data-testid="results-chart"
           />
         </Card>
       )}
 
+      {afterChart}
       {showsLabelShares && totals.labels.length > 0 && <LabelShares results={results} />}
       {results.scoreHistogram && hasScoredVersion(results) && (
         <ScoreSpread histogram={results.scoreHistogram} />

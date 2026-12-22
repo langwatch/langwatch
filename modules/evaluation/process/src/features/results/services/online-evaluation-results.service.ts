@@ -5,6 +5,8 @@
  */
 import {
   OnlineEvaluationsEditorNotEnabledError,
+  type OnlineEvaluationLatestResults,
+  type OnlineEvaluationLatestResultsInput,
   type OnlineEvaluationResults,
   type OnlineEvaluationResultsInput,
   type OnlineEvaluationSummaries,
@@ -26,6 +28,7 @@ import {
   activeDays,
   bucketStartsIn,
   FAILURE_REASONS_SHOWN,
+  failureReasonTextOf,
   granularityFor,
   metricOf,
   pointsOver,
@@ -223,6 +226,32 @@ export class OnlineEvaluationResultsService {
       versions,
       scoreHistogram: scoreHistogramOf(spread),
       ...(failureReasons ? { failureReasons } : {}),
+    };
+  }
+
+  /** One monitor's newest counted results, each one's text redacted and cut as a failure reason. */
+  async listLatestResults(
+    input: OnlineEvaluationLatestResultsInput,
+  ): Promise<OnlineEvaluationLatestResults> {
+    await this.assertEditorOn(input.projectId);
+    const monitor = await this.deps.monitors.getById({
+      projectId: input.projectId,
+      id: input.monitorId,
+    });
+    const stored = await this.deps.repository.findLatestResults({
+      tenantId: input.projectId,
+      monitorId: monitor.id,
+      startMs: input.start,
+      endMs: input.end,
+      limit: input.limit,
+      byConversation: countsLatestPerConversation(monitor),
+    });
+    return {
+      results: stored.map(({ scheduledAt, text, ...result }) => ({
+        ...result,
+        occurredAt: scheduledAt,
+        details: text === null ? null : failureReasonTextOf(text) || null,
+      })),
     };
   }
 

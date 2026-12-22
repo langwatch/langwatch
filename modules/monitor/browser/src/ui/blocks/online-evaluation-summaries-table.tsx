@@ -308,7 +308,7 @@ function SummaryRow({
         </HStack>
       </ListTable.Cell>
       <ListTable.Cell>
-        <HStack gap={2} minWidth={0}>
+        <HStack gap={2} minWidth={0} overflow="hidden">
           <EngineChip
             engine={engineBadgeOf({ checkType: row.checkType, evaluator: row.evaluator })}
           />
@@ -355,17 +355,17 @@ export const OnlineEvaluationSummariesTable = ({
 }: OnlineEvaluationSummariesTableProps) => {
   const now = nowEpochMs();
   return (
-    <ListTable>
+    <ListTable tableLayout="fixed">
       <ListTable.Header>
         <ListTable.Row>
-          <ListTable.ColumnHeader width="19%">Online evaluation</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="20%">Engine</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="17%">Online evaluation</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="21%">Engine</ListTable.ColumnHeader>
           <ListTable.ColumnHeader width="10%">Level</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="24%">Last 7 days</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="23%">Last 7 days</ListTable.ColumnHeader>
           <ListTable.ColumnHeader width="8%">Cost a day</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="10%">Last ran</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="11%">Last ran</ListTable.ColumnHeader>
           <ListTable.ColumnHeader width="6%">Status</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="3%" label="Actions" />
+          <ListTable.ColumnHeader width="4%" label="Actions" />
         </ListTable.Row>
       </ListTable.Header>
       <ListTable.Body>

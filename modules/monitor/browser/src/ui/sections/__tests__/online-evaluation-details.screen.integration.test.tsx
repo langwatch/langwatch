@@ -28,8 +28,11 @@ const { state, calls } = vi.hoisted(() => ({
     experimentsPending: false,
     experimentsError: null as unknown,
     toggleError: null as unknown,
+    latest: null as { results: Record<string, unknown>[] } | null,
+    latestError: null as unknown,
   },
   calls: {
+    latestRefetch: vi.fn(),
     resultsQuery: vi.fn(),
     toggle: vi.fn(),
     written: vi.fn(),
@@ -54,7 +57,11 @@ type DetailsClient = {
     };
   };
   experiments: { getAllByProjectId: Query };
-  evaluations: { getOnlineEvaluationResults: Query; listOnlineEvaluationTopics: Query };
+  evaluations: {
+    getOnlineEvaluationResults: Query;
+    listOnlineEvaluationTopics: Query;
+    listOnlineEvaluationLatestResults: Query;
+  };
 };
 
 /** Records what a cache write leaves behind, applied to a list or a monitor that was active. */
@@ -119,6 +126,14 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
         {
           listOnlineEvaluationTopics: {
             useQuery: () => ({ data: undefined, isError: false, error: null, isLoading: false }),
+          },
+          listOnlineEvaluationLatestResults: {
+            useQuery: (_input, options) => ({
+              data: options.enabled && !state.latestError ? (state.latest ?? undefined) : undefined,
+              error: state.latestError,
+              isError: !!state.latestError,
+              refetch: calls.latestRefetch,
+            }),
           },
           getOnlineEvaluationResults: {
             useQuery: (input, options) => {
@@ -243,6 +258,8 @@ beforeEach(() => {
   state.experimentsPending = false;
   state.experimentsError = null;
   state.toggleError = null;
+  state.latest = { results: [] };
+  state.latestError = null;
   for (const call of Object.values(calls)) call.mockReset();
 });
 
@@ -304,10 +321,11 @@ describe("given an online evaluation with results", () => {
       expect(screen.getByTestId("results-headline")).toHaveTextContent("Pass rate85%");
       expect(screen.getByTestId("results-runs")).toHaveTextContent("140");
       expect(screen.getByTestId("results-cost")).toHaveTextContent("$2.80");
-      const chart = screen.getByTestId("results-chart");
-      expect(chart.querySelector(".recharts-label")?.textContent).toBe("v8");
-      expect(chart.querySelector(".recharts-reference-line-line")?.getAttribute("x")).toBe(
-        "Fri 11 Dec",
+      const marker = within(screen.getByTestId("results-chart")).getByTestId("daily-bar-marker");
+      expect(marker).toHaveTextContent("v8");
+      expect(within(marker.parentElement!).getByTestId("daily-bar")).toHaveAttribute(
+        "title",
+        expect.stringMatching(/^Fri 11 Dec: /),
       );
       const v7 = screen.getByTestId("results-version-v7");
       expect(v7).toHaveTextContent("60");
@@ -626,10 +644,11 @@ describe("given a version whose first day only errored", () => {
     };
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
 
-    const chart = screen.getByTestId("results-chart");
-    expect(chart.querySelector(".recharts-label")?.textContent).toBe("v8");
-    expect(chart.querySelector(".recharts-reference-line-line")?.getAttribute("x")).toBe(
-      "Sat 12 Dec",
+    const marker = within(screen.getByTestId("results-chart")).getByTestId("daily-bar-marker");
+    expect(marker).toHaveTextContent("v8");
+    expect(within(marker.parentElement!).getByTestId("daily-bar")).toHaveAttribute(
+      "title",
+      expect.stringMatching(/^Sat 12 Dec: /),
     );
   });
 });
@@ -687,16 +706,46 @@ describe("given an evaluation not published from an experiment", () => {
   };
 
   /** @scenario Edit on the details page opens the evaluation in the editor */
-  it("opens the evaluation's editor page on Edit, not the drawer", async () => {
+  it("opens the evaluation's editor page from the Settings tab, not the drawer", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     state.monitor = monitor(editable);
     const fake = host({ grants: new Set(["evaluations:view", "evaluations:manage"]) });
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, fake);
 
-    await user.click(screen.getByTestId("monitor-details-edit"));
+    await user.click(screen.getByTestId("monitor-details-tab-settings"));
 
     expect(fake.navigations).toEqual(["/web-app/online-evaluations/mon_judge/edit"]);
     expect(fake.overlays).toEqual([]);
+  });
+
+  /** @scenario "The details page reads as Results and Settings tabs under its name" */
+  it("reads Results, picked, and Settings in place of Edit, and only Results without manage", () => {
+    state.monitor = monitor(editable);
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    const tabs = screen.getByRole("navigation", { name: "Online evaluation pages" });
+    expect(
+      within(tabs)
+        .getAllByRole("link")
+        .map((tab) => tab.textContent),
+    ).toEqual(["Results", "Settings"]);
+    expect(screen.getByTestId("monitor-details-tab-results")).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.queryByTestId("monitor-details-edit")).toBeNull();
+    cleanup();
+
+    renderWithMonitorHost(
+      <OnlineEvaluationDetailsScreen />,
+      host({ grants: new Set(["evaluations:view"]) }),
+    );
+    const viewerTabs = screen.getByRole("navigation", { name: "Online evaluation pages" });
+    expect(
+      within(viewerTabs)
+        .getAllByRole("link")
+        .map((tab) => tab.textContent),
+    ).toEqual(["Results"]);
   });
   /** @scenario Edit on the details page opens an evaluation the editor cannot write in the drawer */
   it("opens a conversation-level evaluation set up before queries in the drawer", async () => {
@@ -811,5 +860,95 @@ describe("given an online evaluation that paused itself", () => {
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
 
     expect(screen.queryByTestId("monitor-auto-paused-notice")).toBeNull();
+  });
+});
+
+const latestResult = (overrides: Record<string, unknown> = {}) => ({
+  evaluationId: "eval_1",
+  traceId: "trace_1",
+  conversationId: null,
+  occurredAt: DAY_ONE + 6 * DAY,
+  status: "processed",
+  passed: null,
+  score: null,
+  label: null,
+  details: null,
+  ...overrides,
+});
+
+describe("given an evaluation's latest results", () => {
+  /** @scenario "The Results tab lists the latest results with their verdicts" */
+  it("lists each with when it ran, its details and its verdict, and opens its trace", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    state.latest = {
+      results: [
+        latestResult({
+          evaluationId: "eval_fail",
+          traceId: "trace_fail",
+          passed: false,
+          details: "No read back before booking",
+        }),
+        latestResult({ evaluationId: "eval_pass", traceId: "trace_pass", passed: true }),
+      ],
+    };
+    const fake = host();
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, fake);
+
+    const rows = within(screen.getByTestId("results-latest")).getAllByTestId("results-latest-row");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("14 Dec");
+    expect(within(rows[0]!).getByTestId("results-latest-detail")).toHaveTextContent(
+      "No read back before booking",
+    );
+    const fail = within(rows[0]!).getByTestId("results-latest-verdict");
+    expect(fail).toHaveTextContent("Fail");
+    expect(fail).toHaveAttribute("data-palette", "red");
+    const pass = within(rows[1]!).getByTestId("results-latest-verdict");
+    expect(pass).toHaveTextContent("Pass");
+    expect(pass).toHaveAttribute("data-palette", "green");
+
+    await user.click(within(rows[0]!).getByRole("button"));
+    expect(fake.overlays).toEqual([
+      { drawer: "traceV2Details", params: { traceId: "trace_fail" } },
+    ]);
+  });
+
+  /** @scenario "A category, scored or skipped result reads as its label, score or reason" */
+  it("reads a label, a score and a skip in plain words", () => {
+    state.latest = {
+      results: [
+        latestResult({ evaluationId: "a", label: "billing" }),
+        latestResult({ evaluationId: "b", score: 0.82 }),
+        latestResult({
+          evaluationId: "c",
+          status: "skipped",
+          details: "Instant Evals skipped this evaluation: nothing_to_judge",
+        }),
+      ],
+    };
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    const verdicts = screen.getAllByTestId("results-latest-verdict").map((v) => v.textContent);
+    expect(verdicts).toEqual(["billing", "0.82", "Skipped"]);
+    expect(screen.getByText("Nothing to judge")).toBeInTheDocument();
+  });
+
+  /** @scenario "A window without results lists none, and a failed latest read offers a retry" */
+  it("says nothing was judged, and offers a retry when the read failed with the rest still shown", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    expect(screen.getByTestId("results-latest-empty")).toHaveTextContent(
+      "Nothing was judged in this window.",
+    );
+    cleanup();
+
+    state.latest = null;
+    state.latestError = new Error("internal_error");
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    const banner = screen.getByTestId("results-latest-error");
+    expect(banner).toHaveTextContent("Couldn't load the latest results of this online evaluation");
+    expect(screen.getByTestId("results-chart")).toBeInTheDocument();
+    await user.click(within(banner).getByRole("button", { name: "Try again" }));
+    expect(calls.latestRefetch).toHaveBeenCalled();
   });
 });

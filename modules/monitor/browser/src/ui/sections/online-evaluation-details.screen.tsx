@@ -6,7 +6,7 @@
 
 import { BackLink } from "@langwatch/design-system/back-link";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
-import { PageLayout } from "@langwatch/design-system/page-layout";
+import { PageLayout, type PageTab } from "@langwatch/design-system/page-layout";
 import {
   Badge,
   Box,
@@ -26,6 +26,7 @@ import { LuPencil } from "react-icons/lu";
 
 import { useEditTarget, type EditTarget } from "../../behavior/use-edit-target.ts";
 import { useOnlineEvaluationBatches } from "../../behavior/use-online-evaluation-batches.ts";
+import { useOnlineEvaluationLatestResults } from "../../behavior/use-online-evaluation-latest-results.ts";
 import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation-results.ts";
 import { useOnlineEvaluationTopics } from "../../behavior/use-online-evaluation-topics.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
@@ -37,6 +38,7 @@ import {
   type ResultTracesHrefOf,
 } from "../../model/online-evaluation-drilldown.ts";
 import { isEditableInEditor, type SavedMonitor } from "../../model/online-evaluation-edit.ts";
+import { latestResultRowsOf } from "../../model/online-evaluation-latest-results.ts";
 import {
   engineBadgeOf,
   matchReadingOf,
@@ -54,6 +56,7 @@ import {
 } from "../../model/online-evaluation-topics.ts";
 import { refusalOf } from "../../model/results-refusal.ts";
 import { OnlineEvaluationBatchList } from "../blocks/online-evaluation-batches.tsx";
+import { OnlineEvaluationLatestResults } from "../blocks/online-evaluation-latest-results.tsx";
 import { OnlineEvaluationResultsBody } from "../blocks/online-evaluation-results.tsx";
 import { OnlineEvaluationTopicsCard } from "../blocks/online-evaluation-topics.tsx";
 import { AutoPausedNotice } from "../elements/auto-paused-notice.tsx";
@@ -109,6 +112,40 @@ function editMonitor({
   } else {
     host.openOverlay({ drawer: "onlineEvaluation", params: { monitorId: monitor.id } });
   }
+}
+
+/** The editor page, when the viewer may manage the evaluation and the editor writes it in full. */
+function settingsHrefOf({
+  projectSlug,
+  canManage,
+  target,
+  monitor,
+}: {
+  projectSlug: string;
+  canManage: boolean;
+  target: EditTarget;
+  monitor: SavedMonitor | undefined;
+}): string | null {
+  if (!monitor || !canManage || target.kind !== "editor" || !isEditableInEditor(monitor)) {
+    return null;
+  }
+  return `/${projectSlug}/online-evaluations/${monitor.id}/edit`;
+}
+
+/** Results, picked, and Settings when the editor writes the evaluation. */
+function tabsOf({
+  resultsHref,
+  settingsHref,
+}: {
+  resultsHref: string;
+  settingsHref: string | null;
+}): PageTab[] {
+  const results = { label: "Results", href: resultsHref, testId: "monitor-details-tab-results" };
+  if (!settingsHref) return [results];
+  return [
+    results,
+    { label: "Settings", href: settingsHref, testId: "monitor-details-tab-settings" },
+  ];
 }
 
 /** Edit, off while its target is unknown; a note instead when the viewer cannot reach it. */
@@ -240,6 +277,52 @@ function TopicsSection({
         onPickOutcome={pickOutcome}
         hrefOf={(topic) =>
           topicTracesHrefOf({ projectSlug, monitorId, topic, sourceSpanMs, ...window })
+        }
+      />
+    </>
+  );
+}
+
+/** The newest results in the window, read on their own so a failure leaves the rest shown. */
+function LatestResultsSection({
+  projectId,
+  monitorId,
+  window,
+  timeZone,
+}: {
+  projectId: string;
+  monitorId: string;
+  window: { start: number; end: number };
+  timeZone: string;
+}) {
+  const host = useMonitorHost();
+  const latest = useOnlineEvaluationLatestResults({
+    projectId,
+    monitorId,
+    start: window.start,
+    end: window.end,
+    enabled: true,
+  });
+  // A failed refetch keeps the rows it had: the alert sits above them.
+  const failure = latest.isError ? (
+    <Box data-testid="results-latest-error">
+      <HandledErrorAlert
+        error={latest.error}
+        fallbackTitle="Couldn't load the latest results of this online evaluation"
+        onRetry={() => void latest.refetch()}
+      />
+    </Box>
+  ) : null;
+  if (!latest.data) {
+    return failure ?? <Skeleton height="160px" data-testid="results-latest-loading" />;
+  }
+  return (
+    <>
+      {failure}
+      <OnlineEvaluationLatestResults
+        rows={latestResultRowsOf({ results: latest.data.results, timeZone })}
+        onOpenTrace={(traceId) =>
+          host.openOverlay({ drawer: "traceV2Details", params: { traceId } })
         }
       />
     </>
@@ -432,6 +515,13 @@ export default function OnlineEvaluationDetailsScreen() {
   const engine = data
     ? engineBadgeOf({ checkType: data.checkType, evaluator: data.evaluator })
     : null;
+  const resultsHref = `${listHref}/${monitorId}`;
+  const settingsHref = settingsHrefOf({
+    projectSlug,
+    canManage,
+    target: editTarget,
+    monitor: data,
+  });
 
   return (
     <>
@@ -439,12 +529,13 @@ export default function OnlineEvaluationDetailsScreen() {
         actions={
           data ? (
             <HStack gap={4}>
+              <MonitorFacts monitor={data} engine={engine} />
               <MonitorStatus
                 monitor={data}
                 canManage={canManage}
                 onToggle={(enabled) => toggle.setEnabled({ id: data.id, enabled })}
               />
-              {canManage && (
+              {canManage && !settingsHref && (
                 <EditAction
                   target={editTarget}
                   onEdit={() =>
@@ -460,7 +551,14 @@ export default function OnlineEvaluationDetailsScreen() {
           Online evaluations
         </BackLink>
         {data && <PageLayout.Heading>{data.name}</PageLayout.Heading>}
-        {data && <MonitorFacts monitor={data} engine={engine} />}
+        {data && (
+          <PageLayout.Tabs
+            label="Online evaluation pages"
+            tabs={tabsOf({ resultsHref, settingsHref })}
+            activeHref={resultsHref}
+            onNavigate={(href) => host.navigate(href)}
+          />
+        )}
         {!data && !monitor.isError && <Skeleton height="20px" width="200px" />}
       </PageLayout.Header>
 
@@ -526,6 +624,16 @@ export default function OnlineEvaluationDetailsScreen() {
               level={resultsLevelOf({ level: data?.level, query: data?.query })}
               showsLabelShares={showsLabelSharesOf(data)}
               tracesHrefOf={tracesHrefOfMonitor({ projectSlug, monitorId, monitor: data })}
+              afterChart={
+                clustering ? undefined : (
+                  <LatestResultsSection
+                    projectId={projectId}
+                    monitorId={monitorId}
+                    window={results.data.window}
+                    timeZone={timeZone}
+                  />
+                )
+              }
               {...topicTilesPropOf({ clustering, topics: topicsRead.topics })}
             />
           )}

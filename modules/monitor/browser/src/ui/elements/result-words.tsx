@@ -105,6 +105,7 @@ export function EngineChip({ engine }: { engine: EngineBadge | null }) {
       borderRadius="full"
       paddingX={2}
       gap={1.5}
+      flexShrink={0}
       data-testid="engine-chip"
     >
       <Icon size={12} aria-hidden />

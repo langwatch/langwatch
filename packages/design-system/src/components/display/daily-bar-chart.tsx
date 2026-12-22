@@ -1,7 +1,7 @@
 /**
- * One bar per day, each as tall as its share of the busiest day, with a few axis labels under it.
- * A day with nothing draws no bar; a small day keeps a sliver so it still shows. Hover names the
- * day. Spec: specs/daily-bar-chart.feature.
+ * One bar per day (or any period), as tall as its share of the busiest or of `max`, over axis
+ * labels. An empty day draws no bar, a small one a sliver; a bar may carry a colour, a mark and a
+ * click. Spec: specs/daily-bar-chart.feature.
  */
 import { Box, HStack, Text, VStack, VisuallyHidden } from "@chakra-ui/react";
 
@@ -9,6 +9,10 @@ import { Box, HStack, Text, VStack, VisuallyHidden } from "@chakra-ui/react";
 export interface DailyBar {
   value: number;
   title: string;
+  /** A colour token for this bar alone, such as "green.solid"; else the chart's palette. */
+  color?: string;
+  /** A short name marked at this bar's left edge with a dashed line, such as "v8". */
+  marker?: string;
 }
 
 export interface DailyBarChartProps {
@@ -20,16 +24,40 @@ export interface DailyBarChartProps {
   /** Height of the bar area. */
   height?: string;
   colorPalette?: string;
+  /** The value that fills the chart, such as 1 for a rate; else the busiest bar's. */
+  max?: number;
+  /** Makes each bar a button that opens what it counts. */
+  onBarClick?: (bar: { index: number }) => void;
   "data-testid"?: string;
 }
 
 const SMALLEST_VISIBLE_SHARE = 0.04;
 
-/** Each bar's height as a share of the busiest, 0 for a bar with nothing. */
-export function dailyBarShares(values: readonly number[]): number[] {
-  const max = Math.max(0, ...values);
+/** Each bar's height as a share of `max` (else the busiest), 0 for a bar with nothing. */
+export function dailyBarShares(values: readonly number[], max?: number): number[] {
+  const top = max ?? Math.max(0, ...values);
   return values.map((value) =>
-    max > 0 && value > 0 ? Math.max(SMALLEST_VISIBLE_SHARE, value / max) : 0,
+    top > 0 && value > 0 ? Math.min(1, Math.max(SMALLEST_VISIBLE_SHARE, value / top)) : 0,
+  );
+}
+
+function BarMarker({ name }: { name: string }) {
+  return (
+    <Box
+      position="absolute"
+      top={0}
+      bottom={0}
+      left="-2px"
+      borderLeftWidth="1px"
+      borderLeftStyle="dashed"
+      borderColor="fg.muted"
+      pointerEvents="none"
+      data-testid="daily-bar-marker"
+    >
+      <Text position="absolute" top={0} left={1} textStyle="micro" color="fg.muted">
+        {name}
+      </Text>
+    </Box>
   );
 }
 
@@ -39,14 +67,20 @@ export function DailyBarChart({
   summary,
   height = "96px",
   colorPalette = "orange",
+  max,
+  onBarClick,
   "data-testid": testId = "daily-bar-chart",
 }: DailyBarChartProps) {
-  const shares = dailyBarShares(bars.map((bar) => bar.value));
+  const shares = dailyBarShares(
+    bars.map((bar) => bar.value),
+    max,
+  );
+  const clickable = onBarClick !== undefined;
   return (
     <VStack align="stretch" gap={1.5} data-testid={testId}>
       <VisuallyHidden>{summary}</VisuallyHidden>
       <Box
-        aria-hidden
+        aria-hidden={clickable ? undefined : true}
         height={height}
         display="grid"
         gridTemplateColumns={`repeat(${bars.length}, 1fr)`}
@@ -55,18 +89,36 @@ export function DailyBarChart({
         borderBottomWidth="1px"
         borderColor="border"
       >
-        {bars.map((bar, index) => (
-          <Box
-            // A day's position is its identity: one bar per day.
-            key={index}
-            height={`${(shares[index] ?? 0) * 100}%`}
-            background={(shares[index] ?? 0) > 0 ? `${colorPalette}.solid` : "transparent"}
-            borderTopRadius="2px"
-            title={bar.title}
-            data-testid="daily-bar"
-            data-empty={(shares[index] ?? 0) === 0 || undefined}
-          />
-        ))}
+        {bars.map((bar, index) => {
+          const share = shares[index] ?? 0;
+          return (
+            <Box
+              // A day's position is its identity: one bar per day.
+              key={index}
+              position="relative"
+              height="full"
+              display="flex"
+              alignItems="flex-end"
+            >
+              {bar.marker && <BarMarker name={bar.marker} />}
+              <Box
+                as={clickable ? "button" : "div"}
+                width="full"
+                height={`${share * 100}%`}
+                background={share > 0 ? (bar.color ?? `${colorPalette}.solid`) : "transparent"}
+                borderTopRadius="2px"
+                title={bar.title}
+                aria-label={clickable ? bar.title : undefined}
+                cursor={clickable ? "pointer" : undefined}
+                _hover={clickable ? { opacity: 0.85 } : undefined}
+                onClick={clickable ? () => onBarClick({ index }) : undefined}
+                data-testid="daily-bar"
+                data-empty={share === 0 || undefined}
+                data-share={share}
+              />
+            </Box>
+          );
+        })}
       </Box>
       <HStack justify="space-between">
         {axis.map((label) => (

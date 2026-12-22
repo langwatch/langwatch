@@ -8,6 +8,7 @@ import {
   OnlineEvaluationsEditorNotEnabledError,
   onlineEvaluationResultsInputSchema,
   type EvaluationRunData,
+  type OnlineEvaluationLatestResultsInput,
   type OnlineEvaluationResultsInput,
   type OnlineEvaluationSummariesInput,
 } from "@langwatch/evaluation-contract";
@@ -126,6 +127,8 @@ async function serviceOver({
   const reads = {
     listSummaries: (input: OnlineEvaluationSummariesInput) => service.listSummaries(input, VIEWER),
     getResults: (input: OnlineEvaluationResultsInput) => service.getResults(input, VIEWER),
+    listLatestResults: (input: Omit<OnlineEvaluationLatestResultsInput, "limit">) =>
+      service.listLatestResults({ ...input, limit: 10 }),
   };
   return { service: reads, findBuckets, repository };
 }
@@ -558,6 +561,40 @@ describe("OnlineEvaluationResultsService", () => {
         WEEK_START + DAY_MS,
       ]);
       expect(results.scoreHistogram).toBeNull();
+    });
+  });
+
+  describe("listLatestResults()", () => {
+    /** @scenario "A latest result's details are redacted and cut at 200 characters" */
+    it("redacts a key in a result's details and cuts them at 200 characters", async () => {
+      // Built at run time so secret scanners do not read a fixture as a real key.
+      const fakeKey = ["sk", "proj", "abcdefghijklmnop1234"].join("-");
+      const leaked = `Error code: 401 - Incorrect API key provided: ${fakeKey}`;
+      const long = `The judge explained its verdict at length. ${"y".repeat(250)}`;
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [
+          run({
+            evaluatorId: "judge",
+            status: "error",
+            error: leaked,
+            scheduledAt: NOW_MS - 2 * HOUR_MS,
+          }),
+          run({ evaluatorId: "judge", passed: true, details: long, scheduledAt: NOW_MS - HOUR_MS }),
+        ],
+      });
+
+      const { results } = await service.listLatestResults({
+        projectId: PROJECT,
+        monitorId: "judge",
+        start: NOW_MS - DAY_MS,
+        end: NOW_MS,
+      });
+
+      expect(results.map((result) => result.status)).toEqual(["processed", "error"]);
+      expect(results[0]?.details).toBe(`${long.slice(0, 200)}…`);
+      expect(results[1]?.details).toContain("Incorrect API key provided");
+      expect(JSON.stringify(results)).not.toContain(fakeKey);
     });
   });
 
