@@ -1,7 +1,7 @@
 import { showErrorToast } from "@langwatch/browser-host/errors";
 import { toaster } from "@langwatch/design-system/toaster";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
-import { isSendUnanswered } from "@langwatch/langy-contract";
+import { isSendUnanswered, LangyTeamCheckTimedOutError } from "@langwatch/langy-contract";
 import { useCallback, useEffect } from "react";
 
 import { api } from "../../../../behavior/langy-api.ts";
@@ -11,7 +11,7 @@ import { resolveLangyStopTarget } from "../../../../model/langy-stop-target.ts";
 import { useLangyDevLog } from "../stores/langy-dev-log.ts";
 
 /** Stop's membership check stalled server-side; nothing was stopped. */
-const TEAM_CHECK_TIMED_OUT = "langy_team_check_timed_out";
+const TEAM_CHECK_TIMED_OUT = new LangyTeamCheckTimedOutError().code;
 
 type StopTarget = { projectId: string; conversationId: string; turnId: string };
 

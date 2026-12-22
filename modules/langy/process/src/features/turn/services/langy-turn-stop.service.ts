@@ -98,6 +98,7 @@ export class LangyTurnStopService {
   /**
    * Refuses a caller who may not stop this turn, as for a missing conversation, and a turn not in
    * flight. In a team conversation that is any current member, the turn's author no different.
+   * A membership check that stalls answers LangyTeamCheckTimedOutError (503, retryable).
    */
   private async assertMayStop({
     projectId,
@@ -115,7 +116,7 @@ export class LangyTurnStopService {
     await conversations
       .ensureConversation({ projectId, userId, conversationId, team })
       .catch((error: unknown) => {
-        // A stalled check is no refusal: the presser is told to try again; nothing is stopped.
+        // A stalled check is no refusal: 503 LangyTeamCheckTimedOutError, nothing is stopped.
         if (timedOut() && LangyConversationNotFoundError.is(error)) {
           throw new LangyTeamCheckTimedOutError();
         }

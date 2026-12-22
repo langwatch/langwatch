@@ -133,15 +133,15 @@ Feature: Team and private Langy conversations
       Then it is sent at once in a plain new chat with no Team marker
       And a later answer that team is on offer does not swap that chat away
 
-    # A hold in the panel only: the server takes a teammate's message (langwatch/tasks#1420).
-    @integration @pending-signoff
-    Scenario: The panel holds back the composer in a team conversation someone else started
+    # It is a team channel: every member posts (langwatch/tasks#1420, ADR-232 d9).
+    @integration
+    Scenario: A teammate posts in a team conversation someone else started
       Given a team member's project has a team conversation a teammate started
       When Langy opens on it in the panel
-      Then its messages show
-      And the panel says only the person who started the chat can post in it for now, with no composer
-      When they choose "New team conversation"
-      Then a new team conversation opens with a composer
+      Then its messages show with the composer
+      When they send a message
+      Then it is sent in that team conversation and Langy answers there
+      And a person outside the team never sees the conversation
 
     @integration
     Scenario: Without team on offer, Langy opens a plain new chat at once

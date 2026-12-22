@@ -14,6 +14,13 @@ const stopAnswer: { resolve: () => void; reject: (error: unknown) => void } = {
 };
 const invalidateMessages = vi.fn();
 const showErrorToast = vi.fn();
+const stopTurn = vi.fn(
+  () =>
+    new Promise<{ stopped: boolean }>((resolve, reject) => {
+      stopAnswer.resolve = () => resolve({ stopped: true });
+      stopAnswer.reject = reject;
+    }),
+);
 
 vi.mock("@langwatch/browser-host/errors", () => ({ showErrorToast }));
 
@@ -23,11 +30,7 @@ vi.mock("../../../../behavior/langy-api.ts", () => ({
     langy: {
       stopTurn: {
         useMutation: () => ({
-          mutateAsync: () =>
-            new Promise<{ stopped: boolean }>((resolve, reject) => {
-              stopAnswer.resolve = () => resolve({ stopped: true });
-              stopAnswer.reject = reject;
-            }),
+          mutateAsync: stopTurn,
         }),
       },
     },
@@ -58,6 +61,7 @@ describe("useLangyPanelStop settling a stopped turn", () => {
     useLangyStore.getState().resetForScope({});
     invalidateMessages.mockClear();
     showErrorToast.mockClear();
+    stopTurn.mockClear();
   });
   afterEach(() => useLangyStore.getState().resetForScope({}));
 
@@ -144,6 +148,10 @@ describe("useLangyPanelStop settling a stopped turn", () => {
       expect(after.turnPhase).toBe("active");
       expect(after.activeTurnId).toBe("turn-1");
       expect(showErrorToast).toHaveBeenCalledWith({ error: refusal });
+
+      act(() => result.current());
+      expect(useLangyStore.getState().turnPhase).toBe("stopping");
+      expect(stopTurn).toHaveBeenCalledTimes(2);
     });
   });
 });
