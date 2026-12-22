@@ -1097,6 +1097,7 @@ describe("LangyTurnRelayAdapter", () => {
       });
     });
 
+    /** @scenario "A handoff with no revival record left keeps the next-message resume" */
     it("ends the stream and persists the resume token on a handoff (ADR-048)", async () => {
       const { relay, buffer, conversations } = makeRelay();
       const out = await relay.handle(frame({ type: "handoff", resumeToken: "opaque-resume" }));
@@ -1260,7 +1261,17 @@ describe("LangyTurnRelayAdapter", () => {
 });
 
 /** A relay over the live handoff row, the way the process composes it. */
-async function relayOverParkedHandoff({ parkedUnder }: { parkedUnder: string }) {
+async function relayOverParkedHandoff({
+  parkedUnder,
+  keyRole = "person",
+  conversationRunToken = null,
+  parkHandoffResumeToken,
+}: {
+  parkedUnder: string;
+  keyRole?: "person" | "team";
+  conversationRunToken?: string | null;
+  parkHandoffResumeToken?: () => Promise<boolean>;
+}) {
   const handoff = LangyTurnHandoffRedisRepository.create({ redis: memoryRedisDouble() });
   await handoff.stash({
     projectId: parkedUnder,
@@ -1274,19 +1285,24 @@ async function relayOverParkedHandoff({ parkedUnder }: { parkedUnder: string }) 
       langwatchEndpoint: "https://langwatch.example",
       gatewayBaseUrl: "https://gateway.example/v1",
       organizationId: "organization-1",
+      langwatchApiKey: "worker-session-key",
+      langwatchApiKeyId: "apikey_worker",
+      langwatchKeyRole: keyRole,
     },
     runToken: RUN_TOKEN,
   });
   const buffer = fakeBuffer();
+  const conversations = fakeConversations(conversationRunToken);
   const relay = RedisLangyTurnRelayRepository.create({
-    conversations: fakeConversations(null),
+    conversations,
     buffer,
     reserveFrameNonce: async () => true,
     handoff,
+    ...(parkHandoffResumeToken ? { parkHandoffResumeToken } : {}),
     resourceLinks: fakeResourceLinks(),
     baseHost: "https://app.langwatch.ai",
   });
-  return { relay, buffer };
+  return { relay, buffer, handoff, conversations };
 }
 
 describe("LangyTurnRelayAdapter", () => {
@@ -1312,6 +1328,106 @@ describe("LangyTurnRelayAdapter", () => {
       expect(out).toEqual({ status: "rejected", reason: "no-run-token" });
       expect(buffer.appendChunk).not.toHaveBeenCalled();
       expect(relay.pinnedTurn).toBeNull();
+    });
+  });
+});
+
+describe("LangyTurnRelayAdapter", () => {
+  describe("given a running turn whose handoff is still parked", () => {
+    describe("when the worker hands the turn off with a resume token on shutdown", () => {
+      /** @scenario "A worker that checkpoints on shutdown leaves the same turn running" */
+      it("writes the token into the handoff and leaves the turn running", async () => {
+        const { relay, buffer, handoff, conversations } = await relayOverParkedHandoff({
+          parkedUnder: IDENTITY.projectId,
+        });
+
+        const out = await relay.handle(frame({ type: "handoff", resumeToken: "opaque-resume" }));
+
+        expect(out).toEqual({ status: "terminal" });
+        const parked = await handoff.read({
+          conversationId: IDENTITY.conversationId,
+          turnId: IDENTITY.turnId,
+        });
+        expect(parked).toMatchObject({ kind: "hit", handoff: { resumeToken: "opaque-resume" } });
+        expect(buffer.markEnd).not.toHaveBeenCalled();
+        expect(buffer.appendStatus).toHaveBeenCalledWith(
+          expect.objectContaining({ status: "Reconnecting to the agent…" }),
+        );
+        expect(conversations.recordTurnHandoff).not.toHaveBeenCalled();
+        expect(conversations.ingestAgentTurnResult).not.toHaveBeenCalled();
+      });
+
+      it("drops the worker's session key, which the exiting worker revokes", async () => {
+        const { relay, handoff } = await relayOverParkedHandoff({
+          parkedUnder: IDENTITY.projectId,
+        });
+
+        await relay.handle(frame({ type: "handoff", resumeToken: "opaque-resume" }));
+
+        const parked = await handoff.read({
+          conversationId: IDENTITY.conversationId,
+          turnId: IDENTITY.turnId,
+        });
+        if (parked.kind !== "hit") throw new Error("handoff vanished");
+        expect(parked.handoff.credentials.langwatchApiKey).toBeUndefined();
+        expect(parked.handoff.credentials.langwatchApiKeyId).toBeUndefined();
+      });
+
+      it("ends the stream and keeps the token for the next message when parking fails", async () => {
+        const { relay, buffer, conversations } = await relayOverParkedHandoff({
+          parkedUnder: IDENTITY.projectId,
+          parkHandoffResumeToken: async () => {
+            throw new Error("redis is down");
+          },
+        });
+
+        const out = await relay.handle(frame({ type: "handoff", resumeToken: "opaque-resume" }));
+
+        expect(out).toEqual({ status: "terminal" });
+        expect(buffer.markEnd).toHaveBeenCalledOnce();
+        expect(conversations.recordTurnHandoff).toHaveBeenCalledWith(
+          expect.objectContaining({ token: "opaque-resume" }),
+        );
+      });
+
+      it("never parks the token into a handoff from another project", async () => {
+        const { relay, buffer, handoff, conversations } = await relayOverParkedHandoff({
+          parkedUnder: "proj-other",
+          conversationRunToken: RUN_TOKEN,
+        });
+
+        const out = await relay.handle(frame({ type: "handoff", resumeToken: "opaque-resume" }));
+
+        expect(out).toEqual({ status: "terminal" });
+        const parked = await handoff.read({
+          conversationId: IDENTITY.conversationId,
+          turnId: IDENTITY.turnId,
+        });
+        expect(parked).toMatchObject({ kind: "hit", handoff: { projectId: "proj-other" } });
+        expect(parked.kind === "hit" && parked.handoff.resumeToken).toBeFalsy();
+        expect(buffer.markEnd).toHaveBeenCalledOnce();
+        expect(conversations.recordTurnHandoff).toHaveBeenCalledWith(
+          expect.objectContaining({ token: "opaque-resume" }),
+        );
+      });
+
+      it("keeps a team key, which no worker revokes", async () => {
+        const { relay, handoff } = await relayOverParkedHandoff({
+          parkedUnder: IDENTITY.projectId,
+          keyRole: "team",
+        });
+
+        await relay.handle(frame({ type: "handoff", resumeToken: "opaque-resume" }));
+
+        const parked = await handoff.read({
+          conversationId: IDENTITY.conversationId,
+          turnId: IDENTITY.turnId,
+        });
+        expect(parked).toMatchObject({
+          kind: "hit",
+          handoff: { credentials: { langwatchApiKey: "worker-session-key" } },
+        });
+      });
     });
   });
 });

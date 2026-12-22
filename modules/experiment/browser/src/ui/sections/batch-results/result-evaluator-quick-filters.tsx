@@ -1,12 +1,12 @@
 /**
- * The buttons at the foot of an evaluator result's popover in a cell: filter the table to this
- * outcome, to scores below or at least this one, to this label, or sort by this evaluator's score.
- * Each sets one filter or the sort in the shared row view, so its chip shows above the table.
+ * "Sort or filter by this evaluator" at the foot of an evaluator result's popover in a cell. It
+ * opens a submenu that filters the table to this outcome, score or label, or sorts by the score;
+ * each sets one filter or the sort in the shared row view, so its chip shows above the table.
  */
 import { SortIcon } from "@langwatch/design-system/column-header";
-import { Button, Text, VStack } from "@langwatch/design-system/primitives";
-import { ListFilter } from "lucide-react";
-import type { ReactNode } from "react";
+import { Box, Button, VStack } from "@langwatch/design-system/primitives";
+import { ChevronDown, ChevronRight, ListFilter } from "lucide-react";
+import { type ReactNode, useState } from "react";
 
 import type { ResultRowViewControls } from "../../../behavior/batch-evaluation-results/use-result-row-view.ts";
 import {
@@ -60,68 +60,95 @@ export const EvaluatorQuickFilters = ({
   const sort = (direction: ResultSort["direction"]) =>
     rowView.setSort({ column, field: "score", direction });
   const icon = <ListFilter size={12} />;
+  const [open, setOpen] = useState(false);
+  if (!outcomeLabel && score === null && !result.label) return null;
 
   return (
     <VStack align="stretch" gap={0} data-testid={`evaluator-quick-filters-${result.evaluatorId}`}>
-      <Text textStyle="micro" color="fg.subtle" paddingX={2} paddingY={0.5}>
-        Filter the table by {result.evaluatorName}
-      </Text>
-      {outcome && outcomeLabel && (
-        <QuickAction
-          icon={icon}
-          testId="quick-filter-outcome"
-          onClick={() => filter({ column, type: "outcome", outcome })}
-        >
-          Only {outcomeLabel.toLowerCase()}
-        </QuickAction>
-      )}
-      {score !== null && (
-        <>
-          <QuickAction
-            icon={icon}
-            testId="quick-filter-score-below"
-            onClick={() =>
-              filter({ column, type: "score", min: null, max: score, maxExclusive: true })
-            }
-          >
-            Score below {formatScore(score)}
-          </QuickAction>
-          <QuickAction
-            icon={icon}
-            testId="quick-filter-score-at-least"
-            onClick={() => filter({ column, type: "score", min: score, max: null })}
-          >
-            Score at least {formatScore(score)}
-          </QuickAction>
-        </>
-      )}
-      {result.label && (
-        <QuickAction
-          icon={icon}
-          testId="quick-filter-label"
-          onClick={() => filter({ column, type: "label", label: result.label ?? "" })}
-        >
-          Label is {result.label}
-        </QuickAction>
-      )}
-      {score !== null && (
-        <>
-          <QuickAction
-            icon={<SortIcon direction="asc" size={12} />}
-            testId="quick-sort-score-asc"
-            onClick={() => sort("asc")}
-          >
-            Sort by score, lowest first
-          </QuickAction>
-          <QuickAction
-            icon={<SortIcon direction="desc" size={12} />}
-            testId="quick-sort-score-desc"
-            onClick={() => sort("desc")}
-          >
-            Sort by score, highest first
-          </QuickAction>
-        </>
+      <Button
+        size="2xs"
+        variant="ghost"
+        justifyContent="space-between"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        data-testid="quick-filters-toggle"
+      >
+        Sort or filter by this evaluator
+        {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+      </Button>
+      {open && (
+        <SubmenuItems>
+          {outcome && outcomeLabel && (
+            <QuickAction
+              icon={icon}
+              testId="quick-filter-outcome"
+              onClick={() => filter({ column, type: "outcome", outcome })}
+            >
+              Only {outcomeLabel.toLowerCase()}
+            </QuickAction>
+          )}
+          {score !== null && (
+            <>
+              <QuickAction
+                icon={icon}
+                testId="quick-filter-score-below"
+                onClick={() =>
+                  filter({ column, type: "score", min: null, max: score, maxExclusive: true })
+                }
+              >
+                Score below {formatScore(score)}
+              </QuickAction>
+              <QuickAction
+                icon={icon}
+                testId="quick-filter-score-at-least"
+                onClick={() => filter({ column, type: "score", min: score, max: null })}
+              >
+                Score at least {formatScore(score)}
+              </QuickAction>
+            </>
+          )}
+          {result.label && (
+            <QuickAction
+              icon={icon}
+              testId="quick-filter-label"
+              onClick={() => filter({ column, type: "label", label: result.label ?? "" })}
+            >
+              Label is {result.label}
+            </QuickAction>
+          )}
+          {score !== null && (
+            <>
+              <QuickAction
+                icon={<SortIcon direction="asc" size={12} />}
+                testId="quick-sort-score-asc"
+                onClick={() => sort("asc")}
+              >
+                Sort by score, lowest first
+              </QuickAction>
+              <QuickAction
+                icon={<SortIcon direction="desc" size={12} />}
+                testId="quick-sort-score-desc"
+                onClick={() => sort("desc")}
+              >
+                Sort by score, highest first
+              </QuickAction>
+            </>
+          )}
+        </SubmenuItems>
       )}
     </VStack>
   );
 };
+
+const SubmenuItems = ({ children }: { children: ReactNode }) => (
+  <Box
+    display="flex"
+    flexDirection="column"
+    marginLeft={2}
+    paddingLeft={1}
+    borderLeftWidth="1px"
+    borderColor="border.muted"
+  >
+    {children}
+  </Box>
+);

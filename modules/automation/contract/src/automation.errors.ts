@@ -291,6 +291,34 @@ export class TriggerFilterKeyRequiredError extends HandledError {
   }
 }
 
+/** A condition value no result can hold: a state evaluations never report, or a score range
+ *  whose bounds are not two numbers with the lower first. Saved, it would never fire. */
+export class TriggerFilterValueUnmatchableError extends HandledError {
+  declare readonly code: "trigger_filter_value_unmatchable";
+
+  constructor({
+    field,
+    value,
+    reason,
+  }: {
+    field: string;
+    value: string;
+    reason: "unknown_state" | "invalid_score_range";
+  }) {
+    const fix =
+      reason === "unknown_state"
+        ? "Use one of: scheduled, in_progress, processed, error, skipped."
+        : 'Write it as two numbers, the lower one first, for example ["0.2", "0.8"].';
+    super(
+      "trigger_filter_value_unmatchable",
+      `The "${field}" condition holds "${value}", which no evaluation result can match, so ` +
+        `the automation would never fire. ${fix}`,
+      { meta: { field: "filters", filterField: field, value, reason }, httpStatus: 422 },
+    );
+    this.name = "TriggerFilterValueUnmatchableError";
+  }
+}
+
 /** An evaluation condition keyed by an Evaluator's id. Results carry the id of
  *  the monitor that ran, so it would never match; the monitors using that
  *  evaluator are named so the caller can key by one of them. */

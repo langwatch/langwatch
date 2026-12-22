@@ -26,6 +26,7 @@ class PostApiEvaluationsBatchLogResultsBodyEvaluationsItem:
         index (float):
         name (None | str | Unset):
         target_id (None | str | Unset):
+        trace_id (None | str | Unset):
         duration (float | None | Unset):
         inputs (None | PostApiEvaluationsBatchLogResultsBodyEvaluationsItemInputsType0 | Unset):
         score (float | None | Unset):
@@ -40,6 +41,7 @@ class PostApiEvaluationsBatchLogResultsBodyEvaluationsItem:
     index: float
     name: None | str | Unset = UNSET
     target_id: None | str | Unset = UNSET
+    trace_id: None | str | Unset = UNSET
     duration: float | None | Unset = UNSET
     inputs: None | PostApiEvaluationsBatchLogResultsBodyEvaluationsItemInputsType0 | Unset = UNSET
     score: float | None | Unset = UNSET
@@ -72,6 +74,12 @@ class PostApiEvaluationsBatchLogResultsBodyEvaluationsItem:
             target_id = UNSET
         else:
             target_id = self.target_id
+
+        trace_id: None | str | Unset
+        if isinstance(self.trace_id, Unset):
+            trace_id = UNSET
+        else:
+            trace_id = self.trace_id
 
         duration: float | None | Unset
         if isinstance(self.duration, Unset):
@@ -130,6 +138,8 @@ class PostApiEvaluationsBatchLogResultsBodyEvaluationsItem:
             field_dict["name"] = name
         if target_id is not UNSET:
             field_dict["target_id"] = target_id
+        if trace_id is not UNSET:
+            field_dict["trace_id"] = trace_id
         if duration is not UNSET:
             field_dict["duration"] = duration
         if inputs is not UNSET:
@@ -191,6 +201,15 @@ class PostApiEvaluationsBatchLogResultsBodyEvaluationsItem:
             return cast(None | str | Unset, data)
 
         target_id = _parse_target_id(d.pop("target_id", UNSET))
+
+        def _parse_trace_id(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        trace_id = _parse_trace_id(d.pop("trace_id", UNSET))
 
         def _parse_duration(data: object) -> float | None | Unset:
             if data is None:
@@ -271,6 +290,7 @@ class PostApiEvaluationsBatchLogResultsBodyEvaluationsItem:
             index=index,
             name=name,
             target_id=target_id,
+            trace_id=trace_id,
             duration=duration,
             inputs=inputs,
             score=score,

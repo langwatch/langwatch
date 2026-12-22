@@ -245,6 +245,24 @@ function contractCases(backend: Backend): void {
       ]);
     });
 
+    /** @scenario "the gateway runs the oldest enabled guardrail monitor of an evaluator" */
+    it("lists an evaluator's guardrails oldest first, even after the oldest is saved again", async () => {
+      const evaluatorId = backend.evaluatorId();
+      const older = creation({ name: "Older", executionMode: "AS_GUARDRAIL", evaluatorId });
+      await backend.repository().create(older);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      const newer = await backend
+        .repository()
+        .create(creation({ name: "Newer", executionMode: "AS_GUARDRAIL", evaluatorId }));
+      await backend.repository().update({ ...older, name: "Older, saved again" });
+
+      const found = await backend
+        .repository()
+        .findEnabledGuardrails({ projectId: backend.projectId(), evaluatorIds: [evaluatorId] });
+
+      expect(found.map((row) => row.id)).toEqual([older.id, newer.id]);
+    });
+
     it("asks nothing when the caller named no evaluator", async () => {
       await expect(
         backend
@@ -608,6 +626,48 @@ describe("given the memory monitor repository", () => {
     otherProjectId: () => "project_memory_b",
     evaluatorId: () => "evaluator_memory",
     workflowEvaluator: () => workflowEvaluator,
+  });
+
+  describe("when an evaluator's guardrails were stored newest first", () => {
+    /** @scenario "the gateway runs the oldest enabled guardrail monitor of an evaluator" */
+    it("lists them by creation time, then id", async () => {
+      const writer = MemoryMonitorRepository.create({ evaluators });
+      const guardrail = (id: string, label: string) => ({
+        id,
+        projectId: "project_memory_a",
+        name: id,
+        checkType: "langevals/basic",
+        preconditions: [],
+        parameters: {},
+        mappings: { mapping: {}, expansions: [] },
+        sample: 1,
+        executionMode: "AS_GUARDRAIL" as const,
+        evaluatorId: "evaluator_memory",
+        evaluatorLabel: label,
+        level: "trace" as const,
+        threadIdleTimeout: null,
+        slug: id,
+      });
+      const at = (iso: string) => new Date(iso);
+      const oldest = await writer.create(guardrail("monitor_b", "production"));
+      const tie = await writer.create(guardrail("monitor_c", "staging"));
+      const newest = await writer.create(guardrail("monitor_a", "canary"));
+      const seeded = MemoryMonitorRepository.create({
+        evaluators,
+        seed: [
+          { ...newest, createdAt: at("2026-12-03T00:00:00Z"), evaluator: null },
+          { ...tie, createdAt: at("2026-12-01T00:00:00Z"), evaluator: null },
+          { ...oldest, createdAt: at("2026-12-01T00:00:00Z"), evaluator: null },
+        ],
+      });
+
+      const found = await seeded.findEnabledGuardrails({
+        projectId: "project_memory_a",
+        evaluatorIds: ["evaluator_memory"],
+      });
+
+      expect(found.map((row) => row.id)).toEqual(["monitor_b", "monitor_c", "monitor_a"]);
+    });
   });
 
   describe("when a seeded guardrail is saved again on the same evaluator", () => {

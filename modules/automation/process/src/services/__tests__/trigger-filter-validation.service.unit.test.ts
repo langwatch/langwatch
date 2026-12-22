@@ -1,3 +1,5 @@
+import { EVALUATION_RUN_STATES } from "@langwatch/automation-contract";
+import { evaluationStatusSchema } from "@langwatch/evaluation-contract";
 import type { Evaluator } from "@langwatch/evaluator-contract";
 import { describe, expect, it, vi } from "vitest";
 
@@ -43,6 +45,47 @@ function validation({
 }
 
 describe("TriggerFilterValidationService.assertWritable()", () => {
+  describe("when an evaluation state condition names a state evaluations never report", () => {
+    /** @scenario "Saving an evaluation state that evaluations never report is refused" */
+    it("refuses with trigger_filter_value_unmatchable and saves a canonical state", async () => {
+      const { service } = validation({});
+      await expect(
+        service.assertWritable({
+          projectId: "project_1",
+          filters: { "evaluations.state": { "monitor-1": ["Error_Message"] } },
+        }),
+      ).rejects.toMatchObject({
+        code: "trigger_filter_value_unmatchable",
+        meta: { filterField: "evaluations.state", value: "Error_Message" },
+      });
+      await expect(
+        service.assertWritable({
+          projectId: "project_1",
+          filters: { "evaluations.state": { "monitor-1": ["error"] } },
+        }),
+      ).resolves.toBeUndefined();
+    });
+  });
+
+  describe("when a score condition is not a range", () => {
+    /** @scenario "Saving a score condition that is not a range is refused" */
+    it("refuses reversed bounds with trigger_filter_value_unmatchable", async () => {
+      await expect(
+        validation({}).service.assertWritable({
+          projectId: "project_1",
+          filters: { "evaluations.score": { "monitor-1": { score: ["0.8", "0.2"] } } },
+        }),
+      ).rejects.toMatchObject({ code: "trigger_filter_value_unmatchable" });
+    });
+  });
+
+  /** @scenario "The evaluation states a condition may name are the ones evaluations report" */
+  it("accepts exactly the states an evaluation run carries", () => {
+    expect([...EVALUATION_RUN_STATES].toSorted()).toEqual(
+      [...evaluationStatusSchema.options].toSorted(),
+    );
+  });
+
   describe("when a keyed field is a bare list", () => {
     /** @scenario "A keyed condition written without its key is refused" */
     it("refuses with trigger_filter_key_required", async () => {

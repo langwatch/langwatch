@@ -67,6 +67,8 @@ export interface InstantEvalRowsJudgement {
   readonly usage: InstantEvalJudgeUsage;
   /** Present when a stop reached the rows, naming the ones it left unjudged. */
   readonly cancellation?: { readonly unjudgedRows: readonly number[] };
+  /** Verdicts answered from kept results rather than by a judge call. */
+  readonly recalled?: number;
 }
 
 /** Where a batch's kept results are recalled and written; absent, nothing is kept. */
@@ -171,6 +173,7 @@ export class InstantEvalJudgeRowsService {
       rows: judged.rows,
       usage,
       ...(isCancelled ? { cancellation: { unjudgedRows: judged.unjudgedRows } } : {}),
+      ...(isRecalled ? { recalled: recall?.recalled.length ?? 0 } : {}),
     };
   }
 

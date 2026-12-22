@@ -258,6 +258,44 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     When the watchdog runs
     Then the run is failed with the stalled reason
 
+  # An operator can pause a pipeline, a job type or a tenant on the queue, or drain
+  # its work. The run's own commands are then held back, so neither its progress nor
+  # the watchdog's failure reaches the row. The read applies the watchdog's bound plus
+  # a minute, so a run that reads as stalled is always one the pipeline stalls too.
+
+  @unit
+  Scenario: A run whose start never reached the pipeline reads as stalled
+    Given a run accepted more than sixteen minutes ago whose request was held back on the queue
+    When the run or its progress is read
+    Then it reads as failed with the stalled reason, not as queued
+
+  @unit
+  Scenario: A running run whose row stopped moving reads as stalled
+    Given a running run whose row was last written more than sixteen minutes ago
+    When the run is read
+    Then it reads as failed with the stalled reason
+    And it keeps the progress and price it reached
+
+  @unit
+  Scenario: A request that reaches the pipeline after the stall bound fails instead of planning
+    Given a run whose request is applied more than fifteen minutes after it was accepted
+    When the request lands
+    Then nothing is planned or judged
+    And the run is finished failed with the stalled reason
+
+  @unit
+  Scenario: A plan or page that lands after the stall bound fails the run instead of going on
+    Given a running run whose last activity was more than fifteen minutes ago
+    When its plan or a judged page lands
+    Then no further page is asked for
+    And the run is finished failed with the stalled reason, counting the page's spend once
+
+  @unit
+  Scenario: A page of a run that already reads as stalled judges nothing
+    Given a running run whose row was last written more than sixteen minutes ago
+    When one of its held-back pages runs
+    Then no judge call is made and the page comes back empty
+
   @integration
   Scenario: A redelivered page writes the same judgements rather than doubling them
     Given a page that has already been judged

@@ -212,6 +212,25 @@ Feature: The local development topology
     And "langwatch" and "lw" shims that run it lead the Langy lane's PATH
     And a failed CLI build keeps Langy, names the build command and its log, and leaves the CLI on PATH in use
 
+  # Bound by tools/thuishaven/domain/overlay_langy_test.go. The API refuses
+  # /api/internal/* calls that come through the portless proxy.
+  @unit
+  Scenario: Langy on the host calls the control plane back on the API's loopback port
+    Given a stack whose Langy runs on the host tier
+    When haven writes the stack's overlay
+    Then the worker callback URL is the API's port on 127.0.0.1
+    And the worker reaches the gateway on its loopback port, with no container override
+    And a container tier still calls back through host.docker.internal
+
+  # Bound by tools/thuishaven/adapters/postgresbrew/server_test.go.
+  @unit
+  Scenario: haven adopts a Postgres that already answers without brew
+    Given a Postgres answers on the configured port and brew is not installed
+    And the server has no role named after the OS user
+    When haven ensures the shared Postgres
+    Then it reuses that server and connects as "postgres"
+    And later database listing and drops in the same process connect as "postgres" too
+
   @unit
   Scenario: Services sharing one Go process keep their own telemetry identity
     Given the gateway and the NLP engine each set up telemetry in one process
