@@ -36,6 +36,13 @@ export abstract class AutomationSettlementLedgerRepository {
     projectId: string;
   }): Promise<Set<string>>;
 
+  /** When each of these traces last fired, for fires older than the reuse window only. */
+  abstract findLapsedSends(input: {
+    triggerId: string;
+    traceIds: string[];
+    projectId: string;
+  }): Promise<Map<string, number>>;
+
   /** Stamps the automation as having fired, for the list screen's own reading. */
   abstract updateLastRunAt(input: { triggerId: string; projectId: string }): Promise<void>;
 

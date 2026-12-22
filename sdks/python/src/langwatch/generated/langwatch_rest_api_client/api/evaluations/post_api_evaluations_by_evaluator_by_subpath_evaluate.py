@@ -29,6 +29,9 @@ from ...models.post_api_evaluations_by_evaluator_by_subpath_evaluate_response_40
 from ...models.post_api_evaluations_by_evaluator_by_subpath_evaluate_response_404 import (
     PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse404,
 )
+from ...models.post_api_evaluations_by_evaluator_by_subpath_evaluate_response_499 import (
+    PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499,
+)
 from ...types import Response, safe_http_status
 
 
@@ -66,6 +69,7 @@ def _parse_response(
     | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse401
     | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse403
     | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse404
+    | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499
     | None
 ):
     if response.status_code == 200:
@@ -123,6 +127,11 @@ def _parse_response(
 
         return response_404
 
+    if response.status_code == 499:
+        response_499 = PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499.from_dict(response.json())
+
+        return response_499
+
     if client.raise_on_unexpected_status:
         raise errors.UnexpectedStatus(response.status_code, response.content)
     else:
@@ -139,6 +148,7 @@ def _build_response(
     | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse401
     | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse403
     | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse404
+    | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499
 ]:
     # LangWatch override: use safe_http_status to tolerate non-IANA status codes
     # (Cloudflare 520-527, AWS WAF 561, etc). Upstream still crashes here.
@@ -165,6 +175,7 @@ def sync_detailed(
     | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse401
     | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse403
     | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse404
+    | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499
 ]:
     """Run a namespaced evaluator
 
@@ -182,7 +193,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse400 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse401 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse403 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse404]
+        Response[PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse400 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse401 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse403 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse404 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499]
     """
 
     kwargs = _get_kwargs(
@@ -212,6 +223,7 @@ def sync(
     | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse401
     | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse403
     | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse404
+    | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499
     | None
 ):
     """Run a namespaced evaluator
@@ -230,7 +242,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse400 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse401 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse403 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse404
+        PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse400 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse401 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse403 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse404 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499
     """
 
     return sync_detailed(
@@ -255,6 +267,7 @@ async def asyncio_detailed(
     | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse401
     | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse403
     | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse404
+    | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499
 ]:
     """Run a namespaced evaluator
 
@@ -272,7 +285,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse400 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse401 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse403 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse404]
+        Response[PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse400 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse401 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse403 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse404 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499]
     """
 
     kwargs = _get_kwargs(
@@ -300,6 +313,7 @@ async def asyncio(
     | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse401
     | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse403
     | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse404
+    | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499
     | None
 ):
     """Run a namespaced evaluator
@@ -318,7 +332,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse400 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse401 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse403 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse404
+        PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse400 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse401 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse403 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse404 | PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499
     """
 
     return (

@@ -115,10 +115,18 @@ Feature: Topic clustering groups one batch window's texts into named topics
     And no more than three such calls are made
 
   @unit
-  Scenario: A naming split that fails twice leaves its topics unnamed
-    Given the topic model fails twice on one split
+  Scenario: A first window whose naming fails every time fails with the naming error
+    Given an evaluation with no topics yet
+    And the topic model fails twice on the window's only naming split
+    When the window is clustered
+    Then it reports a failure carrying the embeddings' cost and the topic model's error
+    And no topic is kept, so the window never reads as a success with no topics
+
+  @unit
+  Scenario: Naming asks for a deterministic answer, never a fixed temperature
     When the topics are named
-    Then the topics of that split are not kept and their texts fit no topic
+    Then each naming call asks for a deterministic answer and sends no temperature of its own
+    And a reasoning model that refuses a temperature still names the topics
 
   @unit
   Scenario: The cost is the naming calls plus the embeddings at the model's input rate

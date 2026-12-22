@@ -317,6 +317,7 @@ export const signInProviders = Config.define((c) => ({
   gitlabClientId: c.env("GITLAB_CLIENT_ID", publicProviderField),
   azureAdClientId: c.env("AZURE_AD_CLIENT_ID", publicProviderField),
   azureAdTenantId: c.env("AZURE_AD_TENANT_ID", publicProviderField),
+  claudeClientId: c.env("CLAUDE_CLIENT_ID", publicProviderField),
   auth0ClientId: c.env("AUTH0_CLIENT_ID", publicProviderField),
   auth0Issuer: c.env("AUTH0_ISSUER", publicProviderField),
   oktaClientId: c.env("OKTA_CLIENT_ID", publicProviderField),
