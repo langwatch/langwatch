@@ -54,10 +54,11 @@ Feature: Migrations wait for a ClickHouse that is still starting
 
   @unit
   Scenario: A migration statement refused by a busy ClickHouse is run again
-    Given goose fails a statement with Code 202 or a reset connection
+    Given goose fails a statement with Code 202, which ClickHouse refuses before running it
     When the migration runs
     Then it runs again after a backoff until ClickHouse takes it
     And past the wait it fails saying ClickHouse stayed too busy
+    But a dropped connection or a timeout on a write is not replayed, since the write may still run
 
   @unit
   Scenario: A zero wait fails on the first refused connection

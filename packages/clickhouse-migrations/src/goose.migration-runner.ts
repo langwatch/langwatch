@@ -292,24 +292,35 @@ export function isConnectionError(error: unknown): boolean {
   return false;
 }
 
-/** ClickHouse codes for a busy server: too many simultaneous queries, a timeout, a socket error. */
-const TRANSIENT_SERVER_CODES = new Set(["202", "159", "209", "210"]);
-const TRANSIENT_SERVER_TEXT =
-  /\bCode: (?:202|159|209|210)\b|TOO_MANY_SIMULTANEOUS_QUERIES|TIMEOUT_EXCEEDED|SOCKET_TIMEOUT|connection reset by peer|broken pipe|i\/o timeout/i;
+/** Code 202: ClickHouse refused the statement before running it, so a write may be sent again. */
+const SERVER_BUSY = {
+  codes: new Set(["202"]),
+  text: /\bCode: 202\b|TOO_MANY_SIMULTANEOUS_QUERIES/i,
+};
+/** Also a timeout or a dropped socket: retried only for reads, as a write may still be running. */
+const SERVER_TRANSIENT = {
+  codes: new Set(["202", "159", "209", "210"]),
+  text: /\bCode: (?:202|159|209|210)\b|TOO_MANY_SIMULTANEOUS_QUERIES|TIMEOUT_EXCEEDED|SOCKET_TIMEOUT/i,
+};
 
-/**
- * True when ClickHouse answered but was too busy to run the statement, or the connection dropped
- * under it. Goose's own failures arrive as text, so the message is read as well as the code.
- */
-export function isTransientServerError(error: unknown): boolean {
+function matchesServerError(error: unknown, match: typeof SERVER_BUSY): boolean {
   if (!(error instanceof Error)) return false;
   const code = "code" in error ? error.code : undefined;
-  if (typeof code === "string" && TRANSIENT_SERVER_CODES.has(code)) return true;
-  if (TRANSIENT_SERVER_TEXT.test(error.message)) return true;
-  if (error.cause !== undefined && error.cause !== error) {
-    return isTransientServerError(error.cause);
-  }
-  return false;
+  if (typeof code === "string" && match.codes.has(code)) return true;
+  if (match.text.test(error.message)) return true;
+  return (
+    error.cause !== undefined && error.cause !== error && matchesServerError(error.cause, match)
+  );
+}
+
+/** True when ClickHouse refused the statement for load (Code 202) before running it. */
+export function isServerBusyError(error: unknown): boolean {
+  return matchesServerError(error, SERVER_BUSY);
+}
+
+/** True for a busy server, a server-side timeout or a socket error: safe to retry for a read. */
+export function isTransientServerError(error: unknown): boolean {
+  return matchesServerError(error, SERVER_TRANSIENT);
 }
 
 /**
@@ -725,7 +736,7 @@ function retryWaitOrThrow({
   log: (message: string) => void;
 }): number {
   const counts = describeTooFewReplicas(error);
-  if (counts === null && !isTransientServerError(error)) throw error;
+  if (counts === null && !isServerBusyError(error)) throw error;
   const deadline = startedAt + waitSeconds * 1000;
   if (current >= deadline) {
     throw new MigrationError(
@@ -1123,8 +1134,12 @@ export async function migrateUp(options: GooseOptions = {}): Promise<string> {
 
   // Bootstrap creates the database and goose_db_version table with correct engines
   const waitSeconds = options.waitSeconds ?? DEFAULT_CLICKHOUSE_WAIT_SECONDS;
+  const bootstrapStartedAt = globalThis.performance.now();
+  // Each attempt's own replica wait gets only what is left, so one deadline bounds them all.
+  const waitLeftSeconds = () =>
+    Math.max(0, waitSeconds - (globalThis.performance.now() - bootstrapStartedAt) / 1000);
   await retryWhileReplicasMissing({
-    run: () => bootstrapDatabase(config, options.verbose, waitSeconds),
+    run: () => bootstrapDatabase(config, options.verbose, waitLeftSeconds()),
     waitSeconds,
     phase: "bootstrap",
   });

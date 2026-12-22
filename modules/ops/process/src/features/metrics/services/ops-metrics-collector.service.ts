@@ -316,18 +316,17 @@ export class OpsMetricsCollectorService {
 
     this.isCollecting = true;
     try {
+      // Read before the lease: a full Redis refuses the lease write, and INFO is a read it serves.
+      const redisInfo = await this.sampling.getRedisInfo();
+      this.recordRedisMemory(redisInfo);
       if (!(await this.claimLease())) {
         return;
       }
 
-      const [queues, redisInfo] = await Promise.all([
-        this.ops.scanQueues({ queueNames: this.groupQueueNames }),
-        this.sampling.getRedisInfo(),
-      ]);
+      const queues = await this.ops.scanQueues({ queueNames: this.groupQueueNames });
       this.window.latestQueues = queues;
       this.window.latestRedisInfo = redisInfo;
       this.recordRedisCpu(redisInfo);
-      this.recordRedisMemory(redisInfo);
       this.window.currentPausedKeys = await this.metrics.readPausedJobKeys({
         queueNames: this.groupQueueNames,
       });

@@ -144,17 +144,24 @@ describe("goose on a replicated ClickHouse", () => {
 
     /** @scenario "A migration statement refused by a busy ClickHouse is run again" */
     it("runs it again after a backoff until ClickHouse takes it", async () => {
-      for (const error of [busy, reset]) {
-        const run = refusedRun({ refusals: 2, error });
+      const run = refusedRun({ refusals: 2, error: busy });
 
-        expect(
-          await retryWhileReplicasMissing({ ...run.deps, waitSeconds: 180, phase: "migrate" }),
-        ).toBe("applied");
+      expect(
+        await retryWhileReplicasMissing({ ...run.deps, waitSeconds: 180, phase: "migrate" }),
+      ).toBe("applied");
 
-        expect(run.runs()).toBe(3);
-        expect(run.sleeps).toEqual([2_000, 4_000]);
-        expect(run.logs[0]).toContain("too busy to run a migration statement");
-      }
+      expect(run.runs()).toBe(3);
+      expect(run.sleeps).toEqual([2_000, 4_000]);
+      expect(run.logs[0]).toContain("too busy to run a migration statement");
+    });
+
+    it("does not replay a write after a dropped connection, which may still be running", async () => {
+      const run = refusedRun({ refusals: 1, error: reset });
+
+      await expect(
+        retryWhileReplicasMissing({ ...run.deps, waitSeconds: 180, phase: "migrate" }),
+      ).rejects.toBe(reset);
+      expect(run.runs()).toBe(1);
     });
 
     it("fails past the wait saying ClickHouse stayed too busy", async () => {

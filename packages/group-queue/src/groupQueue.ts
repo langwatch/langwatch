@@ -2205,6 +2205,20 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     const error = err instanceof Error ? err : new Error(String(err));
     const decision = this.failureDecision(err);
     const isRetryable = decision.retryable;
+    // Logged before any Redis write below, which a full Redis refuses too.
+    if (isRedisOutOfMemory(error)) {
+      this.logger.error(
+        {
+          queueName: this.queueName,
+          groupId,
+          stagedJobId: job.stagedJobId,
+          attempt,
+          error,
+          next: REDIS_OUT_OF_MEMORY_NEXT,
+        },
+        "Job failed: Redis is out of memory and refuses writes, so queued work stalls",
+      );
+    }
 
     // The batch stores its fold state only once, at the very end, so a
     // failure means nothing was persisted for the drained siblings.
@@ -2464,9 +2478,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       ),
     );
 
-    // A full Redis stops every queue, so it is an error, not one job's retry.
-    const outOfMemory = isRedisOutOfMemory(error);
-    this.logger[outOfMemory ? "error" : "warn"](
+    this.logger.warn(
       {
         queueName: this.queueName,
         groupId,
@@ -2474,7 +2486,6 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         attempt,
         maxAttempts: budget,
         backoffMs,
-        ...(outOfMemory ? { redisOutOfMemory: true, next: REDIS_OUT_OF_MEMORY_NEXT } : {}),
         // The whole Error, not `error.message`: the serializer emits
         // the stack, and for a handler crash the stack IS the
         // diagnosis — a bare "undefined is not a function" names no
@@ -2482,9 +2493,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         // ever sees the throw.
         error,
       },
-      outOfMemory
-        ? "Job attempt failed: Redis is out of memory and refuses writes, so queued work stalls"
-        : "Job attempt failed, re-staged with backoff",
+      "Job attempt failed, re-staged with backoff",
     );
   }
 
