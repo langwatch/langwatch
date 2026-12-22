@@ -129,6 +129,7 @@ function doorOver({
       if (released === "unread") throw new Error("flag store down");
       return released;
     },
+    licenceOf: async () => "none" as const,
   });
   const call = (operation: LangwatchModelsOperation, payload: unknown) =>
     door.answer({
