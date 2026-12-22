@@ -130,7 +130,9 @@ Both production overlays turn off the local-filesystem volume for stored objects
 
 ### PII redaction model
 
-The PII redaction model does the Strict PII level's analysis instead of Presidio, and runs the [PII Detection evaluator and guardrail](/evaluations/evaluators/built-in-evaluators#pii-detection). Both need an Enterprise license: without one, the model is deployed but not used, and the evaluator picker marks PII Detection as needing a license. It is off by default in every profile; `size-prod` and `size-ha` run 2 replicas when you turn it on with `--set piiRedactionModel.enabled=true`. Each replica has a 7Gi memory request and limit and requests 2 CPU, so it needs a node with that much free.
+The PII redaction model does the Strict PII level's analysis instead of Presidio, and runs the [PII Detection evaluator and guardrail](/evaluations/evaluators/built-in-evaluators#pii-detection). Both need an Enterprise license: without one, the model is deployed but not used, and the evaluator picker marks PII Detection as needing a license.
+
+It is off by default in every profile; `size-prod` and `size-ha` run 2 replicas when you turn it on with `--set piiRedactionModel.enabled=true`. Each replica has a 7Gi memory request and limit and requests 2 CPU, so it needs a node with that much free.
 
 | Per replica | Value |
 | --- | --- |
