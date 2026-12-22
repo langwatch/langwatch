@@ -446,7 +446,6 @@
     "GatewayGuardrailNotFoundError",
     "GatewayGuardrailProjectMismatchError",
     "GatewayGuardrailProjectNotFoundError",
-    "GatewayHostedPriceTiersUnsupportedError",
     "GatewayInternalAuthenticationError",
     "GatewayInternalAuthenticationUnavailableError",
     "GatewayInvalidCursorError",

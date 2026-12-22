@@ -20,7 +20,8 @@ const langWatchModelPrefix = "langwatch/"
 func hostedModelList(rows []domain.HostedModel) []domain.Model {
 	models := make([]domain.Model, 0, len(rows))
 	seen := make(map[string]bool, len(rows))
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		pricing := row.Pricing
 		for _, name := range append([]string{row.ID}, row.Aliases...) {
 			if name == "" || seen[name] {
@@ -59,8 +60,9 @@ func refuseLangWatchModelsKey(ctx context.Context, bundle *domain.Bundle, model 
 
 func errOperationUnsupported(ctx context.Context, model string) error {
 	return herr.New(ctx, domain.ErrOperationUnsupported, herr.M{
-		"message": model + " is not answered on this route. Call /v1/systemone, /v1/decisions or /v1/pii/*",
-		"fault":   "customer",
+		"message": model + " is not answered on this route. Call /v1/chat/completions, /v1/responses, " +
+			"/v1/systemone, /v1/decisions or /v1/pii/*",
+		"fault": "customer",
 	})
 }
 
@@ -122,7 +124,13 @@ type LangWatchModelsRoute struct {
 	Model  string
 }
 
-// langWatchModelsRoutes are the only routes a LangWatch key reaches.
+// langWatchModelsChatRoutes answer a LangWatch key only when its body names a LangWatch model.
+var langWatchModelsChatRoutes = map[string]bool{
+	"POST /v1/chat/completions": true,
+	"POST /v1/responses":        true,
+}
+
+// langWatchModelsRoutes are the only routes a LangWatch key reaches whatever model it names.
 var langWatchModelsRoutes = map[string]bool{
 	"GET /v1/models":      true,
 	"POST /v1/systemone":  true,
@@ -134,22 +142,34 @@ var langWatchModelsRoutes = map[string]bool{
 // LangWatchModelsRouteNamesModel reports whether a refusal on this route
 // names the model, so the caller reads the body's model first.
 func LangWatchModelsRouteNamesModel(method, path string) bool {
-	return method == "POST" && (path == "/v1/chat/completions" || path == "/v1/decisions")
+	if method != "POST" {
+		return false
+	}
+	switch path {
+	case "/v1/chat/completions", "/v1/responses", "/v1/messages", "/v1/decisions":
+		return true
+	}
+	return false
 }
 
 // RefuseLangWatchModelsRoute admits a LangWatch key to its own routes only;
 // every other route, agents and usage included, is refused. On a chat or
 // decisions call the refusal names whether the model is a LangWatch one.
 func RefuseLangWatchModelsRoute(ctx context.Context, bundle *domain.Bundle, route LangWatchModelsRoute) error {
-	if !bundle.LangWatchModelsOnly || langWatchModelsRoutes[route.Method+" "+route.Path] {
+	key := route.Method + " " + route.Path
+	if !bundle.LangWatchModelsOnly || langWatchModelsRoutes[key] {
+		return nil
+	}
+	if langWatchModelsChatRoutes[key] && strings.HasPrefix(route.Model, langWatchModelPrefix) {
 		return nil
 	}
 	if LangWatchModelsRouteNamesModel(route.Method, route.Path) {
 		return refuseLangWatchModelsKey(ctx, bundle, route.Model)
 	}
 	return herr.New(ctx, domain.ErrModelNotAllowed, herr.M{
-		"message": "a LangWatch key reaches only /v1/models, /v1/systemone, /v1/decisions, /v1/pii/detect and /v1/pii/redact",
-		"fault":   "customer",
+		"message": "a LangWatch key reaches only /v1/models, /v1/chat/completions, /v1/responses, /v1/systemone, " +
+			"/v1/decisions, /v1/pii/detect and /v1/pii/redact",
+		"fault": "customer",
 	})
 }
 
@@ -158,6 +178,8 @@ func RefuseLangWatchModelsRoute(ctx context.Context, bundle *domain.Bundle, rout
 var questionRouteNames = map[domain.HostedServiceOperation]string{
 	domain.HostedModelsSystemOne: "System One",
 	domain.HostedModelsDecisions: "Decisions on a LangWatch model",
+	domain.HostedModelsChat:      "Chat completions on a LangWatch model",
+	domain.HostedModelsResponses: "Responses on a LangWatch model",
 }
 
 // RefuseHostedDecisionsEndUser stops a Decisions call on a LangWatch model
