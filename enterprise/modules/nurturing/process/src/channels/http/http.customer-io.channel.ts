@@ -6,7 +6,11 @@ import type {
 } from "@langwatch/enterprise-nurturing-contract";
 import { createLogger } from "@langwatch/observability";
 
-import { CustomerIoChannel, type CustomerIoChannelOptions } from "../customer-io.channel.ts";
+import {
+  CustomerIoCallError,
+  CustomerIoChannel,
+  type CustomerIoChannelOptions,
+} from "../customer-io.channel.ts";
 
 const logger = createLogger("ee:customer-io-channel");
 const EXTERNAL_SERVICE_TIMEOUT_MS = 10_000;
@@ -178,7 +182,7 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
           typeof response.text === "function"
             ? await response.text().catch(() => "<unreadable>")
             : "<unreadable>";
-        failure = new Error(`Customer.io ${path} failed: HTTP ${response.status}`);
+        failure = new CustomerIoCallError({ path, status: response.status });
         logger.error(
           { path, status: response.status, responseBody: responseBody.slice(0, 500) },
           `[CIO] <<< ${path} FAILED: HTTP ${response.status}`,

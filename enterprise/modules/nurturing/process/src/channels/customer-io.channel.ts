@@ -15,6 +15,17 @@ export type CustomerIoChannelOptions = {
   errorReporter?: { capture(error: Error, context?: Record<string, unknown>): void };
 };
 
+/** A call Customer.io answered with an error status; a call with no answer rejects as it failed. */
+export class CustomerIoCallError extends Error {
+  readonly status: number;
+
+  constructor({ path, status }: { path: string; status: number }) {
+    super(`Customer.io ${path} failed: HTTP ${status}`);
+    this.name = "CustomerIoCallError";
+    this.status = status;
+  }
+}
+
 export abstract class CustomerIoChannel {
   abstract identifyUser(input: { userId: string; traits: Partial<CioPersonTraits> }): Promise<void>;
   abstract trackEvent(input: {

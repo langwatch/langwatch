@@ -183,6 +183,11 @@ export class NurturingModule implements NurturingApi {
           progress: repositories.emailVerifiedSync,
           updatePerson: (input) => customerIoChannel.updatePersonOrThrow(input),
           settings: config.emailVerifiedSync,
+          failures: counter({
+            name: "nurturing_email_verified_sync_failures_total",
+            description: "Nurturing email verified sync sends that failed, by outcome",
+          }),
+          logger,
         })
       : void 0;
     const userErasure = NurturingUserErasureService.create({

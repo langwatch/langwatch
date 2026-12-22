@@ -34,13 +34,32 @@ Feature: Nurturing tells Customer.io whether each person confirmed their email
     When it runs
     Then nothing is sent for the first, false for the second and true for the third
 
+  # A 4xx other than 401, 403, 408 and 429 refuses that one person; the weekly full pass tries again.
   @unit
-  Scenario: A refused send is sent again on the next run
+  Scenario: A person Customer.io refuses is skipped and the people after them are sent
+    Given the sync is switched on over five people
+    And Customer.io refuses the third with a 400
+    When it runs
+    Then every person after the third is sent in the same run
+    And the refusal is logged with the person's user id and the status only, no email address
+
+  # A 429, a 5xx or no answer is not the person's fault.
+  @unit
+  Scenario: A send Customer.io cannot take for now stops the run and the next run starts at that person
     Given the sync is switched on over more people than one page holds
-    And Customer.io refuses a call in the second page
+    And Customer.io answers 429, 503 or nothing for a person in the second page
     When the sync runs, fails, and runs again once Customer.io takes calls
-    Then the second run sends the whole second page and everything after it
-    And the first page, sent before the refusal, is not sent again
+    Then the first run sends no one after that person
+    And the second run starts at that person and sends everyone after them
+    And no one sent before that person is sent again
+
+  # Without an alarm a stopped sync is a queue nobody sees.
+  @unit
+  Scenario: A rejected key or many refusals in a row stop the run with an alarm
+    Given the sync is switched on
+    When Customer.io answers 401 or 403, or refuses five people in a row
+    Then the run stops there and the alarm fires: an error line and the alarm's failure count
+    And after five refusals in a row the walk keeps its place before the first of them
 
   @unit
   Scenario: Many people changed at the same instant are each sent once

@@ -168,13 +168,21 @@ stages, one deploy per stage, reading the values back in Customer.io before the 
 
 | Stage            | Settings                                                                                                                         |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| 1. Made-up users | `NURTURING_EMAIL_VERIFIED_SYNC=on`, `NURTURING_EMAIL_VERIFIED_SYNC_USER_IDS=<two user ids>`                                      |
+| 1. One account   | `NURTURING_EMAIL_VERIFIED_SYNC=on`, `NURTURING_EMAIL_VERIFIED_SYNC_USER_IDS=<one user id>`                                       |
 | 2. A small group | the same, with a comma list of up to 500 user ids                                                                                |
 | 3. Everyone      | unset `NURTURING_EMAIL_VERIFIED_SYNC_USER_IDS`; `NURTURING_EMAIL_VERIFIED_SYNC_MAX_PER_RUN` paces the walk (default 500 per run) |
 | Off              | unset `NURTURING_EMAIL_VERIFIED_SYNC` or set it to `off`                                                                         |
 
-Stage 1's two ids are made-up app users: one already in Customer.io (created beforehand, with its
-own yes, since the job never creates) and one unknown to Customer.io, which must stay absent.
+Stage 1 uses one test account: a real app account from a test sign-up, with the same id in
+Customer.io, alone in its own organisation and younger than 21 days. During the test, no sign-in,
+open app tab, traces or billing change for it: org usage, the hourly sweep and plan sync would
+otherwise recreate the profile.
+
+1. Before the run, `email_verified` is missing or different; after it, it equals the app's value.
+2. "Delete forever" that profile only, in Customer.io (do not suppress: that blocks recreation and
+   gives a false pass). Wait until `GET /v1/customers/{id}/attributes` returns 404, then let the
+   next run go. Pass: still 404 and a `failed_attribute_change` activity for that id after the
+   delete, which proves the job sent. If the profile is back, switch the job off and stop.
 
 After a run at each stage, read the values back yourself, before the next stage starts:
 
@@ -182,11 +190,21 @@ After a run at each stage, read the values back yourself, before the next stage 
   confirm `email_verified` equals the app's value. At stage 3, check a sample.
 - Confirm no person was created (an id that was not in Customer.io is still absent) and no campaign
   started for them.
-- At stage 1, this also proves the key works on the Track API: a 401 fails the run.
+- At stage 1, this also proves the key works on the Track API: a 401 fails the run with the alarm.
 
 If anything differs, switch the job off and stop.
 
 With a list, each run sends just those people. Without one, the first run starts a walk over every
-active account by last change, 100 a page, saving its place in Redis after each page; a refused
-call fails the run and the next run resends that page. Once caught up it follows new changes, and
-a week after a walk began it starts over, which catches changes that left `updatedAt` alone.
+active account by last change, 100 a page, saving its place in Redis after each page. Once caught
+up it follows new changes, and a week after a walk began it starts over, which catches changes that
+left `updatedAt` alone.
+
+When a send fails:
+
+- A 4xx other than 401, 403, 408 and 429 refuses that one person: the run logs their user id and
+  status (never the email address), skips them and goes on; the weekly pass tries them again.
+- A 429, a 5xx or no answer stops the run with its place saved at the person before, so the next
+  run starts at the failed person.
+- A 401 or 403, or five refusals in a row, stops the run with the alarm: an error line from
+  `langwatch:nurturing` and `nurturing_email_verified_sync_failures_total` counted under
+  `key_rejected` or `refusals_in_a_row`. After refusals in a row the place stays before them.

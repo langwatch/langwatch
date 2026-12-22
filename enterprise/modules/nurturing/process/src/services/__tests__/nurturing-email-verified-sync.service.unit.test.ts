@@ -21,7 +21,9 @@ import { HttpCustomerIoChannel } from "../../channels/http/http.customer-io.chan
 import { MemoryNurturingEmailVerifiedSyncRepository } from "../../repositories/memory/memory.nurturing-email-verified-sync.repository.ts";
 import { MemoryNurturingRepositories } from "../../repositories/memory/memory.nurturing.repositories.ts";
 import {
+  EMAIL_VERIFIED_SYNC_ALARM_REFUSALS_IN_A_ROW,
   EMAIL_VERIFIED_SYNC_FULL_PASS_MS,
+  EmailVerifiedSyncAlarmError,
   type EmailVerifiedSyncSettings,
   NurturingEmailVerifiedSyncService,
 } from "../nurturing-email-verified-sync.service.ts";
@@ -31,6 +33,9 @@ const CHANGED_AT = NOW - 60 * 60 * 1000;
 const TRACK_PERSON_URL = "https://track-eu.customer.io/api/v1/customers/";
 
 type SentRequest = Readonly<{ url: string; method: string; body: Record<string, unknown> }>;
+/** How Customer.io answers a request: an HTTP status, or no answer at all (a timeout). */
+type Answer = number | "no answer";
+type LogLine = Readonly<{ level: "warn" | "error"; payload: unknown; message: string }>;
 
 function person({
   userId,
@@ -82,8 +87,10 @@ function usersOver(rows: readonly UserEmailVerification[]) {
   return { users, reads };
 }
 
-/** The real HTTP channel over a fetch that records each request and answers 503 when refused. */
-function customerIo({ refuse }: { refuse?: (request: SentRequest) => boolean } = {}) {
+/** The real HTTP channel over a fetch that records each request and answers as `failWith` says. */
+function customerIo({
+  failWith,
+}: { failWith?: (request: SentRequest) => Answer | undefined } = {}) {
   const requests: SentRequest[] = [];
   const fetchFn = vi.fn<typeof fetch>(async (url, init) => {
     const request = {
@@ -92,9 +99,11 @@ function customerIo({ refuse }: { refuse?: (request: SentRequest) => boolean } =
       body: JSON.parse(String(init?.body)) as Record<string, unknown>,
     };
     requests.push(request);
-    return refuse?.(request)
-      ? new Response("unavailable", { status: 503 })
-      : new Response("{}", { status: 200 });
+    const answer = failWith?.(request);
+    if (answer === "no answer") throw new DOMException("The operation was aborted.", "AbortError");
+    return answer === undefined
+      ? new Response("{}", { status: 200 })
+      : new Response("refused", { status: answer });
   });
   const channel = HttpCustomerIoChannel.create({
     config: { customerIoApiKey: "sk_test", customerIoRegion: "eu" },
@@ -108,25 +117,38 @@ function sentIds(requests: readonly SentRequest[]): string[] {
   return requests.map(({ url }) => decodeURIComponent(url.slice(TRACK_PERSON_URL.length)));
 }
 
+/** People whose sends Customer.io answers with `status`, by user id. */
+function answering(status: Answer, userIds: readonly string[]) {
+  return (request: SentRequest) =>
+    userIds.some((userId) => request.url.endsWith(`/${userId}`)) ? status : undefined;
+}
+
 function syncOver({
   rows,
   settings = {},
-  refuse,
+  failWith,
 }: {
   rows: readonly UserEmailVerification[];
   settings?: Partial<EmailVerifiedSyncSettings>;
-  refuse?: (request: SentRequest) => boolean;
+  failWith?: (request: SentRequest) => Answer | undefined;
 }) {
   const { users, reads } = usersOver(rows);
-  const { channel, requests } = customerIo({ refuse });
+  const { channel, requests } = customerIo({ failWith });
   const progress = MemoryNurturingEmailVerifiedSyncRepository.create();
+  const logs: LogLine[] = [];
+  const failures: Record<string, unknown>[] = [];
   const sync = NurturingEmailVerifiedSyncService.create({
     users,
     progress,
     updatePerson: (input) => channel.updatePersonOrThrow(input),
     settings: { enabled: true, userIds: [], maxPerRun: 1000, ...settings },
+    failures: { inc: (attributes) => void failures.push(attributes ?? {}) },
+    logger: {
+      warn: (payload, message) => void logs.push({ level: "warn", payload, message }),
+      error: (payload, message) => void logs.push({ level: "error", payload, message }),
+    },
   });
-  return { sync, requests, reads, progress };
+  return { sync, requests, reads, progress, logs, failures };
 }
 
 /** The real module, wired as the worker wires it, over the recording channel. */
@@ -251,24 +273,104 @@ describe("the email verified sync", () => {
     });
   });
 
-  describe("given Customer.io refuses a call in the second page", () => {
-    /** @scenario "A refused send is sent again on the next run" */
-    it("sends the whole second page and the rest on the next run, and not the first page", async () => {
-      const rows = people(250, (index) => CHANGED_AT + index);
+  describe("given Customer.io refuses one person with a 400", () => {
+    /** @scenario "A person Customer.io refuses is skipped and the people after them are sent" */
+    it("skips that person, logs only their id, and sends everyone after them", async () => {
+      const rows = people(5);
       const ids = rows.map(({ userId }) => userId);
-      let refusing = true;
-      const { sync, requests } = syncOver({
+      const { sync, requests, progress, logs, failures } = syncOver({
         rows,
-        refuse: (request) => refusing && request.url.endsWith("/user-150"),
+        failWith: answering(400, ["user-002"]),
       });
 
-      await expect(sync.run({ now: NOW })).rejects.toThrow();
-      const firstRun = requests.length;
-      refusing = false;
       await sync.run({ now: NOW });
 
-      expect(sentIds(requests.slice(0, firstRun))).toEqual(ids.slice(0, 151));
-      expect(sentIds(requests.slice(firstRun))).toEqual(ids.slice(100));
+      expect(sentIds(requests)).toEqual(ids);
+      expect(logs).toEqual([
+        {
+          level: "warn",
+          payload: { userId: "user-002", status: 400 },
+          message: expect.any(String),
+        },
+      ]);
+      expect(failures).toEqual([{ outcome: "refused" }]);
+      expect((await progress.getProgress()).after?.userId).toBe("user-004");
+    });
+  });
+
+  describe("given Customer.io cannot take a call in the second page for now", () => {
+    /** @scenario "A send Customer.io cannot take for now stops the run and the next run starts at that person" */
+    it.each([429, 503, "no answer"] as const)(
+      "on %s stops there, and the next run starts at that person and sends everyone after",
+      async (answer) => {
+        const rows = people(250, (index) => CHANGED_AT + index);
+        const ids = rows.map(({ userId }) => userId);
+        let failing = true;
+        const { sync, requests, logs } = syncOver({
+          rows,
+          failWith: (request) => (failing ? answering(answer, ["user-150"])(request) : undefined),
+        });
+
+        await expect(sync.run({ now: NOW })).rejects.not.toBeInstanceOf(
+          EmailVerifiedSyncAlarmError,
+        );
+        const firstRun = requests.length;
+        failing = false;
+        await sync.run({ now: NOW });
+
+        expect(sentIds(requests.slice(0, firstRun))).toEqual(ids.slice(0, 151));
+        expect(sentIds(requests.slice(firstRun))).toEqual(ids.slice(150));
+        expect(logs).toEqual([]);
+      },
+    );
+  });
+
+  describe("given Customer.io rejects the key", () => {
+    /** @scenario "A rejected key or many refusals in a row stop the run with an alarm" */
+    it.each([401, 403])("on %s stops the run and fires the alarm", async (status) => {
+      const { sync, requests, logs, failures } = syncOver({
+        rows: people(3),
+        failWith: answering(status, ["user-001"]),
+      });
+
+      await expect(sync.run({ now: NOW })).rejects.toBeInstanceOf(EmailVerifiedSyncAlarmError);
+
+      expect(sentIds(requests)).toEqual(["user-000", "user-001"]);
+      expect(logs).toEqual([
+        {
+          level: "error",
+          payload: { reason: "key_rejected", status },
+          message: expect.any(String),
+        },
+      ]);
+      expect(failures).toEqual([{ outcome: "key_rejected" }]);
+    });
+  });
+
+  describe("given Customer.io refuses several people in a row", () => {
+    /** @scenario "A rejected key or many refusals in a row stop the run with an alarm" */
+    it("stops at the last of them, fires the alarm, and keeps its place before them", async () => {
+      const rows = people(10);
+      const refused = rows
+        .slice(2, 2 + EMAIL_VERIFIED_SYNC_ALARM_REFUSALS_IN_A_ROW)
+        .map(({ userId }) => userId);
+      const { sync, requests, progress, logs, failures } = syncOver({
+        rows,
+        failWith: answering(400, refused),
+      });
+
+      await expect(sync.run({ now: NOW })).rejects.toBeInstanceOf(EmailVerifiedSyncAlarmError);
+
+      expect(sentIds(requests)).toEqual(["user-000", "user-001", ...refused]);
+      expect(logs.filter(({ level }) => level === "error")).toEqual([
+        {
+          level: "error",
+          payload: { reason: "refusals_in_a_row", status: 400 },
+          message: expect.any(String),
+        },
+      ]);
+      expect(failures.at(-1)).toEqual({ outcome: "refusals_in_a_row" });
+      expect((await progress.getProgress()).after?.userId).toBe("user-001");
     });
   });
 
