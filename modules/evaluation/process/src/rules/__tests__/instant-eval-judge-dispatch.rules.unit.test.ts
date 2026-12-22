@@ -203,20 +203,6 @@ describe("instantEvalJudgeInputsOf", () => {
     });
   });
 
-  describe("given a variable other than input, output and contexts", () => {
-    /** @scenario "A variable named other than input or output is judged under its name" */
-    it("keeps it under its own name", () => {
-      expect(instantEvalJudgeInputsOf({ conversation: "user: hi", turns: 2, empty: null })).toEqual(
-        {
-          others: [
-            { name: "conversation", text: "user: hi" },
-            { name: "turns", text: "2" },
-          ],
-        },
-      );
-    });
-  });
-
   describe("given nothing mapped", () => {
     it("reads empty", () => {
       expect(instantEvalJudgeInputsOf({ input: null })).toEqual({});

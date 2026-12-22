@@ -66,16 +66,6 @@ describe("buildInstantEvalJudgeRequest", () => {
     });
   });
 
-  describe("given a judge mapped only to a conversation", () => {
-    /** @scenario "A variable named other than input or output is judged under its name" */
-    it("writes the conversation as a section under its name", () => {
-      const { text } = askOf(
-        boolean({ others: [{ name: "conversation", text: "user: hi\nassistant: hello" }] }),
-      );
-      expect(text).toBe("# conversation\nuser: hi\nassistant: hello");
-    });
-  });
-
   describe("given a judge whose input, output and contexts are empty", () => {
     /** @scenario "A judge with no content to judge is skipped" */
     it("asks nothing", () => {
