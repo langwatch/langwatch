@@ -216,6 +216,27 @@ describe("a conversation-level online evaluation", () => {
       expect(await queued(harness)).toEqual([]);
       expect(refused.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
     });
+
+    /** @scenario "A quiet end the full queue refuses is judged by its thread command" */
+    it("drops a per-trace end check, leaving the end to the thread command", async () => {
+      const marks = markOver();
+      const harness = matchHarness({ withMicrobatch: true, conversationMarks: marks.service });
+      vi.spyOn(harness.queue, "enqueue").mockResolvedValue("full");
+
+      const { deps } = await prepare({
+        monitor: conversationMonitor({ endRule: QUIET_ONLY }),
+        harness,
+        attempt: 1,
+        overrides: {
+          threadId: CONVERSATION,
+          threadIdleTimeout: QUIET_SECONDS,
+          conversation: ENDED,
+        },
+      });
+
+      expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+      expect(await queued(harness)).toEqual([]);
+    });
   });
 
   describe("when a trace's own quiet end runs after the quiet minutes", () => {

@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   MONITOR_MOVED_QUERY,
+  type MonitorQueryFields,
   preconditionsToStore,
   QUERY_ONLY_PRECONDITION,
   withoutQueryOnlyPrecondition,
@@ -26,7 +27,7 @@ const TRACES: PreconditionTraceData[] = [
   { hasError: null, labels: ["query_only"], customMetadata: { error: "query_only" } },
 ];
 
-type StoredMonitor = Parameters<typeof preconditionsToStore>[0];
+type StoredMonitor = MonitorQueryFields;
 
 function editorMonitor(overrides: Partial<StoredMonitor> = {}): StoredMonitor {
   return {

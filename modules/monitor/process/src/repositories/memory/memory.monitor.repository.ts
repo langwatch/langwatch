@@ -355,9 +355,13 @@ export class MemoryMonitorRepository implements MonitorRepository {
       cappedUntil?: null;
       systemCreated?: false;
       preconditionsAfterQuery?: true;
+      readQuery?: string | null;
     },
   ): Promise<Monitor> {
     const row = this.#require(input);
+    if (input.readQuery !== undefined && (row.query ?? null) !== input.readQuery) {
+      throw new MonitorNotFoundError(input.id);
+    }
 
     Object.assign(row, {
       name: input.name,

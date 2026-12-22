@@ -101,6 +101,8 @@ export interface MonitorRepository {
       systemCreated?: false;
       /** True when the write names the preconditions; absent keeps the stored mark. */
       preconditionsAfterQuery?: true;
+      /** The query the caller read, for a write that keeps it; a different stored one refuses. */
+      readQuery?: string | null;
     },
   ): Promise<Monitor>;
   delete(input: { id: string; projectId: string }): Promise<void>;

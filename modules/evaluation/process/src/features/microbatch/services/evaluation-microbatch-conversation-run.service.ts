@@ -11,10 +11,8 @@ import {
   asConversationEnd,
   type ConversationEndCheck,
   conversationWindowOf,
-  isQuietEnd,
 } from "../../../rules/evaluation-conversation.rules.ts";
 import {
-  MICROBATCH_MAX_QUEUED,
   matchedRowsByTrace,
   matchedVariablesOf,
   microbatchPassSplit,
@@ -59,7 +57,7 @@ export type PassInput = Readonly<{
 
 /** The run's own reads and writes, which a conversation pass shares with a trace pass. */
 type EvaluationMicrobatchConversationRunDeps = Readonly<{
-  queue: Pick<EvaluationMicrobatchQueueRepository, "remove" | "takeDue">;
+  queue: Pick<EvaluationMicrobatchQueueRepository, "remove">;
   readPage: (input: {
     sql: string;
     traces: readonly QueuedTrace[];
@@ -97,40 +95,6 @@ export class EvaluationMicrobatchConversationRunService {
   }
 
   private constructor(private readonly deps: EvaluationMicrobatchConversationRunDeps) {}
-
-  /**
-   * Sends each queued quiet end of a monitor that no longer runs on the micro-batch back as a
-   * conversation end, which the run judges on the thread path its command left (ADR-271).
-   */
-  async handBackQuietEnds({
-    key,
-    startedAt,
-  }: {
-    key: MicrobatchMonitorKey;
-    startedAt: number;
-  }): Promise<void> {
-    const queued = await this.deps.queue.takeDue({
-      ...key,
-      now: Number.MAX_SAFE_INTEGER,
-      limit: MICROBATCH_MAX_QUEUED,
-    });
-    const ends = queued.filter(
-      (trace): trace is QueuedTrace =>
-        trace.entry?.data.conversation?.stage === "ended" && isQuietEnd(trace.entry.data),
-    );
-    if (ends.length === 0) return;
-    await this.deps.send({
-      key,
-      startedAt,
-      matches: ends.map((trace) => ({
-        trace,
-        data: {
-          ...trace.entry.data,
-          microbatch: trace.entry.data.microbatch ?? { variables: null },
-        },
-      })),
-    });
-  }
 
   /**
    * A conversation-level monitor's due entries: arrivals the end check returns become ends in

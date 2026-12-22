@@ -228,7 +228,8 @@ export class EvaluationExecutionPreparationService {
 
     // A match answers to the stored preconditions too, as the old path does (ADR-271).
     if (appliesPreconditions({ data, monitor, match }) || match.kind !== "matched") {
-      if (!(await this.traceChecks.areMet({ data, monitor, spans }))) {
+      const checked = await this.withTraceContent({ data, monitor });
+      if (!(await this.traceChecks.areMet({ data: checked, monitor, spans }))) {
         return drop(PRECONDITIONS_NOT_MET);
       }
     }
@@ -272,12 +273,22 @@ export class EvaluationExecutionPreparationService {
       !isEmptyPreconditions(monitor.preconditions)
     ) {
       const spans = await this.traceChecks.spansOf(data);
-      if (!(await this.traceChecks.areMet({ data, monitor, spans }))) {
+      const checked = await this.withTraceContent({ data, monitor });
+      if (!(await this.traceChecks.areMet({ data: checked, monitor, spans }))) {
         return { kind: "drop", reason: PRECONDITIONS_NOT_MET, resolved: resolvedVersion };
       }
     }
     const ready = await this.readyEvaluation({ data, monitor, resolvedVersion, isHistorical });
     return { kind: "ready", value: { ...ready, variables: match.variables } };
+  }
+
+  private async withTraceContent(input: { data: ExecuteEvaluationCommandData; monitor: Monitor }) {
+    const { data, monitor } = input;
+    const loaded = await this.deps.queryMatch?.withTraceContent({
+      data,
+      preconditions: monitor.preconditions,
+    });
+    return loaded ?? data;
   }
 
   /** The monitor the run judges with; a micro-batch match keeps the version it matched at. */

@@ -341,47 +341,50 @@ A rollback never runs migrations and never needs a down migration. Every migrati
 
 ### Before you roll back: turn off the online evaluations editor
 
-The upgrade gives each online evaluation a query. An older version does not check an evaluation's "Only when" conditions after its query matches, so it would run the evaluator on traces those conditions leave out. Before a Helm or Docker Compose rollback, set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` on the app and the workers and remove `release_online_evaluations_editor` from `FEATURE_FLAG_FORCE_ENABLE`, in the deployment you roll back to as well. The variable takes only `1` or `0`, and it overrides any setting in Ops.
+The upgrade gives each online evaluation a query. An older version does not check an evaluation's "Only when" conditions after its query matches, so it would run the evaluator on traces those conditions leave out. Roll back with `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` set on the app and the workers, as the steps below show. The variable takes only `1` or `0`, and it overrides any setting in Ops.
 
 With the flag off, each online evaluation the upgrade moved runs on its "Only when" conditions, on the older version and on this one.
 
-An evaluation saved in the new editor with its own query skips every trace while the flag is off, on either version. It runs again once the flag is back on, or after you upgrade again. It stores a condition no trace meets, which only the query path ignores.
+An evaluation saved in the new editor with its own query skips every trace while the flag is off, on either version. The upgrade marks evaluations saved in the editor before it the same way. They run again once you upgrade and set the flag back on.
 
 Evaluators the upgrade moves onto LangWatch engines keep their type and settings, so the older version runs them as before. Their deploy labels stay on the moved version.
 
-Platform operators (`ADMIN_EMAILS`) can also see the flag in **Ops > Feature flags** (`/ops/feature-flags`); remove any enabled targeting rules on it there. This step is optional.
-
 ### Helm
 
+Do not use `helm rollback`: it restores the old revision's environment, which does not turn the flag off. Run `helm upgrade` to the previous chart version instead. First add the variable to `app.extraEnvs` and `workers.extraEnvs` in your values file. An explicit `0` there wins over anything loaded through `extraEnvFrom`.
+
+```yaml
+app:
+  extraEnvs:
+    - name: RELEASE_ONLINE_EVALUATIONS_EDITOR
+      value: "0"
+workers:
+  extraEnvs:
+    - name: RELEASE_ONLINE_EVALUATIONS_EDITOR
+      value: "0"
+```
+
 ```bash
-# List release history
+# Find the chart version you upgraded from
 helm history langwatch --namespace langwatch
 
-# Check the values of the revision you roll back to
-helm get values langwatch --namespace langwatch --revision <revision> --all
-
-# Rollback to a previous revision
-helm rollback langwatch <revision> --namespace langwatch
+helm upgrade langwatch langwatch/langwatch --namespace langwatch \
+  --version <previous-chart-version> -f <your-values>.yaml
 ```
 
-`helm rollback` restores the environment variables of the old revision. If its values force the flag on (`FEATURE_FLAG_FORCE_ENABLE` lists `release_online_evaluations_editor`, or `RELEASE_ONLINE_EVALUATIONS_EDITOR=1`), do not use `helm rollback`. Run `helm upgrade` to that revision's chart version instead, with its values minus that entry and with `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` on the app and the workers:
-
-```bash
-helm upgrade langwatch langwatch/langwatch --namespace langwatch --version <chart-version> -f <values-without-the-flag>.yaml
-```
-
-Values can also load the environment from a Secret or ConfigMap (`extraEnvFrom`), so check what the pods actually run with before and after the rollback, and fix a Secret or ConfigMap that forces the flag on before you run `helm rollback`:
+Then check what the pods run with:
 
 ```bash
 for deployment in langwatch-app langwatch-workers; do
-  kubectl exec --namespace langwatch deploy/$deployment -- printenv \
-    | grep -E 'RELEASE_ONLINE_EVALUATIONS_EDITOR|FEATURE_FLAG_FORCE_ENABLE'
+  kubectl exec --namespace langwatch deploy/$deployment -- printenv RELEASE_ONLINE_EVALUATIONS_EDITOR
 done
 ```
 
+When you upgrade again, remove the override or set it to `1`.
+
 ### Docker Compose
 
-Pin image tags to a specific version instead of `latest`:
+Pin image tags to the previous version instead of `latest`, and set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` in the env file the app and workers read:
 
 ```yaml
 services:
@@ -389,19 +392,16 @@ services:
     image: langwatch/langwatch:<previous-version> # the release you are rolling back to
 ```
 
-In the env file the services read, remove `release_online_evaluations_editor` from `FEATURE_FLAG_FORCE_ENABLE` and set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` before you change the image tag. Then restart:
+Then restart and check what the services run with:
 
 ```bash
 docker compose up -d
-```
-
-Then check what the services run with:
-
-```bash
 for service in app workers; do
-  docker compose exec $service printenv | grep -E 'RELEASE_ONLINE_EVALUATIONS_EDITOR|FEATURE_FLAG_FORCE_ENABLE'
+  docker compose exec $service printenv RELEASE_ONLINE_EVALUATIONS_EDITOR
 done
 ```
+
+When you upgrade again, remove the variable or set it to `1`.
 
 ## Breaking Changes
 

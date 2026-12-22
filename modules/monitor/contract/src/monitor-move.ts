@@ -223,11 +223,6 @@ export function sameMonitorEndRule(
 }
 
 /**
- * Whether a monitor's query and end rule are the move's mapping of its own level, preconditions
- * and idle timeout, with no daily cap or schedule, so the old path judges what it does. It runs on
- * its preconditions while release_online_evaluations_editor is off, and never waits for the editor.
- */
-/**
  * A precondition no trace meets on any release from 3.18.1: `traces.error` reads only "true" or
  * "false". An evaluation whose query the old path cannot judge stores it, so that path judges
  * nothing; the query path drops it (ADR-271 decision 6).
@@ -237,6 +232,10 @@ export const QUERY_ONLY_PRECONDITION = Object.freeze({
   rule: "is",
   value: "query_only",
 });
+
+/** The fields that decide whether a monitor's query is the move's mapping of it. */
+export type MonitorQueryFields = Pick<Monitor, "level" | "executionMode" | "preconditions"> &
+  Partial<Pick<Monitor, "query" | "dailyCapUsd" | "endRule" | "schedule" | "threadIdleTimeout">>;
 
 function isQueryOnlyPrecondition(condition: unknown): boolean {
   if (condition === null || typeof condition !== "object") return false;
@@ -258,9 +257,7 @@ export function withoutQueryOnlyPrecondition<T>(preconditions: T): T {
  * The preconditions a write stores: the query-only mark added when the monitor has a query that
  * is not the move's mapping of its own preconditions, so the old path judges nothing for it.
  */
-export function preconditionsToStore(
-  monitor: Parameters<typeof queryRunsAsPreconditions>[0],
-): unknown {
+export function preconditionsToStore(monitor: MonitorQueryFields): unknown {
   const preconditions = withoutQueryOnlyPrecondition(monitor.preconditions);
   if (!monitor.query || !Array.isArray(preconditions)) return preconditions;
   if (queryRunsAsPreconditions({ ...monitor, preconditions })) return preconditions;
@@ -271,18 +268,19 @@ export function preconditionsToStore(
  * Whether the move marks a row query-only: it has its own query, not the move's mapping, and empty
  * preconditions without the mark, as the editor saved them before writes added it (ADR-271).
  */
-export function needsQueryOnlyMark(
-  monitor: Parameters<typeof queryRunsAsPreconditions>[0],
-): boolean {
+export function needsQueryOnlyMark(monitor: MonitorQueryFields): boolean {
   const { preconditions } = monitor;
-  const empty = preconditions == null || (Array.isArray(preconditions) && preconditions.length === 0);
+  const empty =
+    preconditions == null || (Array.isArray(preconditions) && preconditions.length === 0);
   return empty && Boolean(monitor.query) && !queryRunsAsPreconditions(monitor);
 }
 
-export function queryRunsAsPreconditions(
-  monitor: Pick<Monitor, "level" | "executionMode" | "preconditions"> &
-    Partial<Pick<Monitor, "query" | "dailyCapUsd" | "endRule" | "schedule" | "threadIdleTimeout">>,
-): boolean {
+/**
+ * Whether a monitor's query and end rule are the move's mapping of its own level, preconditions
+ * and idle timeout, with no daily cap or schedule, so the old path judges what it does. It runs on
+ * its preconditions while release_online_evaluations_editor is off, and never waits for the editor.
+ */
+export function queryRunsAsPreconditions(monitor: MonitorQueryFields): boolean {
   if (!monitor.query) return false;
   if ([monitor.dailyCapUsd, monitor.schedule].some((value) => value != null)) return false;
   const moved = movedQueryOf({

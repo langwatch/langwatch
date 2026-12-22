@@ -51,7 +51,7 @@ import { MonitorParametersService } from "./monitor-parameters.service.ts";
 type MonitorUpdateWrite = MonitorUpdateInput &
   Pick<
     Parameters<MonitorRepository["update"]>[0],
-    "matchPlan" | "cappedUntil" | "systemCreated" | "preconditionsAfterQuery"
+    "matchPlan" | "cappedUntil" | "systemCreated" | "preconditionsAfterQuery" | "readQuery"
   >;
 
 type MonitorServiceOptions = {
@@ -279,6 +279,7 @@ export class MonitorService {
     cappedUntil,
     systemCreated,
     preconditionsAfterQuery,
+    readQuery,
     ...input
   }: MonitorUpdateWrite): Promise<Monitor> {
     const parsed = monitorUpdateInputSchema.parse(input);
@@ -298,6 +299,7 @@ export class MonitorService {
       ...(cappedUntil === undefined ? {} : { cappedUntil }),
       ...(systemCreated === undefined ? {} : { systemCreated }),
       ...(preconditionsAfterQuery === undefined ? {} : { preconditionsAfterQuery }),
+      ...(readQuery === undefined ? {} : { readQuery }),
       slug: slugifyMonitorName(parsed.name),
       mappings: monitorMappingsInputSchema.parse(parsed.mappings),
     });

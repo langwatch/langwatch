@@ -493,11 +493,13 @@ export class PrismaMonitorRepository
       cappedUntil?: null;
       systemCreated?: false;
       preconditionsAfterQuery?: true;
+      readQuery?: string | null;
     },
   ): Promise<Monitor> {
+    const readQuery = input.readQuery === undefined ? {} : { query: input.readQuery };
     const row = await whenPresent(input.id, () =>
       this.prisma.monitor.update({
-        where: { id: input.id, projectId: input.projectId },
+        where: { id: input.id, projectId: input.projectId, ...readQuery },
         data: {
           name: input.name,
           checkType: input.checkType,

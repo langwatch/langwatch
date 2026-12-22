@@ -45,6 +45,7 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
     Then it is dropped because the preconditions were not met, recorded as the old path records it
     And a batch item, which carries no trace fields, is never checked against them
     And this holds for a monitor the move gave its query, or saved by a write that names its preconditions
+    And a queued run, whose queue entry leaves out the input and output, reads them from the trace when its preconditions do
 
   @unit
   Scenario: A query-only precondition holds back only the old path

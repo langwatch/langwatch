@@ -31,19 +31,12 @@ Feature: A conversation-level online evaluation is judged once per end
     Then its trace is queued for the micro-batch as the conversation's end
 
   @unit
-  Scenario: A queued quiet end goes back to the thread path when its monitor left the micro-batch
-    Given a quiet end is queued for the micro-batch
-    When the micro-batch finds its monitor no longer runs a conversation-level query
-    Then the quiet end is sent back as a conversation end, which the run judges on the thread path
-    And the monitor's other queued traces are cleared
-    And with release_online_evaluations_editor off the queue waits until it expires, as before
-
-  @unit
   Scenario: A quiet end the full queue refuses is judged by its thread command
     Given the monitor's micro-batch queue is full
     When the conversation's delayed thread command runs after its quiet minutes
     Then nothing is queued, and the command judges the end itself on its stored preconditions
     And it claims the end, so no other command judges it again
+    And a per-trace end check the full queue refuses is dropped, as before
 
   @unit
   Scenario: A trace with no conversation is never judged at conversation level

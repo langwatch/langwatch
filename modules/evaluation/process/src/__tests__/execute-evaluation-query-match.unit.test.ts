@@ -71,7 +71,7 @@ describe("a trace-level monitor with a stored match plan", () => {
         });
 
         expect(deps.evaluations.executeForTrace).toHaveBeenCalledTimes(flag ? 1 : 0);
-        if (!flag) expect(events).toEqual([PRECONDITIONS_UNMET]);
+        expect(events).toEqual(flag ? expect.any(Array) : [PRECONDITIONS_UNMET]);
       },
     );
 
@@ -143,6 +143,28 @@ describe("a trace-level monitor with a stored match plan", () => {
       expect(plan.mode).toBe("microbatch");
       expect(await judged(REFUSING_PRECONDITIONS)).toBe(0);
       expect(await judged([])).toBe(1);
+    });
+
+    /** @scenario "The stored preconditions still decide after the plan matches" */
+    it("reads a queued run's input from the trace when its preconditions read it", async () => {
+      const judged = async (value: string) => {
+        const harness = matchHarness({
+          withMicrobatch: true,
+          summary: { ...SUMMARY, computedInput: "hello there" },
+        });
+        const { deps } = await prepare({
+          monitor: queryMonitor({
+            plan: planOf([CHANNEL_WEB]),
+            preconditions: [{ field: "input", rule: "contains", value }],
+          }),
+          harness,
+          overrides: { microbatch: { variables: null } },
+        });
+        return deps.evaluations.executeForTrace.mock.calls.length;
+      };
+
+      expect(await judged("hello")).toBe(1);
+      expect(await judged("goodbye")).toBe(0);
     });
   });
 

@@ -115,7 +115,6 @@ export class EvaluationMicrobatchRunService {
       try {
         const monitor = await this.runnableMonitor(key);
         if (!monitor) {
-          await this.conversations.handBackQuietEnds({ key, startedAt });
           await this.deps.queue.clearMonitor(key);
           continue;
         }

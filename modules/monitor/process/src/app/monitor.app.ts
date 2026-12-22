@@ -12,6 +12,7 @@ import { ReactEmailMailRenderer } from "@langwatch/mail";
 import {
   MonitorApi,
   monitorConfig,
+  MonitorNotFoundError,
   MonitorSourceProjectForbiddenError,
   monitorSettingsSchema,
   storedMonitorLevel,
@@ -292,16 +293,18 @@ export class MonitorModule implements MonitorApi {
   /**
    * Writes the monitor; only a full settings save may resume one that paused itself. A write that
    * names the preconditions, or gives a monitor its first query, makes a query match answer to
-   * them (ADR-271); any other patch keeps the mark, so an older query row stays as it was (ADR-239).
+   * them (ADR-271); any other patch keeps the mark, so an older query row stays as is (ADR-239).
    */
   async #save({
     input,
     resumesAutoPause,
     namesPreconditions,
+    retried = false,
   }: {
     input: MonitorUpdateInput;
     resumesAutoPause: boolean;
     namesPreconditions: boolean;
+    retried?: boolean;
   }): Promise<Monitor> {
     const [[existing], unreadable] = await Promise.all([
       this.#monitors.getAllByIds({ monitorIds: [input.id], projectId: input.projectId }),
@@ -327,16 +330,26 @@ export class MonitorModule implements MonitorApi {
     const repurposed = existing?.systemCreated === true && repurposesMonitor({ existing, write });
     const resumed = resumesAutoPause && resumesOnSave({ existing, write: input });
     const addsFirstQuery = !existing?.query && typeof columns.query === "string";
-    return this.#asReaderSees(
-      await this.#monitors.update({
-        ...input,
-        ...columns,
-        preconditions: storedPreconditionsOf({ input, columns, existing }),
-        ...(repurposed ? { systemCreated: false } : {}),
-        ...(resumed ? { enabled: true } : {}),
-        ...(namesPreconditions || addsFirstQuery ? { preconditionsAfterQuery: true as const } : {}),
-      }),
-    );
+    // The query-only mark reads the query this write keeps, so the write holds to it (ADR-271).
+    const keepsQuery = existing && columns.query === undefined;
+    try {
+      return this.#asReaderSees(
+        await this.#monitors.update({
+          ...input,
+          ...columns,
+          preconditions: storedPreconditionsOf({ input, columns, existing }),
+          ...(repurposed ? { systemCreated: false } : {}),
+          ...(resumed ? { enabled: true } : {}),
+          ...(namesPreconditions || addsFirstQuery
+            ? { preconditionsAfterQuery: true as const }
+            : {}),
+          ...(keepsQuery ? { readQuery: existing.query ?? null } : {}),
+        }),
+      );
+    } catch (error) {
+      if (!keepsQuery || retried || !(error instanceof MonitorNotFoundError)) throw error;
+      return this.#save({ input, resumesAutoPause, namesPreconditions, retried: true });
+    }
   }
 
   async #asReaderSees(monitor: Monitor): Promise<Monitor> {

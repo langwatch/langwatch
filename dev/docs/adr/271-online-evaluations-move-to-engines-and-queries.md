@@ -139,9 +139,9 @@ every row the move writes, and so does this release with the editor flag turned 
    trace id, exactly as before. A quiet end the micro-batch matched before the flag turned off (or
    the query was cleared) was the thread command, so it goes back to the thread path and is judged
    on its preconditions; an end the end attribute marked is dropped, as its thread command still runs.
-   A queued quiet end whose monitor the micro-batch finds no longer runnable is sent back the same
-   way before the monitor's queue is cleared; with the flag off the queue waits until it expires.
-   A thread command whose quiet end the full queue refuses judges the end itself on that path.
+   A quiet end already queued when its owner clears the query or turns the flag off is lost, as
+   before this change. When the full queue refuses a quiet end, the debounced thread command judges
+   it itself on that path; a per-trace end check is dropped, as before.
 
 7. **The query stays the move's mapping after the move.** When a write without a query changes
    the level, execution mode, preconditions or idle timeout, and the stored query and end rule are
@@ -212,14 +212,12 @@ preconditions after a query matches (decision 6) and never reads the mark, so wi
 judges every trace, or every conversation end, of a moved monitor whose preconditions are not
 empty. An evaluation saved with its own query judges nothing on that path (decision 6). A
 rollback on Cloud turns the editor flag off for moved organizations first. A self-hosted rollback
-(Helm or Compose) sets `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` on the app and the workers and removes
-the flag from `FEATURE_FLAG_FORCE_ENABLE` first, the rolled-back deployment included, as the
-self-hosting upgrade page says: Ops needs platform operator access, and an environment override
-wins over it. The page has the operator check the environment the pods run with, since values can
-load it from a Secret or ConfigMap. `helm rollback` restores the old revision's environment, so
-when that revision forces the flag on the page says to `helm upgrade` to its chart version
-without the override instead; Compose edits the env file the same way. The
-upgrade framework has no per-step rollback note, so the docs carry it.
+is a `helm upgrade` to the previous chart version, never `helm rollback`, with
+`RELEASE_ONLINE_EVALUATIONS_EDITOR=0` in the app's and the workers' `extraEnvs`; Compose pins the
+previous image tag with the same variable in its env file. The override wins over Ops, force-enable
+and anything `extraEnvFrom` loads. The operator checks the pods with `printenv`, and removes the
+override (or sets `1`) on the next upgrade. The upgrade framework has no per-step rollback note,
+so the self-hosting upgrade page carries it.
 
 Rolling back the move itself is not needed and not offered. A judge or PII move keeps the
 evaluator's type and config and adds only the engine column and a system version: releases before

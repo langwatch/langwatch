@@ -26,7 +26,11 @@ import {
   DETERMINISTIC_SKIP,
   runsQueryEngine,
 } from "../../../rules/evaluation-deterministic.rules.ts";
-import { MICROBATCH_SKIP, runsOnMicrobatch } from "../../../rules/evaluation-microbatch.rules.ts";
+import {
+  MICROBATCH_SKIP,
+  preconditionsReadContent,
+  runsOnMicrobatch,
+} from "../../../rules/evaluation-microbatch.rules.ts";
 import {
   arrivingTracePlan,
   QUERY_MATCH_SKIP,
@@ -175,7 +179,9 @@ export class EvaluationQueryMatchService {
     if (isQuietEnd(data)) {
       const queued = await this.deps.microbatch.queue.enqueue(asConversationEnd(data));
       if (queued !== "full") return { kind: "unmatched", reason: CONVERSATION_SKIP.endQueued };
-      // A full queue never holds the end, so the thread command judges it itself (ADR-271).
+      // A full queue never holds the end: the debounced thread command judges it itself, a
+      // per-trace end check drops as before (ADR-271).
+      if (data.conversation) return { kind: "unmatched", reason: CONVERSATION_SKIP.queueFull };
       if (!(await this.claimsEnd({ data, threadId: data.threadId }))) {
         return { kind: "unmatched", reason: CONVERSATION_SKIP.judged };
       }
@@ -266,6 +272,31 @@ export class EvaluationQueryMatchService {
   }
 
   /** A flag read for one command, so its sampling and its routing see the same answer. */
+  /**
+   * A run the micro-batch queued carries no input or output; when its preconditions read them,
+   * they come from the trace summary, as the settle trigger reads them for a direct run.
+   */
+  async withTraceContent({
+    data,
+    preconditions,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    preconditions: unknown;
+  }): Promise<ExecuteEvaluationCommandData> {
+    if (!data.microbatch || !preconditionsReadContent(preconditions)) return data;
+    if (data.computedInput !== undefined || data.computedOutput !== undefined) return data;
+    const summary = await this.deps.traces.findSummary({
+      projectId: data.tenantId,
+      traceId: data.traceId,
+      occurredAtMs: data.occurredAt,
+    });
+    return {
+      ...data,
+      computedInput: summary?.computedInput ?? undefined,
+      computedOutput: summary?.computedOutput ?? undefined,
+    };
+  }
+
   microbatchFlagFor({ projectId }: { projectId: string }): MicrobatchFlagRead {
     let answer: Promise<boolean> | undefined;
     return {

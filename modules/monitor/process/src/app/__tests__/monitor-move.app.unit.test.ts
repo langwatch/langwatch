@@ -276,6 +276,35 @@ describe("an evaluation written with a query the old path cannot judge", () => {
 
     expect((await stored())?.preconditions).toEqual([]);
   });
+
+  /** @scenario "An evaluation written with a query judges nothing on the old path" */
+  it("derives the mark from the query the write keeps, not a read another write changed", async () => {
+    const repository = MemoryMonitorRepository.create({
+      seed: [{ ...movedMonitor({ query: null, matchPlan: null }), evaluator: null }],
+    });
+    let staleReads = 1;
+    const racing = new Proxy(repository, {
+      get(target, property) {
+        const value: unknown = Reflect.get(target, property);
+        if (typeof value !== "function") return value;
+        if (property !== "getAllByIds") return value.bind(target);
+        return async (input: Parameters<MemoryMonitorRepository["getAllByIds"]>[0]) => {
+          const rows = await target.getAllByIds(input);
+          if (staleReads-- <= 0) return rows;
+          return rows.map((row) => ({ ...row, query: "SELECT TraceId FROM traces" }));
+        };
+      },
+    });
+    const app = createMonitorTestApp({
+      repositories: createMonitorTestRepositories(racing),
+      analytics: createApiFixture<AnalyticsApi>(realStatementDescriber()),
+    });
+
+    await app.patch({ id: "monitor-moved", projectId: PROJECT, changes: { name: "Renamed" } });
+
+    const after = await repository.findById({ id: "monitor-moved", projectId: PROJECT });
+    expect(after).toMatchObject({ name: "Renamed", query: null, preconditions: [] });
+  });
 });
 
 describe("queryRunsAsPreconditions", () => {
