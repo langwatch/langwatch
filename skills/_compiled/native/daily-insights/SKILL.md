@@ -111,12 +111,11 @@ Copy the shape, never the example: an answer that hands the example finding back
 - `validDays` (optional, 1 to 90): how many days the finding stays true.
 - `widgetId` and `widgetName` (optional): the id and the name of the listed widget the finding came from.
 - `lwql` (optional): the stored query of that widget the finding came from, exactly as the widget stores it, with its parameters left in and no date and no database name. Any other query is not kept.
-- `yLabel` (optional, plain text, at most 40 characters): the chart's value axis title, only with `lwql`. Say what is measured, then its unit in brackets, in plain words and no field names, such as "Slowest answers (seconds)". `xLabel` (optional) is the same for the other axis: leave it out when that axis is time.
 - `key` (at most 80 characters) and `renews` (optional): see "A finding the person already has".
 - `actions` (optional, at most three): each a `label` (at most 40 characters) and a `prompt` (at most 1,000 characters), the primary one first. Only when the brief asks for them: see "Actions for the person".
 - `draft` (optional, plain text, at most 4,000 characters) and `draftHeader` (optional, at most 200 characters): only when the brief asks for them.
 
-Use no other field: a card that holds one is discarded whole. With nothing to report, the card holds `"findings": []`.
+Use no other field unless the brief asks for it by name: a card that holds any other is discarded whole. With nothing to report, the card holds `"findings": []`.
 
 ## How to write a card
 

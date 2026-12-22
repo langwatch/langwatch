@@ -110,6 +110,17 @@ Feature: The daily-insights skill
       And it names the limits of an action's label and prompt and of a draft
       And its example finding proposes no action
 
+    # The skill ships in Langy's image, which deploys separately from the app that reads the
+    # card, usually first. An app refuses a whole card for one field it does not know, so only
+    # its own brief may ask.
+    @unit
+    Scenario: The skill leaves every newer card field to the run's brief
+      Given the daily-insights skill
+      When the fields its answer section names are read
+      Then each is a field every app that reads the card knows, or is only for when the brief asks for it
+      And the skill names no axis title
+      And it allows no other field unless the brief asks for it by name
+
     @unit
     Scenario: The skill asks for no link in a finding
       Given the daily-insights skill

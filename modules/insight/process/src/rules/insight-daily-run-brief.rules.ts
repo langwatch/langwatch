@@ -1,13 +1,14 @@
 /**
  * The brief a daily run sends Langy: the facts of one run, the name of the skill that holds the
- * method and, behind its flag, the ask for actions. Pure and made only of what is fixed for the
- * run, so a retry writes the same bytes.
+ * method, the ask for axis titles and, behind its flag, the ask for actions. Pure and made only
+ * of what is fixed for the run, so a retry writes the same bytes.
  * @see modules/insight/adrs/004-daily-run.md
  */
 
 import {
   INSIGHT_ACTION_LABEL_MAX,
   INSIGHT_ACTION_PROMPT_MAX,
+  INSIGHT_CHART_LABEL_MAX,
   INSIGHT_DRAFT_HEADER_MAX,
   INSIGHT_DRAFT_MAX,
   INSIGHT_RUN_INSTRUCTIONS_MAX,
@@ -48,6 +49,18 @@ export const DAILY_RUN_NOTES_FRAME = [
 ].join("\n");
 
 const written = (limit: number) => limit.toLocaleString("en-GB");
+
+/**
+ * How to title a chart's axes, sent on every run. The skill ships in Langy's image, which
+ * deploys separately and usually first, and an app that cannot read a field refuses the whole
+ * card: so the app that reads these two is the one that asks for them.
+ */
+export const DAILY_RUN_AXIS_TITLES_ASK = [
+  "Axis titles for the chart: this run asks for them.",
+  "A finding that holds `lwql` may also hold these two fields, the titles of its chart's axes. Both are optional and plain text. A finding with no `lwql` holds neither.",
+  `- \`yLabel\` (at most ${written(INSIGHT_CHART_LABEL_MAX)} characters): the title of the value axis. Say what is measured, then its unit in brackets, in plain words and no field names, such as "Slowest answers (seconds)".`,
+  `- \`xLabel\` (at most ${written(INSIGHT_CHART_LABEL_MAX)} characters): the same for the other axis. Leave it out when that axis is time.`,
+].join("\n");
 
 /**
  * How to propose a card's actions and draft, sent only while `release_insight_actions` is on
@@ -189,6 +202,7 @@ function briefListing({
       : []),
     ...(open.length === 0 ? ["The person has no open insights for this dashboard."] : []),
     [runDates(windows), `Maximum findings: ${maxInsights}.`].join("\n"),
+    DAILY_RUN_AXIS_TITLES_ASK,
     ...(actionsEnabled ? [DAILY_RUN_ACTIONS_ASK] : []),
     ...notesBlock(instructions),
   ].join("\n\n");

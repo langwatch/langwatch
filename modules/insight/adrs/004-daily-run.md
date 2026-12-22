@@ -160,6 +160,14 @@ before it writes: while it is off a filing stores no action and no draft, whatev
 answer held, and a renewal passes `actions: null`, so the card a renewed insight already
 holds is kept rather than wiped by a flag flip.
 
+**The ask for a new card field is the brief's too.** The Langy image and the app deploy
+separately, Langy usually first, and an app refuses a whole card for one field its schema does
+not list. So the skill asks on its own only for the fields every running app reads. A newer
+field, such as a chart's axis titles (`yLabel`, `xLabel`), is asked for by the brief of the app
+that reads it, on every run. Either side can then go live or be rolled back first, with one
+exception: a turn already in flight, asked by the new app and read by an old one during a
+rolling deploy or after an app rollback, can still have its card refused.
+
 **The answer is untrusted.** Langy ends its answer with one insights card: a fenced
 `langy-card` block of kind `insights` in its reply, which Langy's relay validates
 against the card's schema and stamps as a typed part of the turn (Langy's ADR-060). The
@@ -202,7 +210,8 @@ the slot too, and keeps an open insight open at that slot, so a repeat reads the
 open insights, writes the same brief and renews or files the same things. A new
 insight's id is named by its finding's place in the answer, whatever the findings
 before it did. The brief gives each window as the two flags a query is run with, the
-step in seconds and the maximum, and names no command and no field of a finding.
+step in seconds and the maximum, and beside its asks names no command and no field of a
+finding.
 A repeat whose brief differs is refused by Langy and recorded as `failed` with
 `brief_changed`. The row keeps the first outcome a run recorded.
 
@@ -543,7 +552,9 @@ contract; insight knows nothing of ops.
 - A brief written before renewal differs from one written after it, so a run in flight
   across that deploy that is retried ends `failed` with `brief_changed`, once. The same
   holds across the deploy that moved the method into the skill, and for a run retried
-  after `release_insight_actions` flipped, since the flag adds or drops the ask.
+  after `release_insight_actions` flipped, since the flag adds or drops the ask. Any
+  deploy that changes the brief's text does this to a run in flight that is retried,
+  once; the one that added the axis titles to the brief is such a deploy.
 - The fenced block is still read for one release. It settles a run whose answer ends
   with the block and carries no card: a model that kept the older shape, or a turn a
   worker of the older release is still waiting on. Remove it, with

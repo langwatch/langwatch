@@ -9,7 +9,11 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { INSIGHT_RUN_FINDINGS_FENCE_TAG } from "@langwatch/insight-contract";
+import {
+  INSIGHT_RUN_FINDING_KEY_MAX,
+  INSIGHT_RUN_FINDING_TITLE_MAX,
+  INSIGHT_RUN_FINDINGS_FENCE_TAG,
+} from "@langwatch/insight-contract";
 import { describe, expect, it } from "vitest";
 
 import { checkRunAnswer } from "../insight-daily-run-answer.rules.ts";
@@ -20,6 +24,7 @@ import {
   BRIEF_NOTES_OPENS,
   buildDailyRunBrief,
   DAILY_RUN_ACTIONS_ASK,
+  DAILY_RUN_AXIS_TITLES_ASK,
   DAILY_RUN_NOTES_FRAME,
   DAILY_RUN_SKILL,
   type DailyRunBriefInput,
@@ -104,7 +109,7 @@ describe("buildDailyRunBrief", () => {
   describe("given a run whose method lives in Langy's own skill", () => {
     /** @scenario "The brief names the daily-insights skill and holds no method" */
     it("names the skill in one line, and tells nothing of how a board is read or answered", () => {
-      const brief = buildDailyRunBrief(input());
+      const brief = buildDailyRunBrief(input()).replace(DAILY_RUN_AXIS_TITLES_ASK, "");
 
       expect(DAILY_RUN_SKILL).toBe("daily-insights");
       expect(brief).toContain(
@@ -127,10 +132,46 @@ describe("buildDailyRunBrief", () => {
       }
     });
 
-    it("is a few hundred characters beside the names it lists", () => {
-      const brief = buildDailyRunBrief(input({ widgets: [], openInsights: [] }));
+    it("is a few hundred characters beside the names it lists and its ask for axis titles", () => {
+      const brief = buildDailyRunBrief(input({ widgets: [], openInsights: [] })).replace(
+        DAILY_RUN_AXIS_TITLES_ASK,
+        "",
+      );
 
       expect(brief.length).toBeLessThan(1_200);
+    });
+  });
+
+  describe.each([
+    ["on", true],
+    ["off", false],
+  ])("given release_insight_actions is %s for a run", (_state, actionsEnabled) => {
+    /** @scenario "Every brief asks for the titles of a chart's axes" */
+    it("asks once for the axis titles, after the run's facts, with their limits and rules", () => {
+      const brief = buildDailyRunBrief(input({ actionsEnabled }));
+
+      expect(brief).toContain(`Maximum findings: 3.\n\n${DAILY_RUN_AXIS_TITLES_ASK}`);
+      expect(brief.split(DAILY_RUN_AXIS_TITLES_ASK)).toHaveLength(2);
+      expect(brief).toContain("A finding with no `lwql` holds neither.");
+      expect(brief).toContain("Both are optional and plain text.");
+      expect(brief).toContain("- `yLabel` (at most 40 characters): the title of the value axis.");
+      expect(brief).toContain(
+        'Say what is measured, then its unit in brackets, in plain words and no field names, such as "Slowest answers (seconds)".',
+      );
+      expect(brief).toContain(
+        "- `xLabel` (at most 40 characters): the same for the other axis. Leave it out when that axis is time.",
+      );
+    });
+
+    /** @scenario "Every brief asks for the titles of a chart's axes" */
+    it("keeps the person's writing notes after the ask", () => {
+      const brief = buildDailyRunBrief(input({ actionsEnabled, instructions: "Plainer." }));
+
+      expect(brief.indexOf(DAILY_RUN_AXIS_TITLES_ASK)).toBeGreaterThan(-1);
+      expect(brief.indexOf(DAILY_RUN_NOTES_FRAME)).toBeGreaterThan(
+        brief.indexOf(DAILY_RUN_AXIS_TITLES_ASK),
+      );
+      expect(brief.endsWith(`Plainer.\n${BRIEF_NOTES_CLOSES}`)).toBe(true);
     });
   });
 
@@ -385,8 +426,8 @@ describe("buildDailyRunBrief", () => {
   });
 });
 
-/** The brief `input()` wrote before writing notes existed, byte for byte. */
-const BRIEF_BEFORE_NOTES = [
+/** The brief `input()` writes with no writing notes, byte for byte. */
+const BRIEF_WITHOUT_NOTES = [
   "Daily insights run for one LangWatch dashboard. Nobody is at the keyboard.",
   "",
   "Load the `daily-insights` skill with the `skill` tool before any other call and follow it.",
@@ -411,6 +452,11 @@ const BRIEF_BEFORE_NOTES = [
   "Its flags: --start 2026-10-08T00:00:00Z --end 2026-10-09T00:00:00Z",
   "Step: 3600 seconds.",
   "Maximum findings: 3.",
+  "",
+  "Axis titles for the chart: this run asks for them.",
+  "A finding that holds `lwql` may also hold these two fields, the titles of its chart's axes. Both are optional and plain text. A finding with no `lwql` holds neither.",
+  '- `yLabel` (at most 40 characters): the title of the value axis. Say what is measured, then its unit in brackets, in plain words and no field names, such as "Slowest answers (seconds)".',
+  "- `xLabel` (at most 40 characters): the same for the other axis. Leave it out when that axis is time.",
 ].join("\n");
 
 /** The one line between the notes markers. */
@@ -448,23 +494,23 @@ describe("given a run whose person wrote writing notes", () => {
     );
   });
 
-  it("puts them after the run's facts when actions are off, too", () => {
+  it("puts them after the ask for axis titles when actions are off, too", () => {
     const brief = buildDailyRunBrief(input({ instructions: "Plainer." }));
 
-    expect(brief.startsWith(`${BRIEF_BEFORE_NOTES}\n\n${DAILY_RUN_NOTES_FRAME}\n`)).toBe(true);
+    expect(brief.startsWith(`${BRIEF_WITHOUT_NOTES}\n\n${DAILY_RUN_NOTES_FRAME}\n`)).toBe(true);
     expect(notesLineOf(brief)).toBe("Plainer.");
   });
 });
 
 describe("given a run whose person wrote no writing notes", () => {
-  /** @scenario "A run without notes gets the same brief as before" */
+  /** @scenario "A run without notes gets a brief with no notes block" */
   it.each([
     ["no notes field", {}],
     ["notes of null", { instructions: null }],
     ["notes of only spaces", { instructions: "   " }],
     ["notes of only a marker", { instructions: BRIEF_NOTES_OPENS }],
-  ])("writes the brief as before notes existed, for %s", (_what, notes) => {
-    expect(buildDailyRunBrief(input(notes))).toBe(BRIEF_BEFORE_NOTES);
+  ])("writes the facts and the ask for axis titles alone, for %s", (_what, notes) => {
+    expect(buildDailyRunBrief(input(notes))).toBe(BRIEF_WITHOUT_NOTES);
   });
 });
 
@@ -523,6 +569,38 @@ describe("given a board whose widgets fill the brief, and 500 characters of note
     expect(listedIn(brief)).toBeLessThan(listedIn(withoutNotes));
     expect(notesLineOf(brief)).toBe(notes.trim());
     expect(brief).toContain(`were left out of this run.`);
+  });
+
+  /** @scenario "The brief stays within its length whatever the names hold" */
+  it("still fits with every ask and twenty open insights as long as a run files them", () => {
+    const longest = "n".repeat(200);
+    const widgets = Array.from({ length: 40 }, (_, at) => ({
+      id: `${at}`.padStart(200, "i"),
+      name: longest,
+    }));
+    const openInsights = Array.from({ length: 20 }, (_, at) =>
+      open({
+        id: `insight_run_${String(at).padStart(32, "0")}`,
+        title: "t".repeat(INSIGHT_RUN_FINDING_TITLE_MAX),
+        findingKey: "k".repeat(INSIGHT_RUN_FINDING_KEY_MAX),
+      }),
+    );
+
+    const brief = buildDailyRunBrief(
+      input({
+        projectId: "p".repeat(200),
+        board: { id: "b".repeat(200), name: longest },
+        widgets,
+        openInsights,
+        actionsEnabled: true,
+        instructions: "s".repeat(500),
+      }),
+    );
+
+    expect(brief.length).toBeLessThanOrEqual(MAX_BRIEF_LENGTH);
+    expect(brief).toContain(DAILY_RUN_AXIS_TITLES_ASK);
+    expect(brief).toContain(DAILY_RUN_ACTIONS_ASK);
+    expect(notesLineOf(brief)).toHaveLength(500);
   });
 });
 

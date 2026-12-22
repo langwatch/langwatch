@@ -25,6 +25,11 @@ Its flags: --start 2026-12-15T00:00:00Z --end 2026-12-16T00:00:00Z
 Step: 3600 seconds.
 Maximum findings: 3.
 
+Axis titles for the chart: this run asks for them.
+A finding that holds `lwql` may also hold these two fields, the titles of its chart's axes. Both are optional and plain text. A finding with no `lwql` holds neither.
+- `yLabel` (at most 40 characters): the title of the value axis. Say what is measured, then its unit in brackets, in plain words and no field names, such as "Slowest answers (seconds)".
+- `xLabel` (at most 40 characters): the same for the other axis. Leave it out when that axis is time.
+
 Actions for the person: this run asks for them.
 A finding may propose up to three actions: buttons on the card that the person can click. Propose one only when there is a clear next step you could take for the person. Many findings need none. A finding marked bad proposes the next step; one marked watch proposes an action only for a concrete change, such as adding a scenario or fixing a prompt; one marked good proposes none. Only a finding marked bad proposes a draft.
 - Put the action the person most likely wants first. The card shows the first one as the primary button.

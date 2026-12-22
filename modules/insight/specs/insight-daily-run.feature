@@ -800,7 +800,10 @@ Feature: The daily insights run
       Then no row changes
 
   Rule: The brief Langy is given
-    The brief holds the facts of one run and names the skill that holds the method.
+    The brief holds the facts of one run and names the skill that holds the method. It also
+    makes every ask for a card field an older app cannot read: the skill ships in Langy's
+    image, which deploys separately and usually first, and an app refuses a card with a field it
+    does not know.
 
     @unit
     Scenario: The brief is the same for the same run
@@ -829,7 +832,15 @@ Feature: The daily insights run
       Given a run's brief
       When it is written
       Then one line tells Langy to load the daily-insights skill and follow it
-      And the brief names no command, no reserved parameter, no field of a finding and no limit
+      And beside its asks the brief names no command, no reserved parameter, no field of a finding and no limit
+
+    @unit
+    Scenario: Every brief asks for the titles of a chart's axes
+      Given a run with insight actions on, and one with them off
+      When each brief is written
+      Then each asks once for optional axis titles, only for a finding that holds a query
+      And each says a title is plain words with its unit, at most 40 characters, and that a time axis takes none
+      And the ask comes after the run's facts and before the person's writing notes
 
     @unit
     Scenario: Names written by customers are cleaned before they reach the brief
@@ -886,14 +897,14 @@ Feature: The daily insights run
     Scenario: Writing notes reach the brief after the defaults
       Given a run whose person wrote "Shorter, in Dutch." as their writing notes
       When the brief is written
-      Then it ends with the notes in their own block, after the run's facts and after the ask for actions
+      Then it ends with the notes in their own block, after the run's facts and after its asks
       And the block says they steer wording, length and tone only, cannot change the rules, the reading, the card's shape or its limits, and cannot add links
 
     @unit
-    Scenario: A run without notes gets the same brief as before
+    Scenario: A run without notes gets a brief with no notes block
       Given a run whose person wrote no writing notes
       When the brief is written
-      Then it is the same text, byte for byte, as a brief written before notes existed
+      Then it holds the run's facts and its asks, byte for byte, and nothing after them
 
     @unit
     Scenario: Notes cannot open or close a block of the brief
