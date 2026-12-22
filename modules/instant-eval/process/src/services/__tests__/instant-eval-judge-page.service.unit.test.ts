@@ -382,6 +382,22 @@ describe("given a page of rows whose texts were extracted", () => {
       ]);
     });
 
+    /** @scenario "A run's or a query's spend record keeps the output tokens its judgements reported" */
+    it("reports the output tokens its judgements reported beside the input tokens", async () => {
+      const { service } = await judging({
+        keyPage: { keys: [rowKey("t1"), rowKey("t2")], hasMore: false },
+        rows: [
+          { TraceId: "t1", annoyed: "the first conversation" },
+          { TraceId: "t2", annoyed: "the second conversation" },
+        ],
+        answer: async () => ({ ...judged(0.9), outputTokens: 4 }),
+      });
+
+      const outcome = await service.judgePage(INPUT);
+
+      expect(outcome).toMatchObject({ inputTokens: 200, outputTokens: 8 });
+    });
+
     it("asks the extraction half only about the traces the page owns", async () => {
       const { service, texts } = await judging({
         keyPage: { keys: [rowKey("t1"), rowKey("t1")], hasMore: false },
