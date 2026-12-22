@@ -319,7 +319,7 @@ type Response = z.infer<typeof monitorRestResponseSchema>; // ../contract/src/mo
 
 Create a new online evaluation monitor
 
-Permission `evaluations:create`. Declared at `src/transport/monitor.rest.ts:178`.
+Permission `evaluations:create`. Declared at `src/transport/monitor.rest.ts:177`.
 
 Answers at `/api/monitors`, `/api/v1/monitors`; also, undocumented, `/api/monitors/2026-08-07`, `/api/v1/monitors/2026-08-07`, `/api/monitors/latest`, `/api/v1/monitors/latest`.
 
@@ -332,7 +332,7 @@ type Response = z.infer<typeof monitorRestResponseSchema>; // ../contract/src/mo
 
 Update a monitor (name, enabled state, settings, etc.)
 
-Permission `evaluations:update`. Declared at `src/transport/monitor.rest.ts:220`.
+Permission `evaluations:update`. Declared at `src/transport/monitor.rest.ts:219`.
 
 Answers at `/api/monitors/:id`, `/api/v1/monitors/:id`; also, undocumented, `/api/monitors/2026-08-07/:id`, `/api/v1/monitors/2026-08-07/:id`, `/api/monitors/latest/:id`, `/api/v1/monitors/latest/:id`.
 
@@ -346,7 +346,7 @@ type Response = z.infer<typeof monitorRestResponseSchema>; // ../contract/src/mo
 
 Enable or disable a monitor
 
-Permission `evaluations:update`. Declared at `src/transport/monitor.rest.ts:247`.
+Permission `evaluations:update`. Declared at `src/transport/monitor.rest.ts:246`.
 
 Answers at `/api/monitors/:id/toggle`, `/api/v1/monitors/:id/toggle`; also, undocumented, `/api/monitors/2026-08-07/:id/toggle`, `/api/v1/monitors/2026-08-07/:id/toggle`, `/api/monitors/latest/:id/toggle`, `/api/v1/monitors/latest/:id/toggle`.
 
@@ -367,7 +367,7 @@ interface Response {
 
 Delete a monitor
 
-Permission `evaluations:manage`. Declared at `src/transport/monitor.rest.ts:268`.
+Permission `evaluations:delete`. Declared at `src/transport/monitor.rest.ts:266`.
 
 Answers at `/api/monitors/:id`, `/api/v1/monitors/:id`; also, undocumented, `/api/monitors/2026-08-07/:id`, `/api/v1/monitors/2026-08-07/:id`, `/api/monitors/latest/:id`, `/api/v1/monitors/latest/:id`.
 

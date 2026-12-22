@@ -269,6 +269,14 @@ export const TABLE_TTL_CONFIG: readonly TableTTLEntry[] = [
     envVar: "CLICKHOUSE_COLD_STORAGE_EVAL_RESULTS_TTL_DAYS",
     hardcodedDefault: 49,
   },
+  // The same rows sorted by question for recall (00148), so it moves and expires with them.
+  {
+    table: "eval_results_by_question",
+    ttlColumn: "OccurredAt",
+    retentionTTLColumn: "OccurredAt",
+    envVar: "CLICKHOUSE_COLD_STORAGE_EVAL_RESULTS_BY_QUESTION_TTL_DAYS",
+    hardcodedDefault: 49,
+  },
 ] as const;
 
 function parseNonNegativeInt(value: string, label: string): number {

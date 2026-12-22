@@ -114,8 +114,11 @@ const APP_RETRY_JITTER = 0.2;
 /** A wait the app names past this is not waited out: the call fails. */
 const APP_RETRY_MAX_NAMED_WAIT_MS = 60_000;
 
-/** The longest a single local call may wait for its answer. */
-const CALL_MAX_WAIT_MS = 20 * 60 * 1000;
+/**
+ * The longest a single local call may wait for its answer: the longest command
+ * (BASH_MAX_TIMEOUT_MS, 60 min), an unanswered permission card (10 min) and slack.
+ */
+export const CALL_MAX_WAIT_MS = 75 * 60 * 1000;
 
 /**
  * What the model reads when the folder is not there; names both ways on,
@@ -138,6 +141,17 @@ export const CALL_LOST_PUSHBACK = [
   "LangWatch lost this call, so it did not run. The shared folder is still connected.",
   "Run the same command one more time.",
   "If it fails the same way again, tell the user in one line what is not done and end your turn.",
+].join(" ");
+
+/**
+ * What the model reads when a command waited on the user's approval and no
+ * answer came in time: the call did not run, and nothing was lost.
+ */
+export const PERMISSION_UNANSWERED_PUSHBACK = [
+  "This command needs the user's approval in their terminal or on the permission card,",
+  "and no answer came in time, so it did not run. LangWatch did not lose it.",
+  "Tell the user in one line that Langy is waiting for them to approve a command, name the command,",
+  "and end your turn. Do not run it again before they answer.",
 ].join(" ");
 
 /** What the model reads when a call is stopped. */
@@ -253,6 +267,9 @@ export class CallLostError extends AppUnreachableError {}
 
 /** The turn was stopped while the call was on the machine. */
 export class CallCancelledError extends Error {}
+
+/** The call waited on the user's approval and no answer came in time. */
+export class PermissionUnansweredError extends Error {}
 
 /**
  * The app refused the call before it reached the machine, naming what was
@@ -613,6 +630,9 @@ async function pollOneLocalCall({
 
 /** The done poll's text, or a thrown error naming the machine's refusal. */
 function localCallResult(poll: PollCallResponse): string {
+  if (poll.error?.code === "permission_expired") {
+    throw new PermissionUnansweredError(PERMISSION_UNANSWERED_PUSHBACK);
+  }
   if (poll.ok === false || poll.error) {
     const code = poll.error?.code ?? "exec_failed";
     const message = poll.error?.message ?? "the call did not run";
@@ -620,6 +640,38 @@ function localCallResult(poll: PollCallResponse): string {
   }
   const text = poll.output ? renderBashOutput(poll.output) : (poll.text ?? "");
   return text === "" ? "(no output)" : text;
+}
+
+/**
+ * One poll, where a call the app dropped while it waited on the user's approval reads as
+ * an unanswered approval: the approval never came, and that is what the model is told.
+ */
+async function pollAwaitingCall({
+  callId,
+  signal,
+  failures,
+  awaitingPermission,
+}: {
+  callId: string;
+  signal: AbortSignal | undefined;
+  failures: PollFailures;
+  awaitingPermission: boolean;
+}): Promise<{ poll?: PollCallResponse; failures: PollFailures }> {
+  try {
+    return await pollOneLocalCall({ callId, signal, failures });
+  } catch (error) {
+    if (error instanceof CallLostError && awaitingPermission) {
+      throw new PermissionUnansweredError(PERMISSION_UNANSWERED_PUSHBACK);
+    }
+    throw error;
+  }
+}
+
+/** The error a call that ran out of its whole wait ends on. */
+function overBudgetError(awaitingPermission: boolean): Error {
+  return awaitingPermission
+    ? new PermissionUnansweredError(PERMISSION_UNANSWERED_PUSHBACK)
+    : new AppUnreachableError("the LangWatch app did not answer");
 }
 
 /** Long-polls one local call until it settles, is cancelled, or its budget runs out. */
@@ -635,6 +687,7 @@ async function pollLocalCall({
   now: () => number;
 }): Promise<string> {
   let failures: PollFailures = { transient: 0, lost: 0 };
+  let awaitingPermission = false;
   for (;;) {
     if (signal?.aborted) {
       await cancelCall(callId);
@@ -642,11 +695,12 @@ async function pollLocalCall({
     }
     if (now() - startedAt > CALL_MAX_WAIT_MS) {
       await cancelCall(callId);
-      throw new AppUnreachableError("the LangWatch app did not answer");
+      throw overBudgetError(awaitingPermission);
     }
 
-    const result = await pollOneLocalCall({ callId, signal, failures });
+    const result = await pollAwaitingCall({ callId, signal, failures, awaitingPermission });
     failures = result.failures;
+    if (result.poll) awaitingPermission = result.poll.state === "awaiting_permission";
     if (!result.poll || result.poll.state !== "done") continue;
     return localCallResult(result.poll);
   }
@@ -854,6 +908,9 @@ async function localToolFailureResult({
   // A call that did not run is a pushback the model acts on, not a
   // failure; a lost call is retried, a folder that is gone is offered
   // the two ways on.
+  if (error instanceof PermissionUnansweredError) {
+    return textResult(error.message);
+  }
   if (error instanceof AppUnreachableError) {
     return textResult(await localCallPushback({ signal }));
   }

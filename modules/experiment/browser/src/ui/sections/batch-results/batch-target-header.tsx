@@ -35,8 +35,10 @@ type BatchTargetHeaderProps = {
   aggregates: BatchTargetAggregate | null;
   /** Color indicator to show next to target name (for chart correlation) */
   colorIndicator?: string;
-  /** The column's sort and filter button, drawn at the end of the header. */
+  /** The column's filter button, drawn at the end of the header. */
   controls?: ReactNode;
+  /** Wraps the target's name in the column's sort control. */
+  sortName?: (name: ReactNode) => ReactNode;
 };
 
 /**
@@ -321,6 +323,7 @@ export const BatchTargetHeader = memo(function BatchTargetHeader({
   aggregates,
   colorIndicator,
   controls,
+  sortName = (name) => name,
 }: BatchTargetHeaderProps) {
   // Determine icon based on target type
   const getTargetIcon = () => {
@@ -353,9 +356,11 @@ export const BatchTargetHeader = memo(function BatchTargetHeader({
           <Box width="10px" height="10px" borderRadius="sm" bg={colorIndicator} flexShrink={0} />
         )}
         <ColorfulBlockIcon colorPalette={getTargetPalette()} size="xs" icon={getTargetIcon()} />
-        <Text textStyle="label" truncate>
-          {target.displayName ?? target.name}
-        </Text>
+        {sortName(
+          <Text textStyle="label" truncate>
+            {target.displayName ?? target.name}
+          </Text>,
+        )}
         {target.type === "agent" && target.agentLabel && (
           <Tooltip
             content={

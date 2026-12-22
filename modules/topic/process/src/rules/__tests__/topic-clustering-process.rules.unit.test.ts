@@ -25,4 +25,16 @@ describe("dailySlotCron", () => {
 
     expect(new Set(crons).size).toBeGreaterThan(1);
   });
+
+  /** @scenario "Moved evaluations run spread across the UTC day, not all at once" */
+  it("spreads 2,400 projects over every hour of the day, none above twice its share", () => {
+    const perHour = Array.from({ length: 24 }, () => 0);
+    for (let index = 0; index < 2_400; index++) {
+      const [, hour] = dailySlotCron(`project_${index.toString(36)}`).split(" ");
+      perHour[Number(hour)]! += 1;
+    }
+
+    expect(Math.min(...perHour)).toBeGreaterThan(0);
+    expect(Math.max(...perHour)).toBeLessThanOrEqual(200);
+  });
 });

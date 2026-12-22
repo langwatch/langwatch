@@ -2,6 +2,8 @@ import type { EvaluatorAttachment } from "@langwatch/scenario-contract";
 import {
   findMissingMappings,
   mergeRunAttachments,
+  shadowedPlanAttachments,
+  type ShadowedEvaluator,
   SuiteEvaluatorMappingsMissingError,
 } from "@langwatch/suite-contract";
 
@@ -16,9 +18,9 @@ export class SuiteRunMappingService {
   private constructor(private readonly options: SuiteServiceOptions) {}
 
   /**
-   * Refuses a run while an attachment in its scope misses a required mapping, before any plan
-   * row is written or any job queued, as main's `assertRunMappings` did. A scenario filed in a
-   * suite runs the suite's copy of a duplicated evaluator; an unfiled one runs the plan's list.
+   * Refuses a run while an attachment in its scope misses a required mapping, before anything is
+   * written or queued. A filed scenario runs its suite's copy of a duplicated evaluator, an
+   * unfiled one the plan's list; answers the plan copies a suite shadows with another mapping.
    */
   async assertRunMappings({
     projectId,
@@ -30,18 +32,27 @@ export class SuiteRunMappingService {
     scenarioIds: string[];
     planId: string | undefined;
     planAttachments: readonly EvaluatorAttachment[];
-  }): Promise<void> {
+  }): Promise<{ shadowedEvaluators: ShadowedEvaluator[] }> {
     const { scenarios, evaluators } = this.options;
     const wanted = new Set(scenarioIds);
     const filed = (await scenarios.list({ projectId })).filter((scenario) =>
       wanted.has(scenario.id),
     );
     const suiteIds = new Set(filed.flatMap((row) => (row.testSuiteId ? [row.testSuiteId] : [])));
-    if (suiteIds.size === 0 && planAttachments.length === 0) return;
+    if (suiteIds.size === 0 && planAttachments.length === 0) return { shadowedEvaluators: [] };
 
     const suites = (await scenarios.listTestSuites({ projectId, includeArchived: true })).filter(
       (suite) => suiteIds.has(suite.id),
     );
+    const shadowedEvaluators = suites.flatMap((suite) => {
+      const shadowed = shadowedPlanAttachments({
+        suiteAttachments: suite.evaluators,
+        planAttachments,
+      });
+      return [...new Set(shadowed.map((attachment) => attachment.evaluatorId))].map(
+        (evaluatorId) => ({ evaluatorId, suiteId: suite.id }),
+      );
+    });
     const hasUnfiledScenario = suiteIds.size === 0 || filed.some((row) => !row.testSuiteId);
     const scoped = [
       ...suites.map((suite) => ({
@@ -57,7 +68,7 @@ export class SuiteRunMappingService {
         scoped.flatMap((entry) => entry.attachments.map((attachment) => attachment.evaluatorId)),
       ),
     ];
-    if (evaluatorIds.length === 0) return;
+    if (evaluatorIds.length === 0) return { shadowedEvaluators };
 
     const saved = await Promise.all(
       evaluatorIds.map((id) => evaluators.findByIdWithFields({ id, projectId })),
@@ -77,5 +88,6 @@ export class SuiteRunMappingService {
         });
       }
     }
+    return { shadowedEvaluators };
   }
 }

@@ -8,6 +8,7 @@ import type { EvaluationDailySpendRepository } from "./evaluation-daily-spend.re
 import type { EvaluationInputRepository } from "./evaluation-input.repository.ts";
 import type { EvaluationMicrobatchQueueRepository } from "./evaluation-microbatch-queue.repository.ts";
 import type { EvaluationStoredErrorRepository } from "./evaluation-stored-error.repository.ts";
+import type { EvaluationStoredSizeRepository } from "./evaluation-stored-size.repository.ts";
 import type { EvaluationStuckRunRepository } from "./evaluation-stuck-run.repository.ts";
 import type { EvaluationRunRepository } from "./evaluation.repository.ts";
 import type { MonitorErrorRateRepository } from "./monitor-error-rate.repository.ts";
@@ -45,6 +46,8 @@ export interface EvaluationRepositories {
   readonly storedErrors: EvaluationStoredErrorRepository;
   /** Runs left scheduled or in progress with no change, across tenants, for the stuck-run sweep. */
   readonly stuckRuns: EvaluationStuckRunRepository;
+  /** Whether evaluation_runs stores the size the storage meter sums, per ClickHouse target. */
+  readonly storedSizes: EvaluationStoredSizeRepository;
   readonly inputs: EvaluationInputRepository;
   /** Parks an oversized langevals body in object storage while its call is in flight. */
   readonly langevalsStaging: LangevalsPayloadStaging;
