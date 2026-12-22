@@ -4,10 +4,16 @@ import { z } from "zod";
 const storedErrorRowSchema = z.object({ key: z.string(), traceIds: z.array(z.string()) });
 
 /**
- * Where a sweep over stored error texts stopped, and the rows written whose erasure check could
- * not run yet. Counts add up across runs; `keptRows` names the first 100 rows no copy can replace,
- * for an operator to remove by hand, and `skippedTenants` the first 100 tenants no route reaches.
+ * Where a sweep stopped, and the rows written whose erasure check could not run yet. Counts add
+ * up across runs; `keptRows` and `skippedTenants` name the first 100 rows no copy can replace and
+ * tenants no route reaches; `unroutableErasureChecks` keeps every check of such a tenant to retry.
  */
+const pendingErasureCheckSchema = z.object({
+  tenantId: z.string(),
+  rows: z.array(storedErrorRowSchema),
+  writtenKeys: z.array(z.string()),
+});
+
 const storedErrorRedactionReportSchemaDefinition = z.object({
   afterTenantId: z.string(),
   inTenant: z.object({ tenantId: z.string(), afterKey: z.string() }).nullable(),
@@ -18,14 +24,8 @@ const storedErrorRedactionReportSchemaDefinition = z.object({
   keptRows: z.array(z.object({ tenantId: z.string(), key: z.string() })).default([]),
   tenantsSkipped: z.number().default(0),
   skippedTenants: z.array(z.string()).default([]),
-  pendingErasureCheck: z
-    .object({
-      tenantId: z.string(),
-      rows: z.array(storedErrorRowSchema),
-      writtenKeys: z.array(z.string()),
-    })
-    .nullable()
-    .default(null),
+  pendingErasureCheck: pendingErasureCheckSchema.nullable().default(null),
+  unroutableErasureChecks: z.array(pendingErasureCheckSchema).default([]),
 });
 export interface StoredErrorRedactionReportSchema extends Named<
   typeof storedErrorRedactionReportSchemaDefinition
@@ -83,6 +83,7 @@ const EMPTY_REPORT: StoredErrorRedactionReport = {
   tenantsSkipped: 0,
   skippedTenants: [],
   pendingErasureCheck: null,
+  unroutableErasureChecks: [],
 };
 
 interface Sweep<Row extends StoredErrorRow> {
@@ -205,7 +206,10 @@ function isUnroutableTenant({ error, tenantId }: { error: unknown; tenantId: str
 
 const MAX_SKIPPED_TENANTS = 100;
 
-/** Counts a tenant no route reaches, naming the first `MAX_SKIPPED_TENANTS`. */
+/**
+ * Counts a tenant no route reaches, naming the first `MAX_SKIPPED_TENANTS`; its pending erasure
+ * check is kept to retry, since a copy it covers may outlive an erasure once the route answers.
+ */
 function withSkipped({
   report,
   tenantId,
@@ -213,9 +217,14 @@ function withSkipped({
   report: StoredErrorRedactionReport;
   tenantId: string;
 }): StoredErrorRedactionReport {
+  const pending = report.pendingErasureCheck;
   return {
     ...report,
     pendingErasureCheck: null,
+    unroutableErasureChecks:
+      pending === null
+        ? report.unroutableErasureChecks
+        : [...report.unroutableErasureChecks, pending],
     tenantsSkipped: report.tenantsSkipped + 1,
     skippedTenants: [...report.skippedTenants, tenantId].slice(0, MAX_SKIPPED_TENANTS),
   };
@@ -268,7 +277,14 @@ async function sweepTenantPages<Row extends StoredErrorRow>({
     let written = changed.length;
     let firstStaleKey: string | null = null;
     let kept: string[] = [];
-    if (!dryRun) {
+    if (!dryRun && changed.length > 0) {
+      const checkRows = changed.map(({ key, traceIds }) => ({ key, traceIds: [...traceIds] }));
+      // Saved before any copy is written: a run that fails mid-page still checks the page's copies.
+      progress.current = {
+        ...current,
+        pendingErasureCheck: { tenantId, rows: checkRows, writtenKeys: [] },
+      };
+      await save(progress.current);
       const rewrite = await rewriteAll({ rows, tenantId, changed, signal });
       firstStaleKey = rewrite.firstStaleKey;
       kept = rewrite.kept;
@@ -278,11 +294,8 @@ async function sweepTenantPages<Row extends StoredErrorRow>({
         rowsSeen: current.rowsSeen + page.length,
         ...withKept({ report: current, tenantId, keys: kept }),
       };
-      const pending = {
-        tenantId,
-        rows: changed.map(({ key, traceIds }) => ({ key, traceIds: [...traceIds] })),
-        writtenKeys: [...rewrite.written],
-      };
+      const pending = { tenantId, rows: checkRows, writtenKeys: [...rewrite.written] };
+      progress.current = { ...afterPage, pendingErasureCheck: pending };
       written = await checkErasures({
         sweep: { rows, findErasedTraceIds, save },
         pending,
@@ -342,11 +355,66 @@ async function resumeErasureCheck<Row extends StoredErrorRow>({
   } catch (error) {
     if (!isUnroutableTenant({ error, tenantId: pending.tenantId })) throw error;
     return {
-      ...withSkipped({ report, tenantId: pending.tenantId }),
+      ...withSkipped({
+        report: { ...report, pendingErasureCheck: pending },
+        tenantId: pending.tenantId,
+      }),
       afterTenantId: pending.tenantId,
       inTenant: null,
+      tenants: report.tenants + 1,
     };
   }
+}
+
+/** Retries the erasure checks of tenants no route reached; those still unroutable stay. */
+async function retryUnroutableErasureChecks<Row extends StoredErrorRow>({
+  sweep: { rows, findErasedTraceIds },
+  report,
+}: {
+  sweep: Sweep<Row>;
+  report: StoredErrorRedactionReport;
+}): Promise<StoredErrorRedactionReport> {
+  const still: StoredErrorRedactionReport["unroutableErasureChecks"] = [];
+  let rowsRewritten = report.rowsRewritten;
+  for (const check of report.unroutableErasureChecks) {
+    try {
+      const erased = await eraseCopiesOfErasedTraces({
+        rows,
+        tenantId: check.tenantId,
+        changed: check.rows,
+        findErasedTraceIds,
+      });
+      rowsRewritten += check.writtenKeys.filter((key) => !erased.has(key)).length;
+    } catch (error) {
+      if (!isUnroutableTenant({ error, tenantId: check.tenantId })) throw error;
+      still.push(check);
+    }
+  }
+  return { ...report, rowsRewritten, unroutableErasureChecks: still };
+}
+
+/** Runs the erasure checks earlier runs left: those of unroutable tenants, then the pending one. */
+async function runLeftErasureChecks<Row extends StoredErrorRow>({
+  sweep,
+  report,
+}: {
+  sweep: Sweep<Row>;
+  report: StoredErrorRedactionReport;
+}): Promise<StoredErrorRedactionReport> {
+  let current = report;
+  if (current.unroutableErasureChecks.length > 0) {
+    current = await retryUnroutableErasureChecks({ sweep, report: current });
+    await sweep.save(current);
+  }
+  if (current.pendingErasureCheck !== null) {
+    current = await resumeErasureCheck({
+      sweep,
+      report: current,
+      pending: current.pendingErasureCheck,
+    });
+    await sweep.save(current);
+  }
+  return current;
 }
 
 /** A row a newer version replaced on every re-read; the checkpoint stays before it. */
@@ -372,10 +440,7 @@ export async function redactStoredErrorTexts<Row extends StoredErrorRow>({
   const resumed = storedErrorRedactionReportSchema.safeParse(resumeFrom);
   let report = resumed.success ? resumed.data : EMPTY_REPORT;
 
-  if (report.pendingErasureCheck !== null && !sweep.dryRun) {
-    report = await resumeErasureCheck({ sweep, report, pending: report.pendingErasureCheck });
-    await sweep.save(report);
-  }
+  if (!sweep.dryRun) report = await runLeftErasureChecks({ sweep, report });
 
   if (report.inTenant !== null) {
     const { tenantId, afterKey } = report.inTenant;

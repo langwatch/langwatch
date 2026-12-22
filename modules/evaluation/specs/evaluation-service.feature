@@ -200,6 +200,21 @@ Feature: Evaluation service boundary
     And no row of that run is left
 
   @unit
+  Scenario: A cleanup run that fails while writing a page still checks that page for erased traces
+    Given a page of leaked runs, one of a trace erased while the cleanup writes it
+    And the run fails after writing that run's newer version
+    When the step runs again from its checkpoint
+    Then the cleanup finds the trace erased and deletes the run
+
+  @unit
+  Scenario: The stored-error cleanup keeps the erasure check of a tenant it passes
+    Given a page written for a tenant whose erasure check is pending
+    And no ClickHouse route reaches that tenant any more
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then the tenant is counted and named as skipped, and its erasure check is kept
+    And a later run whose route reaches the tenant again runs the check
+
+  @unit
   Scenario: The Test button shows an evaluator error with its hint and no key text
     Given an unsaved online evaluation whose judge provider rejects its API key
     When the Test button judges a trace

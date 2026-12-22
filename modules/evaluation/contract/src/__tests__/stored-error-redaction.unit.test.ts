@@ -326,7 +326,8 @@ describe("redactStoredErrorTexts", () => {
     expect(rows.tables.tenant_b![0]!.text).toBe("[redacted] rejected");
   });
 
-  it("drops a pending erasure check of a tenant the router can no longer place", async () => {
+  /** @scenario "The stored-error cleanup keeps the erasure check of a tenant it passes" */
+  it("keeps a pending erasure check of a tenant the router can no longer place, and counts the tenant", async () => {
     const rows = rowsOf(seed);
     rows.eraseRows = async () => {
       throw Object.assign(new Error("gone"), { name: "UnknownTenantError", tenantId: "tenant_a" });
@@ -353,6 +354,7 @@ describe("redactStoredErrorTexts", () => {
         rows: [{ key: "a1", traceIds: ["trace_a1"] }],
         writtenKeys: ["a1"],
       },
+      unroutableErasureChecks: [],
     };
 
     const report = await redactStoredErrorTexts({
@@ -366,8 +368,80 @@ describe("redactStoredErrorTexts", () => {
     });
 
     expect(report.skippedTenants).toEqual(["tenant_a"]);
+    expect(report.tenants).toBe(2);
     expect(report.pendingErasureCheck).toBeNull();
+    expect(report.unroutableErasureChecks).toEqual([resumeFrom.pendingErasureCheck]);
     expect(rows.tables.tenant_b![0]!.text).toBe("[redacted] rejected");
+  });
+
+  it("runs a kept erasure check once the tenant's route answers again", async () => {
+    const rows = rowsOf(seed);
+    const check = {
+      tenantId: "tenant_a",
+      rows: [{ key: "a1", traceIds: ["trace_a1"] }],
+      writtenKeys: ["a1"],
+    };
+    const resumeFrom = {
+      afterTenantId: "tenant_b",
+      inTenant: null,
+      tenants: 2,
+      rowsSeen: 3,
+      rowsRewritten: 1,
+      tenantsSkipped: 1,
+      skippedTenants: ["tenant_a"],
+      unroutableErasureChecks: [check],
+    };
+
+    const report = await redactStoredErrorTexts({
+      rows,
+      redact,
+      findErasedTraceIds: async ({ traceIds }) => traceIds.filter((id) => id === "trace_a1"),
+      dryRun: false,
+      signal: new AbortController().signal,
+      resumeFrom,
+      save: async () => undefined,
+    });
+
+    expect(rows.tables.tenant_a!.map((row) => row.key)).toEqual(["a2"]);
+    expect(report.unroutableErasureChecks).toEqual([]);
+  });
+
+  /** @scenario "A cleanup run that fails while writing a page still checks that page for erased traces" */
+  it("checks the copies of a page whose rewrite failed after writing, on retry", async () => {
+    const rows = rowsOf({
+      tenant_a: [
+        { key: "a1", traceIds: ["trace_a1"], text: LEAKED },
+        { key: "a2", traceIds: ["trace_a2"], text: LEAKED },
+      ],
+    });
+    const rewrite = rows.rewriteErrorTexts.bind(rows);
+    let failAfterWrite = true;
+    const readBackFailed = new Error("read back failed");
+    rows.rewriteErrorTexts = async (params) => {
+      const outcome = await rewrite(params);
+      if (failAfterWrite && params.row.key === "a1") throw readBackFailed;
+      return outcome;
+    };
+    const saved: StoredErrorRedactionReport[] = [];
+    const run = (resumeFrom: unknown) =>
+      redactStoredErrorTexts({
+        rows,
+        redact,
+        findErasedTraceIds: async ({ traceIds }) => traceIds.filter((id) => id === "trace_a1"),
+        dryRun: false,
+        signal: new AbortController().signal,
+        resumeFrom,
+        save: async (report) => void saved.push(report),
+      });
+
+    await expect(run(null)).rejects.toBe(readBackFailed);
+    expect(rows.tables.tenant_a!.map((row) => row.key)).toEqual(["a1", "a2"]);
+    failAfterWrite = false;
+    const report = await run(saved.at(-1));
+
+    expect(rows.tables.tenant_a!.map((row) => row.key)).toEqual(["a2"]);
+    expect(report.pendingErasureCheck).toBeNull();
+    expect(rows.tables.tenant_a![0]!.text).toBe("401 Incorrect API key provided: [redacted]");
   });
 
   it("fails on a routing refusal that names another tenant", async () => {
@@ -379,7 +453,10 @@ describe("redactStoredErrorTexts", () => {
       });
     };
 
-    await expect(sweep(rows)).rejects.toThrow("other");
+    await expect(sweep(rows)).rejects.toMatchObject({
+      name: "UnknownTenantError",
+      tenantId: "elsewhere",
+    });
   });
 });
 
