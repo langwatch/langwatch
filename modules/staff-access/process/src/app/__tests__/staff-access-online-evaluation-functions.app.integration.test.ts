@@ -65,7 +65,7 @@ function scenarios(repositories: () => StaffAccessRepositories): void {
         editorFlagOn: true,
         hasQuery: true,
         matchedBy: "query",
-        matchPlanMode: "streaming",
+        matchPlanMode: "conversation_end",
         conditions: {
           items: [
             {
@@ -74,12 +74,24 @@ function scenarios(repositories: () => StaffAccessRepositories): void {
               onArrivingTrace: "not_exact",
               dependsOnMonitorId: null,
             },
+            {
+              kind: "evaluation",
+              runsOn: "trace_microbatch",
+              onArrivingTrace: null,
+              dependsOnMonitorId: otherKeyOf(SECRETS.dependsOnLiteral),
+            },
+            {
+              kind: "evaluation",
+              runsOn: "trace_microbatch",
+              onArrivingTrace: null,
+              dependsOnMonitorId: "monitor_builtin",
+            },
           ],
-          total: 1,
+          total: 3,
           truncated: false,
           nextCursor: null,
         },
-        runsAfterMonitorIds: [],
+        runsAfterMonitorIds: [otherKeyOf(SECRETS.dependsOnLiteral), "monitor_builtin"],
         preconditions: { items: [], total: 0, truncated: false, nextCursor: null },
         mappings: {
           items: [

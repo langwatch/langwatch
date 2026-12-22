@@ -13,17 +13,32 @@ import {
 
 const CATALOGUE_MODEL = "openai/gpt-6-luna";
 
-type MatchFields = Pick<MonitorWithEvaluator, "level" | "query" | "matchPlan" | "checkType">;
+type MatchFields = Pick<
+  MonitorWithEvaluator,
+  "level" | "query" | "matchPlan" | "checkType" | "endRule"
+>;
 const PLAN = {
   mode: "streaming",
   version: MONITOR_MATCH_PLAN_VERSION,
 } as MonitorWithEvaluator["matchPlan"];
 const STALE_PLAN = { mode: "streaming", version: 1 } as MonitorWithEvaluator["matchPlan"];
+const CONVERSATION_PLAN = {
+  mode: "conversation_end",
+  version: MONITOR_MATCH_PLAN_VERSION,
+} as MonitorWithEvaluator["matchPlan"];
+const conversationQuery: MatchFields = {
+  level: "thread",
+  query: "SELECT ConversationId FROM conversations",
+  matchPlan: CONVERSATION_PLAN,
+  checkType: "langevals/llm_boolean",
+  endRule: null,
+};
 const traceQuery: MatchFields = {
   level: "trace",
   query: "SELECT TraceId FROM traces",
   matchPlan: PLAN,
   checkType: "langevals/llm_boolean",
+  endRule: null,
 };
 
 describe("maskedModel", () => {
@@ -78,7 +93,12 @@ describe("matchedByOf", () => {
     expect(decide({ ...traceQuery, query: null }, true)).toBe("preconditions");
     expect(decide({ ...traceQuery, matchPlan: null }, true)).toBe("preconditions");
     expect(decide({ ...traceQuery, matchPlan: STALE_PLAN }, true)).toBe("nothing");
-    expect(decide({ ...traceQuery, level: "thread", matchPlan: null }, true)).toBe("query");
+    expect(decide(conversationQuery, true)).toBe("query");
+    expect(decide(conversationQuery, false)).toBe("preconditions");
+    expect(decide({ ...conversationQuery, matchPlan: null }, true)).toBe("nothing");
+    expect(decide({ ...conversationQuery, query: "SELECT TraceId FROM traces" }, true)).toBe(
+      "nothing",
+    );
     expect(decide({ ...traceQuery, level: "batch" }, true)).toBe("query");
     expect(decide({ ...traceQuery, level: "batch" }, false)).toBe("nothing");
     expect(decide({ ...traceQuery, level: "batch", query: null }, true)).toBe("nothing");

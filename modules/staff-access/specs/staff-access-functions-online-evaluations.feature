@@ -58,6 +58,7 @@ Feature: Online evaluation configuration ops function
     And by its preconditions without the flag or without a query
     And a batch or query-engine evaluation without the flag or a query matches nothing
     And a trace evaluation whose match plan is out of date matches nothing
+    And a conversation evaluation is matched by its query only with a current conversation-end plan reading FROM conversations, else nothing
 
   @integration
   Scenario: org.online_evaluations reads the editor flag per project now

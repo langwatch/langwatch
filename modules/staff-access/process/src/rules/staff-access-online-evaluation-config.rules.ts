@@ -26,13 +26,23 @@ import {
   findModelProviderDefinition,
   isDecisionModelId,
 } from "@langwatch/model-provider-contract";
-import { MONITOR_MATCH_PLAN_VERSION, type MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import {
+  MONITOR_MATCH_PLAN_VERSION,
+  readsConversationsView,
+  runsAtConversationLevel,
+  type MonitorWithEvaluator,
+} from "@langwatch/monitor-contract";
 import {
   STAFF_ACCESS_ONLINE_EVALUATION_LIST_MAX,
   type StaffAccessFunctionOutput,
 } from "@langwatch/staff-access-contract";
 
-import { isoOfMs, otherKeyOf, plainEvaluatorType } from "./staff-access-function.rules.ts";
+import {
+  isoOfMs,
+  maskedEvaluatorId,
+  otherKeyOf,
+  plainEvaluatorType,
+} from "./staff-access-function.rules.ts";
 
 export type OnlineEvaluationRow =
   StaffAccessFunctionOutput<"org.online_evaluations">["items"][number];
@@ -145,7 +155,7 @@ export function matchedByOf({
   engine,
   editorFlagOn,
 }: {
-  monitor: Pick<MonitorWithEvaluator, "level" | "query" | "matchPlan" | "checkType">;
+  monitor: Pick<MonitorWithEvaluator, "level" | "query" | "matchPlan" | "checkType" | "endRule">;
   engine: EvaluatorEngine | null;
   editorFlagOn: boolean;
 }): OnlineEvaluationRow["matchedBy"] {
@@ -160,6 +170,10 @@ export function matchedByOf({
     return hasQuery && editorFlagOn && planned ? "query" : "nothing";
   }
   if (!hasQuery || !editorFlagOn) return "preconditions";
+  if (monitor.level === "thread") {
+    const runs = runsAtConversationLevel(monitor) && readsConversationsView(monitor.query);
+    return runs ? "query" : "nothing";
+  }
   if (monitor.level !== "trace") return "query";
   if (!monitor.matchPlan) return "preconditions";
   return currentPlan ? "query" : "nothing";
@@ -231,12 +245,26 @@ function mappingsOf({
   return wholePage(rows);
 }
 
-function conditionsOf(monitor: MonitorWithEvaluator): OnlineEvaluationRow["conditions"] {
+/** A monitor id named by a query: as written only when it is one of the project's monitors. */
+function monitorIdOf({ id, monitorIds }: { id: string; monitorIds: ReadonlySet<string> }): string {
+  return maskedEvaluatorId({ evaluatorId: id, isMonitor: monitorIds.has(id) });
+}
+
+function conditionsOf({
+  monitor,
+  monitorIds,
+}: {
+  monitor: MonitorWithEvaluator;
+  monitorIds: ReadonlySet<string>;
+}): OnlineEvaluationRow["conditions"] {
   const rows = (monitor.matchPlan?.conditions ?? []).map((condition) => ({
     kind: condition.kind,
     runsOn: condition.runsOn,
     onArrivingTrace: onArrivingTraceOf(condition.filter),
-    dependsOnMonitorId: condition.dependsOn,
+    dependsOnMonitorId:
+      typeof condition.dependsOn === "string"
+        ? monitorIdOf({ id: condition.dependsOn, monitorIds })
+        : condition.dependsOn,
   }));
   return wholePage(rows);
 }
@@ -291,8 +319,10 @@ export function onlineEvaluationRowOf({
     hasQuery: Boolean(monitor.query),
     matchedBy: matchedByOf({ monitor, engine, editorFlagOn }),
     matchPlanMode: monitor.matchPlan?.mode ?? null,
-    conditions: conditionsOf(monitor),
-    runsAfterMonitorIds: [...(monitor.matchPlan?.runsAfter ?? [])],
+    conditions: conditionsOf({ monitor, monitorIds }),
+    runsAfterMonitorIds: (monitor.matchPlan?.runsAfter ?? []).map((id) =>
+      monitorIdOf({ id, monitorIds }),
+    ),
     preconditions: preconditionsOf(monitor.preconditions),
     mappings: mappingsOf({ monitor, monitorIds }),
     endsOnAttribute: monitor.endRule?.onEndedAttribute ?? null,
