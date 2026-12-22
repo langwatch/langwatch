@@ -403,6 +403,8 @@ export const TRANSIENT_REFUSAL_CODES = [
   // A dropped connection shows its code; the raw error stays a logged reason (Alex 2026-10-11).
   "clickhouse_unavailable",
   "connect_credential_pending",
+  // A paid judgement whose charge could not be recorded: the caller retries (ADR-174 decision 8).
+  "instant_eval_spend_not_recorded",
   // Passing (a pushed key map catching up) or lasting (not set up); `retryable` says which.
   "lwql_unavailable",
   // An MCP client must read "retry", never "sign in again" or "fatal" (Alex 2026-10-14).

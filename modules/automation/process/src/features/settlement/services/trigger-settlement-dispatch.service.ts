@@ -98,6 +98,7 @@ export class AutomationSettlementDispatchService extends AutomationSettlementExe
         traceIds,
         confirmedTraceIds: ("confirmedTraceIds" in payload && payload.confirmedTraceIds) || [],
         checkedQueries: ("checkedQueries" in payload && payload.checkedQueries) || {},
+        redelivered: context.attempt > 1,
       });
     } catch (error) {
       this.rethrowIfRetryable({

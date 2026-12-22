@@ -4,7 +4,7 @@
  */
 import * as react from "@tanstack/react-query";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -85,7 +85,7 @@ async function openFresh() {
     </QueryClientProvider>
   );
   const view = render(wrap(20));
-  await flush();
+  await waitFor(() => expect(view.getByTestId("items").textContent).toBe("20"));
   return { view, wrap };
 }
 
@@ -108,10 +108,7 @@ describe("given a row opened while its run is going", () => {
       server.answer = { items: 50 };
       view.rerender(wrap(50));
       await act(async () => view.getByText("toggle").click());
-      await flush();
-      await flush();
-
-      expect(view.getByTestId("items").textContent).toBe("50");
+      await waitFor(() => expect(view.getByTestId("items").textContent).toBe("50"));
       expect(server.reads).toBe(2);
     });
 

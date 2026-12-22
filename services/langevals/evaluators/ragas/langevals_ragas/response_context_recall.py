@@ -100,6 +100,6 @@ class RagasResponseContextRecallEvaluator(
 
         return RagasResult(
             score=score,
-            cost=cost,
+            cost=cost.money,
             details=details,
         )

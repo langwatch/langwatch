@@ -13,6 +13,8 @@ export type MonitorPerformanceBucket = {
 export type MonitorPerformanceBucketQuery = {
   tenantId: string;
   evaluatorIds: string[];
+  /** The evaluators whose runs count only each conversation's latest, as their lists do. */
+  conversationEvaluatorIds?: string[];
   previousStartMs: number;
   currentStartMs: number;
   endMs: number;

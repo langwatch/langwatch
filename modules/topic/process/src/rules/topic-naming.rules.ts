@@ -4,6 +4,8 @@
  * of names to tell apart. Sampling takes a seeded random source. Pure. ADR-262 decision 6.
  * @see modules/topic/specs/topic-window-clustering.feature
  */
+import { HandledError } from "@langwatch/handled-error";
+
 import { cosineDistance } from "./topic-vectors.rules.ts";
 
 /** The tool every naming call is forced to answer with. */
@@ -157,4 +159,23 @@ export function closestNamedPair({
   return closest.a !== -1 && closest.distance <= SIMILAR_NAME_DISTANCE
     ? { kind: "similar", ...closest }
     : { kind: "none" };
+}
+
+const CONFIGURATION_REFUSALS: ReadonlySet<string> = new Set([
+  "model_not_configured",
+  "model_provider_disabled",
+  "model_provider_unavailable",
+  "model_restricted_for_feature",
+  "model_restricted_for_execution",
+  "model_execution_unavailable",
+]);
+
+/** A missing, disabled or refused model fails the window by name instead of leaving it unnamed. */
+export function isConfigurationRefusal(error: unknown): boolean {
+  return HandledError.isHandled(error) && CONFIGURATION_REFUSALS.has(error.code);
+}
+
+/** Each name once, in first-seen order. */
+export function uniqueNamesOf(names: readonly string[]): string[] {
+  return [...new Set(names)];
 }

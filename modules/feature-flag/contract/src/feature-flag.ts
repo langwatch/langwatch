@@ -225,9 +225,9 @@ export const FEATURE_FLAGS = [
   {
     key: "release_instant_eval_results",
     scope: "PRODUCT",
-    defaultValue: false,
+    defaultValue: true,
     description:
-      "Keeps every trace-linked Instant Evals result in eval_results and recalls it before judging (ADR-189): a quick eval(), a run or a dashboard widget asking the same question of the same trace text with the same judge reuses the stored verdict instead of paying for a new judge call. Off by default; enable per project or organization via a targeting rule. Off, nothing reads or writes eval_results and every judgement is made as today. The usage report counts judged results only for organizations with it on.",
+      "Keeps every trace-linked Instant Evals result in eval_results and recalls it before judging (ADR-189): a quick eval(), a run or a dashboard widget asking the same question of the same trace text with the same judge reuses the stored verdict instead of paying for a new judge call. On by default, on LangWatch Cloud and self-hosted; turn it off per project or organization via a targeting rule. Off, nothing reads or writes eval_results and every judgement is made as today. The usage report counts judged results only for organizations with it on.",
   },
   {
     key: "release_online_evaluations_editor",
@@ -459,6 +459,16 @@ export const FEATURE_FLAGS = [
     family: "Langy",
     description:
       "Lets the agent drive the open page through typed UI actions (spec: specs/langy/langy-ui-actions.feature): `langwatch ui call` dispatches a manifest-validated action over the turn's live stream, the attached page claims and executes it, and the result returns to the agent in the same call. Off = the dispatch surface 404s like it was never deployed and the panel ignores `ui` stream entries; the rollback position loses live page control and nothing else. Managed only from the internal flag store (/ops/feature-flags).",
+  },
+  // SYSTEM: the sign-in rail is asked before anybody is signed in, so the deployment answers.
+  {
+    key: "release_sign_in_with_claude",
+    scope: "SYSTEM",
+    defaultValue: false,
+    selfHostedDefaultValue: true,
+    family: "Sign-in",
+    description:
+      "Offers Sign in with Claude where it is mounted (ADR-268): on the sign-in and sign-up rail, in the settings Connect menu, and through its start and link routes. Off = Claude is offered nowhere and a direct start is refused with CLAUDE_SIGN_IN_UNAVAILABLE; accounts already linked keep their row. Off on LangWatch Cloud until Anthropic approves its OAuth app; on for self-hosted installs, which register their own. Turn it on for the whole deployment: every surface asks the server with no person in view, so a rule naming people or organizations never matches, and a rule matching everyone turns it on everywhere.",
   },
   {
     key: "ops_agent_access_enabled",

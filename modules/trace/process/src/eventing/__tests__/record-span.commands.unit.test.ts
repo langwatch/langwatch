@@ -1,6 +1,11 @@
 import { createTenantId, type Command } from "@langwatch/eventing";
+import { processCommandBatch } from "@langwatch/eventing/testing";
 import { type OtlpSpan } from "@langwatch/otlp/trace-request";
-import { RECORD_SPAN_COMMAND_TYPE, type RecordSpanCommandData } from "@langwatch/trace-contract";
+import {
+  RECORD_SPAN_COMMAND_TYPE,
+  type RecordSpanCommandData,
+  type SpanReceivedEvent,
+} from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -48,8 +53,8 @@ function createCommand(attributes: OtlpSpan["attributes"]): Command<RecordSpanCo
 
 function createOptions(mutatingPiiRedact: (span: OtlpSpan) => void): RecordSpanCommandOptions {
   const piiRedaction: TraceSpanPiiRedaction = {
-    redact: async ({ span }) => {
-      mutatingPiiRedact(span);
+    redact: async ({ spans }) => {
+      for (const { span } of spans) mutatingPiiRedact(span);
     },
   };
   const costEnrichment: TraceSpanCostEnrichment = { enrich: async () => undefined };
@@ -74,6 +79,50 @@ describe("EventingRecordSpanAdapter", () => {
       await handler.handle(command);
 
       expect(command.data.span.attributes[0]!.value.stringValue).toBe(originalValue);
+    });
+  });
+
+  describe("given a coalesced batch of three spans of one trace", () => {
+    /** @scenario "A coalesced batch of a trace's spans is redacted in one pass" */
+    it("asks PII redaction once with every span and stores one event per span", async () => {
+      const redactions: string[][] = [];
+      const options = createOptions(() => undefined);
+      const handler = EventingRecordSpanAdapter.create({
+        ...options,
+        piiRedaction: {
+          redact: async ({ spans }) => {
+            redactions.push(spans.map(({ span }) => span.spanId));
+            for (const { span } of spans) span.attributes[0]!.value.stringValue = "[REDACTED]";
+          },
+        },
+      });
+      const payloads = ["span-a", "span-b", "span-c"].map((spanId) => {
+        const command = createCommand([{ key: "gen_ai.prompt", value: { stringValue: "Ana" } }]);
+        return { ...command.data, span: { ...command.data.span, spanId } };
+      });
+      const stored: SpanReceivedEvent[] = [];
+
+      await processCommandBatch({
+        payloads,
+        commandType: RECORD_SPAN_COMMAND_TYPE,
+        commandSchema: EventingRecordSpanAdapter.schema,
+        handler,
+        getAggregateId: (payload) => EventingRecordSpanAdapter.getAggregateId(payload),
+        storeEventsFn: async (events) => {
+          stored.push(...(events as SpanReceivedEvent[]));
+        },
+        aggregateType: "trace",
+        commandName: "recordSpan",
+        pipelineName: "trace-processing",
+      });
+
+      expect(redactions).toEqual([["span-a", "span-b", "span-c"]]);
+      expect(stored.map((event) => event.data.span.spanId)).toEqual(["span-a", "span-b", "span-c"]);
+      expect(stored.map((event) => event.data.span.attributes[0]?.value.stringValue)).toEqual([
+        "[REDACTED]",
+        "[REDACTED]",
+        "[REDACTED]",
+      ]);
     });
   });
 

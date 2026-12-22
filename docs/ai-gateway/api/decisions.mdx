@@ -12,7 +12,7 @@ Authorization: Bearer vk-lw-<ULID>
 Content-Type: application/json
 ```
 
-The body is an OpenAI Decisions API request: an `input` and a list of typed `questions`. The gateway resolves `model` through the virtual key, then forwards the body to the OpenAI provider bound to the key, with the resolved model and the provider's API key in place of the virtual key. The answer comes back as OpenAI wrote it.
+The body is an OpenAI Decisions API request: an `input` and a list of typed `questions`. The gateway resolves `model` through the virtual key, then forwards the body to the OpenAI or Azure OpenAI provider bound to the key, with the resolved model and the provider's API key in place of the virtual key. The answer comes back as the provider wrote it.
 
 ## Request
 
@@ -61,7 +61,12 @@ curl https://gateway.langwatch.ai/v1/decisions \
 
 ## Which providers serve it
 
-Only an OpenAI provider. A key with no OpenAI provider answers `400 model_provider_not_bound`. The request goes to the provider's base URL: with none set it goes to `https://api.openai.com`, and with `https://eu.api.openai.com` (with or without `/v1`) it goes to OpenAI's EU endpoint.
+An OpenAI or an Azure OpenAI provider. A key with neither answers `400 model_provider_not_bound`.
+
+- **OpenAI:** the request goes to the provider's base URL. With none set it goes to `https://api.openai.com`, and with `https://eu.api.openai.com` (with or without `/v1`) it goes to OpenAI's EU endpoint.
+- **Azure OpenAI:** the request goes to `<endpoint>/openai/v1/decisions` on the resource, with the deployment name in `model` and the key in the `api-key` header. Azure serves this route for `gpt-6-luna`. See [Azure OpenAI](/ai-gateway/providers/azure-openai#decisions-api).
+
+A bare model such as `gpt-6-luna` goes to whichever of the key's providers serves it first in the key's routing order, so a key that holds both may send it to either. Prefix the model to pin one: `openai/gpt-6-luna` or `azure/gpt-6-luna`.
 
 ## Metering and tracing
 
@@ -69,7 +74,7 @@ Budgets are checked before the call; a key over its budget answers `402 budget_e
 
 The trace span records the model, provider, status, latency, token usage and cost. It never records the `input`, the `questions` or the `answers`.
 
-Guardrails are separate from tracing. When the key has guardrails, the request body goes to the guardrail check and its evaluator can record what it scores. For private input, use a key without guardrails. See [Guardrails boundaries](/ai-gateway/guardrails#boundaries).
+Guardrails are separate from tracing. When the key has guardrails, the request body goes to the guardrail check and its evaluator can record what it scores. For private input, use a key without guardrails. A virtual key calling a LangWatch model skips its own guardrails: do not rely on them for those calls. See [Guardrails boundaries](/ai-gateway/guardrails#boundaries).
 
 ## End-user attribution
 
@@ -176,4 +181,4 @@ How it differs from an OpenAI model:
 - **The answer to a routed Instant call:** the response has the same fields. `usage.input_tokens` sums every check, so it can be more than the text's own tokens, and `usage.cost_usd` is what the call was charged. A `probability` that was checked again is `0` or `1`.
 - **A call that could not finish:** when Evals or a routed Instant call was stopped after it had paid for some of its work, the answer is `422 model_call_incomplete` with what was charged in `usage.cost_usd`.
 - **A `503 hosted_service_unavailable`:** when LangWatch models answered that they could not run the call, it was not charged and can be retried. When the gateway gave up waiting for the answer, the message says the call may still have been charged: check usage before retrying, or a retry may be charged twice.
-- **Spend:** the call is charged once, on the key's project, as a LangWatch models call. A virtual key cannot call a LangWatch model.
+- **Spend:** the call is charged once, on the key's project, as a LangWatch models call. A virtual key with [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models) calls them too, and the price also counts against that key's budget.

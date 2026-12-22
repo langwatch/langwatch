@@ -1378,6 +1378,11 @@ const presentations = {
     title: "This evaluator's workflow isn't published",
     describe: () => "Publish the workflow, then update the evaluator to its version.",
   },
+  evaluator_workflow_changed: {
+    // Raised when a pin change finds the evaluator on another workflow than the one read.
+    title: "This evaluator now uses another workflow",
+    describe: () => "Reopen the evaluator, then choose its version again.",
+  },
   evaluator_workflow_version_not_published: {
     // Raised when "Use version N" names a version the workflow no longer publishes.
     title: "The workflow publishes another version now",
@@ -3136,6 +3141,11 @@ const presentations = {
         : "It only takes effect at organization scope. Bind it there instead.";
     },
   },
+  claude_address_unverified: {
+    title: "Claude didn't confirm your email",
+    describe: () =>
+      "Claude didn't tell us your email address is confirmed, so we can't create an account or connect Claude with it. Sign in or sign up another way.",
+  },
   auth_sign_up_restricted: {
     title: "Sign-up on this installation is by invitation",
     describe: () =>
@@ -4724,6 +4734,11 @@ const presentations = {
     describe: () =>
       "Your model provider refused the key for this project's Instant Evals model, or it has none. Check it in Settings > Model Providers.",
   },
+  instant_eval_decision_model_not_found: {
+    title: "The Instant Evals model wasn't found",
+    describe: () =>
+      "Your model provider could not find the model or deployment set for this project's Instant Evals. Check its name in Settings > Model Providers.",
+  },
   instant_eval_estimate_unavailable: {
     title: "We couldn't work out the size of this run",
     describe: () => "The estimate failed on our side. Try again, or start the run without one.",
@@ -4822,6 +4837,16 @@ const presentations = {
         ? `This plan judges up to ${cap.toLocaleString()} rows in one run. Lower the limit, or upgrade to judge up to ${maxCap.toLocaleString()}.`
         : `A run judges up to ${cap.toLocaleString()} rows. Split the selection across more than one run.`;
     },
+  },
+  instant_eval_spend_not_recorded: {
+    title: "The judgement couldn't be recorded",
+    describe: () =>
+      "The judgement was made, but we couldn't record it right now. Try again in a moment.",
+  },
+  instant_eval_stalled: {
+    title: "This Instant Eval stopped before it finished",
+    describe: () =>
+      "Its judgements stopped arriving, so we ended it. What was judged is kept. Retry it to judge the rest.",
   },
   impersonation_cannot_change_credentials: {
     // A deliberate denial, like the admin-to-admin impersonation one: how an
@@ -5314,6 +5339,11 @@ const presentations = {
     title: "Two rows share the same identifier",
     describe: () =>
       "Every row needs its own identifier. Give one of them a different identifier, then save again.",
+  },
+  dataset_record_id_taken: {
+    title: "Another dataset already holds that row",
+    describe: () =>
+      "A row identifier can belong to one dataset only. Give the row a new identifier, then save again.",
   },
   dataset_too_large_to_export: {
     title: "This dataset is too large to export here",
@@ -5942,6 +5972,14 @@ const presentations = {
       "saved, so nothing has changed.",
   },
 
+  trigger_filter_value_unmatchable: {
+    title: "This condition can never match",
+    describe: (error) =>
+      `"${safeProse(str(error, "filterField", "This field"))}" holds a value no ` +
+      "evaluation result can have, so the automation would never fire. Pick a " +
+      "state from the list, or give a score range as two numbers, the lower first.",
+  },
+
   graph_alert_incomplete: {
     title: "This automation is missing something it needs",
     // `meta.reason` carries the sentence the service wrote for the exact
@@ -6233,9 +6271,14 @@ const presentations = {
     describe: () => "Refresh to see the conversation as it stands.",
   },
   langy_turn_timeout: {
-    title: "That took too long",
+    title: "Langy hit its time limit",
     describe: () =>
-      "Langy didn't finish in time. Try again, or ask for a narrower slice: a shorter time range, or a single trace.",
+      "This reply ran out of time. What Langy said and did so far is kept. Send a follow-up to continue.",
+  },
+  langy_turn_idle: {
+    title: "Langy stopped responding",
+    describe: () =>
+      "This reply produced nothing for too long, so it was stopped. What Langy said and did so far is kept. Send a follow-up to continue.",
   },
   langy_turns_rate_limited: {
     // Per project, not per person: a turn loop spends against the project's
@@ -6376,6 +6419,11 @@ const presentations = {
     title: "Langy restarted",
     describe: () =>
       "An update interrupted this reply. Nothing was lost, so send your message again.",
+  },
+  langy_turn_result_undelivered: {
+    title: "Langy's answer couldn't be saved",
+    describe: () =>
+      "Langy finished this reply, but LangWatch was restarting and the answer could not be saved. Your message is safe, so send it again.",
   },
   langy_worker_stopped: {
     // "Worker" is ours, not the customer's — see `copywriting.md`. The

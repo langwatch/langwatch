@@ -85,6 +85,27 @@ export function offloadedInputKeysOf({
   return [];
 }
 
+/** The first `previewBytes` of serialized inputs, and whether anything was cut. */
+export function inputsPreviewOf({
+  serialized,
+  previewBytes,
+}: {
+  serialized: string;
+  previewBytes: number;
+}): { value: string; truncated: boolean } {
+  if (Buffer.byteLength(serialized, "utf8") <= previewBytes) {
+    return { value: serialized, truncated: false };
+  }
+
+  let head = serialized.slice(0, previewBytes);
+  if (/[\uD800-\uDBFF]$/u.test(head)) head = head.slice(0, -1);
+  const bytes = Buffer.from(head, "utf8");
+  let end = Math.min(previewBytes, bytes.length);
+  // Never cut inside a character: back off past its continuation bytes and its lead byte.
+  while (end > 0 && end < bytes.length && (bytes[end]! & 0xc0) === 0x80) end -= 1;
+  return { value: bytes.subarray(0, end).toString("utf8"), truncated: true };
+}
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 }
