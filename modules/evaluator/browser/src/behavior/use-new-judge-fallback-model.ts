@@ -3,9 +3,12 @@
  * project where it is released, else the provider default (newJudgeFallbackModel).
  */
 import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organization-team-project";
-import { INSTANT_EVAL_JUDGE_MODEL_ID } from "@langwatch/instant-eval-judge-contract";
+import {
+  INSTANT_EVAL_JUDGE_MODEL_ID,
+  isInstantEvalJudgeEvaluatorType,
+} from "@langwatch/instant-eval-judge-contract";
 
-import { newJudgeFallbackModel } from "../model/new-judge-fallback-model.ts";
+import { hasOwnModelProvider, newJudgeFallbackModel } from "../model/new-judge-fallback-model.ts";
 import { evaluatorApi } from "./evaluator-api.ts";
 import { useInstantEvalJudgeModels } from "./use-instant-eval-judge-models.ts";
 
@@ -22,9 +25,10 @@ export function useNewJudgeFallbackModel({
     organizationId: organization?.id,
     evaluatorType,
   });
+  const isJudge = isInstantEvalJudgeEvaluatorType(evaluatorType);
   const providers = evaluatorApi.modelProvider.listAllForProjectForFrontend.useQuery(
     { projectId: project?.id ?? "" },
-    { enabled: enabled && !!project?.id },
+    { enabled: enabled && isJudge && !!project?.id },
   );
   const fallbackModel = newJudgeFallbackModel({
     evaluatorType,
@@ -32,7 +36,10 @@ export function useNewJudgeFallbackModel({
       (model) => model.value === INSTANT_EVAL_JUDGE_MODEL_ID,
     ),
     isJudgeRouted: judgeModels.isJudgeRouted,
-    hasEnabledProvider: (providers.data ?? []).some((provider) => provider.enabled),
+    hasEnabledProvider: hasOwnModelProvider({
+      providers: providers.data,
+      isUnread: providers.isError,
+    }),
   });
-  return { fallbackModel, isLoading: judgeModels.isLoading || providers.isLoading };
+  return { fallbackModel, isLoading: judgeModels.isLoading || (isJudge && providers.isLoading) };
 }
