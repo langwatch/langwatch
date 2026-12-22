@@ -55440,7 +55440,7 @@
                           "description": "The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted"
                         },
                         "passed": {
-                          "description": "In guardrail mode, true so a failure does not block; false for PII detection, which never lets an unchecked text through",
+                          "description": "In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text",
                           "type": "boolean"
                         }
                       },
@@ -55860,7 +55860,7 @@
                           "description": "The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted"
                         },
                         "passed": {
-                          "description": "In guardrail mode, true so a failure does not block; false for PII detection, which never lets an unchecked text through",
+                          "description": "In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text",
                           "type": "boolean"
                         }
                       },
@@ -56289,7 +56289,7 @@
                           "description": "The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted"
                         },
                         "passed": {
-                          "description": "In guardrail mode, true so a failure does not block; false for PII detection, which never lets an unchecked text through",
+                          "description": "In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text",
                           "type": "boolean"
                         }
                       },
@@ -62020,7 +62020,7 @@
                           "description": "The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted"
                         },
                         "passed": {
-                          "description": "In guardrail mode, true so a failure does not block; false for PII detection, which never lets an unchecked text through",
+                          "description": "In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text",
                           "type": "boolean"
                         }
                       },

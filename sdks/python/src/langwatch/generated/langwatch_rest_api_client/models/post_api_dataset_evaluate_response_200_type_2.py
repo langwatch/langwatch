@@ -22,8 +22,8 @@ class PostApiDatasetEvaluateResponse200Type2:
             key, secret, token or password label redacted
         kind (PostApiDatasetEvaluateResponse200Type2Kind | Unset): Why the evaluator could not run, as a stable code
         hint (str | Unset): What to do about it
-        passed (bool | Unset): In guardrail mode, true so a failure does not block; false for PII detection, which never
-            lets an unchecked text through
+        passed (bool | Unset): In guardrail mode, true so a failure does not block; false for PII detection, whose error
+            never passes a text
     """
 
     status: Literal["error"]

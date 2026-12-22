@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-02
 
-**Status:** Accepted (v2, 2026-12-08: a check over 1,000 characters is cut into small pieces, a throttled check waits for room, and gateway request and response guardrails give PII detection 15 s; v3, 2026-12-08: a piece the model already answered is answered again from Redis for an hour; v4, 2026-12-22: the evaluate API's guardrail mode answers `passed: false` for a PII check that did not run)
+**Status:** Accepted (v2, 2026-12-08: a check over 1,000 characters is cut into small pieces, a throttled check waits for room, and gateway request and response guardrails give PII detection 15 s; v3, 2026-12-08: a piece the model already answered is answered again from Redis for an hour; v4, 2026-12-22: the evaluate API's guardrail mode answers `passed: false` for a PII check that errored)
 
 > One line: a `presidio/pii_detection` evaluation or guardrail check always runs on the LangWatch
 > PII model through data-privacy's `evaluatePiiOnModel`, billed per character for paid
@@ -40,8 +40,8 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    (`error_type: pii_model_<reason>`), so a guardrail follows its on-error policy. Nothing is
    billed for a failed check. The evaluate API's guardrail mode has no policy of its own and
    answers `passed: true` for an evaluator that errors; for PII detection it answers
-   `passed: false` (v4), as does a plan refusal there, so a text nobody read is never let
-   through. A self-hosted install with no model or no licence used to pass every PII guardrail.
+   `passed: false` (v4), as does a plan refusal there. A PII monitor the project disabled still
+   answers `skipped` with `passed: true`: that is the project's choice, not a failure. A self-hosted install with no model or no licence used to pass every PII guardrail.
 4. **Long texts are split, up to 1,000,000 characters.** A longer one is refused with
    `PiiTextTooLongError` (`pii_text_too_long`, 413), unless it is only whitespace, which passes
    with no call at any length. Trace processing refuses nothing: it redacts a

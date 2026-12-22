@@ -165,7 +165,7 @@ const evaluateResponseSchemaDefinition = z.union([
       .boolean()
       .optional()
       .describe(
-        "In guardrail mode, true so a failure does not block; false for PII detection, which never lets an unchecked text through",
+        "In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text",
       ),
   }),
 ]);
