@@ -393,7 +393,7 @@ export class LangyPanelLocalService {
       throw error;
     });
     const answerableByRule = rule === "owner" || wait?.kind === "question";
-    if (!wait || !isWaitForThisChat({ wait, input }) || !answerableByRule) {
+    if (!wait || !isWaitForThisConversation({ wait, input }) || !answerableByRule) {
       throw new LangyWaitExpiredError({ waitId: input.waitId });
     }
   }
@@ -424,7 +424,7 @@ export class LangyPanelLocalService {
   }
 }
 
-function isWaitForThisChat({
+function isWaitForThisConversation({
   wait,
   input,
 }: {

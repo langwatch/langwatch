@@ -58,8 +58,9 @@ vi.mock("@ai-sdk/react", async () => {
         status: "ready",
         error: undefined,
         sendMessage: vi.fn(),
-        setMessages: (messages: unknown[]) => {
-          engine.messages = messages;
+        // The real setMessages takes an array or an updater of the current messages.
+        setMessages: (messages: unknown[] | ((current: unknown[]) => unknown[])) => {
+          engine.messages = typeof messages === "function" ? messages(engine.messages) : messages;
         },
         stop: () => undefined,
         clearError: () => undefined,

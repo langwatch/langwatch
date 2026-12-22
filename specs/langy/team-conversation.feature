@@ -416,6 +416,14 @@ Feature: Team and private Langy conversations
       And no answer is recorded
 
     @unit
+    Scenario: A team member's answer to a command permission through the question card is refused as gone
+      Given a team member who did not start a team conversation sent a message in it
+      And Langy asked to run a command on the starter's connected folder in that turn
+      When that team member answers the command through the question card
+      Then they are answered as for a prompt that is no longer waiting
+      And no answer is recorded
+
+    @unit
     Scenario: The folder's owner approves a command permission on a teammate's turn
       Given a team member who did not start a team conversation sent a message in it
       And Langy asked to run a command on the starter's connected folder in that turn

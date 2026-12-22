@@ -5,7 +5,8 @@
  * @see specs/langy/langy-stop-and-resume.feature
  * @see specs/langy/team-conversation.feature
  */
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { UIMessageChunk } from "ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const stopAnswer: { resolve: () => void; reject: (error: unknown) => void } = {
@@ -22,11 +23,18 @@ const stopTurn = vi.fn(
     }),
 );
 
-vi.mock("@langwatch/browser-host/errors", () => ({ showErrorToast }));
+vi.mock("@langwatch/browser-host/errors", () => ({
+  showErrorToast,
+  isHandledByGlobalHandler: () => false,
+}));
 
 vi.mock("../../../../behavior/langy-api.ts", () => ({
   api: {
-    useUtils: () => ({ langy: { messages: { invalidate: invalidateMessages } } }),
+    useUtils: () => ({
+      langy: { messages: { invalidate: invalidateMessages } },
+      dashboardWidgets: { list: { invalidate: () => Promise.resolve() } },
+      graphs: { getAll: { invalidate: () => Promise.resolve() } },
+    }),
     langy: {
       stopTurn: {
         useMutation: () => ({
@@ -39,6 +47,33 @@ vi.mock("../../../../behavior/langy-api.ts", () => ({
 
 const { useLangyStore } = await import("../../../../behavior/langy.store.ts");
 const { useLangyPanelStop } = await import("../panel/use-langy-panel-stop.ts");
+const { useLangyChatEngine } = await import("../use-langy-chat-engine.ts");
+
+const timedOut = {
+  data: { error: { code: "langy_team_check_timed_out", httpStatus: 503, retryable: true } },
+};
+
+async function refuseStop(error: unknown): Promise<void> {
+  await act(async () => {
+    stopAnswer.reject(error);
+    await Promise.resolve();
+  });
+}
+
+/** The server's turn buffer as a new subscription receives it: the whole turn from its start. */
+function replayFromTurnStart(): ReadableStream<UIMessageChunk> {
+  return new ReadableStream<UIMessageChunk>({
+    start(controller) {
+      controller.enqueue({ type: "start" });
+      controller.enqueue({ type: "text-start", id: "t1" });
+      controller.enqueue({ type: "text-delta", id: "t1", delta: "Hello " });
+      controller.enqueue({ type: "text-delta", id: "t1", delta: "world" });
+      controller.enqueue({ type: "text-end", id: "t1" });
+      controller.enqueue({ type: "finish" });
+      controller.close();
+    },
+  });
+}
 
 function startStoppedTurn() {
   const store = useLangyStore.getState();
@@ -74,6 +109,7 @@ describe("useLangyPanelStop settling a stopped turn", () => {
           projectId: "proj-1",
           foldInFlightTurnId: null,
           stop: async () => {},
+          resumedTurnIdRef: { current: null },
           resumeStream: async () => {},
         }),
       );
@@ -94,6 +130,7 @@ describe("useLangyPanelStop settling a stopped turn", () => {
           projectId: "proj-1",
           foldInFlightTurnId: null,
           stop: async () => {},
+          resumedTurnIdRef: { current: null },
           resumeStream: async () => {},
         }),
       );
@@ -122,6 +159,7 @@ describe("useLangyPanelStop settling a stopped turn", () => {
           projectId: "proj-1",
           foldInFlightTurnId: null,
           stop: async () => {},
+          resumedTurnIdRef: { current: null },
           resumeStream: async () => {},
         }),
       );
@@ -148,6 +186,7 @@ describe("useLangyPanelStop settling a stopped turn", () => {
           projectId: "proj-1",
           foldInFlightTurnId: null,
           stop: async () => {},
+          resumedTurnIdRef: { current: null },
           resumeStream: async () => {},
         }),
       );
@@ -183,6 +222,7 @@ describe("useLangyPanelStop settling a stopped turn", () => {
           projectId: "proj-1",
           foldInFlightTurnId: null,
           stop: async () => {},
+          resumedTurnIdRef: { current: null },
           resumeStream,
         }),
       );
@@ -197,6 +237,116 @@ describe("useLangyPanelStop settling a stopped turn", () => {
       });
 
       expect(resumeStream).toHaveBeenCalledTimes(1);
+    });
+
+    /** @scenario "A membership check that does not answer in time asks the person to stop again" */
+    it("marks the turn resumed, so the adopted-turn resume does not replay it again", async () => {
+      startStoppedTurn();
+      const resumedTurnIdRef = { current: null as string | null };
+      const { result } = renderHook(() =>
+        useLangyPanelStop({
+          projectId: "proj-1",
+          foldInFlightTurnId: null,
+          stop: async () => {},
+          resumedTurnIdRef,
+          resumeStream: async () => {},
+        }),
+      );
+
+      act(() => result.current());
+      await refuseStop(timedOut);
+
+      expect(resumedTurnIdRef.current).toBe("turn-1");
+    });
+
+    /** @scenario "A membership check that does not answer in time asks the person to stop again" */
+    it("shows the answer written so far once after reattaching, not twice", async () => {
+      startStoppedTurn();
+      const transport = {
+        sendMessages: async () => replayFromTurnStart(),
+        reconnectToStream: async () => replayFromTurnStart(),
+      };
+      const { result } = renderHook(() => {
+        const engine = useLangyChatEngine({ transport: transport as never });
+        const handleStop = useLangyPanelStop({
+          projectId: "proj-1",
+          foldInFlightTurnId: null,
+          stop: engine.stop,
+          resumedTurnIdRef: { current: null },
+          resumeStream: engine.resumeStream,
+        });
+        return { engine, handleStop };
+      });
+      // What the presser saw before the local abort cut the stream.
+      act(() =>
+        result.current.engine.applyHistoryToEngine([
+          { id: "user-1", role: "user", parts: [{ type: "text", text: "Hi" }], createdAtMs: 0 },
+          {
+            id: "partial",
+            role: "assistant",
+            parts: [{ type: "text", text: "Hello " }],
+            createdAtMs: 0,
+          },
+        ]),
+      );
+      const replyText = () =>
+        (result.current.engine.messages.at(-1)?.parts ?? [])
+          .flatMap((part) => (part.type === "text" ? [part.text] : []))
+          .join("");
+
+      act(() => result.current.handleStop());
+      await refuseStop(timedOut);
+
+      await waitFor(() => expect(replyText()).toContain("world"));
+      expect(result.current.engine.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+      expect(replyText()).toBe("Hello world");
+    });
+
+    describe("when the tab has moved on to another turn before the refusal arrives", () => {
+      it("does not reattach to the stopped turn", async () => {
+        startStoppedTurn();
+        const resumeStream = vi.fn(async () => {});
+        const { result } = renderHook(() =>
+          useLangyPanelStop({
+            projectId: "proj-1",
+            foldInFlightTurnId: null,
+            stop: async () => {},
+            resumedTurnIdRef: { current: null },
+            resumeStream,
+          }),
+        );
+
+        act(() => result.current());
+        const store = useLangyStore.getState();
+        store.settleTurn("turn-1");
+        store.beginTurn({ conversationId: "conv-1", turnId: "turn-2" });
+        await refuseStop(timedOut);
+
+        expect(useLangyStore.getState().activeTurnId).toBe("turn-2");
+        expect(resumeStream).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe("given the stop is refused for a reason other than a timed-out check", () => {
+    it("hands the control back without reattaching", async () => {
+      startStoppedTurn();
+      const resumeStream = vi.fn(async () => {});
+      const { result } = renderHook(() =>
+        useLangyPanelStop({
+          projectId: "proj-1",
+          foldInFlightTurnId: null,
+          stop: async () => {},
+          resumedTurnIdRef: { current: null },
+          resumeStream,
+        }),
+      );
+
+      act(() => result.current());
+      await refuseStop(new Error("network down"));
+
+      expect(useLangyStore.getState().turnPhase).toBe("active");
+      expect(resumeStream).not.toHaveBeenCalled();
     });
   });
 });

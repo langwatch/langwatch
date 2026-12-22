@@ -2,7 +2,7 @@ import { showErrorToast } from "@langwatch/browser-host/errors";
 import { toaster } from "@langwatch/design-system/toaster";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { isSendUnanswered, LANGY_TEAM_CHECK_TIMED_OUT_CODE } from "@langwatch/langy-contract";
-import { useCallback, useEffect } from "react";
+import { type RefObject, useCallback, useEffect } from "react";
 
 import { api } from "../../../../behavior/langy-api.ts";
 import { useLangyLocalControlStore } from "../../../../behavior/langy-local-control.store.ts";
@@ -25,10 +25,12 @@ function toastIfTeamCheckTimedOut({ error }: { error: unknown }): void {
 function abandonRefusedStop({
   error,
   target,
+  resumedTurnIdRef,
   resumeStream,
 }: {
   error: unknown;
   target: StopTarget;
+  resumedTurnIdRef: RefObject<string | null>;
   resumeStream: () => Promise<void>;
 }): void {
   toastIfTeamCheckTimedOut({ error });
@@ -37,7 +39,10 @@ function abandonRefusedStop({
   // The local abort cut this tab's stream, but the turn runs on: reattach to it.
   const stillOnTurn =
     store.activeConversationId === target.conversationId && store.activeTurnId === target.turnId;
-  if (isTeamCheckTimeout({ error }) && stillOnTurn) void resumeStream();
+  if (!isTeamCheckTimeout({ error }) || !stillOnTurn) return;
+  // Marked as the adopted-turn resume marks it, so that one does not replay the turn a second time.
+  resumedTurnIdRef.current = target.turnId;
+  void resumeStream();
 }
 
 /** Nothing was sent and nothing is running: a stale click. */
@@ -59,12 +64,15 @@ export function useLangyPanelStop({
   projectId,
   foldInFlightTurnId,
   stop,
+  resumedTurnIdRef,
   resumeStream,
 }: {
   projectId: string | undefined;
   foldInFlightTurnId: string | null | undefined;
   /** Aborts this browser's own subscription. */
   stop: () => Promise<void>;
+  /** The turn this tab already reattached to, shared with the adopted-turn resume. */
+  resumedTurnIdRef: RefObject<string | null>;
   /** Reattaches this browser to the turn's live stream. */
   resumeStream: () => Promise<void>;
 }) {
@@ -127,10 +135,10 @@ export function useLangyPanelStop({
               conversationId: target.conversationId,
             });
           },
-          (error: unknown) => abandonRefusedStop({ error, target, resumeStream }),
+          (error: unknown) => abandonRefusedStop({ error, target, resumedTurnIdRef, resumeStream }),
         );
     },
-    [stop, resumeStream, stopTurn, utils],
+    [stop, resumedTurnIdRef, resumeStream, stopTurn, utils],
   );
 
   const handleStop = useCallback(() => {

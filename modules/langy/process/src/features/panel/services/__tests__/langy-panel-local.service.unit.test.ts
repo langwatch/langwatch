@@ -375,7 +375,7 @@ describe("approving a command permission on a connected folder in a team convers
     });
 
     describe("when that teammate answers it through the question card", () => {
-      /** @scenario "A team member cannot approve a command permission on the folder's owner's folder" */
+      /** @scenario "A team member's answer to a command permission through the question card is refused as gone" */
       it("refuses as for a wait that is gone and records no answer", async () => {
         const { instance, touched } = service({
           conversation: { ...team, isOwn: false },

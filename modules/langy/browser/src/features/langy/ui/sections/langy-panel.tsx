@@ -352,6 +352,7 @@ function LangyPanel({
     projectId,
     foldInFlightTurnId: history.inFlightTurnId,
     stop: engine.stop,
+    resumedTurnIdRef: refs.resumedTurnIdRef,
     resumeStream: engine.resumeStream,
   });
   useLangyTurnProjectionSeed({

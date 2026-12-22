@@ -174,6 +174,7 @@ describe("a live question card when Stop is answered", () => {
           projectId: "proj-1",
           foldInFlightTurnId: null,
           stop: async () => {},
+          resumedTurnIdRef: { current: null },
           resumeStream: async () => {},
         }),
       );
@@ -199,6 +200,7 @@ describe("a live question card when Stop is answered", () => {
           projectId: "proj-1",
           foldInFlightTurnId: null,
           stop: async () => {},
+          resumedTurnIdRef: { current: null },
           resumeStream: async () => {},
         }),
       );
@@ -234,6 +236,7 @@ describe("a live question card when Stop is answered", () => {
           projectId: "proj-1",
           foldInFlightTurnId: null,
           stop: async () => {},
+          resumedTurnIdRef: { current: null },
           resumeStream: async () => {},
         }),
       );
