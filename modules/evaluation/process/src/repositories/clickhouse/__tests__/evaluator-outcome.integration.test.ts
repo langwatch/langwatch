@@ -66,6 +66,9 @@ type SeededRun = {
   updatedAt?: number;
 };
 
+/** An evaluator error quoting customer text, which the counts must never carry. */
+const CUSTOMER_ERROR = "Request timed out while judging 'the customer said their card is 4111'";
+
 const runRow = (run: SeededRun) => ({
   ProjectionId: `projection-${generate("test").toString()}`,
   TenantId: run.tenantId,
@@ -97,7 +100,7 @@ describe.skipIf(!clickHouseUrl)("evaluator outcome counts", () => {
         evaluatorId,
         status: "error",
         scheduledAt: lastErrorAt,
-        error: "Request timed out while judging 'the customer said their card is 4111'",
+        error: CUSTOMER_ERROR,
       },
       { tenantId: projectId, evaluatorId, status: "skipped", scheduledAt: since + 4 * HOUR_MS },
       { tenantId: projectId, evaluatorId, status: "error", scheduledAt: since - HOUR_MS },
@@ -158,7 +161,9 @@ describe.skipIf(!clickHouseUrl)("evaluator outcome counts", () => {
       errorsByCode: [{ code: "evaluator_timeout", count: 1 }],
       lastErrorAt,
     });
-    expect(JSON.stringify(counts)).not.toContain("4111");
+    // Seeded ids are random and may hold any digits, so look for the error text itself.
+    expect(JSON.stringify(counts)).not.toContain("card is 4111");
+    expect(JSON.stringify(counts)).not.toContain("the customer said");
     expect(JSON.stringify(counts)).not.toContain("Secret evaluator name");
   });
 
