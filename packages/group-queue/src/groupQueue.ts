@@ -53,6 +53,7 @@ import {
   GroupQueueConfigurationError,
   GroupQueueError,
   HandBackGroupQueueError,
+  isRedisOutOfMemory,
   QueueStagingClosedError,
   TenantBacklogFullError,
 } from "./errors.ts";
@@ -142,6 +143,9 @@ import {
   WORKER_LIVENESS_REFRESH_MS,
 } from "./scripts.ts";
 import { TransientBlobStoreError } from "./tieredBlobStore.ts";
+
+const REDIS_OUT_OF_MEMORY_NEXT =
+  "raise the Redis memory limit (chart: redis.master.resources.limits.memory) or let the backlog drain";
 
 /** Mutable state shared across one dispatch's bisection descent. */
 interface BisectionDispatchState {
@@ -2460,7 +2464,9 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       ),
     );
 
-    this.logger.warn(
+    // A full Redis stops every queue, so it is an error, not one job's retry.
+    const outOfMemory = isRedisOutOfMemory(error);
+    this.logger[outOfMemory ? "error" : "warn"](
       {
         queueName: this.queueName,
         groupId,
@@ -2468,6 +2474,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         attempt,
         maxAttempts: budget,
         backoffMs,
+        ...(outOfMemory ? { redisOutOfMemory: true, next: REDIS_OUT_OF_MEMORY_NEXT } : {}),
         // The whole Error, not `error.message`: the serializer emits
         // the stack, and for a handler crash the stack IS the
         // diagnosis — a bare "undefined is not a function" names no
@@ -2475,7 +2482,9 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         // ever sees the throw.
         error,
       },
-      "Job attempt failed, re-staged with backoff",
+      outOfMemory
+        ? "Job attempt failed: Redis is out of memory and refuses writes, so queued work stalls"
+        : "Job attempt failed, re-staged with backoff",
     );
   }
 

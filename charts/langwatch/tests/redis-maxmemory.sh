@@ -81,8 +81,8 @@ expect_failure() {
 # @scenario "The ceiling is half of the memory limit"
 test_ceiling_is_half_of_the_limit() {
   expect_maxmemory "default values (512Mi)" 268435456
-  expect_maxmemory "size-minimal (128Mi)" 67108864 -f "$overlays/size-minimal.yaml"
-  expect_maxmemory "size-dev (256Mi)" 134217728 -f "$overlays/size-dev.yaml"
+  expect_maxmemory "size-minimal (512Mi)" 268435456 -f "$overlays/size-minimal.yaml"
+  expect_maxmemory "size-dev (1Gi)" 536870912 -f "$overlays/size-dev.yaml"
   expect_maxmemory "size-prod (3Gi)" 1610612736 -f "$overlays/size-prod.yaml"
   expect_maxmemory "size-ha (3Gi)" 1610612736 -f "$overlays/size-ha.yaml"
   expect_maxmemory "decimal limit (1.5Gi)" 805306368 --set redis.master.resources.limits.memory=1.5Gi
@@ -110,6 +110,12 @@ test_prod_and_ha_give_redis_three_gibibytes() {
   done
 }
 
+# @scenario "No size profile gives Redis a ceiling under the chart default"
+test_no_profile_ceiling_under_the_default() {
+  expect_maxmemory "size-minimal at least the default" 268435456 -f "$overlays/size-minimal.yaml"
+  expect_maxmemory "size-dev holds an evaluation backlog" 536870912 -f "$overlays/size-dev.yaml"
+}
+
 # @scenario "Both ways of starting Redis carry the ceiling"
 test_both_command_forms_carry_the_ceiling() {
   local prod_auth prod_open
@@ -126,7 +132,7 @@ test_both_command_forms_carry_the_ceiling() {
   else
     fail "auth off" "redis-server argv form changed"
   fi
-  expect_maxmemory "auth off, small limit" 67108864 \
+  expect_maxmemory "auth off, small limit" 268435456 \
     -f "$overlays/size-minimal.yaml" --set redis.auth.enabled=false
 }
 
@@ -191,6 +197,7 @@ test_no_limit_means_no_ceiling() {
 
 test_ceiling_is_half_of_the_limit
 test_prod_and_ha_give_redis_three_gibibytes
+test_no_profile_ceiling_under_the_default
 test_both_command_forms_carry_the_ceiling
 test_explicit_override_wins
 test_plain_number_in_a_values_file_is_bytes
