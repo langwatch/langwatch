@@ -8,6 +8,7 @@ import type { OnlineEvaluationResultTotals } from "@langwatch/evaluation-contrac
 import {
   decisionModelPickerTitle,
   findDecisionModel,
+  isOfferedDecisionModel,
   modelDisplayLabel,
 } from "@langwatch/model-provider-contract";
 
@@ -57,8 +58,21 @@ export function judgedWordsOf(runs: number): string {
   return `${formatCount(runs)} judged`;
 }
 
-/** A model's name as a person reads it: LangWatch's own by product name, others bare. */
+/** The mark every decision model's id carries after its provider. */
+const DECISION_MODEL_MARK = "/decisions:";
+
+/** Whether a stored id names a decision model we stopped offering, or one we do not know. */
+export function isRetiredModel(modelId: string): boolean {
+  const decision = findDecisionModel(modelId);
+  return decision ? !isOfferedDecisionModel(decision) : modelId.includes(DECISION_MODEL_MARK);
+}
+
+/**
+ * A model's name as a person reads it: LangWatch's own by product name, others bare, and a
+ * retired decision model without its name or vendor.
+ */
 export function modelNameOf(modelId: string): string {
+  if (isRetiredModel(modelId)) return "Model no longer offered";
   const decision = findDecisionModel(modelId);
   if (decision) return decisionModelPickerTitle(decision);
   return modelDisplayLabel({ fullModelId: modelId }) || modelId;

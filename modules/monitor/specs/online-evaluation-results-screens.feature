@@ -75,6 +75,13 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then its row reads "LangWatch Instant (preview)" with the LangWatch logo beside the engine
 
     @integration
+    Scenario: A model we no longer offer reads as no longer offered
+      Given a decision model evaluation whose evaluator calls a decision model we stopped offering
+      When the viewer opens the online evaluations list
+      Then its row reads "Model no longer offered", with no logo
+      And neither the row nor its tooltip shows the model's id or its vendor
+
+    @integration
     Scenario: A scored evaluation shows its mean score and a category evaluation its leading label
       Given an evaluation that only scored, with a mean of 0.72
       And an evaluation that only answered labels, "billing" on 60% of runs

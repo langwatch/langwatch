@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { modelNameOf } from "../../model/online-evaluation-list-row.ts";
+import { isRetiredModel, modelNameOf } from "../../model/online-evaluation-list-row.ts";
 import {
   costHintOf,
   costWordsOf,
@@ -198,9 +198,10 @@ export function WeekTrend({
 export function ModelWords({ models, testId }: { models: readonly string[]; testId?: string }) {
   if (models.length === 0) return null;
   const names = models.map(modelNameOf).join(", ");
+  const ids = models.map((model) => (isRetiredModel(model) ? modelNameOf(model) : model));
   return (
-    <HStack gap={1.5} minWidth={0} maxWidth="100%" title={models.join(", ")} data-testid={testId}>
-      {models[0] && <ProviderIcon model={models[0]} size="compact" />}
+    <HStack gap={1.5} minWidth={0} maxWidth="100%" title={ids.join(", ")} data-testid={testId}>
+      {models[0] && !isRetiredModel(models[0]) && <ProviderIcon model={models[0]} size="compact" />}
       <Text textStyle="xs" color="fg.muted" truncate>
         {names}
       </Text>

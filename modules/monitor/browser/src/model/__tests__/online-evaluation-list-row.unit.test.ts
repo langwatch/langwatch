@@ -105,5 +105,14 @@ describe("modelNameOf", () => {
   it("names a LangWatch model by its product name and others without the provider", () => {
     expect(modelNameOf("langwatch/instant-evals")).toBe("LangWatch Instant (preview)");
     expect(modelNameOf("openai/gpt-6-luna")).toBe("gpt-6-luna");
+    expect(modelNameOf("openai/decisions:gpt-6-luna")).not.toBe("Model no longer offered");
+  });
+
+  it.each([
+    "typesafe/decisions:jev-1.14.0",
+    "openrouter/decisions:typesafe/jev-1.14",
+    "acme/decisions:not-in-the-catalogue",
+  ])("names %s as no longer offered", (id) => {
+    expect(modelNameOf(id)).toBe("Model no longer offered");
   });
 });

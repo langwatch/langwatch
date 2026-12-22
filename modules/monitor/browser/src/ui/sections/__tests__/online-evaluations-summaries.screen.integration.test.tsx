@@ -298,6 +298,34 @@ describe("given the online evaluations editor is on", () => {
       expect(model.querySelector("svg")).not.toBeNull();
     });
 
+    /** @scenario A model we no longer offer reads as no longer offered */
+    it("names a retired model as no longer offered, without its id, vendor or logo", () => {
+      state.monitors = [
+        monitor({
+          id: "mon_retired",
+          name: "Caller frustration",
+          evaluator: {
+            id: "evaluator_retired",
+            type: "evaluator",
+            config: {
+              evaluatorType: "langevals/llm_boolean",
+              settings: {
+                model: "typesafe/decisions:jev-1.14.0",
+                prompt: "Is the caller frustrated?",
+              },
+            },
+          },
+        }),
+      ];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      const model = within(rowOf("mon_retired")).getByTestId("monitor-model-mon_retired");
+      expect(model).toHaveTextContent(/^Model no longer offered$/);
+      expect(model).toHaveAttribute("title", "Model no longer offered");
+      expect(model.querySelector("svg")).toBeNull();
+      expect(rowOf("mon_retired").outerHTML).not.toMatch(/typesafe|jev/i);
+    });
+
     /** @scenario The engine shows as a coloured chip with its icon */
     it("draws each engine as a chip with its icon", () => {
       state.monitors = [
