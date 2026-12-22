@@ -642,6 +642,19 @@ langwatch model-provider set bedrock \
 
 Fields you leave out keep their stored values, so `--custom-key AWS_REGION_NAME=eu-central-1` changes the region and keeps the key pair. The command never prints a credential value. When the organization has more than one organization-level row of the same provider, pass `--id <id>` to pick one; `langwatch model-provider set` refuses the write until you do.
 
+### LangWatch models
+
+`langwatch models` works with the [models LangWatch hosts](/ai-gateway/langwatch-models):
+
+```bash
+langwatch models list                     # each model your key can call, with its price
+langwatch models credits                  # credits balance, auto top-up and its monthly limit
+langwatch models try langwatch/instant-preview "Is the customer upset?" --input "This is the third time I ask."
+langwatch models try langwatch/pii-redaction-1 "Write to ada@example.com"
+```
+
+`list` and `try` call the gateway, so the key must be bound to one project and hold `models:call`. `try` asks one yes or no question and prints how likely the answer is yes; on the PII model it prints the redacted text. `credits` reads the organization's balance and needs `organization:view` at the organization: use an organization API key, or log in as a member who has it. Add `--format json` to any of them for the full answer.
+
 ## Organization management
 
 These commands manage org-wide resources and require an API key with organization-level permissions.
