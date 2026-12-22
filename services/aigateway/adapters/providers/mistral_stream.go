@@ -50,6 +50,7 @@ func (r *BifrostRouter) dispatchMistralChatStream(ctx context.Context, call mist
 	if err != nil {
 		return nil, err
 	}
+	//nolint:bodyclose // the returned stream owns the body and closes it
 	resp, err := r.mistralClient.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
