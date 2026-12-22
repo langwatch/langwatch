@@ -74,6 +74,7 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     Given the model answers an object the schema rejects
     When the evaluation module asks for a verdict
     Then the call is refused as ai_call_failed, not retryable: a retry would ask the model again for the same answer
+    And the refusal says the judge returned no verdict and names each field the answer broke, never its values
     Given the model answers prose and never calls the verdict tool
     When the evaluation module asks for a verdict
     Then the call is refused as ai_call_failed, not retryable

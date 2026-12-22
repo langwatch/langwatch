@@ -408,6 +408,15 @@ Feature: Workflow service boundary
     And a key with at least 5 minutes left is reused, and never lent to a narrower or different run
 
   @unit
+  Scenario: A run waits out a run key whose grants have not landed yet
+    Given the run key's mint answers authz_grant_not_confirmed marked retryable, as during a deploy
+    When the run is prepared
+    Then the mint is tried again after the wait the error asks for, until its grants land
+    And no mint starts once 45 seconds of retries have passed, and the run fails with the last authz_grant_not_confirmed
+    And any other mint failure fails the run at once, without a retry
+    And a studio send is answered at once with the pending refusal, since the studio resends it itself
+
+  @unit
   Scenario: The run's key stops working after the run ends
     Given a workflow run carrying its own minted key
     Then the key expires 15 minutes after it was minted
