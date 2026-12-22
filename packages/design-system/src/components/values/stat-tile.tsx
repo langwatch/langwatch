@@ -3,7 +3,7 @@
  * a large figure, an optional meter against a limit, an optional hint. Tiles
  * sit in a `StatTileGrid`. Presentational only: no fetching, no module words.
  */
-import { Card, HStack, SimpleGrid, Skeleton, Text, VStack } from "@chakra-ui/react";
+import { Card, chakra, HStack, SimpleGrid, Skeleton, Text, VStack } from "@chakra-ui/react";
 import { ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -23,6 +23,8 @@ export interface StatTileProps {
   icon?: ReactNode;
   /** Under the figure, clamped to two lines. */
   hint?: string;
+  /** Makes the hint a link-styled button, e.g. to scroll to the section that explains it. */
+  onHintClick?: () => void;
   /** Draws the figure's share of a limit as a thin bar under it. */
   meter?: StatTileMeter;
   /** The figure: a `StatTileFigure`, or a chip or phrase in its place. */
@@ -35,6 +37,7 @@ export function StatTile({
   variant,
   icon,
   hint,
+  onHintClick,
   meter,
   children,
   "data-testid": testId,
@@ -66,10 +69,30 @@ export function StatTile({
               data-testid={testId ? `${testId}-meter` : undefined}
             />
           )}
-          {hint && (
+          {hint && !onHintClick && (
             <Text fontSize="xs" color="fg.muted" lineHeight="1.35" title={hint} lineClamp={2}>
               {hint}
             </Text>
+          )}
+          {hint && onHintClick && (
+            <chakra.button
+              type="button"
+              onClick={onHintClick}
+              fontSize="xs"
+              color="fg.muted"
+              lineHeight="1.35"
+              textAlign="start"
+              title={hint}
+              lineClamp={2}
+              cursor="pointer"
+              textDecoration="underline"
+              textDecorationStyle="dotted"
+              textUnderlineOffset="2px"
+              _hover={{ color: "fg" }}
+              data-testid={testId ? `${testId}-hint` : undefined}
+            >
+              {hint}
+            </chakra.button>
           )}
         </VStack>
       </Card.Body>

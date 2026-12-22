@@ -34,7 +34,7 @@ import { createLogger } from "@langwatch/observability";
 const logger = createLogger("langwatch:monitor:templates");
 
 /** The LLM judge model a template runs on unless the request names one: the editor's default. */
-const DEFAULT_LLM_JUDGE_MODEL = "openai/gpt-5-mini";
+export const DEFAULT_LLM_JUDGE_MODEL = "openai/gpt-6-luna";
 /** The most names the span pick offers. */
 const SPAN_NAME_LIMIT = 25;
 /** The most `(n)` suffixes tried for a free name before the plain name is sent and refused. */

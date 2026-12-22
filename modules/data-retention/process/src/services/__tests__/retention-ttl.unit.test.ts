@@ -123,8 +123,8 @@ describe("hasRetentionTTL", () => {
 });
 
 describe("RETENTION_MANAGED_TABLES", () => {
-  it("includes all 23 retention-managed tables", () => {
-    expect(RETENTION_MANAGED_TABLES).toHaveLength(23);
+  it("includes all 24 retention-managed tables", () => {
+    expect(RETENTION_MANAGED_TABLES).toHaveLength(24);
     expect(RETENTION_MANAGED_TABLES).toContain("stored_spans");
     expect(RETENTION_MANAGED_TABLES).toContain("event_log");
     expect(RETENTION_MANAGED_TABLES).toContain("trace_summaries");
@@ -145,6 +145,7 @@ describe("RETENTION_MANAGED_TABLES", () => {
     expect(RETENTION_MANAGED_TABLES).toContain("evaluation_analytics_rollup");
     // ADR-189: every Instant Evals judgment expires with its trace.
     expect(RETENTION_MANAGED_TABLES).toContain("eval_results");
+    expect(RETENTION_MANAGED_TABLES).toContain("eval_results_by_question");
     expect(RETENTION_MANAGED_TABLES).toContain("langy_analytics_events");
     expect(RETENTION_MANAGED_TABLES).toContain("simulation_runs");
     expect(RETENTION_MANAGED_TABLES).toContain("suite_runs");

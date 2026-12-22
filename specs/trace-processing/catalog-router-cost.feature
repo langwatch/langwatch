@@ -51,8 +51,8 @@ Feature: Router models are never billed a negative cost
   # the DSPy step call cost. The span path already drops a cost that is not
   # above zero; the other three did not, so a call routed through
   # nvidia/switchyard rated at minus 1,500 dollars for 1,000 input and 500
-  # output tokens. LangEvals reads the catalog separately, into LiteLLM, and
-  # is not covered here.
+  # output tokens. LangEvals reads the catalog separately, into LiteLLM's
+  # cost map, so it has a scenario of its own below.
 
   @regression @unit
   Scenario: A router call through the gateway never lowers spend
@@ -79,3 +79,10 @@ Feature: Router models are never billed a negative cost
     Given the model catalog prices a router at -1 per token
     When the cost of a DSPy step's LLM call to that router is computed
     Then the cost is not below zero
+
+  @regression @unit
+  Scenario: LangEvals never registers a router's negative rate with LiteLLM
+    Given the model catalog prices a router at -1 per token
+    When LangEvals registers the catalog with LiteLLM
+    Then the router has no LiteLLM cost entry
+    And no LiteLLM cost entry carries a negative rate

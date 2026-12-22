@@ -62,19 +62,22 @@ describe("MemoryCreditPurchaseRepository", () => {
     const purchases = MemoryCreditPurchaseRepository.create(MemoryBillingStore.create());
     await purchases.recordPaid(paid());
 
-    const disputed = await purchases.markDisputed({
+    const disputed = await purchases.markDisputeOpened({
+      stripeDisputeId: "dp_1",
       stripePaymentIntentId: "pi_one",
       at: at("2026-02-05T00:00:00Z"),
     });
     expect(disputed).toMatchObject([{ state: "disputed", disputedAt: at("2026-02-05T00:00:00Z") }]);
     expect(
-      await purchases.markDisputed({
+      await purchases.markDisputeOpened({
+        stripeDisputeId: "dp_1",
         stripePaymentIntentId: "pi_one",
         at: at("2026-02-06T00:00:00Z"),
       }),
     ).toEqual([]);
 
-    const kept = await purchases.markKept({
+    const kept = await purchases.markDisputeWon({
+      stripeDisputeId: "dp_1",
       stripePaymentIntentId: "pi_one",
       at: at("2026-02-09T00:00:00Z"),
     });
@@ -94,7 +97,8 @@ describe("MemoryCreditPurchaseRepository", () => {
       }),
     ).toEqual([]);
     expect(
-      await purchases.markDisputed({
+      await purchases.markDisputeOpened({
+        stripeDisputeId: "dp_1",
         stripePaymentIntentId: "pi_other",
         at: at("2026-02-11T00:00:00Z"),
       }),
@@ -106,7 +110,8 @@ describe("MemoryCreditPurchaseRepository", () => {
     const purchases = MemoryCreditPurchaseRepository.create(MemoryBillingStore.create());
     await purchases.recordPaid(paid());
 
-    const kept = await purchases.markKept({
+    const kept = await purchases.markDisputeWon({
+      stripeDisputeId: "dp_1",
       stripePaymentIntentId: "pi_one",
       at: at("2026-02-01T00:00:00Z"),
     });
@@ -115,13 +120,64 @@ describe("MemoryCreditPurchaseRepository", () => {
       { state: "kept", disputedAt: at("2026-02-01T00:00:00Z"), keptAt: at("2026-02-01T00:00:00Z") },
     ]);
     expect(
-      await purchases.markDisputed({
+      await purchases.markDisputeOpened({
+        stripeDisputeId: "dp_1",
         stripePaymentIntentId: "pi_one",
         at: at("2026-02-02T00:00:00Z"),
       }),
     ).toEqual([]);
     expect(await purchases.findByPaymentIntent({ stripePaymentIntentId: "pi_one" })).toMatchObject([
       { state: "kept" },
+    ]);
+  });
+
+  /** @scenario "Each dispute is stamped once, whatever Stripe sends again" */
+  it("stamps a second dispute after a won first one, each once, keeping the first stamps", async () => {
+    const purchases = MemoryCreditPurchaseRepository.create(MemoryBillingStore.create());
+    await purchases.recordPaid(paid());
+    const intent = { stripePaymentIntentId: "pi_one" };
+    await purchases.markDisputeOpened({
+      ...intent,
+      stripeDisputeId: "dp_1",
+      at: at("2026-02-05T00:00:00Z"),
+    });
+    await purchases.markDisputeWon({
+      ...intent,
+      stripeDisputeId: "dp_1",
+      at: at("2026-02-09T00:00:00Z"),
+    });
+
+    const second = await purchases.markDisputeOpened({
+      ...intent,
+      stripeDisputeId: "dp_2",
+      at: at("2026-02-20T00:00:00Z"),
+    });
+    const again = await purchases.markDisputeOpened({
+      ...intent,
+      stripeDisputeId: "dp_2",
+      at: at("2026-02-21T00:00:00Z"),
+    });
+    const firstAgain = await purchases.markDisputeOpened({
+      ...intent,
+      stripeDisputeId: "dp_1",
+      at: at("2026-02-21T00:00:00Z"),
+    });
+
+    expect(second).toMatchObject([{ state: "disputed" }]);
+    expect([again, firstAgain]).toEqual([[], []]);
+    const [purchase] = await purchases.findByPaymentIntent(intent);
+    expect(purchase).toMatchObject({
+      state: "disputed",
+      disputedAt: at("2026-02-05T00:00:00Z"),
+      keptAt: at("2026-02-09T00:00:00Z"),
+    });
+    expect(purchase?.disputes).toEqual([
+      {
+        stripeDisputeId: "dp_1",
+        disputedAt: at("2026-02-05T00:00:00Z"),
+        keptAt: at("2026-02-09T00:00:00Z"),
+      },
+      { stripeDisputeId: "dp_2", disputedAt: at("2026-02-20T00:00:00Z"), keptAt: null },
     ]);
   });
 
