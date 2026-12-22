@@ -133,4 +133,4 @@ Feature: Card, resource tile, load more and the one-line empty state
   Scenario: A card shows its ground through a half-strength tint without blurring it
     Given a card in the outline, elevated and showcase variants
     Then each card renders no backdrop blur
-    And each card keeps its tint at half strength
+    And each card's tint is the card colour at half strength, in light and dark
