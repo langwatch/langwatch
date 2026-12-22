@@ -25,6 +25,8 @@ const { state } = vi.hoisted(() => ({
     authProvider: "auth0" as string | undefined,
     linkedAccounts: [] as { id: string; provider: string; providerAccountId: string }[],
     accountsLoading: false,
+    /** What the server holds back; null is a read that failed. */
+    heldBack: [] as string[] | null,
     identifiers: [] as Record<string, unknown>[],
   },
 }));
@@ -76,6 +78,12 @@ vi.mock("../../../behavior/personal-workspace-api.ts", () => {
       getLinkedAccounts: {
         useQuery: () => ({ data: state.linkedAccounts, isLoading: state.accountsLoading }),
       },
+      getHeldBackSignInMethods: {
+        useQuery: () =>
+          state.heldBack === null
+            ? { data: undefined, isLoading: false, isError: true }
+            : { data: { heldBack: state.heldBack }, isLoading: false, isError: false },
+      },
     },
   };
   return { personalWorkspaceApi: api, api };
@@ -85,6 +93,7 @@ beforeEach(() => {
   state.authProvider = "auth0";
   state.linkedAccounts = [{ id: "acc-1", provider: "auth0", providerAccountId: "auth0|user-123" }];
   state.accountsLoading = false;
+  state.heldBack = [];
   state.identifiers = [];
   calls.unlinkAccount.mockReset();
   calls.invalidateLinked.mockReset();
@@ -333,6 +342,42 @@ describe("given a deployment that offers Sign in with Claude", () => {
       await userEvent.click(claude);
 
       await waitFor(() => expect(host.recording.linkedProviders).toEqual(["claude"]));
+    });
+  });
+
+  describe("when the server says Sign in with Claude's release flag holds it back", () => {
+    const mounted = { ...deployment, federatedProviders: ["google", "github", "claude"] };
+
+    /** @scenario "With the flag off, Settings does not offer Claude in the Connect menu" */
+    it("lists Google and GitHub and not Claude", async () => {
+      state.linkedAccounts = [];
+      state.heldBack = ["claude"];
+      const { scope } = renderSection({ deployment: mounted });
+
+      const items = await openConnectMenu(scope);
+
+      expect(items.map((item) => item.textContent)).toEqual(["Google", "GitHub"]);
+    });
+
+    /** @scenario "With the flag off, Settings does not offer Claude in the Connect menu" */
+    it("still shows a Claude account the reader already linked", () => {
+      state.linkedAccounts = [
+        { id: "acc-1", provider: "google", providerAccountId: "g-1" },
+        { id: "acc-2", provider: "claude", providerAccountId: "pairwise-sub" },
+      ];
+      state.heldBack = ["claude"];
+      const { scope } = renderSection({ deployment: mounted });
+
+      const rows = scope.getAllByTestId("linked-account-row");
+      expect(rows.map((row) => row.textContent)).toEqual(["Google", "Claude"]);
+    });
+    /** @scenario "With the flag off, Settings does not offer Claude in the Connect menu" */
+    it("offers nothing to connect while the server cannot say what is held back", () => {
+      state.linkedAccounts = [];
+      state.heldBack = null;
+      const { scope } = renderSection({ deployment: mounted });
+
+      expect(scope.queryByTestId("connect-provider-menu")).toBeNull();
     });
   });
 

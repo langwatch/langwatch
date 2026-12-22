@@ -3177,6 +3177,17 @@ export interface LwqlPrismaRows {
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };
+  readonly CreditPurchaseDispute: {
+    readonly id: "String";
+    readonly organizationId: "String";
+    readonly creditPurchaseId: "String";
+    readonly stripePaymentIntentId: "String";
+    readonly stripeDisputeId: "String";
+    readonly disputedAt: "DateTime";
+    readonly keptAt: "DateTime?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
   readonly CreditAutoTopUpAgreement: {
     readonly id: "String";
     readonly organizationId: "String";

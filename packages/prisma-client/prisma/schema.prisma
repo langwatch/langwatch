@@ -8441,6 +8441,27 @@ model CreditPurchase {
   @@index([stripePaymentIntentId])
 }
 
+/// One Stripe dispute on a credits purchase's payment (ADR-250 decision 18): each stamped once,
+/// at our clock. The purchase pays for nothing while any of its disputes is open.
+model CreditPurchaseDispute {
+  id                    String    @id @default(nanoid())
+  organizationId        String
+  creditPurchaseId      String
+  stripePaymentIntentId String
+  /// Stripe's dispute id (dp_...).
+  stripeDisputeId       String
+  /// When we recorded the chargeback, or the win when its opening was never seen.
+  disputedAt            DateTime
+  /// When we recorded the win; null while the dispute stops the credit.
+  keptAt                DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@unique([creditPurchaseId, stripeDisputeId])
+  @@index([organizationId])
+  @@index([stripePaymentIntentId])
+}
+
 /// An organisation's agreement to auto top-up of prepaid credits (ADR-253), kept for good: a new
 /// agreement ends the one before as replaced, and no row is deleted (Visa stored credentials).
 model CreditAutoTopUpAgreement {

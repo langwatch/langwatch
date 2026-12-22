@@ -1,18 +1,27 @@
 /**
  * The control-plane end of a LangWatch models call, `/api/internal/gateway/models/<op>`: System
- * One and Decisions on the metered judge, PII on data-privacy.
- * Specs: specs/ai-gateway/systemone-langwatch-models and decisions-endpoint (.feature).
+ * One, Decisions, chat and Responses on the judge, PII on data-privacy. Specs, in specs/ai-gateway:
+ * systemone-langwatch-models, decisions-endpoint and langwatch-models-chat-responses (.feature).
  */
 import type { DataPrivacyApi, PiiCallInput } from "@langwatch/data-privacy-contract";
 import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import {
+  type InstantEvalBilledAs,
   type InstantEvalJudgeApi,
+  type InstantEvalJudgeCompletionAnswer,
   type InstantEvalJudgement,
   type InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
 import { generate } from "@langwatch/ksuid";
+import { nowEpochMs } from "@langwatch/time";
 import { z } from "zod";
 
+import { isLangwatchModelsKeyId } from "../rules/gateway-config-wire.rules.ts";
+import {
+  checkCompletion,
+  type CompletionWire,
+  completionDoorAnswerOf,
+} from "../rules/langwatch-models-completion-wire.rules.ts";
 import {
   checkDecisionsWire,
   decisionsAnswersOf,
@@ -47,17 +56,26 @@ import type {
 } from "./langwatch-models-payer.service.ts";
 
 /** The hosted operations the gateway posts to this door (ruling 1). */
-const LANGWATCH_MODELS_OPERATIONS = ["systemone", "decisions", "pii-detect", "pii-redact"] as const;
+const LANGWATCH_MODELS_OPERATIONS = [
+  "systemone",
+  "decisions",
+  "chat",
+  "responses",
+  "pii-detect",
+  "pii-redact",
+] as const;
 export type LangwatchModelsOperation = (typeof LANGWATCH_MODELS_OPERATIONS)[number];
 
 type LangwatchModelsDoorCollaborators = Readonly<{
   /** `routedSearchCall` is asked only for Instant with the routed flag on (ADR-190 decision 14). */
-  judge: Pick<InstantEvalJudgeApi, "judge" | "routedSearchCall">;
+  judge: Pick<InstantEvalJudgeApi, "judge" | "routedSearchCall" | "complete">;
   pii: Pick<DataPrivacyApi, "detectPii" | "redactPii">;
   /** Who pays for a System One or Decisions call (ADR-252); PII keeps its own Strict payer. */
   payer: Pick<LangwatchModelsPayerService, "paymentOf">;
   /** The routed Instant flag for the project within its organization. */
   isInstantRouted: (input: { organizationId: string; projectId: string }) => Promise<boolean>;
+  /** release_langwatch_models_api: a virtual key never reaches a model its organisation lacks. */
+  isModelsApiReleased: (input: { organizationId: string }) => Promise<boolean>;
 }>;
 
 /** One call's time at the door, payer read and judge together, under the gateway's 90 s wait. */
@@ -138,6 +156,9 @@ export class LangwatchModelsDoorService {
           return await this.systemOne(envelope.data);
         case "decisions":
           return await this.decisions(envelope.data);
+        case "chat":
+        case "responses":
+          return await this.completion({ wire: operation, envelope: envelope.data });
         case "pii-detect":
         case "pii-redact":
           return await this.pii({ operation, envelope: envelope.data });
@@ -214,6 +235,89 @@ export class LangwatchModelsDoorService {
     };
   }
 
+  /** A chat completion or Responses call in the caller's JSON schema, paid as System One is. */
+  private async completion({
+    wire,
+    envelope,
+  }: {
+    wire: CompletionWire;
+    envelope: Envelope;
+  }): Promise<LangwatchModelsDoorAnswer> {
+    const checked = checkCompletion({ wire, payload: envelope.payload });
+    if (checked.outcome === "refused") {
+      return refusal(checked.status, checked.code, checked.message);
+    }
+    const deadline = startDeadline(LANGWATCH_MODELS_DOOR_DEADLINE_MS);
+    try {
+      const paid = await this.paymentOf({ envelope, signal: deadline.signal });
+      if (paid.outcome === "refused") return paid.answer;
+      let answer: InstantEvalJudgeCompletionAnswer;
+      try {
+        answer = await this.collaborators.judge.complete({
+          ...(paid.billedAs ? { billedAs: paid.billedAs } : {}),
+          projectId: envelope.project_id,
+          job: checked.model.job,
+          spendModel: checked.model.id,
+          instructions: checked.instructions,
+          transcript: checked.transcript,
+          schema: checked.schema,
+          requestKey: getRequestKey({ operation: wire, envelope }),
+          signal: deadline.signal,
+          ...(checked.model.job === "instant"
+            ? {
+                isInstantRouted: await this.instantRouting.isFlagOn({
+                  organizationId: envelope.organization_id,
+                  projectId: envelope.project_id,
+                }),
+              }
+            : {}),
+        });
+      } catch (error) {
+        return stoppedAnswer(error);
+      }
+      return completionDoorAnswerOf({
+        wire,
+        model: checked.model,
+        answer,
+        id: generate("gateway").toString(),
+        createdAt: Math.floor(nowEpochMs() / 1000),
+      });
+    } finally {
+      deadline.stop();
+    }
+  }
+
+  /** Who pays, asked first; a failed or late read is an unreadable balance, never free. */
+  private async paymentOf({
+    envelope,
+    signal,
+  }: {
+    envelope: Envelope;
+    signal: AbortSignal;
+  }): Promise<
+    | Readonly<{ outcome: "refused"; answer: LangwatchModelsDoorAnswer }>
+    | Readonly<{ outcome: "paid"; billedAs?: InstantEvalBilledAs }>
+  > {
+    const released = await beforeDeadline({
+      promise: this.collaborators.isModelsApiReleased({ organizationId: envelope.organization_id }),
+      signal,
+    }).catch(() => undefined);
+    if (released !== true) return { outcome: "refused", answer: unreleasedAnswer(released) };
+    const payment = await beforeDeadline({
+      promise: this.collaborators.payer.paymentOf({ organizationId: envelope.organization_id }),
+      signal,
+    }).catch((): ModelCallPayment => ({ kind: "unreadable" }));
+    if (payment.kind === "refused") {
+      return { outcome: "refused", answer: publicRefusal(CREDITS_REFUSALS[payment.code]) };
+    }
+    if (payment.kind === "unreadable") {
+      return { outcome: "refused", answer: publicRefusal(BALANCE_UNREAD) };
+    }
+    return payment.kind === "paid"
+      ? { outcome: "paid", billedAs: "model_call" }
+      : { outcome: "paid" };
+  }
+
   /** One metered judgement: its verdicts and usage, or the answer a refusal or a stop earns. */
   private async judgeOnce({
     operation,
@@ -259,27 +363,21 @@ export class LangwatchModelsDoorService {
     questions: InstantEvalQuestion[];
     signal: AbortSignal;
   }): Promise<JudgedOnce> {
-    // A failed or late payer read is an unreadable balance: never free (ADR-252 decision 3).
-    const payment = await beforeDeadline({
-      promise: this.collaborators.payer.paymentOf({ organizationId: envelope.organization_id }),
-      signal,
-    }).catch((): ModelCallPayment => ({ kind: "unreadable" }));
-    if (payment.kind === "refused") {
-      return { outcome: "refused", answer: publicRefusal(CREDITS_REFUSALS[payment.code]) };
-    }
-    if (payment.kind === "unreadable") {
-      return { outcome: "refused", answer: publicRefusal(BALANCE_UNREAD) };
-    }
+    const paid = await this.paymentOf({ envelope, signal });
+    if (paid.outcome === "refused") return paid;
     let answered: Awaited<ReturnType<InstantEvalJudgeApi["judge"]>>;
     try {
       answered = await this.collaborators.judge.judge({
-        ...(payment.kind === "paid" ? { billedAs: "model_call" as const } : {}),
+        ...(paid.billedAs ? { billedAs: paid.billedAs } : {}),
         projectId: envelope.project_id,
         text,
         questions,
         requestKey: getRequestKey({ operation, envelope }),
         signal,
         spendModel: model.id,
+        ...(isLangwatchModelsKeyId(envelope.virtual_key_id)
+          ? {}
+          : { virtualKeyId: envelope.virtual_key_id }),
         ...(model.job === "evals" ? { route: { job: "llm_judge" } } : {}),
         ...(model.job === "instant"
           ? await this.instantRouting.routeOf({
@@ -386,6 +484,14 @@ async function beforeDeadline<T>({
   } finally {
     signal.removeEventListener("abort", onAbort);
   }
+}
+
+/** Release off: refused by name. Unread (late or failed): a retry, never a free call. */
+function unreleasedAnswer(released: false | undefined): LangwatchModelsDoorAnswer {
+  if (released === false) {
+    return refusal(400, "model_not_allowed", "LangWatch models are not on for this organisation");
+  }
+  return refusal(503, "hosted_service_unavailable", "LangWatch models could not be checked; retry");
 }
 
 function usageWireOf(usage: { characters: number; costUsd: number }) {

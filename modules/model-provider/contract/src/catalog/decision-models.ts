@@ -313,8 +313,7 @@ export const LANGWATCH_HOSTED_MODELS: readonly LangWatchHostedModel[] = [
     ...JUDGE_PREVIEW,
     aliases: [],
     job: "judge",
-    // Not until a public call can reach the scenario judge.
-    offeredOnGateway: false,
+    offeredOnGateway: true,
     listedPrice: JUDGE_LISTED_PRICE,
   },
   {

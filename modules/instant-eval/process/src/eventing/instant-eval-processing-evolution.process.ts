@@ -95,6 +95,7 @@ function instantEvalLatePageJudged({
   const late: InstantEvalLatePage = {
     page: data.page,
     inputTokens: data.inputTokens,
+    outputTokens: data.outputTokens,
     requests: data.requests,
     costNanoUsd: data.costNanoUsd,
     routedInputTokens: data.routedInputTokens,
@@ -210,6 +211,11 @@ export const handleInstantEvalRequested: EventHandler<
   // A redelivered request must not re-plan a run already under way: the
   // aggregate is the run, so anything past idle has already been planned.
   if (state.phase !== "idle") return instantEvalUnchanged(state);
+  // A request held back past the stall bound (a paused or drained queue) has
+  // already read as stalled to its caller, so it ends that way rather than start.
+  if (ctx.now - ctx.at >= INSTANT_EVAL_STALL_THRESHOLD_MS) {
+    return instantEvalStalled({ state, ctx, runId: data.runId });
+  }
 
   return instantEvalActive({
     state: { ...state, phase: "planning", routedCeilingNanoUsd: data.routedCeilingNanoUsd },
@@ -230,6 +236,8 @@ export const handleInstantEvalPlanned: EventHandler<
 > = (state, payload, ctx) => {
   const data = instantEvalProcessEventViewSchema.parse(payload);
   if (state.phase === "terminal") return instantEvalUnchanged(state);
+  if (instantEvalHasStalled({ state, ctx }))
+    return instantEvalStalled({ state, ctx, runId: data.runId });
   const refMs = instantEvalSchedulingRef(ctx);
 
   // A statement that matched nothing is a finished run, not a failed one: the
@@ -245,6 +253,7 @@ export const handleInstantEvalPlanned: EventHandler<
           outcome: "finished",
           errorCode: null,
           inputTokens: state.inputTokens,
+          outputTokens: state.outputTokens,
           requests: state.requests,
           costNanoUsd: state.costNanoUsd,
           routedInputTokens: state.routedInputTokens,
@@ -276,6 +285,7 @@ export const handleInstantEvalPlanned: EventHandler<
           outcome: "cancelled",
           errorCode: null,
           inputTokens: state.inputTokens,
+          outputTokens: state.outputTokens,
           requests: state.requests,
           costNanoUsd: state.costNanoUsd,
           routedInputTokens: state.routedInputTokens,
@@ -323,11 +333,16 @@ export const handleInstantEvalPageJudged: EventHandler<
     cursorSpanId: data.cursorSpanId,
     remaining: Math.max(0, state.remaining - data.rows),
     inputTokens: state.inputTokens + data.inputTokens,
+    outputTokens: state.outputTokens + data.outputTokens,
     requests: state.requests + data.requests,
     costNanoUsd: state.costNanoUsd + data.costNanoUsd,
     routedInputTokens: state.routedInputTokens + data.routedInputTokens,
     unbilledNanoUsd: state.unbilledNanoUsd + data.unbilledNanoUsd,
   };
+  // The page's spend is counted into the stall's finish, so it is billed once.
+  if (instantEvalHasStalled({ state, ctx })) {
+    return instantEvalStalled({ state: advanced, ctx, runId: data.runId });
+  }
 
   const isCancelling = state.phase === "cancelling";
   const isDone = !data.hasNextPage || advanced.remaining <= 0;
@@ -348,6 +363,7 @@ export const handleInstantEvalPageJudged: EventHandler<
             outcome: isCancelling ? "cancelled" : "finished",
             errorCode: null,
             inputTokens: advanced.inputTokens,
+            outputTokens: advanced.outputTokens,
             requests: advanced.requests,
             costNanoUsd: advanced.costNanoUsd,
             routedInputTokens: advanced.routedInputTokens,
@@ -402,6 +418,7 @@ export const handleInstantEvalPageFailed: EventHandler<
         outcome: "failed",
         errorCode: data.errorCode ?? "internal_error",
         inputTokens: state.inputTokens,
+        outputTokens: state.outputTokens,
         requests: state.requests,
         costNanoUsd: state.costNanoUsd,
         routedInputTokens: state.routedInputTokens,
@@ -513,6 +530,7 @@ export const instantEvalWake: WakeHandler<InstantEvalProcessState, InstantEvalIn
           outcome: "cancelled",
           errorCode: null,
           inputTokens: state.inputTokens,
+          outputTokens: state.outputTokens,
           requests: state.requests,
           costNanoUsd: state.costNanoUsd,
           routedInputTokens: state.routedInputTokens,
@@ -525,8 +543,35 @@ export const instantEvalWake: WakeHandler<InstantEvalProcessState, InstantEvalIn
     return { state, nextWakeAt: state.lastActivityAtMs + INSTANT_EVAL_STALL_THRESHOLD_MS };
   }
 
-  // The stall is recorded as a durable outcome rather than derived at read
-  // time, so a run that stopped says so instead of reading as still running.
+  return instantEvalStalled({ state, ctx, runId });
+};
+
+/** Activity past the stall bound: callers already read the run as stalled. */
+function instantEvalHasStalled({
+  state,
+  ctx,
+}: {
+  state: InstantEvalProcessState;
+  ctx: InstantEvalContext;
+}): boolean {
+  return (
+    state.phase !== "idle" && ctx.now - state.lastActivityAtMs >= INSTANT_EVAL_STALL_THRESHOLD_MS
+  );
+}
+
+/**
+ * The stall as a durable outcome, so a run that stopped says so instead of
+ * reading as still running once its commands flow again.
+ */
+function instantEvalStalled({
+  state,
+  ctx,
+  runId,
+}: {
+  state: InstantEvalProcessState;
+  ctx: InstantEvalContext;
+  runId: string;
+}): ProcessEvolution<InstantEvalProcessState> {
   return {
     state: { ...state, phase: "terminal" },
     nextWakeAt: null,
@@ -537,13 +582,14 @@ export const instantEvalWake: WakeHandler<InstantEvalProcessState, InstantEvalIn
         outcome: "failed",
         errorCode: "instant_eval_stalled",
         inputTokens: state.inputTokens,
+        outputTokens: state.outputTokens,
         requests: state.requests,
         costNanoUsd: state.costNanoUsd,
         routedInputTokens: state.routedInputTokens,
       }),
     ],
   };
-};
+}
 
 /**
  * The view of an event the process is given: ids, counts and nothing else.
@@ -568,6 +614,7 @@ export function buildInstantEvalProcessEventView(
     failed: number("failed"),
     skipped: number("skipped"),
     inputTokens: number("inputTokens"),
+    outputTokens: number("outputTokens"),
     requests: number("requests"),
     costNanoUsd: number("costNanoUsd"),
     routedInputTokens: number("routedInputTokens"),

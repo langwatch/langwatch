@@ -294,6 +294,7 @@ describe.skipIf(!enabled)("the spend record of an Instant Eval outcome (real Cli
               : null,
         },
         recordPricedSpend: (input) => protocol.recordPricedSpend(input),
+        principalOfKey: async () => null,
       });
       const first = judgeFact({
         requestId: `instantevaljudge_a-${run}`,

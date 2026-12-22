@@ -65,6 +65,13 @@ Feature: Monitor service boundary
     When a project reads enabled ON_MESSAGE monitors
     Then only that project's enabled ON_MESSAGE monitors are returned
 
+  @integration
+  Scenario: The project's online evaluations are listed by name in natural order
+    Given online evaluations named "10. Tone", "9. Toxicity", two named "2. Faithfulness", "Relevancy" and "relevancy"
+    When the project's online evaluations are listed, on Postgres and on the memory twin
+    Then they come back by name ignoring case, numbers compared as numbers: "2.", "9.", "10.", then "Relevancy"
+    And names equal when case is ignored come back by id, so the list keeps one order on every load
+
   @unit
   Scenario: The project's monitor list carries a pinned monitor's evaluator at its label
     Given a monitor pinned to a label of its evaluator

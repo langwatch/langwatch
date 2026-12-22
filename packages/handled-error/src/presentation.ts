@@ -1396,6 +1396,11 @@ const presentations = {
     title: "This evaluator's workflow isn't published",
     describe: () => "Publish the workflow, then update the evaluator to its version.",
   },
+  evaluator_workflow_changed: {
+    // Raised when a pin change finds the evaluator on another workflow than the one read.
+    title: "This evaluator now uses another workflow",
+    describe: () => "Reopen the evaluator, then choose its version again.",
+  },
   evaluator_workflow_version_not_published: {
     // Raised when "Use version N" names a version the workflow no longer publishes.
     title: "The workflow publishes another version now",
@@ -3322,6 +3327,11 @@ const presentations = {
     describe: () =>
       "The evaluation ran, but its result could not be recorded just now. Send the same request again in a few seconds.",
   },
+  evaluation_response_timeout: {
+    title: "The judge took too long to answer",
+    describe: () =>
+      "The judge did not finish before a plain JSON request had to close. The judge keeps going, and its result may still be recorded. To wait for the grade, send Accept: text/event-stream, or grade traces with online evaluations.",
+  },
   evaluation_trace_not_evaluatable: {
     title: "This trace cannot be evaluated",
     describe: () =>
@@ -3650,7 +3660,7 @@ const presentations = {
   },
   staff_access_rate_limited: {
     title: "Too many access requests",
-    describe: () => "An agent may make five access requests an hour.",
+    describe: () => "An agent may make fifteen access requests an hour.",
   },
   request_not_pending: {
     title: "This request was already decided",
@@ -4747,6 +4757,11 @@ const presentations = {
     describe: () =>
       "Your model provider refused the key for this project's Instant Evals model, or it has none. Check it in Settings > Model Providers.",
   },
+  instant_eval_decision_model_not_found: {
+    title: "The Instant Evals model wasn't found",
+    describe: () =>
+      "Your model provider could not find the model or deployment set for this project's Instant Evals. Check its name in Settings > Model Providers.",
+  },
   instant_eval_estimate_unavailable: {
     title: "We couldn't work out the size of this run",
     describe: () => "The estimate failed on our side. Try again, or start the run without one.",
@@ -4850,6 +4865,11 @@ const presentations = {
     title: "The judgement couldn't be recorded",
     describe: () =>
       "The judgement was made, but we couldn't record it right now. Try again in a moment.",
+  },
+  instant_eval_stalled: {
+    title: "This Instant Eval stopped before it finished",
+    describe: () =>
+      "Its judgements stopped arriving, so we ended it. What was judged is kept. Retry it to judge the rest.",
   },
   impersonation_cannot_change_credentials: {
     // A deliberate denial, like the admin-to-admin impersonation one: how an
