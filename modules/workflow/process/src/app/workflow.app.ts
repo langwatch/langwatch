@@ -1212,7 +1212,11 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     principal: WorkflowRunPrincipal;
   }): Promise<StudioClientEvent> {
     try {
-      return await this.prepareStudioEvent(input);
+      // The studio resends a run whose key is still pending, so the server answers at once.
+      return await this.#infrastructure.workflows.prepareStudioEvent({
+        ...input,
+        waitForPendingGrant: false,
+      });
     } catch (error) {
       if (isCallerFixable(error)) throw error;
       logger.error({ error, projectId: input.projectId }, "error");

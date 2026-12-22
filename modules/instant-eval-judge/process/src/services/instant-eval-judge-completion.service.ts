@@ -98,13 +98,14 @@ export class InstantEvalJudgeCompletionService {
     call: InstantEvalJudgeCompletionCall;
     fit: Fitted;
   }): Promise<InstantEvalJudgeCompletionAnswer> {
-    const { projectId, transcript, requestKey, signal, spendModel, billedAs } = call;
+    const { projectId, transcript, requestKey, signal, spendModel, billedAs, virtualKeyId } = call;
     const answered = await this.deps.judge.judge({
       projectId,
       text: transcript,
       questions: [fit.question],
       spendModel,
       ...(requestKey ? { requestKey } : {}),
+      ...(virtualKeyId ? { virtualKeyId } : {}),
       ...(signal ? { signal } : {}),
       ...(billedAs ? { billedAs } : {}),
       ...this.fittedRouteOf({ call, fit }),
@@ -292,7 +293,7 @@ export class InstantEvalJudgeCompletionService {
     hold: InstantEvalJudgeCallHoldService | undefined;
   }): Promise<number> {
     if (!isInstantEvalSpendBillable(spend)) return 0;
-    const { projectId, requestKey, spendModel, billedAs } = call;
+    const { projectId, requestKey, spendModel, billedAs, virtualKeyId } = call;
     return this.deps.judge.priceAndRecord({
       organizationId,
       projectId,
@@ -302,6 +303,7 @@ export class InstantEvalJudgeCompletionService {
       spendModel,
       requests: 1,
       ...(billedAs ? { billedAs } : {}),
+      ...(virtualKeyId ? { virtualKeyId } : {}),
       ...(hold
         ? { holdId: hold.id, beforeRecord: (priceUsd: number) => hold.finish({ priceUsd }) }
         : {}),

@@ -162,7 +162,7 @@ describe("TopicMoveService with two passes on one project", () => {
 
     /** @scenario "An evaluation a member turned into another kind is no default and gets no history" */
     it("finishes as changed when a member changed the evaluation before it was marked", async () => {
-      const h = harness({ backfillFlag: "off", traces: [assigned("trace_a", "topic_billing", 1)] });
+      const h = harness({ traces: [assigned("trace_a", "topic_billing", 1)] });
       unmarkedRow(h);
       h.addMonitor(moveMonitor({ checkType: "langevals/exact_match" }));
 

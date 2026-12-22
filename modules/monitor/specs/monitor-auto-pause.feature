@@ -80,3 +80,16 @@ Feature: A monitor whose evaluations mostly fail pauses itself
     When its results page renders
     Then it shows that the evaluation paused itself, with the reason
     And a button turns the evaluation back on
+
+  @integration
+  Scenario: The monitor list says a monitor paused because its free evals are used up
+    Given a monitor that paused itself because the organization's free Instant Evals are used up
+    When the online evaluations list renders
+    Then its row shows "Paused: free evals used up" instead of "Paused automatically"
+
+  @integration
+  Scenario: The online evaluation page offers to upgrade when the free evals are used up
+    Given a monitor that paused itself because the organization's free Instant Evals are used up
+    When its results page renders
+    Then the notice reads "Paused: your free Instant Evals budget is used up" and says why
+    And an "Upgrade plan" button opens Plan & billing, next to "Turn back on"
