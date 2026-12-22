@@ -18,7 +18,6 @@ import {
   type InstantEvalRowKey,
 } from "./instant-eval-row-keys.rules.ts";
 
-/** What stopped a page, when something did. */
 /** A page that judged nothing, which is also what a cancelled run answers. */
 export const EMPTY_INSTANT_EVAL_PAGE: InstantEvalPageOutcome = {
   rows: 0,
@@ -36,6 +35,7 @@ export const EMPTY_INSTANT_EVAL_PAGE: InstantEvalPageOutcome = {
   hasNextPage: false,
 };
 
+/** What stopped a page, when something did. */
 export type InstantEvalPageStop = "cancelled" | "deadline";
 
 /**
