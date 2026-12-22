@@ -186,6 +186,12 @@ Feature: Evaluation service boundary
     And the reachable tenant's run reads "[redacted]" in place of the key
 
   @integration
+  Scenario: The stored-error cleanup's newer version keeps every other column of the row
+    Given a leaked evaluation run with every column filled
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then the run's newer version differs from it only in its error texts and its version
+
+  @integration
   Scenario: The stored-error cleanup rewrites an error text larger than a request URL may carry
     Given a leaked evaluation run whose error text is over a megabyte long
     When the background step "evaluation:redact-stored-evaluator-errors" runs

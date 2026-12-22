@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import {
+  filledTestRow,
   privateRouteOrgId,
   routedTestQueryClient,
   vendorQueryClient,
@@ -267,6 +268,42 @@ describe("given stored evaluation runs whose errors quote a provider key", () =>
 
     await expect(rewrite).rejects.toMatchObject({ name: "AbortError" });
     expect((await latest("eval_cancelled"))!.Error).toBe(LEAKED);
+  });
+
+  /** @scenario "The stored-error cleanup's newer version keeps every other column of the row" */
+  it("carries every other column of a fully filled row into its newer version", async () => {
+    const stored = async () => {
+      const result = await ch.query({
+        query: `
+          SELECT * EXCEPT (Error, ErrorDetails, LastAttemptError, Details, UpdatedAt)
+          FROM evaluation_runs FINAL
+          WHERE TenantId = {tenantId:String} AND EvaluationId = {key:String}
+        `,
+        query_params: { tenantId: TENANT, key: "eval_full" },
+        format: "JSONEachRow",
+      });
+      return (await result.json()) as Record<string, unknown>[];
+    };
+    await ch.insert({
+      table: "evaluation_runs",
+      format: "JSONEachRow",
+      values: [
+        await filledTestRow({
+          client: ch,
+          table: "evaluation_runs",
+          at: time(0),
+          overrides: run("eval_full", { Error: LEAKED }),
+        }),
+      ],
+      clickhouse_settings: { async_insert: 0 },
+    });
+    const before = await stored();
+
+    const report = await sweep(false, []);
+
+    expect(report.rowsRewritten).toBeGreaterThan(0);
+    expect(before).toHaveLength(1);
+    expect(await stored()).toEqual(before);
   });
 
   /** @scenario "The stored-error cleanup rewrites an error text larger than a request URL may carry" */

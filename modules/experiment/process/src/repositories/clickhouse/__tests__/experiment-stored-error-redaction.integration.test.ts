@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import {
+  filledTestRow,
   privateRouteOrgId,
   routedTestQueryClient,
   vendorQueryClient,
@@ -333,6 +334,47 @@ describe("given stored experiment results whose errors quote a provider key", ()
       format: "JSONEachRow",
     });
     expect(await rows.json()).toEqual([{ n: "0" }]);
+  });
+
+  /** @scenario "The stored-error cleanup's newer version keeps every other column of the row" */
+  it("carries every other column of a fully filled row into its newer version", async () => {
+    const stored = async () => {
+      const result = await ch.query({
+        query: `
+          SELECT * EXCEPT (TargetError, EvaluationDetails, OccurredAt)
+          FROM experiment_run_items FINAL
+          WHERE TenantId = {tenantId:String} AND RunId = 'run_1' AND ProjectionId = {key:String}
+        `,
+        query_params: { tenantId: TENANT, key: "target_full" },
+        format: "JSONEachRow",
+      });
+      return (await result.json()) as Record<string, unknown>[];
+    };
+    await ch.insert({
+      table: "experiment_run_items",
+      format: "JSONEachRow",
+      values: [
+        await filledTestRow({
+          client: ch,
+          table: "experiment_run_items",
+          at: time(0),
+          overrides: item("target_full", {
+            RunId: "run_1",
+            ResultType: "target",
+            EvaluationStatus: "",
+            TargetError: LEAKED,
+          }),
+        }),
+      ],
+      clickhouse_settings: { async_insert: 0 },
+    });
+    const before = await stored();
+
+    const report = await sweep(false, []);
+
+    expect(report.rowsRewritten).toBeGreaterThan(0);
+    expect(before).toHaveLength(1);
+    expect(await stored()).toEqual(before);
   });
 
   /** @scenario "The stored-error cleanup rewrites an error text larger than a request URL may carry" */

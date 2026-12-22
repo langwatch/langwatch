@@ -43,6 +43,12 @@ Feature: Scenario runs keep no key text in their errors
     And the reachable tenant's run reads "[redacted]" in place of the key
 
   @integration
+  Scenario: The stored-error cleanup's newer version keeps every other column of the row
+    Given a leaked scenario run with every column filled
+    When the background step "scenario:redact-stored-evaluator-errors" runs
+    Then the run's newer version differs from it only in its error texts and its version
+
+  @integration
   Scenario: The stored-error cleanup rewrites an error text larger than a request URL may carry
     Given a leaked scenario run whose error text is over a megabyte long
     When the background step "scenario:redact-stored-evaluator-errors" runs
