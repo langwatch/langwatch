@@ -6,7 +6,7 @@
  */
 import type { EvaluationRunData } from "@langwatch/evaluation-contract";
 import { deriveMonitorMatchPlan, type MonitorEndRule } from "@langwatch/monitor-contract";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EvaluationConversationMarkService } from "../features/execution/services/evaluation-conversation-mark.service.ts";
 import { MemoryEvaluationConversationMarkRepository } from "../repositories/memory/memory.evaluation-conversation-mark.repository.ts";
@@ -186,16 +186,19 @@ describe("a conversation-level online evaluation", () => {
   });
 
   describe("when the micro-batch queue refuses the quiet end", () => {
+    let harness: ReturnType<typeof matchHarness>;
+
+    beforeEach(() => {
+      harness = matchHarness({ withMicrobatch: true, conversationMarks: markOver().service });
+      vi.spyOn(harness.queue, "enqueue").mockResolvedValue("full");
+    });
+
     /** @scenario "A quiet end the full queue refuses is judged by its thread command" */
     it("judges the end on the thread path, on its preconditions", async () => {
-      const marks = markOver();
-      const harness = matchHarness({ withMicrobatch: true, conversationMarks: marks.service });
-      vi.spyOn(harness.queue, "enqueue").mockResolvedValue("full");
-      const monitor = conversationMonitor({ endRule: QUIET_ONLY });
       const command = { threadId: CONVERSATION, threadIdleTimeout: QUIET_SECONDS };
 
       const first = await prepare({
-        monitor,
+        monitor: conversationMonitor({ endRule: QUIET_ONLY }),
         harness,
         attempt: 1,
         overrides: command,
@@ -219,10 +222,6 @@ describe("a conversation-level online evaluation", () => {
 
     /** @scenario "A quiet end the full queue refuses is judged by its thread command" */
     it("drops a per-trace end check, leaving the end to the thread command", async () => {
-      const marks = markOver();
-      const harness = matchHarness({ withMicrobatch: true, conversationMarks: marks.service });
-      vi.spyOn(harness.queue, "enqueue").mockResolvedValue("full");
-
       const { deps } = await prepare({
         monitor: conversationMonitor({ endRule: QUIET_ONLY }),
         harness,

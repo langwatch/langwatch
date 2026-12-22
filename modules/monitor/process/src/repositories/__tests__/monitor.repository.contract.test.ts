@@ -516,6 +516,51 @@ function contractCases(backend: Backend): void {
         slug: written.slug,
       });
     });
+
+    /** @scenario "The move's write on Postgres keeps everything else and refuses a stale revision" */
+    it("writes the query-only mark only on a row that has a query, keeping updatedAt", async () => {
+      const MARK = [{ field: "traces.error", rule: "is", value: "query_only" }];
+      const withQuery = await backend.repository().create(creation());
+      const without = await backend.repository().create(creation());
+      const statement = "SELECT TraceId FROM traces WHERE TraceName = 'checkout'";
+      await backend.repository().recordMove({
+        id: withQuery.id,
+        projectId: backend.projectId(),
+        revision: fromDate(withQuery.updatedAt),
+        readCheckType: withQuery.checkType,
+        checkType: withQuery.checkType,
+        query: { statement, matchPlan: STORED_PLAN, endRule: null },
+      });
+      const mark = (row: typeof withQuery) =>
+        backend.repository().recordMove({
+          id: row.id,
+          projectId: backend.projectId(),
+          revision: fromDate(row.updatedAt),
+          readCheckType: row.checkType,
+          checkType: row.checkType,
+          queryOnlyPreconditions: MARK,
+        });
+
+      expect([await mark(withQuery), await mark(without)]).toEqual([true, false]);
+      const marked = await backend
+        .repository()
+        .findById({ id: withQuery.id, projectId: backend.projectId() });
+      expect(marked).toMatchObject({ preconditions: MARK, query: statement });
+      expect(marked?.updatedAt).toEqual(withQuery.updatedAt);
+    });
+
+    /** @scenario "The move's write on Postgres keeps everything else and refuses a stale revision" */
+    it("refuses an update whose read query is no longer the stored one", async () => {
+      const input = creation();
+      await backend.repository().create(input);
+
+      await expect(
+        backend.repository().update({ ...input, readQuery: "SELECT TraceId FROM traces" }),
+      ).rejects.toMatchObject({ code: "monitor_not_found" });
+      await expect(
+        backend.repository().update({ ...input, name: "Saved", readQuery: null }),
+      ).resolves.toMatchObject({ name: "Saved" });
+    });
   });
 
   describe("when an experiment is published as a monitor twice", () => {

@@ -70,8 +70,10 @@ describe("a trace-level monitor with a stored match plan", () => {
           harness,
         });
 
-        expect(deps.evaluations.executeForTrace).toHaveBeenCalledTimes(flag ? 1 : 0);
-        expect(events).toEqual(flag ? expect.any(Array) : [PRECONDITIONS_UNMET]);
+        expect({
+          judged: deps.evaluations.executeForTrace.mock.calls.length,
+          skipped: flag ? [] : events,
+        }).toEqual({ judged: flag ? 1 : 0, skipped: flag ? [] : [PRECONDITIONS_UNMET] });
       },
     );
 
@@ -152,13 +154,21 @@ describe("a trace-level monitor with a stored match plan", () => {
           withMicrobatch: true,
           summary: { ...SUMMARY, computedInput: "hello there" },
         });
+        const textSearch = call(
+          "greater",
+          call("positionCaseInsensitive", column("CapturedInput"), literal("hello")),
+          { kind: "literal", value: 0 },
+        );
         const { deps } = await prepare({
           monitor: queryMonitor({
-            plan: planOf([CHANNEL_WEB]),
+            plan: planOf(
+              [textSearch],
+              [{ text: "CapturedInput", alias: "question", appFunction: null }],
+            ),
             preconditions: [{ field: "input", rule: "contains", value }],
           }),
           harness,
-          overrides: { microbatch: { variables: null } },
+          overrides: { microbatch: { variables: { question: "hello there" } } },
         });
         return deps.evaluations.executeForTrace.mock.calls.length;
       };

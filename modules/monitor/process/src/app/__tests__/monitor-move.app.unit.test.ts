@@ -287,9 +287,9 @@ describe("an evaluation written with a query the old path cannot judge", () => {
       get(target, property) {
         const value: unknown = Reflect.get(target, property);
         if (typeof value !== "function") return value;
-        if (property !== "getAllByIds") return value.bind(target);
-        return async (input: Parameters<MemoryMonitorRepository["getAllByIds"]>[0]) => {
-          const rows = await target.getAllByIds(input);
+        if (property !== "findAllByIds") return value.bind(target);
+        return async (input: { monitorIds: string[]; projectId: string }) => {
+          const rows = await target.findAllByIds(input);
           if (staleReads-- <= 0) return rows;
           return rows.map((row) => ({ ...row, query: "SELECT TraceId FROM traces" }));
         };

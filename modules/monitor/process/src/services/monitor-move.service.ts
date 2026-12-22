@@ -53,7 +53,7 @@ function evaluatorTypeOr(input: { version: Evaluator; fallback: string }): strin
 /**
  * Moves an organization's online evaluations onto LangWatch engines and onto the every-trace or
  * every-conversation query, the preconditions applied after it. Never touches enabled, mappings,
- * sample or parameters, nor preconditions beyond the query-only mark; a second pass changes nothing.
+ * sample or parameters, nor preconditions beyond the query-only mark; a second pass is a no-op.
  * @see modules/monitor/specs/monitor-move-to-queries.feature
  */
 export class MonitorMoveService {

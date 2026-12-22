@@ -333,7 +333,7 @@ export class MonitorModule implements MonitorApi {
     // The query-only mark reads the query this write keeps, so the write holds to it (ADR-271).
     const keepsQuery = existing && columns.query === undefined;
     try {
-      return this.#asReaderSees(
+      return await this.#asReaderSees(
         await this.#monitors.update({
           ...input,
           ...columns,

@@ -60,9 +60,8 @@ export interface MonitorRepository {
   }): Promise<boolean>;
   /**
    * The upgrade move's write on a monitor still at `revision` (its `updatedAt`), which it keeps:
-   * the check type, and a query with its plan and end rule (and preconditions after it) only where
-   * none is stored, or the query-only mark on a row that has its own query. False when it is gone,
-   * was changed since, got a query, or was moved meanwhile.
+   * the check type, a query with its plan and end rule where none is stored, or the query-only
+   * mark where one is. False when it is gone, was changed since, or got a query meanwhile.
    */
   recordMove(input: {
     id: string;

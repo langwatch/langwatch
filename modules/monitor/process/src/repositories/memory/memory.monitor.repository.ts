@@ -347,6 +347,15 @@ export class MemoryMonitorRepository implements MonitorRepository {
     return true;
   }
 
+  /** The row, refused like a missing one when it no longer holds the query the caller read. */
+  #requireWithQuery(input: { id: string; projectId: string; readQuery?: string | null }) {
+    const row = this.#require(input);
+    if (input.readQuery !== undefined && (row.query ?? null) !== input.readQuery) {
+      throw new MonitorNotFoundError(input.id);
+    }
+    return row;
+  }
+
   async update(
     input: MonitorUpdateInput & {
       slug: string;
@@ -358,10 +367,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       readQuery?: string | null;
     },
   ): Promise<Monitor> {
-    const row = this.#require(input);
-    if (input.readQuery !== undefined && (row.query ?? null) !== input.readQuery) {
-      throw new MonitorNotFoundError(input.id);
-    }
+    const row = this.#requireWithQuery(input);
 
     Object.assign(row, {
       name: input.name,
