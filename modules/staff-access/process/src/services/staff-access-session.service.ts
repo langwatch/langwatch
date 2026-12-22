@@ -44,7 +44,7 @@ const SWEEP_BATCH = 100;
 type SessionDeps = Readonly<{
   requests: StaffAccessRequestRepository;
   requesters: StaffAccessRequesterService;
-  apiKeys: Pick<ApiKeyApi, "revokeStaffAccessKey">;
+  apiKeys: Pick<ApiKeyApi, "revokeStaffAccessKey" | "revokeSystemManagedKey">;
   auditLog: Pick<AuditLogApi, "record" | "hasRecordedSince">;
   users: Pick<UserApi, "findById">;
   /** The names of the organizations a feature flag request names, for its page. */
@@ -269,6 +269,14 @@ export class StaffAccessSessionService {
   private async auditEnd({ row, at }: { row: StaffAccessRequestRow; at: Instant }): Promise<void> {
     if (row.revokedAt !== null && row.apiKeyId) {
       await this.deps.apiKeys.revokeStaffAccessKey({ apiKeyId: row.apiKeyId });
+    }
+    if (row.revokedAt !== null && row.organizationId) {
+      for (const apiKeyId of row.projectApiKeyIds) {
+        await this.deps.apiKeys.revokeSystemManagedKey({
+          apiKeyId,
+          organizationId: row.organizationId,
+        });
+      }
     }
     if (await this.customerSawApproval({ row })) {
       await this.recordEnd({

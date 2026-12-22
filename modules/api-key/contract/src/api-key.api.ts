@@ -16,6 +16,7 @@ import type { CliSessionRevocationCause } from "./api-key.revocation-cause.ts";
 import type { MintAgentSandboxKeyInput, MintRunKeyInput } from "./api-key.run-key.ts";
 import type {
   MintStaffAccessKeyInput,
+  MintStaffProjectKeyInput,
   RevokeStaffAccessKeyInput,
   StaffAccessKeyMinted,
 } from "./api-key.staff-access.ts";
@@ -201,6 +202,12 @@ export interface ApiKeyApi {
    * bags at organization scope, expiring within the hour. Refuses any other permission.
    */
   mintStaffAccessKey(input: MintStaffAccessKeyInput): Promise<StaffAccessKeyMinted>;
+  /**
+   * A temporary project key an approved staff agent runs an experiment with (ADR-202): ownerless,
+   * restricted to the staff project bag in one project of the organization, expiring within the
+   * hour. Refuses a project outside the organization.
+   */
+  mintStaffProjectKey(input: MintStaffProjectKeyInput): Promise<StaffAccessKeyMinted>;
   /** Revokes a staff access key and forgets its cached answer. Idempotent; silent on other keys. */
   revokeStaffAccessKey(input: RevokeStaffAccessKeyInput): Promise<void>;
   /**

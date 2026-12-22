@@ -8,11 +8,13 @@ import { randomUUID } from "node:crypto";
 
 import {
   LANGY_SESSION_API_KEY_NAME,
+  STAFF_PROJECT_KEY_NAME,
   STAFF_READ_KEY_NAME,
   STAFF_SUPPORT_KEY_NAME,
   type ResolvedApiKeyCredential,
 } from "@langwatch/api-key-contract";
 import {
+  STAFF_PROJECT_KEY_PERMISSIONS,
   STAFF_READER_CONTENT_PERMISSIONS,
   STAFF_READER_METADATA_PERMISSIONS,
   STAFF_SUPPORT_WRITE_PERMISSIONS,
@@ -51,6 +53,7 @@ describe.skipIf(!DB_URL)("staff access keys on Postgres", () => {
   const prisma = connection.client;
   let organizationId: string;
   let projectId: string;
+  const personalProjectId = `personal-${ns}`;
   let app: ApiKeyModule;
   const attachBindings = vi.fn<AuthzApi["attachBindings"]>(async ({ bindings }) => ({
     attached: bindings.map((binding) => binding.bindingId),
@@ -138,8 +141,20 @@ describe.skipIf(!DB_URL)("staff access keys on Postgres", () => {
               kind: "application",
               team: { id: team.id, organizationId },
             }),
-          findIdentity: async (id: string) =>
-            id === project.id
+          findIdentity: async (id: string) => {
+            if (id === personalProjectId) {
+              return {
+                id,
+                name: "Personal",
+                slug: "personal",
+                teamId: team.id,
+                organizationId,
+                isPersonal: true,
+                ownerUserId: "user_member",
+                kind: "application",
+              };
+            }
+            return id === project.id
               ? {
                   id,
                   name: project.name,
@@ -150,7 +165,8 @@ describe.skipIf(!DB_URL)("staff access keys on Postgres", () => {
                   ownerUserId: null,
                   kind: "application",
                 }
-              : null,
+              : null;
+          },
         }),
       },
       secrets: resolver.scopeTo("api-key", Object.values(ApiKeyModule.secrets)),
@@ -249,9 +265,73 @@ describe.skipIf(!DB_URL)("staff access keys on Postgres", () => {
     });
   });
 
+  describe("when a temporary project key is minted", () => {
+    /** @scenario "The temporary project key is bound to one project and expires within the hour" */
+    it("is ownerless, system-managed, restricted to the project bag in one project and hidden", async () => {
+      attachBindings.mockClear();
+      defineRole.mockClear();
+      const minted = await app.mintStaffProjectKey({
+        organizationId,
+        projectId,
+        expiresAt: inAnHour(),
+        staffCallId: "staffreq_1/staffevent_1",
+      });
+
+      const row = await prisma.apiKey.findUniqueOrThrow({ where: { id: minted.apiKeyId } });
+      expect(row).toMatchObject({
+        name: STAFF_PROJECT_KEY_NAME,
+        description: expect.stringContaining("staff call staffreq_1/staffevent_1"),
+        userId: null,
+        createdByUserId: null,
+        isSystemManaged: true,
+        permissionMode: "restricted",
+        organizationId,
+        revokedAt: null,
+      });
+      expect(row.expiresAt!.getTime()).toBeLessThanOrEqual(Date.now() + HOUR_MS);
+      const attached = attachBindings.mock.calls.flatMap(([input]) => input.bindings);
+      expect(attached.map(({ scopeType, scopeId }) => [scopeType, scopeId])).toEqual([
+        ["PROJECT", projectId],
+      ]);
+      expect(defineRole.mock.calls.map(([input]) => input.permissions)).toEqual([
+        [...STAFF_PROJECT_KEY_PERMISSIONS].toSorted(),
+      ]);
+      expect(await app.listAll({ organizationId })).toEqual([]);
+      const resolved = await app.findResolvedToken({ token: minted.token, projectId });
+      expect(resolved).toMatchObject({ type: "apiKey", userId: null });
+      expect(resolved).not.toMatchObject({ isStaffAccessKey: true });
+    });
+
+    /** @scenario "The temporary project key is bound to one project and expires within the hour" */
+    it("refuses a key that would outlive the hour or is already expired", async () => {
+      for (const expiresAt of [new Date(Date.now() + HOUR_MS + 1000), new Date(Date.now() - 1)]) {
+        await expect(
+          app.mintStaffProjectKey({ organizationId, projectId, expiresAt, staffCallId: "r/e" }),
+        ).rejects.toMatchObject({ code: "api_key_scope_violation" });
+      }
+    });
+  });
+
+  describe("when a temporary project key names a project it may not reach", () => {
+    /** @scenario "The temporary project key is bound to one project and expires within the hour" */
+    it("refuses a personal workspace and a project outside the organization", async () => {
+      for (const id of [personalProjectId, "project_elsewhere"]) {
+        await expect(
+          app.mintStaffProjectKey({
+            organizationId,
+            projectId: id,
+            expiresAt: inAnHour(),
+            staffCallId: "r/e",
+          }),
+        ).rejects.toMatchObject({ code: "api_key_scope_violation" });
+      }
+    });
+  });
+
   describe("when a customer names a key like a staff key", () => {
+    /** @scenario "A customer cannot name a key like the temporary project key" */
     it("refuses the reserved name", async () => {
-      for (const name of [STAFF_SUPPORT_KEY_NAME, STAFF_READ_KEY_NAME]) {
+      for (const name of [STAFF_SUPPORT_KEY_NAME, STAFF_READ_KEY_NAME, STAFF_PROJECT_KEY_NAME]) {
         await expect(
           app.create({
             name,

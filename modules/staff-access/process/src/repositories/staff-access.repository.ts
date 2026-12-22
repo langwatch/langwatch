@@ -70,6 +70,8 @@ export type StaffAccessRequestRow = Readonly<{
   redeemedAt: Instant | null;
   pinnedIp: string | null;
   apiKeyId: string | null;
+  /** The temporary project keys this session's calls minted; revoked with the session. */
+  projectApiKeyIds: string[];
   hashedOpsToken: string | null;
   opsTokenLookupId: string | null;
   accessExpiresAt: Instant | null;
@@ -191,6 +193,8 @@ export interface StaffAccessRequestRepository {
     hashedOpsToken: string | null;
     opsTokenLookupId: string | null;
   }): Promise<void>;
+  /** Appends one minted project key id to the session, whatever its state. */
+  attachProjectApiKey(input: { id: string; apiKeyId: string }): Promise<void>;
   /**
    * pending, approving, approved or redeemed -> revoked, once. False once the hour ran out: the
    * sweep records a natural end. The end audit is marked separately, after its row is written.

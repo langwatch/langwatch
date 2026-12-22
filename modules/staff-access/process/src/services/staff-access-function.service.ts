@@ -128,7 +128,16 @@ export class StaffAccessFunctionService {
         input: parsed.data,
         organizationId,
         at: startedAt,
-        call: { requestId: row.id, approverUserId: row.ownerUserId, eventId, signal },
+        call: {
+          requestId: row.id,
+          approverUserId: row.ownerUserId,
+          eventId,
+          signal,
+          scopes: row.scopes as StaffAccessScope[],
+          spendApproved: row.spendApproved,
+          accessExpiresAt: row.accessExpiresAt,
+          isSessionLive: () => this.isSessionLive({ requestId: row.id }),
+        },
       });
       const output = STAFF_ACCESS_FUNCTIONS[name].output.parse(raw) as unknown;
       const rows = rowCountOf(output);
@@ -145,6 +154,11 @@ export class StaffAccessFunctionService {
       this.deps.refusals.markWritten(error);
       throw error;
     }
+  }
+
+  private async isSessionLive({ requestId }: { requestId: string }): Promise<boolean> {
+    const [current] = await this.deps.requests.findById({ id: requestId });
+    return current?.status === "redeemed" && current.revokedAt === null;
   }
 
   /** A write function's call in the organization's own audit log, before it runs (ADR-202). */

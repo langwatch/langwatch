@@ -8827,6 +8827,8 @@ model StaffAccessRequest {
   redeemedAt           DateTime?
   pinnedIp             String?
   apiKeyId             String?   @unique
+  /// The temporary project keys the session's calls minted (ADR-202); revoked with the session.
+  projectApiKeyIds     String[]  @default([])
   hashedOpsToken       String?
   opsTokenLookupId     String?   @unique
   accessExpiresAt      DateTime?
