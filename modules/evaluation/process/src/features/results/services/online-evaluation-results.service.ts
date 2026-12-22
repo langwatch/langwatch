@@ -55,7 +55,7 @@ type OnlineEvaluationResultsDeps = Readonly<{
   repository: OnlineEvaluationResultsRepository;
   monitors: Pick<MonitorApi, "list" | "getById">;
   /** Whether the caller holds `cost:view`, through the same protections trace reads use. */
-  traces: Pick<TraceApi, "resolveViewerProtections">;
+  traces: Pick<TraceApi, "resolveViewerProtections" | "findTraceHeadlines">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   now?: () => Instant;
 }>;
@@ -246,9 +246,18 @@ export class OnlineEvaluationResultsService {
       limit: input.limit,
       byConversation: countsLatestPerConversation(monitor),
     });
+    const traceIds = [...new Set(stored.map((result) => result.traceId).filter(Boolean))];
+    const headlines = new Map(
+      (traceIds.length === 0
+        ? []
+        : await this.deps.traces.findTraceHeadlines({ projectId: input.projectId, traceIds })
+      ).map((headline) => [headline.traceId, headline]),
+    );
     return {
       results: stored.map(({ scheduledAt, text, ...result }) => ({
         ...result,
+        traceName: headlines.get(result.traceId)?.name ?? null,
+        durationMs: headlines.get(result.traceId)?.durationMs ?? null,
         occurredAt: scheduledAt,
         details: text === null ? null : failureReasonTextOf(text) || null,
       })),

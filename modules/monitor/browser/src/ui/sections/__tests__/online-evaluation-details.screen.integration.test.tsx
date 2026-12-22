@@ -292,13 +292,19 @@ describe("given an online evaluation with results", () => {
       ).toBeInTheDocument();
     });
 
-    /** @scenario The details header carries the engine, level and status */
+    /** @scenario The details page title carries the engine, level and status */
     it("puts the engine and level beside the name, and Active with its switch beside Edit", () => {
       renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
 
-      const heading = screen.getByRole("heading", { name: "Refund within policy" });
-      const header = heading.closest<HTMLElement>("[data-page-header]");
+      const heading = screen.getByRole("heading", { level: 1, name: "Refund within policy" });
+      const header = heading.closest<HTMLElement>('[data-testid="monitor-details-title"]');
       expect(header).not.toBeNull();
+      expect(heading.closest("[data-page-header]")).toBeNull();
+      const crumb = screen.getByTestId("monitor-details-crumb");
+      expect(crumb).toHaveTextContent("Refund within policy");
+      expect(crumb.closest("[data-page-header]")).toContainElement(
+        screen.getByRole("link", { name: /Online evaluations/ }),
+      );
       const facts = within(header as HTMLElement).getByTestId("monitor-details-facts");
       expect(within(facts).getByText("LLM judge")).toBeInTheDocument();
       expect(within(facts).getByTestId("engine-chip").querySelector("svg")).not.toBeNull();
@@ -724,6 +730,7 @@ describe("given an evaluation not published from an experiment", () => {
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
 
     const tabs = screen.getByRole("navigation", { name: "Online evaluation pages" });
+    expect(screen.getByTestId("monitor-details-title")).toContainElement(tabs);
     expect(
       within(tabs)
         .getAllByRole("link")
@@ -900,6 +907,8 @@ describe("given an online evaluation that paused itself", () => {
 const latestResult = (overrides: Record<string, unknown> = {}) => ({
   evaluationId: "eval_1",
   traceId: "trace_1",
+  traceName: null,
+  durationMs: null,
   conversationId: null,
   occurredAt: DAY_ONE + 6 * DAY,
   status: "processed",

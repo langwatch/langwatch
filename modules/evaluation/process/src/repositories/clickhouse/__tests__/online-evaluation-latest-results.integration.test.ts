@@ -165,6 +165,7 @@ function listLatestResults({
     }),
     traces: createApiFixture<TraceApi>({
       resolveViewerProtections: async () => ({ canSeeCosts: true }),
+      findTraceHeadlines: async () => [],
     }),
     editorFlag: EvaluationEditorFlagService.create({
       flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => editorOn }),

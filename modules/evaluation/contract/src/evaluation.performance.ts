@@ -298,6 +298,10 @@ export type OnlineEvaluationLatestResultsInput = z.infer<
 const onlineEvaluationLatestResultSchemaDefinition = z.object({
   evaluationId: z.string(),
   traceId: z.string(),
+  /** The trace's name; null when it has none or the trace is not found. */
+  traceName: z.string().nullable(),
+  /** The trace's duration in milliseconds; null when the trace is not found. */
+  durationMs: z.number().nullable(),
   conversationId: z.string().nullable(),
   /** When the run was scheduled, epoch milliseconds. */
   occurredAt: z.number().int(),

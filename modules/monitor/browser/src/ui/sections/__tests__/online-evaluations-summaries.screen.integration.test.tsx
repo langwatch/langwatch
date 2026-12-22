@@ -357,12 +357,19 @@ describe("given the online evaluations editor is on", () => {
       expect(row.querySelectorAll("[data-label-share]")).toHaveLength(2);
     });
 
-    /** @scenario The list leads straight to a new evaluation and nothing else */
-    it("offers only a new evaluation, with no explanation line", () => {
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+    /** @scenario The list leads to a new evaluation or a new guardrail from the templates */
+    it("offers a new evaluation and a guardrail from the templates, with no explanation line", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      const host = editorOn();
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, host);
 
-      expect(screen.getByRole("button", { name: /New online evaluation/ })).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: /Set up guardrail/ })).toBeNull();
+      await user.click(screen.getByRole("button", { name: /Set up guardrail/ }));
+      await user.click(screen.getByRole("button", { name: /New online evaluation/ }));
+      expect(host.navigations).toEqual([
+        expect.stringMatching(/\/online-evaluations\/templates\?mode=guardrail&use=security$/),
+        expect.stringMatching(/\/online-evaluations\/templates$/),
+      ]);
+      expect(host.overlays).toEqual([]);
       expect(screen.queryByRole("button", { name: /More evaluation types/ })).toBeNull();
       expect(screen.queryByText(/judge your traces as they arrive/)).toBeNull();
     });

@@ -308,7 +308,10 @@ Feature: Online evaluation results in the list and the Results tab
     Results tab: each result at its latest revision, only online and backfill
     runs filed under the evaluation's id. Each result carries its trace, its
     conversation, when it ran, its status and verdict, score or label, and its
-    details with key and token text redacted and cut at 200 characters.
+    details with key and token text redacted and cut at 200 characters. Each
+    also carries its trace's name and duration, asked of TraceApi
+    findTraceHeadlines for the listed traces only. A trace with no name reads
+    no name, and a trace the trace module does not return reads neither.
 
     @integration
     Scenario: The latest results read newest first, up to the limit
@@ -323,6 +326,17 @@ Feature: Online evaluation results in the list and the Results tab
       When the Results tab reads its latest results
       Then the result reads once, as judged
       And the audit run is left out
+
+    @unit
+    Scenario: A latest result carries its trace's name and duration
+      Given a result on a trace named "Reschedule" that took 192 seconds
+      And a result on a trace with no name that took 840 milliseconds
+      And a result on a trace the trace module does not return
+      When the Results tab reads its latest results
+      Then the trace module is asked for the three listed traces once
+      And the first reads the trace name "Reschedule" and the duration 192000 milliseconds
+      And the second reads no trace name and the duration 840 milliseconds
+      And the third reads no trace name and no duration
 
     @unit
     Scenario: A latest result's details are redacted and cut at 200 characters

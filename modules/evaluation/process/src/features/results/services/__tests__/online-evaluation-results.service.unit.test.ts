@@ -21,7 +21,7 @@ import {
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
-import type { TraceApi } from "@langwatch/trace-contract";
+import type { TraceApi, TraceHeadline, TraceHeadlinesInput } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
@@ -91,9 +91,12 @@ async function serviceOver({
   monitors,
   editorOn = true,
   canSeeCosts = true,
+  headlines = [],
 }: {
   runs: EvaluationRunData[];
   monitors: MonitorWithEvaluator[];
+  /** What the trace module answers for the listed traces' names and durations. */
+  headlines?: TraceHeadline[];
   /** "unreadable": the flag lookup itself fails. */
   editorOn?: boolean | "unreadable";
   canSeeCosts?: boolean;
@@ -102,6 +105,7 @@ async function serviceOver({
   for (const data of runs) await repositories.runs.upsert({ tenantId: PROJECT, data });
   const repository: OnlineEvaluationResultsRepository = repositories.onlineResults;
   const findBuckets = vi.spyOn(repository, "findBuckets");
+  const headlineRequests: TraceHeadlinesInput[] = [];
   const service = OnlineEvaluationResultsService.create({
     repository,
     monitors: createApiFixture<MonitorApi>({
@@ -112,7 +116,13 @@ async function serviceOver({
         return found;
       },
     }),
-    traces: createApiFixture<TraceApi>({ resolveViewerProtections: async () => ({ canSeeCosts }) }),
+    traces: createApiFixture<TraceApi>({
+      resolveViewerProtections: async () => ({ canSeeCosts }),
+      findTraceHeadlines: async (request) => {
+        headlineRequests.push(request);
+        return headlines.filter((headline) => request.traceIds.includes(headline.traceId));
+      },
+    }),
     editorFlag: EvaluationEditorFlagService.create({
       flags: createApiFixture<FeatureFlagApi>({
         isEnabled: async (flagKey) => {
@@ -130,7 +140,7 @@ async function serviceOver({
     listLatestResults: (input: Omit<OnlineEvaluationLatestResultsInput, "limit">) =>
       service.listLatestResults({ ...input, limit: 10 }),
   };
-  return { service: reads, findBuckets, repository };
+  return { service: reads, findBuckets, repository, headlineRequests };
 }
 
 describe("OnlineEvaluationResultsService", () => {
@@ -565,6 +575,41 @@ describe("OnlineEvaluationResultsService", () => {
   });
 
   describe("listLatestResults()", () => {
+    /** @scenario "A latest result carries its trace's name and duration" */
+    it("asks trace once for the listed traces and reads each one's name and duration", async () => {
+      const { service, headlineRequests } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: ["trace_named", "trace_nameless", "trace_missing"].map((traceId, index) =>
+          run({ evaluatorId: "judge", traceId, scheduledAt: NOW_MS - (index + 1) * HOUR_MS }),
+        ),
+        headlines: [
+          { traceId: "trace_named", name: "Reschedule", durationMs: 192_000 },
+          { traceId: "trace_nameless", name: null, durationMs: 840 },
+        ],
+      });
+
+      const { results } = await service.listLatestResults({
+        projectId: PROJECT,
+        monitorId: "judge",
+        start: NOW_MS - DAY_MS,
+        end: NOW_MS,
+      });
+
+      expect(headlineRequests).toEqual([
+        {
+          projectId: PROJECT,
+          traceIds: ["trace_named", "trace_nameless", "trace_missing"],
+        },
+      ]);
+      expect(
+        results.map(({ traceId, traceName, durationMs }) => ({ traceId, traceName, durationMs })),
+      ).toEqual([
+        { traceId: "trace_named", traceName: "Reschedule", durationMs: 192_000 },
+        { traceId: "trace_nameless", traceName: null, durationMs: 840 },
+        { traceId: "trace_missing", traceName: null, durationMs: null },
+      ]);
+    });
+
     /** @scenario "A latest result's details are redacted and cut at 200 characters" */
     it("redacts a key in a result's details and cuts them at 200 characters", async () => {
       // Built at run time so secret scanners do not read a fixture as a real key.

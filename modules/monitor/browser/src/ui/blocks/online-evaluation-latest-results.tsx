@@ -1,12 +1,12 @@
 /**
- * An evaluation's latest results on its Results tab: when each ran, the details under it and its
- * verdict, each opening its trace.
+ * An evaluation's latest results on its Results tab: each titled by its trace's name and duration,
+ * when it ran beside the title, the details under it and its verdict, each opening its trace.
  * Spec: modules/monitor/specs/online-evaluation-results-screens.feature.
  */
 
 import { Card } from "@langwatch/design-system/card";
 import { ListTable } from "@langwatch/design-system/list-table";
-import { Badge, Text } from "@langwatch/design-system/primitives";
+import { Badge, HStack, Text } from "@langwatch/design-system/primitives";
 
 import type { LatestResultRow } from "../../model/online-evaluation-latest-results.ts";
 
@@ -43,11 +43,29 @@ export function OnlineEvaluationLatestResults({
               data-testid="results-latest-row"
             >
               <ListTable.Cell>
-                <Text textStyle="bodySm" fontWeight="medium">
-                  <ListTable.RowAction onActivate={() => onOpenTrace(row.traceId)}>
-                    {row.when}
-                  </ListTable.RowAction>
-                </Text>
+                <HStack gap="2" justify="space-between" minWidth="0" title={row.when}>
+                  <Text
+                    textStyle="bodySm"
+                    fontWeight="medium"
+                    truncate
+                    minWidth="0"
+                    data-testid="results-latest-title"
+                  >
+                    <ListTable.RowAction onActivate={() => onOpenTrace(row.traceId)}>
+                      {row.title}
+                    </ListTable.RowAction>
+                  </Text>
+                  {row.title !== row.when && (
+                    <Text
+                      textStyle="xs"
+                      color="fg.muted"
+                      flexShrink={0}
+                      data-testid="results-latest-when"
+                    >
+                      {row.when}
+                    </Text>
+                  )}
+                </HStack>
                 {row.detail && (
                   <Text
                     textStyle="sm"

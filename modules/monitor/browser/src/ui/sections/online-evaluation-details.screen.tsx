@@ -10,6 +10,7 @@ import { PageLayout, type PageTab } from "@langwatch/design-system/page-layout";
 import {
   Badge,
   Box,
+  Heading,
   HStack,
   Skeleton,
   Spacer,
@@ -398,6 +399,46 @@ function MonitorFacts({
   );
 }
 
+/**
+ * The evaluation's name as the page title, its engine, level and status at its right, and the
+ * Results and Settings tabs under it. The header above keeps the name small after the back link.
+ */
+function MonitorTitle({
+  name,
+  facts,
+  status,
+  edit,
+  tabs,
+}: {
+  name: string;
+  facts: ReactNode;
+  status: ReactNode;
+  edit: ReactNode;
+  tabs: ReactNode;
+}) {
+  return (
+    <VStack align="stretch" gap={2} data-testid="monitor-details-title">
+      <HStack gap={4} flexWrap="wrap" rowGap={2}>
+        <Heading as="h1" textStyle="pageTitle" minWidth={0} truncate>
+          {name}
+        </Heading>
+        <Spacer />
+        <HStack gap={4} flexWrap="wrap">
+          {facts}
+          {status}
+          {edit}
+        </HStack>
+      </HStack>
+      <HStack align="stretch" height="40px" borderBottomWidth="1px" borderBottomColor="border">
+        {/* The tabs' own inset, taken back so the first tab's text lines up with the title. */}
+        <HStack align="stretch" marginStart={-6}>
+          {tabs}
+        </HStack>
+      </HStack>
+    </VStack>
+  );
+}
+
 /** The header's status: Active or Paused, and the switch that pauses or resumes. */
 function MonitorStatus({
   monitor,
@@ -525,45 +566,51 @@ export default function OnlineEvaluationDetailsScreen() {
 
   return (
     <>
-      <PageLayout.Header
-        actions={
-          data ? (
-            <HStack gap={4}>
-              <MonitorFacts monitor={data} engine={engine} />
-              <MonitorStatus
-                monitor={data}
-                canManage={canManage}
-                onToggle={(enabled) => toggle.setEnabled({ id: data.id, enabled })}
-              />
-              {canManage && !settingsHref && (
-                <EditAction
-                  target={editTarget}
-                  onEdit={() =>
-                    editMonitor({ host, projectSlug, target: editTarget, monitor: data })
-                  }
-                />
-              )}
-            </HStack>
-          ) : undefined
-        }
-      >
+      <PageLayout.Header>
         <BackLink href={listHref} onNavigate={(to) => host.navigate(to)}>
           Online evaluations
         </BackLink>
-        {data && <PageLayout.Heading>{data.name}</PageLayout.Heading>}
         {data && (
-          <PageLayout.Tabs
-            label="Online evaluation pages"
-            tabs={tabsOf({ resultsHref, settingsHref })}
-            activeHref={resultsHref}
-            onNavigate={(href) => host.navigate(href)}
-          />
+          <Text textStyle="body" fontWeight="medium" truncate data-testid="monitor-details-crumb">
+            {data.name}
+          </Text>
         )}
         {!data && !monitor.isError && <Skeleton height="20px" width="200px" />}
       </PageLayout.Header>
 
       <FullWidthListPageContent>
         <VStack align="stretch" gap={5} paddingBottom={8}>
+          {data && (
+            <MonitorTitle
+              name={data.name}
+              facts={<MonitorFacts monitor={data} engine={engine} />}
+              status={
+                <MonitorStatus
+                  monitor={data}
+                  canManage={canManage}
+                  onToggle={(enabled) => toggle.setEnabled({ id: data.id, enabled })}
+                />
+              }
+              edit={
+                canManage && !settingsHref ? (
+                  <EditAction
+                    target={editTarget}
+                    onEdit={() =>
+                      editMonitor({ host, projectSlug, target: editTarget, monitor: data })
+                    }
+                  />
+                ) : null
+              }
+              tabs={
+                <PageLayout.Tabs
+                  label="Online evaluation pages"
+                  tabs={tabsOf({ resultsHref, settingsHref })}
+                  activeHref={resultsHref}
+                  onNavigate={(href) => host.navigate(href)}
+                />
+              }
+            />
+          )}
           <EditLookupError target={editTarget} />
           {!data && monitor.isError && (
             <Box data-testid="monitor-details-error">
@@ -584,9 +631,6 @@ export default function OnlineEvaluationDetailsScreen() {
           )}
 
           <HStack gap={3} flexWrap="wrap">
-            <Text textStyle="lg" fontWeight="semibold">
-              Results
-            </Text>
             <Spacer />
             {window === null && (
               <Text textStyle="sm" color="fg.muted" data-testid="results-linked-window">

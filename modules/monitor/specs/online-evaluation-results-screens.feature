@@ -33,10 +33,11 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then each engine reads as a chip with that engine's icon, the same icon the editor's engine picker shows
 
     @integration
-    Scenario: The list leads straight to a new evaluation and nothing else
+    Scenario: The list leads to a new evaluation or a new guardrail from the templates
       When the viewer opens the online evaluations list
-      Then the header offers only "New online evaluation", which opens the templates
-      And it offers no "Set up guardrail" and no "More evaluation types", because guardrails have their own flow
+      Then the header offers "New online evaluation", which opens the templates
+      And "Set up guardrail", which opens the templates as "New guardrail" on Security
+      And it offers no "More evaluation types"
       And the list starts with the table, without an explanation line above it
 
     @integration
@@ -230,15 +231,16 @@ Feature: The online evaluations list and an evaluation's Results tab
   Rule: The Results tab shows one evaluation over the window the viewer picks
 
     @integration
-    Scenario: The details header carries the engine, level and status
+    Scenario: The details page title carries the engine, level and status
       When the viewer opens an active evaluation's details page
-      Then the header reads its name, then at its right its engine chip with its icon, its level as a chip with its icon
+      Then the page title reads its name, then at its right its engine chip with its icon, its level as a chip with its icon
       And "Active" as a green badge with the status switch
+      And the header above keeps the name small after the "Online evaluations" back link
 
     @integration
     Scenario: The details page reads as Results and Settings tabs under its name
       When a member who may manage evaluations opens an evaluation the editor writes
-      Then the header reads the evaluation's name, then the tabs "Results", picked, and "Settings"
+      Then the page title reads the evaluation's name, with the tabs "Results", picked, and "Settings" under it
       And "Settings" opens the evaluation in the editor, in place of an Edit button
       And a viewer who may not manage evaluations sees only the Results tab
 
@@ -260,9 +262,21 @@ Feature: The online evaluations list and an evaluation's Results tab
     Scenario: The Results tab lists the latest results with their verdicts
       Given an evaluation whose newest results are a fail with details "No read back before booking", then a pass
       When the viewer opens its Results tab
-      Then a Latest results list reads each one with when it ran and its details
+      Then a Latest results list reads each one titled by its trace's name and duration, with its details under it and when it ran beside the title
       And the fail reads as a red "Fail" badge and the pass as a green "Pass" badge
       And a click on a result opens its trace
+
+    @integration
+    Scenario: A latest result reads as its trace's name and duration, or as when it ran
+      Given latest results on a trace named "Reschedule" that took 192 seconds, a trace named "Lookup" with no duration, and a trace with no name
+      When the viewer opens its Results tab
+      Then they read "Reschedule, 3 min 12 s", "Lookup" and the time the third ran
+      And each row shows when it ran beside the title and on hover
+
+    @unit
+    Scenario: A duration reads in the largest units that fit
+      Then 840 milliseconds reads "840 ms", 4,200 reads "4.2 s", 42,000 reads "42 s"
+      And 192,000 reads "3 min 12 s", 180,000 reads "3 min" and 3,900,000 reads "1 h 5 min"
 
     @integration
     Scenario: A category, scored or skipped result reads as its label, score or reason

@@ -9,6 +9,7 @@ import {
 import { createLogger, type Logger } from "@langwatch/observability";
 import type {
   TraceCost,
+  TraceHeadline,
   TracePresence,
   TraceStartTime,
   TraceUsageCount,
@@ -38,6 +39,9 @@ const traceStartRowsSchema = z.array(
     EarliestSpanStartMs: chNumber,
     OccurredAtMs: chNumber,
   }),
+);
+const traceHeadlineRowsSchema = z.array(
+  z.looseObject({ TraceId: chString, TraceName: chString, DurationMs: chNumber.nullable() }),
 );
 const traceCostRowsSchema = z.array(
   z.looseObject({ TraceId: chString, TotalCost: chNumber.nullable() }),
@@ -203,6 +207,38 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
     return traceCostRowsSchema
       .parse(await result.json())
       .map((row) => ({ traceId: row.TraceId, totalCost: row.TotalCost }));
+  }
+
+  async findTraceHeadlines({
+    projectId,
+    traceIds,
+  }: {
+    projectId: string;
+    traceIds: readonly string[];
+  }): Promise<TraceHeadline[]> {
+    if (traceIds.length === 0) return [];
+    const client = await this.resolveClient(projectId);
+    const result = await client.query({
+      // ID_BOUND_SKIP: at most 50 ids on the sorting key's prefix (TenantId, TraceId).
+      query: `
+          SELECT
+            TraceId,
+            argMax(TraceName, UpdatedAt) AS TraceName,
+            argMax(TotalDurationMs, UpdatedAt) AS DurationMs
+          FROM trace_summaries
+          WHERE TenantId = {tenantId:String}
+            AND TraceId IN ({traceIds:Array(String)})
+            AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
+          GROUP BY TraceId
+        `,
+      query_params: { tenantId: projectId, traceIds: [...traceIds] },
+      format: "JSONEachRow",
+    });
+    return traceHeadlineRowsSchema.parse(await result.json()).map((row) => ({
+      traceId: row.TraceId,
+      name: row.TraceName || null,
+      durationMs: row.DurationMs,
+    }));
   }
 
   async findTraceStartTimes({

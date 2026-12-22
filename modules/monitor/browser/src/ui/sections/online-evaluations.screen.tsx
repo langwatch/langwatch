@@ -37,8 +37,8 @@ import { MonitorReplicateDialog } from "./monitor-replicate-dialog.tsx";
 const DOCS_URL = "https://docs.langwatch.ai/evaluations/online-evaluation/overview";
 
 /**
- * The page header's actions. While the editor is on, only a new evaluation from the templates:
- * guardrails are set up in their own flow. Off, the guardrail drawer and the evaluation drawer.
+ * The page header's actions. While the editor is on, both open the template catalogue, the
+ * guardrail one in its guardrail mode on Security. Off, the guardrail and evaluation drawers.
  */
 function HeaderActions({ canManage }: { canManage: boolean }) {
   const host = useMonitorHost();
@@ -48,15 +48,19 @@ function HeaderActions({ canManage }: { canManage: boolean }) {
 
   return (
     <>
-      {!isEditorOn && (
-        <PageLayout.HeaderButton
-          data-testid="monitor-guardrail-open"
-          onClick={() => host.openOverlay({ drawer: "guardrails" })}
-        >
-          <Shield size={16} />
-          Set up guardrail
-        </PageLayout.HeaderButton>
-      )}
+      <PageLayout.HeaderButton
+        data-testid="monitor-guardrail-open"
+        onClick={() =>
+          isEditorOn
+            ? host.navigate(
+                `/${projectSlug}/online-evaluations/templates?mode=guardrail&use=security`,
+              )
+            : host.openOverlay({ drawer: "guardrails" })
+        }
+      >
+        <Shield size={16} />
+        Set up guardrail
+      </PageLayout.HeaderButton>
       <PageLayout.HeaderButton
         primary
         data-testid="monitor-new-open"
