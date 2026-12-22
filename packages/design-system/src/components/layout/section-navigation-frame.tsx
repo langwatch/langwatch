@@ -234,6 +234,7 @@ export function SectionNavigationRail({
   onNavigate,
   collapsed = false,
   footer,
+  top,
   showTitle = true,
   showIcons = false,
   size = "md",
@@ -288,6 +289,11 @@ export function SectionNavigationRail({
         </Text>
       ) : (
         <Box height={4} flexShrink={0} />
+      )}
+      {top !== undefined && !collapsed && (
+        <Box paddingX={3} paddingBottom={3} flexShrink={0} data-section-rail-top>
+          {top}
+        </Box>
       )}
       {/* On a phone the rail is a strip that scrolls sideways; the fades mark hidden entries. */}
       <Box
@@ -372,6 +378,8 @@ type SectionNavigationRailProps = {
   collapsed?: boolean;
   /** Pinned under the entries (a period picker, the fold toggle); the entries scroll above it. */
   footer?: ReactNode;
+  /** Over the entries while the rail is open: a search that filters what the page lists. */
+  top?: ReactNode;
   /** False when a page header above the rail already names the section. */
   showTitle?: boolean;
   /** Leads every open entry with its icon, for a list whose entries differ by kind. */

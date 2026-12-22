@@ -109,3 +109,26 @@ Feature: Evaluator templates
     And that span's amount, read bare and from the {"type":"json","value":…} envelope, is above 200
     And otherwise, it sets matched when that amount is not a JSON number at either place
     And it is written as a query engine evaluator that fails on Matched
+
+  # Describe it: Langy proposes an evaluation from a plain description. The
+  # model picks what to read and words the question; the statement and the
+  # judge shape come from the shipped templates.
+
+  @unit
+  Scenario: A description becomes a yes or no evaluation on what it reads
+    Given the model proposes "Wrong opening hours" reading the conversation
+    When the proposal is built
+    Then it is a conversation level evaluation on the conversation statement
+    And its judge is a pass or fail question on the decision model that fails on true
+    And its reasons are snake_case codes
+
+  @unit
+  Scenario: A proposed prompt that names no variable is told what to read
+    Given the model proposes a prompt reading input and output that names neither
+    When the proposal is built
+    Then the prompt starts by reading {{input}} and {{output}}
+
+  @unit
+  Scenario: The proposal instructions copy the shipped templates
+    When Langy is asked to propose an evaluation
+    Then its instructions carry every shipped yes or no template as an example

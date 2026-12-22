@@ -75,6 +75,7 @@ describe("the evaluator tRPC declaration", () => {
         ["getById", "query", "evaluations:view"],
         ["getBySlug", "query", "evaluations:view"],
         ["listTemplates", "query", "evaluations:view"],
+        ["proposeTemplate", "mutation", "evaluations:manage"],
         ["create", "mutation", "evaluations:create"],
         ["update", "mutation", "evaluations:update"],
         ["useWorkflowVersion", "mutation", "evaluations:update"],

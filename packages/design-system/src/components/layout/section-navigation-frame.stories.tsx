@@ -1,4 +1,4 @@
-import { Box, Button, IconButton, Spacer, Stack, Text } from "@chakra-ui/react";
+import { Box, Button, IconButton, Input, Spacer, Stack, Text } from "@chakra-ui/react";
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import {
   Calendar,
@@ -255,6 +255,7 @@ export const Large: Story = {
   args: {
     label: "Templates",
     header: header("All templates"),
+    top: <Input size="sm" placeholder="Search all templates" aria-label="Search all templates" />,
     size: "lg",
     showIcons: true,
     links: [{ label: "All templates", href: "/templates", icon: <Folder size={16} />, badge: 14 }],

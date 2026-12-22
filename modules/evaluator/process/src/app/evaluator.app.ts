@@ -15,6 +15,8 @@ import {
   EvaluatorInvalidConfigError,
   EvaluatorSourcePermissionDeniedError,
   EvaluatorWorkflowEvaluatorExistsError,
+  type EvaluatorProposal,
+  type EvaluatorProposalInput,
   type EvaluatorTemplate,
   newEvaluatorId,
   type CodeEvaluatorExecutionInput,
@@ -218,6 +220,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       publicBaseUrl: config.publicBaseUrl,
       templates: EvaluatorTemplateService.create({
         isEnabled: (projectId) => engines.isRecording(projectId),
+        models: dependencies.modelProviders,
       }),
       workflowVersions: EvaluatorWorkflowVersionService.create({
         repository: repositories.evaluators,
@@ -510,6 +513,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
 
   async getTemplate(input: { templateId: string }): Promise<EvaluatorTemplate> {
     return this.#dependencies.templates.getById(input);
+  }
+
+  proposeTemplate(input: EvaluatorProposalInput): Promise<EvaluatorProposal> {
+    return this.#dependencies.templates.propose(input);
   }
 
   /** A recorded template is one that shipped: a known id, at a version no newer than it has. */

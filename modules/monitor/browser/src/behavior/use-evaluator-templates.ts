@@ -1,12 +1,52 @@
 /**
- * The evaluator templates the gallery lists, and the tool span names a template's span is picked
- * from in the editor. ADR-265.
+ * The evaluator templates the gallery lists, the project's saved evaluators a new evaluation can
+ * start from, the evaluation Langy proposes from a description, and the tool span names a
+ * template's span is picked from in the editor. ADR-265.
  * @see modules/monitor/specs/online-evaluation-templates.feature
  */
+import {
+  savedEvaluatorEntriesOf,
+  type SavedEvaluatorEntry,
+} from "../model/online-evaluation-templates.ts";
 import { monitorApi } from "./monitor-api.ts";
 
 export function useEvaluatorTemplates({ projectId }: { projectId: string }) {
   return monitorApi.evaluators.listTemplates.useQuery({ projectId });
+}
+
+/** The project's evaluators the editor can write, with the online evaluations running them. */
+export function useSavedEvaluators({
+  projectId,
+  enabled = true,
+}: {
+  projectId: string;
+  enabled?: boolean;
+}): Readonly<{
+  entries: readonly SavedEvaluatorEntry[] | undefined;
+  isError: boolean;
+  error: unknown;
+  refetch: () => void;
+}> {
+  const evaluators = monitorApi.evaluators.getAll.useQuery({ projectId }, { enabled });
+  const monitors = monitorApi.monitors.getAllForProject.useQuery({ projectId }, { enabled });
+  const entries =
+    evaluators.data && monitors.data
+      ? savedEvaluatorEntriesOf({ evaluators: evaluators.data, monitors: monitors.data })
+      : undefined;
+  return {
+    entries,
+    isError: evaluators.isError || monitors.isError,
+    error: evaluators.error ?? monitors.error,
+    refetch: () => {
+      void evaluators.refetch();
+      void monitors.refetch();
+    },
+  };
+}
+
+/** Asks Langy for an evaluation from a plain description; nothing is saved. */
+export function useProposeEvaluation() {
+  return monitorApi.evaluators.proposeTemplate.useMutation();
 }
 
 /** The tool span names the project sent in the last 7 days, most sent first. */

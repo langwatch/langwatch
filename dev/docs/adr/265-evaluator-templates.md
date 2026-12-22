@@ -59,7 +59,14 @@ code, or a deterministic query; none runs on a langevals evaluator. Customer cop
 6. **The gallery opens, it does not turn on.** A gallery card opens its template in the editor,
    unsaved, so a member sees what it judges and tests it before saving; nothing is ticked and
    turned on blind. `applyTemplates` stays the bulk path for the API and agents.
-7. **Flag.** Everything rides `release_online_evaluations_editor`: with it off the template list
+7. **Describe it.** `evaluators.proposeTemplate` sends a plain description to the FAST feature
+   key `evaluator.propose`, with the shipped decision templates as examples. The answer is
+   template-shaped (name, question, level, query, judge) with no id; it travels to the editor as
+   `?proposal=` and is saved only when the member saves it. It needs `evaluations:manage`.
+8. **Start from a saved evaluator.** `?evaluator=<id>` opens the editor on an evaluator the project
+   already has. The new online evaluation reuses that evaluator while its judge is unchanged; an
+   edited judge creates a new evaluator, so a shared one is never overwritten.
+9. **Flag.** Everything rides `release_online_evaluations_editor`: with it off the template list
    is empty, and span names and turning on refuse with `monitor_templates_not_enabled`.
 
 ## Consequences

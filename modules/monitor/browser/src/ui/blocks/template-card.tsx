@@ -71,7 +71,7 @@ export function TemplateCard({
         />
       }
     >
-      <VStack align="stretch" gap={2.5} height="full" className="group">
+      <VStack align="stretch" gap={2} height="full" className="group">
         <HStack justify="space-between" gap={2}>
           <Badge size="md" variant="subtle" colorPalette={engine.palette} borderRadius="full">
             <EngineIcon size={12} aria-hidden />
@@ -87,7 +87,7 @@ export function TemplateCard({
             <ArrowRight size={16} />
           </Box>
         </HStack>
-        <Text textStyle="md" fontWeight="semibold" lineHeight="1.35">
+        <Text textStyle="md" fontWeight="medium" lineHeight="1.35">
           <Marked text={template.name} search={search} />
         </Text>
         <Text textStyle="sm" color="fg.muted" flex={1}>
@@ -110,7 +110,16 @@ export function TemplateCard({
             ))}
           </HStack>
         ) : (
-          <HStack gap={1.5} textStyle="xs" color="fg.muted" flexWrap="wrap">
+          <HStack
+            gap={1.5}
+            textStyle="xs"
+            color="fg.muted"
+            flexWrap="wrap"
+            borderTopWidth="1px"
+            borderColor="border.muted"
+            paddingTop={2.5}
+            marginTop={1}
+          >
             <Text as="span">{levelLabelOf(template)}</Text>
             <Text as="span" aria-hidden>
               ·

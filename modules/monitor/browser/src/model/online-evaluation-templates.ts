@@ -5,6 +5,8 @@
  */
 import {
   EVALUATOR_TEMPLATE_USE_CASES,
+  evaluatorProposalSchema,
+  type EvaluatorProposal,
   fillTemplateQuery,
   templateNeedsSpan,
   type EvaluatorTemplate,
@@ -17,6 +19,8 @@ import { HOSTED_DECISION_MODEL } from "./decision-models.ts";
 import {
   ENGINE_CHOICES,
   judgeDraftOfTemplate,
+  judgeOfEvaluator,
+  type JudgeBase,
   type JudgeDraft,
 } from "./online-evaluation-judge.ts";
 import { engineBadgeOfKind, type EngineBadge } from "./online-evaluation-results-words.ts";
@@ -158,6 +162,30 @@ export function engineChipOf(judge: EvaluatorTemplateJudge): EngineBadge {
   return { name: label ?? badge.name, palette: badge.palette };
 }
 
+/** How a new online evaluation starts, as the page's tabs name it. */
+export type GalleryTab = "templates" | "evaluators" | "describe";
+
+/** The tab the address names; templates when it names none. */
+export function galleryTabOf(value: string | undefined): GalleryTab {
+  return value === "evaluators" || value === "describe" ? value : "templates";
+}
+
+/** A saved evaluator's engine chip; PII detection and topic clustering read as their own kind. */
+export function savedEngineChipOf(judge: JudgeDraft): EngineBadge {
+  const kind = judge.engine ?? "llm_judge";
+  const label = ENGINE_CHOICES.find((choice) => choice.kind === kind)?.label ?? "Evaluator";
+  if (kind === "pii") return { name: label, palette: "pink" };
+  if (kind === "topics") return { name: label, palette: "cyan" };
+  return { name: label, palette: engineBadgeOfKind(kind).palette };
+}
+
+/** What a saved evaluator card says about where it runs. */
+export function usedByLineOf(entry: SavedEvaluatorEntry): string {
+  if (entry.usedBy.length === 0) return "Not in an online evaluation yet";
+  const [first, ...rest] = entry.usedBy;
+  return rest.length === 0 ? `Runs in ${first}` : `Runs in ${first} and ${rest.length} more`;
+}
+
 export function levelLabelOf(template: EvaluatorTemplate): string {
   return template.level === "conversation" ? "Conversation" : "Trace";
 }
@@ -187,16 +215,21 @@ export function templateEditorHrefOf({
   return `${listHref}/new?${params.toString()}`;
 }
 
-/** What the editor opens with when it starts from a template: unsaved, the template recorded. */
+/**
+ * What a new evaluation opens with, unsaved: a template (recorded on save), what Langy proposed,
+ * or a saved evaluator, which the save reuses while its judge is unchanged.
+ */
 export type TemplateStart = Readonly<{
-  ref: EvaluatorTemplateRef;
-  templateName: string;
+  ref: EvaluatorTemplateRef | undefined;
+  /** Where it came from, as the editor's badge says it. */
+  origin: string;
   name: string;
-  statement: string;
-  level: EvaluatorTemplate["level"];
+  statement: string | undefined;
+  level: EvaluatorTemplate["level"] | undefined;
   judge: JudgeDraft;
   /** Whether the template reads one tool span, so the editor offers the names to pick. */
   readsSpan: boolean;
+  reuse?: Readonly<{ evaluatorId: string; base: JudgeBase }>;
 }>;
 
 export function templateStartOf({
@@ -211,13 +244,168 @@ export function templateStartOf({
   const filled = fillTemplateQuery({ template, span });
   return {
     ref: { id: template.id, version: template.version },
-    templateName: template.name,
+    origin: `From template: ${template.name}`,
     name: template.name,
     statement: filled.kind === "filled" ? filled.query : template.query,
     level: template.level,
     judge: judgeDraftOfTemplate({ judge: template.judge, decisionModel }),
     readsSpan: templateNeedsSpan(template),
   };
+}
+
+/** The editor's start for what Langy proposed: no template recorded, judged on a decision model. */
+export function proposalStartOf({
+  proposal,
+  decisionModel,
+}: {
+  proposal: EvaluatorProposal;
+  decisionModel: string;
+}): TemplateStart {
+  return {
+    ref: void 0,
+    origin: "Proposed by Langy",
+    name: proposal.name,
+    statement: proposal.query,
+    level: proposal.level,
+    judge: judgeDraftOfTemplate({ judge: proposal.judge, decisionModel }),
+    readsSpan: false,
+  };
+}
+
+/** The `proposal` address value: the proposal as base64url JSON, so a reload keeps it. */
+export function proposalParamOf(proposal: EvaluatorProposal): string {
+  const bytes = new TextEncoder().encode(JSON.stringify(proposal));
+  const binary = Array.from(bytes, (byte) => String.fromCharCode(byte)).join("");
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+/** The proposal an address carries; undefined when it is not one. */
+export function proposalFromParam(param: string): EvaluatorProposal | undefined {
+  try {
+    const binary = atob(param.replaceAll("-", "+").replaceAll("_", "/"));
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    const parsed = evaluatorProposalSchema.safeParse(JSON.parse(new TextDecoder().decode(bytes)));
+    return parsed.success ? parsed.data : void 0;
+  } catch {
+    return void 0;
+  }
+}
+
+/** A saved evaluator as the gallery lists it, with the online evaluations that run it. */
+export type SavedEvaluatorEntry = Readonly<{
+  id: string;
+  name: string;
+  judge: JudgeDraft;
+  base: JudgeBase;
+  /** The online evaluations that run it, by name. */
+  usedBy: readonly string[];
+  /** The first of those with a query, whose statement and level a new one starts from. */
+  statement: string | undefined;
+  level: EvaluatorTemplate["level"] | undefined;
+}>;
+
+type EvaluatorRow = Readonly<{
+  id: string;
+  name: string;
+  type: string;
+  config: unknown;
+  engine?: unknown;
+  workflowId?: string | null;
+}>;
+type MonitorRow = Readonly<{
+  name: string;
+  evaluatorId?: string | null | undefined;
+  query?: string | null | undefined;
+  level?: string | null | undefined;
+}>;
+
+function templateLevelOf(level: string | null | undefined): EvaluatorTemplate["level"] | undefined {
+  return level === "trace" || level === "conversation" ? level : void 0;
+}
+
+/** The project's evaluators the editor can write, most used first, then by name. */
+export function savedEvaluatorEntriesOf({
+  evaluators,
+  monitors,
+}: {
+  evaluators: readonly EvaluatorRow[];
+  monitors: readonly MonitorRow[];
+}): SavedEvaluatorEntry[] {
+  const entries: SavedEvaluatorEntry[] = [];
+  for (const evaluator of evaluators) {
+    const reading = judgeOfEvaluator(evaluator);
+    if (reading.kind !== "editable") continue;
+    const runs = monitors.filter((monitor) => monitor.evaluatorId === evaluator.id);
+    const withQuery = runs.find((monitor) => monitor.query && templateLevelOf(monitor.level));
+    entries.push({
+      id: evaluator.id,
+      name: evaluator.name,
+      judge: reading.judge,
+      base: reading.base,
+      usedBy: runs.map((monitor) => monitor.name),
+      statement: withQuery?.query ?? void 0,
+      level: templateLevelOf(withQuery?.level),
+    });
+  }
+  return entries.toSorted(
+    (a, b) => b.usedBy.length - a.usedBy.length || a.name.localeCompare(b.name),
+  );
+}
+
+/** The saved evaluators whose name, or an online evaluation running them, holds every word. */
+export function savedEvaluatorsShownOf({
+  entries,
+  search,
+}: {
+  entries: readonly SavedEvaluatorEntry[];
+  search: string;
+}): SavedEvaluatorEntry[] {
+  const words = search
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((word) => word.length > 0);
+  if (words.length === 0) return [...entries];
+  return entries.filter((entry) => {
+    const text = [entry.name, ...entry.usedBy].join(" ").toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+}
+
+/** The editor's start for a saved evaluator: its judge, reused on save while it is unchanged. */
+export function savedEvaluatorStartOf(entry: SavedEvaluatorEntry): TemplateStart {
+  return {
+    ref: void 0,
+    origin: `Reuses evaluator: ${entry.name}`,
+    name: entry.name,
+    statement: entry.statement,
+    level: entry.level,
+    judge: entry.judge,
+    readsSpan: false,
+    reuse: { evaluatorId: entry.id, base: entry.base },
+  };
+}
+
+/** The editor address for a saved evaluator. */
+export function savedEvaluatorEditorHrefOf({
+  listHref,
+  evaluatorId,
+}: {
+  listHref: string;
+  evaluatorId: string;
+}): string {
+  return `${listHref}/new?${new URLSearchParams({ evaluator: evaluatorId }).toString()}`;
+}
+
+/** The editor address for what Langy proposed. */
+export function proposalEditorHrefOf({
+  listHref,
+  proposal,
+}: {
+  listHref: string;
+  proposal: EvaluatorProposal;
+}): string {
+  const params = new URLSearchParams({ proposal: proposalParamOf(proposal) });
+  return `${listHref}/new?${params.toString()}`;
 }
 
 /** Whether a statement still holds the span slot a template left to fill. */

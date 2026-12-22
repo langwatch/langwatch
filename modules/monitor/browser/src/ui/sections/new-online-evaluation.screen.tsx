@@ -1,36 +1,40 @@
 import { Box, Skeleton } from "@langwatch/design-system/primitives";
 import { HandledErrorAlert } from "@langwatch/error-views";
 /**
- * `/:project/online-evaluations/new`: the online evaluation editor on a new evaluation, or on a
- * template when `?template=<id>` (and `&span=<name>`) names one, unsaved. The screen declares
- * release_online_evaluations_editor, so off it is not found.
- * @see modules/monitor/specs/online-evaluation-editor-what-to-evaluate.feature
+ * `/:project/online-evaluations/new`: the editor on a new evaluation, unsaved, from a template
+ * (`?template=&span=`), Langy's proposal (`?proposal=`) or a saved evaluator (`?evaluator=`).
  * @see modules/monitor/specs/online-evaluation-templates.feature
  */
 import type { EvaluatorTemplate } from "@langwatch/evaluator-contract";
 
 import { useDecisionModels } from "../../behavior/use-decision-models.ts";
-import { useEvaluatorTemplates } from "../../behavior/use-evaluator-templates.ts";
+import {
+  useEvaluatorTemplates,
+  useSavedEvaluators,
+} from "../../behavior/use-evaluator-templates.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import {
+  proposalFromParam,
+  proposalStartOf,
+  savedEvaluatorStartOf,
   templateDecisionModelOf,
   templateStartOf,
+  type TemplateStart,
 } from "../../model/online-evaluation-templates.ts";
 import { OnlineEvaluationEditor } from "./online-evaluation-editor.tsx";
 
-/** The editor on one template, once the decision model its judge starts on is known. */
-function TemplateEditor({
+type EditorScope = Readonly<{ projectId: string; projectSlug: string }>;
+
+/** The editor on a start whose judge runs on a decision model, once that model is known. */
+function DecisionStartEditor({
   projectId,
   projectSlug,
-  template,
-  span,
-}: {
-  projectId: string;
-  projectSlug: string;
-  template: EvaluatorTemplate;
-  span: string | undefined;
+  isDecision,
+  startOf,
+}: EditorScope & {
+  isDecision: boolean;
+  startOf: (decisionModel: string) => TemplateStart;
 }) {
-  const isDecision = template.judge.engine === "decision";
   const models = useDecisionModels({ projectId, enabled: isDecision });
   if (isDecision && models.status === "loading") {
     return <Skeleton height="240px" margin={4} data-testid="template-editor-loading" />;
@@ -40,7 +44,21 @@ function TemplateEditor({
     <OnlineEvaluationEditor
       projectId={projectId}
       projectSlug={projectSlug}
-      start={templateStartOf({ template, span, decisionModel })}
+      start={startOf(decisionModel)}
+    />
+  );
+}
+
+function TemplateEditor({
+  template,
+  span,
+  ...scope
+}: EditorScope & { template: EvaluatorTemplate; span: string | undefined }) {
+  return (
+    <DecisionStartEditor
+      {...scope}
+      isDecision={template.judge.engine === "decision"}
+      startOf={(decisionModel) => templateStartOf({ template, span, decisionModel })}
     />
   );
 }
@@ -50,17 +68,11 @@ function TemplateEditor({
  * failed read offers Retry.
  */
 function FromTemplate({
-  projectId,
-  projectSlug,
   templateId,
   span,
-}: {
-  projectId: string;
-  projectSlug: string;
-  templateId: string;
-  span: string | undefined;
-}) {
-  const templates = useEvaluatorTemplates({ projectId });
+  ...scope
+}: EditorScope & { templateId: string; span: string | undefined }) {
+  const templates = useEvaluatorTemplates({ projectId: scope.projectId });
   if (!templates.data && templates.isError) {
     return (
       <Box margin={4}>
@@ -72,34 +84,61 @@ function FromTemplate({
     return <Skeleton height="240px" margin={4} data-testid="template-editor-loading" />;
   }
   const template = templates.data.find((candidate) => candidate.id === templateId);
-  if (!template) return <OnlineEvaluationEditor projectId={projectId} projectSlug={projectSlug} />;
+  if (!template) return <OnlineEvaluationEditor {...scope} />;
+  return <TemplateEditor key={template.id} {...scope} template={template} span={span} />;
+}
+
+/** What Langy proposed, carried in the address; one that does not read opens a blank editor. */
+function FromProposal({ param, ...scope }: EditorScope & { param: string }) {
+  const proposal = proposalFromParam(param);
+  if (!proposal) return <OnlineEvaluationEditor {...scope} />;
   return (
-    <TemplateEditor
-      key={template.id}
-      projectId={projectId}
-      projectSlug={projectSlug}
-      template={template}
-      span={span}
+    <DecisionStartEditor
+      {...scope}
+      isDecision={proposal.judge.engine === "decision"}
+      startOf={(decisionModel) => proposalStartOf({ proposal, decisionModel })}
     />
   );
+}
+
+/** A saved evaluator the address names; one the editor cannot write opens a blank editor. */
+function FromSavedEvaluator({ evaluatorId, ...scope }: EditorScope & { evaluatorId: string }) {
+  const saved = useSavedEvaluators({ projectId: scope.projectId });
+  if (!saved.entries && saved.isError) {
+    return (
+      <Box margin={4}>
+        <HandledErrorAlert error={saved.error} onRetry={saved.refetch} />
+      </Box>
+    );
+  }
+  if (!saved.entries) {
+    return <Skeleton height="240px" margin={4} data-testid="template-editor-loading" />;
+  }
+  const entry = saved.entries.find((candidate) => candidate.id === evaluatorId);
+  if (!entry) return <OnlineEvaluationEditor {...scope} />;
+  return <OnlineEvaluationEditor {...scope} start={savedEvaluatorStartOf(entry)} />;
 }
 
 export default function NewOnlineEvaluationScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
-  const { template, span } = host.route().query;
+  const { template, span, proposal, evaluator } = host.route().query;
 
   if (!projectId || !projectSlug) return null;
+  const scope = { projectId, projectSlug };
   if (template) {
     return (
       <FromTemplate
         key={`${template}:${span ?? ""}`}
-        projectId={projectId}
-        projectSlug={projectSlug}
+        {...scope}
         templateId={template}
         span={span}
       />
     );
   }
-  return <OnlineEvaluationEditor projectId={projectId} projectSlug={projectSlug} />;
+  if (proposal) return <FromProposal key={proposal} {...scope} param={proposal} />;
+  if (evaluator) {
+    return <FromSavedEvaluator key={evaluator} {...scope} evaluatorId={evaluator} />;
+  }
+  return <OnlineEvaluationEditor {...scope} />;
 }

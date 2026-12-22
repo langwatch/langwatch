@@ -292,7 +292,13 @@ export function useOnlineEvaluationForm({
     isNew: origin === undefined,
   });
   const evaluatorId = origin?.evaluatorId ?? savedEvaluatorId;
-  const write = judgeWriteOf({ judge, variables, base: origin?.base, evaluatorId });
+  const write = judgeWriteOf({
+    judge,
+    variables,
+    base: origin?.base ?? start?.reuse?.base,
+    evaluatorId,
+  });
+  const reused = reusedEvaluatorOf({ start: origin ? undefined : start, variables });
   const savedWrite = origin
     ? judgeWriteOf({
         judge: origin.judge,
@@ -345,6 +351,7 @@ export function useOnlineEvaluationForm({
     },
     label,
     template: start?.ref,
+    reused,
     api,
     onSaved,
     onFailed: refusal.onFailed,
@@ -513,6 +520,8 @@ type SaveWriter = Readonly<{
   label: string | undefined;
   /** The template a new evaluation's evaluator records. */
   template: TemplateStart["ref"] | undefined;
+  /** The saved evaluator a new evaluation started from, reused while its judge is unchanged. */
+  reused: WrittenEvaluator | undefined;
   api: ReturnType<typeof useSaveApi>;
   /** Save stays busy until what it returns settles: the follow-up actions save inside it. */
   onSaved: (saved: {
@@ -540,6 +549,19 @@ function judgeAnswersOf(write: JudgeWrite): {
 
 /** An evaluator this form wrote, and the judge it wrote, so a retry knows if it changed since. */
 type WrittenEvaluator = Readonly<{ id: string; write: JudgeWrite }>;
+
+/** The saved evaluator a new evaluation started from, reused while its judge is as saved. */
+function reusedEvaluatorOf({
+  start,
+  variables,
+}: {
+  start: TemplateStart | undefined;
+  variables: readonly string[];
+}): WrittenEvaluator | undefined {
+  if (!start?.reuse) return undefined;
+  const { evaluatorId, base } = start.reuse;
+  return { id: evaluatorId, write: judgeWriteOf({ judge: start.judge, variables, base }) };
+}
 
 /** A version an edit appended, kept until its label move lands. */
 type AppendedVersion = Readonly<{ write: JudgeWrite; version: number }>;
@@ -593,6 +615,9 @@ async function createEvaluatorOnce({
   savedEvaluator: WrittenEvaluator | undefined;
 }): Promise<WrittenEvaluator | undefined> {
   const { write } = writer;
+  if (!savedEvaluator && writer.reused && isSameJudge(write, writer.reused.write)) {
+    return writer.reused;
+  }
   if (savedEvaluator) {
     if (isSameJudge(write, savedEvaluator.write)) return savedEvaluator;
     try {

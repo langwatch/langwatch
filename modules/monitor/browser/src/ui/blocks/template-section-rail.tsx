@@ -21,6 +21,7 @@ import {
   Workflow,
   type LucideIcon,
 } from "lucide-react";
+import type { ReactNode } from "react";
 
 import type {
   GallerySection,
@@ -69,12 +70,15 @@ export function TemplateSectionRail({
   entries,
   section,
   onPick,
+  search,
 }: {
   /** The gallery's address; each entry links to it with its use case. */
   base: string;
   entries: readonly GallerySectionEntry[];
   section: GallerySection;
   onPick: (section: GallerySection) => void;
+  /** The search over every template, at the top of the rail. */
+  search: ReactNode;
 }) {
   const linkOf = (entry: GallerySectionEntry): SectionNavigationLink => ({
     label: entry.label,
@@ -93,6 +97,7 @@ export function TemplateSectionRail({
       showTitle={false}
       size="lg"
       showIcons
+      top={search}
       links={all ? [linkOf(all)] : []}
       groups={[{ label: "Your use case", links: rest.map(linkOf) }]}
       activeHref={sectionHrefOf({ base, section })}

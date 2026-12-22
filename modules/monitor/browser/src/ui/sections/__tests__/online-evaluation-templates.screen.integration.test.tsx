@@ -1,8 +1,8 @@
 /**
  * @vitest-environment jsdom
  *
- * New online evaluation's Templates tab and the editor opened on a template, over an API fixture
- * that lists templates shaped like the shipped ones and records what Turn on and Save send.
+ * New online evaluation's Templates, Your evaluators and Describe it, and the editor opened on what
+ * each starts, over an API fixture shaped like the shipped templates that records what Save sends.
  * @see modules/monitor/specs/online-evaluation-templates.feature
  */
 import type { EvaluatorTemplate } from "@langwatch/evaluator-contract";
@@ -147,9 +147,46 @@ const TEMPLATES: EvaluatorTemplate[] = [
   },
 ];
 
+const SAVED_EVALUATOR = {
+  id: "evaluator_saved",
+  name: "Polite replies",
+  type: "evaluator",
+  config: {
+    evaluatorType: "langevals/llm_boolean",
+    settings: { model: "openai/gpt-5-mini", prompt: "Read {{output}}. Is it polite?" },
+  },
+  workflowId: null,
+};
+
+const SAVED_MONITOR = {
+  id: "monitor_saved",
+  name: "Polite on support",
+  evaluatorId: "evaluator_saved",
+  query: "SELECT TraceId, CapturedOutput AS output FROM traces",
+  level: "trace",
+};
+
+const PROPOSAL = {
+  name: "Made up opening hours",
+  question: "Did the agent give opening hours the store does not have?",
+  level: "conversation",
+  query:
+    "SELECT TraceId, ConversationId, conversation(ConversationId) AS conversation FROM conversations",
+  judge: {
+    engine: "decision",
+    resultType: "pass_fail",
+    prompt: "Read {{conversation}}.\nAnswer true if the agent made up opening hours.",
+    failOn: ["true"],
+    reasons: ["made_up_hours"],
+  },
+} as const;
+
 const store = vi.hoisted(() => ({
   writes: [] as { procedure: string; input: Record<string, unknown> }[],
   spanNames: [] as { name: string; count: number }[],
+  evaluators: [] as unknown[],
+  monitors: [] as unknown[],
+  proposal: undefined as unknown,
 }));
 
 function wrote(procedure: string): Record<string, unknown>[] {
@@ -211,7 +248,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         evaluators: { listVersions: invalidate },
       }),
       monitors: {
-        getAllForProject: { useQuery: () => answered([]) },
+        getAllForProject: { useQuery: () => answered(store.monitors) },
         describeQuery: {
           useQuery: (input: { query: string }, options: { enabled: boolean }) =>
             answered(options.enabled ? describeStatement(input.query) : undefined),
@@ -225,6 +262,21 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       },
       evaluators: {
         listTemplates: { useQuery: () => answered(TEMPLATES) },
+        getAll: { useQuery: () => answered(store.evaluators) },
+        proposeTemplate: {
+          useMutation: () => ({
+            isPending: false,
+            isError: false,
+            error: null,
+            mutate: (
+              input: Record<string, unknown>,
+              options: { onSuccess: (proposal: unknown) => void },
+            ) => {
+              store.writes.push({ procedure: "evaluators.proposeTemplate", input });
+              options.onSuccess(store.proposal);
+            },
+          }),
+        },
         create: mutation("evaluators.create", () => ({ id: "evaluator_1" })),
         update: mutation("evaluators.update", () => ({ id: "evaluator_1", version: 2 })),
         assignLabel: mutation("evaluators.assignLabel", () => ({})),
@@ -246,6 +298,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
 beforeEach(() => {
   store.writes = [];
   store.spanNames = [];
+  store.evaluators = [];
+  store.monitors = [];
+  store.proposal = undefined;
 });
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
@@ -369,17 +424,21 @@ describe("given a project with the online evaluation editor on", () => {
 
       expect(screen.queryByTestId("template-grid")).toBeNull();
       const none = screen.getByTestId("templates-none");
-      await user().click(within(none).getByRole("link", { name: /Skip, build your own/ }));
+      await user().click(within(none).getByRole("link", { name: /Build your own/ }));
       expect(host.navigations).toEqual(["/web-app/online-evaluations/new"]);
     });
   });
 
-  describe("when a member presses Skip, build your own", () => {
-    /** @scenario "Skip, build your own opens the empty editor" */
-    it("opens the editor with no template, from a gallery with no tabs, checkboxes or Turn on", async () => {
+  describe("when a member presses Build your own", () => {
+    /** @scenario "Build your own opens the empty editor" */
+    it("opens the editor with no template, from a header with the ways to start in the middle and no checkboxes or Turn on", async () => {
       const { host } = renderGallery();
 
-      expect(screen.queryByRole("tab")).toBeNull();
+      const tabs = screen.getByTestId("templates-tabs");
+      expect(within(tabs).getByText("Templates")).toBeInTheDocument();
+      expect(within(tabs).getByText("Your evaluators")).toBeInTheDocument();
+      expect(within(tabs).getByText("Describe it")).toBeInTheDocument();
+      expect(within(tabs).queryByText("Build your own")).toBeNull();
       expect(screen.queryByRole("checkbox")).toBeNull();
       expect(screen.queryByText("Turn on")).toBeNull();
 
@@ -473,6 +532,108 @@ describe("given a project with the online evaluation editor on", () => {
       );
 
       await waitFor(() => expect(screen.queryByTestId("template-span-needed")).toBeNull());
+    });
+  });
+});
+
+describe("given a member who does not find the evaluation in the templates", () => {
+  /** @scenario "Explain my use case leads the gallery and starts Describe it from the search" */
+  it("shows Explain my use case above the templates and opens Describe it with the word searched", async () => {
+    renderGallery();
+
+    const explain = screen.getByTestId("explain-use-case");
+    expect(explain).toHaveTextContent("Explain my use case");
+    expect(
+      explain.compareDocumentPosition(screen.getByTestId("template-grid")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    await search("refund");
+    expect(screen.getByTestId("explain-use-case")).toHaveTextContent("starting from “refund”");
+    await user().click(screen.getByTestId("explain-describe"));
+
+    expect(screen.getByTestId("describe-it")).toBeInTheDocument();
+    expect(screen.getByTestId("describe-text")).toHaveValue("refund");
+  });
+
+  /** @scenario "Describing it opens what Langy proposed in the editor unsaved" */
+  it("sends the description to Langy, opens the proposal in the editor, and saving records no template", async () => {
+    store.proposal = PROPOSAL;
+    const { host, unmount } = renderGallery();
+    await user().click(within(screen.getByTestId("templates-tabs")).getByText("Describe it"));
+
+    await user().type(screen.getByTestId("describe-text"), "Flag chats with made up hours");
+    await user().click(screen.getByTestId("describe-propose"));
+
+    expect(wrote("evaluators.proposeTemplate")).toEqual([
+      { projectId: "proj-1", description: "Flag chats with made up hours" },
+    ]);
+    const [address = ""] = host.navigations;
+    expect(address).toMatch(/^\/web-app\/online-evaluations\/new\?proposal=/);
+    unmount();
+
+    const proposal = new URLSearchParams(address.split("?")[1]).get("proposal") ?? "";
+    renderWithMonitorHost(
+      <NewOnlineEvaluationScreen />,
+      new FakeMonitorHost({
+        editorEnabled: true,
+        query: { proposal },
+        grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
+      }),
+    );
+
+    expect(await screen.findByTestId("template-origin")).toHaveTextContent("Proposed by Langy");
+    expect(screen.getByTestId("evaluation-name")).toHaveValue("Made up opening hours");
+    expect(store.writes).toHaveLength(1);
+
+    await user().click(screen.getByTestId("save-evaluation"));
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    const [evaluator] = wrote("evaluators.create");
+    expect(evaluator).toMatchObject({ name: "Made up opening hours", failOn: ["true"] });
+    expect(evaluator).not.toHaveProperty("template");
+    expect(wrote("monitors.create")[0]).toMatchObject({ level: "conversation" });
+  });
+});
+
+describe("given a project with a saved evaluator", () => {
+  /** @scenario "A saved evaluator starts a new online evaluation that reuses it" */
+  it("lists it under Your evaluators and saves a new online evaluation on the same evaluator", async () => {
+    store.evaluators = [SAVED_EVALUATOR];
+    store.monitors = [SAVED_MONITOR];
+    const { host, unmount } = renderGallery();
+    await user().click(within(screen.getByTestId("templates-tabs")).getByText("Your evaluators"));
+
+    const card = screen.getByTestId("saved-evaluator-card-evaluator_saved");
+    expect(card).toHaveTextContent("Polite replies");
+    expect(card).toHaveTextContent("Runs in Polite on support");
+    await user().click(within(card).getByRole("link", { name: "Start from Polite replies" }));
+    expect(host.navigations).toEqual(["/web-app/online-evaluations/new?evaluator=evaluator_saved"]);
+    unmount();
+
+    renderWithMonitorHost(
+      <NewOnlineEvaluationScreen />,
+      new FakeMonitorHost({
+        editorEnabled: true,
+        query: { evaluator: "evaluator_saved" },
+        grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
+      }),
+    );
+
+    expect(await screen.findByTestId("template-origin")).toHaveTextContent(
+      "Reuses evaluator: Polite replies",
+    );
+    await user().clear(screen.getByTestId("evaluation-name"));
+    await user().type(screen.getByTestId("evaluation-name"), "Polite on sales");
+    await user().click(screen.getByTestId("save-evaluation"));
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("evaluators.create")).toEqual([]);
+    expect(wrote("evaluators.update")).toEqual([]);
+    expect(wrote("monitors.create")[0]).toMatchObject({
+      name: "Polite on sales",
+      query: "SELECT TraceId, CapturedOutput AS output FROM traces",
+      evaluatorId: "evaluator_saved",
     });
   });
 });

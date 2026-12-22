@@ -4,58 +4,108 @@ import {
   Box,
   Button,
   Flex,
+  Grid,
   HStack,
   Skeleton,
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
 import { SearchInput } from "@langwatch/design-system/search-input";
+import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { HandledErrorAlert } from "@langwatch/error-views";
 /**
- * `/:project/online-evaluations/templates`: the template showroom. A card opens its template in
- * the editor; "Skip, build your own" opens it empty. Behind release_online_evaluations_editor.
+ * `/:project/online-evaluations/templates`: how a new online evaluation starts. Templates (a card
+ * opens one in the editor), Your evaluators (a saved evaluator, reused) or Describe it (Langy
+ * proposes one); Build your own opens the empty editor. Behind release_online_evaluations_editor.
  * @see modules/monitor/specs/online-evaluation-templates.feature
  */
 import type { EvaluatorTemplate } from "@langwatch/evaluator-contract";
 import { ArrowRight, ChevronRight } from "lucide-react";
 import { useState } from "react";
 
-import { useEvaluatorTemplates } from "../../behavior/use-evaluator-templates.ts";
+import {
+  useEvaluatorTemplates,
+  useSavedEvaluators,
+} from "../../behavior/use-evaluator-templates.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import {
   gallerySectionOf,
   gallerySectionsOf,
+  galleryTabOf,
+  savedEvaluatorEditorHrefOf,
+  savedEvaluatorsShownOf,
   templateEditorHrefOf,
   templatesShownOf,
   type GallerySection,
+  type GalleryTab,
 } from "../../model/online-evaluation-templates.ts";
+import { ExplainUseCaseCard } from "../blocks/explain-use-case-card.tsx";
+import { SavedEvaluatorCard } from "../blocks/saved-evaluator-card.tsx";
 import { TemplateCard } from "../blocks/template-card.tsx";
 import { TemplateSectionRail } from "../blocks/template-section-rail.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
+import { DescribeEvaluation } from "./describe-evaluation.tsx";
 
-/** The header: where this page is, and the way past the templates to the empty editor. */
-function GalleryHeader({ listHref }: { listHref: string }) {
+const TABS: readonly { value: GalleryTab; label: string }[] = [
+  { value: "templates", label: "Templates" },
+  { value: "evaluators", label: "Your evaluators" },
+  { value: "describe", label: "Describe it" },
+];
+
+/** The header: where this page is, the ways to start in the middle, Build your own at the right. */
+function GalleryHeader({
+  listHref,
+  tab,
+  onTab,
+}: {
+  listHref: string;
+  tab: GalleryTab;
+  onTab: (tab: GalleryTab) => void;
+}) {
   return (
-    <PageLayout.Header
-      actions={
-        <PageLayout.HeaderButton asChild data-testid="templates-build-own">
-          <MonitorLink href={`${listHref}/new`}>
-            Skip, build your own <ArrowRight size={14} aria-hidden />
-          </MonitorLink>
-        </PageLayout.HeaderButton>
-      }
-    >
-      <HStack gap={1.5} minWidth={0}>
-        <Text as="span" textStyle="sm" color="fg.muted" whiteSpace="nowrap">
-          <MonitorLink href={listHref}>Online evaluations</MonitorLink>
-        </Text>
-        <Box color="fg.subtle" flexShrink={0}>
-          <ChevronRight size={14} aria-hidden />
+    <PageLayout.Header>
+      <Grid
+        templateColumns={{ base: "1fr auto", lg: "1fr auto 1fr" }}
+        alignItems="center"
+        gap={3}
+        width="full"
+        rowGap={2}
+      >
+        <HStack gap={1.5} minWidth={0}>
+          <Text as="span" textStyle="sm" color="fg.muted" whiteSpace="nowrap">
+            <MonitorLink href={listHref}>Online evaluations</MonitorLink>
+          </Text>
+          <Box color="fg.subtle" flexShrink={0}>
+            <ChevronRight size={14} aria-hidden />
+          </Box>
+          <Text as="span" textStyle="md" fontWeight="medium" whiteSpace="nowrap">
+            New online evaluation
+          </Text>
+        </HStack>
+        <Box
+          gridColumn={{ base: "1 / -1", lg: "2" }}
+          gridRow={{ base: "2", lg: "1" }}
+          justifySelf="center"
+        >
+          <SegmentedControl
+            size="sm"
+            items={TABS.map((item) => ({ value: item.value, label: item.label }))}
+            value={tab}
+            onValueChange={(details) => {
+              const picked = TABS.find((item) => item.value === details.value);
+              if (picked) onTab(picked.value);
+            }}
+            data-testid="templates-tabs"
+          />
         </Box>
-        <Text as="span" textStyle="md" fontWeight="medium" whiteSpace="nowrap">
-          New online evaluation
-        </Text>
-      </HStack>
+        <HStack justify="flex-end" gridColumn={{ base: "2", lg: "3" }} gridRow="1">
+          <PageLayout.HeaderButton asChild data-testid="templates-build-own">
+            <MonitorLink href={`${listHref}/new`}>
+              Build your own <ArrowRight size={14} aria-hidden />
+            </MonitorLink>
+          </PageLayout.HeaderButton>
+        </HStack>
+      </Grid>
     </PageLayout.Header>
   );
 }
@@ -106,13 +156,13 @@ function TemplateGrid({
 }) {
   if (templates.length === 0) {
     return (
-      <VStack align="start" gap={3} paddingY={6} data-testid="templates-none">
+      <VStack align="start" gap={3} paddingY={2} data-testid="templates-none">
         <Text textStyle="sm" color="fg.muted">
-          No template matches. Build your own to judge exactly what you need.
+          No template matches. Describe it above, or build your own to judge exactly what you need.
         </Text>
         <Button asChild size="sm" variant="outline">
           <MonitorLink href={`${listHref}/new`}>
-            Skip, build your own <ArrowRight size={14} aria-hidden />
+            Build your own <ArrowRight size={14} aria-hidden />
           </MonitorLink>
         </Button>
       </VStack>
@@ -132,9 +182,55 @@ function TemplateGrid({
   );
 }
 
-function TemplateGallery({ projectId, projectSlug }: { projectId: string; projectSlug: string }) {
+/** The main column's title, line and search. */
+function MainHead({
+  title,
+  line,
+  search,
+  placeholder,
+  label,
+  onSearch,
+}: {
+  title: string;
+  line: string;
+  search: string;
+  placeholder: string;
+  label: string;
+  onSearch: (search: string) => void;
+}) {
+  return (
+    <>
+      <VStack align="stretch" gap={1}>
+        <Text textStyle="xl" fontWeight="semibold">
+          {title}
+        </Text>
+        <Text textStyle="sm" color="fg.muted">
+          {line}
+        </Text>
+      </VStack>
+      <SearchInput
+        size="md"
+        maxWidth="480px"
+        placeholder={placeholder}
+        aria-label={label}
+        value={search}
+        onChange={(event) => onSearch(event.target.value)}
+        data-testid="template-search"
+      />
+    </>
+  );
+}
+
+function TemplateGallery({
+  projectId,
+  listHref,
+  onDescribe,
+}: {
+  projectId: string;
+  listHref: string;
+  onDescribe: (search: string) => void;
+}) {
   const host = useMonitorHost();
-  const listHref = `/${projectSlug}/online-evaluations`;
   const templates = useEvaluatorTemplates({ projectId });
   const [section, setSection] = useState<GallerySection>(() =>
     gallerySectionOf(host.route().query.use),
@@ -156,33 +252,28 @@ function TemplateGallery({ projectId, projectSlug }: { projectId: string; projec
           setSection(picked);
           setSearch("");
         }}
+        search={
+          <SearchInput
+            size="sm"
+            placeholder="Search all templates"
+            aria-label="Search all templates"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            data-testid="template-search"
+          />
+        }
       />
       <VStack
         align="stretch"
-        gap={5}
+        gap={4}
         flex={1}
         minWidth={0}
         overflowY="auto"
-        paddingX={{ base: 4, md: 8 }}
-        paddingY={6}
+        background="bg.surface"
+        paddingX={{ base: 4, md: 7 }}
+        paddingY={5}
       >
-        <VStack align="stretch" gap={1}>
-          <Text textStyle="xl" fontWeight="semibold">
-            Start from a template
-          </Text>
-          <Text textStyle="sm" color="fg.muted">
-            Open one to see what it checks and try it on your traces before you turn it on.
-          </Text>
-        </VStack>
-        <SearchInput
-          size="md"
-          maxWidth="480px"
-          placeholder="Search templates: hallucination, jailbreak, frustration…"
-          aria-label="Search all templates"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          data-testid="template-search"
-        />
+        <ExplainUseCaseCard search={search} onDescribe={() => onDescribe(search)} />
         {templates.isError && !templates.data && (
           <HandledErrorAlert error={templates.error} onRetry={() => void templates.refetch()} />
         )}
@@ -200,13 +291,84 @@ function TemplateGallery({ projectId, projectSlug }: { projectId: string; projec
   );
 }
 
+/** The project's saved evaluators: a card starts a new online evaluation that reuses one. */
+function SavedEvaluators({ projectId, listHref }: { projectId: string; listHref: string }) {
+  const saved = useSavedEvaluators({ projectId });
+  const [search, setSearch] = useState("");
+  const shown = saved.entries ? savedEvaluatorsShownOf({ entries: saved.entries, search }) : [];
+
+  return (
+    <VStack
+      align="stretch"
+      gap={5}
+      flex={1}
+      minWidth={0}
+      overflowY="auto"
+      background="bg.surface"
+      paddingX={{ base: 4, md: 8 }}
+      paddingY={6}
+      data-testid="saved-evaluators"
+    >
+      <MainHead
+        title="Start from one of your evaluators"
+        line="Run an evaluator you already have on another scope or schedule. The new online evaluation reuses it while you keep its judge as it is."
+        search={search}
+        placeholder="Search your evaluators"
+        label="Search your evaluators"
+        onSearch={setSearch}
+      />
+      {saved.isError && !saved.entries && (
+        <HandledErrorAlert error={saved.error} onRetry={saved.refetch} />
+      )}
+      {!saved.isError && !saved.entries && (
+        <Skeleton height="160px" data-testid="saved-evaluators-loading" />
+      )}
+      {saved.entries && shown.length === 0 && (
+        <Text textStyle="sm" color="fg.muted" data-testid="saved-evaluators-none">
+          {saved.entries.length === 0
+            ? "This project has no evaluator the editor can open yet. Start from a template, or describe it."
+            : "No evaluator matches."}
+        </Text>
+      )}
+      {shown.length > 0 && (
+        <CardGrid columns={3} data-testid="saved-evaluator-grid">
+          {shown.map((entry) => (
+            <SavedEvaluatorCard
+              key={entry.id}
+              entry={entry}
+              href={savedEvaluatorEditorHrefOf({ listHref, evaluatorId: entry.id })}
+            />
+          ))}
+        </CardGrid>
+      )}
+    </VStack>
+  );
+}
+
 export default function OnlineEvaluationTemplatesScreen() {
-  const { projectId, projectSlug } = useMonitorHost().scope();
+  const host = useMonitorHost();
+  const { projectId, projectSlug } = host.scope();
+  const [tab, setTab] = useState<GalleryTab>(() => galleryTabOf(host.route().query.tab));
+  const [describeFrom, setDescribeFrom] = useState("");
   if (!projectId || !projectSlug) return null;
+  const listHref = `/${projectSlug}/online-evaluations`;
   return (
     <>
-      <GalleryHeader listHref={`/${projectSlug}/online-evaluations`} />
-      <TemplateGallery projectId={projectId} projectSlug={projectSlug} />
+      <GalleryHeader listHref={listHref} tab={tab} onTab={setTab} />
+      {tab === "templates" && (
+        <TemplateGallery
+          projectId={projectId}
+          listHref={listHref}
+          onDescribe={(search) => {
+            setDescribeFrom(search.trim());
+            setTab("describe");
+          }}
+        />
+      )}
+      {tab === "evaluators" && <SavedEvaluators projectId={projectId} listHref={listHref} />}
+      {tab === "describe" && (
+        <DescribeEvaluation projectId={projectId} listHref={listHref} initial={describeFrom} />
+      )}
     </>
   );
 }
