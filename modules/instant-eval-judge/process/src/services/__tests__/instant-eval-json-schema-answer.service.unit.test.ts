@@ -150,15 +150,19 @@ describe("the caller's schema on the shared api", () => {
   });
 
   it.each([
-    ["one deep item", (deep: unknown) => [deep], "valid"],
-    ["two equal deep items", (deep: unknown) => [deep, structuredClone(deep)], "failed"],
+    ["one deep item", (deep: unknown) => [deep], { outcome: "valid" }],
+    [
+      "two equal deep items",
+      (deep: unknown) => [deep, structuredClone(deep)],
+      { outcome: "failed", failure: "does_not_match_schema" },
+    ],
   ] as const)("checks uniqueItems over %s without running out of stack", (_n, items, outcome) => {
     const answers = InstantEvalJsonSchemaAnswerService.create();
     const schema = { type: "object", properties: { a: { type: "array", uniqueItems: true } } };
     let deep: unknown = [{ b: 1, a: 2 }];
     for (let level = 1; level < 2_500; level++) deep = [deep];
 
-    expect(answers.checkAnswerInput({ schema, input: { a: items(deep) } }).outcome).toBe(outcome);
+    expect(answers.checkAnswerInput({ schema, input: { a: items(deep) } })).toMatchObject(outcome);
   });
 
   it("takes items that differ only in type as distinct", () => {
