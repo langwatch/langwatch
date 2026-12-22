@@ -7,6 +7,7 @@ import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -27,7 +28,12 @@ function unreachable(what: string): () => never {
 /** `EvaluatorApi` as the evaluator module answers it; `workflows` adds what a run reaches. */
 export function evaluatorOverMemory({
   workflows = {},
-}: { workflows?: Partial<WorkflowApi> } = {}): EvaluatorApi {
+  enabledFlags = [],
+}: {
+  workflows?: Partial<WorkflowApi>;
+  /** The feature flags on for every project, release_online_evaluations_editor among them. */
+  enabledFlags?: readonly string[];
+} = {}): EvaluatorApi {
   const graph: EvaluatorGraph = {
     findLinkedWorkflow: unreachable("a linked workflow"),
     archiveLinkedWorkflow: unreachable("a linked workflow"),
@@ -59,7 +65,11 @@ export function evaluatorOverMemory({
         modelProviders: createApiFixture<ModelProviderApi>(),
         projects: createApiFixture<ProjectApi>({
           getOrganizationId: async () => "organization-1",
+          findOrganizationId: async () => "organization-1",
           listIdsByOrganization: async ({ organizationId }) => [organizationId],
+        }),
+        flags: createApiFixture<FeatureFlagApi>({
+          isEnabled: async (flagKey) => enabledFlags.includes(flagKey),
         }),
         plans: createApiFixture<EntitlementApi>({
           getActivePlan: async () => ({

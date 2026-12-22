@@ -25,7 +25,7 @@ import { makeLangyAdapter } from "./langy-agent";
 import { runScenarioAndLog } from "./scenario-logger";
 import { allAssistantText } from "./scenario-transcript";
 
-const model = openai("gpt-5-mini");
+const model = openai("gpt-6-luna");
 
 let org: GuidedOrganization;
 

@@ -237,8 +237,8 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
     title: "The TriggerSent prune's last runs and the sent-alert rows past 90 days still kept",
     scope: "platform",
     answers:
-      "Whether the daily TriggerSent prune runs: its last wake and next one, its runs of the " +
-      "last week by delivery state, and every sent-alert row with those past retention, split " +
+      "Whether the daily TriggerSent prune runs: its last wake and next one, its runs still in " +
+      "the outbox by delivery state (delivered runs are swept after 24 hours), and every sent-alert row with those past retention, split " +
       "into what the prune would delete now and what its rules keep (open or latest incidents).",
     input: z.object({}).strict(),
     output: z
@@ -385,7 +385,8 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
       "the model's billed batches with their price and our estimated model cost (ledger, every " +
       "release), and the tallied batches per use with characters, model calls, held repeats, " +
       "spans over 8,000 characters, outcomes and Strict fallbacks to Presidio (tallied from " +
-      "release 2026-12-09 on). Organizations page most estimated cost first.",
+      "release 2026-12-09 on). Organizations page most estimated cost first, each with who " +
+      "pays for its Strict checks: credits, the monthly bill, none, or unknown.",
     input: z.object({ ...rangeInput, ...pageInput }).strict(),
     output: z
       .object({
@@ -414,6 +415,8 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
               slug: z.string().nullable(),
               plan: z.string().nullable(),
               paid: z.boolean().nullable(),
+              /** Who pays for Strict checks now (ADR-250); "unknown" when billing could not say. */
+              payer: z.enum(["credits", "monthly_bill", "none", "unknown"]),
               ledger: piiLedgerFigures,
               traceMasking: piiTalliedFigures,
               evaluator: piiTalliedFigures,

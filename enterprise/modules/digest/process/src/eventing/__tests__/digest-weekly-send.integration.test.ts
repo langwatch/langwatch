@@ -31,6 +31,7 @@ import {
   ORGANIZATION,
   OPERATOR,
   OTHER_MEMBER,
+  OWNER_FACTS,
   PROJECT,
   SENT_WEEK,
   STATS_MEMBER,
@@ -661,7 +662,7 @@ describe("the digest's A/B test (ADR-004)", () => {
       digest.world.clockOffsetMs = WAKE_AT - Date.now();
     });
 
-    /** @scenario "A staff test send is always the feed" */
+    /** @scenario "A staff test of what they'd get is the feed, whatever the member's arm" */
     it("sends the operator the feed", async () => {
       traced();
 
@@ -696,6 +697,70 @@ describe("the digest's A/B test (ADR-004)", () => {
       const links = [props?.everythingUrl, ...(props?.rows ?? []).map((row) => row.url)];
       expect(links.length).toBeGreaterThan(1);
       for (const link of links) expect(link).toContain(testTags);
+    });
+  });
+
+  describe("when staff send themselves the simple stats test of a feed member's email", () => {
+    beforeEach(() => {
+      digest.world.clockOffsetMs = WAKE_AT - Date.now();
+    });
+
+    /** @scenario "A staff stats test sends the simple stats email, whatever the member's arm" */
+    it("sends the operator the simple stats email and records no send", async () => {
+      expect(digestArm({ userId: MEMBER })).toBe("feed");
+      traced();
+
+      const templateId = await digest.sendTest({
+        organizationId: ORGANIZATION,
+        userId: MEMBER,
+        operatorId: OPERATOR,
+        template: "stats",
+      });
+
+      expect(templateId).toBe("digest-traces-week");
+      expect(digest.mail).toHaveLength(1);
+      expect(digest.mail[0]).toMatchObject({
+        to: emailOf(OPERATOR),
+        templateId: "digest-traces-week",
+        test: true,
+        props: { projectName: "Support bot", traces: 1_500 },
+      });
+      expect(recorded()).toEqual([]);
+    });
+
+    /** @scenario "A stats test where no visible project had traces is skipped, not sent" */
+    it("is refused as nothing to send, never falling back to the feed", async () => {
+      everyoneNearTheLimit();
+
+      await expect(
+        digest.sendTest({
+          organizationId: ORGANIZATION,
+          userId: MEMBER,
+          operatorId: OPERATOR,
+          template: "stats",
+        }),
+      ).rejects.toMatchObject({ code: "digest_nothing_to_send" });
+      expect(digest.mail).toEqual([]);
+    });
+
+    /** @scenario "A staff stats test is marked [Test] and carries the test campaign" */
+    it("marks its subject and tags its link with the test campaign", async () => {
+      traced();
+
+      await digest.sendTest({
+        organizationId: ORGANIZATION,
+        userId: MEMBER,
+        operatorId: OPERATOR,
+        template: "stats",
+      });
+
+      const [mail] = digest.mail;
+      expect(mail?.email.subject).toBe("[Test] Acme: Support bot sent 1,500 traces this week");
+      expect(mail?.props).toMatchObject({
+        tracesUrl:
+          `${BASE_URL}/support-bot/traces?utm_source=langwatch&utm_medium=email` +
+          "&utm_campaign=weekly-digest-test&utm_content=digest-traces-week&utm_term=simple-stats",
+      });
     });
   });
 });
@@ -1123,6 +1188,79 @@ describe("the digest fold", () => {
           })
         ).map((fold) => fold.projectId),
       ).toEqual([PROJECT]);
+    });
+  });
+
+  describe("when evaluation reports results for a project", () => {
+    const reported = (evaluationId: string, passed: boolean) => ({
+      projectId: PROJECT,
+      occurredAt: IN_SENT_WEEK,
+      data: { evaluationId, evaluatorType: "langevals/exact_match", passed },
+    });
+
+    /** @scenario "A reported evaluation folds into its project's week" */
+    it("counts each under its evaluator type and outcome", async () => {
+      await digest.evaluationReported(reported("evaluation-1", true));
+      await digest.evaluationReported(reported("evaluation-2", false));
+
+      await vi.waitFor(async () => {
+        expect((await digest.projectWeek({ isoWeek: SENT_WEEK }))?.evaluators).toEqual({
+          "langevals/exact_match": { runs: 2, passed: 1, failed: 1 },
+        });
+      });
+    });
+
+    /** @scenario "A reported evaluation that is also recorded as settled is counted once" */
+    it("counts an evaluation reported and recorded as settled once", async () => {
+      await digest.evaluationReported(reported("evaluation-1", true));
+      await digest.evaluationCompleted({
+        tenantId: PROJECT,
+        projectId: PROJECT,
+        occurredAt: IN_SENT_WEEK,
+        evaluationId: "evaluation-1",
+        evaluatorType: "langevals/exact_match",
+        passed: true,
+      });
+      await digest.evaluationReported(reported("evaluation-2", true));
+
+      await vi.waitFor(async () => {
+        const week = await digest.projectWeek({ isoWeek: SENT_WEEK });
+        expect(week?.evaluators["langevals/exact_match"]?.runs).toBe(2);
+      });
+      expect((await digest.projectWeek({ isoWeek: SENT_WEEK }))?.evaluators).toEqual({
+        "langevals/exact_match": { runs: 2, passed: 2, failed: 0 },
+      });
+    });
+
+    /** @scenario "A failed evaluation attempt is not counted" */
+    it("counts nothing for a failed attempt", async () => {
+      await digest.ownerFact({
+        fact: OWNER_FACTS.evaluationAttemptFailed,
+        tenantId: PROJECT,
+        aggregateId: "evaluation-1",
+        occurredAt: IN_SENT_WEEK,
+        data: {
+          evaluationId: "evaluation-1",
+          evaluatorId: "evaluator-1",
+          evaluatorType: "langevals/exact_match",
+          attempt: 1,
+          error: "evaluator service unavailable",
+          nextAttemptAt: IN_SENT_WEEK + 60_000,
+        },
+      });
+      await digest.evaluationReported({
+        projectId: PROJECT,
+        occurredAt: IN_SENT_WEEK,
+        data: { evaluationId: "evaluation-2", evaluatorType: "langevals/other", passed: true },
+      });
+
+      await vi.waitFor(async () => {
+        const week = await digest.projectWeek({ isoWeek: SENT_WEEK });
+        expect(week?.evaluators["langevals/other"]?.runs).toBe(1);
+      });
+      expect((await digest.projectWeek({ isoWeek: SENT_WEEK }))?.evaluators).toEqual({
+        "langevals/other": { runs: 1, passed: 1, failed: 0 },
+      });
     });
   });
 

@@ -42,7 +42,7 @@ order per organisation and product.
 
 ## Decision
 
-1. **The home stays shared.** (Revised: "Star on…" replaces "Move to product…".) A board's home
+1. **The home stays shared.** (Revised R8; restored by R11.) A board's home
    product is a property of the board, the same for everyone, and every board keeps one
    (ADR-002 decision 8 holds). "Move to product…" still changes it, under the same rules.
 2. **Stars, Add existing and Remove from <area> are per-member overlays on that home.** (Revised:
@@ -116,8 +116,8 @@ several shared homes breaks decision 8, and the per-member form is Add existing 
 
 **Product-prefixed board routes** (`/coding-agents/dashboards/<id>`). Rejected by ADR-002
 decision 4: an address would change on a move and old links would break. Reversed by Revisions
-R4: with "Move to product…" gone, an area address names where the member placed a board, not its
-home, and `/dashboards/<id>`, the Dashboards area's address, never changes.
+R4: an area address names where the member placed a board, not its home, so it survives a move,
+and `/dashboards/<id>`, the Dashboards area's address, never changes.
 
 **A new star table per member and organisation.** Rejected: `DashboardFavourite` already holds
 one star per member and board.
@@ -144,10 +144,13 @@ The product owner answered the open questions on 9 Dec 2026. These win over the 
 - **R7. My dashboard** can be removed from a member's sidebar like any other board. It still
   cannot be deleted, and removing it does not make a new one.
 - **R8. One placement.** "Move to product…" becomes "Star on…": Dashboards, Coding agents,
-  Governance, Gateway and each non-personal project. Starring a board on an area puts it in that
+  Governance, Gateway and each non-personal project. Amended by R11: library rows keep "Move to
+  product…" beside "Star on…", and "Star on…" lists only the board's own project, the project in
+  view and any project the member starred it on. Starring a board on an area puts it in that
   area's sidebar for that member only; Add existing stars, and Remove from <area> un-stars there.
   Dashboards stars are the Dashboards area's placements. A board's home is now set at Create and
-  no menu changes it; it still decides which area's sidebar lists the board by default.
+  no menu changes it (amended by R11); it still decides which area's sidebar lists the board by
+  default.
   Storage is an open choice for the build: keep `DashboardFavourite` for Dashboards stars beside
   `DashboardSidebarPlacement` (user, organisation, area, board; added or removed), or fold stars
   into placements with a migration of existing favourites. Either is expand-only.
@@ -157,6 +160,15 @@ The product owner answered the open questions on 9 Dec 2026. These win over the 
 - **R10. Gateway needs no security review on a board.** A member who may see Gateway may use it
   on a board; "Gateway traffic" and "All your data" no longer wait on ADR-002 decision 11's review,
   and the `@security` tags are dropped.
+- **R11. Move is back on the library row, and Star on is short (15 Dec 2026,
+  langwatch/tasks#1440).** Members could no longer change a board's home, and "Star on…" listed
+  every project in the organization. The library row offers "Move to product…" again beside
+  "Star on…", over the `boards.move` procedure R8 kept; this amends R8's "no menu changes it". A
+  sidebar row offers "Star on…" and no "Move to product…". "Star on…" lists the products, then
+  only the board's own project, the project in view and any project the member already starred it
+  on, so it can be unticked; personal projects are still never offered. A project unticked there
+  stays listed, unticked, until the "Star on…" submenu closes, alone or with the "⋮" menu, or until
+  the member can no longer open that project, and is not listed the next time that submenu opens.
 
 ### Storage chosen for R8 (build, 9 Dec 2026)
 

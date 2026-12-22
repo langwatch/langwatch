@@ -44,7 +44,7 @@ function localControlRest(mount: LangyControlMount) {
       langyControlDocs(mount, {
         description:
           "List the open requests Langy made for a folder of mine, on every project I can read. Only the " +
-          "person Langy asked ever sees a request, and each one expires fifteen minutes after " +
+          "person Langy asked ever sees a request, and each one expires thirty minutes after " +
           "it was made.",
       }),
     )

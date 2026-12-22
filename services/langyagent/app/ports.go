@@ -54,6 +54,10 @@ type WorkerPool interface {
 	Status() (active, capacity int)
 	// KillSessionVanished recycles a worker whose agent session disappeared.
 	KillSessionVanished(conversationID string)
+	// KillWedgedTurn recycles a worker whose turn the watchdog stopped, so a
+	// generation that ignores the abort cannot keep running on it. Only that
+	// worker is recycled, never a replacement registered since.
+	KillWedgedTurn(conversationID string, worker Worker)
 	// CancelTurn asks the conversation's live worker to abort the named
 	// in-flight turn, the token-burn half of the user's Stop (ADR-078). A
 	// lookup, never a spawn, and every miss (no worker, a different turn in
@@ -61,6 +65,9 @@ type WorkerPool interface {
 	// stopped terminal is already recorded upstream, so a cancel is
 	// fire-and-forget by contract.
 	CancelTurn(conversationID, turnID string)
+	// HoldsTurn reports whether the conversation's worker is still holding the
+	// named turn: running it, or delivering its final. A lookup, never a spawn.
+	HoldsTurn(conversationID, turnID string) bool
 	// StartReaper begins the idle-worker sweep.
 	StartReaper()
 	// ShutdownHandoff (ADR-048) is the pre-drain SIGTERM step: it notifies each
@@ -128,6 +135,9 @@ type Worker interface {
 	// Release returns the worker to idle and records the turn as recently-handled.
 	// Always paired with a granted ClaimTurn.
 	Release()
+	// PinForDelivery keeps the worker from being retired while a finished
+	// turn's final is delivered after Release; the returned func ends the pin.
+	PinForDelivery() func()
 	// HasServedTurn reports whether this worker has completed at least one turn —
 	// the cold/warm signal behind the pre-first-frame status copy.
 	HasServedTurn() bool

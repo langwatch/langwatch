@@ -43,7 +43,7 @@ export interface TraceSearchRouterDeps {
     projectId: string;
     authorization: Authorization;
     /** The viewer's protections: a facet they may not list never reaches the prompt. */
-    protections?: Protections;
+    protections: Protections;
     prompt: string;
     timeRange: { from: number; to: number };
   }) => Promise<AiActionResult>;
@@ -58,7 +58,7 @@ export interface TraceSearchRouterDeps {
   routeWithModel: (input: {
     projectId: string;
     authorization: Authorization;
-    protections?: Protections;
+    protections: Protections;
     text: string;
     timeRange: { from: number; to: number };
     target: InstantEvalSearchTarget;
@@ -78,7 +78,7 @@ export interface TraceSearchRouterDeps {
 /** A sentence on behalf of a viewer, whose protections decide which facet values the model sees. */
 type RouteSearchRequest = RouteSearchInput & {
   authorization: Authorization;
-  protections?: Protections;
+  protections: Protections;
 };
 
 /** The sentence and the explicit terms as one shared context for the routes. */

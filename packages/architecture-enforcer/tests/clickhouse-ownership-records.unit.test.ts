@@ -285,6 +285,7 @@ describe("ClickHouse ownership records", () => {
       expect(DECLARED_OWNERSHIP.exceptions).toHaveLength(3);
       expect(DECLARED_OWNERSHIP.shared.map((item) => item.table)).toEqual([
         "trace_removals",
+        "coding_agent_session_declarations",
         "trace_analytics",
         "span_analytics",
         "trace_analytics_rollup",

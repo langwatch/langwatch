@@ -286,7 +286,7 @@ export class TraceAiQueryService {
     timeRange,
   }: {
     authorization: Authorization;
-    protections?: Protections;
+    protections: Protections;
     timeRange: { from: number; to: number };
   }): Promise<string> {
     const results = await Promise.allSettled(

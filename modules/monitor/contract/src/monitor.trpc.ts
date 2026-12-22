@@ -4,6 +4,12 @@
  */
 import { defineTrpcContract } from "@langwatch/module";
 
+import { monitorDescribeQueryInputSchema, monitorQueryDescriptionSchema } from "./monitor-query.ts";
+import {
+  monitorApplyTemplatesInputSchema,
+  monitorAppliedTemplatesSchema,
+  monitorTemplateSpanNamesSchema,
+} from "./monitor-template.ts";
 import {
   monitorApiCopyInputSchema,
   monitorApiCreateInputSchema,
@@ -56,4 +62,19 @@ export const monitorTrpc = defineTrpcContract("monitors")
   .mutation("copy")
   .withInput(monitorApiCopyInputSchema)
   .withOutput(monitorSchema)
+
+  /** Parses a draft query on each edit: no ClickHouse, no write (ADR-235). */
+  .query("describeQuery")
+  .withInput(monitorDescribeQueryInputSchema)
+  .withOutput(monitorQueryDescriptionSchema)
+
+  /** Turns evaluator templates on: an evaluator and an online evaluation each (ADR-265). */
+  .mutation("applyTemplates")
+  .withInput(monitorApplyTemplatesInputSchema)
+  .withOutput(monitorAppliedTemplatesSchema)
+
+  /** The tool span names the project sent lately, most sent first, for a template's span. */
+  .query("templateSpanNames")
+  .withInput(monitorApiProjectInputSchema)
+  .withOutput(monitorTemplateSpanNamesSchema)
   .build();

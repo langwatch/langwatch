@@ -312,6 +312,7 @@ function BoardRow({
     board,
     on: {
       rename: () => setIsRenaming(true),
+      move: void 0,
       duplicate: onDuplicate,
       delete: onDelete,
     },

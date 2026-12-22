@@ -27,6 +27,7 @@ import {
   type EvaluatorTypes,
   evaluatorSettingsSchemaFor,
   getEvaluatorDefaultSettings,
+  savedSettingsForEditing,
 } from "@langwatch/evaluator-contract";
 import type {
   ComparisonEvaluatorConfig,
@@ -46,6 +47,10 @@ import { z } from "zod";
 import { ComparisonConfigForm } from "../../../behavior/lent-peers.tsx";
 import { useEvaluatorDefaultModels } from "../../../behavior/use-evaluator-default-models.ts";
 import { isPersistedEvaluatorType } from "../../../model/persisted-evaluator-type.ts";
+import {
+  type WorkflowVersionNotice as WorkflowVersionNoticeModel,
+  workflowVersionNoticeOf,
+} from "../../../model/workflow-version-notice.ts";
 import { DEFAULT_EMBEDDINGS_MODEL } from "../../../model/workflow/platform-defaults.ts";
 import type { EvaluatorCategoryId } from "../../blocks/evaluator-category-picker.tsx";
 import {
@@ -57,6 +62,7 @@ import { FormServerError } from "../../elements/workflow/studio-host/errors.tsx"
 import { WorkflowCardLink } from "../../elements/workflow/workflow-card.tsx";
 import DynamicZodForm from "../checks/dynamic-zod-form.tsx";
 import { EvaluatorMappingsSection } from "./evaluator-mappings-section.tsx";
+import { WorkflowVersionNotice } from "./workflow-version-notice.tsx";
 
 // Stable module-level reference (not an inline JSX literal): ComparisonConfigForm
 // re-syncs its draft whenever this `value` prop's REFERENCE changes, so a fresh
@@ -155,9 +161,12 @@ export type EvaluatorEditorController = {
       }
     | undefined;
   isWorkflowEvaluator: boolean;
+  /** Whether the workflow publishes a version other than the one the evaluator runs. */
+  workflowVersionNotice: WorkflowVersionNoticeModel;
   hasSettings: boolean;
   settingsSchema: z.ZodTypeAny | undefined;
   projectSlug: string | undefined;
+  projectId: string | undefined;
   hasUnsavedChanges: boolean;
   isSaving: boolean;
   isValid: boolean;
@@ -360,7 +369,8 @@ export function useEvaluatorEditorController(
     // Only reset form on first data load for this evaluator, not on refetches
     if (initializedForEvaluatorRef.current === evaluator.id) return;
     initializedForEvaluatorRef.current = evaluator.id;
-    form.reset(openingValues(savedValues, initialLocalConfig));
+    const savedType = (evaluator.config as { evaluatorType?: string } | null)?.evaluatorType;
+    form.reset(openingValues({ savedValues, initialLocalConfig, evaluatorType: savedType }));
     setHasUnsavedChanges(!!initialLocalConfig);
   }, [evaluatorQuery.data, form, initialLocalConfig]);
 
@@ -546,9 +556,11 @@ export function useEvaluatorEditorController(
     isLoadingEvaluator: evaluatorQuery.isLoading || (!evaluatorId && resolvedDefaultsLoading),
     workflowCard,
     isWorkflowEvaluator,
+    workflowVersionNotice: workflowVersionNoticeOf(evaluatorQuery.data),
     hasSettings,
     settingsSchema,
     projectSlug: project?.slug,
+    projectId: project?.id,
     hasUnsavedChanges,
     isSaving,
     isValid,
@@ -619,6 +631,9 @@ export function EvaluatorGateSection({
 export function EvaluatorEditorBody({ controller }: { controller: EvaluatorEditorController }) {
   const {
     form,
+    evaluatorId,
+    projectId,
+    workflowVersionNotice,
     evaluatorType,
     evaluatorDef,
     effectiveEvaluatorDef,
@@ -747,6 +762,13 @@ export function EvaluatorEditorBody({ controller }: { controller: EvaluatorEdito
                 />
               }
             />
+            {evaluatorId && projectId && (
+              <WorkflowVersionNotice
+                notice={workflowVersionNotice}
+                evaluatorId={evaluatorId}
+                projectId={projectId}
+              />
+            )}
           </VStack>
         )}
 
@@ -1237,19 +1259,35 @@ function effectiveFieldsOf(
 }
 
 function savedValuesOf(evaluator: { name: string; config: unknown }): EvaluatorFormValues {
-  const config = evaluator.config as { settings?: Record<string, unknown> } | null;
-  return { name: evaluator.name, settings: config?.settings ?? {} };
+  const config = evaluator.config as {
+    evaluatorType?: string;
+    settings?: Record<string, unknown>;
+  } | null;
+  return {
+    name: evaluator.name,
+    settings: savedSettingsForEditing({
+      evaluatorType: config?.evaluatorType,
+      settings: config?.settings,
+    }),
+  };
 }
 
 /** A local draft the caller kept wins over the saved evaluator. */
-function openingValues(
-  savedValues: EvaluatorFormValues,
-  initialLocalConfig: LocalEvaluatorConfig | undefined,
-): EvaluatorFormValues {
+function openingValues({
+  savedValues,
+  initialLocalConfig,
+  evaluatorType,
+}: {
+  savedValues: EvaluatorFormValues;
+  initialLocalConfig: LocalEvaluatorConfig | undefined;
+  evaluatorType: string | undefined;
+}): EvaluatorFormValues {
   if (!initialLocalConfig) return savedValues;
   return {
     name: initialLocalConfig.name,
-    settings: initialLocalConfig.settings ?? savedValues.settings,
+    settings: initialLocalConfig.settings
+      ? savedSettingsForEditing({ evaluatorType, settings: initialLocalConfig.settings })
+      : savedValues.settings,
   };
 }
 

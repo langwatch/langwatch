@@ -24,6 +24,7 @@ import {
   langyCompleteUiActionInputSchema,
   langyContinueConversationInputSchema,
   langyControlRequestRenewedSchema,
+  langyRenewControlRequestInputSchema,
   langyPanelConversationInputSchema,
   langyPanelCreateConversationInputSchema,
   langyEgressGetInputSchema,
@@ -53,6 +54,7 @@ import {
   langyConversationMessagesDtoSchema,
   langyConversationUpdateFrameSchema,
   langyModelsAllowedSchema,
+  langyTeamAccessDtoSchema,
   langyTurnStartedSchema,
   langyTurnStoppedSchema,
   langyUiActionClaimedSchema,
@@ -176,7 +178,7 @@ export const langyTrpc = defineTrpcContract("langy")
   .withOutput(langyLocalWorkspaceStatusSchema)
 
   .mutation("renewLocalControlRequest")
-  .withInput(langyPanelConversationInputSchema)
+  .withInput(langyRenewControlRequestInputSchema)
   .withOutput(langyControlRequestRenewedSchema)
 
   /** A warm failure is a cold start, never an error. */
@@ -187,6 +189,11 @@ export const langyTrpc = defineTrpcContract("langy")
   .query("modelsAllowed")
   .withInput(langyProjectInputSchema)
   .withOutput(langyModelsAllowedSchema)
+
+  /** Whether the reader may start team conversations here, and who is on the team. */
+  .query("teamAccess")
+  .withInput(langyProjectInputSchema)
+  .withOutput(langyTeamAccessDtoSchema)
 
   .mutation("recordFeedback")
   .withInput(langyRecordFeedbackInputSchema)

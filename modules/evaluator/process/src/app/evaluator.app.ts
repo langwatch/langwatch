@@ -15,6 +15,7 @@ import {
   EvaluatorInvalidConfigError,
   EvaluatorSourcePermissionDeniedError,
   EvaluatorWorkflowEvaluatorExistsError,
+  type EvaluatorTemplate,
   newEvaluatorId,
   type CodeEvaluatorExecutionInput,
   type Evaluator,
@@ -32,6 +33,7 @@ import {
   type EvaluatorType,
   type EvaluatorUpdateInput,
   type EvaluatorWithFields,
+  type EvaluatorWorkflowRun,
   type EvaluatorWorkflowFields,
   type NativeEvaluatorExecutionInput,
   type ResolvedEvaluatorExecution,
@@ -42,10 +44,12 @@ import {
   type EvaluatorVersions,
   type EvaluatorVersionSelector,
   type RemoveEvaluatorLabelInput,
+  EvaluatorTemplateNotFoundError,
   parseEvaluatorAddress,
   withCodeEvaluatorOutputFields,
 } from "@langwatch/evaluator-contract";
 import { preconditionMatchInputSchema } from "@langwatch/evaluator-contract/evaluation-types";
+import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
 import { ModelNotConfiguredError, ModelProviderApi } from "@langwatch/model-provider-contract";
@@ -64,6 +68,7 @@ import { evaluatorPlatformUrl } from "../rules/evaluator-platform-url.rules.ts";
 import { findTraceIdsPassingPreconditions } from "../rules/precondition-trace-data.rules.ts";
 import { EvaluatorCodeExecutionService } from "../services/evaluator-code-execution.service.ts";
 import { EvaluatorCreationCapService } from "../services/evaluator-creation-cap.service.ts";
+import { EvaluatorEngineService } from "../services/evaluator-engine.service.ts";
 import { EvaluatorHistoryService } from "../services/evaluator-history.service.ts";
 import {
   EvaluatorLifecycleFactsService,
@@ -71,10 +76,15 @@ import {
 } from "../services/evaluator-lifecycle-facts.service.ts";
 import { EvaluatorLinkedRowsService } from "../services/evaluator-linked-rows.service.ts";
 import { EvaluatorReplicationService } from "../services/evaluator-replication.service.ts";
+import { EvaluatorTemplateService } from "../services/evaluator-template.service.ts";
 import { EvaluatorVersionService } from "../services/evaluator-version.service.ts";
 import { EvaluatorWorkflowArchiveService } from "../services/evaluator-workflow-archive.service.ts";
 import { EvaluatorWorkflowPublicationService } from "../services/evaluator-workflow-publication.service.ts";
-import { EvaluatorService as EvaluatorRuntimeService } from "../services/evaluator.service.ts";
+import { EvaluatorWorkflowVersionService } from "../services/evaluator-workflow-version.service.ts";
+import {
+  EvaluatorService as EvaluatorRuntimeService,
+  type EvaluatorServiceCreateInput,
+} from "../services/evaluator.service.ts";
 import type { EvaluatorBrowserApi } from "../transport/evaluator.trpc.ts";
 
 /** The workflow rows an evaluator is entangled with, read through their owner. */
@@ -120,6 +130,8 @@ type EvaluatorAppParts = Readonly<{
   /** The cloud Free cap on custom evaluators. */
   creationCaps: EvaluatorCreationCapService;
   publicBaseUrl: string | undefined;
+  templates: EvaluatorTemplateService;
+  workflowVersions: EvaluatorWorkflowVersionService;
 }>;
 
 export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
@@ -140,6 +152,8 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     projects: ProjectApi,
     /** The plan whose cloud Free evaluator cap a create is checked against. */
     plans: EntitlementApi,
+    /** Whether a project's saves record the evaluator engine (online evaluations editor). */
+    flags: FeatureFlagApi,
   };
 
   static create(setup: EvaluatorSetup): EvaluatorModule {
@@ -155,6 +169,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
    */
   static createWithGraph(setup: EvaluatorSetup, graph: EvaluatorGraph): EvaluatorModule {
     const { dependencies, repositories, config } = setup;
+    const engines = EvaluatorEngineService.create({
+      flags: dependencies.flags,
+      projects: dependencies.projects,
+    });
     const versions = EvaluatorVersionService.create({
       repository: repositories.evaluators,
       users: dependencies.users,
@@ -171,6 +189,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       }),
       codeExecution: EvaluatorCodeExecutionService.create({ workflows: dependencies.workflows }),
       generateId: (kind: string) => generate(kind).toString(),
+      engines,
     });
 
     const creationCaps = EvaluatorCreationCapService.create({
@@ -197,6 +216,13 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
         lifecycleFacts,
       }),
       publicBaseUrl: config.publicBaseUrl,
+      templates: EvaluatorTemplateService.create({
+        isEnabled: (projectId) => engines.isRecording(projectId),
+      }),
+      workflowVersions: EvaluatorWorkflowVersionService.create({
+        repository: repositories.evaluators,
+        workflows: dependencies.workflows,
+      }),
     });
   }
 
@@ -467,15 +493,34 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
 
   /**
    * Creates an evaluator within the plan's evaluator cap, refusing a code evaluator
-   * with no program and a workflow that already answers for one.
+   * with no program and a workflow that already answers for one. The system's own
+   * creates (an upgrade step moving a project) are not a member's and are not capped.
    */
   async create(input: EvaluatorCreateInput): Promise<Evaluator> {
-    await this.#dependencies.creationCaps.assertCreationAllowed({ projectId: input.projectId });
+    await this.#assertTemplateShipped(input.template);
+    if (input.caller?.type !== "system") {
+      await this.#dependencies.creationCaps.assertCreationAllowed({ projectId: input.projectId });
+    }
     return this.#createGuarded(input);
   }
 
+  listTemplates(input: { projectId: string }): Promise<EvaluatorTemplate[]> {
+    return this.#dependencies.templates.findAll(input);
+  }
+
+  async getTemplate(input: { templateId: string }): Promise<EvaluatorTemplate> {
+    return this.#dependencies.templates.getById(input);
+  }
+
+  /** A recorded template is one that shipped: a known id, at a version no newer than it has. */
+  async #assertTemplateShipped(template: EvaluatorCreateInput["template"]): Promise<void> {
+    if (!template) return;
+    const shipped = await this.getTemplate({ templateId: template.id });
+    if (template.version > shipped.version) throw new EvaluatorTemplateNotFoundError(template.id);
+  }
+
   /** The create guards without the plan's cap, which a copy asks for itself. */
-  async #createGuarded(input: EvaluatorCreateInput): Promise<Evaluator> {
+  async #createGuarded(input: EvaluatorServiceCreateInput): Promise<Evaluator> {
     if (input.type === "code") assertCodeEvaluatorConfig(input.id, input.config);
 
     if (input.workflowId) {
@@ -567,6 +612,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
 
   /** Creates an evaluator against models already resolved by the caller. */
   async createWithDefaults(input: EvaluatorCreateInput): Promise<Evaluator> {
+    await this.#assertTemplateShipped(input.template);
     await this.#dependencies.creationCaps.assertCreationAllowed({ projectId: input.projectId });
     return this.#recordCreated(await this.#dependencies.evaluators.createWithDefaults(input));
   }
@@ -578,6 +624,35 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     }
 
     return this.#dependencies.evaluators.update(input);
+  }
+
+  /** Pins a workflow evaluator to the version its workflow publishes now. */
+  useWorkflowVersion(input: {
+    id: string;
+    projectId: string;
+    workflowVersionId?: string;
+    caller?: EvaluatorCaller;
+  }): Promise<Evaluator> {
+    return this.#dependencies.workflowVersions.useWorkflowVersion(input);
+  }
+
+  /** Unpins a workflow evaluator, so it follows each version its workflow publishes. */
+  followLatestWorkflowVersion(input: {
+    id: string;
+    projectId: string;
+    caller?: EvaluatorCaller;
+  }): Promise<Evaluator> {
+    return this.#dependencies.workflowVersions.followLatestWorkflowVersion(input);
+  }
+
+  /** The workflow version a run of the workflow as an evaluator uses. */
+  resolveWorkflowVersion(input: {
+    projectId: string;
+    workflowId: string;
+    evaluatorId?: string;
+    version?: number | null;
+  }): Promise<EvaluatorWorkflowRun> {
+    return this.#dependencies.workflowVersions.resolveWorkflowVersion(input);
   }
 
   /** Soft-deletes an evaluator; a labelled one needs `evaluators:deploy` of the caller. */

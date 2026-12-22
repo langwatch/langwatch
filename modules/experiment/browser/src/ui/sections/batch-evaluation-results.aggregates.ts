@@ -1,5 +1,6 @@
 import { computeMetricStats, type MetricStats } from "@langwatch/experiment-contract";
 
+import { rowCostOf } from "../../model/batch-evaluation-results.row-cost.ts";
 /**
  * Compute aggregate statistics from batch evaluation data.
  */
@@ -66,11 +67,13 @@ export type BatchTargetAggregate = {
 /**
  * One evaluator's tally from its results against one target. The pass rate
  * counts only explicit pass/fail (`passed` true or false), not score-only results.
+ * An errored result counts only as an error: never in the pass rate or the average.
  */
 const batchEvaluatorAggregate = (results: BatchEvaluatorResult[]): BatchEvaluatorAggregate => {
   const passed = results.filter((r) => r.status !== "error" && r.passed === true).length;
   const failed = results.filter((r) => r.status !== "error" && r.passed === false).length;
   const scores = results
+    .filter((r) => r.status !== "error")
     .map((r) => r.score)
     .filter((score): score is number => score !== null && score !== void 0);
 
@@ -105,7 +108,13 @@ export const computeBatchTargetAggregates = (
   const latencyStats = computeMetricStats(
     outputs.flatMap((o) => (o.duration !== null ? [o.duration] : [])),
   );
-  const costStats = computeMetricStats(outputs.flatMap((o) => (o.cost !== null ? [o.cost] : [])));
+  // The same total each row's badge shows: its target plus its evaluations.
+  const costStats = computeMetricStats(
+    outputs.flatMap((o) => {
+      const cost = rowCostOf(o);
+      return cost ? [cost.total] : [];
+    }),
+  );
 
   const resultsByEvaluator = new Map<string, BatchEvaluatorResult[]>();
   for (const result of outputs.flatMap((o) => o.evaluatorResults)) {

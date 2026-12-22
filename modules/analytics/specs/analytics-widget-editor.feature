@@ -41,10 +41,10 @@ Feature: The dashboard widget editor knows the runtime its code runs in
   Rule: The preview names a limit failure
 
     @unit
-    Scenario: A limit failure in the preview names the reason and the remedy
+    Scenario: A limit failure in the preview names the reason and the editor step
       Given the widget's query fails on the time, memory or data-read limit
       When the editor preview prints the rejection
-      Then the title is "Couldn't load" and the message gives the reason, then the remedy
+      Then the title is "Couldn't load" and the message gives the reason, then the editor step for that limit
       And any other failure is printed unchanged
 
   Rule: Query rows are typed from the last run

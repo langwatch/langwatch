@@ -73,3 +73,12 @@ export class ClusteringError extends Error {
     return USER_ACTIONABLE_CODES.has(this.code);
   }
 }
+
+/** Ward linkage needs two items at least, as scipy's linkage refuses fewer. */
+export class TooFewItemsToLinkError extends Error {
+  readonly code = "too_few_items_to_link";
+  constructor(readonly count: number) {
+    super(`Ward linkage needs at least 2 items, got ${count}`);
+    this.name = "TooFewItemsToLinkError";
+  }
+}

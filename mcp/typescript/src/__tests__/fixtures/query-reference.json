@@ -1119,7 +1119,7 @@
             {
               "name": "Origin",
               "type": "LowCardinality(Nullable(String))",
-              "description": "Why the run happened: online (as traces arrive), backfill (over past traces) or audit (a stronger model re-judging a sample). Null when the run did not record it.",
+              "description": "Why the run happened: online (as traces arrive), backfill (over past traces), audit (a stronger model re-judging a sample) or evaluate (a direct call to the evaluate API). Null when the run did not record it.",
               "unit": null,
               "gates": [],
               "available": true
@@ -2577,6 +2577,116 @@
             }
           ],
           "exampleSql": "SELECT TraceId, OccurredAt, TraceOccurredAt\nFROM trace_evaluation_checks\nWHERE OccurredAt >= subtractDays(now(), 7)\nORDER BY OccurredAt DESC\nLIMIT 100"
+        },
+        {
+          "name": "conversations",
+          "description": "One row per conversation: the traces sharing a ConversationId, keyed by the latest trace. Traces without a conversation are left out. Under a lower bound on LastTraceAt, only the traces from that bound on count. An upper bound filters the grouped LastTraceAt, so a conversation with a trace after it is left out.",
+          "grain": "one row per (TenantId, ConversationId), traces without a conversation left out",
+          "joinKeys": [
+            "TenantId",
+            "ConversationId"
+          ],
+          "timeColumn": "LastTraceAt",
+          "freshness": "seconds behind ingestion",
+          "columns": [
+            {
+              "name": "TenantId",
+              "type": "String",
+              "description": "Project the conversation belongs to.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "ConversationId",
+              "type": "Nullable(String)",
+              "description": "Conversation or thread identifier, as the SDK reported. Never empty here.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "TraceId",
+              "type": "String",
+              "description": "The conversation's latest trace by OccurredAt, a tie going to the larger trace id. A pass keys its rows by it.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "FirstTraceAt",
+              "type": "DateTime64(3)",
+              "description": "When the conversation's first trace was observed.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "LastTraceAt",
+              "type": "DateTime64(3)",
+              "description": "When the conversation's latest trace was observed. Filter on this to prune partitions.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "UpdatedAt",
+              "type": "DateTime64(3)",
+              "description": "When the newest row of any trace in the conversation was written.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "TraceCount",
+              "type": "UInt64",
+              "description": "Distinct traces in the conversation.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "UserId",
+              "type": "Nullable(String)",
+              "description": "End user of the latest trace that names one, as the SDK reported.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "CustomerId",
+              "type": "Nullable(String)",
+              "description": "Customer account of the latest trace that names one.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "Models",
+              "type": "Array(String)",
+              "description": "Every model used anywhere in the conversation, sorted, each once.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "Labels",
+              "type": "Array(String)",
+              "description": "Every label the SDK attached to any trace of the conversation, sorted, each once.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "HasError",
+              "type": "Bool",
+              "description": "Whether any span of any trace in the conversation ended in an error status.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            }
+          ],
+          "exampleSql": "SELECT ConversationId, TraceId, FirstTraceAt\nFROM conversations\nWHERE LastTraceAt >= subtractDays(now(), 7)\nORDER BY LastTraceAt DESC\nLIMIT 100"
         },
         {
           "name": "coding_sessions",
@@ -4136,6 +4246,68 @@
             }
           ],
           "exampleSql": "SELECT TraceId, SessionId, OccurredAt\nFROM coding_trace_sessions\nWHERE OccurredAt >= subtractDays(now(), 7)\nORDER BY OccurredAt DESC\nLIMIT 100"
+        },
+        {
+          "name": "trace_platform_labels",
+          "description": "Labels the platform wrote on a trace, such as an automation's, beside the labels the SDK sent. A row with Removed = 1 took the label off for its Source.",
+          "grain": "one row per (TenantId, TraceId, Label, Source), latest version only",
+          "joinKeys": [
+            "TenantId",
+            "TraceId"
+          ],
+          "timeColumn": "UpdatedAt",
+          "freshness": "seconds behind ingestion",
+          "columns": [
+            {
+              "name": "TenantId",
+              "type": "String",
+              "description": "TenantId",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "TraceId",
+              "type": "String",
+              "description": "Trace the label is on.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "Label",
+              "type": "String",
+              "description": "The label text.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "Source",
+              "type": "String",
+              "description": "Who wrote the label, such as the id of the automation that added it.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "Removed",
+              "type": "UInt8",
+              "description": "1 when the source took the label off.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "UpdatedAt",
+              "type": "DateTime64(3)",
+              "description": "When this version of the label was written.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            }
+          ],
+          "exampleSql": "SELECT TraceId, Label, Source\nFROM trace_platform_labels\nWHERE UpdatedAt >= subtractDays(now(), 7)\nORDER BY UpdatedAt DESC\nLIMIT 100"
         },
         {
           "name": "dspy_optimizer_steps",
@@ -10147,7 +10319,7 @@
             },
             {
               "name": "Score",
-              "type": "Float64",
+              "type": "Nullable(Float64)",
               "description": "Numeric score the evaluator produced.",
               "unit": null,
               "gates": [],
@@ -10163,7 +10335,7 @@
             },
             {
               "name": "Passed",
-              "type": "Bool",
+              "type": "Nullable(Bool)",
               "description": "Pass/fail outcome the evaluator produced.",
               "unit": null,
               "gates": [],
@@ -11650,6 +11822,7 @@
             "EvaluatorId",
             "WorkflowId",
             "CopiedFromEvaluatorId",
+            "TemplateId",
             "CreatedById",
             "UpdatedById"
           ],
@@ -11718,6 +11891,22 @@
               "name": "CopiedFromEvaluatorId",
               "type": "Nullable(String)",
               "description": "CopiedFromEvaluatorId",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "TemplateId",
+              "type": "Nullable(String)",
+              "description": "The shipped template this evaluator was made from and its version; never re-synced.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "TemplateVersion",
+              "type": "Nullable(Int32)",
+              "description": "TemplateVersion",
               "unit": null,
               "gates": [],
               "available": true
@@ -19375,6 +19564,21 @@
           "exampleSql": "SELECT ConversationId, thread_traces(ConversationId) AS trace_ids\nFROM trace_metrics\nWHERE OccurredAt >= subtractDays(now(), 7) AND ConversationId != ''\nGROUP BY ConversationId\nORDER BY ConversationId\nLIMIT 20"
         },
         {
+          "name": "first_user_message",
+          "kind": "extraction",
+          "signature": "first_user_message(thread_key)",
+          "description": "The message that opened the thread: the earliest user text of its oldest trace that has one, falling back to that trace's LLM call input like `conversation` does. Null when no trace holds a user message.",
+          "returns": "Nullable(String)",
+          "encoding": "text",
+          "keyKind": "thread",
+          "cap": 200,
+          "gates": [
+            "input"
+          ],
+          "available": true,
+          "exampleSql": "SELECT ConversationId, first_user_message(ConversationId) AS question\nFROM trace_metrics\nWHERE OccurredAt >= subtractDays(now(), 7) AND ConversationId != ''\nGROUP BY ConversationId\nORDER BY ConversationId\nLIMIT 20"
+        },
+        {
           "name": "llm_readable_trace",
           "kind": "extraction",
           "signature": "llm_readable_trace(trace_id, max_tokens)",
@@ -19457,6 +19661,50 @@
           ],
           "available": true,
           "exampleSql": "SELECT TraceId, SpanId, llm_messages_span(TraceId, SpanId) AS messages\nFROM spans\nWHERE StartTime >= subtractDays(now(), 1)\nORDER BY StartTime DESC\nLIMIT 20"
+        },
+        {
+          "name": "span_output",
+          "kind": "extraction",
+          "signature": "span_output(trace_id, span_name, json_path)",
+          "description": "The output of the trace's span with this exact name, read at a JSON path: `'$'` is the whole output, `'$.status'` or `'$.items[0].sku'` one field of it. When several spans share the name, the one that started last. Text comes back as it is, any other value as JSON text; a trace with no such span is an unresolved key.",
+          "returns": "Nullable(String)",
+          "encoding": "text",
+          "keyKind": "trace",
+          "cap": 1000,
+          "gates": [
+            "output"
+          ],
+          "available": true,
+          "exampleSql": "SELECT TraceId, span_output(TraceId, 'get_order', '$.status') AS order_status\nFROM traces\nWHERE OccurredAt >= subtractDays(now(), 1)\nORDER BY OccurredAt DESC\nLIMIT 20"
+        },
+        {
+          "name": "max_tool_repeats",
+          "kind": "extraction",
+          "signature": "max_tool_repeats(trace_id)",
+          "description": "How many times the trace called one tool with the same input, for its most repeated call: tool spans grouped by name and input, inputs compared as JSON with sorted keys. 0 when the trace called no tool.",
+          "returns": "Nullable(UInt32)",
+          "encoding": "text",
+          "keyKind": "trace",
+          "cap": 1000,
+          "gates": [
+            "input",
+            "tools"
+          ],
+          "available": true,
+          "exampleSql": "SELECT TraceId, max_tool_repeats(TraceId) AS repeats\nFROM traces\nWHERE OccurredAt >= subtractDays(now(), 1)\nORDER BY OccurredAt DESC\nLIMIT 20"
+        },
+        {
+          "name": "tool_names",
+          "kind": "extraction",
+          "signature": "tool_names(trace_id)",
+          "description": "The names of the tools the trace called, each once, in the order it first called them, joined by a comma and a space: its spans typed tool, by span name. Null when the trace called no tool.",
+          "returns": "Nullable(String)",
+          "encoding": "text",
+          "keyKind": "trace",
+          "cap": 1000,
+          "gates": [],
+          "available": true,
+          "exampleSql": "SELECT TraceId, tool_names(TraceId) AS tools\nFROM traces\nWHERE OccurredAt >= subtractDays(now(), 1)\nORDER BY OccurredAt DESC\nLIMIT 20"
         },
         {
           "name": "trace_json",

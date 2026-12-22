@@ -9,7 +9,10 @@ import type {
   ExperimentCellRequest,
   ExperimentCellResult,
 } from "../features/run/services/experiment-run-cell.service.ts";
-import { keptAsEvaluatorError } from "../rules/experiment-cell-evaluator-error.rules.ts";
+import {
+  keptAsEvaluatorError,
+  withSafeErrorText,
+} from "../rules/experiment-cell-evaluator-error.rules.ts";
 import type { ExperimentRunCollaborators } from "../rules/experiment-run-input.rules.ts";
 import { planDatasetRows, runCellKey } from "../rules/experiment-run-plan.rules.ts";
 import { ExperimentResultDispatchService } from "./experiment-result-dispatch.service.ts";
@@ -41,7 +44,7 @@ export class ExperimentCellRecordService {
     loadedEvaluators: Map<string, Evaluator>;
   }): Promise<ExperimentCellResult[]> {
     const { request, plan, traceIds } = scope;
-    const event = keptAsEvaluatorError(produced);
+    const event = withSafeErrorText(keptAsEvaluatorError(produced));
     const envelope = {
       tenantId: request.projectId,
       runId: request.runId,
@@ -73,6 +76,7 @@ export class ExperimentCellRecordService {
       event,
       evaluatorType: evaluator?.evaluatorType ?? "unknown",
       evaluatorName: dbEvaluator?.name,
+      evaluatorVersion: dbEvaluator?.version ?? null,
       traceId: traceIds.get(runCellKey(event)),
     });
 
@@ -95,12 +99,15 @@ export class ExperimentCellRecordService {
     event,
     evaluatorType,
     evaluatorName,
+    evaluatorVersion,
     traceId,
   }: {
     request: ExperimentCellRequest;
     event: Extract<EvaluationV3Event, { type: "evaluator_result" }>;
     evaluatorType: string;
     evaluatorName: string | undefined;
+    /** The saved evaluator's version that judged the cell; null for an inline evaluator. */
+    evaluatorVersion: number | null;
     traceId: string | undefined;
   }): Promise<void> {
     const result = event.result;
@@ -120,6 +127,7 @@ export class ExperimentCellRecordService {
         label: processed?.label ?? undefined,
         details: processed?.details ?? undefined,
         error: result.status === "error" ? result.details : undefined,
+        evaluatorVersion,
         occurredAt: nowInstant().epochMilliseconds,
       });
     } catch (error) {

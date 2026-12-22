@@ -241,6 +241,36 @@ describe("the digest's operator controls at the platform door", () => {
     });
   });
 
+  describe("when anyone asks a person's test of each version", () => {
+    /** @scenario "Every test version needs staff holding ops:manage" */
+    it("refuses a stranger and a viewer every version, and lets staff through", async () => {
+      const reached: string[] = [];
+      const digest = recordingDigest(reached);
+      const asks = (["auto", "every-row", "stats"] as const).map((template) => ({
+        ...TEST_FOR,
+        template,
+      }));
+
+      for (const operator of ["user-stranger", "user-viewer"]) {
+        const refusals = await Promise.all(
+          asks.map((ask) =>
+            digest(operator)
+              .sendTestFor(ask)
+              .catch((error: unknown) => error),
+          ),
+        );
+        expect(refusals.map((refusal) => codeOf(refusal).code)).toEqual(
+          asks.map(() => (operator === "user-stranger" ? "not_found" : "permission_denied")),
+        );
+      }
+      expect(reached).toEqual([]);
+      for (const ask of asks) {
+        await expect(digest("user-staff").sendTestFor(ask)).resolves.toEqual(TESTS_FOR);
+      }
+      expect(reached).toHaveLength(asks.length);
+    });
+  });
+
   describe("when staff the door admits use each control where cloud ops is off", () => {
     /** @scenario "The digest asks ops to admit the operator behind every admin control" */
     it("asks ops on every control, refuses each not_found and changes nothing", async () => {

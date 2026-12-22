@@ -4,7 +4,10 @@
  */
 
 import { createModuleApi, type ContractApiMap } from "@langwatch/api/web";
+import type { dataPrivacyTrpc } from "@langwatch/data-privacy-contract";
 import type { evaluationTrpc } from "@langwatch/evaluation-contract";
+import type { evaluatorTrpc } from "@langwatch/evaluator-contract";
+import type { modelProviderTrpc } from "@langwatch/model-provider-contract";
 import type { monitorTrpc } from "@langwatch/monitor-contract";
 
 /** One experiment, as the legacy-wizard check reads it. */
@@ -46,6 +49,13 @@ type BorrowedProcedures = {
     };
   };
 
+  instantEval: {
+    /** Read for one answer: whether LangWatch's hosted decision model is released. */
+    access: {
+      query: { input: { projectId: string }; output: { hostedReleased: boolean } };
+    };
+  };
+
   experiments: {
     /**
      * Every experiment in the project, read for ONE answer: which monitors were
@@ -58,9 +68,12 @@ type BorrowedProcedures = {
   };
 };
 
-/** Everything this family calls: its namespace, the evaluations trend and the borrowed two. */
+/** Everything this family calls: its namespace, the contracts it reads and the borrowed ones. */
 export type MonitorApiMap = ContractApiMap<typeof monitorTrpc> &
   ContractApiMap<typeof evaluationTrpc> &
+  ContractApiMap<typeof evaluatorTrpc> &
+  ContractApiMap<typeof modelProviderTrpc> &
+  ContractApiMap<typeof dataPrivacyTrpc> &
   BorrowedProcedures;
 
 /**

@@ -11,7 +11,7 @@ Analytics reads: timeseries, feedback and most-used documents over trace and eva
 | Classification | core (`modules/catalogue.json`)                                                                                |
 | Subjects       | analytics                                                                                                      |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser) · [client](client)                    |
-| Api token      | `AnalyticsApi` = `moduleApi<AnalyticsApi>()("analytics")`, `contract/src/analytics.api.ts:264` (34 operations) |
+| Api token      | `AnalyticsApi` = `moduleApi<AnalyticsApi>()("analytics")`, `contract/src/analytics.api.ts:293` (38 operations) |
 | Other token    | `AnalyticsLegacyApi`, `process/src/transport/analytics-legacy.rest.ts:33`                                      |
 | Other token    | `AnalyticsLwqlApi`, `process/src/transport/analytics-lwql.trpc.ts:76`                                          |
 | Other token    | `AnalyticsQueryApi`, `process/src/transport/query.rest.ts:60`                                                  |
@@ -45,6 +45,6 @@ Anything else analytics needs belongs to another module and is reached through i
 
 ## Who depends on analytics
 
-[automation](../automation/README.md), [dashboard](../dashboard/README.md), [digest](../../enterprise/modules/digest/README.md), [evaluation](../evaluation/README.md), [insight](../insight/README.md), [instant-eval](../instant-eval/README.md), [ops](../ops/README.md) (as a peer).
+[automation](../automation/README.md), [dashboard](../dashboard/README.md), [digest](../../enterprise/modules/digest/README.md), [evaluation](../evaluation/README.md), [insight](../insight/README.md), [instant-eval](../instant-eval/README.md), [monitor](../monitor/README.md), [ops](../ops/README.md) (as a peer).
 
 <!-- readme:generated:end -->

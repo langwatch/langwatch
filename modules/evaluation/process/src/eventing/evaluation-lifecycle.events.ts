@@ -1,12 +1,16 @@
 import {
+  EVALUATION_BATCH_WINDOW_SETTLED_EVENT_TYPE,
+  evaluationBatchWindowSettledEventDataSchema,
   EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE,
   EVALUATION_LIFECYCLE_EVENT_VERSION,
   EVALUATION_MONITOR_ERROR_RATE_EXCEEDED_EVENT_TYPE,
+  EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE,
   EVALUATION_RAN_EVENT_TYPE,
   EVALUATION_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE,
   EVALUATION_TRACE_ROWS_ERASED_EVENT_TYPE,
   evaluationLifecycleCompletedEventDataSchema,
   evaluationMonitorErrorRateExceededEventDataSchema,
+  evaluationOnlineEvaluationCappedEventDataSchema,
   evaluationRanEventDataSchema,
 } from "@langwatch/evaluation-contract";
 import { EventSchema } from "@langwatch/eventing";
@@ -65,6 +69,24 @@ export type EvaluationMonitorErrorRateExceededEvent = z.infer<
   typeof evaluationMonitorErrorRateExceededEventSchema
 >;
 
+export const RECORD_ONLINE_EVALUATION_CAPPED_COMMAND_TYPE =
+  "lw.evaluation.record_online_evaluation_capped" as const;
+export const recordOnlineEvaluationCappedCommandDataSchema =
+  evaluationOnlineEvaluationCappedEventDataSchema;
+export type RecordOnlineEvaluationCappedCommandData = z.infer<
+  typeof recordOnlineEvaluationCappedCommandDataSchema
+>;
+
+export const evaluationOnlineEvaluationCappedEventSchema = z.object({
+  ...EventSchema.shape,
+  type: z.literal(EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE),
+  version: z.literal(EVALUATION_LIFECYCLE_EVENT_VERSION),
+  data: evaluationOnlineEvaluationCappedEventDataSchema,
+});
+export type EvaluationOnlineEvaluationCappedEvent = z.infer<
+  typeof evaluationOnlineEvaluationCappedEventSchema
+>;
+
 export const RECORD_TRACE_ROWS_ERASED_COMMAND_TYPE =
   "lw.evaluation.record_trace_rows_erased" as const;
 export const recordTraceRowsErasedCommandDataSchema = z.object({
@@ -105,9 +127,30 @@ export type EvaluationTraceRowsEraseFailedEvent = z.infer<
   typeof evaluationTraceRowsEraseFailedEventSchema
 >;
 
+export const RECORD_BATCH_WINDOW_SETTLED_COMMAND_TYPE =
+  "lw.evaluation.record_batch_window_settled" as const;
+export const recordBatchWindowSettledCommandDataSchema =
+  evaluationBatchWindowSettledEventDataSchema;
+export type RecordBatchWindowSettledCommandData = z.infer<
+  typeof recordBatchWindowSettledCommandDataSchema
+>;
+
+/** A batch window's results settled, with its counts (ADR-263). */
+export const evaluationBatchWindowSettledEventSchema = z.object({
+  ...EventSchema.shape,
+  type: z.literal(EVALUATION_BATCH_WINDOW_SETTLED_EVENT_TYPE),
+  version: z.literal(EVALUATION_LIFECYCLE_EVENT_VERSION),
+  data: evaluationBatchWindowSettledEventDataSchema,
+});
+export type EvaluationBatchWindowSettledEvent = z.infer<
+  typeof evaluationBatchWindowSettledEventSchema
+>;
+
 export type EvaluationLifecycleEvent =
+  | EvaluationBatchWindowSettledEvent
   | EvaluationRanEvent
   | EvaluationLifecycleCompletedEvent
   | EvaluationMonitorErrorRateExceededEvent
+  | EvaluationOnlineEvaluationCappedEvent
   | EvaluationTraceRowsErasedEvent
   | EvaluationTraceRowsEraseFailedEvent;

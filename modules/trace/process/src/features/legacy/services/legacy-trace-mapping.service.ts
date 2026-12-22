@@ -26,6 +26,7 @@ import type {
   ResolveTraceSpansBatchFn,
   ResolveTraceSpansFn,
   SpanAnalyticsFloorFor,
+  ThreadReadLimits,
   TraceLegacyReadRepository,
   TraceLegacyRow,
 } from "../repositories/trace-legacy-read.repository.ts";
@@ -184,20 +185,16 @@ export class LegacyTraceMappingService {
     projectId: string;
     threadIds: string[];
     protections: Protections;
-    opts?: { resolveBlobs?: boolean | undefined; maxTraces?: number | undefined };
+    opts?: ThreadReadLimits & { resolveBlobs?: boolean | undefined };
   }): Promise<Trace[]> {
-    const rows = await this.repository.findTracesWithSpansByThreadIds({
-      authorization,
-      projectId,
-      threadIds,
-      maxTraces: opts?.maxTraces,
-      retentionDays: this.retentionDays,
-    });
+    const { resolveBlobs, ...limits } = opts ?? {};
+    const read = { authorization, projectId, threadIds, retentionDays: this.retentionDays };
+    const rows = await this.repository.findTracesWithSpansByThreadIds({ ...read, ...limits });
     const traces = await this.resolveAndMerge({
       projectId,
       rows,
       protections,
-      resolveBlobs: opts?.resolveBlobs,
+      resolveBlobs,
       failure: "Failed to fetch traces by thread IDs",
     });
     return LegacyTraceMappingService.chronological(traces);

@@ -9,6 +9,7 @@ import { createFeatureFlagTestService } from "../app/__tests__/feature-flag.fixt
 
 const BLOB_OFFLOAD = "release_trace_blob_offload";
 const DEFAULT_OFF_FLAG = "release_voice_agents_enabled";
+const OFF_WHEN_UNREADABLE = "release_langy_team_enabled";
 const PROJECT_ID = "project-abc";
 const OPTED_OUT_PROJECT_ID = "project-opted-out";
 
@@ -134,6 +135,39 @@ describe("given the store read fails", () => {
         service.isEnabled(BLOB_OFFLOAD, { kind: "project", projectId: PROJECT_ID }),
       ).resolves.toBe(true);
     });
+  });
+});
+
+describe("given a flag marked off when unreadable and the store read fails", () => {
+  describe("when a caller resolves it", () => {
+    /** @scenario "A flag marked off when unreadable resolves to off when the store cannot be read" */
+    it("resolves to off, while an unmarked flag keeps its registry default", async () => {
+      const { service, repository } = buildGraph();
+      vi.spyOn(repository, "findByKey").mockRejectedValue(new Error("connection terminated"));
+      const target = { kind: "project", projectId: PROJECT_ID } as const;
+
+      await expect(service.isEnabled(OFF_WHEN_UNREADABLE, target)).resolves.toBe(false);
+      await expect(service.isEnabled(BLOB_OFFLOAD, target)).resolves.toBe(true);
+    });
+  });
+});
+
+describe("given the store read fails and the caller asks for the flag's state", () => {
+  /** @scenario "A caller that retries can tell an unreadable flag from an off one" */
+  it("answers unreadable instead of the registry default, and on or off once it reads", async () => {
+    const { service, repository } = buildGraph();
+    const failed = vi
+      .spyOn(repository, "findByKey")
+      .mockRejectedValue(new Error("connection terminated"));
+    const target = { kind: "project", projectId: PROJECT_ID } as const;
+
+    await expect(service.resolveEnabledState(BLOB_OFFLOAD, target)).resolves.toBe("unreadable");
+    await expect(service.resolveEnabledState(DEFAULT_OFF_FLAG, target)).resolves.toBe("unreadable");
+
+    failed.mockRestore();
+    const { service: healthy } = buildGraph();
+    await expect(healthy.resolveEnabledState(BLOB_OFFLOAD, target)).resolves.toBe("on");
+    await expect(healthy.resolveEnabledState(DEFAULT_OFF_FLAG, target)).resolves.toBe("off");
   });
 });
 

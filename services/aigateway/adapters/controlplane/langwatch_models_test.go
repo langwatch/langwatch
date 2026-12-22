@@ -101,7 +101,7 @@ func TestExtractClaims_LangWatchModelsOnly(t *testing.T) {
 func TestConfigWire_HostedModelsDecodeWithTheirPricing(t *testing.T) {
 	const payload = `{"hosted_models":[` +
 		`{"id":"langwatch/instant-preview","aliases":["langwatch/instant-evals"],"owned_by":"langwatch",` +
-		`"pricing":{"input_per_1m_tokens_usd":0.055,"output_per_1m_tokens_usd":0}},` +
+		`"pricing":{"input_per_1m_tokens_usd":0.0546,"output_per_1m_tokens_usd":0}},` +
 		`{"id":"langwatch/pii-redaction-1","aliases":[],"owned_by":"langwatch","pricing":{"per_1m_characters_usd":0.5}}]}`
 	var wire configWire
 	require.NoError(t, json.Unmarshal([]byte(payload), &wire))
@@ -114,7 +114,7 @@ func TestConfigWire_HostedModelsDecodeWithTheirPricing(t *testing.T) {
 	assert.Equal(t, "langwatch", got[0].OwnedBy)
 	require.NotNil(t, got[0].Pricing.InputPer1MTokensUSD)
 	require.NotNil(t, got[0].Pricing.OutputPer1MTokensUSD, "an explicit 0 output price is kept")
-	assert.InDelta(t, 0.055, *got[0].Pricing.InputPer1MTokensUSD, 1e-9)
+	assert.InDelta(t, 0.0546, *got[0].Pricing.InputPer1MTokensUSD, 1e-9)
 	assert.Zero(t, *got[0].Pricing.OutputPer1MTokensUSD)
 	assert.Nil(t, got[0].Pricing.Per1MCharactersUSD)
 	require.NotNil(t, got[1].Pricing.Per1MCharactersUSD)

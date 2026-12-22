@@ -227,22 +227,43 @@ export class ScimService {
     return group;
   }
 
-  replaceGroup(input: {
+  async replaceGroup({
+    tokenId,
+    ...input
+  }: {
     organizationId: string;
     externalScimId: string;
     connectionId?: string | null;
+    tokenId?: string | null;
     request: ScimReplaceGroupRequest;
   }): Promise<ScimGroup> {
-    return this.groups.replaceGroup(input);
+    const withheld = await this.withheldBy({ organizationId: input.organizationId, tokenId });
+    return this.groups.replaceGroup({ ...input, withheld });
   }
 
-  updateGroup(input: {
+  async updateGroup({
+    tokenId,
+    ...input
+  }: {
     organizationId: string;
     externalScimId: string;
     connectionId?: string | null;
+    tokenId?: string | null;
     patchRequest: ScimPatchRequest;
   }): Promise<ScimGroup> {
-    return this.groups.updateGroup(input);
+    const withheld = await this.withheldBy({ organizationId: input.organizationId, tokenId });
+    return this.groups.updateGroup({ ...input, withheld });
+  }
+
+  private withheldBy({
+    organizationId,
+    tokenId,
+  }: {
+    organizationId: string;
+    tokenId?: string | null;
+  }): Promise<string[]> {
+    if (!tokenId) return Promise.resolve([]);
+    return this.tokens.findWithheldPermissions({ organizationId, tokenId });
   }
 
   deleteGroup(input: {

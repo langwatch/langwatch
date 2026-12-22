@@ -41,6 +41,7 @@ export const reads = {
     "modules/trace/process/src/features/legacy/repositories/clickhouse/trace-legacy-read.repository.ts",
     "modules/dashboard/process/src/**/*",
     "modules/topic/process/src/**/*",
+    "skills/**/*",
   ],
   "@langwatch/scenario-child": [
     "modules/instant-eval-judge/process/src/__tests__/support/scenario-sdk-finish-test.json",
@@ -66,6 +67,8 @@ export const reads = {
     "*/go.{mod,sum}",
     "go.work",
     "go.work.sum",
+    "services/aigateway/**/*",
+    "services/langyagent/**/*",
   ],
   "@langwatch/platform-api": [
     "modules/*/{contract,process}/src/**/*.ts",

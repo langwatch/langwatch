@@ -99,6 +99,7 @@ describe("TraceAiQueryService", () => {
         service.generateTraceQueryFromPrompt({
           projectId: "p1",
           authorization: PROOF,
+          protections: TOOLS_VISIBLE,
           prompt: "errors",
           timeRange: RANGE,
         }),
@@ -113,6 +114,7 @@ describe("TraceAiQueryService", () => {
       const result = await service.generateTraceQueryFromPrompt({
         projectId: "p1",
         authorization: PROOF,
+        protections: TOOLS_VISIBLE,
         prompt: "good ones",
         timeRange: RANGE,
       });
@@ -133,6 +135,7 @@ describe("TraceAiQueryService", () => {
         service.generateTraceAction({
           projectId: "p1",
           authorization: PROOF,
+          protections: TOOLS_VISIBLE,
           prompt: "save errors",
           timeRange: RANGE,
         }),
@@ -150,6 +153,7 @@ describe("TraceAiQueryService", () => {
       await service.generateTraceAction({
         projectId: "p1",
         authorization: PROOF,
+        protections: TOOLS_VISIBLE,
         prompt: "x",
         timeRange: RANGE,
       });
@@ -167,6 +171,7 @@ describe("TraceAiQueryService", () => {
         .generateTraceAction({
           projectId: "p1",
           authorization: PROOF,
+          protections: TOOLS_VISIBLE,
           prompt: "x",
           timeRange: RANGE,
         })
@@ -183,6 +188,7 @@ describe("TraceAiQueryService", () => {
         service.generateTraceAction({
           projectId: "p1",
           authorization: PROOF,
+          protections: TOOLS_VISIBLE,
           prompt: "x",
           timeRange: RANGE,
         }),
@@ -218,6 +224,7 @@ describe("TraceAiQueryService", () => {
     const routeInput = {
       projectId: "p1",
       authorization: PROOF,
+      protections: TOOLS_VISIBLE,
       text: "why did errors spike",
       timeRange: RANGE,
       target: "traces" as const,

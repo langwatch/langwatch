@@ -23,6 +23,7 @@ import {
   startLangWatchQLPostgres,
   TENANT_A,
 } from "./lwql-clickhouse-harness.ts";
+import { mapConcurrently, startSideBySide } from "./lwql-concurrent-reads.ts";
 import { provisionFinalTwins, readingFinalTwins } from "./lwql-final-twins.ts";
 
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
@@ -789,15 +790,20 @@ describe("given trace evaluations with unmerged retraction pairs beside main's f
   /** Every moved query reads the moved trace as its pre-move form reads it once, at its latest. */
   async function expectMovedQueriesMatchBaseline(): Promise<void> {
     const onePerTrace = (sql: string) => readingOneRowPerTrace({ sql, database: oneRowPerTrace });
+    const compared = await mapConcurrently({
+      items: LISTS.flatMap(({ list }) => BEFORE.map(({ label, sql }) => ({ label, sql, list }))),
+      run: async ({ label, sql: before, list }) => ({
+        label,
+        list,
+        now: await run({ sql: onePerTrace(sent(label)), list }),
+        moved: await run({ sql: onePerTrace(before), list }),
+      }),
+    });
     const differing: string[] = [];
-    for (const { list } of LISTS) {
-      for (const { label, sql: before } of BEFORE) {
-        const now = await run({ sql: onePerTrace(sent(label)), list });
-        const moved = await run({ sql: onePerTrace(before), list });
-        expect(now.error, `${label} now under ${list.join(", ")}`).toBeUndefined();
-        expect(moved.error, `${label} before the move under ${list.join(", ")}`).toBeUndefined();
-        if (now.rows !== moved.rows) differing.push(`${label} under ${list.join(", ")}`);
-      }
+    for (const { label, list, now, moved } of compared) {
+      expect(now.error, `${label} now under ${list.join(", ")}`).toBeUndefined();
+      expect(moved.error, `${label} before the move under ${list.join(", ")}`).toBeUndefined();
+      if (now.rows !== moved.rows) differing.push(`${label} under ${list.join(", ")}`);
     }
     expect(differing).toEqual([]);
   }
@@ -814,13 +820,21 @@ describe("given trace evaluations with unmerged retraction pairs beside main's f
   }
 
   beforeAll(async () => {
-    postgres = await startLangWatchQLPostgres();
+    await startSideBySide({
+      postgres: startLangWatchQLPostgres(),
+      clickhouse: startLangWatchQLClickHouse({
+        suite: "trace-evaluations-rows",
+        facts: "migrated",
+      }),
+      keepPostgres: (started) => {
+        postgres = started;
+      },
+      keepClickHouse: (started) => {
+        harness = started;
+      },
+    });
     const annotated = await postgres.asAdmin(annotationInserts());
     if (annotated.exitCode !== 0) throw new Error(`annotations not seeded: ${annotated.stderr}`);
-    harness = await startLangWatchQLClickHouse({
-      suite: "trace-evaluations-rows",
-      facts: "migrated",
-    });
     const { names, factDatabase: facts } = harness;
     await mapPostgresIntoClickHouse({ harness, postgres });
     await harness.applyAsAdmin(
@@ -874,30 +888,34 @@ describe("given trace evaluations with unmerged retraction pairs beside main's f
   });
 
   const EACH_MOVED_QUERY = LISTS.flatMap(({ list }) => MOVED.map((label) => ({ label, list })));
-  /** @scenario "Each moved stock query returns the rows main's form returned" */
-  it.each(EACH_MOVED_QUERY)(
-    "returns main's rows and the pre-move rows for $label under $list",
-    async ({ label, list }) => {
-      const before = BEFORE.find((query) => query.label === label)?.sql ?? "";
-      const now = await run({ sql: sent(label), list });
-      const main = await run({
-        sql: readingFinalTwins({ sql: MAIN.get(label) ?? "", database: finalTwins }),
-        list,
-      });
-      const moved = await run({ sql: before, list });
-      expect(now.error, "now").toBeUndefined();
-      expect(main.error, "main").toBeUndefined();
-      expect(moved.error, "before the move").toBeUndefined();
-      expect(now.rows, "against main").toBe(main.rows);
-      expect(now.rows, "against the pre-move form").toBe(moved.rows);
-    },
-  );
+  // These only read the seeded data, so they run side by side; the tests that move traces are
+  // sequential and run after this block.
+  describe.concurrent("when each moved query is read before any trace moves", () => {
+    /** @scenario "Each moved stock query returns the rows main's form returned" */
+    it.each(EACH_MOVED_QUERY)(
+      "returns main's rows and the pre-move rows for $label under $list",
+      async ({ label, list }) => {
+        const before = BEFORE.find((query) => query.label === label)?.sql ?? "";
+        const now = await run({ sql: sent(label), list });
+        const main = await run({
+          sql: readingFinalTwins({ sql: MAIN.get(label) ?? "", database: finalTwins }),
+          list,
+        });
+        const moved = await run({ sql: before, list });
+        expect(now.error, "now").toBeUndefined();
+        expect(main.error, "main").toBeUndefined();
+        expect(moved.error, "before the move").toBeUndefined();
+        expect(now.rows, "against main").toBe(main.rows);
+        expect(now.rows, "against the pre-move form").toBe(moved.rows);
+      },
+    );
 
-  /** @scenario "Each moved stock query returns the rows main's form returned" */
-  it.each(EACH_MOVED_QUERY)("seeds rows for $label under $list", async ({ label, list }) => {
-    const { count, error } = await run({ sql: sent(label), list });
-    expect(error).toBeUndefined();
-    expect(count, `${label} under ${list.join(", ")}`).toBeGreaterThan(0);
+    /** @scenario "Each moved stock query returns the rows main's form returned" */
+    it.each(EACH_MOVED_QUERY)("seeds rows for $label under $list", async ({ label, list }) => {
+      const { count, error } = await run({ sql: sent(label), list });
+      expect(error).toBeUndefined();
+      expect(count, `${label} under ${list.join(", ")}`).toBeGreaterThan(0);
+    });
   });
 
   /** @scenario "An unmerged retraction pair counts the evaluation once, at its latest outcome" */
@@ -963,15 +981,20 @@ describe("given trace evaluations with unmerged retraction pairs beside main's f
     await expectTwoAnalyticsRows("mv1");
     const floored = MOVED.filter((label) => sent(label).includes("trace_metrics__floor("));
     expect(floored.length, "queries reading trace_metrics' twin").toBeGreaterThan(0);
+    const compared = await mapConcurrently({
+      items: LISTS.flatMap(({ list }) => floored.map((label) => ({ label, list }))),
+      run: async ({ label, list }) => ({
+        label,
+        list,
+        now: await run({ sql: sent(label), list }),
+        written: await run({ sql: STOCK.get(label) ?? "", list }),
+      }),
+    });
     const differing: string[] = [];
-    for (const { list } of LISTS) {
-      for (const label of floored) {
-        const now = await run({ sql: sent(label), list });
-        const written = await run({ sql: STOCK.get(label) ?? "", list });
-        expect(now.error, `${label} as sent under ${list.join(", ")}`).toBeUndefined();
-        expect(written.error, `${label} as written under ${list.join(", ")}`).toBeUndefined();
-        if (now.rows !== written.rows) differing.push(`${label} under ${list.join(", ")}`);
-      }
+    for (const { label, list, now, written } of compared) {
+      expect(now.error, `${label} as sent under ${list.join(", ")}`).toBeUndefined();
+      expect(written.error, `${label} as written under ${list.join(", ")}`).toBeUndefined();
+      if (now.rows !== written.rows) differing.push(`${label} under ${list.join(", ")}`);
     }
     expect(differing).toEqual([]);
   });

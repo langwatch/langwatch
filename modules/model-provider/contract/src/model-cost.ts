@@ -2,6 +2,7 @@ import safe from "safe-regex2";
 
 import {
   modelCostEstimateInputSchema,
+  type ModelCost,
   type ModelCostEstimateInput,
   type ModelCostRate,
   type ModelCostRateTier,
@@ -236,16 +237,31 @@ const findModelCost = (
   return undefined;
 };
 
-export const normalizeBedrockModelId = (model: string): string => {
+export const normalizeBedrockModelId = (model: string): string =>
+  unwrapBedrockModelId({ model, keepVersion: false });
+
+function unwrapBedrockModelId({ model, keepVersion }: { model: string; keepVersion: boolean }) {
   let normalized = model.replace(/^bedrock\//i, "");
   normalized = normalized.replace(/:[0-9a-z.]+$/i, "");
-  normalized = normalized.replace(/-v\d+$/i, "");
+  if (!keepVersion) normalized = normalized.replace(/-v\d+$/i, "");
   normalized = normalized.replace(/^[a-z]{2,}(?:-[a-z0-9]+)*\.(?=[a-z]+\.)/i, "");
   const firstDot = normalized.indexOf(".");
   if (firstDot > 0 && !normalized.slice(0, firstDot).includes("/")) {
     normalized = normalized.slice(0, firstDot) + "/" + normalized.slice(firstDot + 1);
   }
   return normalized;
+}
+
+/**
+ * The catalogue ids a Bedrock served id may stand for, best first: the normalized id, then without
+ * its release date, then keeping the model's own version suffix (Nova's `-v1`). Empty for others.
+ */
+export const bedrockCatalogueIdsOf = (model: string): string[] => {
+  if (!/^bedrock\//i.test(model)) return [];
+  const normalized = normalizeBedrockModelId(model);
+  const versioned = unwrapBedrockModelId({ model, keepVersion: true });
+  const candidates = [normalized, normalized.replace(/-\d{8}$/, ""), versioned];
+  return [...new Set(candidates)];
 };
 
 /**
@@ -314,6 +330,10 @@ function findBedrockModelCost({
   model: string;
   costs: readonly ModelCostRate[];
 }): ModelCostRate | undefined {
+  for (const candidate of bedrockCatalogueIdsOf(model)) {
+    const found = findCandidateModelCost({ candidate, costs });
+    if (found) return found;
+  }
   const bedrock = normalizeBedrockModelId(model);
   return bedrock === model ? undefined : findCandidateModelCost({ candidate: bedrock, costs });
 }
@@ -503,3 +523,63 @@ function guardrailReportedCost(output: unknown): number {
  * caller-supplied `regex` refuse one that is not.
  */
 export const isSafeCostRegex = (pattern: string): boolean => buildSafeRegex(pattern) !== null;
+
+/**
+ * A project's stored cost rules as catalogue rates. A stored rule leaves an unset rate null and
+ * the rate shape leaves it absent: the same fact, and a null read as a rate prices at zero.
+ */
+export function modelCostRatesOf(costs: readonly ModelCost[]): ModelCostRate[] {
+  return costs.map((cost) => ({
+    model: cost.model,
+    regex: cost.regex,
+    inputCostPerToken: cost.inputCostPerToken ?? undefined,
+    outputCostPerToken: cost.outputCostPerToken ?? undefined,
+    cacheReadCostPerToken: cost.cacheReadCostPerToken ?? undefined,
+    cacheCreationCostPerToken: cost.cacheCreationCostPerToken ?? undefined,
+    cacheCreation1hCostPerToken: cost.cacheCreation1hCostPerToken ?? undefined,
+  }));
+}
+
+/** The project's own rate for a model, as the attributes the price cascade reads. */
+export function customRateAttributesOf({
+  model,
+  rates,
+}: {
+  model: string;
+  rates: readonly ModelCostRate[];
+}): Record<string, number> {
+  const [matched] = findMatchingModelCost(model, rates);
+  if (!matched) return {};
+
+  return {
+    [ATTR.customInputRate]: matched.inputCostPerToken ?? 0,
+    [ATTR.customOutputRate]: matched.outputCostPerToken ?? 0,
+    ...(matched.cacheReadCostPerToken == null
+      ? {}
+      : { [ATTR.customCacheReadRate]: matched.cacheReadCostPerToken }),
+    ...(matched.cacheCreationCostPerToken == null
+      ? {}
+      : { [ATTR.customCacheCreationRate]: matched.cacheCreationCostPerToken }),
+    ...(matched.cacheCreation1hCostPerToken == null
+      ? {}
+      : { [ATTR.customCacheCreation1hRate]: matched.cacheCreation1hCostPerToken }),
+  };
+}
+
+/** The cache quantities of one call, as the attributes the price cascade reads. */
+export function cacheUsageAttributesOf({
+  cacheReadTokens,
+  cacheWriteTokens,
+  cacheWrite1hTokens = 0,
+}: {
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  /** The part of the writes kept for an hour, priced at the hour-long write rate. */
+  cacheWrite1hTokens?: number;
+}): Record<string, number> {
+  return {
+    ...(cacheReadTokens > 0 ? { [ATTR.cacheReadTokens]: cacheReadTokens } : {}),
+    ...(cacheWriteTokens > 0 ? { [ATTR.cacheCreationTokens]: cacheWriteTokens } : {}),
+    ...(cacheWrite1hTokens > 0 ? { [ATTR.cacheCreation1hTokens]: cacheWrite1hTokens } : {}),
+  };
+}

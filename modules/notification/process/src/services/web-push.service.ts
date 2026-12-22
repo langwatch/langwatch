@@ -19,6 +19,7 @@ import {
 } from "@langwatch/notification-contract";
 import { createLogger } from "@langwatch/observability";
 import { type Instant, nowInstant } from "@langwatch/time";
+import { trace } from "@opentelemetry/api";
 import webpush from "web-push";
 import { z } from "zod";
 
@@ -211,6 +212,8 @@ export class WebPushService {
       headers,
       body: new Uint8Array(details.body ?? Buffer.alloc(0)),
     });
+    // The push service's answer is the only proof a push left us; 201 is not a shown notification.
+    trace.getActiveSpan()?.setAttribute("http.response.status_code", response.status);
     const answer = classifyWebPushAnswer(response);
     switch (answer.outcome) {
       case "delivered":

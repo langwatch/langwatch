@@ -249,6 +249,12 @@ class StubRepository extends OrganizationRepository {
     throw new Error("not used by this test");
   }
 
+  findLiveProjectOrganizationIds(): ReturnType<
+    OrganizationRepository["findLiveProjectOrganizationIds"]
+  > {
+    throw new Error("not used by this test");
+  }
+
   appendPersonalWorkspaceFeaturesAudit(_input: {
     projectId: string;
     callerUserId: string;
@@ -594,6 +600,7 @@ describe("OrganizationService", () => {
       s3Endpoint: "https://storage.example.com",
       s3AccessKeyId: "key",
       s3Bucket: "bucket",
+      directorySeat: "FULL",
       createdAt: new Date(1),
       updatedAt: new Date(2),
     };
@@ -617,6 +624,7 @@ describe("OrganizationService", () => {
       s3Endpoint: null,
       s3AccessKeyId: null,
       s3Bucket: null,
+      directorySeat: "FULL",
       createdAt: new Date(1),
       updatedAt: new Date(2),
     };

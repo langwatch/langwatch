@@ -27,6 +27,12 @@ app:
   resources:
     requests: { cpu: 250m, memory: 768Mi }
     limits: { cpu: 1, memory: 2Gi }
+  # The pre-roll migration Job requests what the app does, so an upgrade still
+  # schedules where the app fits, with room to 4Gi for a long upgrade.
+  migrations:
+    resources:
+      requests: { cpu: 250m, memory: 768Mi }
+      limits: { cpu: 1, memory: 4Gi }
 
 workers:
   # Pinned true rather than inherited: an overlay has to be self-contained, or

@@ -12,6 +12,7 @@ export const providerDefaultBaseUrls: Record<string, string> = {
   groq: "https://api.groq.com/openai/v1",
   xai: "https://api.x.ai/v1",
   cerebras: "https://api.cerebras.ai/v1",
+  mistral: "https://api.eu.mistral.ai/v1",
   doubleword: "https://api.doubleword.ai/v1",
 };
 
@@ -146,12 +147,13 @@ export function buildModelsEndpointUrl(baseUrl: string, defaultBaseUrl: string):
 /**
  * Providers whose base URL the gateway rewrites before calling it: trailing
  * "/v1" and slashes dropped, "/v1/..." appended (normalizeOpenAICompatBaseURL
- * in services/aigateway/adapters/providers/bifrost.go).
+ * in services/aigateway/adapters/providers/bifrost.go and its models discovery).
  */
 const GATEWAY_NORMALISED_BASE_URL_PROVIDERS: ReadonlySet<string> = new Set([
   "openai",
   "custom",
   "anthropic",
+  "mistral",
 ]);
 
 /** The models route the gateway's own normalisation of this base URL leads to. */

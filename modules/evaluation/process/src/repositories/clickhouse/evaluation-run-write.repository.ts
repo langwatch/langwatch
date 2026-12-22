@@ -64,6 +64,8 @@ export interface ClickHouseEvaluationRunRecord {
   Reason: string | null;
   ConversationId: string | null;
   CostUsd: number | null;
+  JudgeInputTokens?: number | string | null;
+  JudgeCacheReadTokens?: number | string | null;
   _retention_days: number;
 }
 
@@ -88,6 +90,8 @@ type ClickHouseWriteRecord = Omit<
   LastAttemptAt: ClickHouseMoment | null;
   NextAttemptAt: ClickHouseMoment | null;
   LastEventOccurredAt: ClickHouseMoment;
+  /** A batch item's window end (goose 00147); NULL for every other run. */
+  BatchPeriodEnd: ClickHouseMoment | null;
 };
 
 type BoundedText = {
@@ -307,6 +311,9 @@ export class EvaluationRunClickHouseWriteRepository {
       Reason: data.reason ?? null,
       ConversationId: data.conversationId ?? null,
       CostUsd: data.costUsd ?? null,
+      JudgeInputTokens: data.judgeInputTokens ?? null,
+      JudgeCacheReadTokens: data.judgeCacheReadTokens ?? null,
+      BatchPeriodEnd: data.batchPeriodEnd == null ? null : clickHouseMomentOf(data.batchPeriodEnd),
       _retention_days: retentionDays ?? DEFAULT_RETENTION_DAYS,
     };
   }

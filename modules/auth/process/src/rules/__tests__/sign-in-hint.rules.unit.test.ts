@@ -1,4 +1,5 @@
 /** @see specs/identity/idp-refused-sign-in.feature */
+import { signInErrorMayCross } from "@langwatch/auth-contract";
 import { describe, expect, it } from "vitest";
 
 import { refusedSignInLocationOf } from "../sign-in-callback-failure.rules.ts";
@@ -163,6 +164,38 @@ describe("extractSignInHintCookie", () => {
 
 describe("refusedSignInLocationOf", () => {
   const location = "https://app.test/auth/error?error=access_denied&callbackUrl=%2Fp&trace=t_1";
+
+  describe("when Claude's callback carried the refusal", () => {
+    /** @scenario "Claude's access_denied says the sign-in didn't complete" */
+    it("crosses as claude_sign_in_incomplete, never as a company refusal", () => {
+      const target = new URL(
+        refusedSignInLocationOf({
+          location,
+          verdict: { outcome: "refused", idp: null },
+          reference: "ref_1",
+          providerId: "claude",
+        }),
+      );
+
+      expect(target.searchParams.get("error")).toBe("claude_sign_in_incomplete");
+      expect(target.searchParams.get("trace")).toBe("ref_1");
+      expect(target.searchParams.get("callbackUrl")).toBe("/p");
+      expect(signInErrorMayCross("claude_sign_in_incomplete")).toBe(true);
+    });
+
+    it("leaves every other provider's refusal as access_denied", () => {
+      const target = new URL(
+        refusedSignInLocationOf({
+          location,
+          verdict: { outcome: "refused", idp: null },
+          reference: "ref_1",
+          providerId: "google",
+        }),
+      );
+
+      expect(target.searchParams.get("error")).toBe("access_denied");
+    });
+  });
 
   describe("when the organization would hold the person for a seat", () => {
     /** @scenario "A refused person the organization would hold for a seat sees the seat-limit screen first" */

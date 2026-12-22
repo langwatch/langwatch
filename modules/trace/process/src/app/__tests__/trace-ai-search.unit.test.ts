@@ -16,6 +16,7 @@ const PROJECT_ID = "project-1";
 const ASK = {
   projectId: PROJECT_ID,
   authorization: ownProof({ projectId: PROJECT_ID }),
+  protections: { canSeeCapturedInput: true, canSeeCapturedOutput: true },
   prompt: "traces with errors",
   timeRange: { from: 1_000, to: 2_000 },
 };

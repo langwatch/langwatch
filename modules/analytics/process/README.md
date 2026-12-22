@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The callable analytics capability shared by process peers.
 
-Peers call these through the token, declared at `../contract/src/analytics.api.ts:79`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/analytics.api.ts:81`; nothing else in this package is public.
 
 #### `getTimeseries`
 
@@ -150,6 +150,22 @@ Admits a statement for a run about to start: the placement gate, then the projec
 validateLangWatchQLForRun(input: LangWatchQLValidationInput): Promise<LangWatchQLAcceptedStatement>;
 ```
 
+#### `describeLangWatchQLStatement`
+
+Judges a stored statement as the project's own jobs run it, then describes it: its view, its WHERE's top-level AND chain and its projection. Parse only, no ClickHouse; a refusal is a `valid: false` answer with the issues, never a throw (ADR-235).
+
+```typescript
+describeLangWatchQLStatement(input: Readonly<{ projectId: string; sql: string }>): Promise<LangWatchQLStatementDescription>;
+```
+
+#### `assertLangWatchQLTimeBoundOnSave`
+
+Refuses saving a statement its run would refuse `TIME_RANGE_REQUIRED`: the flag on for every project it reads, `projects` or else `projectId`; anything else is the run's (ADR-010). Judged under `protections`, else the project's own. Throws LangWatchQLNotPermittedError.
+
+```typescript
+assertLangWatchQLTimeBoundOnSave(input: { projectId: string; projects?: readonly string[] | null | undefined; sql: string; protections?: LangWatchQLProtections; }): Promise<void>;
+```
+
 #### `describeLangWatchQLJudgements`
 
 The judged columns a hydration plan asks for, in the catalogue's own vocabulary. Derived here because the catalogue is LangWatchQL's: which option of an eval function is its threshold, range or list is its answer.
@@ -188,12 +204,28 @@ Re-validates the statement with the full policy, eval gate taken from the caller
 executeLangWatchQLPass(input: LangWatchQLPassInput): Promise<LangWatchQLQueryResult>;
 ```
 
+#### `assertLangWatchQLWithinBounds`
+
+Counts one LangWatchQL execution against the project's per-minute limit, as every member run is counted, for a caller that runs passes on a member's behalf. Throws LangWatchQLRateLimitedError past the limit.
+
+```typescript
+assertLangWatchQLWithinBounds(input: Readonly<{ projectId: string }>): Promise<void>;
+```
+
 #### `hydrateLangWatchQLTexts`
 
 The extraction half of a judged plan: the same page with every judged column holding the text that would be judged rather than a verdict. No judge is called, so reading what a run judges costs nothing to judge.
 
 ```typescript
 hydrateLangWatchQLTexts(input: LangWatchQLTextHydrationInput): Promise<readonly Record<string, unknown>[]>;
+```
+
+#### `hydrateLangWatchQLTextPage`
+
+The same page, saying whether every row fit under the hydrated-bytes ceiling.
+
+```typescript
+hydrateLangWatchQLTextPage(input: LangWatchQLTextHydrationInput): Promise<LangWatchQLTextPage>;
 ```
 
 #### `isWorkbenchEnabled`
@@ -310,8 +342,8 @@ Permission `analytics:view`. Declared at `src/transport/analytics.rest.ts:25`.
 Answers at `/api/analytics/timeseries`, `/api/v1/analytics/timeseries`; also, undocumented, `/api/analytics/2026-08-07/timeseries`, `/api/v1/analytics/2026-08-07/timeseries`, `/api/analytics/latest/timeseries`, `/api/v1/analytics/latest/timeseries`.
 
 ```typescript
-type Body = z.infer<typeof analyticsTimeseriesRestBodySchema>; // ../contract/src/analytics.input-schemas.ts:183
-// Response: analyticsTimeseriesResponseSchema, ../contract/src/analytics.input-schemas.ts:193
+type Body = z.infer<typeof analyticsTimeseriesRestBodySchema>; // ../contract/src/analytics.input-schemas.ts:193
+// Response: analyticsTimeseriesResponseSchema, ../contract/src/analytics.input-schemas.ts:203
 interface Response {
   currentPeriod: Record<string, unknown>[];
   previousPeriod: Record<string, unknown>[];
@@ -336,8 +368,8 @@ Authenticated: Any API key reaches the projects it holds analytics:view on: the 
 Answers at `/api/v1/query`.
 
 ```typescript
-type Body = z.infer<typeof lwqlKeyStatementSchema>; // ../contract/src/features/lwql/analytics-lwql.schemas.ts:314
-type Response = z.infer<typeof lwqlResultSchema>; // ../contract/src/analytics.input-schemas.ts:205
+type Body = z.infer<typeof lwqlKeyStatementSchema>; // ../contract/src/features/lwql/analytics-lwql.schemas.ts:309
+type Response = z.infer<typeof lwqlResultSchema>; // ../contract/src/analytics.input-schemas.ts:215
 ```
 
 #### `GET /schema` · `getApiV1QuerySchema`
@@ -349,7 +381,7 @@ Authenticated: Any API key reaches the projects it holds analytics:view on: the 
 Answers at `/api/v1/query/schema`.
 
 ```typescript
-type Response = z.infer<typeof lwqlSchemaSchema>; // ../contract/src/analytics.input-schemas.ts:207
+type Response = z.infer<typeof lwqlSchemaSchema>; // ../contract/src/analytics.input-schemas.ts:217
 ```
 
 #### `GET /reference` · `getApiV1QueryReference`
@@ -368,7 +400,7 @@ type Response = z.infer<typeof queryReferenceSchema>; // ../contract/src/feature
 
 ### `analytics.lwql`
 
-Contract `../contract/src/features/lwql/analytics-lwql.trpc.ts:153`, router `src/transport/analytics-lwql.trpc.ts:88`.
+Contract `../contract/src/features/lwql/analytics-lwql.trpc.ts:179`, router `src/transport/analytics-lwql.trpc.ts:88`.
 
 | Procedure                                  | Kind     | Gate                        | Input                    | Output                                |
 | ------------------------------------------ | -------- | --------------------------- | ------------------------ | ------------------------------------- |
@@ -386,7 +418,7 @@ Contract `../contract/src/features/lwql/analytics-lwql.trpc.ts:153`, router `src
 interface Input {
   projectId: string;
 }
-// Output: langWatchQLAvailabilitySchema, ../contract/src/features/lwql/analytics.lwql.ts:546
+// Output: langWatchQLAvailabilitySchema, ../contract/src/features/lwql/analytics.lwql.ts:603
 interface Output {
   available: boolean;
   reason?: "disabled" | "unprovisioned";
@@ -409,11 +441,11 @@ interface Input {
   granularitySeconds?: 1 | 60 | 3600 | 86400 | 604800;
   timeZone?: string;
 }
-type Output = z.infer<typeof lwqlValidationResultSchema>; // ../contract/src/features/lwql/analytics-lwql.trpc.ts:100
+type Output = z.infer<typeof lwqlValidationResultSchema>; // ../contract/src/features/lwql/analytics-lwql.trpc.ts:126
 
 // analytics.lwql.spanDataFloor
 type Input = z.infer<typeof lwqlProjectScopeSchema>; // ../contract/src/features/lwql/analytics-lwql.trpc.ts:25
-// Output: lwqlSpanDataFloorSchema, ../contract/src/features/lwql/analytics-lwql.trpc.ts:131
+// Output: lwqlSpanDataFloorSchema, ../contract/src/features/lwql/analytics-lwql.trpc.ts:157
 interface Output {
   from: string | null;
   rebuilding: boolean;
@@ -421,7 +453,7 @@ interface Output {
 
 // analytics.lwql.managedPromptVersionFloor
 type Input = z.infer<typeof lwqlProjectScopeSchema>; // ../contract/src/features/lwql/analytics-lwql.trpc.ts:25
-// Output: lwqlManagedPromptVersionFloorSchema, ../contract/src/features/lwql/analytics-lwql.trpc.ts:148
+// Output: lwqlManagedPromptVersionFloorSchema, ../contract/src/features/lwql/analytics-lwql.trpc.ts:174
 interface Output {
   from: string | null;
   rebuilding: boolean;
@@ -430,7 +462,7 @@ interface Output {
 
 // analytics.lwql.readableProjects
 type Input = z.infer<typeof lwqlProjectScopeSchema>; // ../contract/src/features/lwql/analytics-lwql.trpc.ts:25
-// Output: lwqlReadableProjectsSchema, ../contract/src/features/lwql/analytics-lwql.trpc.ts:120
+// Output: lwqlReadableProjectsSchema, ../contract/src/features/lwql/analytics-lwql.trpc.ts:146
 interface Output {
   projects: {
     id: string;
@@ -457,8 +489,8 @@ Contract `../contract/src/analytics.trpc.ts:56`, router `src/transport/analytics
 
 ```typescript
 // analytics.getTimeseries
-type Input = z.infer<typeof timeseriesInputSchema>; // ../contract/src/analytics.input-schemas.ts:134
-// Output: analyticsTimeseriesResultSchema, ../contract/src/analytics.timeseries.ts:108
+type Input = z.infer<typeof timeseriesInputSchema>; // ../contract/src/analytics.input-schemas.ts:144
+// Output: analyticsTimeseriesResultSchema, ../contract/src/analytics.timeseries.ts:112
 interface Output {
   previousPeriod: {
     date: string;
@@ -472,7 +504,7 @@ interface Output {
 
 // analytics.dataForFilter
 type Input = z.infer<typeof analyticsDataForFilterInputSchema>; // ../contract/src/analytics.trpc.ts:44
-// Output: analyticsFilterOptionsResultSchema, ../contract/src/analytics.timeseries.ts:279
+// Output: analyticsFilterOptionsResultSchema, ../contract/src/analytics.timeseries.ts:283
 interface Output {
   options: {
     field: string;
@@ -483,7 +515,7 @@ interface Output {
 
 // analytics.topUsedDocuments
 type Input = z.infer<typeof sharedFiltersInputSchema>; // ../contract/src/analytics.input-schemas.ts:85
-// Output: analyticsTopDocumentsResultSchema, ../contract/src/analytics.timeseries.ts:255
+// Output: analyticsTopDocumentsResultSchema, ../contract/src/analytics.timeseries.ts:259
 interface Output {
   topDocuments: {
     documentId: string;
@@ -496,11 +528,11 @@ interface Output {
 
 // analytics.feedbacks
 type Input = z.infer<typeof sharedFiltersInputSchema>; // ../contract/src/analytics.input-schemas.ts:85
-type Output = z.infer<typeof analyticsFeedbacksResultSchema>; // ../contract/src/analytics.timeseries.ts:169
+type Output = z.infer<typeof analyticsFeedbacksResultSchema>; // ../contract/src/analytics.timeseries.ts:173
 
 // analytics.feedbacksPage
 type Input = z.infer<typeof analyticsFeedbacksPageInputSchema>; // ../contract/src/analytics.trpc.ts:54
-type Output = z.infer<typeof analyticsFeedbacksPageResultSchema>; // ../contract/src/analytics.timeseries.ts:231
+type Output = z.infer<typeof analyticsFeedbacksPageResultSchema>; // ../contract/src/analytics.timeseries.ts:235
 ```
 
 ## Sockets

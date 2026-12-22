@@ -17,14 +17,20 @@ function browserDocument() {
 }
 
 describe("given a browser that installs automation", () => {
-  describe("when the kernel renders with only a transport supplied", () => {
-    it("installs the module", async () => {
+  describe("when the kernel renders with a transport and the page's config supplied", () => {
+    /** @scenario "The webhook URL check follows the server's local URL switch" */
+    it("installs the module and projects the local URL switch", async () => {
       const installed = await createUi({ document: browserDocument(), mount: "root" })
         .withModules([hostServiceFakes(), automationWeb] as const)
         .withTransport({ query: () => Promise.resolve(null) })
+        .withInjectedConfig(() => ({
+          process: { mode: "test", deployment: "self-hosted", nlp: true },
+          automation: { allowInsecureLocalUrls: true },
+        }))
         .render();
 
       expect(installed.modules).toContain(automationWeb);
+      expect(installed.config).toEqual({ automation: { allowInsecureLocalUrls: true } });
     });
   });
 

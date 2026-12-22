@@ -126,6 +126,29 @@ function contractCases(backend: Backend): void {
       expect(updated.config).toMatchObject({ cased: true });
     });
 
+    /** @scenario "A pin change never writes back a workflow the evaluator left meanwhile" */
+    it("refuses a pin write once the row left the workflow it was read on", async () => {
+      const created = await create({ type: "workflow", workflowId: "wf_1" });
+      await backend.repository().update({
+        id: created.id,
+        projectId: backend.projectId(),
+        data: { workflowId: "wf_2" },
+      });
+
+      await expect(
+        backend.repository().update({
+          id: created.id,
+          projectId: backend.projectId(),
+          data: {},
+          onWorkflowId: "wf_1",
+          workflowVersionId: null,
+        }),
+      ).rejects.toMatchObject({ code: "evaluator_workflow_changed" });
+      await expect(
+        backend.repository().findById({ id: created.id, projectId: backend.projectId() }),
+      ).resolves.toMatchObject({ workflowId: "wf_2" });
+    });
+
     it("pushes a name and config onto a replica without answering a row", async () => {
       const created = await create();
 
@@ -140,6 +163,34 @@ function contractCases(backend: Backend): void {
       await expect(
         backend.repository().findById({ id: created.id, projectId: backend.projectId() }),
       ).resolves.toMatchObject({ name: "Pushed" });
+    });
+  });
+
+  describe("when the project's evaluators are listed", () => {
+    /** @scenario "The project's evaluators are listed by name in natural order" */
+    it("orders them by name in natural order, then by id, and an edit does not move one", async () => {
+      const named = [
+        { id: backend.id("order-b"), name: "relevancy" },
+        { id: backend.id("order-c"), name: "10. Tone" },
+        { id: backend.id("order-d"), name: "9. Toxicity" },
+        { id: backend.id("order-a"), name: "Relevancy" },
+        { id: backend.id("order-f"), name: "2. Faithfulness" },
+        { id: backend.id("order-e"), name: "2. Faithfulness" },
+      ];
+      for (const evaluator of named) await create(evaluator);
+      await backend.repository().update({
+        id: backend.id("order-d"),
+        projectId: backend.projectId(),
+        data: { config: { evaluatorType: "langevals/exact_match", cased: true } },
+      });
+
+      const listed = await backend.repository().findAll({ projectId: backend.projectId() });
+
+      expect(listed.map((evaluator) => evaluator.id)).toEqual(
+        ["order-e", "order-f", "order-d", "order-c", "order-a", "order-b"].map((suffix) =>
+          backend.id(suffix),
+        ),
+      );
     });
   });
 
@@ -188,6 +239,24 @@ function contractCases(backend: Backend): void {
       await expect(backend.repository().findByIdAcrossProjects(source.id)).resolves.toMatchObject({
         id: source.id,
       });
+    });
+  });
+
+  describe("when another project's evaluator holds the id a create names", () => {
+    /** @scenario "An older evaluator holding the move's derived id moves it to the next id" */
+    it("refuses the create as evaluator_id_taken and leaves the other row as it was", async () => {
+      const other = await backend.repository().create({
+        id: backend.id("held"),
+        projectId: backend.otherProjectId(),
+        name: "Exact match",
+        type: "evaluator",
+        config: { evaluatorType: "langevals/exact_match" },
+      });
+
+      await expect(create({ id: other.id })).rejects.toMatchObject({ code: "evaluator_id_taken" });
+      await expect(
+        backend.repository().findById({ id: other.id, projectId: backend.otherProjectId() }),
+      ).resolves.toMatchObject({ projectId: backend.otherProjectId(), name: "Exact match" });
     });
   });
 
@@ -243,6 +312,15 @@ function contractCases(backend: Backend): void {
           .repository()
           .latestVersionNumbers({ projectId: backend.projectId(), ids: [created.id] }),
       ).resolves.toEqual(new Map([[created.id, 3]]));
+    });
+
+    /** @scenario "An update answers the number of the version it wrote" */
+    it("answers each update with the version it appended, and none for a no-op", async () => {
+      const created = await create();
+
+      expect((await updateTo({ id: created.id, name: "Second" })).version).toBe(2);
+      expect((await updateTo({ id: created.id, name: "Third" })).version).toBe(3);
+      expect((await updateTo({ id: created.id, name: "Third" })).version).toBeNull();
     });
 
     it("answers no version of it to another project", async () => {
@@ -336,6 +414,23 @@ function contractCases(backend: Backend): void {
           actorId: null,
         }),
       ).rejects.toBeInstanceOf(EvaluatorVersionNotFoundError);
+    });
+  });
+
+  describe("when a scan for workflow pins reaches evaluators that hold none", () => {
+    /** @scenario "Scanning for pins pages past evaluators that hold none" */
+    it("returns no evaluator with the last id scanned, and no id past the end", async () => {
+      for (const suffix of ["a", "b", "c"]) {
+        await create({ id: backend.id(suffix), name: `Unpinned ${suffix}` });
+      }
+      const repository = backend.repository();
+
+      await expect(
+        repository.findWithWorkflowPins({ afterId: backend.id(""), limit: 2 }),
+      ).resolves.toEqual({ evaluators: [], lastId: backend.id("b") });
+      await expect(
+        repository.findWithWorkflowPins({ afterId: "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", limit: 2 }),
+      ).resolves.toEqual({ evaluators: [], lastId: null });
     });
   });
 

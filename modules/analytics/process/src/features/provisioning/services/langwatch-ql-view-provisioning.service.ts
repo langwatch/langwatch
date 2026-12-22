@@ -20,7 +20,10 @@ import {
   type LangWatchQLViewDefinition,
 } from "../../../services/langwatch-ql-catalog-shapes.service.ts";
 import { LangWatchQLRemovedTracesService } from "./langwatch-ql-removed-traces.service.ts";
-import { LangWatchQLViewStatementsService } from "./langwatch-ql-view-statements.service.ts";
+import {
+  LangWatchQLViewStatementsService,
+  NO_FILLED_TABLES,
+} from "./langwatch-ql-view-statements.service.ts";
 import { LangWatchQLViewTwinStatementsService } from "./langwatch-ql-view-twin-statements.service.ts";
 
 const catalogShapes = LangWatchQLCatalogShapesService.create();
@@ -80,6 +83,15 @@ export class LangWatchQLViewProvisioningService {
           database,
         });
       }
+      // Policed before it is marked filled, so the switch to it needs no new policy.
+      const filled = view.join?.filled;
+      if (filled) {
+        byTable.set(`${database}.${filled.table}`, {
+          table: filled.table,
+          tenantColumn: TENANT_COLUMN,
+          database,
+        });
+      }
     }
     // The removals table every trace-bearing view reads to leave removed traces out (ADR-217 §4).
     if (views.some((view) => removedTraces.readsTraceRemovals(view))) {
@@ -102,6 +114,7 @@ export class LangWatchQLViewProvisioningService {
     views = LWQL_VIEW_CATALOG,
     dedup,
     traceRemovalsGranted = true,
+    filledTables = NO_FILLED_TABLES,
   }: {
     names: LangWatchQLNames;
     sourceDatabase: string;
@@ -109,9 +122,11 @@ export class LangWatchQLViewProvisioningService {
     dedup: LangWatchQLDedupStrategy;
     /** False keeps the bodies that read no removals until the reader holds its grant. */
     traceRemovalsGranted?: boolean;
+    /** The filled copies marked on the target, read in their joined tables' place. */
+    filledTables?: ReadonlySet<string>;
   }): string[] {
     // Grants and row policies are the access model's (ADR-159), emitted from its definition.
-    const input = { names, sourceDatabase, dedup, traceRemovalsGranted };
+    const input = { names, sourceDatabase, dedup, traceRemovalsGranted, filledTables };
     return views.flatMap((view) => [
       viewStatements.viewStatement({ ...input, view }),
       ...twinStatements.flooredViewStatements({ ...input, view }),
@@ -131,19 +146,59 @@ export class LangWatchQLViewProvisioningService {
     views?: readonly LangWatchQLViewDefinition[];
     dedup: LangWatchQLDedupStrategy;
   }): string[] {
-    const input = { names, sourceDatabase, dedup };
-    const named = (name: string, statements: readonly string[]) =>
-      statements.some((statement) => statement.includes(TRACE_REMOVALS_TABLE)) ? [name] : [];
-    return views.flatMap((view) => [
-      ...named(view.name, [viewStatements.viewStatement({ ...input, view })]),
-      ...named(
-        flooredViewName(view.name),
-        twinStatements.flooredViewStatements({ ...input, view }),
-      ),
-      ...named(
-        traceIdsViewName(view.name),
-        twinStatements.traceIdsViewStatements({ ...input, view }),
-      ),
-    ]);
+    return viewsNaming({
+      input: { names, sourceDatabase, dedup },
+      views,
+      relation: TRACE_REMOVALS_TABLE,
+    });
   }
+
+  /** The views, twins included, whose body reads the filled copy `table` once it is marked. */
+  filledReadingViewNames({
+    names,
+    sourceDatabase,
+    views = LWQL_VIEW_CATALOG,
+    dedup,
+    table,
+  }: {
+    names: LangWatchQLNames;
+    sourceDatabase: string;
+    views?: readonly LangWatchQLViewDefinition[];
+    dedup: LangWatchQLDedupStrategy;
+    table: string;
+  }): string[] {
+    const filledTables = new Set([table]);
+    return viewsNaming({
+      input: { names, sourceDatabase, dedup, filledTables },
+      views,
+      relation: table,
+    });
+  }
+}
+
+/** The views and twins whose statement, rendered from `input`, names `relation`. */
+function viewsNaming({
+  input,
+  views,
+  relation,
+}: {
+  input: {
+    names: LangWatchQLNames;
+    sourceDatabase: string;
+    dedup: LangWatchQLDedupStrategy;
+    filledTables?: ReadonlySet<string>;
+  };
+  views: readonly LangWatchQLViewDefinition[];
+  relation: string;
+}): string[] {
+  const named = (name: string, statements: readonly string[]) =>
+    statements.some((statement) => statement.includes(relation)) ? [name] : [];
+  return views.flatMap((view) => [
+    ...named(view.name, [viewStatements.viewStatement({ ...input, view })]),
+    ...named(flooredViewName(view.name), twinStatements.flooredViewStatements({ ...input, view })),
+    ...named(
+      traceIdsViewName(view.name),
+      twinStatements.traceIdsViewStatements({ ...input, view }),
+    ),
+  ]);
 }

@@ -1,5 +1,8 @@
 import type { AuthzApi } from "@langwatch/authz-contract";
-import { EvaluationNotFoundError } from "@langwatch/evaluation-contract";
+import {
+  EvaluationNotFoundError,
+  OFFLOADED_INPUTS_MARKER_KEY,
+} from "@langwatch/evaluation-contract";
 import type {
   EvaluationOutcome,
   EvaluationRunData,
@@ -319,6 +322,30 @@ describe("EvaluationService", () => {
     });
   });
 
+  describe("given inputs kept only as a preview because their offload failed", () => {
+    /** @scenario "Inputs kept only as a preview are answered as that preview" */
+    it("answers the typed preview, never the marker", async () => {
+      const { evaluation, inputResolution } = inputsHarness({ protections: VISIBLE });
+      inputResolution.resolveInputs.mockResolvedValue({
+        [OFFLOADED_INPUTS_MARKER_KEY]: {
+          id: "",
+          sizeBytes: 2_000_000,
+          sha256: null,
+          preview: '{"question":"the start',
+          truncatedPreview: true,
+          offloadFailed: true,
+        },
+      });
+
+      await expect(
+        evaluation.findInputs({
+          ...INPUTS_QUERY,
+          authorization: ownProof({ projectId: "project_1" }),
+        }),
+      ).resolves.toEqual({ previewOnly: true, preview: '{"question":"the start', truncated: true });
+    });
+  });
+
   describe("given a viewer who may not read captured input", () => {
     it("answers no inputs without reading or resolving them", async () => {
       const { evaluation, findInputs, inputResolution } = inputsHarness({
@@ -466,5 +493,42 @@ describe("EvaluationService", () => {
         previous: 0.5,
       },
     ]);
+  });
+
+  describe("when a job reads a run's inputs", () => {
+    const marker = { __lw_stored_object: { id: "sha", preview: "{", sizeBytes: 9 } };
+    const evaluationFor = async (resolved: Record<string, unknown>) => {
+      const repository = new FakeRepository();
+      await repository.upsert({ data: { ...run, inputs: marker } });
+      const inputResolution = new FakeInputsResolution();
+      inputResolution.resolveInputs.mockResolvedValue(resolved);
+      return EvaluationService.create({
+        repository,
+        execution: new FakeExecution(),
+        inputResolution,
+        monitorPerformance: new FakeMonitorPerformanceRepository(),
+        retention: { getPlatformDefaultRetentionDays: () => 30, findRetentionDays: async () => [] },
+        traces: createApiFixture<TraceApi>({ resolveViewerProtections: async () => VISIBLE }),
+        workflows: createTestWorkflowApi().api,
+        authz: createTestAuthz().api,
+      });
+    };
+    const lookup = { tenantId: "project_1", evaluationId: "evaluation_1" };
+
+    /** @scenario "a job reading a run's variables gets none when the offload is gone" */
+    it("answers no variables when the offloaded object could not be read back", async () => {
+      const evaluation = await evaluationFor(marker);
+
+      await expect(evaluation.resolveRunInputs(lookup)).resolves.toEqual({});
+    });
+
+    it("answers the variables the offload was read back to", async () => {
+      const evaluation = await evaluationFor({ input: "hi", output: "there" });
+
+      await expect(evaluation.resolveRunInputs(lookup)).resolves.toEqual({
+        input: "hi",
+        output: "there",
+      });
+    });
   });
 });

@@ -1,4 +1,8 @@
-import { LangWatchQLRateLimitedError } from "@langwatch/analytics-contract";
+import {
+  LangWatchQLRateLimitedError,
+  LWQL_ALERT_SWEEP_PER_MINUTE,
+  type LangWatchQLRateBudget,
+} from "@langwatch/analytics-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 
@@ -26,8 +30,24 @@ export class LangWatchQLBoundsService {
     }>,
   ) {}
 
-  /** Counts one execution against the project's window, before the statement runs. */
-  async assertQueryWithinBounds(input: { projectId: string }): Promise<void> {
+  /**
+   * Counts one execution against the project's window, before the statement runs. The alert
+   * sweep's budget is its own window at a fixed bound, apart from the members' one.
+   */
+  async assertQueryWithinBounds(input: {
+    projectId: string;
+    budget?: LangWatchQLRateBudget;
+  }): Promise<void> {
+    if (input.budget === "alert_sweep") {
+      const decision = await this.deps.rateLimits.check(`lwql-alert-sweep:${input.projectId}`, {
+        requests: LWQL_ALERT_SWEEP_PER_MINUTE,
+        seconds: 60,
+      });
+      if (!decision.allowed) {
+        throw new LangWatchQLRateLimitedError({ retryAfterSeconds: decision.retryAfterSeconds });
+      }
+      return;
+    }
     const organizationId = await this.deps.projects.getOrganizationId(input.projectId);
 
     const requests = await this.deps.entitlement.requestBound({

@@ -230,6 +230,8 @@ export type CioEventName =
   | "usage_page_viewed"
   | "scenario_runs_threshold_reached"
   | "scenario_run_grace_ended"
+  /** An online evaluation reached its daily cap; told to every member of its organization. */
+  | "online_evaluation_capped"
   | "joined_via_invite"
   | "joined_via_sso"
   /** Sent beside the two above, for invite and SSO alike; `join_method` tells them apart. */

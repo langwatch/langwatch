@@ -227,13 +227,14 @@ export class SimulationProcessingRuntimeAdapter {
           };
         },
       },
-      runEvaluation: ({ projectId, evaluatorType, data, settings, workflowId }) =>
+      runEvaluation: ({ projectId, evaluatorType, data, settings, workflowId, verdictEngine }) =>
         grading.evaluations.runEvaluator({
           projectId,
           evaluatorType,
           data,
           settings: settings ?? {},
           ...(workflowId !== undefined && { workflowId }),
+          verdictEngine: verdictEngine ?? null,
         }),
       reportEvaluation: (report) => grading.evaluations.reportEvaluation(report),
       recordEvaluations: (data) => simulations.recordEvaluations(data),
