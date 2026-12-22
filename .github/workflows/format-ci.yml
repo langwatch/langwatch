@@ -17,7 +17,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: format-ci-${{ github.event_name }}-${{ github.ref }}
+  # A push to main has a group per commit, so every commit gets a result.
+  group: format-ci-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:

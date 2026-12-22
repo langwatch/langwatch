@@ -63,6 +63,7 @@ type prFile struct {
 type prJob struct {
 	Needs       yaml.Node         `yaml:"needs"`
 	If          string            `yaml:"if"`
+	Tolerates   yaml.Node         `yaml:"continue-on-error"`
 	Uses        string            `yaml:"uses"`
 	Outputs     map[string]string `yaml:"outputs"`
 	Permissions any               `yaml:"permissions"`
@@ -72,12 +73,13 @@ type prJob struct {
 // prStep is a step as these checks read it. Not ciscan.Step: its own
 // decoding would drop `run:`.
 type prStep struct {
-	ID   string            `yaml:"id"`
-	If   string            `yaml:"if"`
-	Uses string            `yaml:"uses"`
-	With map[string]string `yaml:"with"`
-	Env  map[string]string `yaml:"env"`
-	Run  string            `yaml:"run"`
+	ID        string            `yaml:"id"`
+	If        string            `yaml:"if"`
+	Tolerates yaml.Node         `yaml:"continue-on-error"`
+	Uses      string            `yaml:"uses"`
+	With      map[string]string `yaml:"with"`
+	Env       map[string]string `yaml:"env"`
+	Run       string            `yaml:"run"`
 }
 
 // postedContext is one `<context>=${{ needs.<call>.result }}` pair in RESULTS.

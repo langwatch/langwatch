@@ -3,8 +3,8 @@ package ciguard
 import (
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
-	"strings"
 )
 
 // FormatWorkflow checks the whole repository's formatting. pr.yml calls it
@@ -15,6 +15,9 @@ const (
 	formatJob     = "format"
 	formatCommand = "pnpm format:check"
 )
+
+// runsFormat is the check run as a command of its own, or as an if's condition.
+var runsFormat = regexp.MustCompile(`(?m)^\s*(if )?` + formatCommand + `\s*(;|$)`)
 
 // formatProblems reports every way a pull request, a merge queue run or a push
 // to main could pass without the format check.
@@ -41,16 +44,21 @@ func formatProblems(repoRoot string, pr *prFile) ([]string, error) {
 	return append(problems, formatJobProblems(called)...), nil
 }
 
-// formatJobProblems wants the check run by a job and a step nothing can skip.
+// formatJobProblems wants the check run by a job and a step nothing can skip
+// and whose failure fails the workflow.
 func formatJobProblems(called *prFile) []string {
 	for _, name := range slices.Sorted(maps.Keys(called.Jobs)) {
 		job := called.Jobs[name]
 		for _, step := range job.Steps {
-			if !strings.Contains(step.Run, formatCommand) {
+			if !runsFormat.MatchString(step.Run) {
 				continue
 			}
 			if job.If != "" || !job.Needs.IsZero() || step.If != "" {
 				return []string{fmt.Sprintf("%s: job %s and its format step must have no if and no needs", FormatWorkflow, name)}
+			}
+
+			if !job.Tolerates.IsZero() || !step.Tolerates.IsZero() {
+				return []string{fmt.Sprintf("%s: job %s and its format step must not set continue-on-error", FormatWorkflow, name)}
 			}
 
 			return nil

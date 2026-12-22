@@ -37,13 +37,25 @@ func TestFormatCheckReportsAJobOrStepSomethingCanSkip(t *testing.T) {
 	want := []string{FormatWorkflow + ": job oxfmt and its format step must have no if and no needs"}
 	require.Equal(t, want, formatTree(t, FormatWorkflow, "  oxfmt:\n", "  oxfmt:\n    if: github.event_name == 'push'\n"))
 	require.Equal(t, want, formatTree(t, FormatWorkflow, "      - run:", "      - if: github.event_name == 'push'\n        run:"))
-	require.Equal(t, []string{FormatWorkflow + ": no job runs pnpm format:check"}, formatTree(t, FormatWorkflow, "pnpm format:check", "true"))
+}
+
+// @scenario "The format check runs on every pull request and merge queue run"
+func TestFormatCheckReportsACommandThatIsOnlyMentioned(t *testing.T) {
+	want := []string{FormatWorkflow + ": no job runs pnpm format:check"}
+	for _, run := range []string{"true", "echo 'pnpm format:check'", "|\n          # pnpm format:check\n          true", "pnpm format:check || true"} {
+		require.Equal(t, want, formatTree(t, FormatWorkflow, "pnpm format:check", run), run)
+	}
+	require.Empty(t, formatTree(t, FormatWorkflow, "pnpm format:check", "|\n          if pnpm format:check; then exit 0; fi\n          exit 1"))
 }
 
 // @scenario "An unformatted file blocks the merge"
 func TestFormatCheckReportsAFailureCiCompleteIgnores(t *testing.T) {
 	require.Equal(t, []string{PRWorkflowFile + ": ci-complete does not need format"},
 		formatTree(t, PRWorkflowFile, "    needs: [changes, format]\n", "    needs: [changes]\n"))
+
+	want := []string{FormatWorkflow + ": job oxfmt and its format step must not set continue-on-error"}
+	require.Equal(t, want, formatTree(t, FormatWorkflow, "  oxfmt:\n", "  oxfmt:\n    continue-on-error: true\n"))
+	require.Equal(t, want, formatTree(t, FormatWorkflow, "      - run:", "      - continue-on-error: true\n        run:"))
 
 	skipped := formatTree(t, PRWorkflowFile, "allowed-skips: ", "allowed-skips: format, ")
 	require.Len(t, skipped, 1)
