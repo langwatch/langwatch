@@ -26,6 +26,7 @@ import {
   freshChallenge,
   hasPassed,
   isoText,
+  isRequesterListed,
   later,
   mintToken,
   parseToken,
@@ -133,9 +134,13 @@ export class StaffAccessRequesterService {
     return { requesterKey: minted.token, requester: requesterViewOf(row) };
   }
 
+  /** The operator's agents, leaving out those revoked more than seven days ago. */
   async findForOwner({ userId }: { userId: string }): Promise<StaffAccessRequesterView[]> {
     const rows = await this.deps.requesters.findByOwner({ ownerUserId: userId });
-    return rows.map(requesterViewOf);
+    const at = this.deps.now();
+    return rows
+      .filter((row) => isRequesterListed({ revokedAt: row.revokedAt, at }))
+      .map(requesterViewOf);
   }
 
   /** The requesters behind a set of ids, for naming sessions. */

@@ -3,6 +3,7 @@
  * names one and against the memory twins always. Peers are stand-ins (see support/).
  * @see modules/staff-access/specs/staff-access-approval.feature
  * @see modules/staff-access/specs/staff-access-use.feature
+ * @see modules/staff-access/specs/staff-access-pages.feature
  */
 import { ClientAddress } from "@langwatch/api/policy";
 import type { RestStaffAccessRequest } from "@langwatch/api/rest";
@@ -151,6 +152,47 @@ function scenarios(backend: Backend): void {
         await expect(ownership(OLIVIA)).resolves.toBe(true);
         await expect(ownership(PEDRO)).resolves.toBe(false);
       });
+    });
+
+    describe("when an operator's agents were revoked", () => {
+      /** @scenario "Agents revoked more than seven days ago leave the agents list" */
+      it("lists an agent revoked up to seven days ago and drops one revoked earlier", async () => {
+        const w = world();
+        const run = Math.random().toString(36).slice(2, 8);
+        const [oldName, recentName, liveName] = ["old", "recent", "live"].map(
+          (label) => `${label} agent ${run}`,
+        );
+        const listedNames = async () =>
+          (await w.app.overview(w.operator(OLIVIA))).requesters.map((requester) => requester.name);
+        const old = await w.enrol({ name: oldName });
+        await w.app.revokeRequester({ ...w.operator(OLIVIA), requesterId: old.requester.id });
+        w.advance({ minutes: 7 * 24 * 60 });
+        const recent = await w.enrol({ name: recentName });
+        await w.app.revokeRequester({ ...w.operator(OLIVIA), requesterId: recent.requester.id });
+        await w.enrol({ name: liveName });
+
+        await expect(listedNames()).resolves.toEqual(
+          expect.arrayContaining([oldName, recentName, liveName]),
+        );
+
+        w.advance({ minutes: 1 });
+        const names = await listedNames();
+        expect(names).toEqual(expect.arrayContaining([recentName, liveName]));
+        expect(names).not.toContain(oldName);
+        const overview = await w.app.overview(w.operator(OLIVIA));
+        expect(
+          overview.requesters.find((requester) => requester.name === recentName)?.revokedAt,
+        ).not.toBeNull();
+
+        w.advance({ minutes: 7 * 24 * 60 - 1 });
+        await expect(listedNames()).resolves.toEqual(
+          expect.arrayContaining([recentName, liveName]),
+        );
+        w.advance({ minutes: 1 });
+        const afterTheWeek = await listedNames();
+        expect(afterTheWeek).toContain(liveName);
+        expect(afterTheWeek).not.toContain(recentName);
+      }, 180_000);
     });
 
     describe("when an operator enrols an agent", () => {
