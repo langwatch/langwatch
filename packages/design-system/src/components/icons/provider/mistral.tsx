@@ -1,3 +1,5 @@
+/** The Mistral logo, shown next to the Mistral model provider. */
+// no-test: static SVG markup with no behaviour, like the other provider icons.
 export function Mistral() {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 129 91">

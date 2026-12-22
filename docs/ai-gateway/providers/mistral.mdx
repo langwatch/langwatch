@@ -1,6 +1,6 @@
 ---
 title: Mistral
-description: Add a Mistral API key under Settings, Model Providers and call Mistral models through the LangWatch AI Gateway, processed on Mistral's EU endpoint.
+description: Add a Mistral API key under Settings, Model Providers and call Mistral models through the LangWatch AI Gateway, on Mistral's EU endpoint by default.
 sidebarTitle: Mistral
 ---
 
@@ -43,4 +43,4 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
 |---|---|
 | `POST /v1/chat/completions` | Yes |
 | `POST /v1/messages` | Yes, translated |
-| `GET /v1/models` | Yes, from Mistral's EU catalog |
+| `GET /v1/models` | Yes, from Mistral's EU catalog, or from `<MISTRAL_BASE_URL>/v1/models` when a base URL is set |

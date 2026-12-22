@@ -48,6 +48,13 @@ Feature: Mistral model provider
     Then the call reaches that server's /v1/chat/completions with the API key as a bearer token
 
   @unit
+  Scenario: The credential check asks the models route the gateway will call
+    Given a Mistral credential whose base URL is "https://mistral-proxy.internal"
+    When the credential is checked
+    Then the check asks "https://mistral-proxy.internal/v1/models"
+    And a credential without a base URL is checked at "https://api.eu.mistral.ai/v1/models"
+
+  @unit
   Scenario: A Mistral 5 call is priced at the EU endpoint rate
     When a span for "mistral/mistral-5-nano" or "mistral/mistral-5-flash" reports its token usage
     Then its cost uses Mistral's list price plus 10 percent
