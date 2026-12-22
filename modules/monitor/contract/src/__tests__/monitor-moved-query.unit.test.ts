@@ -1,7 +1,7 @@
 /** @see modules/monitor/specs/monitor-query.feature */
 import { describe, expect, it } from "vitest";
 
-import { MONITOR_MOVED_QUERY, queryRunsAsPreconditions } from "../monitor-move.ts";
+import { MONITOR_MOVED_QUERY, queryRunsAsPreconditions } from "../monitor-query.ts";
 
 const moved: Parameters<typeof queryRunsAsPreconditions>[0] = {
   level: "trace",
