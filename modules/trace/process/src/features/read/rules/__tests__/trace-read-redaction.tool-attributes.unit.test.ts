@@ -44,7 +44,7 @@ function span(overrides: Partial<Span>): Span {
 
 const TOOL_SPAN = span({ span_id: "tool-span", parent_id: "agent-span", type: "tool" });
 
-function traceOf(overrides: Partial<Trace>): Trace {
+function traceOf(overrides: Partial<Trace> & Pick<Trace, "spans">): Trace {
   return {
     trace_id: "trace-1",
     project_id: "project-1",
