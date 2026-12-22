@@ -77,6 +77,12 @@ export abstract class TriggerRepository {
     traceIds: string[];
     projectId: string;
   }): Promise<Set<string>>;
+  /** When each of these traces last fired, for fires older than the reuse window only. */
+  abstract findLapsedSends(input: {
+    triggerId: string;
+    traceIds: string[];
+    projectId: string;
+  }): Promise<Map<string, number>>;
   /** Deletes the project's sent-alert records of traces deleted forever (ADR-217); repeat-safe. */
   abstract eraseSendsOfTraces(input: {
     projectId: string;

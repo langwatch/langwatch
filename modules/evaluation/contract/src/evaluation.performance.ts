@@ -4,6 +4,8 @@ import { z } from "zod";
 const performanceMonitorSchemaDefinition = z.object({
   id: z.string(),
   isGuardrail: z.boolean(),
+  /** A conversation-level monitor counts each conversation once, by its latest run. */
+  latestPerConversation: z.boolean().optional(),
 });
 export interface PerformanceMonitorSchema extends Named<
   typeof performanceMonitorSchemaDefinition
@@ -144,6 +146,8 @@ const onlineEvaluationSummarySchema = z.object({
   promptCacheShare: z.number().min(0).max(1).nullable(),
   /** When it runs again after reaching its daily cap; null while it is not capped (ADR-241). */
   cappedUntil: z.number().int().nullable(),
+  /** Its newest run in the window, epoch ms; null without one. Older servers leave it out. */
+  lastRunAt: z.number().int().nullable().optional(),
 });
 
 const resultWindowSchema = z.object({
@@ -204,6 +208,14 @@ export const onlineEvaluationResultsInputSchema: OnlineEvaluationResultsInputSch
   onlineEvaluationResultsInputSchemaDefinition;
 export type OnlineEvaluationResultsInput = z.infer<typeof onlineEvaluationResultsInputSchema>;
 
+/** How many results the window has under one stored error text or skip text. */
+const onlineEvaluationFailureReasonSchema = z.object({
+  status: z.enum(["error", "skipped"]),
+  message: z.string(),
+  count: z.number().int().positive(),
+});
+export type OnlineEvaluationFailureReason = z.infer<typeof onlineEvaluationFailureReasonSchema>;
+
 /** The Results tab: totals, the chart split by evaluator version, and the score spread. */
 const onlineEvaluationResultsSchemaDefinition = z.object({
   monitorId: z.string(),
@@ -236,6 +248,11 @@ const onlineEvaluationResultsSchemaDefinition = z.object({
       ),
     })
     .nullable(),
+  /**
+   * Why results failed or were skipped: each kind's most frequent stored texts, most frequent
+   * first. Optional on the wire, as a previous release answers without it.
+   */
+  failureReasons: z.array(onlineEvaluationFailureReasonSchema).optional(),
 });
 export interface OnlineEvaluationResultsSchema extends Named<
   typeof onlineEvaluationResultsSchemaDefinition

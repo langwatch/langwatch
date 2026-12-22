@@ -4,9 +4,15 @@ import {
   type BatchWindowRunCounts,
   batchCountsOfRuns,
 } from "../../rules/evaluation-batch.rules.ts";
-import { bucketStartOf, sumCounts } from "../../rules/online-evaluation-results.rules.ts";
 import {
+  bucketStartOf,
+  shownFailureReasons,
+  sumCounts,
+} from "../../rules/online-evaluation-results.rules.ts";
+import {
+  type FailureReason,
   MATCHED_RESULT_LABEL,
+  type OnlineEvaluationFailureReasonQuery,
   type OnlineEvaluationBatchCountsQuery,
   OnlineEvaluationResultsRepository,
   type OnlineEvaluationResultBucket,
@@ -155,6 +161,25 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
       });
     }
     return [...counts.values()];
+  }
+
+  async findFailureReasons(input: OnlineEvaluationFailureReasonQuery): Promise<FailureReason[]> {
+    if (input.endMs <= input.startMs || input.limit < 1) return [];
+    const runs = this.windowRuns({ ...input, monitorIds: [input.monitorId] });
+    const counted = countedRuns({
+      runs,
+      conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
+    });
+    const counts = new Map<string, FailureReason>();
+    for (const run of counted) {
+      if (run.status !== "error" && run.status !== "skipped") continue;
+      const text = ((run.status === "error" ? run.error : run.details) ?? "").trim();
+      if (text === "") continue;
+      const key = `${run.status}\u0000${text}`;
+      const count = (counts.get(key)?.count ?? 0) + 1;
+      counts.set(key, { status: run.status, message: text, count });
+    }
+    return shownFailureReasons({ stored: [...counts.values()], limit: input.limit });
   }
 
   /** Each item's latest processed result under one evaluation, keyed as the ClickHouse read. */

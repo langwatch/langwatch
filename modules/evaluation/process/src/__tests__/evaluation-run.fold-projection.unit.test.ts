@@ -9,6 +9,7 @@ import {
   evaluationAttemptFailedEventSchema,
   evaluationCompletedEventSchema,
   evaluationReportedEventSchema,
+  evaluationScheduledEventSchema,
   evaluationStartedEventSchema,
 } from "@langwatch/evaluation-contract";
 import type { FoldProjectionStore } from "@langwatch/eventing";
@@ -291,11 +292,12 @@ describe("evaluationRun foldProjection", () => {
         expect(afterReported.inputs).toEqual(inputs);
       });
 
-      it("leaves a reported run with no scheduled event unscheduled", () => {
+      it("schedules a reported run with no scheduled event at the time it was reported", () => {
         const projection = new EvaluationRunFoldProjection({ store: createStubStore() });
-        const afterReported = projection.apply(createInitState(), createReportedEvent());
+        const reported = createReportedEvent({ occurredAt: 1_701_000_000_000 });
+        const afterReported = projection.apply(createInitState(), reported);
 
-        expect(afterReported.scheduledAt).toBeNull();
+        expect(afterReported.scheduledAt).toBe(1_701_000_000_000);
       });
 
       /** @scenario "A backfill result is scheduled at its trace's time, as an online result" */
@@ -565,6 +567,37 @@ describe("evaluationRun foldProjection", () => {
         const reported = projection.apply(swept, createReportedEvent());
 
         expect(reported).toMatchObject({ status: "processed", score: 0.9, error: null });
+      });
+    });
+  });
+
+  describe("given an evaluation run that was scheduled", () => {
+    describe("when a schedule event for the same evaluation is folded again later", () => {
+      /** @scenario A second schedule event does not move an evaluation run to another partition */
+      it("keeps the time it was first scheduled", () => {
+        const scheduledAt = (occurredAt: number) =>
+          evaluationScheduledEventSchema.parse({
+            id: `evt-scheduled-${occurredAt}`,
+            aggregateId: "eval-1",
+            aggregateType: "evaluation",
+            tenantId: "tenant-1",
+            createdAt: occurredAt,
+            occurredAt,
+            type: "lw.evaluation.scheduled",
+            version: "2025-01-14",
+            data: {
+              evaluationId: "eval-1",
+              evaluatorId: "evaluator-1",
+              evaluatorType: "custom",
+              traceId: "trace-1",
+            },
+          });
+        const projection = EvaluationRunFoldProjection.create({ store: createStubStore() });
+        const first = projection.apply(projection.init(), scheduledAt(1_000));
+
+        const again = projection.apply(first, scheduledAt(1_000 + 14 * 86_400_000));
+
+        expect(again.scheduledAt).toBe(1_000);
       });
     });
   });

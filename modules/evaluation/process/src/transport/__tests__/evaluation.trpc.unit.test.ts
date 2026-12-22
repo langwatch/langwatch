@@ -39,7 +39,7 @@ describe("given the evaluations tRPC transport", () => {
           kind: "permission",
           permission: "evaluations:view",
         },
-        "evaluations.runEvaluation": { kind: "permission", permission: "evaluations:manage" },
+        "evaluations.runEvaluation": { kind: "permission", permission: "evaluations:create" },
         "evaluations.testOnlineEvaluation": {
           kind: "permission-all",
           permissions: ["evaluations:manage", "traces:view"],
