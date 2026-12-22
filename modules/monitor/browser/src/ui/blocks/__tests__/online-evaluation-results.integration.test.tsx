@@ -166,28 +166,164 @@ describe("OnlineEvaluationResultsBody traces behind the results", () => {
 
 describe("OnlineEvaluationResultsBody failure reasons", () => {
   /** @scenario "The Results tab lists why traces failed or were skipped" */
-  it("lists each error and skip text with its count under its kind", () => {
+  it("lists one row per reason with its kind, text, count and share", () => {
     renderBody({
       results: resultsOf({
         overrides: { errors: 3, skipped: 1 },
         failureReasons: [
-          { status: "error", message: REFUSED, count: 3 },
           { status: "skipped", message: NO_OUTPUT, count: 1 },
+          { status: "error", message: REFUSED, count: 3 },
         ],
       }),
     });
 
     const reasons = screen.getByTestId("results-failure-reasons");
-    const errors = within(reasons).getByTestId("results-failure-reasons-error");
-    expect(errors).toHaveTextContent("Failed with an error");
-    expect(within(errors).getByTestId("results-failure-reason")).toHaveTextContent(
-      `${REFUSED}3 traces`,
+    expect(reasons).toHaveTextContent("Why some traces were not judged");
+    const [first, second] = within(reasons).getAllByTestId("results-failure-reason");
+    if (!first || !second) throw new Error("Expected two reason rows");
+    expect(first).toHaveTextContent("Error");
+    expect(first).toHaveTextContent(REFUSED);
+    expect(first).toHaveTextContent("3 traces");
+    expect(second).toHaveTextContent("Skipped");
+    expect(second).toHaveTextContent(NO_OUTPUT);
+    expect(second).toHaveTextContent("1 trace");
+    // 3 of the window's 14 traces: 10 judged, 3 failed with an error, 1 skipped.
+    expect(within(first).getByTestId("results-failure-reason-share")).toHaveAttribute(
+      "title",
+      "21% of the traces in this window",
     );
-    const skipped = within(reasons).getByTestId("results-failure-reasons-skipped");
-    expect(skipped).toHaveTextContent("Skipped");
-    expect(within(skipped).getByTestId("results-failure-reason")).toHaveTextContent(
-      `${NO_OUTPUT}1 trace`,
+  });
+
+  it("gives every reason's bar the same track, whatever its count label", () => {
+    renderBody({
+      results: resultsOf({
+        overrides: { errors: 1090, skipped: 344 },
+        failureReasons: [
+          { status: "skipped", message: NO_OUTPUT, count: 344 },
+          { status: "error", message: REFUSED, count: 1090 },
+        ],
+      }),
+    });
+
+    const rows = screen.getAllByTestId("results-failure-reason");
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(within(row).getByTestId("results-failure-reason-count")).toHaveStyle({
+        width: "136px",
+        flexShrink: "0",
+      });
+    }
+    const [first, second] = rows;
+    if (!first || !second) throw new Error("Expected two reason rows");
+    expect(within(first).getByTestId("results-failure-reason-count")).toHaveTextContent(
+      "1,090 traces",
     );
+    expect(within(second).getByTestId("results-failure-reason-count")).toHaveTextContent(
+      "344 traces",
+    );
+    const ratioOf = (row: HTMLElement) =>
+      Number(
+        within(row)
+          .getByTestId("results-failure-reason-bar")
+          .querySelector("[data-fill-ratio]")
+          ?.getAttribute("data-fill-ratio"),
+      );
+    expect(ratioOf(first) / ratioOf(second)).toBeCloseTo(1090 / 344, 5);
+  });
+
+  /** @scenario "A long reason is cut to one line and shows in full on hover" */
+  it("keeps the whole reason text for hover", () => {
+    const long = `${REFUSED} `.repeat(12).trim();
+    renderBody({
+      results: resultsOf({
+        overrides: { errors: 2 },
+        failureReasons: [{ status: "error", message: long, count: 2 }],
+      }),
+    });
+
+    expect(screen.getByTestId("results-failure-reason-text")).toHaveAttribute("title", long);
+  });
+
+  /** @scenario "The results come before why some traces were not judged" */
+  it("puts the chart and the versions before the reasons", () => {
+    const base = resultsOf({
+      overrides: { errors: 3, skipped: 1 },
+      failureReasons: [
+        { status: "error", message: REFUSED, count: 3 },
+        { status: "skipped", message: NO_OUTPUT, count: 1 },
+      ],
+    });
+    renderBody({
+      results: {
+        ...base,
+        versions: [
+          {
+            version: 1,
+            firstRunAt: DAY_ONE,
+            lastRunAt: DAY_ONE + HOUR_MS,
+            totals: base.totals,
+            series: base.series,
+          },
+        ],
+      },
+    });
+
+    const order = [
+      screen.getByTestId("results-runs"),
+      screen.getByTestId("results-chart"),
+      screen.getByTestId("results-version-v1"),
+      screen.getByTestId("results-failure-reasons"),
+    ];
+    for (const [index, element] of order.slice(1).entries()) {
+      const before = order[index];
+      if (!before) throw new Error("Missing element");
+      expect(
+        before.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+  });
+
+  /** @scenario "The reasons show the five most frequent and keep the rest behind a button" */
+  it("shows the five most frequent reasons and the rest on demand", () => {
+    const failureReasons = [1, 2, 3, 4, 5, 6, 7].map((count) => ({
+      status: count % 2 === 0 ? ("skipped" as const) : ("error" as const),
+      message: `Reason ${count}`,
+      count,
+    }));
+    renderBody({
+      results: resultsOf({ overrides: { errors: 16, skipped: 12 }, failureReasons }),
+    });
+
+    const shown = () =>
+      screen.getAllByTestId("results-failure-reason-text").map((row) => row.textContent);
+    expect(shown()).toEqual(["Reason 7", "Reason 6", "Reason 5", "Reason 4", "Reason 3"]);
+    const more = screen.getByTestId("results-failure-reasons-more");
+    expect(more).toHaveTextContent("Show 2 more");
+    fireEvent.click(more);
+    expect(shown()).toHaveLength(7);
+    expect(screen.queryByTestId("results-failure-reasons-more")).toBeNull();
+  });
+
+  /** @scenario "The judged count leads down to why some traces were not judged" */
+  it("scrolls to the reasons from the judged count's note", () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    renderBody({
+      results: resultsOf({
+        overrides: { errors: 2, skipped: 1 },
+        failureReasons: [
+          { status: "error", message: REFUSED, count: 2 },
+          { status: "skipped", message: NO_OUTPUT, count: 1 },
+        ],
+      }),
+    });
+
+    const note = screen.getByTestId("results-runs-hint");
+    expect(note).toHaveTextContent("2 traces failed with an error, 1 trace skipped");
+    fireEvent.click(note);
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByTestId("results-failure-reasons"));
+    expect(document.activeElement).toBe(screen.getByTestId("results-failure-reasons"));
   });
 
   /** @scenario "A conversation-level evaluation names conversations in its failure reasons" */
@@ -214,11 +350,13 @@ describe("OnlineEvaluationResultsBody failure reasons", () => {
     });
 
     expect(screen.getByTestId("results-empty")).toHaveTextContent("Nothing judged in this window");
-    expect(screen.getByTestId("results-failure-reason")).toHaveTextContent(`${NO_OUTPUT}4 traces`);
+    const row = screen.getByTestId("results-failure-reason");
+    expect(row).toHaveTextContent(NO_OUTPUT);
+    expect(row).toHaveTextContent("4 traces");
   });
 
-  /** @scenario "Each group of failure reasons opens the traces behind it" */
-  it("links each group to the traces with that verdict", () => {
+  /** @scenario "Each reason opens the traces behind it" */
+  it("links each reason to the traces with its verdict", () => {
     renderBody({
       results: resultsOf({
         overrides: { errors: 3, skipped: 1 },
@@ -230,11 +368,11 @@ describe("OnlineEvaluationResultsBody failure reasons", () => {
       drillsDown: true,
     });
 
-    const errors = screen.getByTestId("results-failure-reasons-error");
-    expect(queryOf(within(errors).getByTestId("results-failure-reasons-traces-link"))).toBe(
+    const [error, skipped] = screen.getAllByTestId("results-failure-reason");
+    if (!error || !skipped) throw new Error("Expected two reason rows");
+    expect(queryOf(within(error).getByTestId("results-failure-reasons-traces-link"))).toBe(
       "(evaluator:mon_1 AND evaluatorVerdict:error)",
     );
-    const skipped = screen.getByTestId("results-failure-reasons-skipped");
     expect(queryOf(within(skipped).getByTestId("results-failure-reasons-traces-link"))).toBe(
       "(evaluator:mon_1 AND evaluatorVerdict:skipped)",
     );
@@ -246,5 +384,15 @@ describe("OnlineEvaluationResultsBody failure reasons", () => {
 
     expect(screen.getByTestId("results-runs")).toHaveTextContent("2 traces failed with an error");
     expect(screen.queryByTestId("results-failure-reasons")).toBeNull();
+    expect(screen.queryByRole("button", { name: /failed with an error/ })).toBeNull();
+  });
+
+  /** @scenario "A window where nothing failed or was skipped shows no reasons" */
+  it("shows nothing about reasons when every trace was judged", () => {
+    renderBody({ results: resultsOf({ overrides: {}, failureReasons: [] }) });
+
+    expect(screen.queryByTestId("results-failure-reasons")).toBeNull();
+    expect(screen.queryByText(/not judged/)).toBeNull();
+    expect(screen.queryByTestId("results-runs-hint")).toBeNull();
   });
 });

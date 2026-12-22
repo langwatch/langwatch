@@ -97,6 +97,40 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     Then the model call carries no temperature, so the provider does not refuse the call
 
   @unit
+  Scenario: A deterministic judge call on a Bedrock or Azure id reads the catalogue entry of the model it serves
+    Given a judge model named by a Bedrock inference profile or an Azure deployment of a catalogued model
+    When a caller asks for a deterministic verdict
+    Then the model call carries temperature 0 when that model's entry lists temperature
+    And carries none when the entry does not list it
+
+  @unit
+  Scenario: An OpenAI or Azure judge on a reasoning model turns reasoning off for the verdict tool
+    Given a judge model on OpenAI or Azure whose catalogue entry says reasoning can be turned off
+    When the evaluation module asks for a verdict
+    Then the chat completions call carries reasoning effort none, since those models refuse function tools with any other effort
+    And a model without that reasoning entry, or one on Bedrock, carries no reasoning effort
+    And an OpenAI judge asking for prompt caching still sends its prompt cache key
+
+  @unit
+  Scenario: Media sent to an Azure deployment is left to the provider
+    Given a judge model named by an Azure deployment, whose name the customer chose
+    When the messages carry an image
+    Then the call reaches the provider, since a deployment named gpt-4 may serve a vision model
+
+  @unit
+  Scenario: Media sent to a Bedrock profile of a text-only model is refused before the call
+    Given a judge model named by a Bedrock inference profile of a model the catalogue lists as text only
+    When the messages carry an image
+    Then the judge refuses with model_input_unsupported naming the image
+    And the provider is never called
+
+  @unit
+  Scenario: A Nova judge on Bedrock is priced from the catalogue
+    Given a judge model named by a Bedrock inference profile of an Amazon Nova model
+    When the evaluation module asks for a verdict
+    Then the answer carries the cost the catalogue's Nova rate gives
+
+  @unit
   Scenario: A temperature the catalogue says the model refuses is left out of the call
     Given a judge model whose catalogue entry does not list temperature
     When a caller asks for a verdict at temperature 0

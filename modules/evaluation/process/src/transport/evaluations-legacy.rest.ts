@@ -158,7 +158,7 @@ const EVALUATE_RESPONSES = {
     content: { [PRODUCES_JSON]: { schema: resolver(evaluateErrorSchema) } },
   },
   403: {
-    description: "The API key lacks evaluations:manage",
+    description: "The API key lacks evaluations:create",
     content: { [PRODUCES_JSON]: { schema: resolver(evaluateErrorSchema) } },
   },
   404: {
@@ -185,11 +185,7 @@ const EXPERIMENT_NAMESPACE = {
   deprecate: "move under a namespace evaluation owns in the next API version",
 } as const;
 
-/**
- * NOTE: every credentialed route here asks for `evaluations:manage` on what are
- * append/create actions, so a key holding only `evaluations:create` is refused.
- * Declaring it does not fix that; it makes it VISIBLE.
- */
+/** Running an evaluator records a result, so it asks `evaluations:create` on every door. */
 export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
   .withNamespace("evaluations-legacy")
   .withVersion(MANAGEMENT_API_VERSION)
@@ -234,7 +230,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
   .withSharedPath(EXPERIMENT_NAMESPACE)
   .withParams(evaluatorParamsSchema)
   .withInput(z.looseObject({}), { mediaType: PRODUCES_JSON, mismatch: "malformed_request" })
-  .withPermission("evaluations:manage", {
+  .withPermission("evaluations:create", {
     legacyKey: ["legacy_project_key_evaluations", "legacy_project_key_experiments"],
   })
   .withBodyLimit({ maxBytes: EVALUATE_MAX_BYTES })
@@ -277,7 +273,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
   .withSharedPath(EXPERIMENT_NAMESPACE)
   .withParams(namespacedEvaluatorParamsSchema)
   .withInput(z.looseObject({}), { mediaType: PRODUCES_JSON, mismatch: "malformed_request" })
-  .withPermission("evaluations:manage", {
+  .withPermission("evaluations:create", {
     legacyKey: ["legacy_project_key_evaluations", "legacy_project_key_experiments"],
   })
   .withBodyLimit({ maxBytes: EVALUATE_MAX_BYTES })
@@ -316,7 +312,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
   .withoutAudit("run, not a change")
   .withParams(evaluatorParamsSchema)
   .withInput(z.looseObject({}), { mediaType: PRODUCES_JSON, mismatch: "malformed_request" })
-  .withPermission("evaluations:manage", { legacyKey: "legacy_project_key_evaluations" })
+  .withPermission("evaluations:create", { legacyKey: "legacy_project_key_evaluations" })
   .withBodyLimit({ maxBytes: EVALUATE_MAX_BYTES })
   .withResponse("protocol", {
     produces: EVALUATE_MEDIA_TYPES,

@@ -10,6 +10,7 @@ const FEDERATED_METHOD_LABELS: Record<string, string> = {
   okta: "Okta",
   cognito: "Amazon Cognito",
   onelogin: "OneLogin",
+  claude: "Claude",
 };
 
 const SINGLE_SIGN_ON = "single sign-on";

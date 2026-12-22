@@ -114,6 +114,23 @@ Feature: A topic clustering online evaluation writes each item's topic as its re
     Given the topic module fails because the project has no embeddings model
     When the window runs
     Then the window fails with what it matched and no item is sent
+    And its reason says the project has no embeddings model and where to choose one
+
+  @unit
+  Scenario Outline: A failed topic window names the model that failed
+    Given the topic module fails because <cause>
+    When the window runs
+    Then the window fails with a reason that names <what failed>
+    And never with the reason for a statement that could not be read
+
+    Examples:
+      | cause                                         | what failed                                   |
+      | the provider key cannot call embedding models | the embeddings provider refusing the call     |
+      | the naming model refuses the call             | the topic naming model and where to change it |
+      | the embeddings provider is busy or down       | the embeddings provider being busy or down    |
+      | the naming model is busy or down              | the topic naming model being busy or down     |
+      | a content filter refuses the texts            | the provider's content filter                 |
+      | an unexpected error                           | topic clustering failing over the window      |
 
   @unit
   Scenario: A topic clustering run outside a batch window is skipped

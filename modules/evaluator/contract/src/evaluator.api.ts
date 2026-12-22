@@ -163,12 +163,16 @@ export interface EvaluatorApi {
   /** Updates an evaluator, refusing a code evaluator that carries no program. */
   update(input: EvaluatorUpdateInput): Promise<Evaluator>;
   /**
-   * Moves a workflow evaluator to the version its workflow publishes now (`workflowVersionId`
-   * names it), as a new evaluator version; a publish alone never moves it. Refused when the
-   * workflow publishes none, or another version than the one named. Unchanged when it runs it.
+   * Pins a workflow evaluator to the version its workflow publishes now (`workflowVersionId`
+   * names it), as a new evaluator version; a later publish leaves it there (ADR-269). Refused
+   * when the workflow publishes none, or another version than the one named.
    */
   useWorkflowVersion(
     input: EvaluatorScope & { workflowVersionId?: string; caller?: EvaluatorCaller },
+  ): Promise<Evaluator>;
+  /** Unpins a workflow evaluator: it follows each version its workflow publishes (ADR-269). */
+  followLatestWorkflowVersion(
+    input: EvaluatorScope & { caller?: EvaluatorCaller },
   ): Promise<Evaluator>;
   /**
    * The workflow version a run of `workflowId` as an evaluator uses: the one `evaluatorId` (else
