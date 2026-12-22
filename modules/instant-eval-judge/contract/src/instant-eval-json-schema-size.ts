@@ -197,10 +197,10 @@ function keywordChildren({
 }
 
 /**
- * A plain JSON Pointer: `#` or `#/name/name`, each name free of `/`, `#` and `%`, never `.` or
- * `..`. Anything else Ajv may read differently (it strips a trailing `#` and decodes `%`).
+ * An allow-list, not a deny-list: `#` or `#/` then segments of ASCII letters, digits, `_`, `.`
+ * and `-`, the `~0`/`~1` escapes, or `$defs`. Ajv's URI parser reads other characters its own way.
  */
-const PLAIN_POINTER = /^#(\/[^/#%]+)*$/;
+const PLAIN_POINTER = /^#(\/(\$defs|(?:[A-Za-z0-9_.-]|~[01])+))*$/;
 
 type Target = Readonly<{ outcome: "found"; node: unknown }> | Readonly<{ outcome: "unsupported" }>;
 

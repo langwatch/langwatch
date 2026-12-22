@@ -58,9 +58,10 @@ to go. The gateway module may import only this contract, so the whole answer is 
    whose two `allOf` branches both refer back took 897 ms on a 24-level answer, doubling with each
    level; `items` beside `contains` does the same. As for agent input schemas (ADR-226), recursion
    is refused rather than bounded. The corpus fixture `recursive-tree` is now refused, not written.
-   A `$ref` must be a plain pointer to a part of the schema (`#/$defs/name`): a second `#`, a `%`,
-   an empty, `.` or `..` part, or a target that does not exist is refused, because Ajv strips a
-   trailing `#` and decodes `%`, and would follow a target the count never saw.
+   A `$ref` must be a plain pointer to an existing part of the schema: `#`, or `#/` then parts made
+   only of ASCII letters, digits, `_`, `.` and `-`, the `~0`/`~1` escapes, or `$defs`, and never
+   `.` or `..`. It is an allow-list because Ajv's URI parser reads other characters its own way (a
+   trailing `#`, `%` escapes, U+2028), and would follow a target the count never saw.
 10. **`uniqueItems` is checked in one pass.** Ajv compares non-scalar items pair by pair, so the
     answer's length would square the cost (8,000 one-element arrays took about a second). The
     judge replaces the keyword with one that writes each item as JSON with sorted keys into a set:

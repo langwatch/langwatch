@@ -187,14 +187,46 @@ describe("checkInstantEvalJsonSchemaSize", () => {
       ["a percent escape", "#/$defs/n%31"],
       ["an empty segment", "#/$defs//n"],
       ["a dot segment", "#/$defs/../$defs/n"],
+      ["a line separator", "#/$defs/n\u2028"],
+      ["a paragraph separator", "#/$defs/n\u2029"],
+      ["a letter outside ASCII", "#/$defs/n\u00e9"],
+      ["a space", "#/$defs/n x"],
+      ["a tilde that is not ~0 or ~1", "#/$defs/n~2"],
     ])("refuses a $ref with %s", (_name, reference) => {
       const schema = {
         type: "object",
-        $defs: { n: { type: "string" }, "n#": { type: "string" }, "": { type: "string" } },
+        $defs: {
+          n: { type: "string" },
+          "n#": { type: "string" },
+          "": { type: "string" },
+          "n\u2028": { type: "string" },
+          "n\u2029": { type: "string" },
+          "n\u00e9": { type: "string" },
+          "n x": { type: "string" },
+          "n~2": { type: "string" },
+        },
         properties: { a: { $ref: reference } },
       };
 
       expect(checkInstantEvalJsonSchemaSize(schema)).toMatchObject({ limit: "references" });
+    });
+
+    it.each([
+      ["a definition", "#/$defs/verdict_1.v-2"],
+      ["an escaped name", "#/definitions/a~1b~0c"],
+      ["a property path", "#/properties/answer/items"],
+    ])("takes a plain pointer to %s", (_name, reference) => {
+      const schema = {
+        type: "object",
+        $defs: { "verdict_1.v-2": { type: "string" } },
+        definitions: { "a/b~c": { type: "string" } },
+        properties: {
+          answer: { type: "array", items: { type: "string" } },
+          other: { $ref: reference },
+        },
+      };
+
+      expect(checkInstantEvalJsonSchemaSize(schema)).toEqual({ outcome: "within" });
     });
 
     it("refuses the doubling schema written with trailing-# references", () => {
