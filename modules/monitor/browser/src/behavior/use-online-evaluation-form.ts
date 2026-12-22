@@ -663,7 +663,8 @@ async function saveNew({
 }): Promise<boolean> {
   const evaluator = await createEvaluatorOnce({ writer, savedEvaluator });
   if (!evaluator) return false;
-  onEvaluatorSaved(evaluator);
+  // A reused evaluator is not this form's: a retry with another judge creates a new one.
+  if (evaluator !== writer.reused) onEvaluatorSaved(evaluator);
   const { id } = evaluator;
   let monitorId: string;
   try {

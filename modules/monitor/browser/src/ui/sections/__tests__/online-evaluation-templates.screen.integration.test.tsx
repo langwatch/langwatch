@@ -8,8 +8,9 @@
 import type { EvaluatorTemplate } from "@langwatch/evaluator-contract";
 import { LANGWATCH_WRITTEN_MODEL_ID } from "@langwatch/model-provider-contract";
 import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
@@ -187,6 +188,8 @@ const store = vi.hoisted(() => ({
   evaluators: [] as unknown[],
   monitors: [] as unknown[],
   proposal: undefined as unknown,
+  proposeError: undefined as unknown,
+  monitorCreateFailures: 0,
 }));
 
 function wrote(procedure: string): Record<string, unknown>[] {
@@ -257,25 +260,33 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           useQuery: (_input: unknown, options: { enabled: boolean }) =>
             answered(options.enabled ? { names: store.spanNames } : undefined),
         },
-        create: mutation("monitors.create", () => ({ id: "monitor_new" })),
+        create: mutation("monitors.create", () => {
+          if (store.monitorCreateFailures === 0) return { id: "monitor_new" };
+          store.monitorCreateFailures -= 1;
+          throw new Error("refused");
+        }),
         update: mutation("monitors.update", (input) => ({ id: input.id })),
       },
       evaluators: {
         listTemplates: { useQuery: () => answered(TEMPLATES) },
         getAll: { useQuery: () => answered(store.evaluators) },
         proposeTemplate: {
-          useMutation: () => ({
-            isPending: false,
-            isError: false,
-            error: null,
-            mutate: (
-              input: Record<string, unknown>,
-              options: { onSuccess: (proposal: unknown) => void },
-            ) => {
-              store.writes.push({ procedure: "evaluators.proposeTemplate", input });
-              options.onSuccess(store.proposal);
-            },
-          }),
+          useMutation: () => {
+            const [error, setError] = useState<unknown>(null);
+            return {
+              isPending: false,
+              isError: error !== null,
+              error,
+              mutate: (
+                input: Record<string, unknown>,
+                options: { onSuccess: (proposal: unknown) => void },
+              ) => {
+                store.writes.push({ procedure: "evaluators.proposeTemplate", input });
+                if (store.proposeError) setError(store.proposeError);
+                else options.onSuccess(store.proposal);
+              },
+            };
+          },
         },
         create: mutation("evaluators.create", () => ({ id: "evaluator_1" })),
         update: mutation("evaluators.update", () => ({ id: "evaluator_1", version: 2 })),
@@ -301,6 +312,8 @@ beforeEach(() => {
   store.evaluators = [];
   store.monitors = [];
   store.proposal = undefined;
+  store.proposeError = undefined;
+  store.monitorCreateFailures = 0;
 });
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
@@ -444,19 +457,6 @@ describe("given a project with the online evaluation editor on", () => {
 
       await user().click(screen.getByTestId("templates-build-own"));
       expect(host.navigations).toEqual(["/web-app/online-evaluations/new"]);
-    });
-  });
-
-  describe("when the catalogue opens to start a guardrail", () => {
-    /** @scenario "The catalogue opens in guardrail mode on Security" */
-    it("names a new guardrail in the header and shows the Security templates", () => {
-      renderWithMonitorHost(
-        <OnlineEvaluationTemplatesScreen />,
-        new FakeMonitorHost({ editorEnabled: true, query: { mode: "guardrail", use: "security" } }),
-      );
-
-      expect(screen.getByTestId("templates-title")).toHaveTextContent("New guardrail");
-      expect(shownCards()).toEqual(["prompt-injection", "tool-loop"]);
     });
   });
 
@@ -609,6 +609,35 @@ describe("given a member who does not find the evaluation in the templates", () 
   });
 });
 
+describe("given Langy cannot propose the evaluation", () => {
+  /** @scenario "Describe it says when Langy could not propose the evaluation" */
+  it("shows why on Describe it, keeps the text and opens nothing", async () => {
+    store.proposeError = {
+      code: "ai_call_failed",
+      httpStatus: 400,
+      retryable: true,
+      meta: { featureKey: "evaluator.propose", featureDisplayName: "Describe an evaluation" },
+    };
+    const { host } = renderGallery();
+    await user().click(within(screen.getByTestId("templates-tabs")).getByText("Describe it"));
+    await user().type(screen.getByTestId("describe-text"), "Flag chats with made up hours");
+    await user().click(screen.getByTestId("describe-propose"));
+
+    expect(await screen.findByTestId("describe-failed")).toHaveTextContent(
+      "That model call didn't go through",
+    );
+    expect(screen.getByTestId("describe-text")).toHaveValue("Flag chats with made up hours");
+    expect(host.navigations).toEqual([]);
+  });
+
+  it("keeps Propose it off past the longest description Langy reads", async () => {
+    renderGallery();
+    await user().click(within(screen.getByTestId("templates-tabs")).getByText("Describe it"));
+
+    expect(screen.getByTestId("describe-text")).toHaveAttribute("maxLength", "2000");
+  });
+});
+
 describe("given a project with a saved evaluator", () => {
   /** @scenario "A saved evaluator starts a new online evaluation that reuses it" */
   it("lists it under Your evaluators and saves a new online evaluation on the same evaluator", async () => {
@@ -648,5 +677,51 @@ describe("given a project with a saved evaluator", () => {
       query: "SELECT TraceId, CapturedOutput AS output FROM traces",
       evaluatorId: "evaluator_saved",
     });
+  });
+
+  async function openReused() {
+    store.evaluators = [SAVED_EVALUATOR];
+    store.monitors = [SAVED_MONITOR];
+    renderWithMonitorHost(
+      <NewOnlineEvaluationScreen />,
+      new FakeMonitorHost({
+        editorEnabled: true,
+        query: { evaluator: "evaluator_saved" },
+        grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
+      }),
+    );
+    await screen.findByTestId("template-origin");
+  }
+
+  /** @scenario "A changed judge on a reused evaluator saves a new evaluator" */
+  it("creates a new evaluator when the judge is changed before the first save", async () => {
+    await openReused();
+    fireEvent.change(screen.getByTestId("judge-prompt"), {
+      target: { value: "Read {{output}}. Is it rude?" },
+    });
+    await user().click(screen.getByTestId("save-evaluation"));
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("evaluators.update")).toEqual([]);
+    expect(wrote("evaluators.create")).toHaveLength(1);
+    expect(wrote("monitors.create")[0]).toMatchObject({ evaluatorId: "evaluator_1" });
+  });
+
+  /** @scenario "A changed judge on a reused evaluator saves a new evaluator" */
+  it("never writes into the reused evaluator when a refused save is retried with another judge", async () => {
+    store.monitorCreateFailures = 1;
+    await openReused();
+    await user().click(screen.getByTestId("save-evaluation"));
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+
+    fireEvent.change(screen.getByTestId("judge-prompt"), {
+      target: { value: "Read {{output}}. Is it rude?" },
+    });
+    await user().click(screen.getByTestId("save-evaluation"));
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(2));
+    expect(wrote("evaluators.update")).toEqual([]);
+    expect(wrote("evaluators.create")).toHaveLength(1);
+    expect(wrote("monitors.create")[1]).toMatchObject({ evaluatorId: "evaluator_1" });
   });
 });

@@ -296,6 +296,19 @@ export class EvaluatorTemplateNotFoundError extends NotFoundError {
   }
 }
 
+/** A proposal asked for in a project without the online evaluations editor. ADR-265. */
+export class EvaluatorTemplatesNotEnabledError extends HandledError {
+  declare readonly code: "evaluator_templates_not_enabled";
+  constructor() {
+    super(
+      "evaluator_templates_not_enabled",
+      "Proposing an evaluation is not available for this project.",
+      { httpStatus: 403, fault: "customer" },
+    );
+    this.name = "EvaluatorTemplatesNotEnabledError";
+  }
+}
+
 /** A module caller asked for an evaluator id another evaluator already holds. ADR-266. */
 export class EvaluatorIdTakenError extends HandledError {
   declare readonly code: "evaluator_id_taken";

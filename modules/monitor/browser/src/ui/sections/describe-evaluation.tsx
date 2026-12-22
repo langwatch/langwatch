@@ -1,7 +1,8 @@
 import { AISparklesLoader } from "@langwatch/design-system/ai-sparkles-loader";
 import { Card } from "@langwatch/design-system/card";
-import { Button, HStack, Text, Textarea, VStack } from "@langwatch/design-system/primitives";
+import { Box, Button, HStack, Text, Textarea, VStack } from "@langwatch/design-system/primitives";
 import { HandledErrorAlert } from "@langwatch/error-views";
+import { EVALUATOR_PROPOSAL_DESCRIPTION_MAX } from "@langwatch/evaluator-contract";
 /**
  * Describe it: the member says what good or bad looks like, Langy proposes the evaluation and the
  * editor opens on it, unsaved, for the member to check and try before turning it on.
@@ -34,7 +35,10 @@ export function DescribeEvaluation({
   const propose = useProposeEvaluation();
   const [text, setText] = useState(initial);
   const description = text.trim();
-  const canPropose = description.length >= 3 && !propose.isPending;
+  const canPropose =
+    description.length >= 3 &&
+    description.length <= EVALUATOR_PROPOSAL_DESCRIPTION_MAX &&
+    !propose.isPending;
 
   const submit = () => {
     if (!canPropose) return;
@@ -70,6 +74,7 @@ export function DescribeEvaluation({
           paddingY={3.5}
           borderRadius="lg"
           boxShadow="xs"
+          maxLength={EVALUATOR_PROPOSAL_DESCRIPTION_MAX}
           aria-label="What good or bad looks like"
           data-testid="describe-text"
         />
@@ -104,7 +109,9 @@ export function DescribeEvaluation({
           </Card>
         )}
         {propose.isError && (
-          <HandledErrorAlert error={propose.error} onRetry={submit} data-testid="describe-failed" />
+          <Box data-testid="describe-failed">
+            <HandledErrorAlert error={propose.error} onRetry={submit} />
+          </Box>
         )}
         <HStack justify="flex-end">
           <Button

@@ -111,12 +111,6 @@ Feature: Start an online evaluation from templates
     And the gallery shows no checkboxes and no Turn on
 
   @integration
-  Scenario: The catalogue opens in guardrail mode on Security
-    When the catalogue opens to start a guardrail
-    Then the header reads "New guardrail"
-    And the Security templates are shown
-
-  @integration
   Scenario: Explain my use case leads the gallery and starts Describe it from the search
     Given a member searched "refund"
     Then "Explain my use case" sits above the templates, starting from "refund"
@@ -154,3 +148,16 @@ Feature: Start an online evaluation from templates
     Given the provider retired openai/gpt-5-mini and openai/gpt-5-nano
     When a template, the editor or a built-in evaluator picks its default model
     Then the model is a current one, openai/gpt-6-luna
+
+  @integration
+  Scenario: Describe it says when Langy could not propose the evaluation
+    Given Langy's model call fails
+    When a member describes the evaluation and presses Propose it
+    Then Describe it shows why, the description stays and the editor does not open
+
+  @integration
+  Scenario: A changed judge on a reused evaluator saves a new evaluator
+    Given a member started from a saved evaluator
+    When they change how to judge before saving, or after a refused save
+    Then a new evaluator is created for this online evaluation
+    And the saved evaluator is never updated

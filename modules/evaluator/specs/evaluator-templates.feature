@@ -129,6 +129,19 @@ Feature: Evaluator templates
     Then the prompt starts by reading {{input}} and {{output}}
 
   @unit
+  Scenario: Describe it is refused without the online evaluations editor
+    Given a project with release_online_evaluations_editor off
+    When a member asks for an evaluation from a description
+    Then it is refused with evaluator_templates_not_enabled
+    And the project's model is never called
+
+  @unit
+  Scenario: A proposal the model could not write is an AI call failure
+    When the model answers without a valid proposal
+    Then it is refused with ai_call_failed for "Describe an evaluation", not retryable
+    And when the provider times out or is down it is refused with ai_call_failed, retryable
+
+  @unit
   Scenario: The proposal instructions copy the shipped templates
     When Langy is asked to propose an evaluation
     Then its instructions carry every shipped yes or no template as an example

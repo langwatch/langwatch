@@ -31,15 +31,12 @@ import { useMonitorHost } from "../../model/monitor-host.ts";
 import {
   gallerySectionOf,
   gallerySectionsOf,
-  galleryModeOf,
   galleryTabOf,
-  galleryTitleOf,
   savedEvaluatorEditorHrefOf,
   savedEvaluatorsShownOf,
   templateEditorHrefOf,
   templatesShownOf,
   type GallerySection,
-  type GalleryMode,
   type GalleryTab,
 } from "../../model/online-evaluation-templates.ts";
 import { ExplainUseCaseCard } from "../blocks/explain-use-case-card.tsx";
@@ -57,12 +54,10 @@ const TABS: readonly { value: GalleryTab; label: string }[] = [
 
 /** The header: where this page is, the ways to start in the middle, Build your own at the right. */
 function GalleryHeader({
-  title,
   listHref,
   tab,
   onTab,
 }: {
-  title: string;
   listHref: string;
   tab: GalleryTab;
   onTab: (tab: GalleryTab) => void;
@@ -90,7 +85,7 @@ function GalleryHeader({
             whiteSpace="nowrap"
             data-testid="templates-title"
           >
-            {title}
+            New online evaluation
           </Text>
         </HStack>
         <Box
@@ -358,23 +353,16 @@ function SavedEvaluators({ projectId, listHref }: { projectId: string; listHref:
   );
 }
 
-/** `mode` (or `?mode=guardrail`) opens the catalogue to start a guardrail, on Security. */
-export default function OnlineEvaluationTemplatesScreen({ mode }: { mode?: GalleryMode } = {}) {
+export default function OnlineEvaluationTemplatesScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
-  const shownMode = mode ?? galleryModeOf(host.route().query.mode);
   const [tab, setTab] = useState<GalleryTab>(() => galleryTabOf(host.route().query.tab));
   const [describeFrom, setDescribeFrom] = useState("");
   if (!projectId || !projectSlug) return null;
   const listHref = `/${projectSlug}/online-evaluations`;
   return (
     <>
-      <GalleryHeader
-        title={galleryTitleOf(shownMode)}
-        listHref={listHref}
-        tab={tab}
-        onTab={setTab}
-      />
+      <GalleryHeader listHref={listHref} tab={tab} onTab={setTab} />
       {tab === "templates" && (
         <TemplateGallery
           projectId={projectId}

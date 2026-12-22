@@ -362,6 +362,7 @@ export const APP_ERROR_CODES = [
   "evaluator_not_found",
   "evaluator_source_permission_denied",
   "evaluator_template_not_found",
+  "evaluator_templates_not_enabled",
   "evaluator_type_immutable",
   "evaluator_version_not_found",
   "evaluator_version_selector_conflict",

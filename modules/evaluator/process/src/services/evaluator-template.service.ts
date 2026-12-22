@@ -5,11 +5,13 @@
  */
 import {
   EvaluatorTemplateNotFoundError,
+  EvaluatorTemplatesNotEnabledError,
   type EvaluatorProposal,
   type EvaluatorProposalInput,
   type EvaluatorTemplate,
 } from "@langwatch/evaluator-contract";
-import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import { HandledError, isZodLikeError } from "@langwatch/handled-error";
+import { AiCallFailedError, type ModelProviderApi } from "@langwatch/model-provider-contract";
 
 import {
   evaluatorProposalDraftSchema,
@@ -29,7 +31,11 @@ type EvaluatorTemplateServiceOptions = Readonly<{
 }>;
 
 /** The model a proposal is written on: a fast one, as AI search is. */
-const PROPOSAL_FEATURE_KEY = "evaluator.propose";
+const PROPOSAL_FEATURE = {
+  featureKey: "evaluator.propose",
+  role: "FAST",
+  featureDisplayName: "Describe an evaluation",
+} as const;
 const PROPOSAL_TIMEOUT_MS = 30_000;
 
 export class EvaluatorTemplateService {
@@ -47,18 +53,26 @@ export class EvaluatorTemplateService {
 
   /** An evaluation proposed from a plain description, on the project's own model. */
   async propose(input: EvaluatorProposalInput): Promise<EvaluatorProposal> {
-    const draft = evaluatorProposalDraftSchema.parse(
-      await this.options.models.generateStructured({
-        projectId: input.projectId,
-        featureKey: PROPOSAL_FEATURE_KEY,
-        schema: evaluatorProposalDraftSchema,
-        system: proposalSystemPrompt(),
-        prompt: input.description,
-        timeoutMs: PROPOSAL_TIMEOUT_MS,
-        maxRetries: 1,
-      }),
-    );
-    return proposalOfDraft(draft);
+    if (!(await this.options.isEnabled(input.projectId))) {
+      throw new EvaluatorTemplatesNotEnabledError();
+    }
+    try {
+      const draft = evaluatorProposalDraftSchema.parse(
+        await this.options.models.generateStructured({
+          projectId: input.projectId,
+          featureKey: PROPOSAL_FEATURE.featureKey,
+          schema: evaluatorProposalDraftSchema,
+          system: proposalSystemPrompt(),
+          prompt: input.description,
+          timeoutMs: PROPOSAL_TIMEOUT_MS,
+          maxRetries: 1,
+        }),
+      );
+      return proposalOfDraft(draft);
+    } catch (error) {
+      if (error instanceof HandledError) throw error;
+      throw proposalFailureOf(error);
+    }
   }
 
   getById(input: { templateId: string }): EvaluatorTemplate {
@@ -66,4 +80,23 @@ export class EvaluatorTemplateService {
     if (!template) throw new EvaluatorTemplateNotFoundError(input.templateId);
     return template;
   }
+}
+
+/** A provider failure is retryable; an answer that misses the schema is the model's own. */
+function proposalFailureOf(error: unknown): AiCallFailedError {
+  const invalidAnswer = isZodLikeError(error);
+  const reason = error instanceof Error ? error.message : String(error);
+  const message = invalidAnswer ? "The model answered without a valid proposal" : reason;
+  return new AiCallFailedError({
+    ...PROPOSAL_FEATURE,
+    originalErrorMessage: message.split("\n")[0]!.slice(0, 600),
+    retryable: !invalidAnswer && retryableOf(error),
+    ...(error instanceof Error ? { reasons: [error] } : {}),
+  });
+}
+
+/** A provider's own refusal (a 4xx) says it is not retryable; a timeout or outage is. */
+function retryableOf(error: unknown): boolean {
+  if (typeof error !== "object" || error === null || !("isRetryable" in error)) return true;
+  return error.isRetryable !== false;
 }
