@@ -236,4 +236,11 @@ describe("given a group bounded by when its results ran", () => {
       }),
     ).toBe("(evaluator:X AND evaluatorRunAt:>=10)");
   });
+
+  /** @scenario "An evaluator's results can be bounded by when they ran" */
+  it("keeps an excluded run-time bound when a verdict is toggled", () => {
+    expect(toggleVerdict("(evaluator:X AND NOT evaluatorRunAt:<10)", "fail")).toBe(
+      "(evaluator:X AND evaluatorVerdict:fail AND NOT evaluatorRunAt:<10)",
+    );
+  });
 });

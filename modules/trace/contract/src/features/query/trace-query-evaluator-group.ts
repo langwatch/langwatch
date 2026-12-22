@@ -146,8 +146,8 @@ function readSubCondition(
     return;
   }
 
-  if (field === EVALUATOR_RUN_AT_FIELD && !negated) {
-    group.runAt.push(serialize(tag));
+  if (field === EVALUATOR_RUN_AT_FIELD) {
+    group.runAt.push(negated ? `NOT ${serialize(tag)}` : serialize(tag));
     return;
   }
 
