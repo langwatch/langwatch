@@ -456,7 +456,14 @@ export class WorkflowService {
       versionId: command.versionId,
     });
 
-    return this.options.execution.execute({ ...command, version, signal: opts.signal });
+    return this.options.execution.execute({
+      ...command,
+      version,
+      signal: opts.signal,
+      ...(opts.waitForPendingGrant === undefined
+        ? {}
+        : { waitForPendingGrant: opts.waitForPendingGrant }),
+    });
   }
 
   private async latestVersion(workflowId: string, projectId: string): Promise<WorkflowVersion> {
