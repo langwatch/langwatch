@@ -98,9 +98,9 @@ func (r *BifrostRouter) openMistralStream(ctx context.Context, req *http.Request
 	return resp.Body, nil
 }
 
-// idleLimitedBody closes the body when no bytes arrive for the idle limit,
-// the gap Bifrost bounds with StreamIdleTimeoutInSeconds. A read cut short
-// that way reports errMistralStreamIdle.
+// idleLimitedBody closes the body when a read waits longer than the idle
+// limit, the gap Bifrost bounds with StreamIdleTimeoutInSeconds. The clock
+// runs only during a read, so a slow caller never counts as Mistral's silence.
 type idleLimitedBody struct {
 	io.ReadCloser
 	limit    time.Duration
@@ -116,15 +116,17 @@ func newIdleLimitedBody(body io.ReadCloser, limit time.Duration) *idleLimitedBod
 		b.timedOut.Store(true)
 		_ = body.Close()
 	})
+	b.timer.Stop()
 	return b
 }
 
 func (b *idleLimitedBody) Read(p []byte) (int, error) {
+	b.timer.Reset(b.limit)
 	n, err := b.ReadCloser.Read(p)
+	b.timer.Stop()
 	if b.timedOut.Load() {
 		return n, errMistralStreamIdle
 	}
-	b.timer.Reset(b.limit)
 	return n, err
 }
 

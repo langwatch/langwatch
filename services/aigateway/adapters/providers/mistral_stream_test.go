@@ -271,3 +271,31 @@ func TestDispatchStream_MistralCloseReleasesTheStream(t *testing.T) {
 		t.Fatal("Close must end the upstream request while the caller's context is still alive")
 	}
 }
+
+// A caller that reads slowly is not Mistral going quiet: the idle limit must
+// count only while the lane waits on Mistral, never while it waits on the caller.
+func TestDispatchStream_MistralSlowCallerKeepsTheWholeReply(t *testing.T) {
+	const words = 400 // more than the lane's 256-chunk buffer, so the pump blocks on the caller
+	var script strings.Builder
+	script.WriteString(mistralChunk(`{"role":"assistant","content":"w"}`))
+	for i := 1; i < words; i++ {
+		script.WriteString(mistralChunk(`{"content":"w"}`))
+	}
+	script.WriteString("data: [DONE]\n\n")
+	backend := openAISSEBackend(t, script.String())
+	router := mistralStreamRouter(t, backend.URL)
+	router.mistralIdleTimeout = 100 * time.Millisecond
+	cred := domain.Credential{ID: "m", ProviderID: domain.ProviderMistral, APIKey: "k"}
+	iter, err := router.DispatchStream(context.Background(), mistralStreamRequest(), cred)
+	require.NoError(t, err)
+
+	got := 0
+	for iter.Next(context.Background()) {
+		if got == 0 {
+			time.Sleep(400 * time.Millisecond)
+		}
+		got++
+	}
+	require.NoError(t, iter.Err(), "a slow caller must not trip the idle limit")
+	assert.Equal(t, words, got)
+}
