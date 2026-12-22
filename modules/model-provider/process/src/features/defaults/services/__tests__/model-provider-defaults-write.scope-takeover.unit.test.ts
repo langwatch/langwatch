@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import { MemoryModelProviderRepositories } from "../../../../repositories/memory/memory.model-provider.repositories.ts";
 import { ModelProviderAuthorizationService } from "../../../../services/model-provider-authorization.service.ts";
-import type { ModelProviderDecisionModelService } from "../../../../services/model-provider-decision-model.service.ts";
+import { ModelProviderDecisionModelService } from "../../../../services/model-provider-decision-model.service.ts";
 import { ModelProviderScopeService } from "../../../../services/model-provider-scope.service.ts";
 import { ModelProviderWriteAuthorizationService } from "../../../../services/model-provider-write-authorization.service.ts";
 import { PrefixedModelProviderIdService } from "../../../../services/prefixed-model-provider-id.service.ts";
@@ -46,7 +46,10 @@ const OTHER_PROJECT = { scopeType: "PROJECT" as const, scopeId: "project-2" };
 const MINI = "openai/gpt-5-mini";
 const EMBEDDING_SMALL = "openai/text-embedding-3-small";
 
-async function writerOver(stored: { id: string; config: Record<string, string> }[]) {
+async function writerOver(
+  stored: { id: string; config: Record<string, string> }[],
+  decisionModels?: Pick<ModelProviderDecisionModelService, "assertMayStore">,
+) {
   const storeChecks: Parameters<ModelProviderDecisionModelService["assertMayStore"]>[0][] = [];
   const { defaults } = MemoryModelProviderRepositories.create();
   for (const { id, config } of stored) {
@@ -71,7 +74,7 @@ async function writerOver(stored: { id: string; config: Record<string, string> }
     organizations: createApiFixture<OrganizationApi>({}, "OrganizationApi"),
   });
   const writer = ModelProviderDefaultsWriteService.create({
-    decisionModels: {
+    decisionModels: decisionModels ?? {
       assertMayStore: (input) => {
         storeChecks.push(input);
         return Promise.resolve();
@@ -183,6 +186,50 @@ describe("ModelProviderDefaultsWriteService.save", () => {
           stored: { DEFAULT: MINI },
           storedScopes: [PROJECT],
         });
+      });
+    });
+  });
+
+  describe("given a project config holding LangWatch Judge (preview) whose flag is now off", () => {
+    const JUDGE_PREVIEW = "langwatch/judge-preview";
+    const flagsOff = () =>
+      ModelProviderDecisionModelService.create({
+        resolution: { resolve: () => Promise.reject(new Error("not reached")) },
+        scopes: {
+          getProjectContext: () => Promise.reject(new Error("not reached")),
+          getOrganizationIdForScopes: async () => ORGANIZATION,
+        },
+        findProviderForProject: async () => null,
+        findProviderForScope: async () => null,
+        isOwnModelAllowed: async () => false,
+        isJudgePreviewAllowed: async () => false,
+      });
+
+    describe("when a new config with only EMBEDDINGS is saved on that project", () => {
+      /** @scenario "A role a new config keeps from its scope is checked as kept, not as a new pick" */
+      it("accepts the save and keeps the judge the person did not touch", async () => {
+        const { writer, defaults } = await writerOver(
+          [{ id: "config-old", config: { DEFAULT: MINI, JUDGE: JUDGE_PREVIEW } }],
+          flagsOff(),
+        );
+
+        await writer.save({ config: { EMBEDDINGS: EMBEDDING_SMALL }, scopes: [PROJECT] });
+
+        expect((await defaults.getByScope(PROJECT)).config).toMatchObject({
+          JUDGE: JUDGE_PREVIEW,
+          EMBEDDINGS: EMBEDDING_SMALL,
+        });
+      });
+    });
+
+    describe("when the new config picks that judge on a project that never held it", () => {
+      /** @scenario "A role a new config keeps from its scope is checked as kept, not as a new pick" */
+      it("still refuses the new pick", async () => {
+        const { writer } = await writerOver([], flagsOff());
+
+        await expect(
+          writer.save({ config: { JUDGE: JUDGE_PREVIEW }, scopes: [OTHER_PROJECT] }),
+        ).rejects.toMatchObject({ code: "validation_error" });
       });
     });
   });
