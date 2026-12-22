@@ -462,9 +462,32 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the pane says the dataset was not found and offers Retry
 
   @integration
-  Scenario: Backtest says a saved trace search cannot be a source yet
-    When the member opens Backtest and picks Searched traces
-    Then the pane says running on a saved trace search is not available yet
+  Scenario: Backtest runs the unsaved judge on past traces by default and tallies the verdicts
+    Given a new online evaluation
+    When the member opens Backtest, picks the last 30 days and runs it
+    Then Past traces is the source and the unsaved draft is sent with 30 days and no evaluation
+    And each matched trace is listed with the judge's verdict
+    And the pane says how the verdicts fell
+
+  @integration
+  Scenario: Backtest on a saved evaluation counts how many verdicts agree with the current version
+    Given the member edits a saved online evaluation
+    When the member runs Backtest on past traces
+    Then the saved evaluation is sent so each verdict is compared with its stored one
+    And the pane says how many of the compared verdicts agree with the current version
+    And a trace whose verdict changed shows the stored verdict struck through, as "was fail"
+
+  @integration
+  Scenario: Backtest on past traces says when no trace matched in the window
+    Given the query matched no trace in the picked window
+    When the member runs Backtest on past traces
+    Then the pane says the query matched no trace in that many days
+
+  @integration
+  Scenario: Backtest on past traces says why it was refused
+    Given the backtest is refused because the query cannot be run
+    When the member runs Backtest on past traces
+    Then the pane says to fix the query and offers Retry
 
   @integration
   Scenario: Backtest says when the project has no datasets

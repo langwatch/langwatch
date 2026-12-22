@@ -473,6 +473,17 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               totalCostUsd: 0,
               hasLateCosts: false,
             })),
+            backtestOnlineEvaluationOnTraces: mutation(
+              "evaluations.backtestOnlineEvaluationOnTraces",
+              () => ({
+                window: { from: "2026-12-15T00:00:00Z", to: "2026-12-22T00:00:00Z" },
+                rows: [],
+                hasMore: false,
+                agreement: { matched: 0, compared: 0 },
+                totalCostUsd: 0,
+                hasLateCosts: false,
+              }),
+            ),
             previewOnlineEvaluationTest: {
               useQuery: (input: unknown, options: { enabled: boolean }) => {
                 if (!options.enabled) return answered(undefined);
@@ -1362,6 +1373,7 @@ describe("given Test it", () => {
     renderNew();
     await pickEngine("llm_judge");
     await user().click(screen.getByTestId("backtest-tab"));
+    await user().click(await screen.findByText("Dataset"));
 
     expect(await screen.findByTestId("backtest-waiting")).toHaveTextContent(
       "Pick a dataset to run the judge on.",

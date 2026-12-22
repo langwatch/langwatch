@@ -1,9 +1,9 @@
 /**
- * The Backtest tab of Test it: the unsaved draft run on a dataset's first rows, each variable read
- * from a picked column, every verdict set beside the expected column and the agreement counted.
- * A saved trace search cannot be a source yet, and the pane says so.
+ * The Backtest tab of Test it: the unsaved draft on the latest past traces its query matched,
+ * each verdict beside the saved evaluation's, or on a dataset with an expected column.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
+import { Lent } from "@langwatch/browser-host/lent";
 import {
   Alert,
   Badge,
@@ -17,30 +17,43 @@ import {
   VStack,
 } from "@langwatch/design-system/primitives";
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
-import type { OnlineEvaluationBacktestRow } from "@langwatch/evaluation-contract";
+import type {
+  OnlineEvaluationBacktestRow,
+  OnlineEvaluationTraceBacktestRow,
+} from "@langwatch/evaluation-contract";
+import { TraceListRowToken } from "@langwatch/trace-client";
 import { ArrowRight, Play } from "lucide-react";
 import { useState } from "react";
 
 import {
   type BacktestDataset,
   type BacktestRun,
+  type TraceBacktestRun,
   useBacktestDatasets,
   useOnlineEvaluationBacktest,
+  useOnlineEvaluationTraceBacktest,
 } from "../../behavior/use-online-evaluation-backtest.ts";
 import type { StartInput } from "../../behavior/use-online-evaluation-test.ts";
 import {
   agreementLineOf,
+  BACKTEST_WINDOW_DAYS,
   backtestFailureWordsOf,
   backtestRowTitleOf,
   backtestVerdictWordsOf,
   backtestWaitingWordsOf,
   type BacktestSource,
+  type BacktestWindowDays,
+  backtestWindowOf,
+  changedFromWordsOf,
   columnsForDataset,
+  traceAgreementLineOf,
+  verdictTallyLineOf,
 } from "../../model/online-evaluation-backtest.ts";
+import { testRowLinesOf } from "../../model/online-evaluation-test-row.ts";
 
 const SOURCES = [
+  { value: "traces", label: "Past traces" },
   { value: "dataset", label: "Dataset" },
-  { value: "traces", label: "Searched traces" },
 ];
 
 const USD = new Intl.NumberFormat("en-US", {
@@ -59,6 +72,8 @@ export type BacktestPaneProps = Readonly<{
   /** Why the draft cannot be run, shared with Your traces. */
   blockedReason: string | undefined;
   canViewCost: boolean;
+  /** The saved evaluation being edited, whose stored verdicts past traces are compared with. */
+  monitorId?: string | undefined;
 }>;
 
 function ColumnSelect({
@@ -167,7 +182,9 @@ function ColumnMapping({
   );
 }
 
-function agreementTone(row: OnlineEvaluationBacktestRow): "green" | "red" | "gray" {
+function agreementTone(
+  row: Pick<OnlineEvaluationBacktestRow, "status" | "agrees">,
+): "green" | "red" | "gray" {
   if (row.status === "error") return "red";
   if (row.agrees === null) return "gray";
   return row.agrees ? "green" : "red";
@@ -386,8 +403,223 @@ function DatasetBacktest({
   );
 }
 
+function TraceVerdict({ row }: { row: OnlineEvaluationTraceBacktestRow }) {
+  const was = changedFromWordsOf(row);
+  return (
+    <HStack gap={1.5} flexShrink={0}>
+      {was !== undefined && (
+        <Text
+          textStyle="xs"
+          color="fg.muted"
+          textDecoration="line-through"
+          data-testid="backtest-was"
+        >
+          {was}
+        </Text>
+      )}
+      <Badge
+        colorPalette={agreementTone(row)}
+        variant={row.agrees === false ? "outline" : "subtle"}
+        data-testid="backtest-verdict"
+      >
+        {backtestVerdictWordsOf(row)}
+      </Badge>
+    </HStack>
+  );
+}
+
+/** Each past trace as the trace's own row, the verdict at its end; the variables without it. */
+function TraceBacktestRows({ rows }: { rows: readonly OnlineEvaluationTraceBacktestRow[] }) {
+  return (
+    <VStack
+      align="stretch"
+      gap={0}
+      borderWidth="1px"
+      borderRadius="lg"
+      bg="bg.panel"
+      overflow="hidden"
+      data-testid="backtest-rows"
+    >
+      {rows.map((row) => {
+        const lines = testRowLinesOf(row);
+        const end = <TraceVerdict row={row} />;
+        return (
+          <Box
+            key={row.traceId}
+            paddingX={3}
+            paddingY={1.5}
+            borderBottomWidth="1px"
+            borderColor="border.muted"
+            _last={{ borderBottomWidth: 0 }}
+            data-testid={`backtest-row-${row.traceId}`}
+          >
+            <Lent
+              of={TraceListRowToken}
+              props={{
+                traceId: row.traceId,
+                ...(row.conversationId === undefined ? {} : { title: lines.title }),
+                trailing: end,
+              }}
+              fallback={
+                <HStack gap={2}>
+                  <Box flex={1} minWidth={0}>
+                    <Text textStyle="sm" fontWeight="medium" truncate>
+                      {lines.title}
+                    </Text>
+                    {lines.subtitle !== undefined && (
+                      <Text textStyle="xs" color="fg.muted" truncate>
+                        {lines.subtitle}
+                      </Text>
+                    )}
+                  </Box>
+                  {end}
+                </HStack>
+              }
+            />
+          </Box>
+        );
+      })}
+    </VStack>
+  );
+}
+
+function TraceRunResult({
+  run,
+  windowDays,
+  canViewCost,
+  onRetry,
+}: {
+  run: TraceBacktestRun;
+  windowDays: BacktestWindowDays;
+  canViewCost: boolean;
+  onRetry: () => void;
+}) {
+  if (run.status === "running") {
+    return (
+      <VStack align="stretch" gap={1.5} data-testid="backtest-running">
+        {Array.from({ length: 3 }, (_unused, index) => (
+          <Skeleton key={index} height="40px" borderRadius="md" />
+        ))}
+      </VStack>
+    );
+  }
+  if (run.status === "failed") {
+    return (
+      <Alert.Root status="error" size="sm" data-testid="backtest-failed">
+        <Alert.Indicator />
+        <Alert.Content>
+          <Alert.Title>{backtestFailureWordsOf(run.error)}</Alert.Title>
+        </Alert.Content>
+        <Button size="xs" variant="outline" onClick={onRetry}>
+          Retry
+        </Button>
+      </Alert.Root>
+    );
+  }
+  if (run.status !== "done") return null;
+  const { result } = run;
+  if (result.rows.length === 0) {
+    return (
+      <Text textStyle="xs" color="fg.muted" data-testid="backtest-empty">
+        {`The query matched no trace in the last ${windowDays} days.`}
+      </Text>
+    );
+  }
+  const notes = [
+    result.hasMore ? `Ran on the latest ${result.rows.length} traces the query matched.` : "",
+    result.hasLateCosts ? "Some calls ran out of time." : "",
+    canViewCost && result.totalCostUsd !== null ? `Cost ${USD.format(result.totalCostUsd)}.` : "",
+  ].filter((note) => note !== "");
+  return (
+    <VStack align="stretch" gap={2}>
+      <TraceBacktestRows rows={result.rows} />
+      {notes.length > 0 && (
+        <Text textStyle="xs" color="fg.muted" data-testid="backtest-notes">
+          {notes.join(" ")}
+        </Text>
+      )}
+    </VStack>
+  );
+}
+
+const WINDOW_OPTIONS = BACKTEST_WINDOW_DAYS.map((days) => ({
+  value: String(days),
+  label: `Last ${days} days`,
+}));
+
+function TracesBacktest({
+  projectId,
+  draft,
+  blockedReason,
+  canViewCost,
+  monitorId,
+}: BacktestPaneProps) {
+  const backtest = useOnlineEvaluationTraceBacktest({ projectId });
+  const [windowDays, setWindowDays] = useState<BacktestWindowDays>(BACKTEST_WINDOW_DAYS[0]);
+  const request = { draft, windowDays, monitorId };
+  const run = backtest.runFor(request);
+  const start = () => void backtest.start(request);
+  const done = run.status === "done" ? run.result : undefined;
+  const agreement = done === undefined ? "" : traceAgreementLineOf(done);
+  const tally = done === undefined ? "" : verdictTallyLineOf(done.rows);
+  const intro =
+    monitorId === undefined
+      ? "Runs the judge on the latest traces the query matched."
+      : "Runs the judge on the latest traces the query matched, beside the current version.";
+  const status = blockedReason ?? (agreement || tally || intro);
+  return (
+    <VStack align="stretch" gap={2.5}>
+      <HStack justify="space-between" gap={2}>
+        <NativeSelect.Root size="xs" width="auto">
+          <NativeSelect.Field
+            aria-label="Window"
+            value={String(windowDays)}
+            onChange={(event) => setWindowDays(backtestWindowOf(event.target.value))}
+            data-testid="backtest-window"
+          >
+            {WINDOW_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </NativeSelect.Field>
+          <NativeSelect.Indicator />
+        </NativeSelect.Root>
+        <Button
+          size="xs"
+          variant="outline"
+          bg="bg.panel"
+          flexShrink={0}
+          onClick={start}
+          loading={run.status === "running"}
+          disabled={blockedReason !== undefined}
+          data-testid="run-backtest"
+        >
+          <Play size={12} /> Run backtest
+        </Button>
+      </HStack>
+      <VStack align="stretch" gap={0.5}>
+        <Text
+          textStyle="xs"
+          color={agreement === "" ? "fg.muted" : "fg"}
+          fontWeight={agreement === "" ? "normal" : "semibold"}
+          data-testid={agreement === "" ? "backtest-waiting" : "backtest-agreement"}
+        >
+          {status}
+        </Text>
+        {agreement !== "" && tally !== "" && (
+          <Text textStyle="xs" color="fg.muted" data-testid="backtest-tally">
+            {tally}
+          </Text>
+        )}
+      </VStack>
+      <TraceRunResult run={run} windowDays={windowDays} canViewCost={canViewCost} onRetry={start} />
+    </VStack>
+  );
+}
+
 export function BacktestPane(props: BacktestPaneProps) {
-  const [source, setSource] = useState<BacktestSource>("dataset");
+  const [source, setSource] = useState<BacktestSource>("traces");
   return (
     <VStack align="stretch" gap={3} data-testid="backtest">
       <SegmentedControl
@@ -395,16 +627,9 @@ export function BacktestPane(props: BacktestPaneProps) {
         aria-label="Backtest source"
         items={SOURCES}
         value={source}
-        onValueChange={({ value }) => setSource(value === "traces" ? "traces" : "dataset")}
+        onValueChange={({ value }) => setSource(value === "dataset" ? "dataset" : "traces")}
       />
-      {source === "traces" ? (
-        <Text textStyle="xs" color="fg.muted" data-testid="backtest-traces-unavailable">
-          Running the judge on a saved trace search is not available yet. Pick a dataset, or use
-          Your traces to run it on recent traces the query matches.
-        </Text>
-      ) : (
-        <DatasetBacktest {...props} />
-      )}
+      {source === "traces" ? <TracesBacktest {...props} /> : <DatasetBacktest {...props} />}
     </VStack>
   );
 }

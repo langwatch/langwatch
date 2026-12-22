@@ -553,6 +553,7 @@ export function OnlineEvaluationEditor({
                 variables: form.variables,
                 blockedReason: test.blockedReason,
                 canViewCost,
+                monitorId: origin?.monitor.id,
               }}
             />
           </Box>

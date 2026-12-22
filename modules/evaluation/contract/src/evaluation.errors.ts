@@ -115,3 +115,17 @@ export class OnlineEvaluationBacktestColumnMissingError extends HandledError {
     this.name = "OnlineEvaluationBacktestColumnMissingError";
   }
 }
+
+/** A topic clustering draft finds topics over a window, so it has no verdict per past trace. */
+export class OnlineEvaluationBacktestTopicsUnsupportedError extends HandledError {
+  declare readonly code: "online_evaluation_backtest_topics_unsupported";
+
+  constructor() {
+    super(
+      "online_evaluation_backtest_topics_unsupported",
+      "Topic clustering finds topics over a whole window, so it cannot be run on past traces one by one.",
+      { httpStatus: 422, fault: "customer" },
+    );
+    this.name = "OnlineEvaluationBacktestTopicsUnsupportedError";
+  }
+}

@@ -306,6 +306,78 @@ export interface OnlineEvaluationBacktestResultSchema extends Named<
 export const onlineEvaluationBacktestResultSchema: OnlineEvaluationBacktestResultSchema =
   onlineEvaluationBacktestResultSchemaDefinition;
 export type OnlineEvaluationBacktestResult = z.infer<typeof onlineEvaluationBacktestResultSchema>;
+
+/** The windows a backtest on past traces offers, in days. */
+export const ONLINE_EVALUATION_TRACE_BACKTEST_WINDOW_DAYS = [7, 30, 90] as const;
+
+/**
+ * An unsaved online evaluation run on the latest traces (conversations, at conversation level)
+ * its query matched over the last `windowDays`. Given the saved evaluation's `monitorId`, each
+ * verdict is compared with the one that evaluation stored for the same trace.
+ */
+const onlineEvaluationTraceBacktestInputSchemaDefinition = z
+  .object({
+    projectId: z.string().min(1),
+    draft: onlineEvaluationDraftSchemaDefinition,
+    windowDays: z.number().int().min(1).max(90).default(7),
+    limit: z.number().int().min(1).max(ONLINE_EVALUATION_BACKTEST_MAX_ROWS).default(20),
+    /** The saved evaluation being edited; null for a new one, and nothing is compared. */
+    monitorId: z.string().min(1).nullable().default(null),
+  })
+  .strict();
+export interface OnlineEvaluationTraceBacktestInputSchema extends Named<
+  typeof onlineEvaluationTraceBacktestInputSchemaDefinition
+> {}
+export const onlineEvaluationTraceBacktestInputSchema: OnlineEvaluationTraceBacktestInputSchema =
+  onlineEvaluationTraceBacktestInputSchemaDefinition;
+export type OnlineEvaluationTraceBacktestInput = z.input<
+  typeof onlineEvaluationTraceBacktestInputSchema
+>;
+
+/** The verdict the saved evaluation stored for a trace, at its latest run. */
+const onlineEvaluationStoredVerdictSchema = z.object({
+  status: verdictShape.status,
+  passed: verdictShape.passed,
+  score: verdictShape.score,
+  label: verdictShape.label,
+});
+export type OnlineEvaluationStoredVerdict = z.infer<typeof onlineEvaluationStoredVerdictSchema>;
+
+/** One past trace the draft ran on, and the saved evaluation's verdict on it, if any. */
+const onlineEvaluationTraceBacktestRowSchema = z.object({
+  ...onlineEvaluationTestTraceSchema.shape,
+  /** Null when the evaluation is new or never judged this trace. */
+  previous: onlineEvaluationStoredVerdictSchema.nullable(),
+  /** Whether the draft's verdict matches the stored one; null when either has no verdict. */
+  agrees: z.boolean().nullable(),
+});
+export type OnlineEvaluationTraceBacktestRow = z.infer<
+  typeof onlineEvaluationTraceBacktestRowSchema
+>;
+
+const onlineEvaluationTraceBacktestResultSchemaDefinition = z.object({
+  /** The window the passes read, ISO 8601. */
+  window: z.object({ from: z.string(), to: z.string() }),
+  rows: z.array(onlineEvaluationTraceBacktestRowSchema),
+  /** Whether the query matched more traces in the window than the backtest ran on. */
+  hasMore: z.boolean(),
+  /** How many draft verdicts matched the stored ones, out of those that could be compared. */
+  agreement: z.object({
+    matched: z.number().int().nonnegative(),
+    compared: z.number().int().nonnegative(),
+  }),
+  /** The cost of the calls that answered in time; null for a member without `cost:view`. */
+  totalCostUsd: z.number().nullable(),
+  hasLateCosts: z.boolean(),
+});
+export interface OnlineEvaluationTraceBacktestResultSchema extends Named<
+  typeof onlineEvaluationTraceBacktestResultSchemaDefinition
+> {}
+export const onlineEvaluationTraceBacktestResultSchema: OnlineEvaluationTraceBacktestResultSchema =
+  onlineEvaluationTraceBacktestResultSchemaDefinition;
+export type OnlineEvaluationTraceBacktestResult = z.infer<
+  typeof onlineEvaluationTraceBacktestResultSchema
+>;
 /**
  * How long the editor waits after the last valid edit before it asks for an estimate. Parsing
  * runs on every keystroke; a count runs only once the query has been still this long (ADR-243).

@@ -41,6 +41,15 @@ export const evaluationTrpcTransport: TrpcRouterDeclaration<EvaluationApi, typeo
       app.backtestOnlineEvaluation({ input, by: { id: actor.id } }),
     )
 
+    // The test's own gate: the past traces are read as the member, through their protections.
+    .procedure("backtestOnlineEvaluationOnTraces")
+    .spends()
+    .runsCode()
+    .withPermission(["evaluations:manage", "traces:view"])
+    .handle(({ app, input, actor }) =>
+      app.backtestOnlineEvaluationOnTraces({ input, by: { id: actor.id } }),
+    )
+
     // The test's own gate: the preview reads the same traces and content as the member.
     .procedure("previewOnlineEvaluationTest")
     .withPermission(["evaluations:manage", "traces:view"])

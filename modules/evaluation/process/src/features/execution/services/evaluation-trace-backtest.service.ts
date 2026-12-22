@@ -1,0 +1,121 @@
+import { type Authorization, internalActor } from "@langwatch/authorization";
+import type { AuthzApi } from "@langwatch/authz-contract";
+import {
+  OnlineEvaluationBacktestTopicsUnsupportedError,
+  onlineEvaluationTraceBacktestInputSchema,
+  type OnlineEvaluationStoredVerdict,
+  type OnlineEvaluationTraceBacktestInput,
+  type OnlineEvaluationTraceBacktestResult,
+  type OnlineEvaluationTraceBacktestRow,
+} from "@langwatch/evaluation-contract";
+import type { TraceApi } from "@langwatch/trace-contract";
+
+import type { EvaluationRunRepository } from "../../../repositories/evaluation.repository.ts";
+import {
+  backtestTallyOf,
+  storedAgreementOf,
+  storedVerdictsOf,
+} from "../../../rules/evaluation-backtest.rules.ts";
+import { isTopicClusteringEngine } from "../../../rules/evaluation-topic-clustering.rules.ts";
+import type { EvaluationDraftTestService } from "./evaluation-draft-test.service.ts";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+type EvaluationTraceBacktestDeps = Readonly<{
+  tests: Pick<EvaluationDraftTestService, "judgeWindow">;
+  runs: Pick<EvaluationRunRepository, "findTraceEvaluations">;
+  /** The project's own proof for the stored verdicts on traces the member's read already listed. */
+  authz: Pick<AuthzApi, "authorizeInternal">;
+  /** Whether the member holds `cost:view`, through the same protections trace reads use. */
+  traces: Pick<TraceApi, "resolveViewerProtections">;
+}>;
+
+/**
+ * Runs an unsaved online evaluation on the latest past traces its query matched over a window,
+ * through Test it's read and run path, each verdict beside the saved evaluation's on that trace.
+ * Nothing is reported; priced calls are EVALUATION_TEST cost rows (ADR-244).
+ * @see modules/evaluation/specs/online-evaluation-backtest.feature
+ */
+export class EvaluationTraceBacktestService {
+  static create(deps: EvaluationTraceBacktestDeps): EvaluationTraceBacktestService {
+    return new EvaluationTraceBacktestService(deps);
+  }
+
+  private constructor(private readonly deps: EvaluationTraceBacktestDeps) {}
+
+  async backtest({
+    input: raw,
+    by,
+  }: {
+    input: OnlineEvaluationTraceBacktestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationTraceBacktestResult> {
+    const { projectId, draft, windowDays, limit, monitorId } =
+      onlineEvaluationTraceBacktestInputSchema.parse(raw);
+    if (draft.level === "batch" && isTopicClusteringEngine(draft.engine)) {
+      throw new OnlineEvaluationBacktestTopicsUnsupportedError();
+    }
+    const judged = await this.deps.tests.judgeWindow({
+      projectId,
+      draft,
+      windowMs: windowDays * DAY_MS,
+      limit,
+      by,
+    });
+    const stored = await this.storedVerdicts({
+      projectId,
+      monitorId,
+      traceIds: judged.traces.map((trace) => trace.traceId),
+    });
+    const rows: OnlineEvaluationTraceBacktestRow[] = judged.traces.map((trace) => {
+      const previous = stored.get(trace.traceId) ?? null;
+      const agreement = storedAgreementOf({ trace, previous });
+      return {
+        ...trace,
+        previous,
+        agrees: agreement === "not_compared" ? null : agreement === "agrees",
+      };
+    });
+    const protections = await this.deps.traces.resolveViewerProtections({
+      projectId,
+      userId: by.id,
+    });
+    const canSeeCosts = protections.canSeeCosts === true;
+    return {
+      window: judged.window,
+      rows: canSeeCosts ? rows : rows.map((row) => ({ ...row, costUsd: null })),
+      hasMore: judged.hasMore,
+      agreement: backtestTallyOf(rows.map((row) => row.agrees)),
+      totalCostUsd: canSeeCosts ? judged.totalCostUsd : null,
+      hasLateCosts: judged.hasLateCosts,
+    };
+  }
+
+  /** The saved evaluation's verdicts on these traces; none for a new one. */
+  private async storedVerdicts({
+    projectId,
+    monitorId,
+    traceIds,
+  }: {
+    projectId: string;
+    monitorId: string | null;
+    traceIds: readonly string[];
+  }): Promise<Map<string, OnlineEvaluationStoredVerdict>> {
+    if (monitorId === null || traceIds.length === 0) return new Map();
+    const runs = await this.deps.runs.findTraceEvaluations({
+      authorization: await this.ownProof({ projectId }),
+      traceIds,
+      withoutInputs: true,
+    });
+    return storedVerdictsOf({ runs, monitorId });
+  }
+
+  private ownProof({ projectId }: { projectId: string }): Promise<Authorization> {
+    return this.deps.authz.authorizeInternal({
+      actor: internalActor("evaluation.trace-backtest"),
+      projectId,
+      permission: "traces:view",
+      purpose: { kind: "operator", entry: "EvaluationTraceBacktestService.backtest" },
+    });
+  }
+}

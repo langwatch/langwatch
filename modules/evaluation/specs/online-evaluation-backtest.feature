@@ -1,7 +1,15 @@
-Feature: Backtest an unsaved online evaluation on a dataset
+Feature: Backtest an unsaved online evaluation on past traces or a dataset
   As a LangWatch user writing an online evaluation
-  I want to run my unsaved draft on a labelled dataset and see how often it agrees with the labels
+  I want to run my unsaved draft on past traces or a labelled dataset and see where it agrees
   So that I know how far to trust it before it runs on live traces
+
+  `evaluations.backtestOnlineEvaluationOnTraces` takes the same draft a test takes, a window in
+  days (7, 30 or 90 in the editor, at most 90) and how many traces to run on (20 by default, at
+  most 50). It reads the latest traces (conversations, at conversation level, by their latest
+  trace) the draft's query matched in that window through the same reads, run path, deadline and
+  concurrency a test takes. Given the saved evaluation being edited, each verdict is set beside
+  the latest verdict that evaluation stored for the same trace. The route asks
+  `evaluations:manage` and `traces:view`.
 
   `evaluations.backtestOnlineEvaluation` takes the same draft a test takes, a dataset, the column
   each of the draft's variables reads, and an optional column holding the expected answer. A
@@ -88,3 +96,78 @@ Feature: Backtest an unsaved online evaluation on a dataset
     When the member backtests the draft
     Then the backtest is refused with online_evaluation_test_unavailable
     And the dataset is not read
+
+  @unit
+  Scenario: A backtest on past traces reads the query's matches over the picked window
+    Given traces of the last 30 days that the draft's query matches
+    When the member backtests the draft on past traces over 30 days
+    Then both passes read from 30 days ago
+    And the draft runs on each matched trace with the variables the page pass loaded
+
+  @unit
+  Scenario: A backtest on past traces runs on at most the number of traces it asks for, up to 50
+    Given the query matches 60 traces in the window
+    When the member backtests the draft on past traces asking for 50
+    Then the draft runs on the latest 50 and the answer says more matched
+    And a backtest asking for more than 50 traces is refused before any read
+
+  @unit
+  Scenario: A Test it run keeps its own 7 day window
+    When the member tests the draft
+    Then both passes read from 7 days ago
+
+  @unit
+  Scenario: Each verdict is set beside the saved evaluation's stored verdict on the same trace
+    Given the saved evaluation stored pass on one trace and fail on another
+    When the member backtests a pass or fail draft on past traces naming that evaluation
+    Then the row whose verdict is still pass agrees
+    And the row whose verdict turned to pass does not agree and carries the stored fail
+    And the answer counts 1 of 2 agreeing
+
+  @unit
+  Scenario: Only the saved evaluation's latest finished verdict on a trace is compared
+    Given the saved evaluation judged a trace twice, and another evaluation judged it too
+    Then the stored verdict is the saved evaluation's latest finished run
+    And a stored verdict that was skipped or errored, or a draft row that errored, is not compared
+
+  @unit
+  Scenario: A new evaluation, or a trace never judged, shows the verdicts without comparing
+    When the member backtests the draft on past traces without a saved evaluation
+    Then every row's stored verdict and agreement are empty
+    And the agreement counts no compared rows
+    And no stored verdict is read
+
+  @unit
+  Scenario: No trace matched in the window answers an empty backtest
+    Given the query matches no trace in the window
+    When the member backtests the draft on past traces
+    Then the answer holds no rows and no evaluator runs
+
+  @unit
+  Scenario: A query that cannot be tested refuses the backtest on past traces
+    Given the draft's query does not parse
+    When the member backtests the draft on past traces
+    Then the backtest is refused with validation_error naming the query's issues
+    And no trace is read and no evaluator runs
+
+  @unit
+  Scenario: Traces not started before the deadline answer as out of time
+    Given the evaluator calls take longer than the deadline
+    When the member backtests the draft on past traces
+    Then the calls still running answer as out of time and the traces not started are skipped
+
+  @unit
+  Scenario: A topic clustering draft cannot be backtested on past traces
+    When the member backtests a topic clustering draft on past traces
+    Then the backtest is refused with online_evaluation_backtest_topics_unsupported
+    And no trace is read
+
+  @unit
+  Scenario: A member without cost view sees no cost on a backtest on past traces
+    Given the member does not hold cost:view
+    When the member backtests the draft on past traces
+    Then every row's cost and the total cost are empty
+
+  @unit
+  Scenario: Backtesting on past traces needs managing evaluations and viewing traces
+    Then the past traces backtest route asks both evaluations:manage and traces:view before it runs

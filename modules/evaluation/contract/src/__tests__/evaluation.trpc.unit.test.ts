@@ -13,6 +13,7 @@ describe("given the evaluations tRPC declaration", () => {
       "availableCustomEvaluators",
       "availableEvaluators",
       "backtestOnlineEvaluation",
+      "backtestOnlineEvaluationOnTraces",
       "estimateOnlineEvaluationCost",
       "getEvaluationInputs",
       "getMonitorPerformanceForProject",

@@ -1,9 +1,13 @@
 /**
- * What backtesting an unsaved online evaluation on a dataset reads and answers, pure: a row's
- * variables from its columns, the expected answer's text, and whether a verdict matches it.
+ * What backtesting an unsaved online evaluation reads and answers, pure: a dataset row's variables
+ * and expected text, a past trace's stored verdict, and whether a verdict matches either.
  * @see modules/evaluation/specs/online-evaluation-backtest.feature
  */
-import type { OnlineEvaluationTestTrace } from "@langwatch/evaluation-contract";
+import type {
+  OnlineEvaluationStoredVerdict,
+  OnlineEvaluationTestTrace,
+  TraceEvaluationData,
+} from "@langwatch/evaluation-contract";
 
 const YES = new Set(["true", "yes", "pass", "passed", "1"]);
 const NO = new Set(["false", "no", "fail", "failed", "0"]);
@@ -72,6 +76,72 @@ export function backtestAgreementOf({
   if (trace.score !== null) {
     const number = Number(want);
     return Number.isFinite(number) ? agreementOf(number === trace.score) : "not_compared";
+  }
+  return "not_compared";
+}
+
+const FINISHED = new Set(["processed", "skipped", "error"]);
+
+function finishedAtOf(run: TraceEvaluationData): number {
+  const { completedAt, startedAt, scheduledAt } = run.timestamps;
+  return completedAt ?? startedAt ?? scheduledAt ?? 0;
+}
+
+/** The saved evaluation's latest finished verdict on each trace, by trace id. */
+export function storedVerdictsOf({
+  runs,
+  monitorId,
+}: {
+  runs: readonly TraceEvaluationData[];
+  monitorId: string;
+}): Map<string, OnlineEvaluationStoredVerdict> {
+  const latest = new Map<string, TraceEvaluationData>();
+  for (const run of runs) {
+    if (run.evaluatorId !== monitorId || run.traceId === null || !FINISHED.has(run.status)) {
+      continue;
+    }
+    const kept = latest.get(run.traceId);
+    if (kept === undefined || finishedAtOf(run) > finishedAtOf(kept)) latest.set(run.traceId, run);
+  }
+  return new Map(
+    [...latest].map(([traceId, run]) => [
+      traceId,
+      {
+        status: run.status === "processed" || run.status === "skipped" ? run.status : "error",
+        passed: run.passed,
+        score: run.score,
+        label: run.label,
+      },
+    ]),
+  );
+}
+
+function isNamedLabel(label: string | null): label is string {
+  return label !== null && label !== "true" && label !== "false";
+}
+
+/**
+ * Whether a draft verdict matches the stored one: by name when both named an answer, ignoring
+ * case, else pass or fail, else score. Not compared unless both were processed.
+ */
+export function storedAgreementOf({
+  trace,
+  previous,
+}: {
+  trace: Pick<OnlineEvaluationTestTrace, "status" | "passed" | "score" | "label">;
+  previous: OnlineEvaluationStoredVerdict | null;
+}): BacktestAgreement {
+  if (previous === null || trace.status !== "processed" || previous.status !== "processed") {
+    return "not_compared";
+  }
+  if (isNamedLabel(trace.label) && isNamedLabel(previous.label)) {
+    return agreementOf(trace.label.trim().toLowerCase() === previous.label.trim().toLowerCase());
+  }
+  if (trace.passed !== null && previous.passed !== null) {
+    return agreementOf(trace.passed === previous.passed);
+  }
+  if (trace.score !== null && previous.score !== null) {
+    return agreementOf(trace.score === previous.score);
   }
   return "not_compared";
 }

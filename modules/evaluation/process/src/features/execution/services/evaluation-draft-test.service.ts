@@ -107,12 +107,41 @@ export class EvaluationDraftTestService {
     input: OnlineEvaluationTestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestResult> {
-    const result = await this.run({ input, by });
+    const { projectId, draft, limit, traceIds, conversationIds } = input;
+    const result = await this.run({
+      projectId,
+      draft,
+      limit,
+      ...(traceIds === undefined ? {} : { traceIds }),
+      ...(conversationIds === undefined ? {} : { conversationIds }),
+      userId: by.id,
+    });
     const protections = await this.deps.traces.resolveViewerProtections({
-      projectId: input.projectId,
+      projectId,
       userId: by.id,
     });
     return protections.canSeeCosts === true ? result : withoutCost(result);
+  }
+
+  /**
+   * The draft judged on the latest `limit` traces (conversations, at conversation level) its query
+   * matched over the last `windowMs`, whatever its level or schedule: a backtest's read. Costs come
+   * back as written; the caller hides them from a member without `cost:view`.
+   */
+  async judgeWindow({
+    projectId,
+    draft,
+    windowMs,
+    limit,
+    by,
+  }: {
+    projectId: string;
+    draft: Draft;
+    windowMs: number;
+    limit: number;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationTestResult> {
+    return this.run({ projectId, draft, limit, windowMs, userId: by.id });
   }
 
   /**
@@ -142,13 +171,23 @@ export class EvaluationDraftTestService {
   }
 
   private async run({
-    input,
-    by,
+    projectId,
+    draft,
+    limit,
+    traceIds,
+    conversationIds,
+    windowMs,
+    userId,
   }: {
-    input: OnlineEvaluationTestInput;
-    by: Readonly<{ id: string }>;
+    projectId: string;
+    draft: Draft;
+    limit: number;
+    traceIds?: readonly string[];
+    conversationIds?: readonly string[];
+    windowMs?: number;
+    userId: string;
   }): Promise<OnlineEvaluationTestResult> {
-    const { projectId, draft, traceIds, conversationIds } = input;
+    const by = { id: userId };
     const signal = AbortSignal.timeout(this.deadlineMs());
     // Topics are found over a window, so a topic clustering draft reads it whole, never a few rows.
     const isTopics = draft.level === "batch" && isTopicClusteringEngine(draft.engine);
@@ -158,9 +197,10 @@ export class EvaluationDraftTestService {
       level: draft.level,
       query: draft.query,
       schedule: draft.schedule,
-      limit: isTopics ? DRAFT_TOPIC_TEST_TRACES : input.limit,
+      limit: isTopics ? DRAFT_TOPIC_TEST_TRACES : limit,
       ...(named === undefined ? {} : { traceIds: named }),
       ...(named === undefined || conversationIds === undefined ? {} : { conversationIds }),
+      ...(windowMs === undefined ? {} : { windowMs }),
       userId: by.id,
       signal,
     });
@@ -208,6 +248,7 @@ export class EvaluationDraftTestService {
     traceIds: wanted,
     conversationIds: wantedConversations,
     schedule,
+    windowMs,
     userId,
     signal,
   }: {
@@ -218,6 +259,8 @@ export class EvaluationDraftTestService {
     limit: number;
     traceIds?: readonly string[];
     conversationIds?: readonly string[];
+    /** A backtest's window in place of the level's own: the last 7 days, or a batch's period. */
+    windowMs?: number;
     userId: string;
     signal: AbortSignal;
   }): Promise<MatchedTraces> {
@@ -226,7 +269,9 @@ export class EvaluationDraftTestService {
     if (!(await bounded(this.deps.flag.isOn(projectId)))) {
       throw new OnlineEvaluationTestUnavailableError();
     }
-    const read = await bounded(this.readOf({ projectId, level, query, schedule, userId }));
+    const read = await bounded(
+      this.readOf({ projectId, level, query, schedule, windowMs, userId }),
+    );
     const sql = query;
     const matched =
       wanted === undefined
@@ -345,12 +390,14 @@ export class EvaluationDraftTestService {
     level,
     query,
     schedule,
+    windowMs,
     userId,
   }: {
     projectId: string;
     level: Draft["level"];
     query: string;
     schedule: Draft["schedule"];
+    windowMs?: number | undefined;
     userId: string;
   }): Promise<DraftRead> {
     const batchSchedule = level === "batch" ? draftBatchScheduleOf(schedule) : undefined;
@@ -371,11 +418,11 @@ export class EvaluationDraftTestService {
     if (issues.length > 0) throw new MonitorQueryInvalidError(issues);
     const caller = await this.deps.analytics.resolveRunCaller({ userId, projectId });
     const nowMs = this.now();
-    if (batchSchedule) {
+    if (batchSchedule && windowMs === undefined) {
       const bounds = draftBatchReadOf({ schedule: batchSchedule, nowMs });
       return { caller, plan: described.matchPlan, ...bounds };
     }
-    const fromMs = nowMs - DRAFT_TEST_WINDOW_MS;
+    const fromMs = nowMs - (windowMs ?? DRAFT_TEST_WINDOW_MS);
     return {
       caller,
       plan: described.matchPlan,

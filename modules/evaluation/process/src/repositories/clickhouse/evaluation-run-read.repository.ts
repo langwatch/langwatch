@@ -441,11 +441,18 @@ export class EvaluationRunClickHouseReadRepository {
    * Each trace's latest evaluation versions, unordered, with no time bound of their own: only
    * the trace id index narrows the read. A memory-limit failure retries without the inputs.
    */
-  async findTraceEvaluations(input: {
+  async findTraceEvaluations({
+    withoutInputs = false,
+    ...input
+  }: {
     authorization: Authorization;
     traceIds: readonly string[];
+    withoutInputs?: boolean;
   }): Promise<TraceEvaluationData[]> {
     if (input.traceIds.length === 0) return [];
+    if (withoutInputs) {
+      return this.queryTraceEvaluations({ ...input, columns: TRACE_EVALUATION_COLUMNS_LIGHT });
+    }
     try {
       return await this.queryTraceEvaluations({
         ...input,

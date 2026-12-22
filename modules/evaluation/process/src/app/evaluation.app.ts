@@ -31,6 +31,8 @@ import {
   type EvaluatorCatalogue,
   type OnlineEvaluationBacktestInput,
   type OnlineEvaluationBacktestResult,
+  type OnlineEvaluationTraceBacktestInput,
+  type OnlineEvaluationTraceBacktestResult,
   type OnlineEvaluationTestInput,
   type OnlineEvaluationTestPreview,
   type OnlineEvaluationTestPreviewInput,
@@ -128,6 +130,7 @@ import { EvaluationResultColumnsService } from "../features/execution/services/e
 import { EvaluationSettingsRecoverySwitchService } from "../features/execution/services/evaluation-settings-recovery-switch.service.ts";
 import { EvaluationSpanDigestService } from "../features/execution/services/evaluation-span-digest.service.ts";
 import { EvaluationStuckRunSweepService } from "../features/execution/services/evaluation-stuck-run-sweep.service.ts";
+import { EvaluationTraceBacktestService } from "../features/execution/services/evaluation-trace-backtest.service.ts";
 import { EvaluationVerdictRunService } from "../features/execution/services/evaluation-verdict-run.service.ts";
 import { EvaluationMicrobatchClockService } from "../features/microbatch/services/evaluation-microbatch-clock.service.ts";
 import { EvaluationMicrobatchFlagService } from "../features/microbatch/services/evaluation-microbatch-flag.service.ts";
@@ -176,14 +179,17 @@ export type EvaluationInfrastructure = Readonly<{
 function draftTestsOf({
   tests,
   backtests,
+  traceBacktests,
 }: {
   tests: Pick<EvaluationDraftTests, "test" | "preview">;
   backtests: Pick<EvaluationDraftTests, "backtest">;
+  traceBacktests: Pick<EvaluationTraceBacktestService, "backtest">;
 }): EvaluationDraftTests {
   return {
     test: (input) => tests.test(input),
     preview: (input) => tests.preview(input),
     backtest: (input) => backtests.backtest(input),
+    backtestOnTraces: (input) => traceBacktests.backtest(input),
   };
 }
 
@@ -223,6 +229,7 @@ function createUnavailableEvaluationInfrastructure(processName: string): Evaluat
       test: async () => unavailable("online evaluation test runtime"),
       preview: async () => unavailable("online evaluation test runtime"),
       backtest: async () => unavailable("online evaluation test runtime"),
+      backtestOnTraces: async () => unavailable("online evaluation test runtime"),
     },
   };
 }
@@ -298,6 +305,10 @@ interface EvaluationDraftTests {
     input: OnlineEvaluationBacktestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationBacktestResult>;
+  backtestOnTraces(input: {
+    input: OnlineEvaluationTraceBacktestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationTraceBacktestResult>;
 }
 
 type EvaluationSetup = FeatureSetup<
@@ -689,6 +700,15 @@ export class EvaluationModule implements EvaluationApiContract {
       editorFlag,
     });
     const runner = EvaluationVerdictRunService.create({ execution });
+    const draftTests = EvaluationDraftTestService.create({
+      flag: editorFlag,
+      monitors: dependencies.monitors,
+      analytics: dependencies.analytics,
+      runner,
+      costs,
+      topics: channels.topics,
+      traces: dependencies.traces,
+    });
     const microbatchFlag = EvaluationMicrobatchFlagService.create({
       flags: dependencies.featureFlags,
       projects: dependencies.projects,
@@ -758,13 +778,11 @@ export class EvaluationModule implements EvaluationApiContract {
             costs,
             traces: dependencies.traces,
           }),
-          tests: EvaluationDraftTestService.create({
-            flag: editorFlag,
-            monitors: dependencies.monitors,
-            analytics: dependencies.analytics,
-            runner,
-            costs,
-            topics: channels.topics,
+          tests: draftTests,
+          traceBacktests: EvaluationTraceBacktestService.create({
+            tests: draftTests,
+            runs: repositories.runs,
+            authz: dependencies.authz,
             traces: dependencies.traces,
           }),
         }),
@@ -1161,6 +1179,13 @@ export class EvaluationModule implements EvaluationApiContract {
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationBacktestResult> {
     return this.#draftTests.backtest({ input, by });
+  }
+
+  backtestOnlineEvaluationOnTraces(options: {
+    input: OnlineEvaluationTraceBacktestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationTraceBacktestResult> {
+    return this.#draftTests.backtestOnTraces(options);
   }
 
   previewOnlineEvaluationTest({

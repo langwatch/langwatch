@@ -1,18 +1,30 @@
 /**
- * Backtest in the editor's Test it column, pure: which column each variable reads, what still
- * keeps the run from starting, how a row's verdict reads, and the agreement line.
+ * Backtest in the editor's Test it column, pure: the window past traces are read over, which
+ * column each dataset variable reads, what keeps the run from starting, how a verdict reads, and
+ * the agreement and tally lines.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
 import type {
   OnlineEvaluationBacktestResult,
-  OnlineEvaluationBacktestRow,
+  OnlineEvaluationStoredVerdict,
+  OnlineEvaluationTraceBacktestResult,
+  OnlineEvaluationTraceBacktestRow,
 } from "@langwatch/evaluation-contract";
 
-/** How many dataset rows one backtest runs on. */
+/** How many dataset rows, or past traces, one backtest runs on. */
 export const BACKTEST_ROW_LIMIT = 20;
 
-/** What a backtest reads: a dataset, or a saved trace search, which cannot run yet. */
-export type BacktestSource = "dataset" | "traces";
+/** The windows past traces can be read over, in days, the first being the default. */
+export const BACKTEST_WINDOW_DAYS = [7, 30, 90] as const;
+export type BacktestWindowDays = (typeof BACKTEST_WINDOW_DAYS)[number];
+
+/** A window picked by its value, or the default for anything else. */
+export function backtestWindowOf(value: string): BacktestWindowDays {
+  return BACKTEST_WINDOW_DAYS.find((days) => String(days) === value) ?? BACKTEST_WINDOW_DAYS[0];
+}
+
+/** What a backtest reads: past traces the query matched, or a dataset's rows. */
+export type BacktestSource = "traces" | "dataset";
 
 /** Each variable's column by variable name; an unpicked variable has no entry. */
 export type BacktestColumns = Readonly<Record<string, string>>;
@@ -70,8 +82,8 @@ export function backtestWaitingWordsOf({
   return `Point ${unpicked.map((variable) => `{{${variable}}}`).join(", ")} at a column.`;
 }
 
-/** A row's verdict as the pane shows it: the answer, pass or fail, the score, or why none. */
-export function backtestVerdictWordsOf(row: OnlineEvaluationBacktestRow): string {
+/** A verdict as the pane shows it: the answer, pass or fail, the score, or why none. */
+export function backtestVerdictWordsOf(row: OnlineEvaluationStoredVerdict): string {
   if (row.status === "error") return "error";
   if (row.status === "skipped") return "skipped";
   if (row.label !== null && row.label !== "true" && row.label !== "false") return row.label;
@@ -94,10 +106,48 @@ export function agreementLineOf({
 }
 
 /** A row's title: its first variable's text, on one line. */
-export function backtestRowTitleOf(row: OnlineEvaluationBacktestRow): string {
+export function backtestRowTitleOf(
+  row: Readonly<{ rowId: string; variables: Readonly<Record<string, unknown>> }>,
+): string {
   const first = Object.values(row.variables)[0];
   const text = typeof first === "string" ? first : JSON.stringify(first ?? "");
   return text.replace(/\s+/g, " ").trim() || `Row ${row.rowId}`;
+}
+
+/** "12 of 15 agree with the current version", or "" when no verdict could be compared. */
+export function traceAgreementLineOf(result: OnlineEvaluationTraceBacktestResult): string {
+  const { matched, compared } = result.agreement;
+  if (compared === 0) return "";
+  return `${matched} of ${compared} agree with the current version`;
+}
+
+/** The stored verdict a changed row shows as "was fail"; undefined when it did not change. */
+export function changedFromWordsOf(row: OnlineEvaluationTraceBacktestRow): string | undefined {
+  if (row.agrees !== false || row.previous === null) return undefined;
+  return `was ${backtestVerdictWordsOf(row.previous)}`;
+}
+
+/**
+ * How the verdicts fell, most frequent first: "pass 12, fail 3, skipped 1". Scores are counted as
+ * their spread instead: "scores 0.2 to 0.9, skipped 4".
+ */
+export function verdictTallyLineOf(rows: readonly OnlineEvaluationStoredVerdict[]): string {
+  const scored = rows.filter(
+    (row) => row.status === "processed" && row.passed === null && row.label === null,
+  );
+  const scores = scored.flatMap((row) => (row.score === null ? [] : [row.score]));
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    if (scores.length > 0 && scored.includes(row)) continue;
+    const words = backtestVerdictWordsOf(row);
+    counts.set(words, (counts.get(words) ?? 0) + 1);
+  }
+  const parts = [...counts]
+    .toSorted(([, a], [, b]) => b - a)
+    .map(([words, count]) => `${words} ${count}`);
+  if (scores.length === 0) return parts.join(", ");
+  const spread = `scores ${Math.min(...scores)} to ${Math.max(...scores)}`;
+  return [spread, ...parts].join(", ");
 }
 
 /** A refused backtest's words: the wire message is the code slug, which the pane explains. */
@@ -111,6 +161,12 @@ export function backtestFailureWordsOf(error: unknown): string {
   }
   if (message === "online_evaluation_backtest_column_missing") {
     return "The dataset no longer has one of the picked columns. Pick them again.";
+  }
+  if (message === "online_evaluation_backtest_topics_unsupported") {
+    return "Topic clustering finds topics over a whole window, so it has no verdict per past trace.";
+  }
+  if (message === "validation_error") {
+    return "The query cannot be run as it is. Fix it in What to evaluate.";
   }
   return "Couldn't run the backtest.";
 }

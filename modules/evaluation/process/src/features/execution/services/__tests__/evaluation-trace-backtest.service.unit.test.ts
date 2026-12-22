@@ -1,0 +1,455 @@
+/**
+ * @vitest-environment node
+ * @see modules/evaluation/specs/online-evaluation-backtest.feature
+ */
+import type {
+  AnalyticsApi,
+  LangWatchQLPassInput,
+  LangWatchQLTextHydrationInput,
+} from "@langwatch/analytics-contract";
+import { type Authorization, sealAuthorization } from "@langwatch/authorization";
+import type { AuthzApi } from "@langwatch/authz-contract";
+import {
+  onlineEvaluationTestInputSchema,
+  type OnlineEvaluationTraceBacktestInput,
+  type TraceEvaluationData,
+} from "@langwatch/evaluation-contract";
+import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import type {
+  MonitorApi,
+  MonitorMatchPlan,
+  MonitorQueryDescription,
+} from "@langwatch/monitor-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { describe, expect, it } from "vitest";
+
+import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
+import {
+  storedAgreementOf,
+  storedVerdictsOf,
+} from "../../../../rules/evaluation-backtest.rules.ts";
+import { DRAFT_TEST_WINDOW_MS } from "../../../../rules/evaluation-draft-test.rules.ts";
+import { EvaluationDraftTestService } from "../evaluation-draft-test.service.ts";
+import { EvaluationTraceBacktestService } from "../evaluation-trace-backtest.service.ts";
+import type { EvaluationVerdictRunService } from "../evaluation-verdict-run.service.ts";
+
+const PROJECT_ID = "proj-1";
+const USER = { id: "user-1" };
+const MONITOR_ID = "monitor-1";
+const NOW = Date.UTC(2026, 11, 22, 12, 0, 0);
+const DAY_MS = 24 * 60 * 60 * 1000;
+const READER = { type: "user", id: "user-1" } as const;
+/** The project's traces:view proof the service reads the stored verdicts with. */
+const PROOF = sealAuthorization({
+  actor: READER,
+  principal: READER,
+  scope: { organizationId: "organization-1" },
+  grants: [{ projectId: PROJECT_ID, permissions: ["traces:view"], via: [], kind: "own" }],
+  expiresAt: NOW + 5 * 60 * 1000,
+  purpose: { kind: "operator", entry: "EvaluationTraceBacktestService.backtest" },
+});
+const QUERY = "SELECT TraceId, ComputedInput AS input FROM traces";
+
+const PLAN: MonitorMatchPlan = {
+  version: 2,
+  mode: "streaming",
+  conditions: [],
+  end: null,
+  reads: ["trace"],
+  dependsOn: [],
+  variables: [{ name: "input", appFunction: null, text: "ComputedInput", source: "trace_input" }],
+};
+
+type DraftRun = Parameters<EvaluationVerdictRunService["runDraft"]>[0];
+type Draft = OnlineEvaluationTraceBacktestInput["draft"];
+
+const DRAFT: Draft = {
+  level: "trace",
+  query: QUERY,
+  evaluatorType: "langevals/llm_boolean",
+  settings: { prompt: "Was the answer polite?" },
+  engine: { kind: "llm_judge", resultType: "pass_fail" },
+};
+
+function inputOf(overrides: Partial<OnlineEvaluationTraceBacktestInput> = {}) {
+  return {
+    projectId: PROJECT_ID,
+    draft: DRAFT,
+    windowDays: 30,
+    monitorId: MONITOR_ID,
+    ...overrides,
+  } satisfies OnlineEvaluationTraceBacktestInput;
+}
+
+function storedRun({
+  traceId,
+  passed = null,
+  status = "processed",
+  evaluatorId = MONITOR_ID,
+  completedAt = NOW - DAY_MS,
+}: {
+  traceId: string;
+  passed?: boolean | null;
+  status?: TraceEvaluationData["status"];
+  evaluatorId?: string;
+  completedAt?: number;
+}): TraceEvaluationData {
+  return {
+    evaluationId: `${evaluatorId}-${traceId}-${completedAt}`,
+    evaluatorId,
+    evaluatorType: "langevals/llm_boolean",
+    evaluatorName: null,
+    traceId,
+    isGuardrail: false,
+    status,
+    score: null,
+    passed,
+    label: null,
+    details: null,
+    error: null,
+    timestamps: { scheduledAt: completedAt, startedAt: completedAt, completedAt },
+  };
+}
+
+/** A project whose window holds these traces, in trace order, and these stored runs. */
+function harness({
+  traces = { "trace-a": { input: "hi" } },
+  stored = [],
+  description = { valid: true, matchPlan: PLAN } as MonitorQueryDescription,
+  run = async (): Promise<SingleEvaluationResult> => ({
+    status: "processed",
+    passed: true,
+    cost: { amount: 0.002, currency: "USD" },
+  }),
+  canSeeCosts = true,
+  deadlineMs,
+}: {
+  traces?: Record<string, Record<string, unknown>>;
+  stored?: TraceEvaluationData[];
+  description?: MonitorQueryDescription;
+  run?: (input: DraftRun) => Promise<SingleEvaluationResult>;
+  canSeeCosts?: boolean;
+  deadlineMs?: number;
+} = {}) {
+  const keyPasses: LangWatchQLPassInput[] = [];
+  const pages: LangWatchQLTextHydrationInput[] = [];
+  const runs: DraftRun[] = [];
+  const storedReads: {
+    traceIds: readonly string[];
+    withoutInputs?: boolean;
+    authorization: Authorization;
+  }[] = [];
+  const analytics = createApiFixture<AnalyticsApi>({
+    resolveRunCaller: async () => ({
+      project: { id: PROJECT_ID, lwqlKey: "key" },
+      protections: { catalogue: { permissions: [] } },
+    }),
+    describeLangWatchQLStatement: async () => ({
+      valid: true,
+      view: "traces",
+      conditions: [],
+      selections: [
+        { text: "TraceId", alias: null, appFunction: null },
+        { text: "ComputedInput", alias: "input", appFunction: null },
+      ],
+      parameters: [],
+      hasLimit: false,
+    }),
+    validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
+    assertLangWatchQLWithinBounds: async () => undefined,
+    executeLangWatchQLPass: async (input) => {
+      keyPasses.push(input);
+      const limit = input.pass.kind === "keys" ? input.pass.limit : 0;
+      return {
+        columns: [{ name: "TraceId", type: "String" }],
+        rows: Object.keys(traces)
+          .slice(0, limit)
+          .map((TraceId) => ({ TraceId })),
+      } as never;
+    },
+    hydrateLangWatchQLTextPage: async (input) => {
+      pages.push(input);
+      const rows = input.traceIds
+        .filter((TraceId) => TraceId in traces)
+        .map((TraceId) => ({ TraceId, ...traces[TraceId] }));
+      return { rows, isComplete: true };
+    },
+  });
+  const monitors = createApiFixture<MonitorApi>({ describeQuery: async () => description });
+  const protections = {
+    resolveViewerProtections: async () => ({ canSeeCosts }) as never,
+  };
+  const tests = EvaluationDraftTestService.create({
+    flag: { isOn: async () => true },
+    monitors,
+    analytics,
+    runner: {
+      runDraft: (input) => {
+        runs.push(input);
+        return run(input);
+      },
+    },
+    costs: { recordEntry: async (entry) => ({ id: entry.id }) },
+    topics: MemoryEvaluationTopicsChannel.create(),
+    traces: protections,
+    now: () => NOW,
+    ...(deadlineMs === undefined ? {} : { deadlineMs }),
+  });
+  const service = EvaluationTraceBacktestService.create({
+    tests,
+    runs: {
+      findTraceEvaluations: async ({ traceIds, withoutInputs, authorization }) => {
+        storedReads.push({
+          traceIds,
+          authorization,
+          ...(withoutInputs === undefined ? {} : { withoutInputs }),
+        });
+        return stored.filter((one) => one.traceId !== null && traceIds.includes(one.traceId));
+      },
+    },
+    authz: createApiFixture<AuthzApi>({ authorizeInternal: async () => PROOF }),
+    traces: protections,
+  });
+  const backtest = (input: OnlineEvaluationTraceBacktestInput) =>
+    service.backtest({ input, by: USER });
+  return { service, tests, backtest, keyPasses, pages, runs, storedReads };
+}
+
+async function refusalOf(promise: Promise<unknown>): Promise<unknown> {
+  return promise.then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+}
+
+const tracesOf = (count: number) =>
+  Object.fromEntries(
+    Array.from({ length: count }, (_, index) => [
+      `trace-${String(index).padStart(3, "0")}`,
+      { input: `question ${index}` },
+    ]),
+  );
+
+describe("Feature: Backtest an unsaved online evaluation on past traces", () => {
+  describe("given traces the draft's query matched over the last 30 days", () => {
+    /** @scenario "A backtest on past traces reads the query's matches over the picked window" */
+    it("reads both passes from 30 days ago and runs the draft on each match", async () => {
+      const traces = { "trace-a": { input: "refund?" }, "trace-b": { input: "order?" } };
+      const { backtest, keyPasses, pages, runs } = harness({ traces });
+
+      const result = await backtest(inputOf());
+
+      const window = { fromMs: NOW - 30 * DAY_MS };
+      expect(keyPasses[0]?.window).toEqual(window);
+      expect(pages[0]?.window).toEqual(window);
+      expect(runs.map((run) => run.data.data)).toEqual([
+        expect.objectContaining({ input: "refund?" }),
+        expect.objectContaining({ input: "order?" }),
+      ]);
+      expect(result.rows.map((row) => [row.traceId, row.variables])).toEqual([
+        ["trace-a", { input: "refund?" }],
+        ["trace-b", { input: "order?" }],
+      ]);
+      expect(result.window.from).toBe("2026-11-22T12:00:00Z");
+    });
+
+    /** @scenario "A Test it run keeps its own 7 day window" */
+    it("leaves a Test it run on its 7 day window", async () => {
+      const { tests, keyPasses } = harness();
+
+      await tests.test({
+        input: onlineEvaluationTestInputSchema.parse({ projectId: PROJECT_ID, draft: DRAFT }),
+        by: USER,
+      });
+
+      expect(keyPasses[0]?.window).toEqual({ fromMs: NOW - DRAFT_TEST_WINDOW_MS });
+    });
+  });
+
+  describe("given the query matched 60 traces in the window", () => {
+    /** @scenario "A backtest on past traces runs on at most the number of traces it asks for, up to 50" */
+    it("runs on the latest 50 and says more matched", async () => {
+      const { backtest, runs, keyPasses } = harness({ traces: tracesOf(60) });
+
+      const result = await backtest(inputOf({ limit: 50 }));
+
+      expect(runs).toHaveLength(50);
+      expect(result.rows).toHaveLength(50);
+      expect(result.hasMore).toBe(true);
+      expect(keyPasses[0]?.pass).toMatchObject({ kind: "keys", limit: 51 });
+    });
+
+    /** @scenario "A backtest on past traces runs on at most the number of traces it asks for, up to 50" */
+    it("refuses more than 50 before any read", async () => {
+      const { backtest, keyPasses } = harness({ traces: tracesOf(60) });
+
+      const error = await refusalOf(backtest(inputOf({ limit: 51 })));
+
+      expect(error).toBeDefined();
+      expect(keyPasses).toEqual([]);
+    });
+  });
+
+  describe("given the saved evaluation stored pass on one trace and fail on another", () => {
+    const traces = { "trace-a": { input: "a" }, "trace-b": { input: "b" } };
+    const stored = [
+      storedRun({ traceId: "trace-a", passed: true }),
+      storedRun({ traceId: "trace-b", passed: false }),
+    ];
+
+    /** @scenario "Each verdict is set beside the saved evaluation's stored verdict on the same trace" */
+    it("agrees where the verdict held and carries the stored verdict where it changed", async () => {
+      const { backtest, storedReads } = harness({ traces, stored });
+
+      const result = await backtest(inputOf());
+
+      expect(result.rows.map((row) => [row.traceId, row.agrees])).toEqual([
+        ["trace-a", true],
+        ["trace-b", false],
+      ]);
+      expect(result.rows[1]?.previous).toEqual({
+        status: "processed",
+        passed: false,
+        score: null,
+        label: null,
+      });
+      expect(result.agreement).toEqual({ matched: 1, compared: 2 });
+      expect(storedReads).toEqual([
+        { traceIds: ["trace-a", "trace-b"], withoutInputs: true, authorization: PROOF },
+      ]);
+    });
+  });
+
+  describe("given stored runs of several evaluations and several runs on one trace", () => {
+    /** @scenario "Only the saved evaluation's latest finished verdict on a trace is compared" */
+    it("keeps the saved evaluation's latest finished run on each trace", () => {
+      const verdicts = storedVerdictsOf({
+        monitorId: MONITOR_ID,
+        runs: [
+          storedRun({ traceId: "t1", passed: false, completedAt: NOW - 2 * DAY_MS }),
+          storedRun({ traceId: "t1", passed: true, completedAt: NOW - DAY_MS }),
+          storedRun({ traceId: "t1", status: "in_progress", completedAt: NOW }),
+          storedRun({ traceId: "t1", passed: false, evaluatorId: "other", completedAt: NOW }),
+        ],
+      });
+
+      expect(verdicts.get("t1")).toMatchObject({ status: "processed", passed: true });
+    });
+
+    /** @scenario "Only the saved evaluation's latest finished verdict on a trace is compared" */
+    it("compares nothing when either side has no processed verdict", () => {
+      const processed = { status: "processed" as const, passed: true, score: null, label: null };
+      const skipped = { ...processed, status: "skipped" as const, passed: null };
+
+      expect(storedAgreementOf({ trace: processed, previous: skipped })).toBe("not_compared");
+      expect(
+        storedAgreementOf({ trace: { ...processed, status: "error" }, previous: processed }),
+      ).toBe("not_compared");
+      expect(storedAgreementOf({ trace: processed, previous: processed })).toBe("agrees");
+      expect(
+        storedAgreementOf({
+          trace: { ...processed, passed: null, label: "Refund" },
+          previous: { ...processed, passed: null, label: "refund" },
+        }),
+      ).toBe("agrees");
+    });
+  });
+
+  describe("given a new evaluation", () => {
+    /** @scenario "A new evaluation, or a trace never judged, shows the verdicts without comparing" */
+    it("answers the verdicts with no stored verdict, reading none", async () => {
+      const { backtest, storedReads } = harness({
+        stored: [storedRun({ traceId: "trace-a", passed: true })],
+      });
+
+      const result = await backtest(inputOf({ monitorId: null }));
+
+      expect(result.rows.map((row) => [row.passed, row.previous, row.agrees])).toEqual([
+        [true, null, null],
+      ]);
+      expect(result.agreement).toEqual({ matched: 0, compared: 0 });
+      expect(storedReads).toEqual([]);
+    });
+  });
+
+  describe("given the query matched no trace in the window", () => {
+    /** @scenario "No trace matched in the window answers an empty backtest" */
+    it("answers no rows and runs no evaluator", async () => {
+      const { backtest, runs } = harness({ traces: {} });
+
+      const result = await backtest(inputOf());
+
+      expect(result.rows).toEqual([]);
+      expect(result.hasMore).toBe(false);
+      expect(runs).toEqual([]);
+    });
+  });
+
+  describe("given a query that cannot be tested", () => {
+    /** @scenario "A query that cannot be tested refuses the backtest on past traces" */
+    it("refuses with the query's issues before any read", async () => {
+      const issue = { field: "query" as const, code: "SYNTAX_ERROR", message: "Unexpected FROM" };
+      const { backtest, keyPasses, runs } = harness({
+        description: { valid: false, issues: [issue] },
+      });
+
+      const error = await refusalOf(backtest(inputOf()));
+
+      expect(error).toMatchObject({ code: "validation_error", issues: [issue] });
+      expect(keyPasses).toEqual([]);
+      expect(runs).toEqual([]);
+    });
+  });
+
+  describe("given evaluator calls slower than the deadline", () => {
+    /** @scenario "Traces not started before the deadline answer as out of time" */
+    it("answers running calls as out of time and skips the traces not started", async () => {
+      const { backtest } = harness({
+        traces: tracesOf(6),
+        deadlineMs: 20,
+        run: () => new Promise(() => undefined),
+      });
+
+      const result = await backtest(inputOf());
+
+      expect(result.rows.slice(0, 5).map((row) => row.status)).toEqual(Array(5).fill("error"));
+      expect(result.rows[5]).toMatchObject({ status: "skipped", agrees: null });
+      expect(result.hasLateCosts).toBe(true);
+    });
+  });
+
+  describe("given a topic clustering draft", () => {
+    /** @scenario "A topic clustering draft cannot be backtested on past traces" */
+    it("refuses before any trace is read", async () => {
+      const { backtest, keyPasses } = harness();
+
+      const error = await refusalOf(
+        backtest(
+          inputOf({
+            draft: {
+              ...DRAFT,
+              level: "batch",
+              evaluatorType: "langwatch/topic_clustering",
+              engine: { kind: "specialised", evaluatorType: "langwatch/topic_clustering" },
+            },
+          }),
+        ),
+      );
+
+      expect(error).toMatchObject({ code: "online_evaluation_backtest_topics_unsupported" });
+      expect(keyPasses).toEqual([]);
+    });
+  });
+
+  describe("given a member without cost view", () => {
+    /** @scenario "A member without cost view sees no cost on a backtest on past traces" */
+    it("hides every row's cost and the total", async () => {
+      const { backtest } = harness({ canSeeCosts: false });
+
+      const result = await backtest(inputOf());
+
+      expect(result.rows.map((row) => row.costUsd)).toEqual([null]);
+      expect(result.totalCostUsd).toBeNull();
+    });
+  });
+});
