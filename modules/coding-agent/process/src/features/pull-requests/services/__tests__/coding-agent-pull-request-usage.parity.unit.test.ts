@@ -744,6 +744,44 @@ describe("PullRequestUsageService", () => {
         ["acme/widgets", "main"],
       ]);
     });
+
+    /** @scenario "The pull requests page lists a subagent's pull request in another repository" */
+    it("does not let another project's session with the same id hide this one's unlinked work", async () => {
+      const { service } = personalServiceWith({
+        pullRequests: [gadgetsPullRequest],
+        findAllByBranches: findAllByBranchesLike([gadgetsPullRequest]),
+        personalSessions: [
+          personalSessionRow({
+            sessionId: "mine",
+            gitBranch: "main",
+            gitBranches: ["main", "feat/sub"],
+            gitBranchRepositories: [
+              branchRepository("widgets", "main"),
+              branchRepository("gadgets", "feat/sub"),
+            ],
+          }),
+        ],
+        organizationSessions: [
+          sessionRow({ sessionId: "mine", gitBranch: "main", gitBranches: ["main", "feat/sub"] }),
+          sessionRow({ tenantId: "project-2", sessionId: "mine", gitBranch: "feat/sub" }),
+        ],
+        modelTotals: [
+          stampedTotalsRow({ sessionId: "mine", repositoryName: "widgets", branch: "main" }),
+          stampedTotalsRow({
+            tenantId: "project-2",
+            sessionId: "mine",
+            repositoryName: "gadgets",
+            branch: "feat/sub",
+          }),
+        ],
+      });
+
+      const usage = await service.getForPersonalProject({ ...PERSONAL_QUERY, ...BOTH_PROJECTS });
+
+      expect(usage.unlinked.map((row) => [row.repositoryFullName, row.headBranch])).toEqual([
+        ["acme/widgets", "main"],
+      ]);
+    });
   });
 
   describe("given a personal session that drove two branches", () => {

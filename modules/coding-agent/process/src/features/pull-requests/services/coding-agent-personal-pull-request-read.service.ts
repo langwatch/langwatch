@@ -21,7 +21,7 @@ import type {
   CodingAgentPersonalRepositoryGroup,
 } from "./coding-agent-personal-pull-request-values.service.ts";
 import type { CodingAgentPullRequestAssignmentService } from "./coding-agent-pull-request-assignment.service.ts";
-import type { CodingAgentPullRequestShareService } from "./coding-agent-pull-request-share.service.ts";
+import { CodingAgentPullRequestShareService } from "./coding-agent-pull-request-share.service.ts";
 import type {
   CodingAgentPullRequestUsageService,
   PullRequestModelTotalsRow,
@@ -96,16 +96,25 @@ export class CodingAgentPersonalPullRequestReadService {
     );
     const found = [];
     for (const group of groups) {
-      found.push(await this.personalGroupRows({ group, query, organizationId, toMs }));
+      found.push(
+        await this.personalGroupRows({
+          group,
+          query,
+          projectId: query.projectId,
+          organizationId,
+          toMs,
+        }),
+      );
     }
     // A session priced under a pull request in any repository is not unlinked work in its own.
-    const linked = new Set(found.flatMap((each) => [...each.linkedSessionIds]));
+    const linked = new Set(found.flatMap((each) => [...each.linkedSessionKeys]));
     for (const each of found) {
       rows.push(...each.rows);
       unlinked.push(
         ...(await this.unlinkedGroupRows({
           group: each.group,
           linked,
+          projectId: query.projectId,
           organizationId,
           nonBillableAgents,
         })),
@@ -171,14 +180,14 @@ export class CodingAgentPersonalPullRequestReadService {
     };
     organizationId: string;
     toMs: number;
-  }): Promise<{ rows: unknown[]; attachedSessionIds: string[] }> {
+  }): Promise<{ rows: unknown[]; attachedSessionKeys: string[] }> {
     if (input.query.permittedProjectIds.length === 0) {
-      return { rows: [], attachedSessionIds: [] };
+      return { rows: [], attachedSessionKeys: [] };
     }
 
     const [repositoryOwner, repositoryName] = input.group.repositoryFullName.split("/");
     if (!repositoryOwner || !repositoryName) {
-      return { rows: [], attachedSessionIds: [] };
+      return { rows: [], attachedSessionKeys: [] };
     }
 
     const candidates = await this.dependencies.candidates.findCandidates({
@@ -228,7 +237,7 @@ export class CodingAgentPersonalPullRequestReadService {
     );
     return {
       rows: priced.map((each) => each.row),
-      attachedSessionIds: priced.flatMap((each) => each.attachedSessionIds),
+      attachedSessionKeys: priced.flatMap((each) => each.attachedSessionKeys),
     };
   }
 
@@ -253,7 +262,7 @@ export class CodingAgentPersonalPullRequestReadService {
     costProjects: Set<string>;
     nonBillableAgents: ReadonlySet<string>;
     projects: Record<string, CodingAgentContributorProject>;
-  }): { row: unknown; attachedSessionIds: string[] } {
+  }): { row: unknown; attachedSessionKeys: string[] } {
     const attribution = this.dependencies.shares.attribute({
       sessions: candidates.sessions,
       rowMatchedSessionKeys: candidates.rowMatchedSessionKeys,
@@ -291,7 +300,12 @@ export class CodingAgentPersonalPullRequestReadService {
       ),
       contributorsSummary: this.dependencies.usage.contributorsSummary(attached, projects),
     };
-    return { row, attachedSessionIds: attached.map((session) => session.sessionId) };
+    return {
+      row,
+      attachedSessionKeys: attached.map((session) =>
+        CodingAgentPullRequestShareService.sessionKey(session),
+      ),
+    };
   }
 
   /** One repository group's discovered pull-request rows, plus its sessions that matched none. */
@@ -302,14 +316,16 @@ export class CodingAgentPersonalPullRequestReadService {
       costProjectIds: string[];
       projects: Record<string, CodingAgentContributorProject>;
     };
+    /** The project whose sessions the groups hold. */
+    projectId: string;
     organizationId: string;
     toMs: number;
   }): Promise<{
     group: CodingAgentPersonalRepositoryGroup;
     rows: unknown[];
-    linkedSessionIds: ReadonlySet<string>;
+    linkedSessionKeys: ReadonlySet<string>;
   }> {
-    const { group, query, organizationId, toMs } = input;
+    const { group, query, projectId, organizationId, toMs } = input;
     const rows: unknown[] = [];
     const queriedBranches = [...new Set(group.sessions.flatMap((session) => session.headBranches))];
     const pullRequests = await this.dependencies.github.findAllByBranches({
@@ -340,7 +356,7 @@ export class CodingAgentPersonalPullRequestReadService {
         return [...branchWinners.values()].includes(pullRequest.prNumber);
       }),
     );
-    let attachedSessionIds: string[] = [];
+    let attachedSessionKeys: string[] = [];
     if (discovered.length > 0) {
       const priced = await this.personalOrganizationRows({
         group,
@@ -352,26 +368,39 @@ export class CodingAgentPersonalPullRequestReadService {
         toMs,
       });
       rows.push(...priced.rows);
-      attachedSessionIds = priced.attachedSessionIds;
+      attachedSessionKeys = priced.attachedSessionKeys;
     }
     // In its own repository a session the tenure rule matched is linked, as before; in
     // another, only one a row priced, so work that row did not take stays unlinked.
     const ownMatched = group.sessions
       .filter((session) => session.isOwnRepository && assignments.has(session.sessionId))
-      .map((session) => session.sessionId);
+      .map((session) =>
+        CodingAgentPullRequestShareService.sessionKey({
+          tenantId: projectId,
+          sessionId: session.sessionId,
+        }),
+      );
 
-    return { group, rows, linkedSessionIds: new Set([...ownMatched, ...attachedSessionIds]) };
+    return { group, rows, linkedSessionKeys: new Set([...ownMatched, ...attachedSessionKeys]) };
   }
 
   /** The group's own sessions no pull request in any repository took, by branch. */
   private async unlinkedGroupRows(input: {
     group: CodingAgentPersonalRepositoryGroup;
     linked: ReadonlySet<string>;
+    projectId: string;
     organizationId: string;
     nonBillableAgents: ReadonlySet<string>;
   }): Promise<unknown[]> {
     const unmatched = input.group.sessions.filter(
-      (session) => session.isOwnRepository && !input.linked.has(session.sessionId),
+      (session) =>
+        session.isOwnRepository &&
+        !input.linked.has(
+          CodingAgentPullRequestShareService.sessionKey({
+            tenantId: input.projectId,
+            sessionId: session.sessionId,
+          }),
+        ),
     );
     if (unmatched.length === 0) {
       return [];
