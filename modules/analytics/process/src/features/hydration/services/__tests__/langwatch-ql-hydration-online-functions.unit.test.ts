@@ -98,8 +98,7 @@ function hydration({
   const readTraces = vi.fn<LangWatchQLTraceSource["readTraces"]>(async (input) =>
     traces
       .filter(
-        (entry) =>
-          entry.project_id === input.projectId && input.traceIds.includes(entry.trace_id),
+        (entry) => entry.project_id === input.projectId && input.traceIds.includes(entry.trace_id),
       )
       .map((entry) => protect(entry, input.protections)),
   );
@@ -301,9 +300,7 @@ describe("given span_output over a trace", () => {
       expect((await run(spanOutput("get_order", "$"))).rows).toEqual([
         { value: JSON.stringify(ORDER) },
       ]);
-      expect((await run(spanOutput("get_order", "$.status"))).rows).toEqual([
-        { value: "shipped" },
-      ]);
+      expect((await run(spanOutput("get_order", "$.status"))).rows).toEqual([{ value: "shipped" }]);
     });
   });
 

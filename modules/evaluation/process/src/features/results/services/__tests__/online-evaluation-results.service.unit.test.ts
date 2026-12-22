@@ -517,28 +517,31 @@ describe("OnlineEvaluationResultsService", () => {
       ["tool calls", TOOLS_HIDDEN],
       ["captured input", { ...SEES_CONTENT, canSeeCapturedInput: false }],
       ["captured output", { ...SEES_CONTENT, canSeeCapturedOutput: false }],
-    ])("leaves the failure reasons out for a viewer who cannot see %s", async (_hidden, content) => {
-      const { service } = await serviceOver({
-        monitors: [monitor({ id: "judge" })],
-        runs: [
-          run({ evaluatorId: "judge", status: "error", error: "Bad tool result: acct 4471" }),
-          run({ evaluatorId: "judge", status: "skipped", details: "No order in acct 4471" }),
-          run({ evaluatorId: "judge", passed: true }),
-        ],
-        content,
-      });
+    ])(
+      "leaves the failure reasons out for a viewer who cannot see %s",
+      async (_hidden, content) => {
+        const { service } = await serviceOver({
+          monitors: [monitor({ id: "judge" })],
+          runs: [
+            run({ evaluatorId: "judge", status: "error", error: "Bad tool result: acct 4471" }),
+            run({ evaluatorId: "judge", status: "skipped", details: "No order in acct 4471" }),
+            run({ evaluatorId: "judge", passed: true }),
+          ],
+          content,
+        });
 
-      const results = await service.getResults({
-        projectId: PROJECT,
-        monitorId: "judge",
-        start: NOW_MS - DAY_MS,
-        end: NOW_MS,
-      });
+        const results = await service.getResults({
+          projectId: PROJECT,
+          monitorId: "judge",
+          start: NOW_MS - DAY_MS,
+          end: NOW_MS,
+        });
 
-      expect(results).not.toHaveProperty("failureReasons");
-      expect(JSON.stringify(results)).not.toContain("acct 4471");
-      expect(results.totals.passRate).toBe(1);
-    });
+        expect(results).not.toHaveProperty("failureReasons");
+        expect(JSON.stringify(results)).not.toContain("acct 4471");
+        expect(results.totals.passRate).toBe(1);
+      },
+    );
 
     it("reads the rest of the tab when the failure reasons cannot be read", async () => {
       const { service, repository } = await serviceOver({

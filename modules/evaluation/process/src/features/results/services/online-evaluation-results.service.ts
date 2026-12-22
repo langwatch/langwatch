@@ -15,7 +15,11 @@ import {
 import { type MonitorApi, MonitorNotFoundError } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import { type Instant, nowInstant } from "@langwatch/time";
-import { canReadEvaluationContent, type Protections, type TraceApi } from "@langwatch/trace-contract";
+import {
+  canReadEvaluationContent,
+  type Protections,
+  type TraceApi,
+} from "@langwatch/trace-contract";
 
 import type {
   OnlineEvaluationResultBucket,
