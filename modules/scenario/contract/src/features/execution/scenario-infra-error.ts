@@ -502,7 +502,7 @@ function modelNotConfiguredRule(): ClassificationRule {
       return {
         code: ScenarioInfraErrorCode.ModelNotConfigured,
         message: `No model is set for ${subject}, so the simulation could not start.`,
-        hint: `Go to Settings > Model Providers, set a ${column} model under Default models, then run again.`,
+        hint: `Go to Settings > Model providers, set a ${column} model under Default models, then run again.`,
       };
     },
   };

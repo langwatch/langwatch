@@ -54,7 +54,7 @@ describe("given a run refused because a model is not set", () => {
       expect(shown).toEqual({
         code: "scenario_model_not_configured",
         message: `No model is set for ${subject}, so the simulation could not start.`,
-        hint: `Go to Settings > Model Providers, set a ${column} model under Default models, then run again.`,
+        hint: `Go to Settings > Model providers, set a ${column} model under Default models, then run again.`,
       });
       expect(scenarioErrorTitle(shown.code)).toBe("Choose a model first");
       expect(results.reasoning).toBe(shown.message);

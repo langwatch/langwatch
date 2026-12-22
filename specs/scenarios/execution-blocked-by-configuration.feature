@@ -55,7 +55,7 @@ Feature: A simulation blocked by the project's own configuration says so
     Given a run refused because no model is set for the simulated user, the judge or the prompt being tested
     When the refusal is recorded on the run
     Then the run's error names whose model is missing in plain words
-    And it points at Default models in Settings > Model Providers
+    And it points at Default models in Settings > Model providers
     And it carries no project id, role name or feature key
 
   @unit @scenario-prefetch
