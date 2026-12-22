@@ -27,6 +27,7 @@ import {
   USER_FACTS_RECORD_CREATED_INTENT,
   USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT,
   USER_FACTS_RECORD_ERASED_INTENT,
+  type UserFactIntent,
   userFactsAppend,
 } from "../../rules/user-lifecycle-outbox.rules.ts";
 import {
@@ -136,6 +137,39 @@ describe("user's lifecycle pipeline", () => {
     expect(definition.eventSubscribers.size).toBe(0);
   });
 });
+
+/** User's fact outbox over an in-memory process store, delivered as the worker's dispatcher. */
+function factOutboxOver(record: (intent: UserFactIntent) => Promise<void>) {
+  const store = InMemoryProcessStore.createForTesting();
+  const pipeline = buildUserLifecyclePipeline({ facts: { record, retention: store } });
+  const intents = pipeline.processManagers.get(USER_FACTS_PROCESS_NAME)?.config.intents;
+  if (!intents) throw new Error("user_lifecycle declares no fact outbox");
+  const handler =
+    (type: string) =>
+    ({ message }: { message: { messageKey: string; payload: unknown } }) => {
+      const intent = intents[type];
+      if (!intent) throw new Error(`no ${type} intent`);
+      return intent.run(intent.schema.parse(message.payload), {
+        processName: USER_FACTS_PROCESS_NAME,
+        projectId: "user_1",
+        processKey: "facts",
+        tenantId: "user_1",
+        messageKey: message.messageKey,
+        attempt: 1,
+      });
+    };
+  const dispatcher = new OutboxDispatcherService({
+    store,
+    processNames: [USER_FACTS_PROCESS_NAME],
+    retryDelayMs: () => 0,
+    handlers: {
+      [USER_FACTS_RECORD_CREATED_INTENT]: handler(USER_FACTS_RECORD_CREATED_INTENT),
+      [USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT]: handler(USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT),
+      [USER_FACTS_RECORD_ERASED_INTENT]: handler(USER_FACTS_RECORD_ERASED_INTENT),
+    },
+  });
+  return { store, dispatcher };
+}
 
 /**
  * User's fact outbox over an in-memory process store, delivered as the worker's dispatcher into
