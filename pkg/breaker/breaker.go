@@ -90,6 +90,15 @@ func (r *Registry) RecordSuccess(id string) {
 	s.inFlight = 0
 }
 
+// Release frees a half-open probe whose attempt never reached the slot, so a
+// later request can probe it. State and failure window stay as they were.
+func (r *Registry) Release(id string) {
+	s := r.getSlot(id)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.inFlight = 0
+}
+
 // RecordFailure marks a failed attempt. Opens the breaker if threshold is reached.
 func (r *Registry) RecordFailure(id string) {
 	s := r.getSlot(id)

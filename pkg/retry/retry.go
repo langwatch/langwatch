@@ -54,6 +54,7 @@ type BreakerChecker interface {
 	Allow(id string) bool
 	RecordSuccess(id string)
 	RecordFailure(id string)
+	Release(id string)
 }
 
 // Event describes one attempt in the chain.
@@ -140,10 +141,10 @@ func recordBreaker(breaker BreakerChecker, slotID string, reason Reason) {
 	case breakerFailureReasons[reason]:
 		breaker.RecordFailure(slotID)
 	case reason == ReasonContextDone, reason == ReasonNotDialed:
-		// Nothing to record. The caller abandoned the request, or the outcome
-		// was decided before the upstream was contacted; either way the slot
-		// neither answered nor failed to. Crediting a success here would erase
-		// legitimate failure counts and force an open breaker closed.
+		// The slot neither answered nor failed to: record nothing, since a
+		// success would force an open breaker closed. Only free a half-open
+		// probe this attempt held, or the slot stays reserved forever.
+		breaker.Release(slotID)
 	default:
 		breaker.RecordSuccess(slotID)
 	}

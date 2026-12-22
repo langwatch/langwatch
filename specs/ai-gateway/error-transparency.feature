@@ -340,6 +340,7 @@ Feature: AI Gateway — transparent upstream error forwarding
     When the client calls the gateway with "vk-demo"
     Then no other credential is dialed
     And the credential's circuit breaker is not moved by the refusal
+    And a later request can still take the half-open probe
 
   @bdd @error-transparency @unit
   Scenario: The engine's own refusal to fall over is honored

@@ -129,3 +129,22 @@ func TestState_ReportsCorrectly(t *testing.T) {
 		})
 	}
 }
+
+func TestRelease_FreesTheHalfOpenProbeWithoutClosing(t *testing.T) {
+	now := time.Now()
+	r := NewRegistry(testOpts(func() time.Time { return now }))
+
+	for i := 0; i < 3; i++ {
+		r.RecordFailure("slot-a")
+	}
+
+	now = now.Add(6 * time.Second)
+	require.True(t, r.Allow("slot-a"))  // half-open probe
+	require.False(t, r.Allow("slot-a")) // probe held
+
+	r.Release("slot-a")
+
+	assert.Equal(t, HalfOpen, r.State("slot-a"), "a released probe neither closes nor reopens the circuit")
+	assert.True(t, r.Allow("slot-a"), "a later request can take the probe")
+	assert.False(t, r.Allow("slot-a"), "and only one at a time")
+}
