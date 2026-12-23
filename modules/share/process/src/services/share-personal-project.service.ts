@@ -3,7 +3,7 @@ import type { ShareWithProject } from "@langwatch/share-contract";
 
 type SharePersonalProjectAuthz = Pick<
   AuthzApi,
-  "authorizeContentPermission" | "findClosedPersonalProjects"
+  "authorizeContentPermission" | "passesOwnerOnlyRule"
 >;
 
 /** What the rule on personal projects (ADR-272) asks of share links and pins. */
@@ -15,17 +15,14 @@ export class SharePersonalProjectService {
   private constructor(private readonly authz: SharePersonalProjectAuthz) {}
 
   /**
-   * A link opens something in a closed personal project only when whoever made it sees inside. One
-   * with no maker on record is asked about as the admins', so it opens nothing there.
+   * A link opens something in a personal project only when its owner made it: an overseer looks, and
+   * shares nothing. One with no maker on record is nobody's, so it opens nothing there.
    */
-  async isHonoured({ projectId, project, userId }: ShareWithProject): Promise<boolean> {
-    const closed = await this.authz.findClosedPersonalProjects({
-      organizationId: project.team.organizationId,
-      projectIds: [projectId],
-      asker: userId === null ? { type: "organizationAdmins" } : { type: "user", id: userId },
+  isHonoured({ projectId, userId }: ShareWithProject): Promise<boolean> {
+    return this.authz.passesOwnerOnlyRule({
+      asker: userId === null ? null : { type: "user", id: userId },
+      scope: { type: "project", id: projectId },
     });
-
-    return closed.size === 0;
   }
 
   /** Pinning asks only to run the project, and touches a trace inside it. */

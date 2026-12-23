@@ -286,6 +286,25 @@ describe("given a key that may run the project but not see inside it", () => {
     body: JSON.stringify({ name: "Changed", type: "signature", config: {} }),
   });
 
+  /** @scenario "PP40 A route that touches what is inside asks for a view permission too" */
+  it("is asked project:update alone to update or replace an agent", async () => {
+    const api = await buildAgentApps({ denyPermission: "project:view" });
+    const changes = createAgentRest()
+      .router()
+      .routes.filter(({ operation }) => ["updateAgent", "replaceAgent"].includes(operation));
+    const { id } = await api.createAgent({ name: "Olive's agent" });
+    const answers = [
+      await api.v1(`/api/v1/agents/${id}`, json("PATCH")),
+      await api.v1(`/api/v1/agents/${id}`, json("PUT")),
+    ];
+
+    expect(changes.map(({ permission, permissions }) => [permission, permissions])).toEqual([
+      ["project:update", undefined],
+      ["project:update", undefined],
+    ]);
+    expect(answers.map(({ status }) => status)).toEqual([200, 200]);
+  });
+
   /** @scenario "PP56 Running a closed personal project never touches what is inside" */
   it.each(["/api/v1/agents", "/api/agents"])(
     "refuses creating, updating and replacing through %s, and changes nothing",

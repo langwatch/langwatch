@@ -80,8 +80,7 @@ function Standing({
   if (access.status === "on") {
     return (
       <Text fontSize="sm" color="fg.muted">
-        Overseer access is on for your organization&apos;s admins. Every look they take is recorded
-        in the{" "}
+        Overseer access is on for your organization&apos;s admins. Looks are recorded in the{" "}
         <Link href="/settings/audit-log" fontSize="sm">
           audit log
         </Link>
@@ -118,8 +117,7 @@ function AskForAccess({
       <VStack align="stretch" gap={3}>
         <Text fontSize="sm" color="fg.muted" maxWidth="72ch">
           Personal projects are private to their owner. With overseer access, your
-          organization&apos;s admins can look inside. Every look they take is recorded in the audit
-          log.
+          organization&apos;s admins can look inside. Looks are recorded in the audit log.
         </Text>
         <Stack
           direction={{ base: "column", md: "row" }}

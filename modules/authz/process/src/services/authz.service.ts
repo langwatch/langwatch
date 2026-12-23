@@ -91,6 +91,7 @@ type CheckArgs = {
   principal: AuthzPrincipalRef;
   permission: AuthzPermission;
   scope: AuthzScopeRef;
+  recordsLook?: boolean | undefined;
 };
 
 export type AuthzServiceOptions = {
@@ -135,10 +136,7 @@ export type AuthzServiceOptions = {
   aggregateReads?: Pick<AuthzAggregateReadAuditService, "auditRead">;
 };
 
-const CLOSED_TO_ALL_BUT_OWNERS: PersonalProjectSwitches = {
-  isSealed: true,
-  isOpen: false,
-};
+const CLOSED_TO_ALL_BUT_OWNERS: PersonalProjectSwitches = { isOpen: false };
 
 const RECORDS_NO_LOOK = {
   record: async () => undefined,
@@ -419,7 +417,11 @@ export class AuthzService {
   }
 
   hasPermission<Permission extends AuthzPermission>(
-    check: { userId: string; permission: Permission } & PermissionScopeArg<Permission>,
+    check: {
+      userId: string;
+      permission: Permission;
+      recordsLook?: boolean | undefined;
+    } & PermissionScopeArg<Permission>,
   ): Promise<boolean> {
     return this.gate.hasPermission(check);
   }

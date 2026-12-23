@@ -62,6 +62,7 @@ type AuthzPermissionGateOptions = {
     principal: AuthzPrincipalRef;
     permission: AuthzPermission;
     scope: AuthzScopeRef;
+    recordsLook?: boolean | undefined;
   }) => Promise<boolean>;
   canAnyByIds: (args: AuthzCanAnyByIdsInput) => Promise<AuthzCanAnyByIdsOutput>;
   checkByIds: (args: AuthzCheckByIdsInput) => Promise<AuthzCheckByIdsOutput>;
@@ -229,6 +230,7 @@ export class AuthzPermissionGateService {
     check: {
       userId: string;
       permission: Permission;
+      recordsLook?: boolean | undefined;
     } & PermissionScopeArg<Permission>,
   ): Promise<boolean> {
     const scope = this.tryScopeOf(check);
@@ -240,6 +242,7 @@ export class AuthzPermissionGateService {
       userId: check.userId,
       permission: check.permission,
       scope,
+      recheck: check.recordsLook === false,
     });
 
     return decision.permitted;
@@ -314,6 +317,7 @@ export class AuthzPermissionGateService {
     organizationId,
     scope,
     permission,
+    recordsLook,
   }: ApiKeyPermissionCheck): Promise<boolean> {
     let resolvedScope: AuthzScopeRef;
     if (scope.type === "project") {
@@ -333,6 +337,7 @@ export class AuthzPermissionGateService {
       principal: { type: "apiKey", id: apiKeyId },
       permission,
       scope: resolvedScope,
+      recordsLook,
     });
   }
 

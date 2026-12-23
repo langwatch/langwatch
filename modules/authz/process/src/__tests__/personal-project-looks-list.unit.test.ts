@@ -32,8 +32,8 @@ const olives = ({ ids }: World) =>
 const asked = (world: World) => ({ principal: byAdam(world), permission, scope: olives(world) });
 const askedById = ({ ids }: World) => ({ userId: ids.adam, projectId: ids.olives, permission });
 const askedByKey = ({ ids }: World) => ({
-  apiKeyId: ids.serviceKey,
-  userId: null,
+  apiKeyId: ids.adamKey,
+  userId: ids.adam,
   organizationId: ids.organizationId,
   permission,
 });
@@ -107,6 +107,10 @@ const RECORDS_NOTHING: Record<string, string> = {
   countProjectMembersHoldingForScreen: "as countProjectMembersHolding",
   listBraidTargets: "names the projects a braid may go into; opens none",
   arePersonalProjectsOpen: "what the operators' switch says",
+  findPersonalProjectSwitches: "as arePersonalProjectsOpen",
+  passesOwnerOnlyRule: "says who may do what is the owner's to do; opens nothing",
+  authorizeContentPermission:
+    "lets no overseer through; whoever passes is asked by checkByIds, which records",
 };
 
 /** The rest say where a thing sits or who holds what, or change that; none lets anybody look. */
@@ -189,6 +193,12 @@ type Treatment = Readonly<{ records: string }> | string;
 
 /** The files that ask a method which records nothing, or mint a proof of their own. */
 const READERS: Record<string, Treatment> = {
+  "enterprise/modules/governance/process/src/services/governance-personal-projects.service.ts":
+    RECORDS_ITS_LOOKS,
+  "modules/organization/process/src/services/organization-audit-log-privacy.service.ts":
+    RECORDS_ITS_LOOKS,
+  "modules/stored-object/process/src/services/stored-object-requester-access.service.ts":
+    RECORDS_ITS_LOOKS,
   "modules/analytics/process/src/services/langwatch-ql-query-scope.service.ts": RECORDS_ITS_LOOKS,
   "modules/coding-agent/process/src/services/coding-agent-scope-permissions.service.ts":
     RECORDS_ITS_LOOKS,
@@ -200,6 +210,8 @@ const READERS: Record<string, Treatment> = {
     "as langwatch-ql-readable-projects.service.ts",
   "modules/analytics/process/src/services/langwatch-ql-catalog-access.service.ts":
     "picks the columns of a run; langwatch-ql-query-scope.service.ts records the run",
+  "modules/analytics/process/src/services/workbench-protections.service.ts":
+    "picks the projects of a run; langwatch-ql-query-scope.service.ts records the run",
   "modules/analytics/process/src/services/analytics.service.ts":
     "a scheduled report or alert; a page brings the proof its door minted",
   "modules/api-key/process/src/services/api-key-cli.service.ts":
@@ -211,6 +223,16 @@ const READERS: Record<string, Treatment> = {
     "names the projects a key's list may show",
   "modules/auth/process/src/services/api-door.service.ts":
     "a project's own key names nobody to record; the door asked about a staff key",
+  "modules/auth/process/src/services/api-rest-credentials.service.ts":
+    "an open socket asks its door again; the look was recorded when it opened",
+  "modules/auth/process/src/services/legacy-project-key-scope.service.ts":
+    "a project's old key names nobody, so every personal project is closed to it",
+  "modules/hosted-mcp/process/src/services/project-mcp-project-lookup.service.ts":
+    "as legacy-project-key-scope.service.ts",
+  "modules/platform-health/process/src/app/platform-health.app.ts":
+    "as legacy-project-key-scope.service.ts",
+  "modules/automation/process/src/services/automation-owner-hold.service.ts":
+    "whether an automation may send what its last saver set up; it shows nobody anything",
   "modules/automation/process/src/features/report/services/report-trace-list.service.ts":
     "a scheduled report, which nobody asks for at the moment it runs",
   "modules/dashboard/process/src/services/dashboard-access.service.ts":
@@ -232,7 +254,11 @@ const READERS: Record<string, Treatment> = {
     "as api-key-cli.service.ts",
   "modules/langy/process/src/services/langy-team-access.service.ts":
     "whether a teammate may join a conversation; their reads record",
+  "modules/monitor/process/src/services/monitor-auto-pause.service.ts":
+    "an email about a paused monitor, whose error goes to the owner alone",
   "modules/project/process/src/app/project.app.ts": "which projects somebody may manage",
+  "modules/project/process/src/services/personal-project-privacy.service.ts":
+    "whether a project is closed to the reader, for a screen's wording; shows nothing from inside",
   "modules/scenario/process/src/features/voice/services/whole-call-audio.service.ts":
     "one more read behind the run-audio route, whose door recorded",
   "modules/trace/process/src/app/trace.app.ts":
@@ -247,13 +273,13 @@ const READERS: Record<string, Treatment> = {
 const OTHER_READERS: Record<string, Treatment> = {
   "modules/authz/process/src/services/authorization.service.ts": { records: "looks.record(" },
   "modules/stored-object/process/src/transport/stored-object-file.rest.ts":
-    "files by key: the key opens files of the one project it is pinned to",
+    "files by key: stored-object-requester-access.service.ts asks for the key, and records",
   "packages/api/src/trpc/runtime.ts":
     "live streams: one is a procedure like any other, and its door asks getDecision as it opens",
 };
 
 const ASKS_PAST_THE_DOORS = new RegExp(
-  String.raw`\.(?:${[
+  String.raw`\brecordsLook: false|\.(?:${[
     "canBatchByIds",
     "canBatchPermissionsByIds",
     "authorizeInternal",
@@ -327,6 +353,7 @@ describe("the list of ways to be allowed", () => {
   /** @scenario "PP18e Every way to be allowed records, or says why not" */
   it.each(Object.entries(RECORDS))("holds %s as recording, and it does", async (_name, ask) => {
     const world = await personalLooksWorld(memoryRows());
+    world.turn("on");
 
     await ask(world);
 

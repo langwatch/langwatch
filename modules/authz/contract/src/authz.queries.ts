@@ -21,6 +21,8 @@ const authzCheckInputSchemaDefinition = z
     principal: authzPrincipalRefSchema,
     permission: authzPermissionSchema,
     scope: authzScopeRefSchema,
+    /** False when the caller shows nothing from inside, or records its look itself (ADR-272). */
+    recordsLook: z.boolean().optional(),
   })
   .strict();
 export interface AuthzCheckInputSchema extends Named<typeof authzCheckInputSchemaDefinition> {}
@@ -185,13 +187,10 @@ const authzFindClosedPersonalProjectsInputSchemaDefinition = z
   .object({
     organizationId: z.string(),
     projectIds: z.array(z.string()).readonly(),
-    /** Who would read: one caller, or the organization's admins where nobody in particular asks. */
-    asker: z.union([
-      authzPrincipalRefSchema,
-      z.object({ type: z.literal("organizationAdmins") }).strict(),
-    ]),
+    /** Who would read; anonymous where nobody in particular asks, and then all are closed. */
+    asker: authzPrincipalRefSchema,
     /** What would be read. Left out, a key, or a person let in by a grant alone, counts only when
-     *  it carries every view the right answers. */
+     *  it carries every view. */
     permission: authzPermissionSchema.optional(),
   })
   .strict();
@@ -335,6 +334,8 @@ const apiKeyPermissionCheckSchemaDefinition = z
     organizationId: z.string(),
     scope: apiKeyPermissionScopeSchema,
     permission: authzPermissionSchema,
+    /** As in `AuthzCheckInput`. */
+    recordsLook: z.boolean().optional(),
   })
   .strict();
 export interface ApiKeyPermissionCheckSchema extends Named<

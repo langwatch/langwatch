@@ -188,6 +188,50 @@ describe.each(BACKENDS)("over $name rows", (backend) => {
       });
     });
 
+    describe("when a key gives Vera a role while the right is being added to it", () => {
+      /** Whichever write the database lets in first, the other is refused. */
+      const REFUSED_SECOND = {
+        give: "personal_project_right_in_person_only",
+        edit: "grant_validation_failed",
+      } as const;
+
+      /** @scenario PP28f Editing a role somebody holds never gives or takes the right */
+      it.each([
+        ["the grant is sent first", ["give", "edit"]],
+        ["the edit is sent first", ["edit", "give"]],
+      ] as const)("lets one of them through, when %s", async (_what, order) => {
+        const world = await acme();
+        const { adam, organizationId, reader, vera } = world.ids;
+        const writes = {
+          give: () =>
+            world.app.createGrant({
+              organizationId,
+              grant: world.grantOf({ type: "user", id: vera }, reader),
+              ...world.byKey,
+            }),
+          edit: () =>
+            world.app.defineRole({
+              organizationId,
+              roleId: reader,
+              name: "Reader",
+              permissions: ["traces:view", RIGHT],
+              kind: "custom",
+              actor: { type: "user", id: adam },
+            }),
+        };
+
+        const results = await Promise.allSettled(order.map((name) => writes[name]()));
+
+        const refused = results.flatMap((result, at) =>
+          result.status === "rejected" ? [{ name: order[at], reason: result.reason }] : [],
+        );
+        expect(refused).toHaveLength(1);
+        const [{ name, reason } = { name: undefined, reason: undefined }] = refused;
+        expect(reason).toMatchObject({ code: name && REFUSED_SECOND[name] });
+        expect(await world.mayLook(vera)).toBe(false);
+      });
+    });
+
     describe("when Adam offers it to something other than a person", () => {
       /** @scenario PP28e The right goes to a person, on the whole organisation */
       it("refuses a group and a key", async () => {
@@ -463,6 +507,32 @@ describe.each(BACKENDS)("over $name rows", (backend) => {
       expect(before.map(({ metadata }) => metadata)).toEqual(
         Array.from({ length: 2 }, () => expect.objectContaining({ roleName: "Overseer" })),
       );
+    });
+
+    /** @scenario PP30 Giving and taking the right each leave a row */
+    it("keeps the taking of the right when the role loses it before the row is written", async () => {
+      const world = await acme();
+      const { adam, organizationId, overseer } = world.ids;
+      const { id: grantId } = await world.as(adam).createGrant(toVera(world));
+      await rightRows(world, 1);
+      await world.as(adam).revokeGrant({ organizationId, grantId });
+      const before = await rightRows(world, 2);
+      await world.app.defineRole({
+        organizationId,
+        roleId: overseer,
+        name: "Reader now",
+        permissions: ["traces:view"],
+        kind: "custom",
+        actor: { type: "user", id: adam },
+      });
+
+      const late = await world.rowsFromEvents(grantId);
+
+      expect(before).toHaveLength(2);
+      expect(late).toEqual([
+        ["personal_project.right_given", "Overseer"],
+        ["personal_project.right_taken", "Overseer"],
+      ]);
     });
 
     /** @scenario PP30b A change to a role without the right leaves the rows it always left */

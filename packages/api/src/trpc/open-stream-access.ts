@@ -4,11 +4,10 @@
  */
 import { createLogger } from "@langwatch/observability";
 
+import { OPEN_ACCESS_CHECK_LIMIT_MS, OPEN_ACCESS_MAX_AGE_MS } from "../access/open-access.ts";
+
 /** With one failed check between two turns, a stream still ends inside five minutes. */
 const TURN_MIN_MS = 90_000;
-const TURN_MAX_MS = 120_000;
-/** A check that hangs counts as a failed one, so the next turn still comes. */
-const CHECK_LIMIT_MS = 15_000;
 
 const logger = createLogger("langwatch:trpc:open-stream");
 
@@ -32,8 +31,8 @@ class AccessTurns {
   next(): void {
     if (this.#stopped) return;
     this.#arm({
-      afterMs: TURN_MIN_MS + Math.floor(Math.random() * (TURN_MAX_MS - TURN_MIN_MS)),
-      then: () => void this.#turn(),
+      afterMs: TURN_MIN_MS + Math.floor(Math.random() * (OPEN_ACCESS_MAX_AGE_MS - TURN_MIN_MS)),
+      run: () => void this.#turn(),
     });
   }
 
@@ -58,18 +57,18 @@ class AccessTurns {
   }
 
   #askWithinLimit(): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
+    const limit = new Promise<never>((_resolve, reject) => {
       this.#arm({
-        afterMs: CHECK_LIMIT_MS,
-        then: () => reject(new Error(`no answer within ${CHECK_LIMIT_MS} ms`)),
+        afterMs: OPEN_ACCESS_CHECK_LIMIT_MS,
+        run: () => reject(new Error(`no answer within ${OPEN_ACCESS_CHECK_LIMIT_MS} ms`)),
       });
-      this.options.askAgain().then(resolve, reject);
     });
+    return Promise.race([this.options.askAgain(), limit]);
   }
 
-  #arm({ afterMs, then }: { afterMs: number; then: () => void }): void {
+  #arm({ afterMs, run }: { afterMs: number; run: () => void }): void {
     clearTimeout(this.#timer);
-    this.#timer = setTimeout(then, afterMs);
+    this.#timer = setTimeout(run, afterMs);
     this.#timer.unref();
   }
 }
@@ -139,30 +138,32 @@ function untilLost({
   };
 }
 
-/** A listener per value rather than one shared race, which would hold every value it lost to. */
-function nextUnlessLost({
+/** A race per value rather than one shared race, which would hold every value it lost to. */
+async function nextUnlessLost({
   values,
   lost,
 }: {
   values: AsyncIterator<unknown>;
   lost: AbortSignal;
 }): Promise<IteratorResult<unknown>> {
-  return new Promise((resolve, reject) => {
-    const end = () => {
-      // Not awaited: a handler that ignores its signal answers this only at its next value.
-      void values.return?.().catch(() => {});
+  // Not awaited: a handler that ignores its signal answers this only at its next value.
+  const leave = () => void values.return?.().catch(() => {});
+  if (lost.aborted) {
+    leave();
+    throw lost.reason;
+  }
+
+  let end = leave;
+  const ended = new Promise<never>((_resolve, reject) => {
+    end = () => {
+      leave();
       reject(lost.reason);
     };
-
-    if (lost.aborted) {
-      end();
-      return;
-    }
-
-    lost.addEventListener("abort", end, { once: true });
-    void values
-      .next()
-      .then(resolve, reject)
-      .finally(() => lost.removeEventListener("abort", end));
   });
+  lost.addEventListener("abort", end, { once: true });
+  try {
+    return await Promise.race([values.next(), ended]);
+  } finally {
+    lost.removeEventListener("abort", end);
+  }
 }

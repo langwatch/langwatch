@@ -542,7 +542,7 @@ type Response = z.infer<typeof agentResponseSchema>; // ../contract/src/agent-re
 
 Update an authored agent
 
-Permission `project:update and project:view`. Credential `project`. Declared at `src/transport/agent.rest.ts:191`.
+Permission `project:update`. Credential `project`. Declared at `src/transport/agent.rest.ts:191`.
 
 Answers at `/api/v1/agents/:id`.
 
@@ -556,7 +556,7 @@ type Response = z.infer<typeof agentResponseSchema>; // ../contract/src/agent-re
 
 Update an authored agent; PUT retains partial update semantics
 
-Permission `project:update and project:view`. Credential `project`. Declared at `src/transport/agent.rest.ts:213`.
+Permission `project:update`. Credential `project`. Declared at `src/transport/agent.rest.ts:213`.
 
 Answers at `/api/v1/agents/:id`.
 

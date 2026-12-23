@@ -19,7 +19,7 @@ const VIEWER_RIGHT_PERMISSIONS = [
   "scenarios:view",
 ] as const satisfies readonly AuthzPermission[];
 
-/** All that the right to look inside personal projects answers: reading, and nothing else. */
+/** All that looking inside somebody else's personal project answers: reading, and nothing else. */
 export const PERSONAL_PROJECT_VIEWER_PERMISSIONS: ReadonlySet<string> = new Set(
   VIEWER_RIGHT_PERMISSIONS,
 );
@@ -61,11 +61,9 @@ function onlyOrganizationConfers(permission: string): boolean {
   return !bindingScopeCanGrantPermission({ scopeType: "PROJECT", permission });
 }
 
-/** What the operators' settings say for one organization. */
+/** What the operators' flag says for one organization. */
 export type PersonalProjectSwitches = Readonly<{
-  /** On the sealed list: only an owner on record sees inside, whatever the flag says. */
-  isSealed: boolean;
-  /** Overseer access is on: admins oversee, grants decide, and the right to look may be used. */
+  /** Overseer access is on: its admins, and whoever was given the right, may look inside. */
   isOpen: boolean;
 }>;
 
@@ -73,10 +71,10 @@ export type PersonalProjectSwitches = Readonly<{
 export type PersonalProject = PersonalProjectSwitches & Readonly<{ ownerUserId: string | null }>;
 
 /**
- * What may let the asker inside. `grant` leaves it to their grants, `direct-grant` to those on the
- * project or its team alone, and `closed` lets nobody in.
+ * What lets the asker inside. `own` and `direct-grant` do all their grants allow, `direct-grant` by
+ * those on the project or its team alone; `right` and `admin` only look; `closed` lets nobody in.
  */
-export type PersonalProjectAccess = "own" | "right" | "admin" | "grant" | "direct-grant" | "closed";
+export type PersonalProjectAccess = "own" | "right" | "admin" | "direct-grant" | "closed";
 
 /** Whose an API key is, who made it, and the key it was made through. */
 export type ApiKeyMaking = Readonly<{
@@ -125,12 +123,12 @@ function isMemberAndAdmin(grants: CollectedGrants): boolean {
 }
 
 /**
- * What lets this asker see inside, first match wins. It never confers a key's own permissions, nor
- * an owner's or admin's: their grants still decide. With no `permission` named, a person is judged
- * on holding the right, and a key on carrying everything the right answers.
+ * What lets this asker inside, first match wins. It never confers a key's own permissions, nor an
+ * owner's or admin's: their grants still decide. With no `permission` named, a person is judged on
+ * whether they may look at all, and a key or a direct grant on carrying every view.
  */
 export function personalProjectAccess({
-  personalProject,
+  personalProject: { ownerUserId, isOpen },
   scope,
   asker,
   permission,
@@ -140,13 +138,37 @@ export function personalProjectAccess({
   asker: AuthzAsker;
   permission?: string | undefined;
 }): PersonalProjectAccess {
-  const { ownerUserId, isSealed, isOpen } = personalProject;
-  if (ownerUserId !== null && isOwner({ ownerUserId, scope, asker, permission })) return "own";
-  if (isSealed) return "closed";
-  if (!isOpen) return ownerUserId === null ? "direct-grant" : "closed";
-  if (mayLookByRight({ asker, scope, permission })) return "right";
-  const isOwnersKey = ownerUserId !== null && asker.keyOrigin?.userId === ownerUserId;
-  return isOwnersKey || askerCountsAsAdmin(asker) ? "admin" : "grant";
+  if (ownerUserId === null) {
+    if (isOpenedByDirectGrant({ asker, scope, permission })) return "direct-grant";
+  } else if (isOwner({ ownerUserId, scope, asker, permission })) {
+    return "own";
+  }
+  return isOpen ? overseerAccess({ asker, scope, permission }) : "closed";
+}
+
+/** Whoever holds a grant on the project or its team stands in for an owner nobody can name. */
+function isOpenedByDirectGrant({
+  asker: { grants, ownerGrants },
+  scope,
+  permission,
+}: {
+  asker: AuthzAsker;
+  scope: AuthzScopeRef;
+  permission: string | undefined;
+}): boolean {
+  const chain = scopeChain(scope).filter((link) => link.scopeType !== "ORGANIZATION");
+  return [grants, ...(ownerGrants ? [ownerGrants] : [])].every(
+    (held) =>
+      (held.principal.type !== "user" || held.isOrgMember) &&
+      viewsAskedBy(permission).every((each) =>
+        holdsOnChain({ grants: held, chain, permission: each }),
+      ),
+  );
+}
+
+/** The one permission a check names, or every view where it names none. */
+function viewsAskedBy(permission: string | undefined): readonly string[] {
+  return permission === undefined ? VIEWER_RIGHT_PERMISSIONS : [permission];
 }
 
 /** The grant that gives a person the right to look inside personal projects. */
@@ -160,8 +182,11 @@ export function findViewerRightBinding(grants: CollectedGrants): CollectedBindin
   );
 }
 
-/** A key uses its user's right only when that user is on record as the maker of its whole chain. */
-function mayLookByRight({
+/**
+ * Overseers look and change nothing. A key is an overseer's only when its user is on record as the
+ * maker of its whole chain, and it opens no more than it carries itself.
+ */
+function overseerAccess({
   asker: { grants, ownerGrants, keyOrigin },
   scope,
   permission,
@@ -169,18 +194,23 @@ function mayLookByRight({
   asker: AuthzAsker;
   scope: AuthzScopeRef;
   permission: string | undefined;
-}): boolean {
+}): Extract<PersonalProjectAccess, "right" | "admin" | "closed"> {
   if (permission !== undefined && !PERSONAL_PROJECT_VIEWER_PERMISSIONS.has(permission)) {
-    return false;
+    return "closed";
   }
-  if (grants.principal.type === "user") return findViewerRightBinding(grants) !== undefined;
-  if (!ownerGrants || !keyOrigin?.userId) return false;
-  if (!isMadeByItsUser({ keyOrigin, isUnrecordedTrusted: false })) return false;
-  const asked = permission === undefined ? VIEWER_RIGHT_PERMISSIONS : [permission];
-  return (
-    findViewerRightBinding(ownerGrants) !== undefined &&
-    asked.every((each) => holdsOnChain({ grants, chain: scopeChain(scope), permission: each }))
-  );
+  const isPerson = grants.principal.type === "user";
+  const overseer = isPerson ? grants : ownerGrants;
+  if (!overseer) return "closed";
+  if (!isPerson) {
+    if (!keyOrigin || !isMadeByItsUser({ keyOrigin, isUnrecordedTrusted: false })) return "closed";
+    const chain = scopeChain(scope);
+    const isCarried = viewsAskedBy(permission).every((each) =>
+      holdsOnChain({ grants, chain, permission: each }),
+    );
+    if (!isCarried) return "closed";
+  }
+  if (findViewerRightBinding(overseer) !== undefined) return "right";
+  return isMemberAndAdmin(overseer) ? "admin" : "closed";
 }
 
 function isOwner({

@@ -38,8 +38,9 @@ import { GovernanceModule } from "../../app/governance.app.ts";
 import type { GovernanceOcsfEvent } from "../../repositories/governance.repositories.ts";
 import { MemoryGovernanceRepositories } from "../../repositories/memory/memory.governance.repositories.ts";
 import {
-  closedPersonalProjects,
   type PersonalProjects,
+  personalProjectsAuthz,
+  type RecordedLooks,
 } from "../../services/__tests__/personal-projects.fixture.ts";
 import { ocsfSiemRest } from "../ocsf-siem.rest.ts";
 
@@ -158,6 +159,7 @@ export function auditEntry(id: string, at: string): AuditLogExportEntry {
     userAgent: null,
     targetKind: "member",
     targetId: "user-2",
+    auditedProjectIds: [],
   };
 }
 
@@ -170,6 +172,7 @@ export async function buildApi({
   audit = [],
   personal,
   closed,
+  looks,
 }: {
   grants?: string[];
   planType?: string;
@@ -181,6 +184,8 @@ export async function buildApi({
   audit?: AuditLogExportEntry[];
   personal?: PersonalProjects;
   closed?: boolean;
+  /** Every look the export asks authz to record, in order. */
+  looks?: RecordedLooks;
 } = {}) {
   const repositories = MemoryGovernanceRepositories.create();
   const app = await GovernanceModule.create({
@@ -202,9 +207,7 @@ export async function buildApi({
           ({ type: planType }) as Awaited<ReturnType<EntitlementApi["getActivePlan"]>>,
       }),
       organizations: createApiFixture<OrganizationApi>(),
-      permissions: createApiFixture<AuthzApi>({
-        findClosedPersonalProjects: closedPersonalProjects({ personal, closed }),
-      }),
+      permissions: createApiFixture<AuthzApi>(personalProjectsAuthz({ personal, closed, looks })),
       scim: createApiFixture<ScimApi>(),
       featureFlags: createApiFixture<FeatureFlagApi>(),
       traces: createApiFixture<TraceApi>({

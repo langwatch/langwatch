@@ -455,7 +455,7 @@ owner's grants count, except for the permissions that run the workspace and thos
 the registry lets only the organisation confer, such as `organization:view` or
 `subscription:manage` (`modules/authz/specs/permission-resolution.feature`). Where
 the owner is not clear, a grant on the workspace itself counts. With overseer
-access on for the organisation, every grant counts, as in a shared workspace. This
+access on for the organisation, its overseers may look inside and change nothing. This
 is a fact about the scope, not a `deny` binding, so adding a grant never removes
 power. [ADR-272](272-a-personal-project-is-private-to-its-owner.md) holds the rule.
 

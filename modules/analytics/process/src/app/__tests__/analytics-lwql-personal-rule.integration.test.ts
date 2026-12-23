@@ -356,7 +356,7 @@ describe("given a personal project, opened as the request's own", () => {
       who: "someone with an organization-wide custom role",
       userId: MIA,
       opened: OLIVES.id,
-      readsIn: ["on"],
+      readsIn: [],
     },
     {
       who: "someone with the right to look",
@@ -378,7 +378,7 @@ describe("given a personal project, opened as the request's own", () => {
     },
   ];
 
-  /** @scenario "QP09d With overseer access on, a member's personal project is read as grants allow" */
+  /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
   /** @scenario "QP09g With overseer access off, a personal project is read by its owner alone" */
   /** @scenario "QP09h With overseer access on, the right to look reads personal projects" */
   it.each(READERS)("answers $who in the states that let them in", async (reader) => {
@@ -409,9 +409,9 @@ describe("given a personal project, opened as the request's own", () => {
 });
 
 describe("given a run that names projects from a shared one", () => {
-  /** @scenario "QP09d With overseer access on, a member's personal project is read as grants allow" */
+  /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
   /** @scenario "QP09g With overseer access off, a personal project is read by its owner alone" */
-  it("reads a personal one for whom a grant lets in only while overseer access is on", async () => {
+  it("reads a personal one for an admin only while overseer access is on", async () => {
     for (const state of STATES) {
       const { run } = await acme(state);
       const naming = (userId: string, projects: string[]) =>
@@ -422,7 +422,8 @@ describe("given a run that names projects from a shared one", () => {
       for (const userId of [ADAM, MIA]) {
         for (const projects of [[OLIVES.id], [OLIVES.id, SHOP.id]]) {
           const answered = expect.objectContaining({ status: 200, read: projects });
-          expect(await naming(userId, projects)).toEqual(state === "on" ? answered : missing);
+          const isRead = state === "on" && userId === ADAM;
+          expect(await naming(userId, projects)).toEqual(isRead ? answered : missing);
         }
       }
     }
@@ -430,9 +431,9 @@ describe("given a run that names projects from a shared one", () => {
 });
 
 describe('given a run over "all"', () => {
-  /** @scenario "QP09d With overseer access on, a member's personal project is read as grants allow" */
+  /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
   /** @scenario "QP09g With overseer access off, a personal project is read by its owner alone" */
-  it("holds the personal projects a grant reaches only while overseer access is on", async () => {
+  it("holds the personal projects for an admin only while overseer access is on", async () => {
     for (const state of STATES) {
       const { run } = await acme(state);
       const over = async (userId: string) =>
@@ -441,12 +442,12 @@ describe('given a run over "all"', () => {
       expect({ state, adam: await over(ADAM), mia: await over(MIA) }).toEqual({
         state,
         adam: state === "on" ? [OLIVES.id, SHOP.id, UNOWNED.id] : [SHOP.id],
-        mia: state === "on" ? [OLIVES.id, SHOP.id, UNOWNED.id] : [SHOP.id],
+        mia: [SHOP.id],
       });
     }
   });
 
-  /** @scenario "QP09d With overseer access on, a member's personal project is read as grants allow" */
+  /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
   /** @scenario "QP09g With overseer access off, a personal project is read by its owner alone" */
   it("offers the same projects in a card's editor", async () => {
     for (const state of STATES) {
@@ -454,7 +455,7 @@ describe('given a run over "all"', () => {
       const everything = [OLIVES.id, SHOP.id, UNOWNED.id];
 
       expect(await offeredTo(ADAM)).toEqual(state === "on" ? everything : [SHOP.id]);
-      expect(await offeredTo(MIA)).toEqual(state === "on" ? everything : [SHOP.id]);
+      expect(await offeredTo(MIA)).toEqual([SHOP.id]);
       expect(await offeredTo(HUGO)).toEqual([UNOWNED.id]);
       expect(await offeredTo(OLIVE)).toEqual([OLIVES.id]);
     }
@@ -479,14 +480,14 @@ describe("given an API key whose run names a personal project", () => {
   const LET_IN: [KeyName, readonly State[]][] = [
     ["Olive's own", ["off", "on"]],
     ["Adam's own", ["on"]],
-    ["one with no user", ["on"]],
-    ["one Adam made for Olive", ["on"]],
-    ["one Adam made for Ada", ["on"]],
+    ["one with no user", []],
+    ["one Adam made for Olive", []],
+    ["one Adam made for Ada", []],
     ["Ada's own", ["on"]],
-    ["Ada's own, its maker not on record", ["on"]],
-    ["Mia's own", ["on"]],
+    ["Ada's own, its maker not on record", []],
+    ["Mia's own", []],
     ["Vera's own, without the view", []],
-    ["a staff access key", ["on"]],
+    ["a staff access key", []],
   ];
 
   /** @scenario "QP09g With overseer access off, a personal project is read by its owner alone" */
@@ -506,13 +507,14 @@ describe("given an API key whose run names a personal project", () => {
   });
 
   /** @scenario "QP09g With overseer access off, a personal project is read by its owner alone" */
-  it('is in its "all" only while overseer access is on', async () => {
+  it('is in the "all" of an admin\'s own key only while overseer access is on', async () => {
     for (const state of STATES) {
       const { runByKey } = await acme(state);
       const everything = [OLIVES.id, SHOP.id, UNOWNED.id];
 
-      for (const name of ["Adam's own", "one with no user", "Mia's own"] as const) {
-        expect(await runByKey(name, "all")).toEqual(state === "on" ? everything : [SHOP.id]);
+      expect(await runByKey("Adam's own", "all")).toEqual(state === "on" ? everything : [SHOP.id]);
+      for (const name of ["one with no user", "Mia's own"] as const) {
+        expect(await runByKey(name, "all")).toEqual([SHOP.id]);
       }
     }
   });
@@ -577,16 +579,12 @@ describe("given the record of looks", () => {
       },
     },
     {
-      how: "a key with no user names it",
+      how: "an admin's own key names it",
       state: "on",
-      look: ({ runByKey }) => runByKey("one with no user", [OLIVES.id]),
+      look: ({ runByKey }) => runByKey("Adam's own", [OLIVES.id]),
       row: {
-        userId: "apikey:key-service",
-        ...rowOf("admin", {
-          channel: "api",
-          apiKeyId: "key-service",
-          apiKeyName: "key-service",
-        }),
+        userId: ADAM,
+        ...rowOf("admin", { channel: "api", apiKeyId: "key-adam", apiKeyName: "key-adam" }),
       },
     },
   ];
@@ -602,12 +600,11 @@ describe("given the record of looks", () => {
   });
 
   /** @scenario "PP18b What is not a look writes no row" */
-  it("holds none for the owner, for a refusal, or for a grant while it is on", async () => {
+  it("holds none for the owner, or for a refusal", async () => {
     const { run, personalProjectLooks } = await acme("on");
 
     expect(await run({ userId: OLIVE, from: OLIVES.id })).toMatchObject({ status: 200 });
-    expect(await run({ userId: HUGO, from: UNOWNED.id })).toMatchObject({ status: 200 });
-    expect(await run({ userId: MIA, from: OLIVES.id })).toMatchObject({ status: 200 });
+    expect(await run({ userId: MIA, from: OLIVES.id })).toMatchObject({ status: 403 });
     expect(await run({ userId: HUGO, from: OLIVES.id })).toMatchObject({ status: 403 });
     expect(await run({ userId: MIA, from: SHOP.id, projects: "all" })).toMatchObject({
       status: 200,

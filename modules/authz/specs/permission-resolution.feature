@@ -259,11 +259,12 @@ Feature: Permission resolution
     Then the request is refused as private, and nothing is read from the store
     But the same role reaches every shared project and team
 
-  Scenario: With overseer access on, a personal workspace answers as a shared one does
+  Scenario: With overseer access on, only an overseer is let in besides the owner, to look
     Given overseer access is on for the organization
-    And people and keys with every kind of role and grant, but not the right to look inside
-    When they ask for any permission in a personal workspace, whether its owner is clear or not
-    Then the answer is the one their grants give in a shared one, by the same grant
+    When people and keys with every kind of role and grant ask for any permission in a personal workspace
+    Then its owner holds all that their grants give in a shared one
+    And an organization admin holds the views as well as what runs the workspace, and nothing that changes it
+    And everybody else holds what they hold with overseer access off
 
   Scenario: Every grant an owner holds counts in their own personal workspace
     Given someone who owns a personal workspace
@@ -280,21 +281,23 @@ Feature: Permission resolution
     Given someone with the Admin role, or holding "organization:manage" on the organization
     And they hold it directly or through a group
     When they ask to read another person's personal project with overseer access on
-    Then the request is allowed
+    Then the request is allowed, and a request to change it is refused
     But with overseer access off it is refused
 
   Scenario: A grant on a personal workspace itself keeps its reach
     Given a personal project, with one owner on record, with none, or with two different ones
     When someone holding a grant on that project or its team asks to read it, alone, in a batch or in bulk
-    Then with overseer access on the request is allowed as far as that grant goes
-    And with overseer access off it is allowed only to the owner, or where the owner is not clear
+    Then with overseer access on or off it is allowed only to the owner, or where the owner is not clear
+    And there as far as that grant goes
 
   Scenario: An API key reaches a personal workspace only as far as its user does
     Given a personal project and keys granted a role on the whole organization
     When the owner's key asks to read it
     Then the request is allowed, with overseer access on or off
-    When an admin's key, a key with no user, or the key of a member with an organization-wide role asks
+    When an admin's own key asks
     Then the request is allowed only with overseer access on
+    When a key with no user, or the key of a member with an organization-wide role asks
+    Then the request is refused, with overseer access on or off
 
   Scenario: An organization-wide role runs a personal workspace
     Given a member whose organization-wide role carries budgets, virtual keys and project settings

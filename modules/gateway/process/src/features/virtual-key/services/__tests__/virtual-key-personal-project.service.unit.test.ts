@@ -14,11 +14,14 @@ import type { VirtualKeyActor } from "../virtual-key-authorization.service.ts";
 import { VirtualKeyPersonalProjectService } from "../virtual-key-personal-project.service.ts";
 
 const OLIVES = "project-olive";
+const OLIVES_TEAM = "team-olive";
+const SHOP_TEAM = "team-shop";
 const NOBODYS = "project-nobody";
 const SHOP = "project-shop";
-/** Whom the rule lets in while closed: Hugo's grant on a project counts where no owner is clear. */
+/** Whom authz passes as the owner, overseer access on or off: Hugo's grant where none is clear. */
 const LET_IN: Record<string, readonly string[]> = {
   [OLIVES]: ["olive", "key-olive"],
+  [OLIVES_TEAM]: ["olive", "key-olive"],
   [NOBODYS]: ["hugo"],
 };
 const REFUSED = { code: "personal_project_gateway_key_owner_only", httpStatus: 403 };
@@ -31,17 +34,14 @@ const key = (apiKeyId: string): VirtualKeyActor => ({
   organizationId: "organization_1",
 });
 
-function serviceWhere({ closed }: { closed: boolean }) {
-  return VirtualKeyPersonalProjectService.create(
-    createApiFixture<AuthzApi>({
-      findClosedPersonalProjects: async ({ asker, projectIds }) => {
-        const askerId = "id" in asker ? asker.id : "";
-        const others = projectIds.filter((id) => LET_IN[id]?.includes(askerId) === false);
-        return new Set(closed ? others : []);
-      },
-    }),
-  );
-}
+const service = VirtualKeyPersonalProjectService.create(
+  createApiFixture<AuthzApi>({
+    passesOwnerOnlyRule: async ({ asker, scope }) => {
+      const askerId = asker && "id" in asker ? asker.id : "";
+      return LET_IN[scope.id]?.includes(askerId) !== false;
+    },
+  }),
+);
 
 const keyOf = (projectId: string) => ({
   ...virtualKeyRow(),
@@ -52,6 +52,13 @@ const keyOf = (projectId: string) => ({
     guardrailAttachments: [{ direction: "pre", guardrailIds: ["guard-a"] }],
   }),
 });
+
+/** A key scoped to a team and traced to a shared project, so its team alone says whose it is. */
+const teamKeyOf = (teamId: string) => ({
+  ...keyOf("project-tools"),
+  scopes: [{ scopeType: "TEAM" as const, scopeId: teamId }],
+});
+const LEGACY_KEY: VirtualKeyActor = { kind: "legacyProjectKey", projectId: OLIVES };
 
 const REDIRECTS: readonly (readonly [string, VirtualKeyDestinationChanges])[] = [
   ["its trace project", { traceProjectId: SHOP }],
@@ -67,10 +74,10 @@ const REDIRECTS: readonly (readonly [string, VirtualKeyDestinationChanges])[] = 
 ];
 
 describe("given the gateway key of a personal project", () => {
-  describe("when overseer access is off", () => {
-    const service = serviceWhere({ closed: true });
-
+  // Authz's owner rule never asks the switch, so each answer holds with overseer access on or off.
+  describe("when somebody changes where its calls go", () => {
     /** @scenario "PP08 Only its owner sends a personal project's gateway key elsewhere" */
+    /** @scenario "PP08d With overseer access on, still only its owner sends the key elsewhere" */
     it.each(REDIRECTS)("refuses everyone but the owner to change %s", async (_part, changes) => {
       const existing = keyOf(OLIVES);
       const others = [
@@ -90,6 +97,29 @@ describe("given the gateway key of a personal project", () => {
           service.assertMayRedirect({ actor, existing, changes }),
         ).resolves.toBeUndefined();
       }
+    });
+
+    /** @scenario "PP08e A gateway key scoped to a personal team follows the same rule" */
+    it.each(REDIRECTS)("refuses it for a key scoped to a personal team: %s", async (_, changes) => {
+      const existing = teamKeyOf(OLIVES_TEAM);
+
+      for (const actor of [person("adam"), person("ada"), LEGACY_KEY]) {
+        await expect(service.assertMayRedirect({ actor, existing, changes })).rejects.toMatchObject(
+          REFUSED,
+        );
+      }
+      for (const actor of [person("olive"), key("key-olive")]) {
+        await expect(
+          service.assertMayRedirect({ actor, existing, changes }),
+        ).resolves.toBeUndefined();
+      }
+      await expect(
+        service.assertMayRedirect({
+          actor: person("adam"),
+          existing: teamKeyOf(SHOP_TEAM),
+          changes,
+        }),
+      ).resolves.toBeUndefined();
     });
 
     /** @scenario "PP08b Where the owner is not clear, a grant on the project decides" */
@@ -136,20 +166,6 @@ describe("given the gateway key of a personal project", () => {
           changes: { routingMode: "FALLBACK_ALL" },
         }),
       ).resolves.toBeUndefined();
-    });
-  });
-
-  describe("when overseer access is on", () => {
-    /** @scenario "PP08d With overseer access on, whoever may update the key changes all of it" */
-    it.each(REDIRECTS)("lets an admin and the project's old key change %s", async (_, changes) => {
-      const service = serviceWhere({ closed: false });
-      const legacyKey = { kind: "legacyProjectKey", projectId: OLIVES } as const;
-
-      for (const actor of [person("adam"), legacyKey]) {
-        await expect(
-          service.assertMayRedirect({ actor, existing: keyOf(OLIVES), changes }),
-        ).resolves.toBeUndefined();
-      }
     });
   });
 });

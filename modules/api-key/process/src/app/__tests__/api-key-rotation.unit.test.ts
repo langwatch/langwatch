@@ -90,8 +90,7 @@ const ROLES = [
   { id: "role-looker", name: "Looker", permissions: [PERSONAL_PROJECTS_VIEW_PERMISSION] },
 ];
 
-/** `closed`: overseer access is off, so personal projects are closed to the admins. */
-async function appOver({ closed = false }: { closed?: boolean } = {}) {
+async function appOver() {
   const database = MemoryApiKeyDatabase.create();
   const apiKeys = MemoryApiKeyRepository.create({ memory: database });
   const tokens = ApiKeyTokenService.create(PEPPER);
@@ -114,8 +113,6 @@ async function appOver({ closed = false }: { closed?: boolean } = {}) {
         getStanding: async () => ({ person: true, organization: true }),
         hasPermission: async ({ permission }) => permission === "organization:view",
         findRolePermissions: async ({ roleIds }) => ROLES.filter(({ id }) => roleIds.includes(id)),
-        findClosedPersonalProjects: async ({ asker, projectIds }) =>
-          new Set(closed && asker.type === "organizationAdmins" ? projectIds : []),
         listUserBindings: async ({ userId }) => [...(BINDINGS[userId] ?? [])],
         listApiKeyBindings: vi.fn(async () => []),
         revokeBindingsWhere: vi.fn(async () => 0),
@@ -124,7 +121,7 @@ async function appOver({ closed = false }: { closed?: boolean } = {}) {
         getMember: vi.fn(async ({ userId }: { userId: string }) => ({
           role: userId === ADA.id ? "ADMIN" : "MEMBER",
         })) as never,
-        getPersonalWorkspace: async ({ userId }: { userId?: string }) => {
+        getPersonalWorkspace: async ({ userId }: { organizationId: string; userId?: string }) => {
           const project = PERSONAL_PROJECTS.find((row) => row.teamOwnerUserId === userId);
           if (!project) throw new TeamNotFoundError();
           return { project: { id: project.id } } as never;
@@ -221,9 +218,9 @@ describe("given a live personal key owned by max", () => {
     });
 
     /** @scenario Only the key's owner or an organization admin may rotate it */
-    it("lets an organization admin rotate it", async () => {
+    it("lets an organization admin rotate one whose owner has no personal project", async () => {
       const { app, mintKey } = await appOver();
-      const { id } = await mintKey();
+      const { id } = await mintKey({ userId: VIC.id });
 
       const rotated = await app.rotateKey({ organizationId: ORG_ID, apiKeyId: id }, ADA);
 
@@ -232,17 +229,17 @@ describe("given a live personal key owned by max", () => {
 
     /** @scenario A key somebody else rotated names them as its maker */
     it.each([
-      ["its owner made", MAX.id],
+      ["its owner made", VIC.id],
       ["names no maker", null],
     ])("records the admin who rotated a key that %s, and keeps it so", async (_which, maker) => {
       const { app, mintKey, rowOf } = await appOver();
-      const { id } = await mintKey({ createdByUserId: maker });
+      const { id } = await mintKey({ userId: VIC.id, createdByUserId: maker });
 
       await app.rotateKey({ organizationId: ORG_ID, apiKeyId: id }, ADA);
-      expect(rowOf(id)).toMatchObject({ userId: MAX.id, createdByUserId: ADA.id });
+      expect(rowOf(id)).toMatchObject({ userId: VIC.id, createdByUserId: ADA.id });
 
-      await app.rotateKey({ organizationId: ORG_ID, apiKeyId: id }, MAX);
-      expect(rowOf(id)).toMatchObject({ userId: MAX.id, createdByUserId: ADA.id });
+      await app.rotateKey({ organizationId: ORG_ID, apiKeyId: id }, VIC);
+      expect(rowOf(id)).toMatchObject({ userId: VIC.id, createdByUserId: ADA.id });
     });
 
     /** @scenario A key somebody else rotated names them as its maker */
@@ -330,12 +327,14 @@ describe("given a key whose person owns a personal project", () => {
   const OWNER_ONLY = { code: "personal_project_key_owner_only", httpStatus: 403 };
   const rotate = (id: string) => ({ organizationId: ORG_ID, apiKeyId: id });
 
-  describe("when personal projects are closed to admins", () => {
+  // Rotation never asks what the switch says, so each answer holds with overseer access on or off.
+  describe("when an admin rotates it", () => {
     /** @scenario "PP07 Only its person rotates a key once personal projects are closed" */
+    /** @scenario "PP07c With overseer access on, still only its person rotates a key" */
     it.each([MAX, OLIVE])(
       "refuses an admin, and the secret of $id keeps working",
       async (owner) => {
-        const { app, mintKey } = await appOver({ closed: true });
+        const { app, mintKey } = await appOver();
         const { id, token } = await mintKey({ userId: owner.id });
 
         await expect(app.rotateKey(rotate(id), ADA)).rejects.toMatchObject(OWNER_ONLY);
@@ -346,27 +345,17 @@ describe("given a key whose person owns a personal project", () => {
 
     /** @scenario "PP07 Only its person rotates a key once personal projects are closed" */
     it.each([null, VIC.id])("lets an admin rotate a key of %s, who owns none", async (userId) => {
-      const { app, mintKey } = await appOver({ closed: true });
+      const { app, mintKey } = await appOver();
       const { id } = await mintKey({ userId });
 
       await expect(app.rotateKey(rotate(id), ADA)).resolves.toMatchObject({ apiKey: { id } });
     });
   });
 
-  describe("when overseer access is on", () => {
-    /** @scenario "PP07c With overseer access on, an admin rotates a member's key" */
-    it.each([MAX, OLIVE])("lets an admin rotate the key of $id", async (owner) => {
-      const { app, mintKey } = await appOver();
-      const { id } = await mintKey({ userId: owner.id });
-
-      await expect(app.rotateKey(rotate(id), ADA)).resolves.toMatchObject({ apiKey: { id } });
-    });
-  });
-
-  describe.each([{ closed: false }, { closed: true }])("when the switch is $closed", (state) => {
+  describe("when the person holds, held or never held the right to look", () => {
     /** @scenario "PP07d The key of a person with the right is rotated by that person alone" */
     it("refuses an admin the key of a person with the right, and lets her rotate it", async () => {
-      const { app, mintKey } = await appOver(state);
+      const { app, mintKey } = await appOver();
       const { id, token } = await mintKey({ userId: VERA.id });
 
       await expect(app.rotateKey(rotate(id), ADA)).rejects.toMatchObject(OWNER_ONLY);
@@ -376,7 +365,7 @@ describe("given a key whose person owns a personal project", () => {
 
     /** @scenario "PP07f A key of someone suspended keeps the right it will have again" */
     it("refuses an admin the key of a person who holds the right but is suspended", async () => {
-      const { app, mintKey } = await appOver(state);
+      const { app, mintKey } = await appOver();
       const { id, token } = await mintKey({ userId: SUE.id });
 
       await expect(app.rotateKey(rotate(id), ADA)).rejects.toMatchObject(OWNER_ONLY);
@@ -385,7 +374,7 @@ describe("given a key whose person owns a personal project", () => {
 
     /** @scenario "PP07g A key whose person no longer has the right is rotated as any other" */
     it.each([EVE, VIC])("lets an admin rotate the key of $id, who has it no more", async (past) => {
-      const { app, mintKey } = await appOver(state);
+      const { app, mintKey } = await appOver();
       const { id } = await mintKey({ userId: past.id });
 
       await expect(app.rotateKey(rotate(id), ADA)).resolves.toMatchObject({ apiKey: { id } });
@@ -393,7 +382,7 @@ describe("given a key whose person owns a personal project", () => {
 
     /** @scenario "PP07e An admin can always revoke a key" */
     it.each([MAX, VERA])("lets an admin revoke the key of $id", async (owner) => {
-      const { app, mintKey } = await appOver(state);
+      const { app, mintKey } = await appOver();
       const { id, token } = await mintKey({ userId: owner.id });
 
       await app.revokeKey(rotate(id), ADA);

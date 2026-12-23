@@ -359,6 +359,22 @@ describe("given consecutive identical events", () => {
   });
 
   /** @scenario A burst of identical events by one actor reads as one row */
+  it("keeps the looks of two keys of one person apart, and folds those of one key", () => {
+    const look = { action: "personal_project.view", projects: [{ id: "p1", name: "Olive" }] };
+    const runs = groupAuditRuns([
+      row("a", { ...look, apiKeyId: "key_1" }),
+      row("b", { ...look, apiKeyId: "key_1" }),
+      row("c", { ...look, apiKeyId: "key_2" }),
+      row("d", { ...look, apiKeyId: null }),
+    ]);
+    expect(runs.map((run) => run.entries.map((entry) => entry.id))).toEqual([
+      ["a", "b"],
+      ["c"],
+      ["d"],
+    ]);
+  });
+
+  /** @scenario A burst of identical events by one actor reads as one row */
   it("keeps events on one target apart when the target's recorded name changed", () => {
     const named = { targetKind: "governance_aws_connection", targetId: "awsconn_1" };
     const runs = groupAuditRuns([

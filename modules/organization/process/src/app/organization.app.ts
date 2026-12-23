@@ -336,6 +336,8 @@ interface OrganizationCaller {
   readonly email?: string | null;
   /** The key a management-API call arrived on; see the contract's OrganizationCaller. */
   readonly apiKeyId?: string | null;
+  /** The operator acting as this person; see the contract's OrganizationCaller. */
+  readonly impersonatorId?: string | null;
 }
 
 /** What the process composes this feature's application from. */
@@ -2915,7 +2917,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     const page = await this.getAuditLogs(input);
     const auditLogs = await this.#auditLogPrivacy.hideDetails({
       organizationId: input.organizationId,
-      readerId: by.id,
+      reader: by,
       auditLogs: page.auditLogs,
     });
     return { ...page, auditLogs };

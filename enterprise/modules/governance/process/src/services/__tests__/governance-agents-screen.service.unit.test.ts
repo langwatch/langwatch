@@ -14,7 +14,7 @@ import { MemoryAgentRegistryRepository } from "../../repositories/memory/memory.
 import { MemoryDiscoveredAgentRepository } from "../../repositories/memory/memory.discovered-agent.repository.ts";
 import { MemoryDiscoveredPeopleStore } from "../../repositories/memory/memory.discovered-people.store.ts";
 import { GovernancePersonalProjectsService } from "../governance-personal-projects.service.ts";
-import { closedPersonalProjects } from "./personal-projects.fixture.ts";
+import { personalProjectsAuthz, type RecordedLooks } from "./personal-projects.fixture.ts";
 
 const NOW = fromDate(new Date("2026-09-09T12:00:00.000Z"));
 const ORGANIZATION_ID = "org-1";
@@ -48,6 +48,7 @@ async function setup({
   registryPageSize?: number;
 }) {
   const asked: { projectIds: string[] }[] = [];
+  const looks: RecordedLooks = [];
   const discoveredAgents = MemoryDiscoveredAgentRepository.create(
     MemoryDiscoveredPeopleStore.create(),
   );
@@ -82,16 +83,17 @@ async function setup({
     }),
     discoveredAgents,
     registry,
-    personalProjects: GovernancePersonalProjectsService.create({
-      findClosedPersonalProjects: closedPersonalProjects({
+    personalProjects: GovernancePersonalProjectsService.create(
+      personalProjectsAuthz({
         personal: { "project-1": ["user-7"] },
         closed: isProjectClosed,
+        looks,
       }),
-    }),
+    ),
     logger,
     registryPageSize,
   });
-  return { service, asked, discoveredAgents };
+  return { service, asked, discoveredAgents, looks };
 }
 
 function registryDraft(overrides: Partial<RegistryDraft> & Pick<RegistryDraft, "sourceKey">) {
@@ -259,7 +261,11 @@ describe("GovernanceAgentsScreenService", () => {
       reader: string;
     }) => {
       const registry = MemoryAgentRegistryRepository.create();
-      const { service } = await setup({ projectIds: ["project-1"], registry, isProjectClosed });
+      const { service, looks } = await setup({
+        projectIds: ["project-1"],
+        registry,
+        isProjectClosed,
+      });
       const model = { provider: "openai", model: "gpt-5-mini", parameters: {} };
       await holdInRegistry(registry, [
         registryDraft({ sourceKey: "langwatch:agent-1", model }),
@@ -272,34 +278,53 @@ describe("GovernanceAgentsScreenService", () => {
           model,
         }),
       ]);
-      const rows = await service.listAgents({
+      const listed = await service.listAgents({
         organizationId: ORGANIZATION_ID,
-        reader: { type: "user", id: reader },
+        reader: { type: "user", id: reader, impersonatorId: "sam-of-support" },
         now: NOW,
       });
-      return rows
+      const rows = listed
         .filter((row) => row.source !== "databricks")
         .map(({ name, owner, models, detailsHidden }) => ({ name, owner, models, detailsHidden }));
+      return { rows, looks };
     };
 
     /** @scenario "PP09 The registry shows that a private agent exists, and not what it does" */
     it("lists each by name and owner once closed, without its models", async () => {
-      expect(await read({ isProjectClosed: true, reader: "adam" })).toEqual([
+      const { rows, looks } = await read({ isProjectClosed: true, reader: "adam" });
+
+      expect(rows).toEqual([
         { name: "support-copilot", owner: "Dana Okafor", models: [], detailsHidden: true },
         { name: "heron-watcher", owner: null, models: [], detailsHidden: true },
       ]);
+      expect(looks).toEqual([]);
     });
 
     /** @scenario "PP09 The registry shows that a private agent exists, and not what it does" */
-    /** @scenario "PP41c With overseer access on, the registry, its webhooks and the security feed are whole" */
+    /** @scenario "PP41c With overseer access on, an overseer reads each of them whole, and a webhook carries none" */
     it.each([
       { isProjectClosed: true, reader: "user-7" },
       { isProjectClosed: false, reader: "adam" },
     ])("lists the models to $reader when closed is $isProjectClosed", async (asked) => {
-      const rows = await read(asked);
+      const { rows } = await read(asked);
 
       expect(rows.map(({ models }) => models)).toEqual([["gpt-5-mini"], ["gpt-5-mini"]]);
       expect(rows.map(({ detailsHidden }) => detailsHidden)).toEqual([undefined, undefined]);
+    });
+
+    /** @scenario "PP18i What an organisation-wide read shows from inside is recorded" */
+    it("records one look for the page, naming the operator acting as the reader", async () => {
+      const { looks } = await read({ isProjectClosed: false, reader: "adam" });
+
+      expect(looks).toEqual([
+        {
+          organizationId: ORGANIZATION_ID,
+          projectIds: ["project-1"],
+          principal: { type: "user", id: "adam" },
+          permission: "project:view",
+          impersonatorId: "sam-of-support",
+        },
+      ]);
     });
   });
 });

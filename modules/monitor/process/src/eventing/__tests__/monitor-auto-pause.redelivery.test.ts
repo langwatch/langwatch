@@ -100,8 +100,8 @@ function factEvent({
   };
 }
 
-/** Olive's personal project, or one with no owner on record; `closed` to admins or not. */
-type Personal = { ownerUserId: string | null; closed: boolean };
+/** Olive's personal project, or one with no owner on record; overseer access changes no answer. */
+type Personal = { ownerUserId: string | null };
 
 function autoPauseLane({
   seed = [monitorRow()],
@@ -117,7 +117,7 @@ function autoPauseLane({
       findActiveOrganizationAdministrators: async () => ["admin-1", "admin-2", "admin-3"],
       findClosedPersonalProjects: async ({ asker, projectIds }) => {
         const isOwner = asker.type === "user" && asker.id === personal?.ownerUserId;
-        return new Set(personal?.closed && !isOwner ? projectIds : []);
+        return new Set(personal && !isOwner ? projectIds : []);
       },
     }),
     projects: createApiFixture<ProjectApi>({
@@ -196,12 +196,13 @@ describe("monitor's auto-pause peer lane", () => {
     const emailed = async (personal: Personal) => {
       const { definition, sent } = autoPauseLane({ personal });
       await definition.handle(factEvent({ topError: `Cannot parse: ${QUOTE}` }), CONTEXT);
-      return new Map(sent.map(({ to, html }) => [to, html]));
+      return new Map(sent.map(({ to, html }) => [String(to), html]));
     };
 
     /** @scenario "PP11 The email about a paused monitor quotes its error to the owner alone" */
-    it("leaves the error out for admins once closed, and sends the owner all of it", async () => {
-      const emails = await emailed({ ownerUserId: "olive", closed: true });
+    /** @scenario "PP11b With overseer access on, the email still quotes the error to the owner alone" */
+    it("leaves the error out for admins, and sends the owner all of it", async () => {
+      const emails = await emailed({ ownerUserId: "olive" });
 
       expect([...emails.keys()].toSorted()).toEqual([
         "ada@acme.example",
@@ -219,7 +220,7 @@ describe("monitor's auto-pause peer lane", () => {
 
     /** @scenario "PP11 The email about a paused monitor quotes its error to the owner alone" */
     it("sends an owner who is an admin one email, with the error", async () => {
-      const emails = await emailed({ ownerUserId: "admin-1", closed: true });
+      const emails = await emailed({ ownerUserId: "admin-1" });
 
       expect([...emails.keys()]).toEqual(["ada@acme.example", "grace@acme.example"]);
       expect(emails.get("ada@acme.example")).toContain(QUOTE);
@@ -227,19 +228,11 @@ describe("monitor's auto-pause peer lane", () => {
     });
 
     /** @scenario "PP11 The email about a paused monitor quotes its error to the owner alone" */
-    it("quotes the error to nobody once closed where no owner is on record", async () => {
-      const emails = await emailed({ ownerUserId: null, closed: true });
+    it("quotes the error to nobody where no owner is on record", async () => {
+      const emails = await emailed({ ownerUserId: null });
 
       expect([...emails.keys()]).toEqual(["ada@acme.example", "grace@acme.example"]);
       for (const html of emails.values()) expect(html).not.toContain(QUOTE);
-    });
-
-    /** @scenario "PP11b With overseer access on, the email is as for any project" */
-    it("with overseer access on, quotes the error to the admins alone", async () => {
-      const emails = await emailed({ ownerUserId: "olive", closed: false });
-
-      expect([...emails.keys()]).toEqual(["ada@acme.example", "grace@acme.example"]);
-      for (const html of emails.values()) expect(html).toContain(QUOTE);
     });
   });
 

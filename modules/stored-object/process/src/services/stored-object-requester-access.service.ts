@@ -4,7 +4,11 @@ import type { StoredObjectRequester } from "@langwatch/stored-object-contract";
 
 type RequesterAuthz = Pick<
   AuthzApi,
-  "authorizeContentPermission" | "canAnyByIds" | "findClosedPersonalProjects" | "getScope"
+  | "authorizeContentPermission"
+  | "canAnyByIds"
+  | "findClosedPersonalProjects"
+  | "getScope"
+  | "recordPersonalProjectLooks"
 >;
 
 /** What whoever holds a key, or is signed in, may do with a project's files (ADR-272). */
@@ -32,7 +36,8 @@ export class StoredObjectRequesterAccessService {
 
   /**
    * A key reads every file of its project, so only a personal project can be closed to it. The
-   * engine is asked even where nothing is closed: its answer is what records a look.
+   * engine is asked first: its answer records a look. A key it refuses may still be let in as whose
+   * it is, whatever it lists; one that names nobody never is.
    */
   async isClosedTo({
     requester,
@@ -51,11 +56,21 @@ export class StoredObjectRequesterAccessService {
       const { allowed } = await this.authz.canAnyByIds({ principal, permissions, projectId });
       if (allowed) return false;
     }
+    const asked = { organizationId: scope.organizationId, projectIds: [projectId] };
     const closed = await this.authz.findClosedPersonalProjects({
-      organizationId: scope.organizationId,
-      projectIds: [projectId],
-      asker: { type: "organizationAdmins" },
+      ...asked,
+      asker: principal ?? { type: "anonymous" },
     });
-    return closed.size > 0;
+    if (closed.size > 0) return true;
+    // An overseer's key passes only when it carries every view, so this one names its look.
+    if (principal) {
+      await this.authz.recordPersonalProjectLooks({
+        ...asked,
+        principal,
+        permission: "project:view",
+        impersonatorId: null,
+      });
+    }
+    return false;
   }
 }

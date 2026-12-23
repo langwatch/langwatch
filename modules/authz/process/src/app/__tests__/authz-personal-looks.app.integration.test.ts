@@ -81,28 +81,46 @@ describe.each(BACKENDS)("over $name rows", (backend) => {
         named: (ids) => ({ channel: "api", apiKeyId: ids.adaKey, apiKeyName: "Desk" }),
       },
       {
-        who: "a key with no user",
+        who: "Adam's own key",
         state: "on",
         because: "admin",
-        look: ({ ids, readByKey }) => readByKey({ id: ids.serviceKey, userId: null }, ids.olives),
-        by: (ids) => ({ userId: `apikey:${ids.serviceKey}` }),
-        named: (ids) => ({ channel: "api", apiKeyId: ids.serviceKey, apiKeyName: "Pipeline" }),
+        look: ({ ids, readByKey }) => readByKey({ id: ids.adamKey, userId: ids.adam }, ids.olives),
+        by: (ids) => ({ userId: ids.adam }),
+        named: (ids) => ({ channel: "api", apiKeyId: ids.adamKey, apiKeyName: "Reports" }),
       },
       {
-        who: "a LangWatch staff access key",
+        who: "a key with no user, by a grant on a project whose owner is not clear",
         state: "on",
-        because: "admin",
-        look: ({ ids, readByKey }) => readByKey({ id: ids.staffKey, userId: null }, ids.olives),
+        because: "direct-grant",
+        look: ({ ids, readByKey }) => readByKey({ id: ids.serviceKey, userId: null }, ids.nobodys),
+        by: (ids) => ({ userId: `apikey:${ids.serviceKey}` }),
+        named: (ids) => ({ channel: "api", apiKeyId: ids.serviceKey, apiKeyName: "Pipeline" }),
+        into: (ids) => ({ projectId: ids.nobodys, ownerUserIds: [] }),
+      },
+      {
+        who: "a LangWatch staff access key, by such a grant",
+        state: "on",
+        because: "direct-grant",
+        look: ({ ids, readByKey }) => readByKey({ id: ids.staffKey, userId: null }, ids.nobodys),
         by: (ids) => ({ userId: `apikey:${ids.staffKey}` }),
         named: (ids) => ({
           channel: "api",
           apiKeyId: ids.staffKey,
           staffPrincipal: STAFF_KEY_LABEL,
         }),
+        into: (ids) => ({ projectId: ids.nobodys, ownerUserIds: [] }),
       },
       {
         who: "Hugo, by a grant on a project whose owner is not clear",
         state: "off",
+        because: "direct-grant",
+        look: ({ ids, readAs }) => readAs(ids.hugo, ids.nobodys),
+        by: (ids) => ({ userId: ids.hugo }),
+        into: (ids) => ({ projectId: ids.nobodys, ownerUserIds: [] }),
+      },
+      {
+        who: "Hugo, by a grant on a project whose owner is not clear, access on",
+        state: "on",
         because: "direct-grant",
         look: ({ ids, readAs }) => readAs(ids.hugo, ids.nobodys),
         by: (ids) => ({ userId: ids.hugo }),
@@ -196,28 +214,20 @@ describe.each(BACKENDS)("over $name rows", (backend) => {
     });
 
     /** @scenario "PP18f Another reason, or our staff, is a look of its own" */
-    it("is a row more for another reason, and for staff acting as the same person", async () => {
+    it("is a row more for staff acting as the same person", async () => {
       const world = await acme("on");
-      const { ids, app } = world;
+      const { ids } = world;
 
       await world.readAs(ids.ada, ids.olives);
-      // No view, so the right does not answer it: she is let in as the admin she also is.
-      await app.checkByIds({
-        principal: { type: "user", id: ids.ada },
-        permission: "prompts:manage",
-        projectId: ids.olives,
-        impersonatorId: null,
-      });
       await world.readAs(ids.ada, ids.olives, { impersonatorId: ids.staff });
 
       const found = (await world.looks()).map(({ userId, metadata }) => ({ userId, metadata }));
       const row = { projectIds: [ids.olives], ownerUserIds: [ids.olive] };
       const right = { ...row, because: "right", permission: "traces:view" };
-      expect(found).toHaveLength(3);
+      expect(found).toHaveLength(2);
       expect(found).toEqual(
         expect.arrayContaining([
           { userId: ids.ada, metadata: right },
-          { userId: ids.ada, metadata: { ...row, because: "admin", permission: "prompts:manage" } },
           { userId: ids.ada, metadata: { ...right, impersonatorId: ids.staff } },
         ]),
       );
@@ -248,7 +258,7 @@ describe.each(BACKENDS)("over $name rows", (backend) => {
     });
 
     /** @scenario "PP18b What is not a look writes no row" */
-    it("is not written for the owner, a refusal, a sent trace, a picker or another grant", async () => {
+    it("is not written for the owner, a refusal, a sent trace or a picker", async () => {
       const world = await acme("on");
       const { ids, app } = world;
       const { organizationId } = ids;
@@ -256,9 +266,12 @@ describe.each(BACKENDS)("over $name rows", (backend) => {
       await expect(world.readAs(ids.olive, ids.olives)).resolves.toEqual([ids.olives]);
       await world.readByKey({ id: ids.oliveKey, userId: ids.olive }, ids.olives);
       await world.readAs(ids.adam, ids.shop);
-      await expect(world.readAs(ids.hugo, ids.nobodys)).resolves.toEqual([ids.nobodys]);
-      await expect(world.readAs(ids.mia, ids.olives)).resolves.toEqual([ids.olives]);
-      await expect(world.readAs(ids.hugo, ids.olives)).resolves.toBe("refused");
+      for (const refused of [ids.mia, ids.hugo]) {
+        await expect(world.readAs(refused, ids.olives)).resolves.toBe("refused");
+      }
+      for (const id of [ids.serviceKey, ids.staffKey]) {
+        await expect(world.readByKey({ id, userId: null }, ids.olives)).resolves.toBe("refused");
+      }
       await expect(
         app.hasApiKeyPermission({
           apiKeyId: ids.serviceKey,
@@ -356,13 +369,11 @@ describe.each(BACKENDS)("over $name rows", (backend) => {
         const world = await acme(state);
         const { adam, ada, mia, adams, nobodys, olives } = world.ids;
         const all = [adams, nobodys, olives].toSorted();
+        const isOn = state === "on";
 
-        expect(await membersFor(world, { type: "user", id: adam })).toEqual(
-          state === "on" ? all : [adams],
-        );
-        for (const id of [mia, ada]) {
-          expect(await membersFor(world, { type: "user", id })).toEqual(state === "on" ? all : []);
-        }
+        expect(await membersFor(world, { type: "user", id: adam })).toEqual(isOn ? all : [adams]);
+        expect(await membersFor(world, { type: "user", id: ada })).toEqual(isOn ? all : []);
+        expect(await membersFor(world, { type: "user", id: mia })).toEqual([]);
       });
 
       /** @scenario "PP06c An aggregate opens to each reader the personal projects they may see" */
@@ -376,13 +387,12 @@ describe.each(BACKENDS)("over $name rows", (backend) => {
 
         expect(await membersFor(world, asAdam, adamKey)).toEqual([adams]);
         expect(await membersFor(world, asAdam, adaKey)).toEqual([]);
-        expect(await membersFor(world, { type: "apiKey", id: serviceKey })).toEqual([]);
+        expect(await membersFor(world, { type: "apiKey", id: serviceKey })).toEqual([nobodys]);
 
         world.turn("on");
-        for (const id of [adaKey, adaKeyByAdam]) {
-          expect(await membersFor(world, asAda, id)).toEqual(all);
-        }
-        expect(await membersFor(world, { type: "apiKey", id: serviceKey })).toEqual(all);
+        expect(await membersFor(world, asAda, adaKey)).toEqual(all);
+        expect(await membersFor(world, asAda, adaKeyByAdam)).toEqual([]);
+        expect(await membersFor(world, { type: "apiKey", id: serviceKey })).toEqual([nobodys]);
       });
 
       /** @scenario "PP06c An aggregate opens to each reader the personal projects they may see" */
@@ -400,24 +410,23 @@ describe.each(BACKENDS)("over $name rows", (backend) => {
     "when somebody reads through a braid out of a personal project",
     () => {
       /** @scenario "PP06d Once closed, a braid out of a personal project opens only when its owner made it" */
-      it.each(STATES)("depends on who made it, whoever reads: %s", async (state) => {
+      it.each(STATES)("opens only when the owner made it, whoever reads: %s", async (state) => {
         const world = await acme(state);
         const { ids } = world;
         const byOlive = await world.braidMadeBy(ids.olive);
-        const byAdam = await world.braidMadeBy(ids.adam);
-        const byNobody = await world.braidMadeBy(null);
-        const opened = state === "on" ? [byOlive, byAdam, byNobody].toSorted() : [byOlive];
+        await world.braidMadeBy(ids.adam);
+        await world.braidMadeBy(null);
 
         for (const reader of [ids.adam, ids.mia, ids.ada]) {
           const braids = await world.grantsFor({ type: "user", id: reader }, ids.shop);
-          expect(braids.flatMap(({ via }) => via).toSorted()).toEqual(opened);
+          expect(braids.flatMap(({ via }) => via).toSorted()).toEqual([byOlive]);
         }
         expect(await world.looks()).toEqual([]);
       });
 
       /** @scenario "PP06d Once closed, a braid out of a personal project opens only when its owner made it" */
       it.each(STATES)(
-        "is the owner's alone to make while overseer access is off: %s",
+        "is the owner's alone to make, whatever overseer access says: %s",
         async (state) => {
           const world = await acme(state);
           const { ids, app } = world;
@@ -435,7 +444,7 @@ describe.each(BACKENDS)("over $name rows", (backend) => {
             await mayBraid(ids.adam),
             await mayBraid(ids.ada),
             await mayBraid(ids.vera),
-          ]).toEqual([true, state === "on", state === "on", false]);
+          ]).toEqual([true, false, false, false]);
         },
       );
     },
@@ -445,7 +454,7 @@ describe.each(BACKENDS)("over $name rows", (backend) => {
     "when a visitor opens a public link into a personal project",
     () => {
       /** @scenario "PP06e Once closed, a public link opens only when the owner made it" */
-      it.each(STATES)("depends on who made it: %s", async (state) => {
+      it.each(STATES)("opens only when the owner made it: %s", async (state) => {
         const world = await acme(state);
         const { ids } = world;
 
@@ -454,8 +463,8 @@ describe.each(BACKENDS)("over $name rows", (backend) => {
 
         expect([await opens(ids.olive), await opens(ids.adam), await opens(null)]).toEqual([
           true,
-          state === "on",
-          state === "on",
+          false,
+          false,
         ]);
         expect(await world.looks()).toEqual([]);
       });
@@ -490,7 +499,7 @@ describe.each(BACKENDS)("over $name rows", (backend) => {
           adam: [ids.nobodys, ids.olives].toSorted(),
           vera: [ids.adams, ids.nobodys, ids.olives].toSorted(),
           mia: [],
-          hugo: [],
+          hugo: [ids.nobodys],
           olive: [],
         });
         world.turn("off");

@@ -1,18 +1,16 @@
 /**
  * @vitest-environment jsdom
- * Making a key for a member says what it won't open while overseer access is off.
+ * Making a key for a member says what it won't open.
  * Spec: specs/ai-gateway/governance/personal-project-readers.feature
  */
 
 import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithApiKeyHost } from "../../../testing.tsx";
 import { CreateApiKeyDrawer } from "../create-api-key-drawer.tsx";
-
-const server = vi.hoisted(() => ({ areAdminsClosedOut: false, asked: [] as unknown[] }));
 
 vi.mock("../../../behavior/use-grantable-permissions.ts", async () => {
   const { fakeGrantableHook } = await import("./support/fake-grantable.ts");
@@ -34,19 +32,6 @@ vi.mock("../../../behavior/api-key-api.ts", () => ({
           ],
           isLoading: false,
         }),
-      },
-    },
-    project: {
-      personalPrivacy: {
-        useQuery: (input: unknown) => {
-          server.asked.push(input);
-          return {
-            data: {
-              areAdminsClosedOut: server.areAdminsClosedOut,
-              isClosed: false,
-            },
-          };
-        },
       },
     },
   },
@@ -110,33 +95,18 @@ async function pickOlive(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("option", { name: "Olive" }));
 }
 
-beforeEach(() => {
-  server.areAdminsClosedOut = false;
-  server.asked = [];
-});
 afterEach(() => cleanup());
 
 describe("given an admin making a personal key", () => {
   /** @scenario "PP51 Making a key for a member says what it won't open" */
-  it("says what a member's key won't open while overseer access is off", async () => {
-    server.areAdminsClosedOut = true;
+  it("says what a member's key won't open", async () => {
     const user = await openDrawer();
     expect(screen.queryByText(NOTE)).toBeNull();
-    expect(server.asked).toEqual([]);
 
     await pickOlive(user);
     expect(await screen.findByText(NOTE)).toBeInTheDocument();
 
     await user.click(screen.getByText("Service"));
-    expect(screen.queryByText(NOTE)).toBeNull();
-  });
-
-  /** @scenario "PP51 Making a key for a member says what it won't open" */
-  it("says nothing while overseer access is on", async () => {
-    const user = await openDrawer();
-    await pickOlive(user);
-
-    expect(server.asked).toContainEqual({ organizationId: "org-1" });
     expect(screen.queryByText(NOTE)).toBeNull();
   });
 });

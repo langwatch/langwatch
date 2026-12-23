@@ -18,6 +18,7 @@ import { SilentLogger } from "../../../__tests__/fixtures/graph-activity.fixture
 import {
   createTestSlackConnections,
   createTestSlackDestinations,
+  NOTHING_HELD,
 } from "../../../__tests__/testing.ts";
 import { MemoryAutomationStore } from "../../../repositories/memory/memory.automation.store.ts";
 import { MemoryTriggerRepository } from "../../../repositories/memory/memory.trigger.repository.ts";
@@ -194,6 +195,7 @@ export function followUpRig({
       decryptWebhookHeaders: () => ({}),
       decryptWebhookSigningSecrets: () => [],
     },
+    holds: NOTHING_HELD,
     slackChannels: { list: async () => ({ channels: [], error: null, gaps: [] }) },
     slackDestinations: createTestSlackDestinations(),
     slackConnections,

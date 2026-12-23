@@ -7,14 +7,18 @@ import { describe, expect, it } from "vitest";
 
 import type { AuthzScopeRef, CollectedBinding, CollectedGrants, ResourceGrant } from "../authz.ts";
 import { AuthzEngine } from "../engine.ts";
-import type { ApiKeyOrigin, PersonalProject } from "../personal-project.ts";
+import {
+  type ApiKeyOrigin,
+  PERSONAL_PROJECT_VIEWER_PERMISSIONS,
+  type PersonalProject,
+} from "../personal-project.ts";
 
 const ORG = "org-1";
 const TEAM = "team-olive";
 const PROJECT = "project-olive";
 const OLIVE = "olive";
 /** Overseer access is off, which is the default. */
-const OLIVES: PersonalProject = { ownerUserId: OLIVE, isSealed: false, isOpen: false };
+const OLIVES: PersonalProject = { ownerUserId: OLIVE, isOpen: false };
 const OVERSEEN: PersonalProject = { ...OLIVES, isOpen: true };
 
 const IN_PROJECT = { projectId: PROJECT, teamId: TEAM, organizationId: ORG } as const;
@@ -133,7 +137,7 @@ describe("given a scope in Olive's personal workspace", () => {
         allowed: false,
         denialReason: "personal-project-private",
       });
-      expect(allows({ grants, scope, personalProject: OVERSEEN })).toBe(true);
+      expect(allows({ grants, scope, personalProject: OVERSEEN })).toBe(false);
     });
 
     /** @scenario "A scope that leaves out whether it is personal is never taken as shared" */
@@ -156,9 +160,9 @@ describe("given a scope in Olive's personal workspace", () => {
     });
 
     /** @scenario "A grant on a personal workspace itself keeps its reach" */
-    it("allows someone else a grant on the team only with overseer access on", () => {
+    it("refuses someone else a grant on the team, with overseer access on or off", () => {
       expect(allows({ grants: person([onTeam]), scope })).toBe(false);
-      expect(allows({ grants: person([onTeam]), scope, personalProject: OVERSEEN })).toBe(true);
+      expect(allows({ grants: person([onTeam]), scope, personalProject: OVERSEEN })).toBe(false);
     });
 
     /** @scenario "Every grant an owner holds counts in their own personal workspace" */
@@ -174,8 +178,10 @@ describe("given a scope in Olive's personal workspace", () => {
 
   /** @scenario "A grant on a personal workspace itself keeps its reach" */
   it("allows a grant on the project where the owner is not clear", () => {
-    const personalProject = { ...OLIVES, ownerUserId: null };
-    expect(allows({ grants: person([onProject]), scope: project, personalProject })).toBe(true);
+    for (const state of [OLIVES, OVERSEEN]) {
+      const personalProject = { ...state, ownerUserId: null };
+      expect(allows({ grants: person([onProject]), scope: project, personalProject })).toBe(true);
+    }
     expect(allows({ grants: person([onProject]), scope: project })).toBe(false);
   });
 
@@ -195,13 +201,13 @@ describe("given a scope in Olive's personal workspace", () => {
   });
 
   /** @scenario "An API key reaches a personal workspace only as far as its user does" */
-  it.each<[string, string | null, CollectedGrants | null, boolean]>([
-    ["no user", null, null, false],
-    ["an admin", "adam", person([organizationWide("admin")], "ADMIN", "adam"), false],
-    ["the owner", OLIVE, olive([onTeam]), true],
-    ["the owner, whose own role is organization-wide", OLIVE, olive(analyst.bindings), true],
-    ["a member whose own role is organization-wide", "someone", analyst, false],
-  ])("decides an organization-wide key of %s", (_whose, userId, ownerGrants, allowedWhileOff) => {
+  it.each<[string, string | null, CollectedGrants | null, off: boolean, on: boolean]>([
+    ["no user", null, null, false, false],
+    ["an admin", "adam", person([organizationWide("admin")], "ADMIN", "adam"), false, true],
+    ["the owner", OLIVE, olive([onTeam]), true, true],
+    ["the owner, whose own role is organization-wide", OLIVE, olive(analyst.bindings), true, true],
+    ["a member whose own role is organization-wide", "someone", analyst, false, false],
+  ])("decides an organization-wide key of %s", (_whose, userId, ownerGrants, off, on) => {
     const keyOrigin: ApiKeyOrigin = {
       userId,
       createdByUserId: userId,
@@ -218,8 +224,8 @@ describe("given a scope in Olive's personal workspace", () => {
         personalProject,
       }).allowed;
 
-    expect(allowed(OLIVES)).toBe(allowedWhileOff);
-    expect(allowed(OVERSEEN)).toBe(true);
+    expect(allowed(OLIVES)).toBe(off);
+    expect(allowed(OVERSEEN)).toBe(on);
   });
 
   /** @scenario "An organization-wide role runs a personal workspace" */
@@ -252,8 +258,8 @@ describe("given a scope in Olive's personal workspace", () => {
 });
 
 describe("given overseer access is on", () => {
-  const HOLDERS: [who: string, grants: CollectedGrants][] = [
-    ["an organization admin", person([organizationWide("admin")], "ADMIN")],
+  const admin = person([organizationWide("admin")], "ADMIN");
+  const OTHERS: [who: string, grants: CollectedGrants][] = [
     ["an organization-wide custom role", person([organizationWide("custom:editor")])],
     [
       "that role through a group",
@@ -264,22 +270,35 @@ describe("given overseer access is on", () => {
     ["a grant on the team", person([onTeam])],
     ["a grant on the project", person([onProject])],
     ["no grant", person([])],
-    ["the owner's own grant", olive([onTeam])],
     ["a key with no user", key],
   ];
+  const heldBy = (grants: CollectedGrants, personalProject: PersonalProject | null) =>
+    ALL_PERMISSIONS.filter((permission) =>
+      allows({ grants, scope: project, permission, personalProject }),
+    );
 
-  /** @scenario "With overseer access on, a personal workspace answers as a shared one does" */
-  it.each(HOLDERS)("answers %s as in a shared project, for every permission", (_who, grants) => {
-    for (const personalProject of [OVERSEEN, { ...OVERSEEN, ownerUserId: null }]) {
-      for (const scope of [project, team, trace]) {
-        for (const permission of ALL_PERMISSIONS) {
-          const answer = decide({ grants, scope, permission, personalProject });
-
-          expect({ ...answer, personalProjectLook: undefined }).toEqual(
-            decide({ grants, scope, permission, personalProject: null }),
-          );
-        }
+  /** @scenario "With overseer access on, only an overseer is let in besides the owner, to look" */
+  it.each(OTHERS)(
+    "answers %s as with overseer access off, for every permission",
+    (_who, grants) => {
+      for (const ownerUserId of [OLIVE, null]) {
+        expect(heldBy(grants, { ...OVERSEEN, ownerUserId })).toEqual(
+          heldBy(grants, { ...OLIVES, ownerUserId }),
+        );
       }
-    }
+    },
+  );
+
+  /** @scenario "With overseer access on, only an overseer is let in besides the owner, to look" */
+  it("adds the views to what an admin holds, and nothing that changes the project", () => {
+    const whileOff = new Set(heldBy(admin, OLIVES));
+    const added = heldBy(admin, OVERSEEN).filter((permission) => !whileOff.has(permission));
+
+    expect(new Set(added)).toEqual(PERSONAL_PROJECT_VIEWER_PERMISSIONS);
+  });
+
+  /** @scenario "With overseer access on, only an overseer is let in besides the owner, to look" */
+  it("leaves the owner all her grants give in a shared project", () => {
+    expect(heldBy(olive([onTeam]), OVERSEEN)).toEqual(heldBy(olive([onTeam]), null));
   });
 });

@@ -11,7 +11,7 @@ import {
   type LedgerActor,
   PERSONAL_PROJECTS_VIEW_PERMISSION,
 } from "@langwatch/authorization";
-import { createTenantId, EventSourcing } from "@langwatch/eventing";
+import { createTenantId, EventSourcing, type PriorEventsRead } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
 import { PrismaDriverAdapterService } from "@langwatch/prisma-client";
 import { PrismaClient } from "@langwatch/prisma-client/generated";
@@ -25,8 +25,10 @@ import {
   AUTHZ_GRANT_AGGREGATE_TYPE,
   type AuthzGrantsEvent,
 } from "../../eventing/authz-grant.events.ts";
+import { EventingAuthzAuditAdapter } from "../../eventing/authz-grant.subscriber.ts";
 import type { AuthzRepositories } from "../../repositories/authz.repositories.ts";
 import { AuthzMemoryStore } from "../../repositories/memory/authz-memory.store.ts";
+import { MemoryAuthzAuditTrailRepository } from "../../repositories/memory/memory.authz-audit-trail.repository.ts";
 import { PostgresAuthzRepositories } from "../../repositories/prisma/prisma.authz.repositories.ts";
 import { PERSONAL_PROJECTS_OVERSEER_FLAG } from "../../services/authz-personal-project-switch.service.ts";
 import { authzTrpcTransport } from "../../transport/authz.trpc.ts";
@@ -94,7 +96,7 @@ export function memoryRows(memory: AuthzMemoryStore = AuthzMemoryStore.create())
 
 function postgresRows(databaseUrl: string): Rows {
   const prisma = new PrismaClient({
-    adapter: PrismaDriverAdapterService.create().create(databaseUrl).adapter,
+    adapter: PrismaDriverAdapterService.create().createOwnedAdapter(databaseUrl),
   });
   const { epoch, lineageEpochs, sessionVersions } = repositoriesOver(AuthzMemoryStore.create());
   const organizationIds: string[] = [];
@@ -197,7 +199,6 @@ export async function viewerRightWorld(
       demoProjectId: undefined,
       demoProjectUserId: undefined,
       demoProjectSlug: undefined,
-      personalProjectsSealedOrganizationIds: [],
     },
     resources: { own: () => void 0, ownService: () => void 0 },
     secrets: createApiFixture<AuthzSetup["secrets"]>({}, "AuthzSecrets"),
@@ -206,7 +207,15 @@ export async function viewerRightWorld(
   });
   const eventStore = EventStoreMemory.createForTesting<AuthzGrantsEvent>();
   const eventing = new EventSourcing({ eventStore });
-  app.connectCommands(eventing.register(app.eventingPipeline()).commands);
+  const priorEvents: PriorEventsRead = async ({ tenantId, aggregateId, accepts }) => {
+    const events: readonly unknown[] = await eventStore.getEvents({
+      aggregateId,
+      context: { tenantId: createTenantId(tenantId) },
+      aggregateType: AUTHZ_GRANT_AGGREGATE_TYPE,
+    });
+    return events.filter(accepts);
+  };
+  app.connectCommands(eventing.register(app.eventingPipeline({ priorEvents })).commands);
 
   const trpc = initTRPC.context<DoorContext>().create();
   const router = createTrpcRuntime<DoorContext>({
@@ -270,6 +279,13 @@ export async function viewerRightWorld(
     });
   }
 
+  const storedEventsOf = (grantId: string) =>
+    eventStore.getEvents({
+      aggregateId: grantId,
+      context: { tenantId: createTenantId(organizationId) },
+      aggregateType: AUTHZ_GRANT_AGGREGATE_TYPE,
+    });
+
   const inOrganization = { type: "organization", id: organizationId } as const;
   const organizationFlag = (flag: Parameters<typeof channels.flags.release>[0]["flag"]) => ({
     flag,
@@ -320,15 +336,24 @@ export async function viewerRightWorld(
     redeliver: async (grantId: string) => {
       const subscriber = app.eventingPipeline().eventSubscribers.get("auditTrail");
       if (!subscriber) throw new Error("the grant pipeline has no audit trail");
-      const events = await eventStore.getEvents({
-        aggregateId: grantId,
-        context: { tenantId: createTenantId(organizationId) },
-        aggregateType: AUTHZ_GRANT_AGGREGATE_TYPE,
-      });
+      const events = await storedEventsOf(grantId);
       for (const event of events) {
         await subscriber.handle(event, { tenantId: organizationId, aggregateId: grantId });
       }
       return events.length;
+    },
+    /** The rows about the right a late audit writes from one grant's events: action, role name. */
+    rowsFromEvents: async (grantId: string) => {
+      const memory = AuthzMemoryStore.create();
+      const audit = EventingAuthzAuditAdapter.create({
+        store: MemoryAuthzAuditTrailRepository.create({ memory }),
+        viewerRights: rows.repositories.ledgerReads,
+        findEventsRead: () => priorEvents,
+      });
+      for (const event of await storedEventsOf(grantId)) await audit.handler(event);
+      return memory.auditLogs
+        .filter(({ action }) => action.startsWith("personal_project."))
+        .map(({ action, metadata }) => [action, metadata.roleName]);
     },
     stop: () => eventing.close(),
   };

@@ -27,16 +27,17 @@ Anything else platform-health needs belongs to another module and is reached thr
 
 ## Peers (static dependencies)
 
-| Name           | Token            | Module                                    |
-| -------------- | ---------------- | ----------------------------------------- |
-| `apiKeys`      | `ApiKeyApi`      | [api-key](../api-key/README.md)           |
-| `automation`   | `AutomationApi`  | [automation](../automation/README.md)     |
-| `featureFlags` | `FeatureFlagApi` | [feature-flag](../feature-flag/README.md) |
-| `langy`        | `LangyApi`       | [langy](../langy/README.md)               |
-| `projects`     | `ProjectApi`     | [project](../project/README.md)           |
-| `scenarios`    | `ScenarioApi`    | [scenario](../scenario/README.md)         |
-| `suites`       | `SuiteApi`       | [suite](../suite/README.md)               |
-| `workflow`     | `WorkflowApi`    | [workflow](../workflow/README.md)         |
+| Name            | Token            | Module                                    |
+| --------------- | ---------------- | ----------------------------------------- |
+| `apiKeys`       | `ApiKeyApi`      | [api-key](../api-key/README.md)           |
+| `authorization` | `AuthzApi`       | [authz](../authz/README.md)               |
+| `automation`    | `AutomationApi`  | [automation](../automation/README.md)     |
+| `featureFlags`  | `FeatureFlagApi` | [feature-flag](../feature-flag/README.md) |
+| `langy`         | `LangyApi`       | [langy](../langy/README.md)               |
+| `projects`      | `ProjectApi`     | [project](../project/README.md)           |
+| `scenarios`     | `ScenarioApi`    | [scenario](../scenario/README.md)         |
+| `suites`        | `SuiteApi`       | [suite](../suite/README.md)               |
+| `workflow`      | `WorkflowApi`    | [workflow](../workflow/README.md)         |
 
 ## Who depends on platform-health
 

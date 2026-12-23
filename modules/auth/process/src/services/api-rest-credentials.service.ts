@@ -151,6 +151,8 @@ export class ApiRestCredentialsService {
     keyKinds?: readonly RestKeyKind[];
     /** The flags that open the route to a legacy project key (`withPermission`'s `legacyKey`). */
     legacyKeyScopes?: readonly string[];
+    /** An open socket asks again, which records no look (ADR-272). */
+    recheck?: boolean;
   }): Promise<ApiProjectCredential> {
     const credential = await this.#resolveProjectCredential({
       request: input.request,
@@ -167,9 +169,9 @@ export class ApiRestCredentialsService {
     }
 
     for (const permission of asked(input.permissions)) {
-      const routeScopes = input.legacyKeyScopes;
+      const { legacyKeyScopes: routeScopes, recheck } = input;
       const route = routeTemplateOf(input.request);
-      if (!(await this.#projectHolds({ credential, permission, route, routeScopes }))) {
+      if (!(await this.#projectHolds({ credential, permission, route, routeScopes, recheck }))) {
         // The runtime trails a staff key's refusal and needs the key it refused (ADR-202).
         if (credential.resolved.type === "apiKey" && credential.resolved.isStaffAccessKey) {
           recordProjectCredential(input.request, credential.resolved);
@@ -203,9 +205,10 @@ export class ApiRestCredentialsService {
     credential: ApiProjectCredential;
     permission: AuthzPermission;
     route: string;
-    routeScopes?: readonly string[];
+    routeScopes?: readonly string[] | undefined;
+    recheck?: boolean | undefined;
   }): Promise<boolean> {
-    const { credential, permission, route, routeScopes } = input;
+    const { credential, permission, route, routeScopes, recheck } = input;
     if (credential.actsAsPerson) {
       return this.authz.hasProjectPermission({
         userId: credential.actsAsPerson.userId,
@@ -224,7 +227,7 @@ export class ApiRestCredentialsService {
     }
     if (resolved.type !== "apiKey") return Promise.resolve(true);
 
-    return this.isWithinCeiling({ resolved, permission });
+    return this.isWithinCeiling({ resolved, permission, recheck });
   }
 
   /** The caller with nothing asked of it; a legacy key passes on full access or report-only. */
@@ -486,14 +489,16 @@ export class ApiRestCredentialsService {
   private isWithinCeiling(input: {
     resolved: Extract<RestResolvedProjectCredential, { type: "apiKey" }>;
     permission: AuthzPermission;
+    recheck?: boolean | undefined;
   }): Promise<boolean> {
-    const { resolved, permission } = input;
+    const { resolved, permission, recheck } = input;
     return this.authz.hasApiKeyPermission({
       apiKeyId: resolved.apiKeyId,
       userId: resolved.userId ?? null,
       organizationId: resolved.organizationId,
       scope: { type: "project", id: resolved.project.id, teamId: resolved.project.teamId },
       permission,
+      ...(recheck ? { recordsLook: false } : {}),
     });
   }
 }

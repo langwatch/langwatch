@@ -670,7 +670,9 @@ describe("other credentials", () => {
 describe("the legacy key of a personal project", () => {
   const EVERY_FLAG = [...LEGACY_PROJECT_KEY_SCOPE_FLAGS, FULL_ACCESS];
 
+  // The key names nobody, so authz closes the project to it with overseer access on or off.
   describe("when the project is closed to all but its owner", () => {
+    /** @scenario "PP13b With overseer access on, the legacy project key still only sends" */
     /** @scenario "PP13 A closed personal project's legacy project key only sends" */
     it("still sends a trace", async () => {
       const { response, ran } = await call({ enabled: [], closed: true, path: "ingest" });
@@ -692,16 +694,6 @@ describe("the legacy key of a personal project", () => {
       expect(response.status).toBe(403);
       expect(body).toMatchObject({ code: "legacy_project_key_ingestion_only" });
       expect(ran).toEqual([]);
-    });
-  });
-
-  describe("when overseer access is on", () => {
-    /** @scenario "PP13b With overseer access on, the legacy project key keeps its scopes" */
-    it.each(["ingest", "traces", "identified"])("answers /%s", async (path) => {
-      const { response, ran } = await call({ enabled: [], closed: false, path });
-
-      expect(response.status).toBe(200);
-      expect(ran).toEqual([path]);
     });
   });
 });

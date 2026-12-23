@@ -18,9 +18,8 @@ const SHOP = "project-shop";
 const WENDYS = "project-wendy";
 
 const STATES = {
-  closed: { isSealed: false, isOpen: false },
-  open: { isSealed: false, isOpen: true },
-  sealed: { isSealed: true, isOpen: false },
+  closed: { isOpen: false },
+  open: { isOpen: true },
 } as const;
 type State = keyof typeof STATES;
 
@@ -32,6 +31,8 @@ const HELD: Record<string, readonly string[]> = {
 
 /** Whom a role on the organisation, or a grant on Olive's project, lets in but for the rule. */
 const HOLD_A_ROLE_OR_GRANT = ["olive", "adam", "ada", "fay", "hugo"];
+/** Admins, who look inside while overseer access is on; Fay's role and Hugo's grant do not. */
+const OVERSEERS = ["adam", "ada"];
 /** Gail's role opens the Governance pages alone, which name each person's project. */
 const READS_GOVERNANCE = ["adam", "ada", "gail"];
 
@@ -58,8 +59,8 @@ function serviceIn({ state, rule }: { state: State; rule?: AggregateRule }) {
       permission === "governance:view" && READS_GOVERNANCE.includes(userId),
     findPersonalProjectSwitches: async () => STATES[state],
     findClosedPersonalProjects: async ({ projectIds, asker }) => {
-      const id = asker.type === "user" ? asker.id : undefined;
-      if (STATES[state].isOpen) return new Set();
+      const id = asker.type === "user" ? asker.id : "";
+      if (STATES[state].isOpen && OVERSEERS.includes(id)) return new Set();
       return new Set(
         projectIds.filter((projectId) => projectId in PERSONAL && PERSONAL[projectId] !== id),
       );
@@ -97,14 +98,18 @@ function worldByAddress({ state }: { state: State }) {
 
 describe("given somebody else's personal project", () => {
   /** @scenario "PP50 The screens learn what they may say without looking inside" */
-  it("says nothing is closed with overseer access on", async () => {
+  it("is closed with overseer access on to a role or a grant, and not to an overseer", async () => {
     const ask = world({ state: "open" });
 
-    for (const asker of ["olive", "adam", "ada", "mia"]) {
-      await expect(ask(asker, OLIVES)).resolves.toEqual({
-        areAdminsClosedOut: false,
-        isClosed: false,
-      });
+    for (const [asker, isClosed] of [
+      ["olive", false],
+      ["adam", false],
+      ["ada", false],
+      ["mia", false],
+      ["fay", true],
+      ["hugo", true],
+    ] as const) {
+      await expect(ask(asker, OLIVES)).resolves.toEqual({ areAdminsClosedOut: false, isClosed });
     }
   });
 
@@ -113,8 +118,6 @@ describe("given somebody else's personal project", () => {
     ["closed", "olive", false],
     ["closed", "adam", true],
     ["closed", "ada", true],
-    ["sealed", "olive", false],
-    ["sealed", "ada", true],
   ] as const)("in a %s organisation answers %s", async (state, asker, isClosed) => {
     await expect(world({ state })(asker, OLIVES)).resolves.toEqual({
       areAdminsClosedOut: true,
@@ -141,7 +144,7 @@ describe("given a closed personal project and who may be told of it", () => {
   const NOBODYS = "project-nobody-has";
 
   /** @scenario "PP50c Only someone who would otherwise be let in is told that a project is closed" */
-  it.each(["closed", "open", "sealed"] as const)(
+  it.each(["closed", "open"] as const)(
     "answers Mia in a %s organisation as if there were no such project",
     async (state) => {
       const ask = world({ state });
@@ -173,11 +176,16 @@ describe("given a closed personal project and who may be told of it", () => {
   });
 
   /** @scenario "PP50c Only someone who would otherwise be let in is told that a project is closed" */
-  it("tells nobody by its address with overseer access on", async () => {
-    for (const asker of ["adam", "fay", "hugo", "mia"]) {
+  it("tells a role or a grant by its address with overseer access on, and no overseer", async () => {
+    for (const [asker, isClosed] of [
+      ["adam", false],
+      ["fay", true],
+      ["hugo", true],
+      ["mia", false],
+    ] as const) {
       await expect(worldByAddress({ state: "open" })(asker, addressOf(OLIVES))).resolves.toEqual({
         areAdminsClosedOut: false,
-        isClosed: false,
+        isClosed,
       });
     }
   });

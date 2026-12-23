@@ -22,19 +22,26 @@ function recorder() {
   let failure: Error | null = null;
   const rows: AuthzAuditRow[] = [];
   const logger = { warn: vi.fn(), error: vi.fn() };
-  const service = AuthzPersonalProjectLookService.create({
-    auditTrail: {
-      insert: async (row) => {
-        if (failure) throw failure;
-        if (!rows.some(({ id }) => id === row.id)) rows.push(row);
+  /** One process's own service, over the audit log they all write. */
+  const startProcess = () =>
+    AuthzPersonalProjectLookService.create({
+      auditTrail: {
+        insert: async (row) => {
+          if (failure) throw failure;
+          if (!rows.some(({ id }) => id === row.id)) rows.push(row);
+        },
       },
-    },
-    keys: { findApiKeyName: async () => null },
-    now: () => nowMs,
-    logger,
-  });
-  const look = (overrides: Partial<PersonalProjectLookTaken> = {}) =>
-    service.record({
+      reads: {
+        findApiKeyName: async () => null,
+        findNewestAuditRowAt: async ({ ids }) =>
+          rows.findLast(({ id }) => ids.includes(id))?.createdAt ?? null,
+      },
+      now: () => nowMs,
+      logger,
+    });
+  const service = startProcess();
+  const look = (overrides: Partial<PersonalProjectLookTaken> = {}, asked = service) =>
+    asked.record({
       principal: { type: "user", id: "adam" },
       keyOrigin: null,
       organizationId: "org-1",
@@ -48,6 +55,7 @@ function recorder() {
     rows,
     logger,
     look,
+    startProcess,
     advance: (ms: number) => {
       nowMs += ms;
     },
@@ -69,6 +77,24 @@ describe("given somebody has looked inside a personal project", () => {
 
     advance(1);
     await look();
+    expect(rows).toHaveLength(2);
+  });
+
+  /** @scenario "PP18 One look writes one row" */
+  it("writes no second row from another process within five minutes, wherever they fall", async () => {
+    const { look, rows, advance, startProcess } = recorder();
+    const other = startProcess();
+    advance(READ_AUDIT_WINDOW_MS - 1_000);
+
+    await look();
+    advance(2_000);
+    await look({}, other);
+    advance(READ_AUDIT_WINDOW_MS - 2_001);
+    await look({}, other);
+    expect(rows).toHaveLength(1);
+
+    advance(1);
+    await look({}, other);
     expect(rows).toHaveLength(2);
   });
 

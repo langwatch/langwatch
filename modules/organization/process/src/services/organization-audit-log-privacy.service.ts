@@ -1,36 +1,29 @@
 import type { AuthzApi } from "@langwatch/authz-contract";
-import type { EnrichedAuditLog } from "@langwatch/organization-contract";
+import { auditedProjectIds, type EnrichedAuditLog } from "@langwatch/organization-contract";
 
-import { projectIdsNamedIn } from "../rules/audit-log-named-projects.rules.ts";
-
-/** Rows about who may look and who looked: they never hold content, so all readers see them. */
-const RECORDS_OF_LOOKS: ReadonlySet<string> = new Set([
-  "personal_project.view",
-  "personal_project.right_given",
-  "personal_project.right_taken",
-]);
+type AuditLogAuthz = Pick<AuthzApi, "findClosedPersonalProjects" | "recordPersonalProjectLooks">;
 
 /**
  * ADR-272: a row about a closed personal project says who, what and when to every reader of the
- * audit log, and what was in it only to those the personal project rule lets in.
+ * audit log, and what was in it only to those the personal project rule lets in. An overseer who
+ * is shown it has looked inside, and the look is recorded before the page is returned.
  */
 export class OrganizationAuditLogPrivacyService {
-  static create(
-    authz: Pick<AuthzApi, "findClosedPersonalProjects">,
-  ): OrganizationAuditLogPrivacyService {
+  static create(authz: AuditLogAuthz): OrganizationAuditLogPrivacyService {
     return new OrganizationAuditLogPrivacyService(authz);
   }
 
-  private constructor(private readonly authz: Pick<AuthzApi, "findClosedPersonalProjects">) {}
+  private constructor(private readonly authz: AuditLogAuthz) {}
 
   /** The same rows, in the same order, without the details this reader may not see. */
   async hideDetails({
     organizationId,
-    readerId,
+    reader,
     auditLogs,
   }: {
     organizationId: string;
-    readerId: string;
+    /** `impersonatorId` is the operator acting as the reader, null when nobody is. */
+    reader: Readonly<{ id: string; impersonatorId?: string | null }>;
     auditLogs: EnrichedAuditLog[];
   }): Promise<EnrichedAuditLog[]> {
     const projectIds = [...new Set(auditLogs.flatMap(projectIdsHoldingDetails))];
@@ -38,34 +31,39 @@ export class OrganizationAuditLogPrivacyService {
     const closed = await this.authz.findClosedPersonalProjects({
       organizationId,
       projectIds,
-      asker: { type: "user", id: readerId },
+      asker: { type: "user", id: reader.id },
     });
-    if (closed.size === 0) return auditLogs;
+    const isClosed = (log: EnrichedAuditLog) =>
+      projectIdsHoldingDetails(log).some((id) => closed.has(id));
 
-    return auditLogs.map((log) => {
-      const isClosed = projectIdsHoldingDetails(log).some((id) => closed.has(id));
-      return isClosed ? withoutDetails(log) : log;
-    });
+    const shown = auditLogs.filter((log) => holdsDetails(log) && !isClosed(log));
+    const shownProjectIds = [...new Set(shown.flatMap(projectIdsHoldingDetails))];
+    if (shownProjectIds.length > 0) {
+      await this.authz.recordPersonalProjectLooks({
+        organizationId,
+        projectIds: shownProjectIds,
+        principal: { type: "user", id: reader.id },
+        permission: "project:view",
+        impersonatorId: reader.impersonatorId,
+      });
+    }
+    return auditLogs.map((log) => (isClosed(log) ? withoutDetails(log) : log));
   }
 }
 
-/** The projects a row is about: by its own column, as its target, or named in its details. */
 function projectIdsHoldingDetails({
-  action,
-  projectId,
-  targetKind,
-  targetId,
   payload,
   args,
   before,
   after,
+  ...row
 }: EnrichedAuditLog): string[] {
-  if (RECORDS_OF_LOOKS.has(action)) return [];
-  return [
-    projectId,
-    targetKind === "project" ? targetId : null,
-    ...projectIdsNamedIn([payload, args, before, after]),
-  ].filter((id) => id !== null);
+  return auditedProjectIds({ ...row, details: [payload, args, before, after] });
+}
+
+/** A row that says only who, what and when shows nothing from inside. */
+function holdsDetails({ payload, args, before, after, error }: EnrichedAuditLog): boolean {
+  return [payload, args, before, after, error].some((detail) => detail != null);
 }
 
 function withoutDetails(log: EnrichedAuditLog): EnrichedAuditLog {

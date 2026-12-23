@@ -37,7 +37,7 @@ Each resource needs its own permission on the key:
 | Cache rules | `gatewayCacheRules:view` | `gatewayCacheRules:create`, `gatewayCacheRules:update`, `gatewayCacheRules:delete` |
 | Spend | `gatewaySpend:view` | `gatewaySpend:manage` |
 
-A legacy project key passes every check. A scoped API key is checked against its role bindings.
+A legacy project key passes every check, but not in a personal project: there it only sends data, unless [overseer access](/platform/rbac#overseer-access) is on. A scoped API key is checked against its role bindings.
 
 ## Paging
 

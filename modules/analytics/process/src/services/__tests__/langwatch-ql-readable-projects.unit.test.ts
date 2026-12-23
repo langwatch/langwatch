@@ -152,7 +152,7 @@ describe("given personal projects of several members", () => {
   const asked = { projectId: "c", userId: "user-1" };
   const idsOf = (projects: readonly { id: string }[]) => projects.map(({ id }) => id);
 
-  /** @scenario "QP09d With overseer access on, a member's personal project is read as grants allow" */
+  /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
   /** @scenario "QP09g With overseer access off, a personal project is read by its owner alone" */
   it.each([
     { what: "their own and the shared one", readable: ["a", "c"] },

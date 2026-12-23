@@ -1,5 +1,6 @@
 import {
   reportActionParamsSchema,
+  ReportHeldForOwnerError,
   type OperatorReportSchedule,
   type ReportActionParams,
   type ReportRunOutcome,
@@ -19,6 +20,7 @@ import {
 } from "../../../eventing/report-schedule.process.ts";
 import type { AutomationClock } from "../../../repositories/automation.repositories.ts";
 import type { TriggerRepository } from "../../../repositories/trigger.repository.ts";
+import type { AutomationHolds } from "../../../services/automation-owner-hold.service.ts";
 
 type ReportScheduleInstances = Pick<ProcessStore, "findByRef">;
 type ReportScheduleConnection = Readonly<{
@@ -34,14 +36,17 @@ export class ReportScheduleService implements ReportRunSettlement {
     private readonly clock: AutomationClock,
     private readonly triggers: TriggerRepository,
     private instances: ReportScheduleInstances,
+    private readonly holds: Pick<AutomationHolds, "isHeld">,
   ) {}
 
   static create(deps: {
     clock: AutomationClock;
     triggers: TriggerRepository;
     instances: ReportScheduleInstances;
+    /** Whether a report waits for its personal project's owner (ADR-272). */
+    holds: Pick<AutomationHolds, "isHeld">;
   }): ReportScheduleService {
-    return new ReportScheduleService(deps.clock, deps.triggers, deps.instances);
+    return new ReportScheduleService(deps.clock, deps.triggers, deps.instances, deps.holds);
   }
 
   static findReportActionParams(actionParams: unknown): ReportActionParams | null {
@@ -83,8 +88,11 @@ export class ReportScheduleService implements ReportRunSettlement {
     });
   }
 
-  /** Each call is its own request, so the process dispatches it exactly once. */
+  /** Each call is its own request, dispatched exactly once; a held report is refused by name. */
   async requestRun(input: { projectId: string; triggerId: string }): Promise<void> {
+    const { projectId, triggerId } = input;
+    const report = await this.triggers.findById({ triggerId, projectId });
+    if (report && (await this.holds.isHeld(report))) throw new ReportHeldForOwnerError();
     await this.senders().requestReportRun.send({
       ...this.envelope(input.projectId),
       triggerId: input.triggerId,

@@ -189,7 +189,12 @@ export interface GovernanceProjectCaller {
  * to its owner alone (ADR-272); null for nobody in particular.
  */
 export type GovernanceReader =
-  | Readonly<{ type: "user"; id: string }>
+  | Readonly<{
+      type: "user";
+      id: string;
+      /** The operator acting as this person, whom the record of a look names; null when nobody is. */
+      impersonatorId?: string | null;
+    }>
   | Readonly<{ type: "apiKey"; id: string }>
   | null;
 

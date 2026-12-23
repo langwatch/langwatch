@@ -169,7 +169,8 @@ export class LangyCiFollowUpService {
 
   /**
    * The API key behind the conversation's latest user message, so CI's turn names the same
-   * starter as the turn it follows; nothing when that message came from the app, or predates the field.
+   * starter as the turn it follows; nothing when that message came from the app, or predates the
+   * field.
    */
   private async latestStarterOf({
     projectId,

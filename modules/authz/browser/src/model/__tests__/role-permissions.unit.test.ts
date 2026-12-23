@@ -191,7 +191,7 @@ describe("given the right to look inside other people's personal projects", () =
       expect(resourceCopy("personalProjects")).toEqual({
         label: PERSONAL_PROJECTS_VIEWER_LABEL,
         blurb:
-          "Look inside other people's personal projects. Works only while overseer access is on for your organization. Every look is recorded.",
+          "Look inside other people's personal projects. Works only while overseer access is on for your organization. Looks are recorded in the audit log.",
         area: "Organization",
       });
     });

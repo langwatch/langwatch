@@ -52,10 +52,12 @@ export class AuthzDecisionService {
     principal,
     permission,
     scope,
+    recordsLook = true,
   }: {
     principal: AuthzPrincipalRef;
     permission: AuthzPermission;
     scope: AuthzScopeRef;
+    recordsLook?: boolean | undefined;
   }): Promise<{
     decision: AuthzDecision;
     grants: CollectedGrants;
@@ -78,7 +80,7 @@ export class AuthzDecisionService {
       resourceGrants: resourceGrants && honouredShareLinks({ resourceGrants, personalProject }),
     });
     this.recordDenial({ decision, asker });
-    await this.looks.recordDecision({ decision, asker, personalProject });
+    if (recordsLook) await this.looks.recordDecision({ decision, asker, personalProject });
 
     return { decision, grants };
   }

@@ -194,11 +194,11 @@ DEFAULT 'llm-ops'`, added by migration
    ADR-177.
 
    **Named personal projects.** A query that names another member's
-   personal project is answered as a project not found while overseer access is
-   off, whatever permissions the reader holds. Where the project names no owner,
-   only a grant on it reads it. With overseer access on, `analytics:view` on the
-   project decides, as in any other project, and a personal key needs it for
-   itself and for its user.
+   personal project is answered as a project not found, whatever permissions the
+   reader holds. Where the project names no owner, a grant on it reads it. With
+   overseer access on, an organization admin whose grants hold `analytics:view`
+   on the project reads it too, and so does somebody given the right to look. A
+   personal key needs it for itself, and its user must have made it.
 
    **Sharing a board never shares its data.** A shared board's widget reads as the
    person looking at it, so one that names a private project shows its numbers to

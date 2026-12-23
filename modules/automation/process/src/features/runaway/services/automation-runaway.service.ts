@@ -12,12 +12,11 @@ import {
 } from "../../../repositories/automation-runaway.repository.ts";
 
 /**
- * Who a limit notice goes to, resolved through this process's own
- * directories. Two collaborators: a project breaches the ceiling, but its
- * admins are named on the ORGANIZATION, so the project directory bridges them.
+ * Who a limit notice goes to: a personal project's owner, or a shared one's admins. Those
+ * are named on the ORGANIZATION, so the project directory bridges them.
  */
 type AutomationRunawayDirectories = Readonly<{
-  projects: Pick<ProjectApi, "getOrganizationId" | "findById">;
+  projects: Pick<ProjectApi, "getOrganizationId" | "findById" | "findPersonalWorkspaceOwner">;
   authorization: Pick<AuthzApi, "listOrganizationBindings">;
 }>;
 
@@ -90,14 +89,20 @@ export class AutomationRunawayService extends AutomationRunawayRepository {
   async notificationRecipients(input: { projectId: string; triggerId: string }): Promise<string[]> {
     const { projectId, triggerId } = input;
     const organizationId = await this.input.directories.projects.getOrganizationId(projectId);
-    const bindings = await this.input.directories.authorization.listOrganizationBindings({
-      organizationId,
-    });
+    const [bindings, workspace] = await Promise.all([
+      this.input.directories.authorization.listOrganizationBindings({ organizationId }),
+      this.input.directories.projects.findPersonalWorkspaceOwner({
+        organizationId,
+        scopeId: projectId,
+      }),
+    ]);
     const emails = [
       ...new Set(
-        bindings.flatMap((binding) =>
-          binding.role === "ADMIN" && binding.user?.email ? [binding.user.email] : [],
-        ),
+        bindings.flatMap(({ role, user }) => {
+          // A personal project is its owner's alone, with overseer access on too (ADR-272).
+          const isTold = workspace ? user?.id === workspace.ownerUserId : role === "ADMIN";
+          return isTold && user?.email ? [user.email] : [];
+        }),
       ),
     ];
     if (emails.length === 0) return emails;
@@ -106,11 +111,11 @@ export class AutomationRunawayService extends AutomationRunawayRepository {
       return await this.input.suppression.filterSuppressed({ projectId, triggerId, emails });
     } catch (error) {
       // Fall OPEN. A suppression list this process cannot read is a reason to
-      // mail an administrator one message they might have muted, not a reason
+      // mail a recipient one message they might have muted, not a reason
       // to leave a runaway automation uncontained and nobody told.
       this.logger.warn(
         { projectId, triggerId, error: error instanceof Error ? error.message : String(error) },
-        "Could not read the automation suppression list; notifying every administrator",
+        "Could not read the automation suppression list; notifying every recipient",
       );
 
       return emails;

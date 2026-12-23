@@ -278,6 +278,22 @@ describe("a route asking several permissions (E2)", () => {
 
       expect(hasApiKeyPermission.mock.calls.map(([input]) => input.permission)).toEqual(asked);
     });
+
+    /** @scenario "PP61c Staying on a page is not a new look" */
+    it("records no look when an open connection asks again", async () => {
+      const { identities, hasApiKeyPermission } = doorsHolding(asked);
+
+      await identities.project.authenticate({
+        request: keyRequest(),
+        permission: asked[0],
+        permissions: asked,
+        recheck: true,
+      });
+
+      expect(hasApiKeyPermission.mock.calls.map(([input]) => input)).toEqual(
+        asked.map((permission) => expect.objectContaining({ permission, recordsLook: false })),
+      );
+    });
   });
 
   describe("given a project key missing the second", () => {

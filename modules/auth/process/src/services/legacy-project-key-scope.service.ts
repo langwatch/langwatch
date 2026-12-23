@@ -114,12 +114,13 @@ export class LegacyProjectKeyScopeService {
     }
   }
 
-  /** The key names nobody, so it is never the owner's: what is closed to the admins is to it. */
+  /** The key names nobody, so it is never an owner's or an overseer's: a personal project is closed
+   *  to it. */
   async #isClosed(project: LegacyKeyProject): Promise<boolean> {
     const closed = await this.authz.findClosedPersonalProjects({
       organizationId: project.organizationId,
       projectIds: [project.id],
-      asker: { type: "organizationAdmins" },
+      asker: { type: "anonymous" },
     });
     return closed.size > 0;
   }

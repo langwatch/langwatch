@@ -132,10 +132,9 @@ each project, named by route parameters:
   organisation admin or someone the reader's team lets read its traces. The preview asks the same (§7),
   so the dialog works for exactly the people who may save it. The door declares one target per route
   today; it is extended to take one per project (§10, package 2).
-- **A personal project is braided out by its owner alone** (ADR-272). While overseer access is off,
-  the door refuses anyone else a braid out of it, and a braid someone else made shows no spans. With it on, an
-  admin may make one, and its spans show to the reader project's members as any braid's do. The right to look inside
-  makes no braid. A braid the owner made shows its spans to the reader project's members either way.
+- **A personal project is braided out by its owner alone** (ADR-272), with overseer access on or off. The
+  door refuses anyone else a braid out of it, and a braid someone else made shows no spans. An overseer may
+  look inside and makes no braid. A braid the owner made shows its spans to the reader project's members.
 - **The ceiling runs on the owner project.** The grant ceiling refuses a braid conferring more on the owner
   than the caller holds there, so a custom role holding `braids:manage` without `traces:view` braids nothing.
 - **Either project's admins may remove a braid.** The remove route declares `braids:manage` at the project
@@ -781,7 +780,7 @@ not operations.
   while the release flag is off too) and pauses braids in the
   trace read, as leaving Enterprise does; on resumes them (§9, "The organisation turns Braids on").
 - v1.25 (2026-12-22, ADR-272: a personal project is private to its owner). A braid out of a personal project
-  works when its owner made it. One anybody else made shows its spans only while overseer access is on
+  works only when its owner made it, with overseer access on or off
   (§2). Such a read leaves its `braided_spans.viewed` row (§8), and no second one. Braids
   between shared projects are unchanged. Spec: `specs/ai-gateway/governance/personal-project-privacy.feature`,
   PP06b, PP06d and PP24c.

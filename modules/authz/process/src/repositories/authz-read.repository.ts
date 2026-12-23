@@ -72,6 +72,7 @@ export type AuthzDatabase = Readonly<{
   grantUsage: FindManyDelegate;
   user: FindManyDelegate;
   group: FindManyDelegate;
+  auditLog: FindFirstDelegate;
 }>;
 
 /** One shared read as the minter needs it: the grant, the member project and its window, and
@@ -200,6 +201,11 @@ export abstract class AuthzReadRepository extends ScopeLineageRepository {
   abstract findApiKeyOwner: (apiKeyId: string) => Promise<ApiKeyOrigin | null>;
   /** What a key is called, for the audit rows that name it; null when the key is unknown. */
   abstract findApiKeyName: (apiKeyId: string) => Promise<string | null>;
+  /** When the newest of these audit rows was written; null when there is none of them. */
+  abstract findNewestAuditRowAt: (input: {
+    organizationId: string;
+    ids: readonly string[];
+  }) => Promise<Instant | null>;
   /**
    * The permission payloads for custom roles the principal's bindings
    * reference, fenced by organization + principal - a role id alone is

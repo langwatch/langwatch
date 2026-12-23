@@ -10,7 +10,6 @@ describe("AuthzModule.isDemoProject", () => {
       demoProjectId: "project_demo",
       demoProjectUserId: undefined,
       demoProjectSlug: undefined,
-      personalProjectsSealedOrganizationIds: [],
     };
     const app = createAuthzTestApp({ config });
 

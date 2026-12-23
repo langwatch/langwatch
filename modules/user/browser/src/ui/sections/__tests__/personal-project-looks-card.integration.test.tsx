@@ -93,19 +93,19 @@ describe("given the owner of a personal project", () => {
   });
 
   /** @scenario "PP60f The card on the owner's own page" */
-  it("says so when nobody has looked", () => {
+  it("says so when no overseer has looked", () => {
     renderCard();
 
-    expect(screen.getByText("Nobody has looked.")).toBeInTheDocument();
+    expect(screen.getByText("No overseer has looked.")).toBeInTheDocument();
   });
 
   /** @scenario "PP60f The card on the owner's own page" */
-  it("never says that nobody has looked when the list cannot be read", () => {
+  it("never says that no overseer has looked when the list cannot be read", () => {
     server.looks = { isError: true, error: new Error("network") };
     renderCard();
 
     expect(screen.getByText(/Couldn't load who looked/)).toBeInTheDocument();
-    expect(screen.queryByText("Nobody has looked.")).toBeNull();
+    expect(screen.queryByText("No overseer has looked.")).toBeNull();
   });
 });
 

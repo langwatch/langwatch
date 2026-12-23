@@ -329,7 +329,12 @@ export const organizationTrpcTransport: TrpcRouterDeclaration<
   .withMiddlewareContext(organizationSessionPersonContext)
   .withPermission(AUDIT_LOG_VIEW)
   .handle(({ app, input, actor }, person) =>
-    app.readAuditLogs(input, callerOf(actor, person)).then(auditLogPageOnWire),
+    app
+      .readAuditLogs(input, {
+        ...callerOf(actor, person),
+        impersonatorId: actor.impersonatorId ?? null,
+      })
+      .then(auditLogPageOnWire),
   )
 
   // On every plan, and not `auditLog:view`: it shows an owner the looks into their own project.

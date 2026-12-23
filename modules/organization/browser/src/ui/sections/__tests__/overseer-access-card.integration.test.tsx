@@ -17,7 +17,7 @@ const NONE: OverseerAccessStatus = { status: "none" };
 
 /** The overseer access procedures as the wire reaches them. */
 const backend = {
-  access: NONE,
+  access: NONE as OverseerAccessStatus,
   isReadFailing: false,
   isAskFailing: false,
   calls: [] as UiProcedureCall[],

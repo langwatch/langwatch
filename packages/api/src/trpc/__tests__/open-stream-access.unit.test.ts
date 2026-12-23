@@ -121,20 +121,27 @@ async function openStream({
     request: new Request("http://api.test/api/sse/feed.watch"),
     signal: reader.signal,
   });
-  const caller = trpc.router.createCaller(context, { signal: reader.signal }) as unknown as {
-    feed: { watch(input: { projectId: string }): Promise<AsyncIterable<unknown>> };
-  };
-  const stream = await caller.feed.watch({ projectId: "olives" });
+  const caller = trpc.router.createCaller(context, { signal: reader.signal });
+  /** The host's router names none of its procedures, so this one is read by its path. */
+  const watch: (input: { projectId: string }) => Promise<AsyncIterable<unknown>> = Reflect.get(
+    Reflect.get(caller, "feed"),
+    "watch",
+  );
+  const stream = await watch({ projectId: "olives" });
   const values = stream[Symbol.asyncIterator]();
 
   /** What the reader's wait came to: `undefined` for as long as it is still waiting. */
   const outcome: { of?: unknown } = {};
+  const awaitNext = async () => {
+    try {
+      outcome.of = await values.next();
+    } catch (error) {
+      outcome.of = { error };
+    }
+  };
   const read = () => {
     outcome.of = undefined;
-    values.next().then(
-      (value) => (outcome.of = value),
-      (error: unknown) => (outcome.of = { error }),
-    );
+    void awaitNext();
 
     return vi.advanceTimersByTimeAsync(0);
   };
@@ -182,6 +189,7 @@ describe("given an open stream whose reader may still look", () => {
 
 describe("given an open stream whose reader may no longer look", () => {
   /** @scenario "PP61 A live stream ends soon after its reader may no longer look" */
+  /** @scenario "PP17 The switch takes effect in seconds" */
   it.each([
     ["overseer access was turned off", "personal-project-private"],
     ["the right was taken away", "no-grant"],

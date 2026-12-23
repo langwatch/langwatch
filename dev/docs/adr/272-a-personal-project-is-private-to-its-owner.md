@@ -16,8 +16,8 @@ decision 9, [ADR-092](092-unified-authorization-engine.md) §3,
 (the screens).
 
 > One line: only its owner sees inside a personal project. One switch per organisation, off by
-> default and held by our operators, makes the organisation's admins overseers of its personal
-> projects. Every look by an overseer is recorded, and some organisations never get it.
+> default and held by our operators, lets the organisation's admins look inside as overseers. They
+> change nothing there, and their looks are recorded.
 
 ## Context
 
@@ -33,21 +33,18 @@ offboarding, erasure requests.
 
 ## Decision
 
-1. **Closed to everyone but the owner.** Unless overseer access is on (decision 5), another person's
-   personal project is closed to people and to keys, whatever role or grant they hold. "Inside"
-   means traces, sessions, prompts, files, charts, evaluations and agents. Spend and request counts
-   are billing data and keep their own permissions.
+1. **Closed to everyone but the owner.** Another person's personal project is closed to people and
+   to keys, whatever role or grant they hold. An overseer may look inside, and only while overseer
+   access is on (decisions 5 and 6). "Inside" means traces, sessions, prompts, files, charts,
+   evaluations and agents. Spend and request counts are billing data and keep their own permissions.
 2. **One place decides.** The permission engine holds the rule, so every person and key meets it. The
    first case that fits decides:
-   1. the owner is let in;
-   2. in a sealed organisation (decision 6), nobody else is;
-   3. where overseer access is on, the right to look answers;
-   4. where it is on, the rule takes nothing away either: every grant counts as it does in a shared
-      project, so an admin, a role on the whole organisation, a direct grant and a key each open what
-      they carry;
-   5. where the owner is not clear, only a grant on that project or its team lets somebody in, for
-      what that grant carries;
-   6. everybody else is refused, a grant on the project or its team included.
+   1. the owner is let in, for all that their grants carry;
+   2. where the owner is not clear, whoever holds a grant on that project or its team counts as the
+      owner, for what that grant carries;
+   3. where overseer access is on, the right to look answers a view;
+   4. where it is on, an admin's own grants answer a view;
+   5. everybody else is refused, whatever grant they hold, and an overseer is refused all but a view.
 
    The owner is the one person the project and its team name between them. When they name nobody, or
    two different people, the owner is not clear, and so it is once the owner's account is erased.
@@ -60,12 +57,18 @@ offboarding, erasure requests.
    from then on, and rotating it back does not undo that. A chain with a deleted key, a cycle or
    more than eight keys above does not count as made by its user.
 
+   One exception is decided: a key made before makers were recorded names neither a maker nor a key
+   it came from. In its own user's project it counts as made by that user, since the record names
+   nobody else and refusing it would lock owners out of their own data. It counts there alone: such a
+   key never looks into somebody else's project by its user's right.
+
    Every grant the owner holds counts in their own project, one on the whole organisation included.
-   In case 5 a grant on the whole organisation opens nothing, for a person or a key. A refusal by this
+   In case 2 a grant on the whole organisation opens nothing, for a person or a key. A refusal by this
    rule carries the reason `personal-project-private`. Code that reads in bulk asks
    the same rule through one shared helper on the authz contract, names the permission it reads with,
-   and never works out "personal" itself. With overseer access on, that helper closes none of the
-   organisation's projects.
+   and never works out "personal" itself. A reader that asks for nobody in particular, such as a
+   webhook, is answered that every personal project is closed. Whatever changes a project asks for its
+   owner instead, and an overseer is never taken for one.
 
 3. **Looking is a right of its own, given by name.** The permission is `personalProjects:view`. It
    counts only in a custom role given directly to a person with a full seat, on the whole
@@ -87,68 +90,88 @@ offboarding, erasure requests.
    `virtualKeys:view`, `virtualKeys:viewOtherPersonal`, `virtualKeys:rotate`, `virtualKeys:delete`,
    `virtualKeys:update`, every `gatewayBudgets` action, `gatewayUsage:view`, `traces:create` and
    `traces:delete`. They open settings, never content. A permission only the organisation confers,
-   such as `organization:view`, is not about the project and is not changed by it. Updating or
-   replacing an agent through `/api/v1/agents` answers with the agent, so it also asks
-   `project:view`, in every project.
+   such as `organization:view`, is not about the project and is not changed by it.
 
    In a closed project, a route that asks one of them and touches content asks a content permission
    too. Creating, updating or replacing an agent, uploading, confirming or deleting a file, pinning a
    trace and changing a Slack connection ask `project:view`. Archiving, restoring or erasing chosen
-   traces asks `traces:view`. Model providers and default models decide where the owner's prompts go,
-   so there they are set only by those the rule lets in. In a shared project, and with overseer access
-   on, the route's own permission is enough. A check lists the routes that ask one of these
+   traces asks `traces:view`. An overseer's look does not answer these, so the routes let in the owner
+   alone, with overseer access on or off. Model providers and default models decide where the owner's
+   prompts go, so there too they are the owner's to set. In a shared project the route's own
+   permission is enough. A check lists the routes that ask one of these
    permissions and fails on a new one.
 
 5. **One switch, off by default, held by our operators.** `personal_projects_overseer` is a system
    flag with rules per organisation. An organisation cannot set it. An admin requests it in Settings.
    - **Off**, the default: only the owner sees inside. An admin, a role on the whole organisation, a
      direct grant and a key with no user are refused, and nobody can be given the right to look.
-     Case 5 of decision 2 says what holds where the owner is not clear.
-   - **On**: the organisation's admins are overseers, every grant counts as it does in a shared
-     project, and an admin can give the right to look to named people. An admin holds the Admin role,
-     or `organization:manage` on the organisation by any grant, direct or through a group. An admin's
-     key, a key with no user and a key in the owner's name that somebody else made count as an
-     admin's look.
+   - **On**: the organisation's admins are overseers, and an admin can give the right to look to named
+     people, who are overseers too. An admin holds the Admin role, or `organization:manage` on the
+     organisation by any grant, direct or through a group. Everybody else is refused as while it is
+     off.
+
+   In both states, case 2 of decision 2 says what holds where the owner is not clear.
 
    A change reaches new requests within seconds, and a page that is already open within five minutes:
    a live stream asks the decision that opened it again about every two minutes, and ends when it is
-   refused. Asking again is no new look. While access cannot be checked, the last answer stands. When
-   the flag cannot be read, a process keeps the last answer it read for that organisation. With none,
-   it counts as off.
+   refused. Before each call to an agent over its open connection, the same question is asked, or was
+   at most two minutes ago, and a refusal closes the connection. Asking again is no new look. While
+   access cannot be checked, the last answer stands. When the flag cannot be read, a process keeps the
+   last answer it read for that organisation. With none, it counts as off.
 
-6. **Some organisations never get overseer access.** `PERSONAL_PROJECTS_SEALED_ORG_IDS` names them in the
-   deployment's settings. It is read first and beats the switch and its environment override:
-   only an owner on record sees inside. Where the owner is not clear nobody does, whatever grant they
-   hold. No screen or route changes it. A process logs how many it holds, never which.
+6. **An overseer looks, and changes nothing.** An overseer is answered the eleven views of decision 3.
+   Creating, changing, sharing, running and deleting are refused, whatever else they hold: share links
+   and pins, saved views, agents, files, model settings, Slack connections, automations and where a
+   gateway key sends its calls. What decision 4 keeps stays theirs.
+
+   A key is an overseer's only when its user is an overseer on record as its maker and as the maker of
+   every key it came from, and it opens no more than it carries. A key with no user, a key somebody
+   else made or rotated and the project's old key are refused.
+
 7. **Every look is recorded, or refused.** An allowed read of what is inside someone else's personal
    project writes one `personal_project.view` audit row per asker, reason, set of projects and five
-   minutes. The reason is `right`, `admin` or `direct-grant` (case 5 of decision 2), taken from the
-   engine's own decision. What grants alone decide in case 4 is not recorded, but for an admin or a
-   key that counts as one. The
-   row names the person, the key, the owner, the projects and the first permission asked, and the
-   staff member when one is acting as that person; a staff access key is named as LangWatch staff. It
-   never holds content or query text. A read through a braid is the exception: ADR-201 §8 records it
-   as `braided_spans.viewed`, per person, staff member, reader and owner, and it adds no row here.
-   If the row cannot be written, the read is refused, but for an admin's in case 4: that goes ahead
-   with a warning in our own logs, so a failing record takes no access away there. Sending traces never
-   waits for it. The browser's own view row and its copy in the security feed stay.
-8. **Whatever gathers from many projects follows the same rule.** For a closed project:
+   minutes. The reason is `right`, `admin` or `direct-grant` (case 2 of decision 2), taken from the
+   engine's own decision. The row names the person, the key, the owner, the projects and the first
+   permission asked, and the staff member when one is acting as that person; a staff access key is
+   named as LangWatch staff. It never holds content or query text. A read through a braid is the
+   exception: ADR-201 §8 records it as `braided_spans.viewed`, per person, staff member, reader and
+   owner, and it adds no row here. If the row cannot be written, the read is refused. With overseer
+   access on, only a look by the right is: an admin's, or one by a direct grant, goes ahead with a
+   warning in our own logs. Sending traces never waits for it. The browser's own view row and its
+   copy in the security feed stay.
+   What goes out by itself to the organisation's own systems, a webhook or a pushed security event, is
+   not recorded: it acts for the organisation, so there is no person or key to name. It therefore
+   carries nothing from inside a personal project, with overseer access off or on.
+8. **Whatever gathers from many projects follows the same rule.** A project closed to the reader is
+   treated so, and to an overseer it is not closed for a look:
    - an aggregate leaves it out when the proof is made, except for its owner (ADR-177);
-   - a braid out of it works only when its owner made it (ADR-201);
    - the agent registry shows the agent's name, its owner and its status, says that its details are
      hidden, and it can still be stopped;
    - the security feed of traces leaves it out;
    - the audit log keeps who, what, when and whether it failed, and blanks the arguments, the before
      and after, and the error text, also where only those details name the project. Its security feed
      leaves the error text out;
-   - only the owner rotates their own key, and an admin can still revoke it;
-   - a member's gateway key can be renamed, budgeted, enabled and disabled, and not pointed elsewhere;
-   - the legacy project key only sends;
-   - emails about its monitors and automations go to the owner;
+   - an automation, an alert or a scheduled report follows whoever was the last to save it. The
+     owner's goes out with overseer access off or on, to every destination the owner chose. One saved
+     by an overseer goes out only while overseer access is on. One saved by anybody else is held in
+     both states. A held one stays as it is and sends nothing until the owner saves it, or, where an
+     overseer saved it, until overseer access is on. Where nobody is on record as saving it, the
+     audit log answers, and after that only an email to the owner's address alone goes out. While the
+     answer cannot be read, nothing is sent and the delivery is tried again
+     ([personal-project-owner-hold.feature](../../../modules/automation/specs/personal-project-owner-hold.feature));
    - only someone a role or grant would otherwise let in is told that the project is private. An
      address that opens nothing for anybody else is answered as one no project has.
 
    With overseer access on or off:
+   - a braid out of it works, and a public link into it opens, only when its owner made it (ADR-201);
+   - only the owner rotates their own key, and an admin can still revoke it;
+   - a member's gateway key can be renamed, budgeted, enabled and disabled, and not pointed elsewhere;
+   - the legacy project key only sends;
+   - an email about a monitor that paused itself quotes the error to the owner alone, and a webhook
+     carries no details of the project's agents, for neither leaves a record of a look;
+   - the email that an automation reached its daily limit goes to the owner alone, and to nobody where
+     no owner is on record
+     ([runaway-automation-containment.feature](../../../specs/automations/runaway-automation-containment.feature));
    - the right to look changes nothing. A route that asks only a view permission and changes a personal
      project, such as running a prompt or saving a view the project shares, asks once more, and the
      right is no answer to that;
@@ -174,16 +197,16 @@ one never removes power. That holds. This rule reads a fact about the project, w
 grant changes it.
 
 **Refusing a look that cannot be recorded** means a slow or failing audit log stops people with the
-right, and a direct grant holder while the switch is off, reading other people's projects. We accept
+right, and a direct grant holder while the switch is off, reading a personal project. We accept
 that. A record that is true only on good days is not a record.
 
 **The switch is ours, not the organisation's.** It costs the organisation a request. In return, no
 single admin can open their colleagues' projects, and a member can be told so.
 
 **One switch, off by default.** Off, the promise to a member needs no footnote. On, it changes one
-thing, who sees inside, and changes it to the rule every other project follows, so there is no third
-kind of access to explain or to test. Off by default means nobody has to act for a project to be
-private, and a switch nobody could read fails to the private side.
+thing: overseers may look inside. Nobody else gains access, so a grant means the same in both
+states. Off by default means nobody has to act for a project to be private, and a switch nobody
+could read fails to the private side.
 
 ## Consequences
 
@@ -191,11 +214,10 @@ private, and a switch nobody could read fails to the private side.
 - A new reader that asks the engine follows the rule with no work. One that reads in bulk must call
   the shared helper. A check on recording lists every reader that asks past the route doors.
 - Support for an admin who cannot see a member's traces starts with the owner, who can share a link.
-- In shared projects too, updating or replacing an agent through `/api/v1/agents` takes
-  `project:view` beside `project:update`. A custom role needs both.
-- A self-hosted operator holds the switch and the list for their own install.
-- While the switch is off, a role on the whole organisation opens every shared project and no personal
-  one. An organisation that relies on it to read personal projects needs overseer access.
+- A self-hosted operator holds the switch for their own install.
+- A role on the whole organisation opens every shared project and no personal one. An organisation
+  whose admins have to read personal projects asks for overseer access.
+- An integration that reads personal projects needs a key an overseer made for themselves.
 
 **What this does not cover.** That a personal project exists, its name, its spend and its request
 counts are not hidden from admins. Copies already sent out, such as exports and emails, are not

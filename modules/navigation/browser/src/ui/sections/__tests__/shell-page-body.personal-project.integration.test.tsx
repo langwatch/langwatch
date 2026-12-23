@@ -103,6 +103,7 @@ describe("given a personal project closed to the reader", () => {
   });
 
   /** @scenario "The page of a closed project says that it is private" */
+  /** @scenario "PP24b Someone refused in a closed organisation is told the project is private" */
   it("says that it is private, with no banner, no view row and no page", () => {
     answer("closed");
     draw();

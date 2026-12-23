@@ -32,7 +32,7 @@ import { MemoryAgentRegistrySettingsRepository } from "../../repositories/memory
 import { MemoryAgentRegistryRepository } from "../../repositories/memory/memory.agent-registry.repository.ts";
 import { MemoryGovernanceRepositories } from "../../repositories/memory/memory.governance.repositories.ts";
 import { GovernancePersonalProjectsService } from "../governance-personal-projects.service.ts";
-import { closedPersonalProjects } from "./personal-projects.fixture.ts";
+import { personalProjectsAuthz } from "./personal-projects.fixture.ts";
 
 const ORG = "org-1";
 const NOW = Temporal.Instant.from("2026-11-13T09:00:00Z");
@@ -146,12 +146,9 @@ function setup({
   /** `project-1` is Olive's personal project, closed to everybody else. */
   isProjectClosed?: boolean;
 } = {}) {
-  const personalProjects = GovernancePersonalProjectsService.create({
-    findClosedPersonalProjects: closedPersonalProjects({
-      personal: { "project-1": ["olive"] },
-      closed: isProjectClosed,
-    }),
-  });
+  const personalProjects = GovernancePersonalProjectsService.create(
+    personalProjectsAuthz({ personal: { "project-1": ["olive"] }, closed: isProjectClosed }),
+  );
   const state: {
     agents: Agent[];
     failAgents: boolean;
@@ -728,8 +725,12 @@ describe("AgentRegistryService", () => {
     }
 
     /** @scenario "PP09c A webhook never carries the details of a closed personal project's agent" */
-    it("pushes its name, owner and status once closed, and nothing of what it does", async () => {
-      const { entry, bodies, feed } = await pushed(true);
+    /** @scenario "PP41c With overseer access on, an overseer reads each of them whole, and a webhook carries none" */
+    it.each([
+      { access: "off", isProjectClosed: true },
+      { access: "on", isProjectClosed: false },
+    ])("pushes name, owner and status alone, with overseer access $access", async (state) => {
+      const { entry, bodies, feed } = await pushed(state.isProjectClosed);
 
       expect(bodies).toHaveLength(2);
       for (const body of bodies) {
@@ -744,13 +745,6 @@ describe("AgentRegistryService", () => {
       // Stored whole: closing hides the details from readers, and is no change to the agent.
       expect(entry.instructions).toContain("heron lands at noon");
       expect(feed.map(({ type }) => type)).toEqual(["governance.agent.registered"]);
-    });
-
-    /** @scenario "PP41c With overseer access on, the registry, its webhooks and the security feed are whole" */
-    it("pushes the whole entry with overseer access on", async () => {
-      const { entry, bodies } = await pushed(false);
-
-      expect(bodies.map(({ agent }) => agent)).toEqual([entry, entry]);
     });
   });
 

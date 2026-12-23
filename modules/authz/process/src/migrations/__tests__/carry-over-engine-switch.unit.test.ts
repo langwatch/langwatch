@@ -18,7 +18,6 @@ async function stepOnFreshAuthz() {
         demoProjectId: undefined,
         demoProjectUserId: undefined,
         demoProjectSlug: undefined,
-        personalProjectsSealedOrganizationIds: [],
       },
     })
     .withStores(memoryStores())

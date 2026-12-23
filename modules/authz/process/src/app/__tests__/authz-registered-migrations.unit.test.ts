@@ -22,7 +22,6 @@ function process() {
         demoProjectId: undefined,
         demoProjectUserId: undefined,
         demoProjectSlug: undefined,
-        personalProjectsSealedOrganizationIds: [],
       },
     })
     .withStores(memoryStores())

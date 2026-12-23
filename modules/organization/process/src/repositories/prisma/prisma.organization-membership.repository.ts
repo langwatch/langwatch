@@ -2785,7 +2785,8 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
         select: { id: true, name: true, email: true },
       }),
       this.prisma.project.findMany({
-        where: { id: { in: projectIds } },
+        // A project may have moved to another organization since, and its name is theirs.
+        where: { id: { in: projectIds }, team: { organizationId } },
         select: { id: true, name: true },
       }),
     ]);

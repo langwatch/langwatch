@@ -7,6 +7,7 @@ export * from "./features/group/group.rest.ts";
 export * from "./features/group/group.responses.ts";
 export * from "./invite.errors.ts";
 export * from "./organization.ts";
+export * from "./audited-projects.ts";
 export * from "./organization-audit.events.ts";
 export * from "./organization-lifecycle.events.ts";
 export * from "./organization-settings.events.ts";

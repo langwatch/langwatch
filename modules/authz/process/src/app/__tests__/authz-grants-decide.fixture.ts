@@ -1,6 +1,6 @@
 /**
- * What grants alone decide on personal projects while overseer access is on (ADR-272): the people,
- * the projects and one table of answers. Every grant counts as it does in a shared project.
+ * Who reads and who changes what is inside while overseer access is on (ADR-272): the people, the
+ * projects and one table of answers. An admin only looks; a direct grant counts with no clear owner.
  */
 import type { AuthzPermission } from "@langwatch/authorization";
 import type { AuthzPrincipalRef } from "@langwatch/authz-contract";
@@ -49,40 +49,40 @@ export const ASKED = { read: "traces:view", write: "prompts:manage" } as const s
 export const ANSWERS: readonly Row[] = [
   { who: "Olive, the owner", principal: user("olive"), read: "+-+-", write: "+-+-" },
   { who: "Otto, whom no record names", principal: user("otto"), read: "-++-", write: "-++-" },
-  { who: "an admin by role", principal: user("adam"), read: "++++", write: "++++" },
-  { who: "an admin through a group", principal: user("gwen"), read: "++++", write: "++++" },
-  { who: "someone given a role on the team", principal: user("tess"), read: "+++-", write: "----" },
+  { who: "an admin by role", principal: user("adam"), read: "++++", write: "---+" },
+  { who: "an admin through a group", principal: user("gwen"), read: "++++", write: "---+" },
+  { who: "someone given a role on the team", principal: user("tess"), read: "-++-", write: "----" },
   {
     who: "someone given a role on the project",
     principal: user("pip"),
-    read: "+++-",
+    read: "-++-",
     write: "----",
   },
   {
     who: "a member whose role is organization-wide",
     principal: user("mia"),
-    read: "++++",
-    write: "++++",
+    read: "---+",
+    write: "---+",
   },
-  { who: "Olive's own key", principal: key("key-olive"), read: "+-+-", write: "+-+-" },
-  { who: "an admin's own key", principal: key("key-adam"), read: "++++", write: "++++" },
+  { who: "Olive's own key", principal: key("key-olive"), read: "+---", write: "+---" },
+  { who: "an admin's own key", principal: key("key-adam"), read: "++++", write: "---+" },
   {
     who: "the own key of someone given a role on the team",
     principal: key("key-tess"),
-    read: "+++-",
+    read: "----",
     write: "----",
   },
   {
     who: "the own key of a member whose role is organization-wide",
     principal: key("key-mia"),
-    read: "++++",
-    write: "++++",
+    read: "---+",
+    write: "---+",
   },
   {
     who: "a key with no user, granted the organization",
     principal: key("key-service"),
-    read: "++++",
-    write: "++++",
+    read: "---+",
+    write: "---+",
   },
   {
     who: "a key with no user, granted the shared project",
@@ -215,14 +215,21 @@ function seededMemory(): AuthzMemoryStore {
     ["key-service", null],
     ["key-shared", null],
   ] as const) {
-    memory.apiKeys.push({ id, organizationId: ORG, name: id, userId, revokedAt: null });
+    memory.apiKeys.push({
+      id,
+      organizationId: ORG,
+      name: id,
+      userId,
+      createdByUserId: userId,
+      revokedAt: null,
+    });
   }
   memory.grants.push(...GRANTS.map(grantRow));
   return memory;
 }
 
 /** The real module over those rows, with overseer access on, or off. */
-export function authzWhereGrantsDecide(state: "on" | "off" = "on"): AuthzModule {
+export function authzOverPlaces(state: "on" | "off" = "on"): AuthzModule {
   const channels = MemoryAuthzChannels.create();
   if (state === "on") {
     channels.flags.release({ flag: PERSONAL_PROJECTS_OVERSEER_FLAG, organizationId: ORG });
@@ -232,7 +239,6 @@ export function authzWhereGrantsDecide(state: "on" | "off" = "on"): AuthzModule 
     demoProjectId: undefined,
     demoProjectUserId: undefined,
     demoProjectSlug: undefined,
-    personalProjectsSealedOrganizationIds: [],
   };
   return AuthzModule.create({
     dependencies: {},

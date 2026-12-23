@@ -313,7 +313,7 @@ type RunFields = Pick<
   | "hasFailed"
   | "source"
 > &
-  Partial<Pick<EnrichedAuditLog, "projects">>;
+  Partial<Pick<EnrichedAuditLog, "projects" | "apiKeyId">>;
 
 /** One feed entry: consecutive entries by the same actor doing the same thing, newest first. */
 export type AuditRun<T> = { id: string; entries: [T, ...T[]] };
@@ -322,6 +322,7 @@ function runKey(log: RunFields): string {
   return JSON.stringify([
     log.userId,
     log.actorUserId,
+    log.apiKeyId ?? null,
     log.action,
     log.targetKind,
     log.targetId,

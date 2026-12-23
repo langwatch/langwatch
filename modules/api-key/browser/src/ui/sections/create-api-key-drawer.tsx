@@ -241,12 +241,10 @@ function ExpirationHint({ chosen, attempted }: { chosen: boolean; attempted: boo
 }
 
 /**
- * Said before the key is made: a key made for somebody else is not their own, so while overseer
- * access is off it opens nothing in their personal project (ADR-272).
+ * Said before the key is made: a key made for somebody else is not their own, so it opens nothing
+ * in their personal project (ADR-272).
  */
-function MemberKeyNote({ organizationId }: { organizationId: string }) {
-  const privacy = apiKeyApi.project.personalPrivacy.useQuery({ organizationId });
-  if (!privacy.data?.areAdminsClosedOut) return null;
+function MemberKeyNote() {
   return (
     <Text as="output" textStyle="caption" color="fg.muted">
       This key won't open their personal project. They can create one themselves.
@@ -255,7 +253,6 @@ function MemberKeyNote({ organizationId }: { organizationId: string }) {
 }
 
 function KeyTypeField({
-  organizationId,
   currentUserId,
   keyType,
   onKeyTypeChange,
@@ -263,7 +260,6 @@ function KeyTypeField({
   onUserChange,
   memberCollection,
 }: {
-  organizationId: string;
   currentUserId: string;
   keyType: "personal" | "service";
   onKeyTypeChange: (next: "personal" | "service") => void;
@@ -314,9 +310,7 @@ function KeyTypeField({
                 ))}
               </Select.Content>
             </Select.Root>
-            {selectedUserId && selectedUserId !== currentUserId && (
-              <MemberKeyNote organizationId={organizationId} />
-            )}
+            {selectedUserId && selectedUserId !== currentUserId && <MemberKeyNote />}
           </VStack>
         )}
         {keyType === "service" && (
@@ -721,7 +715,6 @@ export function CreateApiKeyDrawer({
         {/* Key type — only admins can create service keys */}
         {isAdmin && (
           <KeyTypeField
-            organizationId={organizationId}
             currentUserId={currentUserId}
             keyType={keyType}
             onKeyTypeChange={setKeyType}

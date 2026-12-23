@@ -5,6 +5,7 @@ import type {
   AuthzPrincipalRef,
   CollectedBinding,
 } from "@langwatch/authz-contract";
+import { type Instant, Temporal } from "@langwatch/time";
 
 import { clearOwnerOf, type PersonalOwner } from "../../rules/personal-owner.rules.ts";
 import {
@@ -179,6 +180,19 @@ export class MemoryAuthzReadRepository extends AuthzReadRepository {
 
   findApiKeyName = async (apiKeyId: string): Promise<string | null> =>
     this.memory.apiKeys.find((candidate) => candidate.id === apiKeyId)?.name ?? null;
+
+  findNewestAuditRowAt = async ({
+    organizationId,
+    ids,
+  }: {
+    organizationId: string;
+    ids: readonly string[];
+  }): Promise<Instant | null> => {
+    const [newest] = this.memory.auditLogs
+      .filter((row) => row.organizationId === organizationId && ids.includes(row.id))
+      .toSorted((a, b) => Temporal.Instant.compare(b.createdAt, a.createdAt));
+    return newest?.createdAt ?? null;
+  };
 
   findShareLinks = async ({
     projectId,

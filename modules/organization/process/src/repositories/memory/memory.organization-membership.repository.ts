@@ -1084,16 +1084,29 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
 
     return {
       totalCount: rows.length,
-      auditLogs: page.map((row) => this.enrichedAuditLog(row)),
+      auditLogs: page.map((row) =>
+        this.enrichedAuditLog({ row, organizationId: filters.organizationId }),
+      ),
     };
   }
 
   // -- shared reads ------------------------------------------------------
 
-  private enrichedAuditLog(row: MemoryAuditLogRow): EnrichedAuditLog {
+  private enrichedAuditLog({
+    row,
+    organizationId,
+  }: {
+    row: MemoryAuditLogRow;
+    organizationId: string;
+  }): EnrichedAuditLog {
+    const findProject = (id: string) => {
+      const found = this.memory.projects.get(id);
+      const team = found && this.memory.teams.get(found.teamId);
+      return team?.organizationId === organizationId ? found : undefined;
+    };
     const isGateway = row.action.startsWith("gateway.");
     const user = row.userId ? this.memory.users.get(row.userId) : undefined;
-    const project = row.projectId ? this.memory.projects.get(row.projectId) : undefined;
+    const project = row.projectId ? findProject(row.projectId) : undefined;
     const actorUserId =
       row.actorUserId ??
       auditImpersonationMetadataSchema.safeParse(row.metadata).data?.impersonatorId ??
@@ -1113,7 +1126,7 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
       args: isGateway ? { before: row.before, after: row.after } : row.args,
       user: user ? { id: user.id, name: user.name, email: user.email } : null,
       project: project ? { id: project.id, name: project.name } : null,
-      ...auditLookProjects({ row, findName: (id) => this.memory.projects.get(id)?.name }),
+      ...auditLookProjects({ row, findName: (id) => findProject(id)?.name }),
       source: isGateway ? "gateway" : "platform",
       targetKind: row.targetKind,
       targetId: row.targetId,

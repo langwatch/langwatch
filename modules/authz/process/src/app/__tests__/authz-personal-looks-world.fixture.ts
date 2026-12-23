@@ -124,7 +124,7 @@ export function memoryRows(): Rows {
 
 function postgresRows(databaseUrl: string): Rows {
   const prisma = new PrismaClient({
-    adapter: PrismaDriverAdapterService.create().create(databaseUrl).adapter,
+    adapter: PrismaDriverAdapterService.create().createOwnedAdapter(databaseUrl),
   });
   const { epoch, lineageEpochs, sessionVersions } = repositoriesOver(AuthzMemoryStore.create());
   const organizationIds: string[] = [];
@@ -350,6 +350,15 @@ export async function personalLooksWorld(rows: Rows) {
       scopeId: teamOf(projectId),
     });
   }
+  for (const principalId of [ids.serviceKey, ids.staffKey]) {
+    await grant({
+      principalType: "API_KEY",
+      principalId,
+      roleKey: "viewer",
+      scopeType: "TEAM",
+      scopeId: teamOf(ids.nobodys),
+    });
+  }
   const sharedInto = (
     readerProjectId: string,
     projectId: string,
@@ -404,7 +413,6 @@ export async function personalLooksWorld(rows: Rows) {
         demoProjectId: undefined,
         demoProjectUserId: undefined,
         demoProjectSlug: undefined,
-        personalProjectsSealedOrganizationIds: [],
       },
       resources: { own: () => void 0, ownService: () => void 0 },
       secrets: createApiFixture<AuthzSetup["secrets"]>({}, "AuthzSecrets"),
@@ -510,7 +518,7 @@ export async function personalLooksWorld(rows: Rows) {
         projectId,
         permission,
       });
-      return proof.grants.map((each) => each.projectId);
+      return proof.grants.flatMap((each) => each.projectId ?? []);
     },
     /** A REST read by a key: a person's key is minted in their name, and names itself. */
     readByKey: async (
@@ -532,7 +540,7 @@ export async function personalLooksWorld(rows: Rows) {
         projectId,
         apiKeyId: key.id,
       });
-      return proof.grants.map((each) => each.projectId);
+      return proof.grants.flatMap((each) => each.projectId ?? []);
     },
     /** What an aggregate, or a braided project, may read for a person: the grants of one proof. */
     grantsFor: async (

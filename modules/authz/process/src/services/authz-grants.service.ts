@@ -50,6 +50,7 @@ import {
 import { nowInstant } from "@langwatch/time";
 
 import type { AuthzCompatibilityLedger } from "../app/authz.app.ts";
+import type { AuthzBraidLockRepository } from "../repositories/authz-braid-lock.repository.ts";
 import type { AuthzEpochRepository } from "../repositories/authz-epoch.repository.ts";
 import type {
   AuthzGrantRepository,
@@ -57,6 +58,7 @@ import type {
 } from "../repositories/authz-grant.repository.ts";
 import type { AuthzManagedGrantRepository } from "../repositories/authz-managed-grant.repository.ts";
 import type { AuthzOrganizationPolicyRepository } from "../repositories/authz-organization-policy.repository.ts";
+import { storedRole } from "../rules/grant-wire.rules.ts";
 import {
   RESOURCE_SCOPE_REJECTION,
   SCOPE_TYPE_FOR_REF,
@@ -92,6 +94,8 @@ type AuthzGrantsServiceOptions = {
   /** The permission side's reads the writer's guards need (escalation, limit, last admin). */
   permissions: AuthzGrantWriterPermissions;
   arePersonalProjectsOpen?: ArePersonalProjectsOpen | undefined;
+  /** Absent only where one caller writes at a time: the app always names it. */
+  roleLocks?: Pick<AuthzBraidLockRepository, "withRoleLocks">;
   /** Absent where nothing offboards; an unconnected notice refuses loudly when one does. */
   offboarded?: AuthzMemberOffboardedNotice;
   /** The organisation's settings the offboarding proof's collector reads (ADR-201 §2). */
@@ -163,7 +167,19 @@ export class AuthzGrantsService extends AuthzGrantsServiceContract {
   }
 
   /** INSERT (who, role, where) — visible on the next check. */
-  async attach({
+  attach(input: AuthzAttachGrantRequest): Promise<{ bindingId: string }> {
+    const { who, role, where } = input;
+    return this.withRolesHeld({
+      roleIds: [
+        who.type === "user" && where.type === "organization" && "customRoleId" in role
+          ? role.customRoleId
+          : null,
+      ],
+      write: () => this.attachHeld(input),
+    });
+  }
+
+  private async attachHeld({
     actor,
     who,
     role,
@@ -219,7 +235,20 @@ export class AuthzGrantsService extends AuthzGrantsServiceContract {
   }
 
   /** UPDATE the row's role — visible on the next check. */
-  async update({ actor, bindingId, organizationId, role }: AuthzUpdateGrantInput): Promise<void> {
+  update(input: AuthzUpdateGrantInput): Promise<void> {
+    const { role } = input;
+    return this.withRolesHeld({
+      roleIds: ["customRoleId" in role ? role.customRoleId : null],
+      write: () => this.updateHeld(input),
+    });
+  }
+
+  private async updateHeld({
+    actor,
+    bindingId,
+    organizationId,
+    role,
+  }: AuthzUpdateGrantInput): Promise<void> {
     const { repository } = this.options;
     await this.guards.assertBindingInOrganization({ bindingId, organizationId });
     await this.guards.assertRoleUsable({ role, organizationId });
@@ -262,7 +291,15 @@ export class AuthzGrantsService extends AuthzGrantsServiceContract {
    * narrower one — never a second binding fighting the first. The
    * repository runs the delete and the create as one transaction.
    */
-  async replace({
+  replace(input: AuthzReplaceGrantRequest): Promise<{ bindingId: string }> {
+    const { role } = input;
+    return this.withRolesHeld({
+      roleIds: ["customRoleId" in role ? role.customRoleId : null],
+      write: () => this.replaceHeld(input),
+    });
+  }
+
+  private async replaceHeld({
     actor,
     who,
     from,
@@ -350,7 +387,16 @@ export class AuthzGrantsService extends AuthzGrantsServiceContract {
     await this.options.epoch.bump({ organizationId });
   }
 
-  async attachBindings({
+  attachBindings(args: AuthzAttachBindingsInput): Promise<AuthzAttachBindingsOutput> {
+    return this.withRolesHeld({
+      roleIds: args.bindings.map(({ principal, scopeType, customRoleId }) =>
+        "userId" in principal && scopeType === "ORGANIZATION" ? customRoleId : null,
+      ),
+      write: () => this.attachBindingsHeld(args),
+    });
+  }
+
+  private async attachBindingsHeld({
     caller,
     ...args
   }: AuthzAttachBindingsInput): Promise<AuthzAttachBindingsOutput> {
@@ -400,8 +446,13 @@ export class AuthzGrantsService extends AuthzGrantsServiceContract {
     this.options.ledger.revokeSharedProjectGrants(args);
 
   async changeBindingRole({ caller, ...args }: AuthzChangeBindingRoleInput): Promise<void> {
-    await this.bindingWriter.assertRoleChangeWithinCaller({ ...args, caller });
-    return this.options.ledger.changeBindingRole(args);
+    return this.withRolesHeld({
+      roleIds: [args.customRoleId],
+      write: async () => {
+        await this.bindingWriter.assertRoleChangeWithinCaller({ ...args, caller });
+        return this.options.ledger.changeBindingRole(args);
+      },
+    });
   }
 
   async revokeBindings(args: AuthzRevokeBindingsInput): Promise<void> {
@@ -431,8 +482,12 @@ export class AuthzGrantsService extends AuthzGrantsServiceContract {
     return this.options.ledger.offboardMember(args);
   }
 
+  /** The ledger refuses an edit that moves the right to look while somebody holds the role. */
   async defineRole(args: AuthzDefineRoleInput): Promise<void> {
-    return this.options.ledger.defineRole(args);
+    return this.withRolesHeld({
+      roleIds: [args.kind === "custom" ? args.roleId : null],
+      write: () => this.options.ledger.defineRole(args),
+    });
   }
 
   async deleteRole(args: AuthzDeleteRoleInput): Promise<void> {
@@ -440,11 +495,17 @@ export class AuthzGrantsService extends AuthzGrantsServiceContract {
   }
 
   createBinding(args: AuthzCreateBindingInput): Promise<AuthzCreateBindingOutput> {
-    return this.bindingWriter.create(args);
+    return this.withRolesHeld({
+      roleIds: [args.userId && args.scopeType === "ORGANIZATION" ? args.customRoleId : null],
+      write: () => this.bindingWriter.create(args),
+    });
   }
 
   updateBinding(args: AuthzUpdateBindingInput): Promise<AuthzCreateBindingOutput> {
-    return this.bindingWriter.update(args);
+    return this.withRolesHeld({
+      roleIds: [args.customRoleId],
+      write: () => this.bindingWriter.update(args),
+    });
   }
 
   deleteBinding(args: AuthzDeleteBindingInput): Promise<AuthzBindingMutationSuccess> {
@@ -452,7 +513,12 @@ export class AuthzGrantsService extends AuthzGrantsServiceContract {
   }
 
   applyMemberBindings(args: AuthzApplyMemberBindingsInput): Promise<AuthzBindingMutationSuccess> {
-    return this.bindingWriter.applyMemberBindings(args);
+    return this.withRolesHeld({
+      roleIds: args.bindingsToCreate.map(({ scopeType, customRoleId }) =>
+        scopeType === "ORGANIZATION" ? customRoleId : null,
+      ),
+      write: () => this.bindingWriter.applyMemberBindings(args),
+    });
   }
 
   listGrants(args: AuthzListGrantsInput): Promise<GrantPage> {
@@ -464,15 +530,36 @@ export class AuthzGrantsService extends AuthzGrantsServiceContract {
   }
 
   createGrant(args: AuthzCreateGrantInput): Promise<Grant> {
-    return this.grantManagement.create(args);
+    const { principal, scope, roleId } = args.grant;
+    const isPersonsOrganizationWide = principal.type === "user" && scope.type === "organization";
+    return this.withRolesHeld({
+      roleIds: [isPersonsOrganizationWide ? storedRole(roleId).customRoleId : null],
+      write: () => this.grantManagement.create(args),
+    });
   }
 
   changeGrantRole(args: AuthzChangeGrantRoleInput): Promise<Grant> {
-    return this.grantManagement.changeRole(args);
+    return this.withRolesHeld({
+      roleIds: [storedRole(args.roleId).customRoleId],
+      write: () => this.grantManagement.changeRole(args),
+    });
   }
 
   revokeGrant(args: AuthzRevokeGrantByIdInput): Promise<GrantRevoked> {
     return this.grantManagement.revoke(args);
+  }
+
+  /** Runs a write with no edit of these custom roles beside it; built-in roles need no hold. */
+  private withRolesHeld<T>({
+    roleIds,
+    write,
+  }: {
+    roleIds: readonly (string | null | undefined)[];
+    write: () => Promise<T>;
+  }): Promise<T> {
+    const held = roleIds.flatMap((roleId) => (roleId ? [roleId] : []));
+    if (held.length === 0 || !this.options.roleLocks) return write();
+    return this.options.roleLocks.withRoleLocks({ roleIds: held, write });
   }
 
   private nowMs(): number {

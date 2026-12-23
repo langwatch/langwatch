@@ -91,6 +91,7 @@ import {
   type ExactInputPermission,
   type InputPermission,
 } from "../access/input-permission.ts";
+import { isHandledRefusal } from "../access/open-access.ts";
 import { promoteStoreFailure } from "../errors.ts";
 import type { ApiHandlerArguments } from "../handler-arguments.ts";
 import { declaredPath } from "../output-issue-path.ts";
@@ -2097,7 +2098,7 @@ async function resolveContexts<TContext extends object>({
 function isRefusal(failure: unknown): boolean {
   if (failure instanceof TRPCError) return failure.code === "UNAUTHORIZED";
 
-  return failure instanceof HandledError && (failure.httpStatus ?? 500) < 500;
+  return isHandledRefusal(failure);
 }
 
 /**

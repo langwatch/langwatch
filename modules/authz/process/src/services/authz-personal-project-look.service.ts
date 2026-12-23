@@ -54,7 +54,7 @@ type LookForOneReason = Omit<PersonalProjectLookTaken, "principal"> &
 
 type AuthzPersonalProjectLookOptions = Readonly<{
   auditTrail: AuthzAuditTrailRepository;
-  keys: Pick<AuthzReadRepository, "findApiKeyName">;
+  reads: Pick<AuthzReadRepository, "findApiKeyName" | "findNewestAuditRowAt">;
   now?: () => number;
   logger?: Pick<Logger, "warn" | "error">;
 }>;
@@ -62,7 +62,7 @@ type AuthzPersonalProjectLookOptions = Readonly<{
 /**
  * ADR-272, decision 7: a look inside someone else's personal project writes one audit row per
  * asker, reason, staff member, set of projects and window, awaited before the answer is given. The
- * row id carries the window it falls in, so other processes write the same row.
+ * row id carries its slot of time, so a look finds the row another process wrote for it.
  */
 export class AuthzPersonalProjectLookService {
   static create({
@@ -137,7 +137,12 @@ export class AuthzPersonalProjectLookService {
   private async recordOnce(look: LookForOneReason): Promise<boolean> {
     const key = windowKeyOf(look);
     try {
-      await this.window.once({ key, send: () => this.write({ look, key }) });
+      let recordedAtMs: number | undefined;
+      const send = async () => {
+        recordedAtMs = await this.write({ look, key });
+      };
+      await this.window.once({ key, send });
+      if (recordedAtMs !== undefined) this.window.noteSince({ key, sinceMs: recordedAtMs });
       return true;
     } catch (error) {
       const { because, organizationId, permission } = look;
@@ -151,16 +156,26 @@ export class AuthzPersonalProjectLookService {
     }
   }
 
-  private async write({ look, key }: { look: LookForOneReason; key: string }): Promise<void> {
+  /** When the look's row was written: now, or up to a window ago by another process. */
+  private async write({ look, key }: { look: LookForOneReason; key: string }): Promise<number> {
     const { principal, opened, because, permission, organizationId, impersonatorId } = look;
+    const now = this.deps.now();
+    const slot = Math.floor(now / READ_AUDIT_WINDOW_MS);
+    const idIn = (index: number) => `authz-personal-project-view-${key}-${index}`;
+    const written = await this.deps.reads.findNewestAuditRowAt({
+      organizationId,
+      ids: [idIn(slot), idIn(slot - 1)],
+    });
+    if (written && now - written.epochMilliseconds < READ_AUDIT_WINDOW_MS) {
+      return written.epochMilliseconds;
+    }
     const projectIds = idsOf(opened, "project");
     const teamIds = idsOf(opened, "team");
     const ownerUserIds = [
       ...new Set(opened.flatMap(({ ownerUserId }) => (ownerUserId === null ? [] : [ownerUserId]))),
     ].toSorted();
-    const now = this.deps.now();
     await this.deps.auditTrail.insert({
-      id: `authz-personal-project-view-${key}-${Math.floor(now / READ_AUDIT_WINDOW_MS)}`,
+      id: idIn(slot),
       createdAt: Temporal.Instant.fromEpochMilliseconds(now),
       userId: auditUserIdOf(look),
       organizationId,
@@ -176,6 +191,7 @@ export class AuthzPersonalProjectLookService {
         ...(principal.type === "apiKey" ? await this.keyFactsOf(look) : {}),
       },
     });
+    return now;
   }
 
   /** The key a row names; a staff access key goes under our one label, never its approver's. */
@@ -183,7 +199,7 @@ export class AuthzPersonalProjectLookService {
     principal: { id: apiKeyId },
     keyOrigin,
   }: LookForOneReason): Promise<Record<string, string>> {
-    const name = await this.deps.keys.findApiKeyName(apiKeyId);
+    const name = await this.deps.reads.findApiKeyName(apiKeyId);
     const facts = { channel: "api", apiKeyId };
     if (name === null) return facts;
     const isStaffKey = isStaffAccessApiKey({ name, isSystemManaged: keyOrigin?.isSystemManaged });

@@ -107,7 +107,7 @@ export class AuthzEngine {
   }: {
     keyGrants: CollectedGrants;
     ownerGrants: CollectedGrants | null;
-    /** Omitted, a key never counts as the owner's or an admin's: at most its grants decide. */
+    /** Omitted, a key never counts as the owner's or an overseer's. */
     keyOrigin?: ApiKeyOrigin | null;
     permission: string;
     scope: AuthzScopeRef;
@@ -219,7 +219,7 @@ export class AuthzEngine {
 }
 
 /** Names what opened a personal project. Not a look: a shared trace, which is the owner's own
- *  doing, the demo project, and what grants alone decide while overseer access is on. */
+ *  doing, and the demo project. */
 function withPersonalProjectLook({
   decision,
   access,
@@ -230,7 +230,7 @@ function withPersonalProjectLook({
   ownerUserId: string | null;
 }): AuthzDecision {
   const isLook = decision.via === "binding" || decision.via === "personal-project-right";
-  if (!isLook || access === null || access === "closed" || access === "grant") return decision;
+  if (!isLook || access === null || access === "closed") return decision;
   const personalProjectLook: PersonalProjectLook = { ownerUserId, because: access };
   return { ...decision, personalProjectLook };
 }

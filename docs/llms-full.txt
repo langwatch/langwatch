@@ -7665,7 +7665,7 @@ Each resource needs its own permission on the key:
 | Cache rules | `gatewayCacheRules:view` | `gatewayCacheRules:create`, `gatewayCacheRules:update`, `gatewayCacheRules:delete` |
 | Spend | `gatewaySpend:view` | `gatewaySpend:manage` |
 
-A legacy project key passes every check. A scoped API key is checked against its role bindings.
+A legacy project key passes every check, but not in a personal project: there it only sends data, unless [overseer access](/platform/rbac#overseer-access) is on. A scoped API key is checked against its role bindings.
 
 ## Paging
 
@@ -22602,7 +22602,9 @@ What you can't do:
 
 What is inside your Personal Workspace, such as traces, prompts, datasets and evaluations, is private to you. [Privacy](/coding-agents/privacy#who-else-can-look-inside-your-personal-project) lists who else can look, and when a look is recorded. Being an administrator is enough only where LangWatch has turned on [overseer access](/platform/rbac#overseer-access) for your organization.
 
-Other members are not told that your Personal Workspace exists. It is not in their pickers, their team list or their workspace switcher, and its address answers them as an address that does not exist.
+Most other members are not told that your Personal Workspace exists. It is not in their pickers, their team list or their workspace switcher, and its address answers them as an address that does not exist.
+
+Some members do learn that it exists. Someone who has a role or access that would open it if it were a shared project, but who may not look inside, reads "This project is private" at its address. People who can read the Governance pages find each member's workspace named there.
 
 Administrators can tell that it exists, for example from the audit log, the budgets list and the members table. They also see its spend and request counts, because those are billing data. None of that opens what is inside.
 
@@ -32837,13 +32839,14 @@ Nobody else in your organization can look inside your personal project, administ
 
 With overseer access on, someone else can look inside in these cases:
 
-- **They are an administrator.** The same goes for API keys that belong to an administrator, or to nobody.
-- **An administrator named them.** An administrator can give a [separate permission](/platform/rbac#naming-an-overseer) to one person at a time, by name. No built-in role includes it, Admin included. It lets that person look, and nothing more.
-- **They have a role or access that covers your project.** It opens your project as it would a shared one, for what it allows.
+- **They are an administrator.** The same goes for an API key that an administrator made for themselves.
+- **An administrator named them.** An administrator can give a [separate permission](/platform/rbac#naming-an-overseer) to one person at a time, by name. No built-in role includes it, Admin included. It lets that person look, and no more than that.
 
-Some organizations never get overseer access. While it is off, access given to a project itself, or to its team, counts only where our records do not clearly name one owner for the project.
+They can look, and that is all. Only you can change, create, share or delete what is inside. An administrator can still manage the project from outside, such as its budget and how long it keeps data.
 
-In the first two cases each look is recorded in your organization's [audit log](/platform/audit-log): who looked, when, and whose project it was. When LangWatch support looks while acting as a member, the record names both.
+No other role or access opens your project. Access given to a project itself, or to its team, counts only where our records do not clearly name one owner for the project.
+
+Looks are recorded in your organization's [audit log](/platform/audit-log): who looked, when, and whose project it was. When LangWatch support looks while acting as a member, the record names both.
 
 An administrator who looks in the app also sees a banner saying that this is not their data.
 
@@ -74102,7 +74105,8 @@ LangWatch writes a row for:
 - Every LangWatch AI Gateway change: virtual keys, budgets, cache rules and guardrails, including the state before and after the change.
 - Every call to the management API on members, invites, SCIM tokens and API keys.
 - Support impersonation, with the impersonating operator recorded on the row.
-- Looks into someone else's personal project by an [overseer](/platform/rbac#overseer-access), as `personal_project.view`: an organization admin, an API key that belongs to an admin or to nobody, or someone given the permission to view personal projects. A look with an API key in the owner's name that somebody else made or rotated is logged too. While overseer access is off, a look into a project with no clear owner, through access given directly to it or its team, is logged.
+- Looks into someone else's personal project by an [overseer](/platform/rbac#overseer-access), as `personal_project.view`: an organization admin, someone given the permission to view personal projects, or an API key one of them made for themselves.
+- Looks into a project with no clear owner, through access given directly to it or its team.
 
 Sign-ins are not logged. Other reads of product data (opening a trace, running a search) are not logged.
 
@@ -75370,9 +75374,9 @@ custom team role keeps the Admin access.
 
 ### Looking inside personal projects
 
-A personal project is private to its owner. Unless [overseer access](#overseer-access) is on, nobody else in the organization can see inside it, organization admins included. When a project has no clear owner, people given access directly to that project or its team can see inside, as far as that access allows.
+A personal project is private to its owner. Unless [overseer access](#overseer-access) is on, nobody else in the organization can see inside it, organization admins included. When a project has no clear owner, people given access directly to that project or its team count as its owner, as far as that access allows.
 
-An API key counts as the owner's when the owner made it and nobody else has rotated it. Every key reads only what its own permissions allow.
+An API key counts as the owner's when the owner made it and every key it was made through, and nobody else has rotated any of them. An older key with no maker on record counts too. Every key reads only what its own permissions allow.
 
 #### Overseer access
 
@@ -75380,10 +75384,11 @@ An organization can have overseer access, which makes its organization admins th
 
 With overseer access on:
 
-- Organization admins can look inside personal projects, and so can API keys that belong to an admin or to nobody.
-- Other roles and access count in a personal project as they do in any other project: a custom role held on the whole organization, or access given to the project or its team.
-- An organization admin can name other overseers, by giving them `personalProjects:view`.
-- Every look by an overseer is in the [audit log](/platform/audit-log).
+- Organization admins can look inside personal projects. They cannot change, create, share, run or delete what is inside.
+- An organization admin can name other overseers, by giving them `personalProjects:view`. They can look, and no more than that.
+- An API key looks inside for an overseer only when that person made the key and every key it was made through, and nobody else has rotated any of them.
+- Every other role, access or API key stays refused, as while overseer access is off.
+- Looks by an overseer are recorded in the [audit log](/platform/audit-log). If a look cannot be recorded, a named overseer is refused, and an organization admin can still look.
 
 #### Naming an overseer
 
@@ -75391,7 +75396,7 @@ With overseer access on:
 
 No built-in role has this permission, Admin included, and `manage` on another resource never brings it. Add it to a custom role, then give that role directly to a person with a full seat, at organization scope. It does not count through a group, or on a team or a project.
 
-`personalProjects:view` cannot be put on an API key, and Langy cannot use it. An API key uses its owner's permission to look only when that person made the key and nobody else has rotated it.
+`personalProjects:view` cannot be put on an API key, and Langy cannot use it. An API key uses its owner's permission to look only when that person made the key and every key it was made through, and nobody else has rotated any of them.
 
 Someone with `organization:manage` can give it, themselves included. They must be signed in as themselves: an API key cannot give it. Anyone with `organization:manage`, API keys included, can take it away at any time. You cannot add it to a role, or remove it from one, while somebody holds that role.
 

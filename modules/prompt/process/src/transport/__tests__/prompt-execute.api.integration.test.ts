@@ -224,6 +224,7 @@ describe(`POST ${PROMPT_EXECUTE_ENDPOINT}`, () => {
 
   describe("when the caller may look inside a personal project and no more", () => {
     /** @scenario "PP55 The right looks inside and changes nothing" */
+    /** @scenario "PP55b With overseer access on, an overseer looks and changes none of these" */
     it("refuses the run before it counts one or opens one", async () => {
       const { execute, contentAsked, rateLimiterCheck, postEvent } = buildApi({
         isOnlyLooking: true,
@@ -237,6 +238,20 @@ describe(`POST ${PROMPT_EXECUTE_ENDPOINT}`, () => {
       ]);
       expect(rateLimiterCheck).not.toHaveBeenCalled();
       expect(postEvent).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the caller owns the personal project", () => {
+    /** @scenario "PP55b With overseer access on, an overseer looks and changes none of these" */
+    it("asks whether they may change it, then runs the prompt", async () => {
+      const { execute, contentAsked, postEvent } = buildApi();
+
+      const response = await execute();
+
+      expect(response.status).toBe(200);
+      await response.text();
+      expect(contentAsked).toHaveLength(1);
+      expect(postEvent).toHaveBeenCalledTimes(1);
     });
   });
 

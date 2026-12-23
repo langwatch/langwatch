@@ -89,8 +89,7 @@ const decide = (userId: string, permission: AuthzPermission, projectId: string) 
     ownerGrants: null,
     permission,
     scope: scopeOf(projectId),
-    personalProject:
-      projectId === PERSONAL.id ? { ownerUserId: B, isSealed: false, isOpen: false } : null,
+    personalProject: projectId === PERSONAL.id ? { ownerUserId: B, isOpen: false } : null,
   });
 
 /** The real app; its authz peer answers through the real engine alone. */

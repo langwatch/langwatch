@@ -9,7 +9,7 @@ type AuthzContentPermissionOptions = {
 
 /**
  * The question of a route that changes what is inside a personal project while its own permission
- * only runs the project, or only looks (ADR-272, decision 4). The right to look never answers it.
+ * only runs the project, or only looks (ADR-272, decision 4). Overseers look, so none passes it.
  */
 export class AuthzContentPermissionService {
   static create(options: AuthzContentPermissionOptions): AuthzContentPermissionService {
@@ -31,7 +31,6 @@ export class AuthzContentPermissionService {
     if (!personalProject) return;
 
     if (principal === null) {
-      if (personalProject.isOpen) return;
       throw new PermissionDeniedError({
         permission,
         scope,
@@ -44,7 +43,6 @@ export class AuthzContentPermissionService {
       principal,
       permission,
     });
-    if (change === null) return;
     // The check records a look, so it is asked only for someone who is let through.
     const { allowed, denialReason } = change.allowed
       ? await permissions.checkByIds({ principal, permission, projectId })

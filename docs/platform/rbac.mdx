@@ -218,9 +218,9 @@ custom team role keeps the Admin access.
 
 ### Looking inside personal projects
 
-A personal project is private to its owner. Unless [overseer access](#overseer-access) is on, nobody else in the organization can see inside it, organization admins included. When a project has no clear owner, people given access directly to that project or its team can see inside, as far as that access allows.
+A personal project is private to its owner. Unless [overseer access](#overseer-access) is on, nobody else in the organization can see inside it, organization admins included. When a project has no clear owner, people given access directly to that project or its team count as its owner, as far as that access allows.
 
-An API key counts as the owner's when the owner made it and nobody else has rotated it. Every key reads only what its own permissions allow.
+An API key counts as the owner's when the owner made it and every key it was made through, and nobody else has rotated any of them. An older key with no maker on record counts too. Every key reads only what its own permissions allow.
 
 #### Overseer access
 
@@ -228,10 +228,11 @@ An organization can have overseer access, which makes its organization admins th
 
 With overseer access on:
 
-- Organization admins can look inside personal projects, and so can API keys that belong to an admin or to nobody.
-- Other roles and access count in a personal project as they do in any other project: a custom role held on the whole organization, or access given to the project or its team.
-- An organization admin can name other overseers, by giving them `personalProjects:view`.
-- Every look by an overseer is in the [audit log](/platform/audit-log).
+- Organization admins can look inside personal projects. They cannot change, create, share, run or delete what is inside.
+- An organization admin can name other overseers, by giving them `personalProjects:view`. They can look, and no more than that.
+- An API key looks inside for an overseer only when that person made the key and every key it was made through, and nobody else has rotated any of them.
+- Every other role, access or API key stays refused, as while overseer access is off.
+- Looks by an overseer are recorded in the [audit log](/platform/audit-log). If a look cannot be recorded, a named overseer is refused, and an organization admin can still look.
 
 #### Naming an overseer
 
@@ -239,7 +240,7 @@ With overseer access on:
 
 No built-in role has this permission, Admin included, and `manage` on another resource never brings it. Add it to a custom role, then give that role directly to a person with a full seat, at organization scope. It does not count through a group, or on a team or a project.
 
-`personalProjects:view` cannot be put on an API key, and Langy cannot use it. An API key uses its owner's permission to look only when that person made the key and nobody else has rotated it.
+`personalProjects:view` cannot be put on an API key, and Langy cannot use it. An API key uses its owner's permission to look only when that person made the key and every key it was made through, and nobody else has rotated any of them.
 
 Someone with `organization:manage` can give it, themselves included. They must be signed in as themselves: an API key cannot give it. Anyone with `organization:manage`, API keys included, can take it away at any time. You cannot add it to a role, or remove it from one, while somebody holds that role.
 

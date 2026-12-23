@@ -351,7 +351,7 @@ describe("given somebody writing a new role", () => {
 describe("given the right to look inside personal projects", () => {
   const LINE = "access-level-personalProjects";
   const WORDS =
-    "Look inside other people's personal projects. Works only while overseer access is on for your organization. Every look is recorded.";
+    "Look inside other people's personal projects. Works only while overseer access is on for your organization. Looks are recorded in the audit log.";
   /** The levels a screen reader hears as chosen on that line. */
   const chosen = () =>
     within(screen.getByTestId(LINE))
@@ -423,7 +423,7 @@ describe("given the right to look inside personal projects", () => {
     });
 
     /** @scenario PP31 The role editor offers the right only where it can be given */
-    it("offers one switch that says every look is recorded, off beside full Projects", async () => {
+    it("offers one switch that says looks are recorded, off beside full Projects", async () => {
       state.viewing = { isOpen: true };
       renderDialog();
 

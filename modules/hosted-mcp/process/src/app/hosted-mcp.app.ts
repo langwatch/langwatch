@@ -40,7 +40,7 @@ type HostedMcpDependencies = Readonly<{
 type HostedMcpDependenciesMap = Readonly<{
   /** Resolves the project an MCP bearer belongs to, without this module reading its tables. */
   projects: typeof ProjectApi;
-  /** Re-checks the grant an OAuth bearer was minted from. */
+  /** Re-checks the grant an OAuth bearer was minted from, and says what is closed to a legacy key. */
   authorization: typeof AuthzApi;
   /** Issues and reads the access and refresh tokens an MCP sign-in answers. */
   sessions: typeof AuthApi;
@@ -115,6 +115,7 @@ export class HostedMcpModule implements HostedMcpApiContract, McpAuthorizeApi {
         repositories,
         projects: ProjectMcpProjectLookupService.create({
           projects: dependencies.projects,
+          authorization,
           featureFlags: dependencies.featureFlags,
         }),
         grants: AuthzMcpSessionGrantService.create({ authorization: dependencies.authorization }),

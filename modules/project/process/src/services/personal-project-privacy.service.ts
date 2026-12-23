@@ -56,8 +56,6 @@ export class PersonalProjectPrivacyService {
       organizationId,
     });
     const said = { areAdminsClosedOut: !isOpen };
-    if (isOpen) return { ...said, isClosed: false };
-
     const askedId = projectId ?? (await this.findIdAt({ organizationId, projectSlug }));
     const closedId =
       askedId && (await this.findClosedId({ organizationId, projectId: askedId, by }));

@@ -48,7 +48,7 @@ function decodeCursor(cursor: string): RegistryEntryPosition {
 
 type AgentRegistryReadsDependencies = {
   registry: AgentRegistryRepository;
-  personalProjects: Pick<GovernancePersonalProjectsService, "findClosedTo">;
+  personalProjects: Pick<GovernancePersonalProjectsService, "findClosedTo" | "recordLooks">;
   publicBaseUrl: string;
   now: () => Instant;
 };
@@ -188,7 +188,7 @@ export class AgentRegistryReadsService {
     entries,
     ...by
   }: ReadBy & { entries: AgentRegistryEntry[] }): Promise<AgentRegistryEntry[]> {
-    const closed = await this.closedTo({ ...by, agents: entries });
+    const closed = await this.findClosedAndRecordLooks({ ...by, agents: entries });
     if (closed.size === 0) return entries;
     return entries.map((entry) =>
       entry.project_id !== null && closed.has(entry.project_id)
@@ -201,17 +201,24 @@ export class AgentRegistryReadsService {
     events,
     ...by
   }: ReadBy & { events: AgentRegistryEvent[] }): Promise<AgentRegistryEvent[]> {
-    const closed = await this.closedTo({ ...by, agents: events.map(({ agent }) => agent) });
+    const agents = events.map(({ agent }) => agent);
+    const closed = await this.findClosedAndRecordLooks({ ...by, agents });
     return withoutClosedDetails({ events, closed });
   }
 
-  private closedTo({
+  /** The projects whose agents stay without details; the rest are shown, so a look is recorded. */
+  private async findClosedAndRecordLooks({
     agents,
     ...by
   }: ReadBy & { agents: readonly AgentRegistryEntry[] }): Promise<ReadonlySet<string>> {
-    return this.deps.personalProjects.findClosedTo({
+    const { personalProjects } = this.deps;
+    const projectIds = agents.flatMap(({ project_id }) => (project_id === null ? [] : project_id));
+    const closed = await personalProjects.findClosedTo({ ...by, projectIds });
+    await personalProjects.recordLooks({
       ...by,
-      projectIds: agents.map((agent) => agent.project_id),
+      projectIds: projectIds.filter((id) => !closed.has(id)),
+      permission: "project:view",
     });
+    return closed;
   }
 }
