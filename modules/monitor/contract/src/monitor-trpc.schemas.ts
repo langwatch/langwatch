@@ -11,7 +11,7 @@ import {
   monitorEvaluatorLabelSchema,
   monitorExecutionModeSchema,
   monitorSettingsSchema,
-  structuredMonitorPreconditionsSchema,
+  writtenMonitorPreconditionsSchema,
 } from "./monitor.ts";
 
 /** One project. Every project-scoped procedure on the surface takes it. */
@@ -84,7 +84,7 @@ const monitorApiCreateInputSchemaDefinition = z.object({
   projectId: z.string(),
   name: z.string(),
   checkType: z.string(),
-  preconditions: structuredMonitorPreconditionsSchema,
+  preconditions: writtenMonitorPreconditionsSchema,
   settings: monitorSettingsSchema,
   mappings: monitorApiMappingsSchema.optional(),
   sample: z.number().min(0).max(1),
@@ -107,9 +107,10 @@ const monitorApiUpdateInputSchemaDefinition = z.object({
   projectId: z.string(),
   name: z.string(),
   checkType: z.string(),
-  preconditions: structuredMonitorPreconditionsSchema,
+  preconditions: writtenMonitorPreconditionsSchema,
   settings: monitorSettingsSchema,
-  mappings: monitorApiMappingsSchema,
+  /** Null is an evaluation with no mapping stored: its evaluator reads its defaults. */
+  mappings: monitorApiMappingsSchema.nullable(),
   sample: z.number().min(0).max(1),
   enabled: z.boolean().optional(),
   executionMode: monitorExecutionModeSchema,

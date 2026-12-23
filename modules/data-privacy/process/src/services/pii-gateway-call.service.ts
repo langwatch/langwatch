@@ -125,19 +125,24 @@ export class PiiGatewayCallService {
 
   /**
    * Credits first (ADR-250): nobody paying refuses with pii_credits_required (402) unless a free
-   * organization has allowance left (ADR 002); a failed read, or a bill named only because the
-   * balance was unreadable, refuses with a retry (ADR-250 d. 8). Off, the allowance alone caps.
+   * organization has allowance left (ADR 002), never on a paid-only call (ADR-276). A failed read,
+   * or a bill named only on an unreadable balance, retries (ADR-250 d. 8). Off, the allowance caps.
    */
   async #refuseUnpaid({
     organizationId,
     priceNanoUsd,
+    paidOnly,
   }: {
     organizationId: string;
     priceNanoUsd: number;
+    paidOnly: boolean;
   }): Promise<void> {
-    const payment = await this.deps.payers.paymentOf({ organizationId }).catch(() => null);
+    const payment = await this.deps.payers
+      .paymentOf({ organizationId, paidOnly })
+      .catch(() => null);
     if (payment?.kind === "paid" && !payment.balanceUnread) return;
     if (payment?.kind === "not_released" || payment?.payer === "none") {
+      if (paidOnly) throw new PiiCreditsRequiredError();
       const cap = await this.deps.allowance.capOf({ organizationId, priceNanoUsd });
       if (payment.kind === "not_released") {
         if (cap === "allowance_used") throw new PiiFreeAllowanceUsedError();
@@ -171,15 +176,17 @@ export class PiiGatewayCallService {
     if (!switchedOn) {
       throw new PiiModelUnansweredError("The PII model is off for this organization.");
     }
+    const paidOnly = input.paidOnly === true;
     const free =
-      this.deps.selfHosted ||
-      (await this.deps.featureFlags.isEnabled(PII_REDACTION_MODEL_FREE_FLAG, {
-        kind: "organization",
-        organizationId,
-      }));
+      !paidOnly &&
+      (this.deps.selfHosted ||
+        (await this.deps.featureFlags.isEnabled(PII_REDACTION_MODEL_FREE_FLAG, {
+          kind: "organization",
+          organizationId,
+        })));
     if (!free) {
       const priceNanoUsd = piiRedactionPriceNanoUsd({ characters: input.text.length, free });
-      await this.#refuseUnpaid({ organizationId, priceNanoUsd });
+      await this.#refuseUnpaid({ organizationId, priceNanoUsd, paidOnly });
     }
 
     const startedAt = this.deps.now();

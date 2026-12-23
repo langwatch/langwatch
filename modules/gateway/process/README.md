@@ -6,13 +6,13 @@ The server half of [gateway](../README.md). The AI Gateway: virtual keys, gatewa
 
 ## Installation
 
-`defineProcessModule("gateway").withRepositories(gatewayRepositories).withChannels(gatewayChannels).withApi(GatewayModule).withTransports(agentCacheRest, elevenLabsWebhookRest, gatewayInternalRest, gatewayBudgetTrpcTransport, gatewayA2aTargetTrpcTransport, gatewayCacheRuleTrpcTransport, gatewayGuardrailTrpcTransport, gatewayPlatformRest, gatewaySpendRest, gatewaySpendEventTrpcTransport, gatewayUsageTrpcTransport, virtualKeyTrpcTransport).withEventing(gatewayGovernanceEventsEventing).withEventing(gatewaySpendEventing).withEventing(gatewayRealtimeSessionEventing).withEventing(gatewayPulledUsageLedgerEventing).withEventing(gatewayInstantEvalJudgeSpendEventing).withEventing(gatewayPiiRedactionSpendEventing).withEventing(gatewayConnectManagedKeyEventing).withEventing(gatewayTraceErasureEventing).withTasks(…).provideMiddlewareBindings(…).provideMiddlewareContext(…).withIdIndexes(GATEWAY_ID_INDEXES, …)`, `src/gateway.module.ts:50`.
+`defineProcessModule("gateway").withRepositories(gatewayRepositories).withChannels(gatewayChannels).withApi(GatewayModule).withTransports(agentCacheRest, elevenLabsWebhookRest, gatewayInternalRest, gatewayBudgetTrpcTransport, gatewayA2aTargetTrpcTransport, gatewayCacheRuleTrpcTransport, gatewayGuardrailTrpcTransport, gatewayPlatformRest, gatewaySpendRest, gatewaySpendEventTrpcTransport, gatewayUsageTrpcTransport, langwatchModelsPlaygroundTrpcTransport, virtualKeyTrpcTransport).withEventing(gatewayGovernanceEventsEventing).withEventing(gatewaySpendEventing).withEventing(gatewayRealtimeSessionEventing).withEventing(gatewayPulledUsageLedgerEventing).withEventing(gatewayInstantEvalJudgeSpendEventing).withEventing(gatewayPiiRedactionSpendEventing).withEventing(gatewayConnectManagedKeyEventing).withEventing(gatewayTraceErasureEventing).withTasks(…).provideMiddlewareBindings(…).provideMiddlewareContext(…).withIdIndexes(GATEWAY_ID_INDEXES, …)`, `src/gateway.module.ts:51`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
 ## Module API (`GatewayApi`)
 
-Peers call these through the token, declared at `../contract/src/gateway.api.ts:719`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/gateway.api.ts:724`; nothing else in this package is public.
 It extends `GatewayInternalProtocol`.
 
 #### `internalDoor`
@@ -233,6 +233,14 @@ Main's `GatewayBudgetService.check` (budget.service.ts:1241), read by the CLI.
 
 ```typescript
 checkBudget(input: GatewayBudgetCheckInput): Promise<GatewayBudgetCheckResult>;
+```
+
+#### `checkOnlineEvaluationBudget`
+
+Whether an online evaluation may call its judge: its daily cap and the project's, team's and organization's blocking budgets, against a ledger reading a few seconds old (ADR-275).
+
+```typescript
+checkOnlineEvaluationBudget(input: OnlineEvaluationBudgetCheckInput): Promise<OnlineEvaluationBudgetCheck>;
 ```
 
 #### `insertSpendDebit`
@@ -627,6 +635,14 @@ What the organization's projects spent on LangWatch's own models, in whole UTC d
 
 ```typescript
 langwatchModelsUsage(input: { organizationId: string; userId: string; fromDay: string; toDay: string; }): Promise<GatewayLangWatchModelsUsage>;
+```
+
+#### `runLangwatchModelsPlayground`
+
+One Models Playground run through the models door, paid-only (ADR-276).
+
+```typescript
+runLangwatchModelsPlayground(input: PlaygroundRunInput): Promise<PlaygroundRunResult>;
 ```
 
 #### `budgetOverviewForUser`
@@ -1684,21 +1700,21 @@ Contract `../contract/src/features/budget/gateway-budget.trpc.ts:25`, router `sr
 
 ```typescript
 // gatewayBudgets.list
-// Input: gatewayBudgetApiOrganizationInputSchema, ../contract/src/features/budget/gateway.budget.ts:483
+// Input: gatewayBudgetApiOrganizationInputSchema, ../contract/src/features/budget/gateway.budget.ts:485
 interface Input {
   organizationId: string;
 }
 type Output = z.infer<typeof gatewayBudgetListSchema>; // ../contract/src/gateway.responses.ts:205
 
 // gatewayBudgets.listForProject
-// Input: gatewayBudgetApiProjectInputSchema, ../contract/src/features/budget/gateway.budget.ts:491
+// Input: gatewayBudgetApiProjectInputSchema, ../contract/src/features/budget/gateway.budget.ts:493
 interface Input {
   projectId: string;
 }
 type Output = z.infer<typeof gatewayBudgetListSchema>; // ../contract/src/gateway.responses.ts:205
 
 // gatewayBudgets.get
-// Input: gatewayBudgetApiBudgetInputSchema, ../contract/src/features/budget/gateway.budget.ts:502
+// Input: gatewayBudgetApiBudgetInputSchema, ../contract/src/features/budget/gateway.budget.ts:504
 interface Input {
   organizationId: string;
   id: string;
@@ -1706,7 +1722,7 @@ interface Input {
 type Output = z.infer<typeof gatewayBudgetDetailSchema>; // ../contract/src/gateway.responses.ts:231
 
 // gatewayBudgets.groupTargets
-type Input = z.infer<typeof gatewayBudgetApiOrganizationInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:483
+type Input = z.infer<typeof gatewayBudgetApiOrganizationInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:485
 // Output: gatewayBudgetGroupTargetsSchema, ../contract/src/gateway.responses.ts:243
 type Output = {
   id: string;
@@ -1715,15 +1731,15 @@ type Output = {
 }[];
 
 // gatewayBudgets.personalBudget
-type Input = z.infer<typeof gatewayBudgetApiOrganizationInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:483
+type Input = z.infer<typeof gatewayBudgetApiOrganizationInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:485
 type Output = z.infer<typeof gatewayPersonalBudgetSchema>; // ../contract/src/gateway.responses.ts:438
 
 // gatewayBudgets.create
-type Input = z.infer<typeof gatewayBudgetApiCreateInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:538
+type Input = z.infer<typeof gatewayBudgetApiCreateInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:540
 type Output = z.infer<typeof gatewayBudgetDtoResponseSchema>; // ../contract/src/gateway.responses.ts:246
 
 // gatewayBudgets.update
-// Input: gatewayBudgetApiUpdateInputSchema, ../contract/src/features/budget/gateway.budget.ts:553
+// Input: gatewayBudgetApiUpdateInputSchema, ../contract/src/features/budget/gateway.budget.ts:555
 interface Input {
   organizationId: string;
   id: string;
@@ -1736,11 +1752,11 @@ interface Input {
 type Output = z.infer<typeof gatewayBudgetDtoResponseSchema>; // ../contract/src/gateway.responses.ts:246
 
 // gatewayBudgets.archive
-type Input = z.infer<typeof gatewayBudgetApiBudgetInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:502
+type Input = z.infer<typeof gatewayBudgetApiBudgetInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:504
 type Output = z.infer<typeof gatewayBudgetDtoResponseSchema>; // ../contract/src/gateway.responses.ts:246
 
 // gatewayBudgets.reset
-// Input: gatewayBudgetApiResetInputSchema, ../contract/src/features/budget/gateway.budget.ts:565
+// Input: gatewayBudgetApiResetInputSchema, ../contract/src/features/budget/gateway.budget.ts:567
 interface Input {
   organizationId: string;
   id: string;
@@ -1905,6 +1921,28 @@ interface Input {
   toDay: string;
 }
 type Output = z.infer<typeof gatewayLangWatchModelsUsageSchema>; // ../contract/src/gateway.responses.ts:378
+```
+
+### `langwatchModelsPlayground`
+
+Contract `../contract/src/langwatch-models-playground.trpc.ts:9`, router `src/transport/langwatch-models-playground.trpc.ts:11`.
+
+| Procedure                       | Kind     | Gate                     | Input                      | Output                      |
+| ------------------------------- | -------- | ------------------------ | -------------------------- | --------------------------- |
+| `langwatchModelsPlayground.run` | mutation | Permission `models:call` | `playgroundRunInputSchema` | `playgroundRunResultSchema` |
+
+```typescript
+// langwatchModelsPlayground.run
+// Input: playgroundRunInputSchema, ../contract/src/langwatch-models-playground.ts:65
+interface Input {
+  projectId: string;
+  model: string;
+  mode: "judge" | "decision" | "pii";
+  text: string;
+  question?: string;
+  criteria?: string;
+}
+type Output = z.infer<typeof playgroundRunResultSchema>; // ../contract/src/langwatch-models-playground.ts:107
 ```
 
 ### `virtualKeys`
@@ -2102,10 +2140,10 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                          | Environment variable                    | Declared at                            |
 | ------ | ----------------------------- | --------------------------------------- | -------------------------------------- |
-| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1256`          |
-| secret | `internalSecretPrevious`      | `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS`   | `src/app/gateway.app.ts:1258`          |
-| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1259`          |
-| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1260`          |
+| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1281`          |
+| secret | `internalSecretPrevious`      | `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS`   | `src/app/gateway.app.ts:1283`          |
+| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1284`          |
+| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1285`          |
 | config | `spendSettlementGraceMs`      | `LW_SPEND_SETTLEMENT_GRACE_MS`          | `../contract/src/gateway.config.ts:30` |
 | config | `internalUrl`                 | `LW_GATEWAY_INTERNAL_URL`               | `../contract/src/gateway.config.ts:32` |
 | config | `controlPlaneUrl`             | `GATEWAY_CONTROL_PLANE_URL`             | `../contract/src/gateway.config.ts:34` |

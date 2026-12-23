@@ -4,10 +4,10 @@ import type { EvaluationBatchTallyRepository } from "./evaluation-batch-tally.re
 import type { EvaluationBatchWindowRepository } from "./evaluation-batch-window.repository.ts";
 import type { EvaluationConversationMarkRepository } from "./evaluation-conversation-mark.repository.ts";
 import type { EvaluationCostRepository } from "./evaluation-cost.repository.ts";
-import type { EvaluationDailySpendRepository } from "./evaluation-daily-spend.repository.ts";
 import type { EvaluationInputRepository } from "./evaluation-input.repository.ts";
 import type { EvaluationMicrobatchQueueRepository } from "./evaluation-microbatch-queue.repository.ts";
 import type { EvaluationStoredErrorRepository } from "./evaluation-stored-error.repository.ts";
+import type { EvaluationStoredSizeRepository } from "./evaluation-stored-size.repository.ts";
 import type { EvaluationStuckRunRepository } from "./evaluation-stuck-run.repository.ts";
 import type { EvaluationRunRepository } from "./evaluation.repository.ts";
 import type { MonitorErrorRateRepository } from "./monitor-error-rate.repository.ts";
@@ -17,7 +17,7 @@ import type { OnlineEvaluationResultsRepository } from "./online-evaluation-resu
 
 /**
  * The rows Evaluation owns: the cost ledger in Prisma, run history and the monitor trend in
- * ClickHouse, the analytics fold's cache, the monitors' error-rate counts and daily spend in Redis,
+ * ClickHouse, the analytics fold's cache, the monitors' error-rate counts in Redis,
  * oversized inputs and staged langevals payloads in object storage.
  */
 export interface EvaluationRepositories {
@@ -27,8 +27,6 @@ export interface EvaluationRepositories {
   readonly analyticsFoldCache: EvaluationAnalyticsFoldCacheRepository;
   /** Each on-message monitor's settled runs and errors over the last hour. */
   readonly monitorErrorRates: MonitorErrorRateRepository;
-  /** Each capped online evaluation's spend per UTC day (ADR-241). */
-  readonly dailySpend: EvaluationDailySpendRepository;
   /** The traces each micro-batch online evaluation waits to check, for up to a day (ADR-246). */
   readonly microbatchQueue: EvaluationMicrobatchQueueRepository;
   /** Each batch-level evaluation's windows (ADR-261). */
@@ -45,6 +43,8 @@ export interface EvaluationRepositories {
   readonly storedErrors: EvaluationStoredErrorRepository;
   /** Runs left scheduled or in progress with no change, across tenants, for the stuck-run sweep. */
   readonly stuckRuns: EvaluationStuckRunRepository;
+  /** Whether evaluation_runs stores the size the storage meter sums, per ClickHouse target. */
+  readonly storedSizes: EvaluationStoredSizeRepository;
   readonly inputs: EvaluationInputRepository;
   /** Parks an oversized langevals body in object storage while its call is in flight. */
   readonly langevalsStaging: LangevalsPayloadStaging;

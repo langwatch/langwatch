@@ -95,6 +95,7 @@ async function appFor(
         github: undefined,
         gitlab: undefined,
         microsoft: undefined,
+        claude: undefined,
       },
       cliRefreshTokenTtlSeconds: undefined,
       turnstileSiteKey: undefined,

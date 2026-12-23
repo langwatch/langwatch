@@ -2,6 +2,7 @@ import {
   EvaluatorIdTakenError,
   EvaluatorNotFoundError,
   EvaluatorVersionNotFoundError,
+  EvaluatorWorkflowChangedError,
   evaluatorConfigSchema,
   evaluatorSchema,
   evaluatorTypeSchema,
@@ -17,12 +18,16 @@ import { generate } from "@langwatch/ksuid";
 import { PrismaRepository, type PrismaRepositoryTransactionClient } from "@langwatch/prisma-client";
 import { isRecordNotFoundError, uniqueConstraintTargets } from "@langwatch/prisma-client/errors";
 import { Prisma } from "@langwatch/prisma-client/generated";
-import { fromDate, nowInstant, toDate } from "@langwatch/time";
+import { fromDate, nowInstant, toDate, type Instant } from "@langwatch/time";
 import { z } from "zod";
 
+import { compareEvaluatorsForList } from "../../rules/evaluator-list-order.rules.ts";
 import { generateEvaluatorSlug } from "../../rules/evaluator-slug.rules.ts";
-import { evaluatorVersionChanged } from "../../rules/evaluator-version.rules.ts";
+import { evaluatorVersionChanged, readDiffers } from "../../rules/evaluator-version.rules.ts";
 import type {
+  AppendEngineMoveInput,
+  EngineMoveLeftLabel,
+  EngineMoveWrite,
   EvaluatorIdsInput,
   EvaluatorLabelRecord,
   EvaluatorRepository,
@@ -30,6 +35,7 @@ import type {
   EvaluatorVersionRecord,
   PersistEvaluatorInput,
   UpdatePersistedEvaluatorInput,
+  WorkflowPinPage,
 } from "../evaluator.repository.ts";
 
 /** The copy lineage names the project a replica sits in, all the way up. */
@@ -146,9 +152,6 @@ function mapVersionRow(row: VersionRow): EvaluatorVersionRecord {
 
 /** Two writers raced for the same next number; the loser writes again with the next one. */
 const VERSION_WRITE_ATTEMPTS = 3;
-
-/** Reads of an evaluator a backfill pin tries before it gives up on a row that keeps changing. */
-const PIN_ATTEMPTS = 3;
 
 function isVersionRace(error: unknown): boolean {
   const targets = uniqueConstraintTargets(error);
@@ -267,7 +270,6 @@ export class PrismaEvaluatorRepository
   async findAll(input: { projectId: string }): Promise<Evaluator[]> {
     const rows = await this.prisma.evaluator.findMany({
       where: { projectId: input.projectId, archivedAt: null },
-      orderBy: { updatedAt: "desc" },
     });
 
     const copyCounts = await this.prisma.evaluator.groupBy({
@@ -285,12 +287,14 @@ export class PrismaEvaluatorRepository
       }
     }
 
-    return rows.map((row) =>
-      mapRow({
-        ...row,
-        _count: { copiedEvaluators: countsByEvaluatorId.get(row.id) ?? 0 },
-      }),
-    );
+    return rows
+      .map((row) =>
+        mapRow({
+          ...row,
+          _count: { copiedEvaluators: countsByEvaluatorId.get(row.id) ?? 0 },
+        }),
+      )
+      .toSorted(compareEvaluatorsForList);
   }
 
   async findCopies(input: { evaluatorId: string }): Promise<EvaluatorCopy[]> {
@@ -358,6 +362,7 @@ export class PrismaEvaluatorRepository
       id: input.id,
       author: input.author,
       commitMessage: input.commitMessage,
+      onWorkflowId: input.onWorkflowId,
       data,
     });
 
@@ -533,60 +538,186 @@ export class PrismaEvaluatorRepository
     return rows.map(mapVersionRow);
   }
 
-  async findUnpinnedVersionWorkflows(input: { id: string; projectId: string }): Promise<string[]> {
-    const rows = await this.prisma.evaluatorVersion.findMany({
-      where: {
-        projectId: input.projectId,
-        evaluatorId: input.id,
-        workflowVersionId: null,
-        workflowId: { not: null },
-      },
-      select: { workflowId: true },
-      distinct: ["workflowId"],
+  async findWithWorkflowPins(input: {
+    afterId: string | null;
+    limit: number;
+  }): Promise<WorkflowPinPage> {
+    // Licence-counted reads of Evaluator cross projects; the version read names its projects.
+    const rows = await this.prisma.evaluator.findMany({
+      where: input.afterId ? { id: { gt: input.afterId } } : {},
+      orderBy: { id: "asc" },
+      take: input.limit,
     });
-    return rows.flatMap((row) => (row.workflowId ? [row.workflowId] : []));
+    if (rows.length === 0) return { evaluators: [], lastId: null };
+    const pinnedByVersion = await this.prisma.evaluatorVersion.findMany({
+      where: {
+        projectId: { in: [...new Set(rows.map((row) => row.projectId))] },
+        evaluatorId: { in: rows.map((row) => row.id) },
+        workflowVersionId: { not: null },
+      },
+      select: { evaluatorId: true },
+      distinct: ["evaluatorId"],
+    });
+    const versioned = new Set(pinnedByVersion.map((row) => row.evaluatorId));
+    return {
+      evaluators: rows
+        .filter((row) => !!row.workflowVersionId || versioned.has(row.id))
+        .map(mapRow),
+      lastId: rows.at(-1)!.id,
+    };
   }
 
-  async pinWorkflowVersion(input: {
+  async clearWorkflowPins(input: {
     id: string;
     projectId: string;
-    workflowId: string;
-    workflowVersionId: string;
-  }): Promise<number> {
+    row: { workflowVersionId: string; updatedAt: Instant } | null;
+    versions: { id: string; workflowVersionId: string }[];
+  }): Promise<{ row: boolean; versions: number }> {
     return this.transaction(async (transaction) => {
-      const unpinned = {
-        id: input.id,
-        projectId: input.projectId,
-        workflowId: input.workflowId,
-        workflowVersionId: null,
-      };
-      let pinnedRow = 0;
-      // updatedAt is written back as read: a pin records history, it is not an edit. A concurrent
-      // edit moves updatedAt, so read again until the row is pinned or no longer needs one; the
-      // versions are pinned only after that, so a step that fails here retries the whole evaluator.
-      for (let attempt = 1; pinnedRow === 0; attempt += 1) {
-        const row = await transaction.evaluator.findFirst({
-          where: unpinned,
-          select: { updatedAt: true },
+      // updatedAt is written back as read: an unpin corrects history, it is not an edit.
+      const row = input.row
+        ? await transaction.evaluator.updateMany({
+            where: {
+              id: input.id,
+              projectId: input.projectId,
+              workflowVersionId: input.row.workflowVersionId,
+              updatedAt: toDate(input.row.updatedAt),
+            },
+            data: { workflowVersionId: null, updatedAt: toDate(input.row.updatedAt) },
+          })
+        : { count: 0 };
+      let versions = 0;
+      for (const version of input.versions) {
+        const cleared = await transaction.evaluatorVersion.updateMany({
+          where: {
+            id: version.id,
+            projectId: input.projectId,
+            evaluatorId: input.id,
+            workflowVersionId: version.workflowVersionId,
+          },
+          data: { workflowVersionId: null },
         });
-        if (!row) break;
-        if (attempt > PIN_ATTEMPTS) throw new Error(`Evaluator ${input.id} kept changing`);
-        ({ count: pinnedRow } = await transaction.evaluator.updateMany({
-          where: { ...unpinned, updatedAt: row.updatedAt },
-          data: { workflowVersionId: input.workflowVersionId, updatedAt: row.updatedAt },
-        }));
+        versions += cleared.count;
       }
-      const pinnedVersions = await transaction.evaluatorVersion.updateMany({
-        where: {
-          projectId: input.projectId,
-          evaluatorId: input.id,
-          workflowId: input.workflowId,
-          workflowVersionId: null,
-        },
-        data: { workflowVersionId: input.workflowVersionId },
-      });
-      return pinnedRow + pinnedVersions.count;
+      return { row: row.count > 0, versions };
     });
+  }
+
+  async appendEngineMove(input: AppendEngineMoveInput): Promise<EngineMoveWrite> {
+    for (let attempt = 1; attempt <= VERSION_WRITE_ATTEMPTS; attempt += 1) {
+      try {
+        return await this.transaction((transaction) =>
+          this.#engineMoveOnce({ transaction, input }),
+        );
+      } catch (error) {
+        if (isVersionRace(error)) continue;
+        throw error;
+      }
+    }
+    throw new Error(
+      `Evaluator ${input.id} lost the version number race ${VERSION_WRITE_ATTEMPTS} times`,
+    );
+  }
+
+  async #engineMoveOnce({
+    transaction,
+    input,
+  }: {
+    transaction: VersionTransaction;
+    input: AppendEngineMoveInput;
+  }): Promise<EngineMoveWrite> {
+    const readAt = toDate(input.readUpdatedAt);
+    const scope = { id: input.id, projectId: input.projectId };
+    const before = await transaction.evaluator.findFirst({ where: { ...scope, archivedAt: null } });
+    if (!before || before.updatedAt.getTime() !== readAt.getTime()) return { kind: "stale" };
+    // updatedAt is written back as read: this takes the row lock and a move is no edit.
+    const locked = await transaction.evaluator.updateMany({
+      where: { ...scope, archivedAt: null, updatedAt: readAt },
+      data: { updatedAt: readAt },
+    });
+    if (locked.count === 0) return { kind: "stale" };
+    const latest = await transaction.evaluatorVersion.findFirst({
+      where: { projectId: input.projectId, evaluatorId: input.id },
+      orderBy: { version: "desc" },
+      select: { version: true },
+    });
+    // A move keeps updatedAt, so a pass that moved it first shows only as a newer version.
+    if ((latest?.version ?? null) !== input.readLatestVersion) return { kind: "stale" };
+    const current = await transaction.evaluator.findFirst({
+      where: { ...scope, archivedAt: null },
+    });
+    if (!current || readDiffers({ row: mapRow(current), read: input.read })) {
+      return { kind: "stale" };
+    }
+    await transaction.evaluator.updateMany({
+      where: { ...scope, archivedAt: null },
+      data: {
+        config: jsonInput(input.config),
+        engine: engineInput(input.engine),
+        updatedAt: readAt,
+      },
+    });
+    const old = mapRow(before);
+    await this.#firstVersion({ transaction, evaluator: old, createdById: old.createdById ?? null });
+    const from = await transaction.evaluatorVersion.findFirst({
+      where: { projectId: input.projectId, evaluatorId: input.id },
+      orderBy: { version: "desc" },
+      select: { id: true },
+    });
+    const updated = await transaction.evaluator.findFirst({ where: scope });
+    if (!updated) return { kind: "stale" };
+    const version = await this.#appendVersion({
+      transaction,
+      evaluator: updated,
+      author: { authorId: null, authorKind: "system" },
+      commitMessage: input.commitMessage,
+    });
+    const created = await transaction.evaluatorVersion.findFirst({
+      where: { projectId: input.projectId, evaluatorId: input.id, version },
+      select: { id: true },
+    });
+    if (!from || !created) return { kind: "written", version, labelsMoved: [], labelsLeft: [] };
+    return {
+      kind: "written",
+      version,
+      ...(await this.#moveLabels({ transaction, input, from: from.id, to: created.id })),
+    };
+  }
+
+  /** Moves the labels on `from` onto `to`, and names the ones left on other versions. */
+  async #moveLabels({
+    transaction,
+    input,
+    from,
+    to,
+  }: {
+    transaction: VersionTransaction;
+    input: AppendEngineMoveInput;
+    from: string;
+    to: string;
+  }): Promise<{ labelsMoved: string[]; labelsLeft: EngineMoveLeftLabel[] }> {
+    // Read back after the write, so a label removed or re-pinned meanwhile is not named as moved.
+    // Only this write can have put a label on `to`, which this transaction created.
+    await transaction.evaluatorVersionLabel.updateMany({
+      where: { projectId: input.projectId, evaluatorId: input.id, versionId: from },
+      data: { versionId: to, updatedById: null },
+    });
+    const labels = await transaction.evaluatorVersionLabel.findMany({
+      where: { projectId: input.projectId, evaluatorId: input.id },
+      orderBy: { label: "asc" },
+    });
+    const labelsMoved = labels.filter((label) => label.versionId === to).map(({ label }) => label);
+    const others = labels.filter((label) => label.versionId !== to);
+    const versions = await transaction.evaluatorVersion.findMany({
+      where: { projectId: input.projectId, id: { in: others.map((label) => label.versionId) } },
+      select: { id: true, version: true },
+    });
+    const numbers = new Map(versions.map((version) => [version.id, version.version]));
+    const labelsLeft = others.flatMap((label) => {
+      const version = numbers.get(label.versionId);
+      return version === void 0 ? [] : [{ label: label.label, version }];
+    });
+    return { labelsMoved, labelsLeft };
   }
 
   async backfillFirstVersion(input: {
@@ -649,6 +780,7 @@ export class PrismaEvaluatorRepository
     id: string;
     author: EvaluatorWriteAuthor | undefined;
     commitMessage: string | undefined;
+    onWorkflowId?: string;
     data: Prisma.EvaluatorUncheckedUpdateInput;
   }) {
     for (let attempt = 1; attempt <= VERSION_WRITE_ATTEMPTS; attempt += 1) {
@@ -671,6 +803,7 @@ export class PrismaEvaluatorRepository
     id: string;
     author: EvaluatorWriteAuthor | undefined;
     commitMessage: string | undefined;
+    onWorkflowId?: string;
     data: Prisma.EvaluatorUncheckedUpdateInput;
   }) {
     const { transaction } = input;
@@ -685,6 +818,7 @@ export class PrismaEvaluatorRepository
       where: { id: input.id, projectId: input.projectId },
     });
     if (!before) throw new EvaluatorNotFoundError(input.id);
+    assertOnWorkflow({ row: before, workflowId: input.onWorkflowId });
     const updated = await transaction.evaluator.update({
       where: { id: input.id, projectId: input.projectId },
       data: {
@@ -759,4 +893,14 @@ function isSlugCollision(error: unknown): boolean {
     error.message.includes("Unique constraint") &&
     error.message.includes("slug")
   );
+}
+
+function assertOnWorkflow(input: {
+  row: { id: string; type: string; workflowId: string | null };
+  workflowId: string | undefined;
+}): void {
+  const { row, workflowId } = input;
+  if (workflowId === void 0) return;
+  if (row.type === "workflow" && row.workflowId === workflowId) return;
+  throw new EvaluatorWorkflowChangedError({ evaluatorId: row.id, workflowId });
 }

@@ -249,7 +249,7 @@ func TestElevenLabsAudioClientDoesNotFollowRedirects(t *testing.T) {
 	}))
 	defer vendor.Close()
 
-	client := newElevenLabsAudioClient(newCustomerEndpointPolicy(false, false, nil))
+	client := newHostedProviderClient(newCustomerEndpointPolicy(false, false, nil))
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, vendor.URL, nil)
 	require.NoError(t, err)
 	req.Header.Set("xi-api-key", "xi-secret")

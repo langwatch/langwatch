@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { AuditLogApi } from "@langwatch/audit-log-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
+import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
@@ -28,7 +29,7 @@ async function bootEvaluator() {
   const runtime = await bootInstalledProcess({
     role: "api",
     modules: [evaluatorProcessModule],
-    config: { evaluator: { publicBaseUrl: undefined } },
+    config: { evaluator: { publicBaseUrl: undefined, isSaas: false } },
     stores: memoryStores(),
     peers: [
       testPeer({ token: AuthzApi, instance: createApiFixture<AuthzApi>() }),
@@ -39,6 +40,7 @@ async function bootEvaluator() {
       testPeer({ token: ProjectApi, instance: createApiFixture<ProjectApi>() }),
       testPeer({ token: EntitlementApi, instance: createApiFixture<EntitlementApi>() }),
       testPeer({ token: FeatureFlagApi, instance: createApiFixture<FeatureFlagApi>() }),
+      testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
     ],
     surface: () => ({
       hosts: { rest: recordingHost(rest), trpc: recordingHost(trpc) },

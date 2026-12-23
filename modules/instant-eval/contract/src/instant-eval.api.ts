@@ -23,6 +23,7 @@ import type {
   InstantEvalSampleWire,
   InstantEvalShorthandInput,
   InstantEvalTraceResultWire,
+  SelfHostedJudgeAccess,
 } from "./instant-eval.schemas.ts";
 
 /**
@@ -117,7 +118,13 @@ export interface InstantEvalMonitorJudgment {
   /** The trace's start, epoch milliseconds: the row's partition and retention anchor. */
   readonly occurredAt: number;
   readonly question: InstantEvalQuestion;
-  readonly inputs: Readonly<{ input?: string; output?: string; contexts?: readonly string[] }>;
+  readonly inputs: Readonly<{
+    input?: string;
+    output?: string;
+    contexts?: readonly string[];
+    /** Other variables the judge's prompt names, such as `{{conversation}}`. */
+    named?: readonly Readonly<{ name: string; text: string }>[];
+  }>;
   readonly judgeModel: InstantEvalJudgeModel;
 }
 
@@ -161,6 +168,9 @@ export interface InstantEvalApi {
    * organization's own switch, a word with their admin, or a word with us.
    */
   getOptInAccess(input: { projectId: string; userId: string }): Promise<InstantEvalOptInAccess>;
+
+  /** A self-hosted organization's judge access for the checkup; no project or member is read. */
+  getSelfHostedJudgeAccess(input: { organizationId: string }): Promise<SelfHostedJudgeAccess>;
 
   /** What is left of the organization's free allowance; null where none bounds it. */
   getFreeAllowance(input: { organizationId: string }): Promise<InstantEvalFreeAllowance>;

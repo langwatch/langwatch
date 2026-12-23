@@ -65,6 +65,13 @@
     "description": "Runs the upgrade so the LangWatchQL reconciler replaces the batch evaluations view with a nullable Score and Passed."
   },
   {
+    "id": "analytics:reprovision-lwql-conversations-origin",
+    "kind": "data",
+    "mode": "blocking",
+    "owner": "analytics",
+    "description": "Runs the upgrade so the LangWatchQL reconciler adds Origin to the conversations view and its floored twin."
+  },
+  {
     "id": "analytics:fill-id-indexes",
     "kind": "data",
     "mode": "background",
@@ -260,6 +267,14 @@
     "needsOldWritersGone": true
   },
   {
+    "id": "evaluation:store-run-sizes",
+    "kind": "data",
+    "mode": "background",
+    "owner": "evaluation",
+    "description": "Stores the size of evaluation runs written before sizes were recorded, so storage is metered exactly.",
+    "needsOldWritersGone": false
+  },
+  {
     "id": "evaluation:fill-id-indexes",
     "kind": "data",
     "mode": "background",
@@ -288,8 +303,22 @@
     "kind": "data",
     "mode": "background",
     "owner": "evaluator",
-    "description": "Records on every workflow evaluator the workflow version it runs today, so a later publish no longer changes it.",
+    "description": "Retired: workflow evaluators follow the latest published workflow version, so nothing is pinned."
+  },
+  {
+    "id": "evaluator:unpin-automatic-workflow-versions",
+    "kind": "data",
+    "mode": "background",
+    "owner": "evaluator",
+    "description": "Lets workflow evaluators follow the latest published workflow version again, keeping the ones someone pinned in the editor.",
     "needsOldWritersGone": true
+  },
+  {
+    "id": "evaluator:move-to-engines",
+    "kind": "tenant",
+    "mode": "background",
+    "owner": "evaluator",
+    "description": "Moves LLM judges and PII detection evaluators onto LangWatch's own engines, one new version each, and moves the latest version's labels to it."
   },
   {
     "id": "experiment:redact-stored-evaluator-errors",
@@ -420,6 +449,14 @@
     "needsOldWritersGone": true
   },
   {
+    "id": "instant-eval:fill-eval-results-by-question",
+    "kind": "data",
+    "mode": "background",
+    "owner": "instant-eval",
+    "description": "Copies the Instant Evals results kept before this release into the table recall reads, so no text already judged is judged or billed again.",
+    "needsOldWritersGone": true
+  },
+  {
     "id": "instant-eval:copy-judge-spend",
     "kind": "data",
     "mode": "background",
@@ -441,6 +478,14 @@
     "mode": "background",
     "owner": "model-provider",
     "description": "Encrypts model provider API keys still stored in plaintext.",
+    "needsOldWritersGone": true
+  },
+  {
+    "id": "monitor:move-to-queries",
+    "kind": "tenant",
+    "mode": "background",
+    "owner": "monitor",
+    "description": "Moves each online evaluation's evaluator onto a LangWatch engine and gives each trace-level one, and each conversation-level one with a supported idle timeout, the query that judges the same items, its conditions still applied after the match and kept on or off as it was.",
     "needsOldWritersGone": true
   },
   {

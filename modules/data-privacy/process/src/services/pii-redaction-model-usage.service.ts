@@ -75,19 +75,19 @@ export class PiiRedactionModelUsageService {
   static create(input: {
     metrics: PiiModelMetrics;
     log: UsageLogger;
-    routing: Pick<PiiRedactionModelRoutingService, "flagOf">;
+    routing: Pick<PiiRedactionModelRoutingService, "flagOf" | "routingOf">;
   }): PiiRedactionModelUsageService {
     return new PiiRedactionModelUsageService(input);
   }
 
   private readonly metrics: PiiModelMetrics;
   private readonly log: UsageLogger;
-  private readonly routing: Pick<PiiRedactionModelRoutingService, "flagOf">;
+  private readonly routing: Pick<PiiRedactionModelRoutingService, "flagOf" | "routingOf">;
 
   private constructor(input: {
     metrics: PiiModelMetrics;
     log: UsageLogger;
-    routing: Pick<PiiRedactionModelRoutingService, "flagOf">;
+    routing: Pick<PiiRedactionModelRoutingService, "flagOf" | "routingOf">;
   }) {
     this.metrics = input.metrics;
     this.log = input.log;
@@ -152,11 +152,33 @@ export class PiiRedactionModelUsageService {
     this.log[level](line, PII_REDACTION_MODEL_USAGE_MESSAGE);
   }
 
+  /** Where a batch goes, the model or Presidio, its fallback counted when it was refused. */
+  async modelRoutingOf({
+    projectId,
+    texts,
+    characters,
+  }: {
+    projectId: string;
+    texts: number;
+    characters: number;
+  }): Promise<
+    Readonly<{ kind: "model"; organizationId: string; priced: boolean }> | { kind: "presidio" }
+  > {
+    const routing = await this.routing.routingOf({ projectId });
+    if (routing.kind === "model" || routing.kind === "presidio") return routing;
+    const { organizationId } = routing;
+    const call = usageCallOf({ organizationId, projectId, texts, characters });
+    // Refused routings log their line once a minute; a failed read logged its own warning.
+    const line = routing.kind !== "routing_error" && routing.firstInAMinute;
+    this.#routingFellBack({ call, outcome: routing.kind, line });
+    return { kind: "presidio" };
+  }
+
   /**
    * A routing that kept a batch off the model: always counted, with its usage line only when
    * `line` (a refusal's once a minute; a failed read has logged its own warning instead).
    */
-  routingFellBack({
+  #routingFellBack({
     call,
     outcome,
     line,

@@ -12,7 +12,7 @@ import {
   langyUnattendedPermissions,
 } from "@langwatch/langy-contract";
 import { createLogger } from "@langwatch/observability";
-import { nowInstant, toDate } from "@langwatch/time";
+import { fromDate, nowInstant, Temporal, toDate } from "@langwatch/time";
 
 import type { LangyDeleteConfirmationRepository } from "../../../repositories/langy-delete-confirmation.repository.ts";
 import type { LangySessionKeyRepository } from "../../../repositories/langy-session-key.repository.ts";
@@ -201,13 +201,26 @@ export class LangySessionKeyService extends LangySessionKey {
     projectId: string;
     organizationId: string;
     conversation?: { id: string; turnId?: string };
+    /** The ceiling the turn ran under; absent means `full`. */
+    ceiling?: LangySessionKeyCeiling;
   }): Promise<{ token: string; apiKeyId: string }> {
     return this.mint({
       session: { user: { id: input.userId } },
       projectId: input.projectId,
       organizationId: input.organizationId,
+      ...(input.ceiling ? { ceiling: input.ceiling } : {}),
       ...(input.conversation ? { conversation: input.conversation } : {}),
     });
+  }
+
+  /** Whether the key is known to be revoked or past its expiry; a key with no row is not. */
+  async isRetired({ apiKeyId }: { apiKeyId: string }): Promise<boolean> {
+    const key = await this.apiKeys.findById({ id: apiKeyId });
+    if (!key) return false;
+    if (key.revokedAt) return true;
+    return (
+      key.expiresAt !== null && Temporal.Instant.compare(fromDate(key.expiresAt), nowInstant()) < 0
+    );
   }
 
   async revoke(input: { apiKeyId: string; projectId: string; holdKey?: string }): Promise<void> {

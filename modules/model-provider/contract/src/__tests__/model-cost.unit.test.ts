@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { findModelById } from "../catalog/model-catalog.ts";
 import { getStaticModelCostRates, deriveCacheWrite1hRate } from "../catalog/static-model-costs.ts";
 import {
   computeCost as estimateCostUnderOneRate,
@@ -586,6 +587,57 @@ describe("matchModelCostWithFallbacks", () => {
       ["claude-haiku-5-5", "anthropic/claude-haiku-5-5"],
     ])("matches the bare %s id to %s", (bare, expected) => {
       expect(matchModelCostWithFallbacks(bare, realCosts)?.model).toBe(expected);
+    });
+
+    describe.each(["claude-opus-5-6", "claude-sonnet-5-6"])("when %s is called", (id) => {
+      /** @scenario Every way a Claude 5.6 id is written gets the 5.6 price */
+      it.each([
+        ["bare", id],
+        ["provider-prefixed", `anthropic/${id}`],
+        ["dotted", id.replace("5-6", "5.6")],
+        ["dotted and provider-prefixed", `anthropic/${id.replace("5-6", "5.6")}`],
+        ["dated", `${id}-20261221`],
+        ["1M context", `${id}[1m]`],
+        ["Vertex", `vertex_ai/${id}`],
+        ["Bedrock", `global.anthropic.${id}`],
+        ["Bedrock, provider-prefixed", `bedrock/us.anthropic.${id}`],
+        ["batch", `${id}:batch`],
+        ["batch, provider-prefixed", `anthropic/${id}:batch`],
+      ])("matches the %s id to its own entry", (_form, called) => {
+        expect(matchModelCostWithFallbacks(called, realCosts)?.model).toBe(`anthropic/${id}`);
+      });
+    });
+
+    /** @scenario A Claude 5.6 call with cached tokens costs what Anthropic charges */
+    it.each([
+      // 10k in $0.04, 2k out $0.04, 200k read $0.04, 8k 5m write $0.04, 4k 1h write $0.032
+      ["claude-opus-5-6", 0.192],
+      // 10k in $0.02, 2k out $0.02, 200k read $0.02, 8k 5m write $0.02, 4k 1h write $0.016
+      ["claude-sonnet-5-6", 0.096],
+    ])("prices a %s call with cached tokens at $%d", (id, expected) => {
+      const cost = estimateCost({
+        llmModelCost: matchModelCostWithFallbacks(id, realCosts)!,
+        inputTokens: 10_000,
+        outputTokens: 2_000,
+        cacheReadTokens: 200_000,
+        cacheCreationTokens: 12_000,
+        cacheCreation1hTokens: 4_000,
+      });
+      expect(cost).toBeCloseTo(expected, 9);
+    });
+
+    /** @scenario The Claude 5.6 batch entries carry half the standard price */
+    it.each([
+      ["anthropic/claude-opus-5-6:batch", 2e-6, 1e-5, 1e-7, 2.5e-6, 4e-6],
+      ["anthropic/claude-sonnet-5-6:batch", 1e-6, 5e-6, 5e-8, 1.25e-6, 2e-6],
+    ])("lists %s at the batch price", (id, input, output, cacheRead, cacheWrite, cacheWrite1h) => {
+      expect(findModelById(id)[0]?.pricing).toMatchObject({
+        inputCostPerToken: input,
+        outputCostPerToken: output,
+        inputCacheReadPerToken: cacheRead,
+        inputCacheWritePerToken: cacheWrite,
+        inputCacheWrite1hPerToken: cacheWrite1h,
+      });
     });
   });
 

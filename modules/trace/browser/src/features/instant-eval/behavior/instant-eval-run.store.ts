@@ -176,6 +176,26 @@ export function selectInstantEvalRunPhase(
   });
 }
 
+/**
+ * The chip the bar over the table speaks for: the last one whose run still has
+ * something to show. A failed run never settles, so it stays reachable behind a
+ * later settled one. Null when the bar shows nothing.
+ */
+export function bannerInstantEvalChip<Chip extends { runId: string | null }>({
+  chips,
+  state,
+}: {
+  chips: readonly Chip[];
+  state: Pick<InstantEvalRunState, "runs" | "stoppedByUser" | "settled">;
+}): { chip: Chip; runId: string; phase: Exclude<InstantEvalRunPhase, "settled"> } | null {
+  for (const chip of [...chips].reverse()) {
+    if (!chip.runId) continue;
+    const phase = selectInstantEvalRunPhase(state, chip.runId);
+    if (phase !== null && phase !== "settled") return { chip, runId: chip.runId, phase };
+  }
+  return null;
+}
+
 /** Skip or a declined run: drops the marks the refused submit made, keeping ones made earlier. */
 export function unmarkNewlyTyped({
   projectId,

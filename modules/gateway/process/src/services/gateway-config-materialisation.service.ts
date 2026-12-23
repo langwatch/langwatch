@@ -36,6 +36,7 @@ import {
   toExpiresAtWire,
   guardrailAttachmentToWire,
   guardrailToWire,
+  isKeyBag,
   resolvePolicySideOfBundle,
   routingModeToWire,
   type GatewayConfigPayload,
@@ -72,10 +73,6 @@ const NO_KEYS: GatewayModelProviderCredentials = { readCustomKeys: () => ({}) };
 const PLAIN_KEYS: GatewayModelProviderCredentials = {
   readCustomKeys: (stored) => (isKeyBag(stored) ? stored : {}),
 };
-
-function isKeyBag(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 export class GatewayConfigMaterialiserService {
   private readonly scopeResolution: GatewayScopeResolutionService;
@@ -188,7 +185,8 @@ export class GatewayConfigMaterialiserService {
     const bindings = await this.bindingsOf(vk.organizationId);
     const parts = [token, ...keyIds, ...(a2a ? [a2a] : []), ...(epoch ? [epoch] : [])];
     parts.push(...privateEndpointsVersion(bindings));
-    return [...parts, ...langwatchModelsVersionParts({ vkId: vk.id })].join(".");
+    const licensed = await this.scopeResolution.isEntitledLicence({ vk });
+    return [...parts, ...langwatchModelsVersionParts({ vk, traceProject, licensed })].join(".");
   }
 
   /** The key's trace project as materialise resolves it; versionToken reads the same one. */
@@ -311,7 +309,8 @@ export class GatewayConfigMaterialiserService {
       expires_at: toExpiresAtWire(vk.expiresAt),
       ...privateEndpointsField(await this.bindingsOf(vk.organizationId)),
     };
-    return confineToLangwatchModels({ vkId: vk.id, payload });
+    const licensed = await this.scopeResolution.isEntitledLicence({ vk });
+    return confineToLangwatchModels({ vk, traceProject, licensed, payload });
   }
 
   /** Routing over the key's scope graph: the providers it reaches, then the hosted upstream. */

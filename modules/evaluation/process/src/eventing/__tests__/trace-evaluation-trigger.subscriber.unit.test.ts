@@ -891,17 +891,114 @@ describe("createTraceEvaluationTrigger — origin, cutoff and processing-cap dis
     });
 
     /** @scenario "A replayed late application mark scores nothing" */
-    it("dispatches nothing when the same event is replayed an hour after it was written", async () => {
+    it("dispatches nothing when the same event is delivered again a day after it was written", async () => {
       const { built, dispatch } = subscriber({});
       built.folded.state = foldState({ attributes: {}, occurredAt: Date.now() - 2 * HOUR });
 
       await built.trigger({
         tenantId: "tenant-1",
         traceId: "trace-1",
-        event: lateResolution(Date.now() - 2 * HOUR),
+        event: lateResolution(Date.now() - 24 * HOUR - 1),
       });
 
       expect(dispatch.sent).toEqual([]);
+    });
+  });
+
+  describe("when the origin of a trace that arrived just within the limit is settled after it", () => {
+    const LIMIT = 72 * 60 * 60 * 1000;
+    const MINUTE = 60 * 1000;
+
+    /** @scenario "A trace whose origin is settled after it passed the limit is still queued" */
+    it.each([
+      { arrived: "a minute within the limit", early: MINUTE, queuedFor: 0, sent: 1 },
+      { arrived: "a minute within it, then queued", early: MINUTE, queuedFor: 2 * MINUTE, sent: 1 },
+      {
+        arrived: "a minute within it, its last span past it",
+        early: MINUTE,
+        queuedFor: 0,
+        lastSpanAfter: 2 * MINUTE,
+        sent: 1,
+      },
+      { arrived: "a minute past the limit", early: -MINUTE, queuedFor: 0, sent: 0 },
+    ])(
+      "sends $sent when it arrived $arrived",
+      async ({ early, queuedFor, lastSpanAfter = 0, sent }) => {
+        const now = Date.now();
+        const arrivedAt = now - 5 * MINUTE;
+        const startedAt = arrivedAt - LIMIT + early;
+        const { built, dispatch } = subscriber({});
+
+        built.folded.state = foldState({
+          attributes: { "langwatch.origin": "application" },
+          occurredAt: startedAt,
+          createdAt: arrivedAt + queuedFor,
+          LastEventOccurredAt: arrivedAt + lastSpanAfter,
+        });
+        await built.trigger({
+          tenantId: "tenant-1",
+          traceId: "trace-1",
+          event: { type: ORIGIN_RESOLVED_EVENT_TYPE, occurredAt: startedAt, createdAt: now },
+        });
+
+        expect(dispatch.sent).toHaveLength(sent);
+      },
+    );
+  });
+
+  describe("when old trace events are delivered to the trigger again", () => {
+    const HOUR = 60 * 60 * 1000;
+    const TYPES = [SPAN_RECEIVED_EVENT_TYPE, ORIGIN_RESOLVED_EVENT_TYPE];
+
+    /** Delivers one event on a trace that started `startedAt`, its summary just rebuilt. */
+    async function deliver(input: {
+      startedAt: number;
+      event: { type: string; occurredAt: number; createdAt?: number };
+    }) {
+      const { built, dispatch } = subscriber({});
+      built.folded.state = foldState({
+        attributes: { "langwatch.origin": "application" },
+        occurredAt: input.startedAt,
+        createdAt: Date.now(),
+      });
+      await built.trigger({ tenantId: "tenant-1", traceId: "trace-1", event: input.event });
+      return dispatch.sent.length;
+    }
+
+    /** @scenario "A trace event delivered more than a day after it was written starts no evaluation" */
+    it.each(TYPES)("dispatches nothing for a %s written over 24 hours ago", async (type) => {
+      const writtenAt = Date.now() - 24 * HOUR - 1;
+      const event = { type, occurredAt: writtenAt, createdAt: writtenAt };
+
+      expect(await deliver({ startedAt: writtenAt - HOUR, event })).toBe(0);
+    });
+
+    /** @scenario "A project's stored trace history delivered to the trigger again starts no evaluation" */
+    it("dispatches nothing for any event of a stored history", async () => {
+      const ages = [25, 48, 7 * 24, 30 * 24, 180 * 24];
+      const sent = await Promise.all(
+        TYPES.flatMap((type) =>
+          ages.map((hours) => {
+            const writtenAt = Date.now() - hours * HOUR;
+            const event = { type, occurredAt: writtenAt, createdAt: writtenAt };
+            return deliver({ startedAt: writtenAt, event });
+          }),
+        ),
+      );
+
+      expect(sent).toEqual(sent.map(() => 0));
+    });
+
+    /** @scenario "A trace event from the previous release, without its write time, is judged by its arrival" */
+    it("judges an event without a write time by when it arrived", async () => {
+      const arriving = (arrivedAt: number) =>
+        deliver({
+          startedAt: arrivedAt - 30 * HOUR,
+          event: { type: SPAN_RECEIVED_EVENT_TYPE, occurredAt: arrivedAt },
+        });
+
+      expect(await arriving(Date.now())).toBe(1);
+      expect(await arriving(Date.now() - 24 * HOUR - 1)).toBe(0);
     });
   });
 
@@ -919,6 +1016,7 @@ describe("createTraceEvaluationTrigger — origin, cutoff and processing-cap dis
 
   describe("when the event is a derived enrichment (topic assignment)", () => {
     /** @scenario a topic assignment does not re-run evaluations */
+    /** @scenario "A topic assignment on a recent trace starts no evaluation" */
     it("does not dispatch evaluations", async () => {
       const { built, dispatch, listMonitors } = subscriber({});
 
@@ -939,7 +1037,7 @@ describe("createTraceEvaluationTrigger — origin, cutoff and processing-cap dis
       const { built, dispatch } = subscriber({});
       const state = foldState({
         attributes: { "langwatch.origin": "application" },
-        occurredAt: Date.now() - 25 * 60 * 60 * 1000,
+        occurredAt: Date.now() - 73 * 60 * 60 * 1000,
       });
 
       await run(built, spanEvent(), state);

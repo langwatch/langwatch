@@ -6,8 +6,8 @@ Feature: The gateway lists LangWatch's own models with their prices
 
   # New gateway error code: operation_unsupported (today only a provider_config_invalid
   # problem, services/aigateway/domain/errors.go:272), for a LangWatch model on a route
-  # it does not answer. Chat completions on LangWatch models are not in this change: the judge answers
-  # questions about a text, not free chat (see the map). Judge is listed when it can answer.
+  # it does not answer. Chat completions and Responses on LangWatch models answer in the caller's
+  # JSON schema (langwatch-models-chat-responses.feature); Judge is listed since it can answer there.
 
   Background:
     Given the release flag "release_langwatch_models_api" is on for the organization
@@ -16,17 +16,24 @@ Feature: The gateway lists LangWatch's own models with their prices
   Scenario: The model list shows the LangWatch models a LangWatch key can call, with their prices
     Given a LangWatch key that may call LangWatch models
     When the client GETs /v1/models
-    Then the list holds "langwatch/instant-preview", "langwatch/evals-preview" and "langwatch/pii-redaction-1", each owned by "langwatch"
+    Then the list holds "langwatch/instant-preview", "langwatch/evals-preview", "langwatch/judge-preview" and "langwatch/pii-redaction-1", each owned by "langwatch"
     And "langwatch/instant-preview" has pricing input_per_1m_tokens_usd 0.0546 and output_per_1m_tokens_usd 0
     And "langwatch/evals-preview" has pricing input_per_1m_tokens_usd 0.37 and output_per_1m_tokens_usd 0
+    And "langwatch/judge-preview" has pricing input_per_1m_tokens_usd 0.24 and its tiers
     And "langwatch/pii-redaction-1" has pricing per_1m_characters_usd 0.5
 
   @unit
-  Scenario: A tiered listed price is never sent to the gateway
+  Scenario: A tiered listed price reaches the gateway with its tiers beside the first one
     Given a LangWatch model offered on the gateway whose listed price is in tiers by input size
     When the managed model key's configuration is built
-    Then it is refused with "service_unavailable", naming the model
-    And no price is sent that the gateway would read as one input price
+    Then its pricing carries every tier: the input tokens it applies below, its input price, and its route pricing version or the day it is charged from
+    And input_per_1m_tokens_usd is the first tier's price, so a gateway that reads no tiers lists that
+
+  @unit
+  Scenario: The model list shows a tiered price as its tiers
+    Given the gateway configuration lists "langwatch/judge-preview" with two tiers
+    When the client GETs /v1/models
+    Then its pricing holds input_per_1m_tokens_usd 0.24 and both tiers, the second charged from "2027-01-01"
 
   @unit
   Scenario: The model list shows the old Instant id as an alias
@@ -42,15 +49,15 @@ Feature: The gateway lists LangWatch's own models with their prices
 
   @unit
   Scenario: The model list hides LangWatch models from a virtual key
-    Given a virtual key with an OpenAI provider
+    Given a virtual key with an OpenAI provider and LangWatch models switched off
     When the client GETs /v1/models
     Then no model from the hosted list is in the list
 
   @unit
-  Scenario: A chat call naming a LangWatch model is refused by name
+  Scenario: A messages call naming a LangWatch model is refused by name
     Given a LangWatch key that may call LangWatch models
-    When the client POSTs /v1/chat/completions with model "langwatch/evals-preview"
-    Then the call is refused with code "operation_unsupported"
+    When the client POSTs /v1/messages with model "langwatch/evals-preview"
+    Then the call is refused with code "operation_unsupported", naming the routes that answer it
     And no provider receives the call
 
   @unit

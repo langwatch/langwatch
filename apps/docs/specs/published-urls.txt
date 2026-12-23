@@ -9,8 +9,11 @@
 /agent-testing/best-practices/running-and-ci
 /agent-testing/best-practices/test-data
 /agent-testing/best-practices/writing-scenarios
+/agent-testing/build-a-scenario-suite
+/agent-testing/check-the-world
 /agent-testing/compare-agents
 /agent-testing/connect-your-agent
+/agent-testing/designing-a-suite
 /agent-testing/environments
 /agent-testing/evaluators
 /agent-testing/linking-your-traces
@@ -77,6 +80,7 @@
 /ai-gateway/governance/retention
 /ai-gateway/governance/routing-policies
 /ai-gateway/guardrails
+/ai-gateway/langwatch-models
 /ai-gateway/model-aliases
 /ai-gateway/model-naming
 /ai-gateway/observability
@@ -95,6 +99,7 @@
 /ai-gateway/providers/fallback-chains
 /ai-gateway/providers/gemini
 /ai-gateway/providers/groq
+/ai-gateway/providers/mistral
 /ai-gateway/providers/openai
 /ai-gateway/providers/openai-account
 /ai-gateway/providers/overview
@@ -208,6 +213,8 @@
 /api-reference/coding-agents/get-pull-request-usage
 /api-reference/coding-agents/list-coding-agent-session-events
 /api-reference/coding-agents/overview
+/api-reference/credits/overview
+/api-reference/credits/read-the-organisation-s-credits
 /api-reference/dashboards
 /api-reference/dashboards/create-a-dashboard
 /api-reference/dashboards/create-a-widget-on-a-dashboard
@@ -378,6 +385,11 @@
 /api-reference/governance-kill-switch/restore-a-stopped-agent
 /api-reference/governance-kill-switch/retry-a-stop
 /api-reference/governance-kill-switch/stop-an-agent
+/api-reference/governance-ocsf/export-governance-events-as-ocsf-1-9-0
+/api-reference/governance-ocsf/export-project-traces-as-ocsf-1-9-0
+/api-reference/governance-ocsf/export-the-audit-log-as-ocsf-1-9-0
+/api-reference/governance-ocsf/overview
+/api-reference/governance-ocsf/push-ocsf-events-in-from-another-source
 /api-reference/governance-security-lake/add-an-aws-security-lake-source
 /api-reference/governance-security-lake/edit-an-aws-security-lake-source
 /api-reference/governance-security-lake/overview
@@ -760,8 +772,8 @@
 /guardrails/overview
 /guardrails/setting-up-guardrails
 /hybrid-setup
-/hybrid-setup/overview
 /hybrid-setup/dashboards
+/hybrid-setup/overview
 /improve-your-agent
 /improve-your-agent/algorithms
 /improve-your-agent/fix-tool-calls
@@ -1033,8 +1045,3 @@
 /workflows/overview
 /workflows/workflow-as-agent
 /workflows/workflow-as-evaluator
-/api-reference/governance-ocsf/export-governance-events-as-ocsf-1-9-0
-/api-reference/governance-ocsf/export-project-traces-as-ocsf-1-9-0
-/api-reference/governance-ocsf/export-the-audit-log-as-ocsf-1-9-0
-/api-reference/governance-ocsf/overview
-/api-reference/governance-ocsf/push-ocsf-events-in-from-another-source

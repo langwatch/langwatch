@@ -8,8 +8,12 @@ export type KeptPieceAnswer = Readonly<{ key: string; value: string }>;
 export abstract class PiiPieceAnswerRepository {
   /** The entries held for `keys`, in no order; a key with none is left out. */
   abstract findValues(input: { keys: readonly string[] }): Promise<KeptPieceAnswer[]>;
-  /** Holds each entry for `ttlMs`, replacing one already held; answers how many were written. */
-  abstract setValues(input: {
+  /**
+   * Holds each answer for `ttlMs` united with the one already held under its key, in one step per
+   * key, so racing writers never drop each other's findings. A clean answer over a held one is
+   * not written, so it does not renew it.
+   */
+  abstract mergeValues(input: {
     entries: readonly KeptPieceAnswer[];
     ttlMs: number;
   }): Promise<number>;

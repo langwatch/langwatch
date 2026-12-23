@@ -75,6 +75,8 @@ describe("the LangWatch models door", () => {
         pii: createApiFixture<DataPrivacyApi>({}),
         payer: modelCreditsNotReleased(),
         isInstantRouted: async () => false,
+        isModelsApiReleased: async () => true,
+        licenceOf: async () => "none" as const,
       });
       const app = mountGatewayInternalRest({}, { modelsDoor });
       const body = JSON.stringify({
@@ -129,6 +131,8 @@ describe("the LangWatch models door", () => {
         pii: createApiFixture<DataPrivacyApi>({}),
         payer: modelCreditsNotReleased(),
         isInstantRouted: async () => false,
+        isModelsApiReleased: async () => true,
+        licenceOf: async () => "none" as const,
       });
       const app = mountGatewayInternalRest({}, { modelsDoor });
 
@@ -174,6 +178,8 @@ describe("the LangWatch models door", () => {
         pii: createApiFixture<DataPrivacyApi>({}),
         payer: modelCreditsNotReleased(),
         isInstantRouted: async () => false,
+        isModelsApiReleased: async () => true,
+        licenceOf: async () => "none" as const,
       });
       const app = mountGatewayInternalRest({}, { modelsDoor });
 
@@ -222,6 +228,8 @@ describe("the LangWatch models door", () => {
         pii: createApiFixture<DataPrivacyApi>({}),
         payer: modelCreditsNotReleased(),
         isInstantRouted: async () => false,
+        isModelsApiReleased: async () => true,
+        licenceOf: async () => "none" as const,
       });
       const app = mountGatewayInternalRest({}, { modelsDoor, authorization });
 
@@ -245,6 +253,8 @@ describe("the LangWatch models door", () => {
         pii: createApiFixture<DataPrivacyApi>({}),
         payer: modelCreditsNotReleased(),
         isInstantRouted: async () => false,
+        isModelsApiReleased: async () => true,
+        licenceOf: async () => "none" as const,
       });
       const app = mountGatewayInternalRest({}, { modelsDoor, authorization });
 

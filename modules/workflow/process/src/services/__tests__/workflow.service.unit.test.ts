@@ -375,6 +375,37 @@ describe("WorkflowService", () => {
 
       expect(created.version).toMatchObject({ version: "7", autoSaved: false });
     });
+
+    /** @scenario "Committing a version number the workflow already holds is refused as a conflict" */
+    it("refuses a commit whose graph number the workflow already holds", async () => {
+      const repository = new FakeWorkflowRepository();
+      const workflowService = service(repository);
+      const dsl = { version: "2", name: "Triage", nodes: [], edges: [] };
+      const created = await workflowService.create({
+        projectId: "project_1",
+        dsl,
+        commitMessage: "first",
+      });
+
+      await expect(
+        workflowService.saveVersion({
+          projectId: "project_1",
+          workflowId: created.workflow.id,
+          dsl,
+          commitMessage: "again",
+          autoSaved: false,
+        }),
+      ).rejects.toMatchObject({
+        code: "workflow_version_taken",
+        httpStatus: 409,
+        meta: { workflowId: created.workflow.id, version: "2" },
+      });
+      const versions = await repository.findVersions({
+        workflowId: created.workflow.id,
+        projectId: "project_1",
+      });
+      expect(versions.map((version) => version.version)).toEqual(["2"]);
+    });
   });
 
   /** @scenario "Saving a graph leaves a saved HTTP agent's credentials with the agent" */

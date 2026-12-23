@@ -210,6 +210,18 @@ export interface DataPrivacyApi {
     tenantId: string;
   }): Promise<void>;
   /**
+   * Redacts several spans of one tenant in place, each at its own level. Spans that go to the PII
+   * model share calls of up to 8,000 characters, so a trace's spans cost one call, not one each.
+   */
+  redactSpans(input: {
+    spans: {
+      span: OtlpSpan;
+      resource: OtlpResource | null;
+      piiRedactionLevel: DataPrivacyPiiRedactionLevel;
+    }[];
+    tenantId: string;
+  }): Promise<void>;
+  /**
    * Checks one evaluator or guardrail text on the PII model (ADR-213), billed on a paid plan.
    * `failed` when the model gave no answer; throws `PiiModelPlanRequiredError` without a plan.
    */

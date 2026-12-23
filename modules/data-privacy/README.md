@@ -11,7 +11,7 @@ Data privacy: per-scope rules and the PII redaction level a project runs at.
 | Classification | core (`modules/catalogue.json`)                                                                                          |
 | Subjects       | data-privacy                                                                                                             |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser)                                                 |
-| Api token      | `DataPrivacyApi` = `moduleApi<DataPrivacyApi>()("data-privacy")`, `contract/src/data-privacy.api.ts:228` (29 operations) |
+| Api token      | `DataPrivacyApi` = `moduleApi<DataPrivacyApi>()("data-privacy")`, `contract/src/data-privacy.api.ts:240` (30 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                                               |
 
 ## What data-privacy owns
@@ -41,7 +41,7 @@ Anything else data-privacy needs belongs to another module and is reached throug
 
 ## Who depends on data-privacy
 
-[analytics](../analytics/README.md), [evaluation](../evaluation/README.md), [gateway](../gateway/README.md), [log](../log/README.md), [metric](../metric/README.md), [model-provider](../model-provider/README.md), [project](../project/README.md), [staff-access](../staff-access/README.md), [trace](../trace/README.md) (as a peer).
+[analytics](../analytics/README.md), [evaluation](../evaluation/README.md), [evaluator](../evaluator/README.md), [gateway](../gateway/README.md), [log](../log/README.md), [metric](../metric/README.md), [model-provider](../model-provider/README.md), [project](../project/README.md), [staff-access](../staff-access/README.md), [trace](../trace/README.md) (as a peer).
 
 <!-- readme:generated:end -->
 

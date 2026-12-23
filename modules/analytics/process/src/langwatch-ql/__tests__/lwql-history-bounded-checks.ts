@@ -5,8 +5,8 @@
 import { TENANT_COLUMN } from "../../rules/lwql-view-catalog.rules.ts";
 import { LWQL_DEFAULT_DEDUP_STRATEGY } from "../../rules/lwql-view-dedup-shape.rules.ts";
 import type { LangWatchQLViewDefinition } from "../../services/langwatch-ql-catalog-shapes.service.ts";
-import { median, mib, type Run } from "./attribution-widgets-measurement.ts";
 import { HISTORY_TENANTS, instantAs, type SeededSource } from "./lwql-history-bounded-seed.ts";
+import { median, mib, type Run } from "./stock-widgets-measurement.ts";
 
 /** The share of the extra history a bounded read may read again; an unbounded one reads ~1. */
 const MAX_SLOPE = 0.2;

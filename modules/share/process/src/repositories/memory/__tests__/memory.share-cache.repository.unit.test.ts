@@ -7,16 +7,17 @@ describe("MemoryShareCacheRepository", () => {
   beforeEach(() => vi.useFakeTimers({ now: 0 }));
   afterEach(() => vi.useRealTimers());
 
-  describe("when one viewer opens a link twice inside the window", () => {
-    it("counts the first opening only, and again once the window has passed", async () => {
+  describe("when a viewer's viewing is recorded", () => {
+    it("remembers that viewer alone until the window has passed", async () => {
       const cache = MemoryShareCacheRepository.create();
       const viewing = { shareId: "share-1", viewerKey: "viewer-1" };
 
-      await expect(cache.isNewViewing(viewing)).resolves.toBe(true);
-      await expect(cache.isNewViewing(viewing)).resolves.toBe(false);
-      await expect(cache.isNewViewing({ ...viewing, viewerKey: "viewer-2" })).resolves.toBe(true);
+      await expect(cache.hasViewing(viewing)).resolves.toBe(false);
+      await cache.recordViewing(viewing);
+      await expect(cache.hasViewing(viewing)).resolves.toBe(true);
+      await expect(cache.hasViewing({ ...viewing, viewerKey: "viewer-2" })).resolves.toBe(false);
       vi.advanceTimersByTime(30 * 60 * 1000);
-      await expect(cache.isNewViewing(viewing)).resolves.toBe(true);
+      await expect(cache.hasViewing(viewing)).resolves.toBe(false);
     });
   });
 

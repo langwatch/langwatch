@@ -140,6 +140,9 @@
       "path": "../../analytics/contract/tsconfig.build.json"
     },
     {
+      "path": "../../trace/process/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/test-harness/tsconfig.build.json"
     }
   ],
@@ -147,12 +150,16 @@
   "nx": {
     "sync": {
       "ignoredDependencies": [
+        "@langwatch/api-key-contract",
         "@langwatch/clickhouse-migrations",
         "@langwatch/data-privacy-process",
+        "@langwatch/enterprise-managed-provider-contract",
         "@langwatch/evaluator-process",
+        "@langwatch/model-provider-process",
         "@langwatch/module",
         "@langwatch/monitor-process",
         "@langwatch/project-contract",
+        "@langwatch/secret-contract",
         "@langwatch/user-contract"
       ]
     }

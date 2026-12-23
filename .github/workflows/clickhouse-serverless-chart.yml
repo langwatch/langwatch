@@ -44,6 +44,7 @@ jobs:
         working-directory: charts/clickhouse-serverless
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/docker-hub-mirror
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5
         with:
           version: v3.12.0
@@ -51,6 +52,9 @@ jobs:
         run: |
           docker build -t langwatch/clickhouse-serverless:next ../../infra/clickhouse-serverless/
       - uses: helm/kind-action@ef37e7f390d99f746eb8b610417061a60e82a6cc # v1
+        with:
+          cluster_name: ch-test
+      - uses: ./.github/actions/kind-docker-hub-mirror
         with:
           cluster_name: ch-test
       - name: Load image into Kind

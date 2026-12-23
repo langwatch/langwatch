@@ -275,6 +275,36 @@ describe("GatewaySpendDebitService", () => {
     });
   });
 
+  describe("given an online evaluation's judge call", () => {
+    it("charges the evaluation's own day beside the budgets, and names only the budgets", async () => {
+      const { debits, ledger, changes } = harness({ budgets: [resolved({ id: "b-org" })] });
+
+      await debits.write(payload({ virtual_key_id: "", online_evaluation_id: "eval-1" }));
+
+      expect(ledger.batches.flat()).toMatchObject([
+        { budgetId: "b-org" },
+        {
+          budgetId: "online_evaluation:eval-1",
+          scope: "ONLINE_EVALUATION",
+          scopeId: "eval-1",
+          window: "DAY",
+          amountNanoUsd: 420_000_000,
+        },
+      ]);
+      expect(changes.appended[0]?.payload).toMatchObject({ budgetIds: ["b-org"] });
+    });
+
+    it("charges the day even where no budget applies", async () => {
+      const { debits, ledger, changes, crossings } = harness({ budgets: [] });
+
+      await debits.write(payload({ virtual_key_id: "", online_evaluation_id: "eval-1" }));
+
+      expect(ledger.batches.flat().map((row) => row.scope)).toEqual(["ONLINE_EVALUATION"]);
+      expect(crossings.detected).toEqual([]);
+      expect(changes.appended).toEqual([]);
+    });
+  });
+
   describe("given an outcome with no virtual key and no provider", () => {
     /** @scenario "A project budget sees an Instant Eval outcome" */
     it("debits the organization, team and project budgets that apply", async () => {

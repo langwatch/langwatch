@@ -8,7 +8,9 @@ import type { StateProjectionDefinition, StateProjectionStore } from "@langwatch
 import {
   INSIGHT_EVENT_TYPES,
   INSIGHT_PROJECTION_VERSIONS,
+  type InsightAction,
   type InsightBoard,
+  type InsightDraft,
   type InsightFiledVia,
   type InsightReplay,
   type InsightSource,
@@ -37,6 +39,9 @@ export interface InsightState {
   readonly filedByUserId: string | null;
   /** The key a daily run matches a repeated finding by; null when no run filed it. */
   readonly findingKey: string | null;
+  /** What the card offers, the primary one first; empty when the run proposed none. */
+  readonly actions: InsightAction[];
+  readonly draft: InsightDraft | null;
   /** Epoch milliseconds. */
   readonly filedAt: number;
   readonly renewedAt: number | null;
@@ -56,6 +61,8 @@ const INITIAL_INSIGHT_STATE: InsightState = {
   ownerUserId: null,
   filedByUserId: null,
   findingKey: null,
+  actions: [],
+  draft: null,
   filedAt: 0,
   renewedAt: null,
 };
@@ -74,8 +81,10 @@ function applyFiled(state: InsightState, event: InsightFiledEvent): InsightState
 function applyRenewed(state: InsightState, event: InsightRenewedEvent): InsightState {
   // A renewal older than the one the row holds is a late repeat of an earlier run's.
   if (state.renewedAt !== null && event.occurredAt < state.renewedAt) return state;
-  const { insightId: _insightId, tone, ...renewed } = event.data;
-  return { ...state, ...renewed, tone: tone ?? state.tone, renewedAt: event.occurredAt };
+  const { insightId: _insightId, tone, actions, draft, ...renewed } = event.data;
+  // A renewal stored before actions existed reads null: the card keeps its actions and draft.
+  const card = actions === null ? {} : { actions, draft };
+  return { ...state, ...renewed, ...card, tone: tone ?? state.tone, renewedAt: event.occurredAt };
 }
 
 export function applyInsightEvent(
