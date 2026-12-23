@@ -5,6 +5,7 @@
 import type { MonitorQueryLevel } from "@langwatch/monitor-contract";
 
 import type { BatchSchedule } from "../model/online-evaluation-batch.ts";
+import type { OwnInputs } from "../model/online-evaluation-own-inputs.ts";
 import { TEST_TRACE_LIMIT } from "../model/online-evaluation-test-gate.ts";
 import { monitorApi } from "./monitor-api.ts";
 
@@ -13,6 +14,7 @@ export function useOnlineEvaluationPreview({
   statement,
   level = "trace",
   schedule,
+  ownInputs,
   parses,
 }: {
   projectId: string;
@@ -21,11 +23,24 @@ export function useOnlineEvaluationPreview({
   level?: MonitorQueryLevel;
   /** At batch level, the schedule whose latest closed window is listed. */
   schedule?: BatchSchedule | undefined;
+  /** What each trace is listed with when the query selects no variable (ADR-274). */
+  ownInputs?: OwnInputs | undefined;
   parses: boolean;
 }) {
   const query = statement.trim();
+  const mapped = ownInputs && {
+    evaluatorType: ownInputs.evaluatorType,
+    mappings: ownInputs.mappings,
+  };
   return monitorApi.evaluations.previewOnlineEvaluationTest.useQuery(
-    { projectId, level, query, ...(schedule ? { schedule } : {}), limit: TEST_TRACE_LIMIT },
+    {
+      projectId,
+      level,
+      query,
+      ...(schedule ? { schedule } : {}),
+      ...(mapped ? { mapped } : {}),
+      limit: TEST_TRACE_LIMIT,
+    },
     { enabled: parses && query.length > 0, retry: false },
   );
 }

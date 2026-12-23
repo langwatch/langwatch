@@ -32,6 +32,7 @@ import {
   type JudgeDraft,
   type JudgeWrite,
 } from "../model/online-evaluation-judge.ts";
+import { ownInputsOf, type OwnInputs } from "../model/online-evaluation-own-inputs.ts";
 import {
   keptConditionsIssueOf,
   keptConditionsOf,
@@ -67,6 +68,8 @@ export type OnlineEvaluationForm = Readonly<{
   judge: JudgeDraft;
   setJudge: (judge: JudgeDraft) => void;
   variables: readonly string[];
+  /** What the saved evaluation reads while its query selects no variable (ADR-274). */
+  ownInputs: OwnInputs | undefined;
   /** The share of matches judged, 0 to 1. */
   sample: number;
   setSample: (sample: number) => void;
@@ -293,9 +296,17 @@ export function useOnlineEvaluationForm({
 
   const api = useSaveApi();
 
+  const ownInputs = ownInputsOf({
+    origin,
+    judge: heldJudge,
+    hasQueryVariables: what.parts.variables.length > 0,
+    level: what.level,
+    isBatch: what.isBatch,
+    codeInputs: origin ? codeInputsOf(origin.base) : [],
+  });
   const variables = [
     ...new Set([
-      ...what.parts.variables.map((variable) => variable.name),
+      ...(ownInputs?.variables ?? what.parts.variables.map((variable) => variable.name)),
       ...upstreamVariablesOf(what.runsAfter),
     ]),
   ];
@@ -404,6 +415,7 @@ export function useOnlineEvaluationForm({
     judge,
     setJudge,
     variables,
+    ownInputs,
     sample,
     setSample,
     dailyCap,
@@ -805,7 +817,7 @@ async function saveEdit({
       checkType,
       id: saved.monitor.id,
       preconditions: sentConditionsOf(writer.conditions),
-      mappings: saved.monitor.mappings ?? { mapping: {}, expansions: [] },
+      mappings: saved.monitor.mappings ?? null,
       evaluatorId: saved.evaluatorId,
     });
     const { utils } = writer.api;

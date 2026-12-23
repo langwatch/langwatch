@@ -140,6 +140,11 @@ type TraceEvaluationParams = {
   monitor?: EvaluationMonitorReference | undefined;
 };
 
+/** What one trace gives an evaluator before any call, or the reason it gives nothing. */
+export type TraceInputs =
+  | { kind: "skipped"; details: string }
+  | { kind: "built"; data: DataForEvaluation };
+
 /** One trace scored, or the reason it was not, before either caller shapes it. */
 type ScoredTrace =
   | { kind: "skipped"; details: string }
@@ -245,7 +250,42 @@ export class EvaluationExecutionService {
     };
   }
 
+  /** The data a run on this trace hands its evaluator, with no call made; or why it has none. */
+  async readInputs(params: TraceEvaluationParams): Promise<TraceInputs> {
+    const built = await this.buildInputs(params).catch(skippedForEmptyField);
+    return built.kind === "skipped" ? built : { kind: "built", data: built.data };
+  }
+
   private async scoreTrace(params: TraceEvaluationParams): Promise<ScoredTrace> {
+    const built = await this.buildInputs(params);
+    if (built.kind === "skipped") return built;
+    const { trace, data, isThreadLevel, evaluationThreadId, settings } = built;
+    const { projectId, evaluatorType, workflowId, evaluatorId, evaluatorVersion } = params;
+    const { idempotencyKey, monitor } = params;
+
+    // Compute parent causality depth from the trace's spans; nlpgo
+    // increments and stamps the result on every span it emits.
+    const parentCausalityDepth = maxCausalityDepthOfSpans(trace.spans);
+
+    const result = await this.runEvaluation({
+      projectId,
+      evaluatorType,
+      data,
+      settings,
+      trace,
+      workflowId,
+      evaluatorId,
+      evaluatorVersion,
+      parentCausalityDepth,
+      idempotencyKey,
+      monitor: monitor === undefined ? undefined : { ...monitor, isThreadLevel },
+      variables: params.variables,
+    });
+
+    return { kind: "scored", result, evaluationThreadId, inputs: data.data };
+  }
+
+  private async buildInputs(params: TraceEvaluationParams) {
     const {
       projectId,
       traceId,
@@ -253,12 +293,7 @@ export class EvaluationExecutionService {
       settings,
       mappings,
       level,
-      workflowId,
-      evaluatorId,
-      evaluatorVersion,
-      idempotencyKey,
       protections = INTERNAL_PROTECTIONS,
-      monitor,
     } = params;
 
     const trace = await this.traceLoading.loadTraceForEvaluation({
@@ -269,7 +304,7 @@ export class EvaluationExecutionService {
     });
 
     if (trace.error && !trace.input && !trace.output) {
-      return { kind: "skipped", details: "Cannot evaluate trace with errors" };
+      return { kind: "skipped" as const, details: "Cannot evaluate trace with errors" };
     }
 
     const isThreadLevel = level ? level === "thread" : hasThreadMappings(mappings);
@@ -282,7 +317,8 @@ export class EvaluationExecutionService {
     // would throw) and before calling the evaluator. The online pipeline drops this skip
     // silently, so a thread monitor over non-thread traces stays cheap instead of erroring.
     if (isThreadLevel && !trace.metadata?.thread_id) {
-      return { kind: "skipped", details: "Trace has no thread_id for thread-based evaluation" };
+      const details = "Trace has no thread_id for thread-based evaluation";
+      return { kind: "skipped" as const, details };
     }
 
     const normalizedSettings = settings && typeof settings === "object" ? settings : undefined;
@@ -299,26 +335,14 @@ export class EvaluationExecutionService {
       renderBudgetTokens: evaluationRenderBudget({ settings: normalizedSettings }),
     });
 
-    // Compute parent causality depth from the trace's spans; nlpgo
-    // increments and stamps the result on every span it emits.
-    const parentCausalityDepth = maxCausalityDepthOfSpans(trace.spans);
-
-    const result = await this.runEvaluation({
-      projectId,
-      evaluatorType,
-      data,
-      settings: normalizedSettings,
+    return {
+      kind: "built" as const,
       trace,
-      workflowId,
-      evaluatorId,
-      evaluatorVersion,
-      parentCausalityDepth,
-      idempotencyKey,
-      monitor: monitor === undefined ? undefined : { ...monitor, isThreadLevel },
-      variables: params.variables,
-    });
-
-    return { kind: "scored", result, evaluationThreadId, inputs: data.data };
+      data,
+      isThreadLevel,
+      evaluationThreadId,
+      settings: normalizedSettings,
+    };
   }
 
   /** One evaluator over data the caller holds, no trace behind it; a draft names its monitor. */

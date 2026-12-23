@@ -30,6 +30,7 @@ export type SavedMonitor = Pick<
   | "evaluatorId"
   | "preconditions"
   | "mappings"
+  | "matchPlan"
   | "sample"
   | "dailyCapUsd"
   | "evaluatorLabel"
