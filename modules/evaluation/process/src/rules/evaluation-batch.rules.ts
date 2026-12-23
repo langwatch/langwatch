@@ -1,7 +1,3 @@
-/**
- * A batch-level online evaluation's pure rules: which windows of its schedule are due, how one
- * window pages its items, and what a batch item's command carries. ADR-261.
- */
 import {
   LangWatchQLRateLimitedError,
   LWQL_PERIOD_END_PARAMETER,
@@ -18,6 +14,11 @@ import { HandledError } from "@langwatch/handled-error";
 import type { MonitorSchedule, MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { cronFireTimesAtOrBefore, Temporal } from "@langwatch/time";
 import { TOPIC_TEXT_MAX_CHARACTERS } from "@langwatch/topic-contract";
+/**
+ * A batch-level online evaluation's pure rules: which windows of its schedule are due, how one
+ * window pages its items, and what a batch item's command carries. ADR-261.
+ */
+import { conversationSaidText } from "@langwatch/trace-contract/conversation";
 
 import { DAILY_CAP_SKIP } from "./evaluation-daily-cap.rules.ts";
 import {
@@ -375,11 +376,13 @@ function textOfValue(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/** An item's text to group: its variables in order, joined by lines, cut to 2,000 characters. */
+/**
+ * An item's text to group: its variables in order, a conversation as what was said in it, joined
+ * by lines and cut to 2,000 characters.
+ */
 export function topicTextOf(variables: Readonly<Record<string, unknown>>): string {
   return Object.values(variables)
-    .map(textOfValue)
-    .map((text) => text.trim())
+    .map((value) => conversationSaidText(textOfValue(value)).trim())
     .filter((text) => text.length > 0)
     .join("\n")
     .slice(0, TOPIC_TEXT_MAX_CHARACTERS);

@@ -38047,7 +38047,8 @@ The evaluators are grouped in the same five categories the platform shows:
 - **Length:** up to 1,000,000 characters per check, counting the input, the output and the two line breaks that join them, after whitespace at the start and end is removed. Characters are counted in UTF-16 code units, so most emoji count as two. A longer check returns an error result that names the limit, and is not billed.
 - **Speed:** on LangWatch Cloud, about 2 seconds for prose or chat messages of up to 8,000 characters, and 5 to 7 seconds for that much JSON with tool definitions. There, a check is read in parts of up to 1,000 characters, up to 10 at the same time, so longer texts take longer. A self-hosted model behind a URL reads up to 8,000 characters in one call, and the parts of a longer check one after another.
 - **When the model fails:** an error, a timeout or a missing endpoint returns a result with `status: "error"`, and is not billed. A gateway guardrail then follows its [failure mode](/ai-gateway/guardrails#failure-modes).
-- **Guardrail calls to the evaluate API:** with `as_guardrail`, a PII check that could not run, for a missing endpoint, a missing plan or licence, or a model failure, returns `status: "error"` with `passed: false`. Other evaluators that error return `passed: true`. The Python SDK answers the same when the request itself fails, for example on a timeout or a network error, if you call `presidio/pii_detection` by that name. For the slug of a saved PII evaluator or monitor it returns `passed=True` on a failed request, so check `status` there. The TypeScript SDK throws when the request fails.
+- **Guardrail calls to the evaluate API:** with `as_guardrail`, a PII check that could not run, for a missing endpoint, a missing plan or licence, or a model failure, returns `status: "error"` with `passed: false`. Other evaluators that error return `passed: true`.
+- **Guardrail requests that fail in an SDK:** on a timeout or a network error, the Python SDK returns `passed=False` for `presidio/pii_detection` and the TypeScript SDK throws. For the slug of a saved PII evaluator or monitor, the Python SDK returns `passed=True`, so check `status` there.
 - **Disabled PII monitors:** a PII monitor you disabled skips the check and returns `status: "skipped"` with `passed: true`. Read `status` when you need a completed check.
 
 ### API Keys & Secrets Detection
@@ -42021,7 +42022,7 @@ Open [Experiments](https://app.langwatch.ai/@project/experiments), click **New E
 <Step title="Create the judge">
 On the prompt column, click **Add evaluator**, then **New Evaluator**. Pick the **LLM as Judge** category and **LLM-as-a-Judge Boolean Evaluator**.
 
-Name it, pick the judge model, and replace the default prompt with your criteria. The model picker also lists **Decision models**, such as OpenAI Decisions API, TypeSafe Jev, Cloudflare Clef or Gemini Decision 1, which answer yes or no, score and category questions on your own provider key. [Your own model](/features/instant-evals/own-model) lists each one and the key it needs.
+Name it, pick the judge model, and replace the default prompt with your criteria. The model picker also lists **Decision models**, such as OpenAI Decisions API, Cloudflare Clef or Gemini Decision 1, which answer yes or no, score and category questions on your own provider key. [Your own model](/features/instant-evals/own-model) lists each one and the key it needs.
 
 On LangWatch Cloud the picker can also list **Instant Evals**, a judge that needs no key of your own; see [Judge with Instant Evals](#judge-with-instant-evals).
 
@@ -44926,7 +44927,7 @@ The [Questions](/features/instant-evals/questions) page covers criteria, thresho
 ---
 title: Run Instant Evals on your own decision model
 sidebarTitle: Your own model
-keywords: langwatch, instant evals, decision model, own key, bring your own key, azure openai, gpt-6-luna, decisions api, microsoft decision 1, openai, inception, perplexity, cloudflare, typesafe, jev, openrouter, fireworks, gemini, gemini decision 1, default models
+keywords: langwatch, instant evals, decision model, own key, bring your own key, azure openai, gpt-6-luna, decisions api, microsoft decision 1, openai, inception, perplexity, cloudflare, openrouter, fireworks, gemini, gemini decision 1, default models
 description: Run Instant Evals on a decision model in your own provider account, set up Azure, and read the rows your model cannot judge.
 ---
 
@@ -44948,14 +44949,14 @@ The picker is one list: **LangWatch Instant (preview)** first, then the models o
 | Perplexity            | Perplexity Decider Flash v1.2   | API key                                                                                          |
 | Cloudflare Workers AI | Cloudflare Clef                 | Account id and API token                                                                         |
 | Cloudflare Workers AI | Cloudflare Clef Flash           | Account id and API token                                                                         |
-| TypeSafe              | TypeSafe Jev 1.14               | API key                                                                                          |
-| OpenRouter            | OpenRouter Jev 1.14             | API key                                                                                          |
 | OpenRouter            | OpenRouter Microsoft Decision 1 | API key                                                                                          |
 | OpenRouter            | OpenRouter Liquid d1.1          | API key                                                                                          |
 | Fireworks             | Fireworks Rune                  | API key                                                                                          |
 | Gemini                | Gemini Decision 1               | AI Studio API key. Runs on the Gemini Decisions API, not through Vertex AI                       |
 
 `gpt-6-luna` runs on the OpenAI Decisions API, so it needs that model on your OpenAI or Azure account. The other models need no OpenAI account.
+
+TypeSafe Jev 1.14 and OpenRouter Jev 1.14 are no longer offered for a new judge. A judge already on one keeps running on it.
 
 ## Set it up
 
