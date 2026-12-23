@@ -108124,11 +108124,11 @@
             "content": {}
           },
           "404": {
-            "description": "No insight of the key owner's has this ID in the project",
+            "description": "The project has no team insight or insight of the key owner's with this ID",
             "content": {}
           }
         },
-        "description": "Get one of the key owner's own insights by its ID",
+        "description": "Get one of the key owner's insights, or one of the project's team insights, by its ID",
         "tags": [
           "Insights"
         ],
