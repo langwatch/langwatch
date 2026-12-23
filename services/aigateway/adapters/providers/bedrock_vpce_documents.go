@@ -101,12 +101,16 @@ func bareMediaType(mediaType string) string {
 	return strings.ToLower(mediaType)
 }
 
+// maxDocumentName is the longest name Converse takes.
+const maxDocumentName = 200
+
 // Converse names take letters, digits, single spaces, hyphens, parentheses
 // and square brackets.
 var documentNameGaps = regexp.MustCompile(`[^a-zA-Z0-9()\[\]-]+`)
 
 func converseDocumentName(name string) string {
 	name = strings.TrimSpace(documentNameGaps.ReplaceAllString(name, " "))
+	name = strings.TrimSpace(name[:min(len(name), maxDocumentName)])
 	if name == "" {
 		return "document"
 	}

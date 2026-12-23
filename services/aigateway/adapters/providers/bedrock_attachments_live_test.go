@@ -118,8 +118,7 @@ func TestBedrockOpenAILive_Attachments(t *testing.T) {
 			t.Logf("status=%d text=%q", resp.StatusCode, text)
 			answer := strings.ReplaceAll(strings.ToLower(text), ",", "")
 			if tc.without == "none" && strings.Contains(gjson.GetBytes(resp.Body, "choices.0.finish_reason").String(), "tool_calls") {
-				t.Log("called the tool again")
-				return
+				t.Skip("the model called the tool again instead of answering")
 			}
 			if !strings.Contains(answer, tc.want) && (tc.without == "" || !strings.Contains(answer, tc.without)) {
 				t.Fatalf("answer neither shows the attachment nor says it is missing; body=%s", resp.Body)

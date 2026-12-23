@@ -38,6 +38,7 @@ func TestMapBedrockMessagesFiles(t *testing.T) {
 			{`{"filename":"Q3_report v2.pdf","file_data":` + helloPDF + `}`, brtypes.DocumentFormatPdf, "Q3 report v2"},
 			{`{"file_data":` + helloPDF + `}`, brtypes.DocumentFormatPdf, "document"},
 			{`{"filename":"notes.md","file_data":"aGVsbG8="}`, brtypes.DocumentFormatMd, "notes"},
+			{`{"filename":"` + strings.Repeat("a", 240) + `.md","file_data":"aGVsbG8="}`, brtypes.DocumentFormatMd, strings.Repeat("a", 200)},
 			{`{"filename":"notes","file_type":"text/plain","file_data":"hello"}`, brtypes.DocumentFormatTxt, "notes"},
 		}
 		for _, tc := range cases {
