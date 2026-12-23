@@ -1533,7 +1533,7 @@ describe("given a saved online evaluation", () => {
 
     const help = await screen.findByRole("tooltip");
     expect(help).toHaveTextContent(
-      "Calls already running when it is reached still finish and are charged",
+      "Calls already running when it is reached, and calls that start before the latest spend is read, still finish and are charged",
     );
     expect(help).not.toHaveTextContent("workflow");
   });
@@ -1549,9 +1549,9 @@ describe("given a saved online evaluation", () => {
 
     await user().hover(screen.getByRole("button", { name: "How the daily cap works" }));
 
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "only its LLM nodes count toward the cap",
-    );
+    const help = await screen.findByRole("tooltip");
+    expect(help).toHaveTextContent("only its LLM nodes count toward the cap");
+    expect(help).toHaveTextContent("evaluator nodes and nested workflows count toward budgets");
   });
 
   /** @scenario "A saved evaluation sampling 0% saves without changing its sample" */

@@ -4,7 +4,7 @@ Feature: A monitor that reached its daily cap reads as capped until the next UTC
   Monitor reacts from its own side: it stores when the monitor runs again on the monitor row as
   cappedUntil, and every monitor read returns it, so the list can say "Stopped until" that time.
   Marking a monitor capped is not an edit: it keeps the monitor's updatedAt. Changing the daily
-  cap clears the mark, since the new cap decides from the next run. ADR-275.
+  cap or the evaluator clears the mark, since the new one decides from the next run. ADR-275.
 
   @unit
   Scenario: A capped fact marks the monitor capped until the next UTC midnight
@@ -41,6 +41,13 @@ Feature: A monitor that reached its daily cap reads as capped until the next UTC
     Given a monitor marked capped until the next UTC midnight
     When its daily cap is changed
     Then the monitor no longer reads as capped
+
+  @unit
+  Scenario: Changing what judges clears the capped mark
+    Given a monitor marked capped until the next UTC midnight
+    When it is saved with another evaluator, or with a check that calls no model
+    Then the monitor no longer reads as capped
+    But a save that changes neither its cap nor its evaluator keeps the mark
 
   @unit
   Scenario: A capped fact about a cap the monitor no longer has is ignored

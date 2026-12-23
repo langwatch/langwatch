@@ -5,7 +5,8 @@ import { Info } from "lucide-react";
 
 const DAILY_CAP_HELP =
   "Stops evaluating for the rest of the UTC day once this much is spent. Calls already running " +
-  "when it is reached still finish and are charged, so a day can end over the cap.";
+  "when it is reached, and calls that start before the latest spend is read, still finish and are " +
+  "charged, so a day can end over the cap.";
 
 const WORKFLOW_CAP_HELP =
   " This evaluator is a workflow: only its LLM nodes count toward the cap. Its evaluator nodes and " +

@@ -14,7 +14,7 @@ type OnlineEvaluationCappedSignal = NurturingSignalOf<"online_evaluation_capped"
 
 /**
  * Evaluation's capped fact as the signal every member of the project's organization is told.
- * Keyed like the fact itself: once per monitor, UTC day, cap and monitor revision (ADR-275).
+ * Once per monitor, UTC day, cap and revision, however often the stop is recorded (ADR-275).
  */
 export function onlineEvaluationCappedSignal({
   data,

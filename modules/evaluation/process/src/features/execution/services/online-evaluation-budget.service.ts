@@ -111,9 +111,9 @@ export class OnlineEvaluationBudgetService {
   }
 
   /**
-   * One fact per evaluation, UTC day, limit and revision, and per minute for a budget while the
-   * evaluation is unmarked: one budget can stop it twice a day. The event's own key absorbs
-   * another process's. Never throws: the run stays skipped either way.
+   * One fact per evaluation, UTC day, limit, revision and minute while the evaluation is not
+   * marked: a budget can stop it twice a day, and a late resume can clear a newer mark. The
+   * event's own key absorbs another process's. Never throws: the run stays skipped either way.
    */
   private async recordStop({
     projectId,
@@ -131,8 +131,8 @@ export class OnlineEvaluationBudgetService {
     const budgetId = budget.kind === "budget" ? budget.id : "";
     // Each trace asks again, so a mark past today would outlast a budget raised sooner.
     const resumesAt = Math.min(stop.resumesAt ?? endsAt, endsAt);
-    if (budgetId && (monitor.cappedUntil?.getTime() ?? 0) >= resumesAt) return;
-    const minute = budgetId ? Math.floor(now / 60_000) : 0;
+    if ((monitor.cappedUntil?.getTime() ?? 0) >= resumesAt) return;
+    const minute = Math.floor(now / 60_000);
     const key = [projectId, monitor.id, day, budgetId, limitUsd, monitorRevision, minute].join(":");
     if (this.#recorded.has(key)) return;
     this.remember(key);

@@ -82,10 +82,23 @@ Feature: Online evaluations spend within the gateway's budgets
     Then a second stop is recorded, until 12:00
 
   @unit
-  Scenario: A budget's stop is not recorded again while the evaluation reads as stopped
-    Given the evaluation is marked stopped by a budget
-    When more traces are stopped by that budget
+  Scenario: A stop is not recorded again while the evaluation reads as stopped
+    Given the evaluation is marked stopped by its daily cap or a budget
+    When more traces are stopped by that limit
     Then no further stop is recorded
+
+  @unit
+  Scenario: A stop whose mark was cleared by a late resume is recorded again
+    Given the evaluation's daily cap stopped it and its mark was then cleared
+    When a trace is stopped by the cap a minute later
+    Then the stop is recorded again
+
+  @unit
+  Scenario: Stops of one minute are one event, and a later stop is another
+    Given an evaluation stopped by its daily cap or a budget at 10:30
+    When the same stop is sent again within that minute, and once more at 11:30
+    Then the first two share one event key
+    And the stop at 11:30 has its own
 
   @unit
   Scenario: A stop that could not be recorded is recorded by the next stopped run
@@ -124,6 +137,11 @@ Feature: Online evaluations spend within the gateway's budgets
     Given an evaluation marked stopped by a budget limited to its judge's provider
     When the check before a batch page, which names no model, lets the page through
     Then no online_evaluation_resumed fact is recorded
+
+  @unit
+  Scenario: A batch run's check before a page leaves out the judge's model
+    When a batch window asks before each page
+    Then every ask says that it leaves a budget out
 
   @unit
   Scenario: A check that calls no model is never stopped

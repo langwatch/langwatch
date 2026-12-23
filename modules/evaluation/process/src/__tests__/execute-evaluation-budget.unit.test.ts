@@ -90,6 +90,10 @@ describe("an online evaluation with a daily cap of 1.00 USD", () => {
   });
 
   describe("when its daily cap is spent", () => {
+    const NOON = Math.floor(nowEpochMs() / 86_400_000) * 86_400_000 + 43_200_000;
+
+    afterEach(() => vi.useRealTimers());
+
     /** @scenario "A run past the daily cap is skipped as daily_cap_reached" */
     it("skips the run without calling the judge and says when it evaluates again", async () => {
       const run = harness({ answer: dailyCapSpent() });
@@ -104,6 +108,7 @@ describe("an online evaluation with a daily cap of 1.00 USD", () => {
 
     /** @scenario "A stopped evaluation records one stop" */
     it("records one stop however many runs are skipped", async () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: NOON });
       const run = harness({ answer: dailyCapSpent() });
       const day = spendDayOf(nowEpochMs());
 
@@ -122,6 +127,29 @@ describe("an online evaluation with a daily cap of 1.00 USD", () => {
         }),
       ]);
       expect(run.stops[0]).not.toHaveProperty("budget");
+    });
+
+    /** @scenario "A stop whose mark was cleared by a late resume is recorded again" */
+    it("records the stop again a minute later while the evaluation carries no mark", async () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: NOON });
+      const run = harness({ answer: dailyCapSpent() });
+      await run.evaluate();
+      vi.setSystemTime(NOON + 60_000);
+
+      await run.evaluate();
+
+      expect(run.stops.map((stop) => stop.occurredAt)).toEqual([NOON, NOON + 60_000]);
+    });
+
+    /** @scenario "A stop is not recorded again while the evaluation reads as stopped" */
+    it("records nothing while the evaluation carries the cap's mark", async () => {
+      const run = harness({ answer: dailyCapSpent() });
+      const cappedUntil = new Date(spendDayOf(nowEpochMs()).endsAt);
+      run.deps.monitors.getById.mockResolvedValue({ ...cappedMonitor(), cappedUntil });
+
+      await run.evaluate();
+
+      expect(run.stops).toEqual([]);
     });
 
     /** @scenario "The cap probe that finds the day spent records the evaluation as capped" */
@@ -241,7 +269,7 @@ describe("an online evaluation under a blocking budget that is spent", () => {
       expect(run.stops.map((stop) => stop.resumesAt)).toEqual([at(11), at(12)]);
     });
 
-    /** @scenario "A budget's stop is not recorded again while the evaluation reads as stopped" */
+    /** @scenario "A stop is not recorded again while the evaluation reads as stopped" */
     it("records nothing while the evaluation carries the mark", async () => {
       vi.useFakeTimers({ toFake: ["Date"], now: at(10.5) });
       const run = harness({ answer: budgetSpent({ resumesAt: at(11) }) });
