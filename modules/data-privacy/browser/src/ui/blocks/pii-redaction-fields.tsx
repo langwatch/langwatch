@@ -30,13 +30,19 @@ import {
 } from "../../model/pii-redaction-level-offer.ts";
 import { PatternListField } from "../elements/pattern-list-field.tsx";
 import { PiiEntityToggleGroup } from "../elements/pii-entity-toggle-group.tsx";
+import { PiiReadAroundNote } from "../elements/pii-read-around-note.tsx";
 import { StrictRuleBasedNote } from "../elements/strict-rule-based-note.tsx";
 import { PiiModelScopeFields } from "./pii-model-scope-fields.tsx";
 import { PiiRedactionLevelDetail } from "./pii-redaction-level-detail.tsx";
 
 type PiiFields = Pick<
   RuleFormState,
-  "piiChoice" | "piiEntities" | "piiExceptPatterns" | "piiFields" | "piiSkipCategories"
+  | "piiChoice"
+  | "piiEntities"
+  | "piiExceptPatterns"
+  | "piiFields"
+  | "piiSkipCategories"
+  | "piiReadAround"
 >;
 
 const piiChoiceCollection = createListCollection<{
@@ -184,6 +190,9 @@ export function PiiRedactionFields({
           level={form.piiChoice === "custom" ? "custom" : "strict"}
           onChange={onChange}
         />
+      )}
+      {form.piiChoice === "strict" && form.piiReadAround && (
+        <PiiReadAroundNote readAround={form.piiReadAround} />
       )}
       {form.piiChoice !== "inherit" && form.piiChoice !== "disabled" && (
         <PiiExceptions
