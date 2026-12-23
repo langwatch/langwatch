@@ -182,6 +182,14 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       And the question points at "the conversation below" instead of the raw braces
 
     @unit
+    Scenario: A decision judge never skips a conversation that has text
+      Given a conversation-level decision judge of any result type
+      And its prompt may or may not name the conversation
+      When a conversation whose transcript has text is evaluated
+      Then Instant Evals is asked about the transcript
+      And the result is never skipped as nothing to judge
+
+    @unit
     Scenario: A decision judge whose named variable is empty is skipped
       Given a decision judge whose prompt reads "Read {{conversation}}."
       And the conversation's transcript came back blank

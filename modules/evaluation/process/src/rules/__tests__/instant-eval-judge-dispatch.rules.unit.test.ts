@@ -230,6 +230,28 @@ describe("instantEvalJudgeInputsOf", () => {
     });
   });
 
+  describe("given a prompt that never names the conversation", () => {
+    const row = { conversation: "the transcript", TraceId: "trace-1", ConversationId: "c-1" };
+
+    /** @scenario "A decision judge never skips a conversation that has text" */
+    it("reads the conversation when nothing else carries text", () => {
+      const named = [{ name: "conversation", text: "the transcript" }];
+      const read = (prompt: string) => instantEvalJudgeInputsOf({ data: row, prompt });
+
+      expect(read("Did the user get frustrated?")).toEqual({ named });
+      expect(read("Read {{ConversationTranscript}}.")).toEqual({ named });
+      expect(
+        instantEvalJudgeInputsOf({ data: { ...row, input: " " }, prompt: "Is it right?" }),
+      ).toEqual({ input: " ", named });
+    });
+
+    it("leaves the conversation out when the row holds other text to judge", () => {
+      expect(
+        instantEvalJudgeInputsOf({ data: { ...row, output: "an answer" }, prompt: "Is it right?" }),
+      ).toEqual({ output: "an answer" });
+    });
+  });
+
   describe("given a prompt that names a variable twice and one the row does not hold", () => {
     it("reads the held one once", () => {
       expect(

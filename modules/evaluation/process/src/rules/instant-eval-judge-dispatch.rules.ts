@@ -110,13 +110,23 @@ export function instantEvalJudgeInputsOf({
   prompt: string;
 }): InstantEvalJudgeInputs {
   const contexts = contextsOf(data.contexts);
-  const named = namedInputsOf({ data, prompt });
-  return {
+  const content: InstantEvalJudgeInputs = {
     ...(data.input === undefined || data.input === null ? {} : { input: textOf(data.input) }),
     ...(data.output === undefined || data.output === null ? {} : { output: textOf(data.output) }),
     ...(contexts.length === 0 ? {} : { contexts }),
-    ...(named.length === 0 ? {} : { named }),
   };
+  const named = namedInputsOf({ data, prompt });
+  const texts = [content.input, content.output, ...contexts, ...named.map(({ text }) => text)];
+  const isBlank = texts.every((text) => !text?.trim());
+  const read = isBlank ? unnamedConversationOf(data) : named;
+  return { ...content, ...(read.length === 0 ? {} : { named: read }) };
+}
+
+/** The transcript of a conversation the prompt never names: the only text there is to judge. */
+function unnamedConversationOf({ conversation }: Record<string, unknown>): InstantEvalNamedInput[] {
+  return typeof conversation === "string" && conversation.trim()
+    ? [{ name: "conversation", text: conversation }]
+    : [];
 }
 
 /** Each variable the prompt names, once, in prompt order, that the mapped data holds. */

@@ -354,5 +354,45 @@ describe("Feature: A conversation-level decision judge reads the transcript", ()
       expect(calls).toHaveLength(1);
       expect(calls[0]?.text).toContain("Where is my order?");
     });
+
+    const categories = [
+      { name: "resolved", description: "The agent did what the user came for." },
+      { name: "not_resolved", description: "The user left without what they came for." },
+    ];
+    const judges = [
+      { evaluatorType: "langevals/llm_boolean", settings: {}, answer: { probability: 0.9 } },
+      { evaluatorType: "langevals/llm_score", settings: { min: 1, max: 5 }, answer: { score: 2 } },
+      {
+        evaluatorType: "langevals/llm_category",
+        settings: { categories },
+        answer: { label: "not_resolved", probabilities: { resolved: 0.1, not_resolved: 0.9 } },
+      },
+    ];
+    const prompts = ["Read {{conversation}}.\nSay how it ended.", "Say how it ended."];
+    const cases = judges.flatMap((judge) => prompts.map((prompt) => ({ ...judge, prompt })));
+
+    /** @scenario "A decision judge never skips a conversation that has text" */
+    it.each(cases)(
+      "judges with $evaluatorType and the prompt $prompt",
+      async ({ evaluatorType, settings, answer, prompt }) => {
+        const { service, calls } = buildService({
+          judge: answering([{ questionId: "judge", ...answer }]),
+        });
+        const conversation = "**User:**\n\nMijn bestelling is nog niet binnen.";
+
+        const result = await service.executeForData({
+          projectId: PROJECT_ID,
+          evaluatorType,
+          data: evaluatorDataOfVariables({
+            evaluatorType,
+            variables: { TraceId: "trace-1", ConversationId: "c-1", conversation },
+          }),
+          settings: { model: INSTANT_EVAL_JUDGE_MODEL_ID, prompt, ...settings },
+        });
+
+        expect(result.status).toBe("processed");
+        expect(calls[0]?.text).toContain("Mijn bestelling is nog niet binnen.");
+      },
+    );
   });
 });
