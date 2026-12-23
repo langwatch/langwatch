@@ -151,6 +151,13 @@ Feature: Start an online evaluation from templates
     Then the model is a current one, openai/gpt-6-luna
 
   @integration
+  Scenario: Switching project starts Describe it afresh
+    Given a member described an evaluation and Langy has not answered yet
+    When they switch to another project
+    Then Describe it starts empty for that project
+    And the earlier proposal does not open there
+
+  @integration
   Scenario: Describe it says when Langy could not propose the evaluation
     Given Langy's model call fails
     When a member describes the evaluation and presses Propose it

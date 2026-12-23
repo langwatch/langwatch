@@ -13,6 +13,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { MonitorHostProvider } from "../../../model/monitor-host.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
 import OnlineEvaluationTemplatesScreen from "../online-evaluation-templates.screen.tsx";
@@ -600,6 +601,24 @@ describe("given a member who does not find the evaluation in the templates", () 
     expect(evaluator).toMatchObject({ name: "Made up opening hours", failOn: ["true"] });
     expect(evaluator).not.toHaveProperty("template");
     expect(wrote("monitors.create")[0]).toMatchObject({ level: "conversation" });
+  });
+});
+
+describe("given a member who switches project on Describe it", () => {
+  /** @scenario "Switching project starts Describe it afresh" */
+  it("drops the description, so a proposal asked for before never opens there", async () => {
+    const { rerender } = renderGallery();
+    await user().click(within(screen.getByTestId("templates-tabs")).getByText("Describe it"));
+    await user().type(screen.getByTestId("describe-text"), "Flag chats with made up hours");
+
+    const scope = { projectId: "proj-2", projectSlug: "voice-app" };
+    rerender(
+      <MonitorHostProvider value={new FakeMonitorHost({ editorEnabled: true, scope })}>
+        <OnlineEvaluationTemplatesScreen />
+      </MonitorHostProvider>,
+    );
+
+    expect(screen.getByTestId("describe-text")).toHaveValue("");
   });
 });
 

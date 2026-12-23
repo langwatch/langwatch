@@ -369,7 +369,12 @@ export default function OnlineEvaluationTemplatesScreen() {
         />
       )}
       {tab === "describe" && (
-        <DescribeEvaluation projectId={projectId} listHref={listHref} initial={describeFrom} />
+        <DescribeEvaluation
+          key={projectId}
+          projectId={projectId}
+          listHref={listHref}
+          initial={describeFrom}
+        />
       )}
     </>
   );

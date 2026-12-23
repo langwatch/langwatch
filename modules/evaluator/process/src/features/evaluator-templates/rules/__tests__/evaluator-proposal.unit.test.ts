@@ -51,6 +51,31 @@ describe("proposalOfDraft()", () => {
   });
 });
 
+describe("proposalOfDraft() given a prompt naming what its query does not select", () => {
+  const promptOf = ({ prompt }: { prompt: string }) => {
+    const { judge } = proposalOfDraft({
+      name: "Refund promised",
+      question: "Did the agent promise a refund?",
+      reads: "conversation",
+      prompt,
+    });
+    return "prompt" in judge ? judge.prompt : undefined;
+  };
+
+  /** @scenario "A proposed prompt names only what its query selects" */
+  it("leads with what it reads and keeps the other name as a word", () => {
+    expect(promptOf({ prompt: "Read {{input}}. Answer true if a refund was promised." })).toBe(
+      "Read {{conversation}}.\nRead input. Answer true if a refund was promised.",
+    );
+  });
+
+  it("adds no lead when the prompt names what it reads too, spaced or not", () => {
+    expect(promptOf({ prompt: "Read {{ conversation }} and {{ output }}." })).toBe(
+      "Read {{conversation}} and output.",
+    );
+  });
+});
+
 describe("proposalSystemPrompt()", () => {
   /** @scenario "The proposal instructions copy the shipped templates" */
   it("carries every shipped yes or no decision template as an example", () => {

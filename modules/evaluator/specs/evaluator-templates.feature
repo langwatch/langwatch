@@ -154,6 +154,13 @@ Feature: Evaluator templates
     Then the prompt starts by reading {{input}} and {{output}}
 
   @unit
+  Scenario: A proposed prompt names only what its query selects
+    Given the model proposes a prompt that reads the conversation and names {{input}}
+    When the proposal is built
+    Then the prompt reads {{conversation}} and keeps "input" as a plain word
+    And the editor can save it as it is
+
+  @unit
   Scenario: Describe it is refused without the online evaluations editor
     Given a project with release_online_evaluations_editor off
     When a member asks for an evaluation from a description

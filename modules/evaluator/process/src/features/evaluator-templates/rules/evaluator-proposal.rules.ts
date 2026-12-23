@@ -26,11 +26,23 @@ export const evaluatorProposalDraftSchema = z.object({
 });
 export type EvaluatorProposalDraft = z.infer<typeof evaluatorProposalDraftSchema>;
 
+const PLACEHOLDER = /\{\{\s*([\w.]+)\s*\}\}/g;
+
+/**
+ * The draft's prompt, naming only what its query selects: the editor refuses to save any other
+ * placeholder, so one the model made up becomes plain words. With none left, a lead names them.
+ */
+function promptReading({ prompt, variables }: { prompt: string; variables: readonly string[] }) {
+  const worded = prompt.replace(PLACEHOLDER, (_placeholder, name: string) =>
+    variables.includes(name) ? `{{${name}}}` : name,
+  );
+  if (variables.some((variable) => worded.includes(`{{${variable}}}`))) return worded;
+  return `Read ${variables.map((variable) => `{{${variable}}}`).join(" and ")}.\n${worded}`;
+}
+
 /** The draft as an evaluation: a yes or no question on the decision model, true failing. */
 export function proposalOfDraft(draft: EvaluatorProposalDraft): EvaluatorProposal {
   const reads = READS[draft.reads];
-  const named = reads.variables.some((variable) => draft.prompt.includes(`{{${variable}}}`));
-  const lead = `Read ${reads.variables.map((variable) => `{{${variable}}}`).join(" and ")}.`;
   return {
     name: draft.name,
     question: draft.question,
@@ -39,7 +51,7 @@ export function proposalOfDraft(draft: EvaluatorProposalDraft): EvaluatorProposa
     judge: {
       engine: "decision",
       resultType: "pass_fail",
-      prompt: named ? draft.prompt : `${lead}\n${draft.prompt}`,
+      prompt: promptReading({ prompt: draft.prompt, variables: reads.variables }),
       failOn: ["true"],
     },
   };
