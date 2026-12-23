@@ -37,11 +37,20 @@ from .types import (
 
 _SUPPORTED_EXTENSIONS = {".csv", ".json", ".jsonl"}
 
+# Rows sent per batch create: the smallest batch any plan accepts.
+_CREATE_BATCH_SIZE = 1000
+
 # Old record ids a replace deletes per call: the smallest batch any plan accepts.
 _REPLACE_DELETE_BATCH_SIZE = 1000
 
-# Rows sent per batch create: the smallest batch any plan accepts.
-_CREATE_BATCH_SIZE = 1000
+
+def _status_of(error: Exception) -> int:
+    """The HTTP status behind an SDK error, so a wrapped refusal keeps it."""
+    if isinstance(error, DatasetApiError):
+        return error.status_code
+    if isinstance(error, DatasetNotFoundError):
+        return 404
+    return 0
 
 
 def _key_of(value: Any) -> str:
@@ -522,11 +531,11 @@ class DatasetsFacade:
         except Exception as error:
             raise DatasetApiError(
                 f'The new rows were added to dataset "{slug_or_id}", but removing '
-                f"the rows that were there before failed: {removed} of "
+                f"the rows that were there before failed ({error}): {removed} of "
                 f"{len(record_ids)} were removed and the other "
                 f"{len(record_ids) - removed} are still there beside the new rows. "
                 "Delete them, or run the replace again.",
-                status_code=getattr(error, "status_code", 0),
+                status_code=_status_of(error),
                 operation="replace: remove old records",
                 original_error=error,
             ) from error

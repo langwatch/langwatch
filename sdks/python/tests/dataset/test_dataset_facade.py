@@ -233,6 +233,7 @@ class TestDatasetsFacade:
                 facade.upload("my-dataset", file_path=tmp_path, if_exists="replace")
 
             assert raised.value.operation == "replace: remove old records"
+            assert raised.value.status_code == 500
             assert store.row_ids() == ["r1", "r2", "new-1"]
 
         def test_replace_keeps_old_records_not_yet_removed_when_a_later_batch_fails(

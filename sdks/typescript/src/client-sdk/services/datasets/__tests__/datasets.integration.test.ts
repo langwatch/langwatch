@@ -761,6 +761,7 @@ describe("Feature: Dataset TypeScript SDK", () => {
 
           expect(error).toBeInstanceOf(DatasetApiError);
           expect((error as DatasetApiError).operation).toBe("replace: remove old records");
+          expect((error as DatasetApiError).status).toBe(500);
           expect(store.rowIds()).toEqual(["rec-0", "rec-1", "rec-new"]);
         });
 

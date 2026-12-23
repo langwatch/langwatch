@@ -99,6 +99,13 @@ const CREATE_BATCH_SIZE = 1000;
 /** Old record ids a replace deletes per call: the smallest batch any plan accepts. */
 const REPLACE_DELETE_BATCH_SIZE = 1000;
 
+/** The HTTP status behind an SDK error, so a wrapped refusal keeps it. */
+function statusOf(error: unknown): number {
+  if (error instanceof DatasetApiError) return error.status;
+  if (error instanceof DatasetNotFoundError) return 404;
+  return 0;
+}
+
 function sameEntry(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
   return stableJson(a) === stableJson(b);
 }
@@ -773,9 +780,10 @@ export class DatasetService {
         );
       }
     } catch (error) {
+      const cause = error instanceof Error ? error.message : String(error);
       throw new DatasetApiError(
-        `The new rows were added to dataset "${slugOrId}", but removing the rows that were there before failed: ${removed} of ${recordIds.length} were removed and the other ${recordIds.length - removed} are still there beside the new rows. Delete them, or run the replace again.`,
-        error instanceof DatasetApiError ? error.status : 0,
+        `The new rows were added to dataset "${slugOrId}", but removing the rows that were there before failed (${cause}): ${removed} of ${recordIds.length} were removed and the other ${recordIds.length - removed} are still there beside the new rows. Delete them, or run the replace again.`,
+        statusOf(error),
         "replace: remove old records",
         error,
       );
