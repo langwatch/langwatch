@@ -309,6 +309,12 @@ func chatHandler(deps RouterDeps) http.HandlerFunc {
 			answerHostedModelsCall(deps, domain.HostedModelsChat, readCall{w: w, r: r, bundle: bundle, body: body})
 			return
 		}
+		if app.ForwardsLangWatchModel(bundle, model) {
+			if err := app.RefuseLangWatchModelsIdempotencyKey(r.Context(), idempotencyKey(r)); err != nil {
+				writeError(deps.Logger, w, r.Context(), err)
+				return
+			}
+		}
 		if app.PeekStream(body) {
 			result, err := deps.App.HandleChatStream(r.Context(), bundle, bytes.NewReader(body), model)
 			if err != nil {
@@ -421,6 +427,12 @@ func responsesHandler(deps RouterDeps) http.HandlerFunc {
 			answerHostedModelsCall(deps, domain.HostedModelsResponses, readCall{w: w, r: r, bundle: bundle, body: body})
 			return
 		}
+		if app.ForwardsLangWatchModel(bundle, model) {
+			if err := app.RefuseLangWatchModelsIdempotencyKey(r.Context(), idempotencyKey(r)); err != nil {
+				writeError(deps.Logger, w, r.Context(), err)
+				return
+			}
+		}
 		if app.PeekStream(body) {
 			result, err := deps.App.HandleResponsesStream(r.Context(), bundle, bytes.NewReader(body), model)
 			if err != nil {
@@ -488,7 +500,16 @@ func decisionsHandler(deps RouterDeps) http.HandlerFunc {
 			return
 		}
 		call := readCall{w: w, r: r, bundle: bundle, body: body}
-		if !app.IsLangWatchModelsCall(bundle, app.PeekModel(body)) {
+		model := app.PeekModel(body)
+		if app.ForwardsLangWatchModel(bundle, model) {
+			if err := app.RefuseLangWatchModelsIdempotencyKey(r.Context(), idempotencyKey(r)); err != nil {
+				writeError(deps.Logger, w, r.Context(), err)
+				return
+			}
+			answerRelayedJSON(deps, deps.App.HandleForwardedDecisions, call)
+			return
+		}
+		if !app.IsLangWatchModelsCall(bundle, model) {
 			answerRelayedJSON(deps, deps.App.HandleDecisions, call)
 			return
 		}
@@ -539,7 +560,16 @@ func systemOneRouteHandler(deps RouterDeps) http.HandlerFunc {
 			return
 		}
 		call := readCall{w: w, r: r, bundle: bundle, body: body}
-		if app.IsLangWatchModelsCall(bundle, app.PeekModel(body)) {
+		model := app.PeekModel(body)
+		if app.ForwardsLangWatchModel(bundle, model) {
+			if err := app.RefuseLangWatchModelsIdempotencyKey(r.Context(), idempotencyKey(r)); err != nil {
+				writeError(deps.Logger, w, r.Context(), err)
+				return
+			}
+			answerRelayedJSON(deps, deps.App.HandleForwardedSystemOne, call)
+			return
+		}
+		if app.IsLangWatchModelsCall(bundle, model) {
 			answerHostedModelsCall(deps, domain.HostedModelsSystemOne, call)
 			return
 		}
