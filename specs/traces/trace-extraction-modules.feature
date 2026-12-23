@@ -23,6 +23,13 @@ Feature: Reading a trace the way the drawer reads it
     And the first turn has no gap before it
 
   @unit
+  Scenario: A message list with a stray backslash still reads as its messages
+    Given a turn whose stored input is a message list with a backslash that escapes nothing
+    When the turns are parsed
+    Then the user text is the last user message
+    And no system or developer text is in it
+
+  @unit
   Scenario: The wall-clock gap between turns is measured from the previous turn's end
     Given a turn that started well after the previous turn finished
     When the turns are parsed
