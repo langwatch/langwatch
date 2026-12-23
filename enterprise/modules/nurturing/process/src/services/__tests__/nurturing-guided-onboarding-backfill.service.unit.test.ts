@@ -31,6 +31,7 @@ class RecordingChannel extends CustomerIoChannel {
     }
     this.sent.push(...calls);
   }
+  async updatePersonOrThrow(): Promise<void> {}
 }
 
 const LOGIN_AT = 1_792_664_000_000;

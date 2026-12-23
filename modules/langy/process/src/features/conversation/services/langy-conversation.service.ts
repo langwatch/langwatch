@@ -260,10 +260,10 @@ export class LangyConversationService {
     return this.lifecycle.findRunToken(input);
   }
 
-  recordUserMessage(
-    input: Parameters<LangyConversationTurnService["recordUserMessage"]>[0],
-  ): ReturnType<LangyConversationTurnService["recordUserMessage"]> {
-    return this.turns.recordUserMessage(input);
+  recordSystemNotice(
+    input: Parameters<LangyConversationTurnService["recordSystemNotice"]>[0],
+  ): ReturnType<LangyConversationTurnService["recordSystemNotice"]> {
+    return this.turns.recordSystemNotice(input);
   }
 
   acceptTurn(

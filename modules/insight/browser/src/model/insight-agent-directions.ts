@@ -4,6 +4,8 @@
  * @see modules/insight/specs/insight-feed-card-actions.feature
  */
 
+import type { InsightAudience } from "@langwatch/insight-contract";
+
 /** The MCP tool that lists the key owner's insights in the key's project. */
 export const INSIGHT_LIST_MCP_TOOL = "platform_list_insights";
 
@@ -17,25 +19,35 @@ const KEY_RULE =
   "Use an API key I created for myself: insights belong to one person, so a project key " +
   "with no person behind it is refused.";
 
+const TEAM_KEY_RULE =
+  "This insight belongs to the project's team, not to one person. Reading it still needs an API " +
+  "key I created for myself: a project key with no person behind it is refused.";
+
 /** Directions for one insight when `insightId` is given, else for all of the person's own. */
 export function insightAgentDirections({
   endpoint,
   projectId,
   insightId,
+  audience = "person",
 }: {
   /** Where this LangWatch answers, such as "https://app.langwatch.ai". */
   endpoint: string;
   /** Sent as a header: a personal key that reaches several projects has to name one. */
   projectId: string;
   insightId?: string;
+  /** Whose the one insight is; the list is always the person's own. */
+  audience?: InsightAudience;
 }): string {
   const headers = `my API key in the X-Auth-Token header and "${projectId}" in the X-Project-Id header`;
   if (insightId !== undefined) {
+    const isTeam = audience === "team";
     return [
-      `Read my LangWatch insight ${insightId}.`,
+      isTeam
+        ? `Read my project team's LangWatch insight ${insightId}.`
+        : `Read my LangWatch insight ${insightId}.`,
       `Over the API: GET ${endpoint}/api/insights/${insightId}, with ${headers}.`,
       `Over the LangWatch MCP server: ${INSIGHT_GET_MCP_TOOL} with insightId "${insightId}".`,
-      KEY_RULE,
+      isTeam ? TEAM_KEY_RULE : KEY_RULE,
     ].join("\n\n");
   }
   return [
