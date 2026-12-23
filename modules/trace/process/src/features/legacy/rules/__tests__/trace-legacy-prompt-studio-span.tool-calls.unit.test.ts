@@ -1,0 +1,207 @@
+/**
+ * The playground's messages and prompt variables hide tool turns as the span detail does.
+ * @see modules/trace/specs/trace-viewer-protection.feature
+ */
+import type { CategoryVisibility, Protections } from "@langwatch/trace-contract";
+import { describe, expect, it } from "vitest";
+
+import {
+  derivePromptStudioSpan,
+  type PromptStudioSpanRow,
+} from "../trace-legacy-prompt-studio-span.rules.ts";
+
+const RESULT = "balance 9120 on account 4471";
+const PLACEHOLDER = "[REDACTED] (visible to Admins)";
+const visible: CategoryVisibility = { canSee: true, restrictVisibleTo: null };
+const hidden: CategoryVisibility = { canSee: false, restrictVisibleTo: "Admins" };
+
+function protectionsFor(tools: CategoryVisibility): Protections {
+  return {
+    canSeeCapturedInput: true,
+    canSeeCapturedOutput: true,
+    contentCategories: { input: visible, output: visible, system: visible, tools },
+  };
+}
+
+function row({
+  spanId,
+  parentSpanId = null,
+  startTime = 0,
+  attributes = {},
+}: {
+  spanId: string;
+  parentSpanId?: string | null;
+  startTime?: number;
+  attributes?: Record<string, unknown>;
+}): PromptStudioSpanRow {
+  return {
+    SpanId: spanId,
+    TraceId: "trace-1",
+    ParentSpanId: parentSpanId,
+    SpanName: spanId,
+    SpanAttributes: attributes,
+    StartTime: startTime,
+    EndTime: startTime + 10,
+    DurationMs: 10,
+    StatusCode: 1,
+    StatusMessage: null,
+  };
+}
+
+const LLM = { "langwatch.span.type": "llm" };
+
+function open({ rows, tools }: { rows: PromptStudioSpanRow[]; tools: CategoryVisibility }) {
+  return derivePromptStudioSpan({ rows, spanId: "call", protections: protectionsFor(tools) });
+}
+
+/** Prompt variables holding a tool result as a list of turns and inside a JSON string. */
+const variablesWith = (result: string) => ({
+  question: "what is my balance?",
+  history: [{ role: "tool", tool_call_id: "c1", content: result }],
+  transcript: JSON.stringify([{ type: "function_call_output", call_id: "c1", output: result }]),
+});
+const readVariablesWith = (result: string) => {
+  const variables = variablesWith(result);
+  return { ...variables, history: JSON.stringify(variables.history) };
+};
+const promptAttributes = (variables: Record<string, unknown>) => ({
+  "langwatch.prompt.id": "support:3",
+  "langwatch.prompt.variables": JSON.stringify({ type: "json", value: variables }),
+});
+
+describe("given prompt variables that hold tool turns", () => {
+  const sources = [
+    {
+      source: "the model call itself",
+      rows: [
+        row({ spanId: "call", attributes: { ...LLM, ...promptAttributes(variablesWith(RESULT)) } }),
+      ],
+    },
+    {
+      source: "the span that compiled the prompt",
+      rows: [
+        row({ spanId: "root" }),
+        row({
+          spanId: "compile",
+          parentSpanId: "root",
+          startTime: 1,
+          attributes: promptAttributes(variablesWith(RESULT)),
+        }),
+        row({ spanId: "call", parentSpanId: "root", startTime: 2, attributes: LLM }),
+      ],
+    },
+  ];
+
+  describe("when a viewer who cannot see tool calls opens the model call", () => {
+    /** @scenario "Tool turns inside prompt variables are hidden in the prompt studio" */
+    it.each(sources)("hides the tool results and keeps the rest, from $source", ({ rows }) => {
+      const span = open({ rows, tools: hidden });
+
+      expect(span?.promptVariables).toEqual(readVariablesWith(PLACEHOLDER));
+      expect(span?.promptHandle).toBe("support");
+    });
+  });
+
+  describe("when a viewer who can see tool calls opens the model call", () => {
+    /** @scenario "Tool turns inside prompt variables are hidden in the prompt studio" */
+    it.each(sources)("returns the variables as captured, from $source", ({ rows }) => {
+      expect(open({ rows, tools: visible })?.promptVariables).toEqual(readVariablesWith(RESULT));
+    });
+  });
+});
+
+describe("given a prompt compiled in a tool call", () => {
+  const rows = [
+    row({ spanId: "root" }),
+    row({
+      spanId: "compile",
+      parentSpanId: "root",
+      startTime: 1,
+      attributes: { "langwatch.span.type": "tool", ...promptAttributes({ account: "4471" }) },
+    }),
+    row({ spanId: "call", parentSpanId: "root", startTime: 2, attributes: LLM }),
+  ];
+
+  describe("when a viewer who cannot see tool calls opens the model call", () => {
+    /** @scenario "Tool turns inside prompt variables are hidden in the prompt studio" */
+    it("withholds the variables and still names the prompt", () => {
+      const span = open({ rows, tools: hidden });
+
+      expect(span?.promptVariables).toBeNull();
+      expect(span?.promptHandle).toBe("support");
+    });
+  });
+
+  describe("when a viewer who can see tool calls opens the model call", () => {
+    /** @scenario "Tool turns inside prompt variables are hidden in the prompt studio" */
+    it("returns the variables as captured", () => {
+      expect(open({ rows, tools: visible })?.promptVariables).toEqual({ account: "4471" });
+    });
+  });
+});
+
+describe("given messages only a type or a tool call id ties to a tool", () => {
+  const rows = [
+    row({
+      spanId: "call",
+      attributes: {
+        ...LLM,
+        "langwatch.input": JSON.stringify([
+          { role: "user", content: "what is my balance?" },
+          { role: "user", type: "tool_result", content: RESULT },
+          { role: "assistant", tool_call_id: "c1", content: RESULT },
+          { role: "assistant", content: "One moment." },
+        ]),
+        "langwatch.output": JSON.stringify({ type: "tool_result", value: RESULT }),
+      },
+    }),
+  ];
+  const conversationWith = (result: string) => [
+    { role: "user", content: "what is my balance?" },
+    { role: "user", content: result },
+    { role: "assistant", content: result },
+    { role: "assistant", content: "One moment." },
+    { role: "assistant", content: result },
+  ];
+
+  describe("when a viewer who cannot see tool calls opens the model call", () => {
+    /** @scenario "A tool message marked by its type or call id is hidden in the prompt studio" */
+    it("reads their content as the placeholder and keeps every message and role", () => {
+      expect(open({ rows, tools: hidden })?.messages).toStrictEqual(conversationWith(PLACEHOLDER));
+    });
+  });
+
+  describe("when a viewer who can see tool calls opens the model call", () => {
+    /** @scenario "A tool message marked by its type or call id is hidden in the prompt studio" */
+    it("returns the conversation as captured", () => {
+      expect(open({ rows, tools: visible })?.messages).toStrictEqual(conversationWith(RESULT));
+    });
+  });
+});
+
+describe("given a tool message whose content is a list of parts", () => {
+  const rows = [
+    row({
+      spanId: "call",
+      attributes: {
+        ...LLM,
+        "langwatch.input": JSON.stringify([
+          { role: "user", content: "what is my balance?" },
+          { role: "tool", tool_call_id: "c1", content: [{ type: "text", text: RESULT }] },
+        ]),
+      },
+    }),
+  ];
+
+  describe("when either viewer opens the model call", () => {
+    /** @scenario "A tool message marked by its type or call id is hidden in the prompt studio" */
+    it.each([{ tools: hidden }, { tools: visible }])(
+      "leaves it out for both, canSee $tools.canSee",
+      ({ tools }) => {
+        expect(open({ rows, tools })?.messages).toStrictEqual([
+          { role: "user", content: "what is my balance?" },
+        ]);
+      },
+    );
+  });
+});

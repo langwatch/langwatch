@@ -10,6 +10,7 @@ import type {
 import { describe, expect, it } from "vitest";
 
 import { redactPatchForViewer } from "../trace-edit-overlay-redaction.rules.ts";
+import { restoreWithheldEdits } from "../trace-edit-overlay-restore.rules.ts";
 
 const visible: CategoryVisibility = { canSee: true, restrictVisibleTo: null };
 const hidden: CategoryVisibility = { canSee: false, restrictVisibleTo: "Admins" };
@@ -164,6 +165,115 @@ describe("given a correction to the error of a model call", () => {
           toolCalls: { kind: "known", toolSpanIds: new Set(), rootIsToolCall: false },
         }),
       ).toBe(errorPatch);
+    });
+  });
+});
+
+describe("given a correction that gives a span a tool call's id", () => {
+  const patchWith = (params: Record<string, unknown>): TraceEditOverlayPatch => ({
+    version: 1,
+    spans: [
+      { spanId: "llm-span", name: "answer", input: { type: "text", value: "acct 4471" }, params },
+    ],
+    deletedSpanIds: [],
+  });
+  const spellings = [
+    { spelling: "nested", params: { gen_ai: { tool: { call: { id: "c1" } } } } },
+    { spelling: "dotted", params: { "gen_ai.tool.call.id": "c1" } },
+    { spelling: "bare", params: { tool_call_id: "c1" } },
+  ];
+
+  describe("when a viewer who cannot see tool calls reads it", () => {
+    /** @scenario "A corrected span tied to a tool call by any of its attributes is withheld" */
+    it.each(spellings)("withholds the corrected content for a $spelling key", ({ params }) => {
+      const out = redactPatchForViewer({
+        patch: patchWith(params),
+        protections: protectionsFor(hidden),
+        toolCalls,
+      });
+
+      expect(out.spans).toEqual([{ spanId: "llm-span", name: "answer" }]);
+    });
+  });
+
+  describe("when a viewer who can see tool calls reads it", () => {
+    /** @scenario "A corrected span tied to a tool call by any of its attributes is withheld" */
+    it.each(spellings)("returns the correction itself for a $spelling key", ({ params }) => {
+      const saved = patchWith(params);
+
+      expect(
+        redactPatchForViewer({ patch: saved, protections: protectionsFor(visible), toolCalls }),
+      ).toBe(saved);
+    });
+  });
+});
+
+describe("given a correction to trace metadata with a tool's arguments, result and error", () => {
+  const stored: TraceEditOverlayPatch = {
+    version: 1,
+    spans: [],
+    deletedSpanIds: [],
+    trace: {
+      metadata: {
+        plan: "pro",
+        labels: ["billing"],
+        tool_input: "acct 4471",
+        error: "lookup failed: acct 4471",
+        history: CONVERSATION,
+      },
+    },
+  };
+
+  describe("when a viewer who cannot see tool calls reads it", () => {
+    /** @scenario "Tool content in corrected trace metadata is hidden like captured metadata" */
+    it.each([
+      { read: "knows the tool spans", facts: toolCalls },
+      { read: "cannot tell the tool spans", facts: undefined },
+    ])("hides them and keeps the rest when the read $read", ({ facts }) => {
+      const out = redactPatchForViewer({
+        patch: stored,
+        protections: protectionsFor(hidden),
+        toolCalls: facts,
+      });
+
+      expect(out.trace?.metadata).toEqual({
+        plan: "pro",
+        labels: ["billing"],
+        tool_input: PLACEHOLDER,
+        error: PLACEHOLDER,
+        history: [{ role: "tool", tool_call_id: "c1", content: PLACEHOLDER }],
+      });
+    });
+  });
+
+  describe("when a viewer who can see tool calls reads it", () => {
+    /** @scenario "Tool content in corrected trace metadata is hidden like captured metadata" */
+    it("returns the correction unchanged", () => {
+      expect(
+        redactPatchForViewer({ patch: stored, protections: protectionsFor(visible), toolCalls }),
+      ).toBe(stored);
+    });
+  });
+
+  describe("when a viewer who cannot see tool calls saves an edit to another key", () => {
+    /** @scenario "A saved correction keeps the metadata edits the saver was never shown" */
+    it("keeps their edit and the stored tool values, never a placeholder", () => {
+      const view = { protections: protectionsFor(hidden), toolCalls };
+      const readable = redactPatchForViewer({ patch: stored, ...view });
+
+      const saved = restoreWithheldEdits({
+        incoming: {
+          ...readable,
+          trace: { metadata: { ...readable.trace?.metadata, labels: ["billing", "urgent"] } },
+        },
+        stored,
+        ...view,
+      });
+
+      expect(saved.trace?.metadata).toEqual({
+        ...stored.trace?.metadata,
+        labels: ["billing", "urgent"],
+      });
     });
   });
 });

@@ -56,10 +56,15 @@ const DROP_CATEGORY_ORDER = ["input", "output", "system", "tools"];
 
 /**
  * The value at a dotted attribute key inside `span.params`: the span mapper unflattens dotted
- * keys, so `a.b.c` arrives at the matching nested path.
+ * keys, so `a.b.c` arrives at the matching nested path. A stored row keeps the key as written,
+ * and so can a correction.
  */
 function readParam(span: { params?: unknown }, dottedKey: string): unknown {
   let node: unknown = span.params;
+  if (typeof node === "object" && node !== null && dottedKey in node) {
+    return (node as Record<string, unknown>)[dottedKey];
+  }
+
   for (const key of dottedKey.split(".")) {
     if (typeof node !== "object" || node === null) {
       return undefined;

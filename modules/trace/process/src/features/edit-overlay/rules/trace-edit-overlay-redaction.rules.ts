@@ -1,4 +1,3 @@
-import { CONTENT_KEY_CATALOG } from "@langwatch/data-privacy-contract";
 import {
   type Protections,
   TRACE_EDIT_SPAN_FIELDS,
@@ -17,27 +16,11 @@ import {
   hiddenCategoryAudience,
   redactedPlaceholder,
 } from "../../../rules/trace-attribute-redaction.rules.ts";
-import { createSpanAttributeRedactor } from "../../read/rules/trace-read-redaction.rules.ts";
+import {
+  createSpanAttributeRedactor,
+  isToolCallSpan,
+} from "../../read/rules/trace-read-redaction.rules.ts";
 import { hideToolTurns } from "../../read/rules/trace-tool-turn-redaction.rules.ts";
-
-/**
- * Whether corrected `params` carry tool-call attributes (nested or dotted), which make the span a
- * tool call for this viewer even when the captured span had none.
- */
-function correctionCarriesToolAttributes(params: unknown): boolean {
-  if (typeof params !== "object" || params === null) return false;
-
-  return CONTENT_KEY_CATALOG.tools.some((key) => {
-    if (key in params) return true;
-    let node: unknown = params;
-    for (const segment of key.split(".")) {
-      if (typeof node !== "object" || node === null) return false;
-      node = (node as Record<string, unknown>)[segment];
-    }
-
-    return node !== undefined;
-  });
-}
 
 /**
  * Which spans of the trace are tool calls, when the caller has the trace's spans. Without them a
@@ -198,34 +181,33 @@ export type TraceMetadataEdits = NonNullable<
 >;
 
 /**
- * Corrected metadata under the viewer's restrict rules. The rules are written against the
- * attribute paths the trace was ingested with, so the map is put back into that spelling to be
- * matched and read out of it again, keeping one definition of which attributes are hidden.
+ * Corrected metadata as the captured metadata reads: tool content by its bare key, restrict rules
+ * by the attribute path the trace was ingested with, so the map is put back into that spelling.
+ * A value left alone stays the same reference, or a save would take it for one never shown.
  */
 function deriveRedactedMetadataEdits({
   metadata,
   hiddenAttributes,
+  tools,
 }: {
   metadata: TraceMetadataEdits | null;
   hiddenAttributes: Protections["hiddenAttributes"];
+  tools: ToolTurnView;
 }): TraceMetadataEdits | null {
   if (metadata === null) {
     return metadata;
   }
 
   const byAttributeKey: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(metadata)) {
+  for (const [key, value] of Object.entries(tools.hideParams(metadata) ?? {})) {
     byAttributeKey[traceAttributeKeyForMetadata(key)] = value;
   }
 
   const redacted = createAttributeRedactor({ hidden: hiddenAttributes })(byAttributeKey);
-  if (redacted === byAttributeKey) {
-    return metadata;
-  }
-
   const next: TraceMetadataEdits = {};
-  for (const key of Object.keys(metadata)) {
-    next[key] = redacted[traceAttributeKeyForMetadata(key)];
+  for (const [key, value] of Object.entries(metadata)) {
+    const readable = redacted[traceAttributeKeyForMetadata(key)];
+    next[key] = isSameValue(readable, value) ? value : readable;
   }
 
   return next;
@@ -264,6 +246,7 @@ function readableTraceFieldValue({
     return deriveRedactedMetadataEdits({
       metadata: traceEdits.metadata ?? null,
       hiddenAttributes,
+      tools,
     });
   }
 
@@ -363,9 +346,10 @@ export function redactPatchForViewer({
       isDeniedByCategory,
       hiddenAttributes,
       tools: toolsFor({
+        // Corrected attributes can make a span a tool call even when the captured one was not.
         isToolCall:
           spanPatch.type === "tool" ||
-          correctionCarriesToolAttributes(spanPatch.params) ||
+          isToolCallSpan({ params: spanPatch.params }) ||
           (toolCalls?.kind === "known" && toolCalls.toolSpanIds.has(spanPatch.spanId)),
       }),
     });

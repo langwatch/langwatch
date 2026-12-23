@@ -2,8 +2,29 @@ import { extractSystemInstructions, type PromptStudioSpanResult } from "@langwat
 
 type ChatMessage = PromptStudioSpanResult["messages"][number];
 
+/** How one attribute's turns are read: the role they default to, and what the viewer may see. */
+interface TurnReading {
+  defaultRole: "user" | "assistant";
+  show: (value: unknown) => unknown;
+}
+
+/** A record's text as the viewer may read it, judged with the fields that mark a tool turn. */
+function shownText({
+  record,
+  field,
+  show,
+}: {
+  record: object;
+  field: "content" | "value";
+  show: TurnReading["show"];
+}): string {
+  const shown = show(record) as Record<typeof field, string> | string;
+
+  return typeof shown === "string" ? shown : shown[field];
+}
+
 /** One decoded turn, or nothing when the value carried no string content. */
-function toTurn(value: unknown, defaultRole: "user" | "assistant"): ChatMessage | null {
+function toTurn(value: unknown, { defaultRole, show }: TurnReading): ChatMessage | null {
   if (!value || typeof value !== "object") {
     return null;
   }
@@ -13,7 +34,10 @@ function toTurn(value: unknown, defaultRole: "user" | "assistant"): ChatMessage 
     return null;
   }
 
-  return { role: (typeof role === "string" ? role : defaultRole) as ChatMessage["role"], content };
+  return {
+    role: (typeof role === "string" ? role : defaultRole) as ChatMessage["role"],
+    content: shownText({ record: value, field: "content", show }),
+  };
 }
 
 /**
@@ -21,27 +45,27 @@ function toTurn(value: unknown, defaultRole: "user" | "assistant"): ChatMessage 
  * envelope, a bare array, or a single message object. Roles are normalized the same way in each,
  * so an item with a missing or non-string role always takes the default.
  */
-function turnsOf(parsed: unknown, defaultRole: "user" | "assistant"): ChatMessage[] {
+function turnsOf(parsed: unknown, reading: TurnReading): ChatMessage[] {
+  const { defaultRole, show } = reading;
   const envelope = parsed as { type?: unknown; value?: unknown } | null;
   const items =
     envelope && typeof parsed === "object" && envelope.type === "chat_messages"
       ? envelope.value
       : parsed;
   if (Array.isArray(items)) {
-    return items.map((item) => toTurn(item, defaultRole)).filter((turn) => turn !== null);
+    return items.map((item) => toTurn(item, reading)).filter((turn) => turn !== null);
   }
 
-  const single = toTurn(parsed, defaultRole);
+  const single = toTurn(parsed, reading);
   if (single) {
     return [single];
   }
 
-  const wrapped = envelope && typeof parsed === "object" ? envelope.value : void 0;
-  if (typeof wrapped === "string") {
-    return [{ role: defaultRole, content: wrapped }];
+  if (envelope && typeof parsed === "object" && typeof envelope.value === "string") {
+    return [{ role: defaultRole, content: shownText({ record: envelope, field: "value", show }) }];
   }
 
-  return typeof parsed === "string" ? [{ role: defaultRole, content: parsed }] : [];
+  return typeof parsed === "string" ? [{ role: defaultRole, content: show(parsed) as string }] : [];
 }
 
 /**
@@ -49,42 +73,51 @@ function turnsOf(parsed: unknown, defaultRole: "user" | "assistant"): ChatMessag
  * to a single raw-content turn: visible and ugly beats invisible and lost, and without it the
  * attribute would be silently dropped from the playground resume.
  */
-function pushDecoded(out: ChatMessage[], raw: string, defaultRole: "user" | "assistant"): void {
+function pushDecoded(out: ChatMessage[], raw: string, reading: TurnReading): void {
+  const rawTurn = (): ChatMessage => ({
+    role: reading.defaultRole,
+    content: reading.show(raw) as string,
+  });
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    out.push({ role: defaultRole, content: raw });
+    out.push(rawTurn());
 
     return;
   }
 
-  const turns = turnsOf(parsed, defaultRole);
-  out.push(...(turns.length > 0 ? turns : [{ role: defaultRole, content: raw }]));
+  const turns = turnsOf(parsed, reading);
+  out.push(...(turns.length > 0 ? turns : [rawTurn()]));
 }
 
+/** The attributes each side's messages are read from: the first one present wins. */
+const MESSAGE_ATTRIBUTES: readonly (Pick<TurnReading, "defaultRole"> & {
+  keys: readonly string[];
+})[] = [
+  { defaultRole: "user", keys: ["gen_ai.input.messages", "gen_ai.prompt", "langwatch.input"] },
+  {
+    defaultRole: "assistant",
+    keys: ["gen_ai.completion", "gen_ai.output.messages", "langwatch.output"],
+  },
+];
+
 /**
- * Parses an LLM span's input and output message attributes into one flat ordered list, reading
- * `gen_ai.input.messages`, `gen_ai.prompt`, `langwatch.input` and `gen_ai.completion`,
- * `gen_ai.output.messages`, `langwatch.output` in that order. Unrecognized shapes become a turn.
+ * Parses an LLM span's input and output message attributes into one flat ordered list.
+ * Unrecognized shapes become a turn. `redact` sees each captured message whole, since a turn
+ * keeps only its role and content and a tool message may be marked by another field.
  */
-export function parseLLMSpanMessages(attrs: Record<string, unknown>): ChatMessage[] {
+export function parseLLMSpanMessages(
+  attrs: Record<string, unknown>,
+  redact: (attributes: Record<string, unknown>) => Record<string, unknown> = (same) => same,
+): ChatMessage[] {
   const messages: ChatMessage[] = [];
 
-  const inputStr =
-    (attrs["gen_ai.input.messages"] as string) ??
-    (attrs["gen_ai.prompt"] as string) ??
-    (attrs["langwatch.input"] as string);
-  if (inputStr) {
-    pushDecoded(messages, inputStr, "user");
-  }
-
-  const outputStr =
-    (attrs["gen_ai.completion"] as string) ??
-    (attrs["gen_ai.output.messages"] as string) ??
-    (attrs["langwatch.output"] as string);
-  if (outputStr) {
-    pushDecoded(messages, outputStr, "assistant");
+  for (const { defaultRole, keys } of MESSAGE_ATTRIBUTES) {
+    const key = keys.find((candidate) => attrs[candidate] != null);
+    if (!key || !attrs[key]) continue;
+    const show = (value: unknown): unknown => redact({ [key]: value })[key];
+    pushDecoded(messages, attrs[key] as string, { defaultRole, show });
   }
 
   return messages;

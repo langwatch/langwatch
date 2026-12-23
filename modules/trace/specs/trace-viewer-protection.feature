@@ -424,6 +424,21 @@ Scenario: A failed group membership read hides group-restricted trace content
     And when the read cannot tell which spans are tool calls, every corrected span content is withheld
 
   @unit
+  Scenario: A corrected span tied to a tool call by any of its attributes is withheld
+    Given "dave" cannot see tool calls
+    When "dave" reads a correction whose attributes give a span a tool call's id, nested or dotted
+    Then the span's corrected content is withheld, as it is on a captured span with that attribute
+    And a viewer who can see tool calls reads the correction as saved
+
+  @unit
+  Scenario: Tool content in corrected trace metadata is hidden like captured metadata
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads a correction to a trace's metadata holding a tool's arguments, result or error text
+    Then those values read "[REDACTED] (visible to Admins)", as they do in captured metadata
+    And the rest of the corrected metadata is still visible to "dave"
+    And a viewer who can see tool calls reads the correction as saved
+
+  @unit
   Scenario: Content joined from coding-agent logs passes the same protections
     Given "dave" cannot see captured input or tool calls
     When "dave" reads a coding-agent trace whose span content is joined from its log records
@@ -518,6 +533,22 @@ Scenario: A failed group membership read hides group-restricted trace content
     Then each tool-call argument and tool result reads "[REDACTED] (visible to Admins)"
     And the span's error text reads the same placeholder
     And a viewer who can see tool calls reads the conversation as captured
+
+  @unit
+  Scenario: Tool turns inside prompt variables are hidden in the prompt studio
+    Given "dave" may read input and output but not tool calls, which are restricted to "Admins"
+    When "dave" opens a model call whose prompt variables hold tool turns, its own or from the span that compiled the prompt
+    Then each tool result in them reads "[REDACTED] (visible to Admins)", also inside a JSON string
+    And the variables of a prompt compiled in a tool call are withheld
+    And the other variables are still visible to "dave"
+    And a viewer who can see tool calls reads every variable as captured
+
+  @unit
+  Scenario: A tool message marked by its type or call id is hidden in the prompt studio
+    Given "dave" may read input and output but not tool calls, which are restricted to "Admins"
+    When "dave" opens a model call with a message that only its type or its tool call id ties to a tool
+    Then that message's content reads "[REDACTED] (visible to Admins)"
+    And the conversation keeps the messages and roles it has for a viewer who can see tool calls
 
   @unit
   Scenario: The prompt-studio span read withholds the conversation from a viewer who cannot read it
