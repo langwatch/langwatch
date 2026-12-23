@@ -252,6 +252,36 @@ describe("MonitorModule", () => {
     });
   });
 
+  describe("when an evaluation with no mapping is written", () => {
+    const unmapped = { ...existing, mappings: null };
+
+    /** @scenario "Null mappings stay null when an evaluation is written" */
+    it("keeps it unmapped through a patch that does not name it and a copy", async () => {
+      const { app } = harness(
+        {
+          replication: new FakeMonitorReplication({ id: "evaluator-copied", workflowId: null }),
+          evaluators: new FakeMonitorEvaluators(["evaluator-1", "evaluator-copied"]),
+        },
+        [unmapped],
+      );
+
+      const patched = await app.patch({
+        id: "monitor-1",
+        projectId: "project-1",
+        changes: { name: "Renamed" },
+      });
+      const copy = await app.copy({
+        monitorId: "monitor-1",
+        sourceProjectId: "project-1",
+        targetProjectId: "project-2",
+        actor: { id: "user-1" },
+      });
+
+      expect(patched).toMatchObject({ name: "Renamed", mappings: null });
+      expect(copy.mappings).toBeNull();
+    });
+  });
+
   describe("when a monitor is copied into another project", () => {
     const copy = {
       monitorId: "monitor-1",

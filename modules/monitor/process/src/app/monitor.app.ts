@@ -13,8 +13,6 @@ import {
   MonitorApi,
   monitorConfig,
   MonitorSourceProjectForbiddenError,
-  monitorSettingsSchema,
-  storedMonitorLevel,
   type Monitor,
   type MonitorAppliedTemplates,
   type MonitorApplyTemplatesInput,
@@ -40,10 +38,13 @@ import {
   type MonitorBatchSchedule,
   type MonitorSummary,
   type MonitorStoredQuerySetting,
+  type MonitorMoveInput,
+  type MonitorMoveReport,
 } from "@langwatch/monitor-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
+import type { TenantMigrationOutcome } from "@langwatch/system-migrations";
 import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 
@@ -56,10 +57,8 @@ import {
   type MonitorEvaluatorCleanupPipeline,
 } from "../eventing/monitor-evaluator-cleanup.pipeline.ts";
 import type { MonitorRepositories } from "../repositories/monitor.repositories.ts";
-import { resumesOnSave } from "../rules/monitor-auto-pause.rules.ts";
 import { assertMonitorCheckRunnable } from "../rules/monitor-check.rules.ts";
 import { monitorPlatformUrl } from "../rules/monitor-platform-url.rules.ts";
-import { repurposesMonitor } from "../rules/monitor-system-created.rules.ts";
 import { MonitorAutoPauseService } from "../services/monitor-auto-pause.service.ts";
 import { MonitorCatalogService } from "../services/monitor-catalog.service.ts";
 import { MonitorDailyCapService } from "../services/monitor-daily-cap.service.ts";
@@ -68,8 +67,10 @@ import {
   MonitorLifecycleFactsService,
   type MonitorLifecycleSenders,
 } from "../services/monitor-lifecycle-facts.service.ts";
+import { MonitorMoveService } from "../services/monitor-move.service.ts";
 import { MonitorQueryService } from "../services/monitor-query.service.ts";
 import { MonitorReplicationService } from "../services/monitor-replication.service.ts";
+import { MonitorSaveService } from "../services/monitor-save.service.ts";
 import { MonitorTemplateService } from "../services/monitor-template.service.ts";
 import { MonitorService } from "../services/monitor.service.ts";
 
@@ -113,15 +114,18 @@ export class MonitorModule implements MonitorApi {
   #dailyCap: MonitorDailyCapService;
   #queries: MonitorQueryService;
   #dependencies: MonitorDependencyService;
+  #saves: MonitorSaveService;
   #templates: MonitorTemplateService;
+  #move: MonitorMoveService;
   readonly #lifecycleFacts = MonitorLifecycleFactsService.create();
   readonly #publicBaseUrl: string | undefined;
 
   private constructor(
     repositories: MonitorRepositories,
     dependencies: MonitorSetup["dependencies"],
-    publicBaseUrl: string | undefined,
+    config: MonitorServerConfig,
   ) {
+    const { publicBaseUrl } = config;
     this.#monitors = MonitorService.create({
       repository: repositories.monitors,
       evaluators: dependencies.evaluators,
@@ -138,6 +142,19 @@ export class MonitorModule implements MonitorApi {
       evaluators: dependencies.evaluators,
     });
     this.#dependencies = MonitorDependencyService.create({ repository: repositories.monitors });
+    this.#saves = MonitorSaveService.create({
+      monitors: this.#monitors,
+      queries: this.#queries,
+      dependencies: this.#dependencies,
+    });
+    this.#move = MonitorMoveService.create({
+      repository: repositories.monitors,
+      evaluators: dependencies.evaluators,
+      queries: this.#queries,
+      projects: dependencies.projects,
+      flags: dependencies.featureFlags,
+      isSaas: config.isSaas,
+    });
     this.#templates = MonitorTemplateService.create({
       evaluators: dependencies.evaluators,
       analytics: dependencies.analytics,
@@ -172,7 +189,7 @@ export class MonitorModule implements MonitorApi {
   }
 
   static create(setup: MonitorSetup): MonitorModule {
-    return new MonitorModule(setup.repositories, setup.dependencies, setup.config.publicBaseUrl);
+    return new MonitorModule(setup.repositories, setup.dependencies, setup.config);
   }
 
   /** monitor_lifecycle's senders, once the pipeline registers in this process. */
@@ -254,67 +271,16 @@ export class MonitorModule implements MonitorApi {
     assertMonitorCheckRunnable({ checkType: input.checkType, parameters: input.parameters });
   }
 
-  /** Writes the query fields only where the project has them, with the plan derived from them. */
-  async create(input: MonitorCreateInput): Promise<Monitor> {
-    const columns = await this.#queries.columnsFor({ projectId: input.projectId, write: input });
-    await this.#dependencies.assertSavable({
-      projectId: input.projectId,
-      matchPlan: columns.matchPlan,
-    });
-    return this.#asReaderSees(await this.#monitors.create({ ...input, ...columns }));
+  create(input: MonitorCreateInput): Promise<Monitor> {
+    return this.#saves.create(input);
   }
 
   update(input: MonitorUpdateInput): Promise<Monitor> {
-    return this.#save({ input, resumesAutoPause: true });
+    return this.#saves.update(input);
   }
 
-  /** Writes the monitor; only a full settings save may resume one that paused itself. */
-  async #save({
-    input,
-    resumesAutoPause,
-  }: {
-    input: MonitorUpdateInput;
-    resumesAutoPause: boolean;
-  }): Promise<Monitor> {
-    const [[existing], unreadable] = await Promise.all([
-      this.#monitors.getAllByIds({ monitorIds: [input.id], projectId: input.projectId }),
-      this.#monitors.findUnreadableQuerySettings({ id: input.id, projectId: input.projectId }),
-    ]);
-    const columns = await this.#queries.columnsFor({
-      projectId: input.projectId,
-      write: input,
-      existing,
-      unreadable,
-    });
-    await this.#dependencies.assertSavable({
-      projectId: input.projectId,
-      monitorId: input.id,
-      matchPlan: columns.matchPlan,
-    });
-    const write = {
-      ...input,
-      ...columns,
-      ...(input.level === undefined ? {} : { level: storedMonitorLevel(input.level) }),
-    };
-    // A system-created evaluation turned into another workload is billed from this write on.
-    const repurposed = existing?.systemCreated === true && repurposesMonitor({ existing, write });
-    const resumed = resumesAutoPause && resumesOnSave({ existing, write: input });
-    return this.#asReaderSees(
-      await this.#monitors.update({
-        ...input,
-        ...columns,
-        ...(repurposed ? { systemCreated: false } : {}),
-        ...(resumed ? { enabled: true } : {}),
-      }),
-    );
-  }
-
-  async #asReaderSees(monitor: Monitor): Promise<Monitor> {
-    const [shown] = await this.#queries.forReaders({
-      projectId: monitor.projectId,
-      monitors: [monitor],
-    });
-    return shown ?? monitor;
+  patch(input: MonitorPatchInput): Promise<Monitor> {
+    return this.#saves.patch(input);
   }
 
   /**
@@ -322,47 +288,8 @@ export class MonitorModule implements MonitorApi {
    * experiment publishes to exactly one monitor, keyed by experiment id — so
    * "Save as monitor" pressed twice edits the same monitor, not a second one.
    */
-  upsertForExperiment(input: MonitorExperimentUpsertInput): Promise<Monitor> {
-    return this.#monitors.upsertForExperiment(input);
-  }
-
-  /** Applies a partial change, keeping every field the caller did not mention. */
-  async patch(input: MonitorPatchInput): Promise<Monitor> {
-    const { id, projectId, changes } = input;
-    const existing = await this.#monitors.getById({ id, projectId });
-    await this.#monitors.assertPatchParametersWillRun({ existing, changes });
-
-    // Settings that no longer parse against their evaluator's schema are
-    // replaced with an empty object rather than carried forward, so a monitor
-    // whose evaluator changed shape does not fail every later edit.
-    const existingParameters = monitorSettingsSchema.safeParse(existing.parameters);
-
-    return this.#save({
-      resumesAutoPause: false,
-      input: {
-        id,
-        projectId,
-        name: changes.name ?? existing.name,
-        checkType: changes.checkType ?? existing.checkType,
-        executionMode: changes.executionMode ?? existing.executionMode,
-        preconditions: changes.preconditions ?? existing.preconditions,
-        parameters:
-          changes.parameters ?? (existingParameters.success ? existingParameters.data : {}),
-        mappings: changes.mappings !== undefined ? changes.mappings : existing.mappings,
-        sample: changes.sample ?? existing.sample,
-        // A patch names what it changes, so a monitor that paused itself stays paused.
-        enabled: changes.enabled,
-        evaluatorId: changes.evaluatorId,
-        evaluatorLabel: changes.evaluatorLabel,
-        actorId: input.actorId,
-        level: changes.level,
-        query: changes.query,
-        endRule: changes.endRule,
-        schedule: changes.schedule,
-        dailyCapUsd: changes.dailyCapUsd,
-        threadIdleTimeout: changes.threadIdleTimeout,
-      },
-    });
+  async upsertForExperiment(input: MonitorExperimentUpsertInput): Promise<Monitor> {
+    return this.#saves.asReaderSees(await this.#monitors.upsertForExperiment(input));
   }
 
   /** Enables or disables a monitor the project actually has. */
@@ -408,7 +335,7 @@ export class MonitorModule implements MonitorApi {
     }
 
     try {
-      return await this.#asReaderSees(
+      return await this.#saves.asReaderSees(
         await this.replicate({
           sourceMonitorId: monitorId,
           sourceProjectId,
@@ -490,6 +417,19 @@ export class MonitorModule implements MonitorApi {
    */
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<MonitorUsageCount> {
     return this.#usage.countUsage(input);
+  }
+
+  async moveToQueries(input: MonitorMoveInput): Promise<MonitorMoveReport> {
+    const { aborted: _aborted, ...report } = await this.#move.moveToQueries(input);
+    return report;
+  }
+
+  /** The `monitor:move-to-queries` tenant step's pass over one organization. */
+  moveTenantToQueries(input: {
+    tenantId: string;
+    signal?: AbortSignal;
+  }): Promise<TenantMigrationOutcome> {
+    return this.#move.migrateTenant(input);
   }
 
   platformUrl(input: { projectSlug: string; path: string }): string {

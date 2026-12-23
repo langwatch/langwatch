@@ -114771,7 +114771,7 @@
                         ]
                       },
                       "cappedUntil": {
-                        "description": "When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.",
+                        "description": "While in the future, the online evaluation is stopped by its daily cap or a budget. The limit is checked again at this time, the next UTC midnight at the latest, and a budget still spent then stops it again.",
                         "type": [
                           "string",
                           "null"
@@ -115298,7 +115298,7 @@
                       ]
                     },
                     "cappedUntil": {
-                      "description": "When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.",
+                      "description": "While in the future, the online evaluation is stopped by its daily cap or a budget. The limit is checked again at this time, the next UTC midnight at the latest, and a budget still spent then stops it again.",
                       "type": [
                         "string",
                         "null"
@@ -116234,7 +116234,7 @@
                       ]
                     },
                     "cappedUntil": {
-                      "description": "When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.",
+                      "description": "While in the future, the online evaluation is stopped by its daily cap or a budget. The limit is checked again at this time, the next UTC midnight at the latest, and a budget still spent then stops it again.",
                       "type": [
                         "string",
                         "null"
@@ -116794,7 +116794,7 @@
                       ]
                     },
                     "cappedUntil": {
-                      "description": "When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.",
+                      "description": "While in the future, the online evaluation is stopped by its daily cap or a budget. The limit is checked again at this time, the next UTC midnight at the latest, and a budget still spent then stops it again.",
                       "type": [
                         "string",
                         "null"

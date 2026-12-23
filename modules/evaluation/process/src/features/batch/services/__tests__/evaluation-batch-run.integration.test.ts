@@ -169,12 +169,7 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
       flag: { isOnStrictly: async () => true },
       monitors: createApiFixture<MonitorApi>({ findById: async () => monitor }),
       analytics,
-      dailyCap: {
-        isSpent: async () => false,
-        hold: async () => ({ kind: "uncapped", day: "2026-12-18" }),
-        settle: async () => undefined,
-        release: async () => undefined,
-      },
+      budgets: { check: async () => ({ kind: "may_run" }) },
       costs: { recordCost: async () => "cost" },
       confirmedOrganization: { allowsUnattendedSpend: async () => true },
       topics: input.topics ?? MemoryEvaluationTopicsChannel.create(),

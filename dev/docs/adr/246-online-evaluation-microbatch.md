@@ -56,7 +56,7 @@ a draft's matched traces and variables through analytics' `keys` and `page` pass
    nothing. Otherwise the run takes the oldest 1,000 traces, runs the stored statement as a `page`
    pass over them as the project (`resolveApiKeyRunCaller`,
    `resolveSavedBackgroundQueryProtections`), hydrated with its app-function calls, inside a
-   window that opens a day before the earliest queued trace,
+   window that opens three days before the earliest queued trace,
    and sends `executeEvaluation` for every trace a row came back for. Up to 10 passes per monitor
    and run, so a monitor drains up to 10,000 traces a minute. A pass refused for naming more
    conversations, traces or spans than one hydration may read is read again in passes sized to

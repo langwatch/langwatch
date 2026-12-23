@@ -4,6 +4,7 @@ import {
   singleEvaluationResultSchema,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
+import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import type { ExecutionStatus, WorkflowApi } from "@langwatch/workflow-contract";
 import { z } from "zod";
 
@@ -69,6 +70,8 @@ export class WorkflowEvaluationService {
     signal?: AbortSignal | undefined;
     /** False where the caller retries a pending run key itself: it is thrown, not waited for. */
     waitForPendingGrant?: boolean | undefined;
+    /** The online evaluation the run's spend rows name (ADR-275). */
+    onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   }): Promise<{ result: SingleEvaluationResult; status: ExecutionStatus }> {
     try {
       input.signal?.throwIfAborted();
@@ -91,6 +94,7 @@ export class WorkflowEvaluationService {
         {
           ...(input.signal === undefined ? {} : { signal: input.signal }),
           ...(input.waitForPendingGrant === false ? { waitForPendingGrant: false } : {}),
+          ...(input.onlineEvaluation ? { onlineEvaluation: input.onlineEvaluation } : {}),
         },
       );
 

@@ -101,7 +101,6 @@ import { WorkflowEvaluationService } from "../features/evaluators/services/workf
 import { EvaluationConfirmedOrganizationService } from "../features/execution/services/evaluation-confirmed-organization.service.ts";
 import { EvaluationConversationMarkService } from "../features/execution/services/evaluation-conversation-mark.service.ts";
 import { EvaluationCostService } from "../features/execution/services/evaluation-cost.service.ts";
-import { EvaluationDailyCapService } from "../features/execution/services/evaluation-daily-cap.service.ts";
 import { EvaluationDraftTestService } from "../features/execution/services/evaluation-draft-test.service.ts";
 import { EvaluationEditorFlagService } from "../features/execution/services/evaluation-editor-flag.service.ts";
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
@@ -126,6 +125,7 @@ import { EvaluationSettingsRecoverySwitchService } from "../features/execution/s
 import { EvaluationSpanDigestService } from "../features/execution/services/evaluation-span-digest.service.ts";
 import { EvaluationStuckRunSweepService } from "../features/execution/services/evaluation-stuck-run-sweep.service.ts";
 import { EvaluationVerdictRunService } from "../features/execution/services/evaluation-verdict-run.service.ts";
+import { OnlineEvaluationBudgetService } from "../features/execution/services/online-evaluation-budget.service.ts";
 import { EvaluationMicrobatchClockService } from "../features/microbatch/services/evaluation-microbatch-clock.service.ts";
 import { EvaluationMicrobatchFlagService } from "../features/microbatch/services/evaluation-microbatch-flag.service.ts";
 import { EvaluationMicrobatchQueueService } from "../features/microbatch/services/evaluation-microbatch-queue.service.ts";
@@ -574,9 +574,8 @@ export class EvaluationModule implements EvaluationApiContract {
       flags: dependencies.featureFlags,
       projects: dependencies.projects,
     });
-    const dailyCap = EvaluationDailyCapService.create({
-      spend: repositories.dailySpend,
-      costs: repositories.costs,
+    const budgets = OnlineEvaluationBudgetService.create({
+      budgets: channels.spend,
       lifecycle,
       editorFlag,
     });
@@ -600,7 +599,7 @@ export class EvaluationModule implements EvaluationApiContract {
           flag: editorFlag,
           monitors: dependencies.monitors,
           analytics: dependencies.analytics,
-          dailyCap,
+          budgets,
           costs,
           confirmedOrganization,
           topics: channels.topics,
@@ -735,6 +734,7 @@ export class EvaluationModule implements EvaluationApiContract {
           monitors: dependencies.monitors,
           analytics: dependencies.analytics,
           runner,
+          execution,
           costs,
           traces: dependencies.traces,
         }),
@@ -818,7 +818,7 @@ export class EvaluationModule implements EvaluationApiContract {
           monitors: dependencies.monitors,
           flag: microbatchFlag,
         }),
-        dailyCap,
+        budgets,
         batches: batchResults,
       }),
       eventing: EvaluationProcessingStoresAdapter.create({
@@ -1025,6 +1025,10 @@ export class EvaluationModule implements EvaluationApiContract {
   ) => this.#onlineResults.listSummaries(input, by);
   getOnlineEvaluationResults: EvaluationApiContract["getOnlineEvaluationResults"] = (input, by) =>
     this.#onlineResults.getResults(input, by);
+  listOnlineEvaluationLatestResults: EvaluationApiContract["listOnlineEvaluationLatestResults"] = (
+    input,
+    by,
+  ) => this.#onlineResults.listLatestResults(input, by);
   listOnlineEvaluationBatches: EvaluationApiContract["listOnlineEvaluationBatches"] = (input) => {
     if (!this.#batch) throw new Error("This evaluation app was composed without the batch level");
     return this.#batch.results.listBatches(input);

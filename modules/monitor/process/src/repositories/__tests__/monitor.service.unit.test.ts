@@ -423,6 +423,22 @@ describe("MonitorService", () => {
       });
     });
 
+    describe("when another evaluation in the project cannot be read", () => {
+      /** @scenario "Another evaluation that cannot be read does not block an experiment" */
+      it("still publishes the experiment and removes its evaluation", async () => {
+        const { service, repository } = harness();
+        const findAll = repository.findAll.bind(repository);
+        repository.findAll = () => Promise.reject(new Error("unreadable row"));
+
+        await expect(service.upsertForExperiment(published)).resolves.toMatchObject({
+          experimentId: "experiment_1",
+        });
+        await service.deleteForExperiment({ projectId: "project_1", experimentId: "experiment_1" });
+
+        await expect(findAll({ projectId: "project_1" })).resolves.toEqual([]);
+      });
+    });
+
     describe("when the experiment never configured a trace mapping", () => {
       it("canonicalises it, because the empty shape crashes the evaluator read", async () => {
         const { service } = harness();

@@ -8,7 +8,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   red are its failOn (ADR-238). The query's variables fill {{name}} in a judge's prompt and reach
   code by name (ADR-239). Test it runs the unsaved draft on recent traces through
   evaluations.testOnlineEvaluation (ADR-244). Save writes the evaluator, then the online
-  evaluation with its query, sample and daily cap (ADR-241). Editing How to judge on a saved
+  evaluation with its query, sample and daily cap (ADR-275). Editing How to judge on a saved
   evaluation appends an evaluator version with an optional message; the query is saved on the
   evaluation, never on the version.
 
@@ -361,6 +361,11 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the member returns to the online evaluations page with "Online evaluation saved"
 
   @integration
+  Scenario: The editor has no Cancel button
+    When the member opens the editor
+    Then the header offers Save and no Cancel, because leaving without saving is just going back
+
+  @integration
   Scenario: Save names what is missing
     When the member presses Save without a name
     Then nothing is written
@@ -396,6 +401,19 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the query selects input before output and nothing else changes
     Then the judge counts as unchanged and Save writes no new evaluator version
     And a variable the query adds is listed after the saved inputs
+
+  @integration
+  Scenario: The daily cap says what happens when it is reached
+    When the member points at the help next to the daily cap
+    Then it says the evaluation stops for the rest of the UTC day
+    And that calls already running, and calls that start before the latest spend is read, still finish and are charged, so a day can end over the cap
+
+  @integration
+  Scenario: The daily cap says what it counts when the evaluator is a workflow
+    Given a saved online evaluation whose evaluator is a workflow
+    When the member points at the help next to the daily cap
+    Then it says only the workflow's LLM nodes count toward the cap
+    And that its evaluator nodes and nested workflows count toward budgets
 
   @integration
   Scenario: A daily cap that is not an amount is refused
