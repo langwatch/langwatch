@@ -911,27 +911,39 @@ describe("createTraceEvaluationTrigger — origin, cutoff and processing-cap dis
 
     /** @scenario "A trace whose origin is settled after it passed the limit is still queued" */
     it.each([
-      { arrived: "a minute within the limit", early: MINUTE, sent: 1 },
-      { arrived: "a minute past the limit", early: -MINUTE, sent: 0 },
-    ])("sends $sent when it arrived $arrived", async ({ early, sent }) => {
-      const now = Date.now();
-      const arrivedAt = now - 5 * MINUTE;
-      const startedAt = arrivedAt - LIMIT + early;
-      const { built, dispatch } = subscriber({});
+      { arrived: "a minute within the limit", early: MINUTE, queuedFor: 0, sent: 1 },
+      { arrived: "a minute within it, then queued", early: MINUTE, queuedFor: 2 * MINUTE, sent: 1 },
+      {
+        arrived: "a minute within it, its last span past it",
+        early: MINUTE,
+        queuedFor: 0,
+        lastSpanAfter: 2 * MINUTE,
+        sent: 1,
+      },
+      { arrived: "a minute past the limit", early: -MINUTE, queuedFor: 0, sent: 0 },
+    ])(
+      "sends $sent when it arrived $arrived",
+      async ({ early, queuedFor, lastSpanAfter = 0, sent }) => {
+        const now = Date.now();
+        const arrivedAt = now - 5 * MINUTE;
+        const startedAt = arrivedAt - LIMIT + early;
+        const { built, dispatch } = subscriber({});
 
-      built.folded.state = foldState({
-        attributes: { "langwatch.origin": "application" },
-        occurredAt: startedAt,
-        createdAt: arrivedAt,
-      });
-      await built.trigger({
-        tenantId: "tenant-1",
-        traceId: "trace-1",
-        event: { type: ORIGIN_RESOLVED_EVENT_TYPE, occurredAt: startedAt, createdAt: now },
-      });
+        built.folded.state = foldState({
+          attributes: { "langwatch.origin": "application" },
+          occurredAt: startedAt,
+          createdAt: arrivedAt + queuedFor,
+          LastEventOccurredAt: arrivedAt + lastSpanAfter,
+        });
+        await built.trigger({
+          tenantId: "tenant-1",
+          traceId: "trace-1",
+          event: { type: ORIGIN_RESOLVED_EVENT_TYPE, occurredAt: startedAt, createdAt: now },
+        });
 
-      expect(dispatch.sent).toHaveLength(sent);
-    });
+        expect(dispatch.sent).toHaveLength(sent);
+      },
+    );
   });
 
   describe("when old trace events are delivered to the trigger again", () => {

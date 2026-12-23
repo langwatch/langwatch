@@ -17,6 +17,7 @@ import {
   type MonitorLevelInput,
   type MonitorMatchPlan,
 } from "@langwatch/monitor-contract";
+import { fromDate, type Instant } from "@langwatch/time";
 
 type MovedQueryFields = Pick<Monitor, "level" | "executionMode" | "preconditions"> &
   Partial<Pick<Monitor, "query" | "dailyCapUsd" | "endRule" | "schedule" | "threadIdleTimeout">>;
@@ -90,6 +91,14 @@ export function storedPreconditionsOf<P extends Monitor["preconditions"]>(input:
     schedule: after("schedule"),
     dailyCapUsd: after("dailyCapUsd"),
   }) as P;
+}
+
+/** The row a write holds to: its query, which the upgrade's move sets, and its revision. */
+export function monitorReadOf(monitor: Pick<Monitor, "query" | "updatedAt">): {
+  query: string | null;
+  revision: Instant;
+} {
+  return { query: monitor.query ?? null, revision: fromDate(monitor.updatedAt) };
 }
 
 /** Whether a write leaves a setting the query-only mark is derived from as the row holds it. */

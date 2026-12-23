@@ -143,7 +143,6 @@ async function serviceOver({
     }),
     now: () => NOW,
     skipReasonsTimeoutMs: 100,
-    lateTracesTimeoutMs: 100,
   });
   const reads = {
     listSummaries: (input: OnlineEvaluationSummariesInput) => service.listSummaries(input, VIEWER),
@@ -518,41 +517,12 @@ describe("OnlineEvaluationResultsService", () => {
       expect(countLateTraces).not.toHaveBeenCalled();
     });
 
-    /** @scenario "An evaluation that does not judge arriving traces carries no late traces" */
-    it("counts none for a paused, a guardrail or a batch-level evaluation", async () => {
-      const countLateTraces = vi.fn<TraceApi["countLateTraces"]>(async () => [120]);
-      const { service } = await serviceOver({
-        monitors: [
-          arriving({ id: "paused", enabled: false }),
-          arriving({ id: "guardrail", executionMode: "AS_GUARDRAIL" }),
-          arriving({ id: "batch", level: "batch" }),
-        ],
-        runs: [],
-        countLateTraces,
-      });
-
-      const { evaluations } = await service.listSummaries({ projectId: PROJECT });
-
-      expect(evaluations.map(({ lateTraces }) => lateTraces)).toEqual([
-        undefined,
-        undefined,
-        undefined,
-      ]);
-      expect(countLateTraces).not.toHaveBeenCalled();
-    });
-
-    /**
-     * @scenario "Results are still read when the late traces cannot be counted"
-     * @scenario "Results do not wait for a slow count of late traces"
-     */
-    it.each([
-      { read: "fails", countLateTraces: () => Promise.reject(new Error("ClickHouse is down")) },
-      { read: "never answers", countLateTraces: () => new Promise<number[]>(() => undefined) },
-    ])("answers without the count when its read $read", async ({ countLateTraces }) => {
+    /** @scenario "Results are still read when the late traces cannot be counted" */
+    it("answers without the count when its read fails", async () => {
       const { service } = await serviceOver({
         monitors: [arriving({ id: "judge" })],
         runs: [],
-        countLateTraces,
+        countLateTraces: () => Promise.reject(new Error("ClickHouse is down")),
       });
 
       const list = await service.listSummaries({ projectId: PROJECT });

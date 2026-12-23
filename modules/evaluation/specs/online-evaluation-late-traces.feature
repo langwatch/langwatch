@@ -4,9 +4,10 @@ Feature: Online evaluations judge traces that arrive late
   So that a delayed upload, an offline client or a slow queue leaves no gap in my results
 
   A trace is judged when it arrives at most three days after it started. The
-  limit is one constant for every online evaluation, with no setting; the daily
-  cap bounds what an import can cost. A trace's age is measured when it arrives,
-  so time it spends in our queues never counts against it. The one-minute
+  limit is one constant for every online evaluation, with no setting. A daily
+  cap, where one is set, limits what an import can cost; without one every trace
+  within the three days is judged. A trace's age is measured when it arrives, so
+  time it spends in our queues never counts against it. The one-minute
   micro-batch reads the same three days before a queued trace's arrival.
 
   A trace event delivered more than a day after it was written starts nothing.
@@ -73,6 +74,7 @@ Feature: Online evaluations judge traces that arrive late
       And whose origin was settled five minutes after it arrived
       When the evaluation trigger runs on the origin resolution
       Then the trace is queued for the project's online evaluations
+      And so is one whose summary was first written after it waited in our queues
 
     @integration
     Scenario: A judge that is briefly unavailable is tried again on a trace that arrived late
@@ -140,8 +142,16 @@ Feature: Online evaluations judge traces that arrive late
     Scenario: A late trace whose logs arrived before its spans is counted
       Given a trace whose summary was first dated by a log when it arrived
       And whose first span started 5 days before that
+      And a trace whose log arrived 8 days ago, on time, and whose spans arrived today
       When the project's late traces are counted over the last week
-      Then 1 trace arrived too late
+      Then 2 traces arrived too late
+
+    @integration
+    Scenario: A trace that arrived in time and got an older span later is not counted as late
+      Given a trace whose first span arrived within the limit
+      And a second span that started longer ago arrived an hour later
+      When the project's late traces are counted over the last week
+      Then no trace arrived too late
 
     @unit
     Scenario: The Results tab carries how many traces arrived too late since the evaluation was created

@@ -395,9 +395,9 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
   }
 
   /**
-   * The summaries name the candidates; their spans' first write decides, as a rebuilt summary is
-   * stamped again and its spans are not. `OccurredAt` may be a log's arrival (ADR-087). A write
-   * time includes our queue delay, so a trace just inside the limit can count as late.
+   * Summaries updated since then name the candidates; their first stored span decides.
+   * A summary's own dates cannot: a log may set them (ADR-087) and a rebuild sets them again. A
+   * write time includes our queue delay, so a trace just inside the limit can count as late.
    */
   async countLateTraces({ projectId, since, until }: LateTraceCountInput): Promise<number[]> {
     if (since.length === 0) return [];
@@ -409,17 +409,18 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
           arrayJoin(arrayFilter(since -> ArrivedMs >= since, {since:Array(Int64)})) AS SinceMs,
           count() AS Total
         FROM (
-          SELECT TraceId, toUnixTimestamp64Milli(min(CreatedAt)) AS ArrivedMs
+          SELECT
+            TraceId,
+            toUnixTimestamp64Milli(min(CreatedAt)) AS ArrivedMs,
+            toUnixTimestamp64Milli(argMin(StartTime, (CreatedAt, StartTime))) AS StartedMs
           FROM stored_spans
           WHERE TenantId = {tenantId:String}
-            AND StartTime < fromUnixTimestamp64Milli({until:Int64} - {limitMs:Int64})
             AND TraceId IN (
               SELECT TraceId
               FROM trace_summaries
               WHERE TenantId = {tenantId:String}
-                AND CreatedAt >= fromUnixTimestamp64Milli({earliest:Int64})
-                AND CreatedAt < fromUnixTimestamp64Milli({until:Int64})
-                AND toUnixTimestamp64Milli(CreatedAt) - if(
+                AND UpdatedAt >= fromUnixTimestamp64Milli({earliest:Int64})
+                AND toUnixTimestamp64Milli(UpdatedAt) - if(
                   EarliestSpanStartMs > 0,
                   toInt64(EarliestSpanStartMs),
                   toUnixTimestamp64Milli(OccurredAt)
@@ -429,7 +430,7 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
           GROUP BY TraceId
           HAVING ArrivedMs >= {earliest:Int64}
             AND ArrivedMs < {until:Int64}
-            AND ArrivedMs - toUnixTimestamp64Milli(min(StartTime)) > {limitMs:Int64}
+            AND ArrivedMs - StartedMs > {limitMs:Int64}
         )
         GROUP BY SinceMs`,
       query_params: {

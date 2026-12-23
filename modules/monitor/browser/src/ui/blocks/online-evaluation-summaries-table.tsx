@@ -167,8 +167,8 @@ function WeekCell({
     <VStack align="start" gap={1} minWidth={0}>
       {late ? (
         <Text
-          textStyle="sm"
-          color="fg.muted"
+          textStyle="xs"
+          color="fg.subtle"
           whiteSpace="normal"
           data-testid={`monitor-result-${row.id}`}
         >
