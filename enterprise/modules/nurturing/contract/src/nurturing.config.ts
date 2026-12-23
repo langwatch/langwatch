@@ -11,10 +11,9 @@ const onOrOff = z
 const baseUrl = z
   .url({ protocol: /^https?$/ })
   .refine((value) => !hasCredentials(value), "must not carry a user name or password");
+// A regex, as a contract has no `URL` type; like the parser, it lets slashes be missing or "\".
 function hasCredentials(value: string): boolean {
-  if (!URL.canParse(value)) return false;
-  const { username, password } = new URL(value);
-  return Boolean(username || password);
+  return /^[a-z]+:[/\\]*[^/\\?#]*@/i.test(value.trim());
 }
 /** A comma list of at most 500 user ids; unset or empty means no list. */
 const userIdList = z

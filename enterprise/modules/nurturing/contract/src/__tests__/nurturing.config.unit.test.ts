@@ -38,4 +38,12 @@ describe("nurturing server configuration", () => {
       expect(scopeOf({ NURTURING_EMAIL_VERIFIED_SYNC_SCOPE: "everyone" })).toBe("everyone");
     });
   });
+
+  describe("given a Customer.io base with an @ after the host", () => {
+    it("is taken, as it names no user", () => {
+      const { schema } = nurturingConfig.customerIoBaseUrl;
+
+      expect(schema.validate("https://proxy.example/v1/a@b")).toBe(true);
+    });
+  });
 });
