@@ -479,6 +479,25 @@ describe("given a descriptor that does not declare its time column stable per ke
     });
   });
 
+  describe("when one AND holds a key filter and an id bound on that key", () => {
+    /** @scenario "A time column not declared stable stays out of the election" */
+    it("repeats the key filter in the election and leaves the id bound out, as two wheres do", () => {
+      const { sql } = clickhouseRead({ scope: single })
+        .from(analytics)
+        .latestVersion()
+        .select({ TraceId: analytics.TraceId })
+        .where(({ and, eq, idBound }) =>
+          and(eq(analytics.TraceId, "t1"), idBound(analytics.TraceId, "t1")),
+        )
+        .build();
+
+      expect(sql).toMatch(
+        /FROM trace_analytics WHERE TenantId = \{tenantId:String\} AND TraceId = \{v\d+:String\} GROUP BY TenantId, TraceId\)/,
+      );
+      expect(sql.split("{{idBound:trace_analytics.TraceId:").length - 1).toBe(1);
+    });
+  });
+
   describe("when the election is asked to repeat that time column", () => {
     /** @scenario "A time column not declared stable stays out of the election" */
     it("refuses the repeat, which would bring the time filter back into the election", () => {

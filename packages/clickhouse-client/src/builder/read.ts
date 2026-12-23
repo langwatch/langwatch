@@ -1411,7 +1411,7 @@ const termsOfAnd = ({
   repeats: readonly string[];
 }): ExpressionNode[] =>
   node.kind === "logic" && node.operator === "AND"
-    ? node.terms.flatMap((term) => repeatedTermsOf({ node: term, table, repeats, whole: false }))
+    ? node.terms.flatMap((term) => repeatedTermsOf({ node: term, table, repeats, whole: true }))
     : [];
 
 /** A LEFT join's right side, or any side of a read holding a FULL join. */
