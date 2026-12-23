@@ -70,7 +70,7 @@ describe.skipIf(!DB_URL || !liveStoresConfigured)("given the worker with live ev
     /** @scenario "The worker folds a created langy conversation into its projection" */
     it("folds it, so the conversation is readable through the projection", async () => {
       const langy = worker.application.service(LangyApi);
-      await langy.recordUserMessage({
+      await langy.recordSystemNotice({
         projectId,
         conversationId,
         userId: "user_r53",
