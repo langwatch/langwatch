@@ -293,6 +293,9 @@ func (r *BifrostRouter) validateCredentialEndpoints(ctx context.Context, cred do
 // forwarding an Anthropic body verbatim hands the provider JSON it
 // cannot parse.
 func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred domain.Credential) (*domain.Response, error) {
+	if isFirstBedrockTry(ctx, cred) {
+		return withToolAttachments(ctx, func(ctx context.Context) (*domain.Response, error) { return r.Dispatch(ctx, req, cred) })
+	}
 	if err := r.validateCredentialEndpoints(ctx, cred); err != nil {
 		return nil, err
 	}
@@ -444,6 +447,9 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	bfReq, dispatchCtx, err := buildChatRequest(ctx, req, provider, model)
 	if err != nil {
 		return nil, classifyRequestBuildError(ctx, err)
+	}
+	if err := prepareBedrockChat(dispatchCtx, bfReq, cred); err != nil {
+		return nil, err
 	}
 	stampParamsDropped(ctx, paramsDroppedFrom(dispatchCtx))
 
@@ -740,6 +746,9 @@ func (r *BifrostRouter) dispatchVoyageDirect(
 //   - RequestTypePassthrough: dedicated dispatchPassthroughStream (Gemini
 //     /v1beta/...:streamGenerateContent).
 func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request, cred domain.Credential) (domain.StreamIterator, error) {
+	if isFirstBedrockTry(ctx, cred) {
+		return withToolAttachments(ctx, func(ctx context.Context) (domain.StreamIterator, error) { return r.DispatchStream(ctx, req, cred) })
+	}
 	if err := r.validateCredentialEndpoints(ctx, cred); err != nil {
 		return nil, err
 	}
@@ -852,6 +861,9 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 	bfReq, dispatchCtx, err := buildChatRequest(ctx, req, provider, model)
 	if err != nil {
 		return nil, classifyRequestBuildError(ctx, err)
+	}
+	if err := prepareBedrockChat(dispatchCtx, bfReq, cred); err != nil {
+		return nil, err
 	}
 	dropped := paramsDroppedFrom(dispatchCtx)
 	stampParamsDropped(ctx, dropped)

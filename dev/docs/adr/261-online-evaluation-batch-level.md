@@ -28,9 +28,12 @@ level, customer copy says traces or conversations, never "runs".
 ## Decision
 
 1. **The window.** A window is the time from the schedule's previous cron slot to the slot that
-   just passed, in the schedule's time zone. The editor offers every hour, every day (00:00) and
-   every week (Monday 00:00), written as cron. `windowDays`, when a writer still sends it, sets the
-   window's length back from the slot instead. Analytics passes take a `timeWindow`, which binds the
+   just passed, in the schedule's time zone. The editor offers every hour, every day and every
+   week, written as cron. A new batch starts at the hour (and weekday) it was set up, so batches
+   do not all run at midnight; the member can move both. `windowDays`, which the editor offers too,
+   sets the window's length back from the slot instead. A window longer than the time between
+   slots overlaps the next one, so an item is judged in each; the editor says so next to the
+   estimate, which counts each item once. Analytics passes take a `timeWindow`, which binds the
    period parameters exactly as a dashboard binds them; the runtime never rewrites the statement.
 2. **The statement.** At batch level the statement reads `FROM traces` (one item per trace) or
    `FROM conversations` (one item per conversation, keyed by its latest trace), must output

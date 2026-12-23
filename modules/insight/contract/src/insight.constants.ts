@@ -10,6 +10,7 @@ export const INSIGHT_EVENT_TYPES = {
   SEEN: "lw.insight.seen",
   ARCHIVED: "lw.insight.archived",
   KEPT: "lw.insight.kept",
+  POSTPONED: "lw.insight.postponed",
 } as const;
 
 /** Every event the pipeline carries; a read naming these is refetched when one commits. */
@@ -19,6 +20,7 @@ export const INSIGHT_PROCESSING_EVENT_TYPES = [
   INSIGHT_EVENT_TYPES.SEEN,
   INSIGHT_EVENT_TYPES.ARCHIVED,
   INSIGHT_EVENT_TYPES.KEPT,
+  INSIGHT_EVENT_TYPES.POSTPONED,
 ] as const;
 
 /** The events the reader projection folds: the owner's own acts. */
@@ -26,6 +28,7 @@ export const INSIGHT_READER_EVENT_TYPES = [
   INSIGHT_EVENT_TYPES.SEEN,
   INSIGHT_EVENT_TYPES.ARCHIVED,
   INSIGHT_EVENT_TYPES.KEPT,
+  INSIGHT_EVENT_TYPES.POSTPONED,
 ] as const;
 
 export const INSIGHT_COMMAND_TYPES = {
@@ -34,6 +37,7 @@ export const INSIGHT_COMMAND_TYPES = {
   MARK_SEEN: "lw.insight.mark_seen",
   ARCHIVE: "lw.insight.archive",
   KEEP: "lw.insight.keep",
+  POSTPONE: "lw.insight.postpone",
 } as const;
 
 /** Event schema versions, calendar versioned. */
@@ -43,12 +47,13 @@ export const INSIGHT_EVENT_VERSIONS = {
   SEEN: "2026-10-09",
   ARCHIVED: "2026-10-09",
   KEPT: "2026-10-09",
+  POSTPONED: "2026-12-18",
 } as const;
 
 /** Projection schema versions, calendar versioned. */
 export const INSIGHT_PROJECTION_VERSIONS = {
-  INSIGHT: "2026-10-09",
-  READER: "2026-10-09",
+  INSIGHT: "2026-12-18",
+  READER: "2026-12-18",
 } as const;
 
 export const INSIGHT_AGGREGATE_TYPE = "insight";
@@ -57,6 +62,9 @@ export const INSIGHT_PIPELINE_NAME = "insight_processing";
 
 /** The release flag the inbox, its chrome and its procedures sit behind. */
 export const INSIGHTS_FLAG = "release_insights";
+
+/** On top of `INSIGHTS_FLAG`: a card's actions, comment and postpone, and the agent reads. */
+export const INSIGHT_ACTIONS_FLAG = "release_insight_actions";
 
 /**
  * The daily run pipeline's names. One aggregate per person and board, the project is the
@@ -92,7 +100,7 @@ export const INSIGHT_DAILY_RUN_COMMAND_TYPES = {
 /** One calendar version for every event of the daily run pipeline. */
 export const INSIGHT_DAILY_RUN_EVENT_VERSION = "2026-10-10";
 
-export const INSIGHT_DAILY_SCHEDULE_PROJECTION_VERSION = "2026-10-10";
+export const INSIGHT_DAILY_SCHEDULE_PROJECTION_VERSION = "2026-12-18";
 
 export const INSIGHT_RUN_IN_FLIGHT_PROJECTION_VERSION = "2026-11-19";
 

@@ -301,6 +301,26 @@ export interface paths {
         patch: operations["patchApiTriggersById"];
         trace?: never;
     };
+    "/api/v1/credits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the organisation's credits
+         * @description The organisation's prepaid credit balance, what credits paid this month, and auto top-up with its monthly limit. Requires organization:view at the organization.
+         */
+        get: operations["getApiCredits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analytics/reports": {
         parameters: {
             query?: never;
@@ -3057,6 +3077,8 @@ export interface operations {
                         state?: {
                             [key: string]: unknown;
                         } | null;
+                        /** @description What a setup or teardown hook said it changed, one plain sentence per line. */
+                        changes?: string[];
                         instance: {
                             hostname: string;
                             label: string | null;
@@ -5866,6 +5888,162 @@ export interface operations {
                     "application/json": {
                         error: string;
                         message?: string;
+                    };
+                };
+            };
+        };
+    };
+    getApiCredits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        available: boolean;
+                        balanceUsd: number;
+                        runningLow: boolean;
+                        /** @enum {string} */
+                        payer: "credits" | "monthly_bill" | "none" | "unknown";
+                        spentFromCreditsThisMonthUsd: number;
+                        autoTopUp: {
+                            /** @enum {string} */
+                            status: "never" | "on" | "paused" | "off";
+                            amountUsd: number | null;
+                            thresholdUsd: number | null;
+                            monthlyLimitUsd: number | null;
+                            chargedThisMonthUsd: number;
+                            limitReached: boolean;
+                        };
+                    };
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        type: string;
+                        code: string;
+                        message: string;
+                        retryable: boolean;
+                        meta?: {
+                            [key: string]: unknown;
+                        };
+                        trace_id?: string;
+                        span_id?: string;
+                        trace?: {
+                            traceId?: string;
+                            spanId?: string;
+                            traceUrl?: string;
+                            logsUrl?: string;
+                        };
+                        tips?: string[];
+                        docs_url?: string;
+                        /** @enum {string} */
+                        fault?: "customer" | "platform" | "provider" | "presumed_platform";
+                        reasons?: unknown[];
+                    };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        type: string;
+                        code: string;
+                        message: string;
+                        retryable: boolean;
+                        meta?: {
+                            [key: string]: unknown;
+                        };
+                        trace_id?: string;
+                        span_id?: string;
+                        trace?: {
+                            traceId?: string;
+                            spanId?: string;
+                            traceUrl?: string;
+                            logsUrl?: string;
+                        };
+                        tips?: string[];
+                        docs_url?: string;
+                        /** @enum {string} */
+                        fault?: "customer" | "platform" | "provider" | "presumed_platform";
+                        reasons?: unknown[];
+                    };
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        type: string;
+                        code: string;
+                        message: string;
+                        retryable: boolean;
+                        meta?: {
+                            [key: string]: unknown;
+                        };
+                        trace_id?: string;
+                        span_id?: string;
+                        trace?: {
+                            traceId?: string;
+                            spanId?: string;
+                            traceUrl?: string;
+                            logsUrl?: string;
+                        };
+                        tips?: string[];
+                        docs_url?: string;
+                        /** @enum {string} */
+                        fault?: "customer" | "platform" | "provider" | "presumed_platform";
+                        reasons?: unknown[];
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        type: string;
+                        code: string;
+                        message: string;
+                        retryable: boolean;
+                        meta?: {
+                            [key: string]: unknown;
+                        };
+                        trace_id?: string;
+                        span_id?: string;
+                        trace?: {
+                            traceId?: string;
+                            spanId?: string;
+                            traceUrl?: string;
+                            logsUrl?: string;
+                        };
+                        tips?: string[];
+                        docs_url?: string;
+                        /** @enum {string} */
+                        fault?: "customer" | "platform" | "provider" | "presumed_platform";
+                        reasons?: unknown[];
                     };
                 };
             };
@@ -14766,7 +14944,7 @@ export interface operations {
                             note?: string | null;
                             /** @description The version of the scenario at the moment the run was queued. Null on runs recorded before versions existed. */
                             scenarioVersion?: number | null;
-                            /** @description What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks. */
+                            /** @description What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`, and a hook's or a call's `changes` over a limit are dropped and flagged `changesTooLarge` on that hook or call; `calls` past 64 KiB in all are dropped and flagged `callsTooLarge`. `turnsRollBack` marks a red team run, whose `calls` cannot be matched to replies by position. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent unless a hook ran or a Scenario Connector call block reported changes. */
                             hooks?: {
                                 setup?: {
                                     /** @enum {string} */
@@ -14779,8 +14957,10 @@ export interface operations {
                                     returned?: {
                                         [key: string]: unknown;
                                     };
+                                    changes?: string[];
                                     stateTooLarge?: boolean;
                                     returnedTooLarge?: boolean;
+                                    changesTooLarge?: boolean;
                                     error?: string;
                                     refused?: boolean;
                                 };
@@ -14795,11 +14975,20 @@ export interface operations {
                                     returned?: {
                                         [key: string]: unknown;
                                     };
+                                    changes?: string[];
                                     stateTooLarge?: boolean;
                                     returnedTooLarge?: boolean;
+                                    changesTooLarge?: boolean;
                                     error?: string;
                                     refused?: boolean;
                                 };
+                                calls?: {
+                                    turn: number;
+                                    changes: string[];
+                                    changesTooLarge?: boolean;
+                                }[];
+                                callsTooLarge?: boolean;
+                                turnsRollBack?: boolean;
                             };
                             /** Format: uri */
                             platformUrl: string;
@@ -14893,7 +15082,7 @@ export interface operations {
                         note?: string | null;
                         /** @description The version of the scenario at the moment the run was queued. Null on runs recorded before versions existed. */
                         scenarioVersion?: number | null;
-                        /** @description What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks. */
+                        /** @description What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`, and a hook's or a call's `changes` over a limit are dropped and flagged `changesTooLarge` on that hook or call; `calls` past 64 KiB in all are dropped and flagged `callsTooLarge`. `turnsRollBack` marks a red team run, whose `calls` cannot be matched to replies by position. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent unless a hook ran or a Scenario Connector call block reported changes. */
                         hooks?: {
                             setup?: {
                                 /** @enum {string} */
@@ -14906,8 +15095,10 @@ export interface operations {
                                 returned?: {
                                     [key: string]: unknown;
                                 };
+                                changes?: string[];
                                 stateTooLarge?: boolean;
                                 returnedTooLarge?: boolean;
+                                changesTooLarge?: boolean;
                                 error?: string;
                                 refused?: boolean;
                             };
@@ -14922,11 +15113,20 @@ export interface operations {
                                 returned?: {
                                     [key: string]: unknown;
                                 };
+                                changes?: string[];
                                 stateTooLarge?: boolean;
                                 returnedTooLarge?: boolean;
+                                changesTooLarge?: boolean;
                                 error?: string;
                                 refused?: boolean;
                             };
+                            calls?: {
+                                turn: number;
+                                changes: string[];
+                                changesTooLarge?: boolean;
+                            }[];
+                            callsTooLarge?: boolean;
+                            turnsRollBack?: boolean;
                         };
                         /** Format: uri */
                         platformUrl: string;

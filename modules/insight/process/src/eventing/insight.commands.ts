@@ -10,6 +10,7 @@ import {
   INSIGHT_EVENT_TYPES,
   INSIGHT_EVENT_VERSIONS,
   insightFiledEventDataSchema,
+  insightPostponedEventDataSchema,
   insightReaderEventDataSchema,
   insightRenewedEventDataSchema,
 } from "@langwatch/insight-contract";
@@ -80,4 +81,17 @@ export const KeepInsightCommand = defineCommand({
   groupKey: byProject,
   idempotencyKey: (data) =>
     `${data.tenantId}:insight:${data.insightId}:kept:${data.userId}:${data.occurredAt}`,
+});
+
+/** Postponed again before the date comes is a new act: keyed by when it happened too. */
+export const PostponeInsightCommand = defineCommand({
+  commandType: INSIGHT_COMMAND_TYPES.POSTPONE,
+  eventType: INSIGHT_EVENT_TYPES.POSTPONED,
+  eventVersion: INSIGHT_EVENT_VERSIONS.POSTPONED,
+  aggregateType: INSIGHT_AGGREGATE_TYPE,
+  schema: insightPostponedEventDataSchema,
+  aggregateId: (data) => data.insightId,
+  groupKey: byProject,
+  idempotencyKey: (data) =>
+    `${data.tenantId}:insight:${data.insightId}:postponed:${data.userId}:${data.occurredAt}`,
 });

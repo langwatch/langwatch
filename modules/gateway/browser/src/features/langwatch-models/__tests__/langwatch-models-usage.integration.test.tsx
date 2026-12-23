@@ -145,13 +145,13 @@ describe("given an administrator opens Models usage", () => {
   });
 
   /** @scenario "The footnote says days are UTC and what the invoice counts" */
-  it("says days are in UTC and that free and pre-billing usage is not invoiced", async () => {
+  it("says days are in UTC and that free, credit-paid and pre-billing usage is not invoiced", async () => {
     open();
 
     const note = await screen.findByTestId("models-usage-footnote");
     expect(note).toHaveTextContent("Days are in UTC.");
     expect(note).toHaveTextContent(
-      "free usage and usage from before billing started are not invoiced",
+      "free usage, usage paid from prepaid credits and usage from before billing started are not invoiced",
     );
     expect(note).not.toHaveTextContent("projects you have access to");
   });

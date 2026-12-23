@@ -106,6 +106,22 @@ const GRAMMARS: Record<string, ProviderTierGrammar> = {
   deepseek: DEEPSEEK,
 };
 
+/**
+ * Releases no automatic pick may land on yet; a reader can still choose them by name. Some
+ * zero-data-retention organizations get a 400 from Opus 5.6, and Sonnet 5.6 moves with it.
+ * https://platform.claude.com/docs/en/manage-claude/api-and-data-retention
+ */
+const MODELS_HELD_FROM_AUTOMATIC_PICKS = [
+  "anthropic/claude-opus-5-6",
+  "anthropic/claude-sonnet-5-6",
+] as const;
+
+/** Whether automatic picks skip this id: a held release, or a dated or suffixed variant of one. */
+export const isHeldFromAutomaticPicks = (modelId: string): boolean =>
+  MODELS_HELD_FROM_AUTOMATIC_PICKS.some(
+    (held) => modelId === held || modelId.startsWith(`${held}-`),
+  );
+
 /** The providers whose ids the ranking knows how to read. */
 export const TIERED_PROVIDERS = Object.keys(GRAMMARS);
 
@@ -150,6 +166,7 @@ function rankableModelId(model: string): string {
  */
 export function pickNewestChatModel({ models }: { models: readonly string[] }): string | null {
   const ranked = models.flatMap((model) => {
+    if (isHeldFromAutomaticPicks(model)) return [];
     const id = rankableModelId(model);
     const provider = id.split("/")[0] ?? id;
     for (const [variantOrder, variant] of VARIANTS_BEST_FIRST.entries()) {
