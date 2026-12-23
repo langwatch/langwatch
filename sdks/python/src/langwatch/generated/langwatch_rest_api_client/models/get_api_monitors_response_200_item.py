@@ -48,8 +48,9 @@ class GetApiMonitorsResponse200Item:
         end_rule (GetApiMonitorsResponse200ItemEndRuleType0 | None | Unset):
         schedule (GetApiMonitorsResponse200ItemScheduleType0 | None | Unset):
         daily_cap_usd (float | None | Unset):
-        capped_until (None | str | Unset): When the online evaluation runs again after its daily cap or a budget stopped
-            it: the next UTC midnight at the latest. Stopped while in the future.
+        capped_until (None | str | Unset): While in the future, the online evaluation is stopped by its daily cap or a
+            budget. The limit is checked again at this time, the next UTC midnight at the latest, and a budget still spent
+            then stops it again.
         match_plan (GetApiMonitorsResponse200ItemMatchPlanType0 | None | Unset): Which conditions run on the arriving
             trace and which need the conversation or the window.
     """

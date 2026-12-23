@@ -7,7 +7,7 @@ import { onlineEvaluationBudgetId } from "@langwatch/gateway-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { GatewayOnlineEvaluationBudgetService } from "../../features/budget/services/gateway-online-evaluation-budget.service.ts";
 import type {
@@ -77,6 +77,8 @@ function gateway({ budgets = [] }: { budgets?: GatewayResolvedBudget[] } = {}) {
     spentUsd: {} as Record<string, number>,
     reads: [] as string[][],
     warnings: [] as string[],
+    /** Holds back the answer of a read already taken. */
+    answerHeld: Promise.resolve(),
   };
   const service = GatewayOnlineEvaluationBudgetService.create({
     projects: createApiFixture<ProjectApi>({
@@ -102,13 +104,15 @@ function gateway({ budgets = [] }: { budgets?: GatewayResolvedBudget[] } = {}) {
       ) => {
         world.reads.push(targets.map(({ budgetId }) => budgetId));
         if (!world.readable) throw new Error("the ledger is down");
-        return targets.map(
+        const answer = targets.map(
           ({ budgetId }) =>
             ({
               budgetId,
               spentNanoUsd: Math.round((world.spentUsd[budgetId] ?? 0) * NANO),
             }) as ScopeSpend,
         );
+        await world.answerHeld;
+        return answer;
       },
     },
     clock: () => Temporal.Instant.fromEpochMilliseconds(world.now),
@@ -243,6 +247,25 @@ describe("the budget check of an online evaluation", () => {
 
       world.readable = false;
       expect(await check({ cap: 1, isFresh: true })).toEqual({ decision: "unreadable" });
+    });
+
+    /** @scenario A check for a reading taken now does not take one already on its way */
+    it("reads again once the read already running has answered", async () => {
+      const { world, check } = gateway();
+      let release = () => {};
+      world.answerHeld = new Promise((resolve) => {
+        release = resolve;
+      });
+      const ordinary = check({ cap: 1 });
+      await vi.waitFor(() => expect(world.reads).toHaveLength(1));
+      world.spentUsd[DAY] = 1;
+
+      const fresh = [check({ cap: 1, isFresh: true }), check({ cap: 1, isFresh: true })];
+      release();
+
+      expect(await ordinary).toEqual({ decision: "allow" });
+      expect(await Promise.all(fresh)).toMatchObject([{ decision: "stop" }, { decision: "stop" }]);
+      expect(world.reads).toHaveLength(2);
     });
 
     /** @scenario Many evaluations in one project share one reading of the project's budgets */
