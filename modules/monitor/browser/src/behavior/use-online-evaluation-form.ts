@@ -44,6 +44,7 @@ import type { EditorLevel } from "../model/online-evaluation-query-words.ts";
 import { hasSpanSlot, type TemplateStart } from "../model/online-evaluation-templates.ts";
 import { upstreamVariablesOf } from "../model/online-evaluation-upstream.ts";
 import { monitorApi } from "./monitor-api.ts";
+import { refreshOnlineEvaluationList } from "./refresh-online-evaluation-list.ts";
 import { usePiiModelUnavailability } from "./use-pii-redaction.ts";
 import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
 
@@ -681,7 +682,8 @@ async function saveNew({
       preconditions: [],
       evaluatorId: id,
     });
-    void writer.api.utils.monitors.getAllForProject.invalidate({
+    await refreshOnlineEvaluationList({
+      list: writer.api.utils.monitors.getAllForProject,
       projectId: writer.projectId,
     });
     monitorId = created.id;
@@ -822,7 +824,10 @@ async function saveEdit({
     });
     const { utils } = writer.api;
     void utils.monitors.getById.invalidate({ projectId: writer.projectId, id: saved.monitor.id });
-    void utils.monitors.getAllForProject.invalidate({ projectId: writer.projectId });
+    await refreshOnlineEvaluationList({
+      list: utils.monitors.getAllForProject,
+      projectId: writer.projectId,
+    });
   } catch (error) {
     writer.onFailed(error, "Couldn't save the online evaluation");
     return false;

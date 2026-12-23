@@ -77,6 +77,19 @@ function withoutEditor(monitor: MonitorWithEvaluator): EvaluationQueryMatch {
   return { kind: "unmatched", reason: QUERY_MATCH_SKIP.editorOff };
 }
 
+/** Without the editor an arrival judges nothing; the thread command follows withoutEditor. */
+function conversationWithoutEditor({
+  data,
+  monitor,
+}: {
+  data: ExecuteEvaluationCommandData;
+  monitor: MonitorWithEvaluator;
+}): EvaluationQueryMatch {
+  return data.conversation
+    ? { kind: "unmatched", reason: CONVERSATION_SKIP.arrivalWithoutEditor }
+    : withoutEditor(monitor);
+}
+
 /** One command's read of the micro-batch flag: asked at most once, then the same answer. */
 export type MicrobatchFlagRead = Readonly<{ isOn: () => Promise<boolean> }>;
 
@@ -175,11 +188,9 @@ export class EvaluationQueryMatchService {
     monitor: MonitorWithEvaluator;
     flag: MicrobatchFlagRead;
   }): Promise<EvaluationQueryMatch> {
-    const editorOn = await this.conversationEditorOn({ data, flag });
-    if (data.conversation && !editorOn) {
-      return { kind: "unmatched", reason: CONVERSATION_SKIP.arrivalWithoutEditor };
+    if (!(await this.conversationEditorOn({ data, flag }))) {
+      return conversationWithoutEditor({ data, monitor });
     }
-    if (!editorOn) return withoutEditor(monitor);
     if (!this.deps.microbatch) {
       return data.conversation
         ? { kind: "unmatched", reason: CONVERSATION_SKIP.arrivalWithoutEditor }
