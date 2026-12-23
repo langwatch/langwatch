@@ -8,6 +8,7 @@ import type { SignInProviderMounts, SsoApi } from "@langwatch/enterprise-sso-con
  * session verification every door on the process reads runs through it.
  *
  * @see specs/auth/auth-rest-family-mounted.feature
+ * @see specs/features/customer-io-nurturing-integration.feature
  */
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { IdentityApi } from "@langwatch/identity-contract";
@@ -79,6 +80,7 @@ async function appFor(
     askedFor?: MountsRequest[];
     identity?: IdentityApi;
     repositories?: AuthRepositories;
+    organizations?: OrganizationApi;
   } = {},
 ): Promise<AuthModule> {
   return AuthModule.create({
@@ -114,7 +116,7 @@ async function appFor(
       identity:
         providers.identity ??
         createApiFixture<IdentityApi>({ createStorageAdapter: ({ legacyEngine }) => legacyEngine }),
-      organizations: createApiFixture<OrganizationApi>(),
+      organizations: providers.organizations ?? createApiFixture<OrganizationApi>(),
       entitlements: createApiFixture<EntitlementApi>(),
       notifications: createApiFixture<NotificationService>(),
       sso: createApiFixture<SsoApi>({
@@ -363,5 +365,60 @@ describe("given enterprise SSO answers the deployment's sign-in providers", () =
     await askedFor[0]?.onMicrosoftProfile?.({ oid: "object-1", tid: "tenant-1" });
 
     expect(moved).toEqual([{ oid: "object-1", tid: "tenant-1" }]);
+  });
+});
+
+describe("when Better Auth renews a session on use", () => {
+  const RENEWED = {
+    id: "session_1",
+    userId: "user_1",
+    token: "token",
+    expiresAt: new Date(0),
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+  };
+
+  /** Boots the module with `memberships` organizations, keeping what it records as renewed. */
+  async function renewing({ memberships }: { memberships: number }) {
+    const renewed: unknown[] = [];
+    const app = await appFor(true, {
+      organizations: createApiFixture<OrganizationApi>({
+        countMembershipsForUser: async () => memberships,
+      }),
+    });
+    const ignored = { send: async () => undefined };
+    app.connectLifecycle({
+      recordSessionStarted: ignored,
+      recordSsoAutoAdded: ignored,
+      recordSignedUp: ignored,
+      recordAppPageOpened: ignored,
+      recordSignUpBlocked: ignored,
+      recordSessionRenewed: { send: async (data) => void renewed.push(data) },
+    });
+    const { options } = await app.betterAuth();
+    return { renewed, renew: () => options.databaseHooks?.session?.update?.after?.(RENEWED, null) };
+  }
+
+  /** @scenario "A member's renewed session pushes last_active_at to Customer.io" */
+  it("records that a member used the app, under the person, ids only", async () => {
+    const { renewed, renew } = await renewing({ memberships: 1 });
+
+    await renew();
+
+    await vi.waitFor(() =>
+      expect(renewed).toEqual([
+        { tenantId: "user_1", userId: "user_1", occurredAt: expect.any(Number) },
+      ]),
+    );
+  });
+
+  /** @scenario "A renewed session of a person with no organization sends nothing" */
+  it("records nothing for a person still onboarding", async () => {
+    const { renewed, renew } = await renewing({ memberships: 0 });
+
+    await renew();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(renewed).toEqual([]);
   });
 });

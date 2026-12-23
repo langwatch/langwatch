@@ -363,6 +363,7 @@ export class NurturingDeliveryService {
           callsFor: (traces) => fireSsoAutoAdded({ signal, traces }),
         });
       case "session_started":
+      case "session_renewed":
         return this.sendCustomerIoCalls(fireActivity(signal));
       case "integration_method_chosen":
         return this.sendCustomerIoCalls(

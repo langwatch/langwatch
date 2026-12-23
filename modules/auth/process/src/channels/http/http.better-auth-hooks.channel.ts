@@ -1204,6 +1204,44 @@ export const afterSessionCreate = async ({
     });
 };
 
+/**
+ * Called after Better Auth updates a session, which it does when it renews one on use (once per
+ * `updateAge`): a member of some organization is announced as active, so `last_active_at` follows
+ * real use rather than only new sign-ins. Fire-and-forget: the request never waits on it.
+ */
+export const afterSessionUpdate = ({
+  organizations,
+  userId,
+  announcements,
+}: {
+  organizations: Pick<SsoDomainOrganizations, "countMembershipsForUser">;
+  userId: string;
+  announcements: BetterAuthAnnouncements;
+}): void => {
+  void organizations
+    .countMembershipsForUser({ userId })
+    .then((count) => {
+      if (count > 0) announcements.sessionRenewalNurturing({ userId });
+    })
+    .catch((err) => {
+      logger.error({ err, userId }, "Failed to announce a renewed session to nurturing");
+    });
+};
+
+/** Better Auth hands null when the row went mid-update; a throw here would fail the request. */
+export function createAfterSessionUpdateHook({
+  organizations,
+  announcements,
+}: {
+  organizations: Pick<SsoDomainOrganizations, "countMembershipsForUser">;
+  announcements: BetterAuthAnnouncements;
+}) {
+  return async (session: { userId?: string } | null): Promise<void> => {
+    if (!session?.userId) return;
+    afterSessionUpdate({ organizations, userId: session.userId, announcements });
+  };
+}
+
 /** Rethrows every failure but the one read's not-found `code`, which the hook skips past. */
 function skipOn(code: string): (error: unknown) => undefined {
   return (error) => {

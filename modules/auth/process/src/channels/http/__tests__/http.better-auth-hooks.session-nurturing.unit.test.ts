@@ -1,7 +1,8 @@
 /**
  * @vitest-environment node
  *
- * A minted session tells nurturing through auth's own event, ids only, and never fails the sign-in.
+ * A minted or renewed session tells nurturing through auth's own event, ids only, and never fails
+ * the request it rode on.
  * @see specs/features/customer-io-nurturing-integration.feature
  */
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -9,7 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { BetterAuthHooksRepository } from "../../../repositories/better-auth-hooks.repository.ts";
 import type { BetterAuthAnnouncements } from "../../better-auth.channel.ts";
-import { afterSessionCreate } from "../http.better-auth-hooks.channel.ts";
+import { afterSessionCreate, afterSessionUpdate } from "../http.better-auth-hooks.channel.ts";
 
 function signIn({ memberships }: { memberships: () => Promise<number> }) {
   const sessionNurturing = vi.fn();
@@ -52,5 +53,27 @@ describe("afterSessionCreate's nurturing notice", () => {
 
     await expect(run()).resolves.toBeUndefined();
     expect(sessionNurturing).not.toHaveBeenCalled();
+  });
+});
+
+describe("afterSessionUpdate's nurturing notice", () => {
+  /** @scenario "Activity tracking failure does not break the login flow" */
+  it("announces nothing and throws nothing when the membership read fails", async () => {
+    const renewed: string[] = [];
+    const announcements = createApiFixture<BetterAuthAnnouncements>({
+      sessionRenewalNurturing: ({ userId }) => void renewed.push(userId),
+    });
+    const organizations = {
+      countMembershipsForUser: async (): Promise<number> => {
+        throw new Error("database unavailable");
+      },
+    };
+
+    expect(() =>
+      afterSessionUpdate({ organizations, userId: "user_ada", announcements }),
+    ).not.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(renewed).toEqual([]);
   });
 });

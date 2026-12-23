@@ -198,9 +198,33 @@ Feature: Customer.io nurturing integration
 
   @integration
   Scenario: Activity tracking is debounced to avoid excessive API calls
-    Given a user refreshes their session multiple times within one hour
+    Given a user refreshes their session multiple times within one day
     When the auth session callback fires each time
-    Then at most one Customer.io identify call is made per hour
+    Then at most one Customer.io identify call is made per day
+
+  # A session lasts 30 days and Better Auth renews it once a day of use (updateAge), so a
+  # daily user can go weeks without a new sign-in: the renewal is the signal they used the app.
+  @unit
+  Scenario: A member's renewed session pushes last_active_at to Customer.io
+    Given a member of an organization signed in days ago and keeps using the app
+    When Better Auth renews their session on use
+    Then auth records that the member's session was renewed
+    And the user is identified in Customer.io with last_active_at set to the current time
+
+  # Every identify also reaches the CRM sync, which is rate-limited.
+  @unit
+  Scenario: last_active_at is sent at most once a day per person
+    Given a member was identified with last_active_at less than a day ago
+    When they sign in again or their session is renewed
+    Then no further Customer.io identify is made for them
+    And once a day has passed, their next activity identifies them again
+
+  @unit
+  Scenario: A renewed session of a person with no organization sends nothing
+    Given a person who belongs to no organization yet
+    When Better Auth renews their session on use
+    Then auth records no renewal for nurturing
+    And no Customer.io identify is made, so no ghost profile is created
 
   @integration
   Scenario: Activity tracking failure does not break the login flow
@@ -212,7 +236,7 @@ Feature: Customer.io nurturing integration
 
   @unit
   Scenario: Activity tracking fires an app_active event with the same debounce
-    Given a user refreshes their session multiple times within one hour
+    Given a user refreshes their session multiple times within one day
     When the auth session callback fires each time
     Then exactly one "app_active" event is tracked in Customer.io for that user
 
