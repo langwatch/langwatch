@@ -80,14 +80,14 @@ Feature: Dashboards stay readable on a phone or a narrow window
       And every action is fully visible
 
     @integration @browser @responsive
-    Scenario: Editing a long description leaves the period control where it was
+    Scenario: Editing a long description keeps the period control below the field
       Given a dashboard board in a window 390px wide, with the period control below a long description
       When the reader clicks the description to edit it
       Then the period control is still below the edit field
       And the field is as wide as the description was
 
     @integration @browser @responsive
-    Scenario: Editing a short description leaves room to type and moves no control
+    Scenario: Editing a short description leaves room to type and keeps the controls on their line
       Given a dashboard board 250px or 390px wide with a short description the reader may edit
       And the board may show a "Data from" control beside the period control
       When the reader clicks the description to edit it

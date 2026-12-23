@@ -332,7 +332,7 @@ describe("given a board in a 390px wide window", () => {
   });
 
   describe("when the reader opens a long description to edit it", () => {
-    /** @scenario "Editing a long description leaves the period control where it was" */
+    /** @scenario "Editing a long description keeps the period control below the field" */
     it("keeps the period control below a field as wide as the text", async () => {
       const { controls } = await renderHeader({
         board: EDITABLE,
@@ -358,7 +358,7 @@ describe("given a board in a 390px wide window", () => {
 
 describe("given a narrow board with a short description", () => {
   describe("when the reader opens the description to edit it", () => {
-    /** @scenario "Editing a short description leaves room to type and moves no control" */
+    /** @scenario "Editing a short description leaves room to type and keeps the controls on their line" */
     it.each([
       { boardWidth: 250, windowWidth: 1280, project: undefined, dataFrom: "without Data from" },
       { boardWidth: 250, windowWidth: 1280, project: dataFromPicker, dataFrom: "with Data from" },
