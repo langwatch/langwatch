@@ -44,11 +44,11 @@ timeoutMs, maxRetries?, temperature? })`, answering `{ object, model, usage, cos
   reaches the spend ledger with no extra code.
 
 **Amended 2026-12-23.** `generateStructured` (scenario generation, the trace AI query, Describe
-it) also asks through a forced tool call, and Anthropic on Bedrock answers it where a JSON response
-format was refused. Projects choose any model for these features, self-hosted ones included, so when
-the provider's error says it takes no tools or no forced choice, the service asks once more for a
-JSON response format with the schema in the system turn. `judgeStructured` has no such second
-attempt.
+it) also asks through a forced tool call: Claude on Bedrock refuses a JSON response format. Projects
+choose any model for these features, self-hosted ones included, so when the provider's error says it
+takes no tools or no forced choice, or a finished reply holds no tool call, the service asks once
+more for JSON, in the system turn only: Claude Opus and Sonnet 5.5 refuse a forced tool and our
+proxy refuses them a JSON response format. `judgeStructured` has no such second attempt.
 
 ## Rationale / Trade-offs
 

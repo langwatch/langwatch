@@ -45,7 +45,8 @@ const byTool = completion(
   },
   "tool_calls",
 );
-const byJson = completion({ content: JSON.stringify(ANSWER) }, "stop");
+const WRITTEN = JSON.stringify({ answer: ANSWER });
+const byJson = completion({ content: WRITTEN }, "stop");
 const refusal = (message: string, status = 400): Reply => ({
   status,
   body: { error: { message, type: "invalid_request_error" } },
@@ -150,6 +151,12 @@ describe("structured generation on the wire", () => {
       ["Groq", "`tool calling` is not supported with this model", 400],
       ["DeepSeek", "deepseek-reasoner does not support this tool_choice", 400],
       ["Bedrock", "This model doesn't support the toolConfig.toolChoice.tool field.", 400],
+      ["Claude 5.5", 'tool_choice: type "tool" and "any" are not supported for this model.', 400],
+      [
+        "GPT-6.2 Sol",
+        "On this model, function tools conflict with the default 'reasoning_effort' in Chat Completions. For reasoning across tool turns, check whether /v1/responses supports your model and settings. To use its sampling defaults, omit 'temperature'.",
+        400,
+      ],
       ["Gemini", "Function calling is not enabled for models/gemma-3-27b-it", 400],
     ])("asks for JSON after %s's refusal", async (_server, message, status) => {
       const { generate, sent } = await harness({
@@ -162,10 +169,27 @@ describe("structured generation on the wire", () => {
       expect(sent).toHaveLength(2);
       expect(sent[1]).not.toHaveProperty("tools");
       expect(sent[1]).not.toHaveProperty("tool_choice");
-      expect(sent[1]?.response_format).toEqual({ type: "json_object" });
+      expect(sent[1]).not.toHaveProperty("response_format");
       const system = sent[1]?.messages.find((message) => message.role === "system")?.content;
       expect(system).toContain("You generate scenarios.");
       expect(system).toContain('"required":["name"]');
+    });
+
+    /** @scenario "The JSON is read out of the text around it" */
+    it.each([
+      ["reasoning", `<think>Maybe {"name": "x"}?</think>\n${WRITTEN}`],
+      ["prose", `Here it is: ${WRITTEN} Anything else?`],
+      ["a code fence", `\`\`\`json\n${WRITTEN}\n\`\`\``],
+    ])("reads JSON wrapped in %s", async (_wrapper, content) => {
+      const { generate } = await harness({
+        model: "custom/in-house",
+        reply: (body) =>
+          "tools" in body
+            ? refusal("this model does not support tools")
+            : completion({ content }, "stop"),
+      });
+
+      await expect(generate()).resolves.toEqual(ANSWER);
     });
 
     it("reads the refusal from an error body the SDK has no shape for", async () => {
@@ -195,6 +219,46 @@ describe("structured generation on the wire", () => {
       await expect(generate()).rejects.toThrow("overloaded");
 
       expect(sent).toHaveLength(2);
+    });
+  });
+
+  describe("when the server ignores the tool and answers in prose", () => {
+    /** @scenario "A model that answers in prose instead of calling the tool is asked once more for JSON" */
+    it("asks for JSON, without tools", async () => {
+      const { generate, sent } = await harness({
+        model: "custom/in-house",
+        reply: (body) =>
+          "tools" in body ? completion({ content: "Sure! A refund." }, "stop") : byJson,
+      });
+
+      await expect(generate()).resolves.toEqual(ANSWER);
+
+      expect(sent).toHaveLength(2);
+      expect(sent[1]).not.toHaveProperty("tools");
+      expect(sent[1]).not.toHaveProperty("response_format");
+    });
+
+    it("stops after one JSON attempt when that is prose too", async () => {
+      const { generate, sent } = await harness({
+        model: "custom/in-house",
+        reply: () => completion({ content: "Sure! A refund." }, "stop"),
+      });
+
+      await expect(generate()).rejects.toThrow("Invalid input");
+
+      expect(sent).toHaveLength(2);
+    });
+
+    /** @scenario "A reply cut short is not asked again as JSON" */
+    it.each(["length", "content_filter"])("keeps the failure for a %s finish", async (finish) => {
+      const { generate, sent } = await harness({
+        model: "custom/in-house",
+        reply: () => completion({ content: "Sure! A ref" }, finish),
+      });
+
+      await expect(generate()).rejects.toThrow("Invalid input");
+
+      expect(sent).toHaveLength(1);
     });
   });
 

@@ -2,7 +2,7 @@ Feature: A feature's own prompt gets a schema-shaped answer on any provider
   Scenario generation, the trace AI query and Describe it ask for an object through
   `ModelProviderApi.generateStructured`. The schema travels as a forced tool call (ADR-236),
   because some providers refuse a JSON response format. Self-hosted servers may be the other way
-  round: they return JSON but refuse tools. Those are asked once more, for JSON.
+  round: they return JSON but refuse tools. Those are asked once more, in words, for JSON.
 
   @unit
   Scenario: The answer comes back through a forced tool call
@@ -22,9 +22,28 @@ Feature: A feature's own prompt gets a schema-shaped answer on any provider
   Scenario: A model that refuses tools is asked once more for JSON
     Given a self-hosted model whose server refuses tools or a forced tool choice
     When a feature asks for a structured answer
-    Then the second call asks for a JSON response format, with the schema written in the system turn
-    And it carries no tools
+    Then the second call asks for JSON in the system turn, with the schema written out
+    And it carries no tools and no JSON response format, which some of those models refuse too
     And the feature gets the parsed answer
+
+  @unit
+  Scenario: A model that answers in prose instead of calling the tool is asked once more for JSON
+    Given a self-hosted model whose server ignores tools and answers in prose
+    When a feature asks for a structured answer
+    Then the second call asks for JSON in the system turn and carries no tools
+    And the feature gets the parsed answer
+
+  @unit
+  Scenario: A reply cut short is not asked again as JSON
+    Given a model whose reply hits its length limit or a content filter before it calls the tool
+    When a feature asks for a structured answer
+    Then the feature gets a failure and no JSON call is sent
+
+  @unit
+  Scenario: The JSON is read out of the text around it
+    Given a model that refuses tools and wraps its JSON in reasoning, prose or a code fence
+    When a feature asks for a structured answer
+    Then the feature gets the parsed answer
 
   @unit
   Scenario: The JSON attempt happens once

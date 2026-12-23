@@ -4,11 +4,15 @@
  */
 import type { ModelProviderStructuredGenerationInput } from "@langwatch/model-provider-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
-import { asSchema, generateObject, generateText, type LanguageModel, tool } from "ai";
+import { asSchema, generateText, type LanguageModel, tool } from "ai";
 import { z } from "zod";
 
 import { reasoningOffOptionsOf } from "../rules/judge-structured.rules.ts";
-import { refusesForcedTool, systemWithSchemaOf } from "../rules/structured-answer.rules.ts";
+import {
+  jsonInText,
+  refusesForcedTool,
+  systemWithSchemaOf,
+} from "../rules/structured-answer.rules.ts";
 import type { ModelProviderExecutionHandleService } from "./model-provider-execution-handle.service.ts";
 
 const ANSWER_TOOL = "answer";
@@ -21,12 +25,23 @@ type StructuredCall = {
   abortSignal: AbortSignal;
 };
 
+/** The first attempt: the answer, or why JSON is asked for next. */
+type ToolAttempt =
+  | { kind: "answered"; answer: unknown }
+  | { kind: "ignored" }
+  | { kind: "refused"; error: unknown };
+
 /** Providers want an object at a tool input's root, so a union schema travels as `answer`. */
 function answerSchemaOf(schema: z.ZodType) {
   return z.object({ answer: schema });
 }
 
-async function answerByTool({ handle, model, input, abortSignal }: StructuredCall) {
+async function answerByTool({
+  handle,
+  model,
+  input,
+  abortSignal,
+}: StructuredCall): Promise<ToolAttempt> {
   const answerSchema = answerSchemaOf(input.schema);
   const result = await generateText({
     model: handle,
@@ -42,21 +57,24 @@ async function answerByTool({ handle, model, input, abortSignal }: StructuredCal
   });
   const call = result.toolCalls.find((candidate) => candidate.toolName === ANSWER_TOOL);
 
-  return answerSchema.parse(call?.input).answer;
+  // Only a finished reply counts as ignoring the tool: one cut short or filtered fails as it is.
+  if (!call && result.finishReason === "stop") return { kind: "ignored" };
+  return { kind: "answered", answer: answerSchema.parse(call?.input).answer };
 }
 
+/** Asked in words only: Claude is refused a JSON response format as well as a forced tool. */
 async function answerByJson({ handle, input, abortSignal }: StructuredCall): Promise<unknown> {
-  const jsonSchema = await asSchema(input.schema).jsonSchema;
-  const result = await generateObject({
+  const answerSchema = answerSchemaOf(input.schema);
+  const jsonSchema = await asSchema(answerSchema).jsonSchema;
+  const result = await generateText({
     model: handle,
-    output: "no-schema",
     system: systemWithSchemaOf({ system: input.system, jsonSchema }),
     prompt: input.prompt,
     maxRetries: 0,
     abortSignal,
   });
 
-  return input.schema.parse(result.object);
+  return answerSchema.parse(jsonInText(result.text)).answer;
 }
 
 /** Executes feature-owned structured prompts without exposing a vendor model handle to peers. */
@@ -84,7 +102,7 @@ export class ModelProviderStructuredGenerationService {
 
   /**
    * A forced tool call first: Anthropic on Bedrock refuses a JSON response format. A model that
-   * refuses tools is asked once more for JSON.
+   * refuses tools, or answers in prose instead of calling one, is asked once more for JSON.
    */
   async generate(input: ModelProviderStructuredGenerationInput): Promise<unknown> {
     const { handle, model } = await this.#execution.resolveWithModel({
@@ -92,15 +110,20 @@ export class ModelProviderStructuredGenerationService {
       featureKey: input.featureKey,
     });
     const call = { handle, model, input, abortSignal: AbortSignal.timeout(input.timeoutMs) };
-    try {
-      return await answerByTool(call);
-    } catch (error) {
+    const first = await answerByTool(call).catch((error: unknown): ToolAttempt => {
       if (!refusesForcedTool(error)) throw error;
-      this.#logger.warn(
-        { projectId: input.projectId, featureKey: input.featureKey, model, error },
-        "the model refused a forced tool call; asking for JSON",
-      );
-      return answerByJson(call);
-    }
+      return { kind: "refused", error };
+    });
+    if (first.kind === "answered") return first.answer;
+    this.#logger.warn(
+      {
+        projectId: input.projectId,
+        featureKey: input.featureKey,
+        model,
+        ...(first.kind === "refused" ? { error: first.error } : {}),
+      },
+      `the model ${first.kind} a forced tool call; asking for JSON`,
+    );
+    return answerByJson(call);
   }
 }

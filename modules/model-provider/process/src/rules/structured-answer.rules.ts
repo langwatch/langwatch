@@ -8,7 +8,7 @@ import { APICallError, RetryError } from "ai";
 const NAMES_TOOLS = /\btools?\b|\btool[\s_-]?(?:choice|call|use|config)|\bfunction[\s_-]?call/i;
 /** Says the thing named is not on offer, or only with another setting. */
 const REFUSES =
-  /\bnot (?:\w+ )?(?:support|enabled|allowed|available|permitted)|n['’]t (?:\w+ )?support|\bunsupported\b|\bno endpoints\b|\brequires?\b|\bonly\b/i;
+  /\bnot (?:\w+ )?(?:support|enabled|allowed|available|permitted)|n['’]t (?:\w+ )?support|\bunsupported\b|\bno endpoints\b|\brequires?\b|\bonly\b|\bconflicts?\b/i;
 
 /** The message, and the body for a server whose error shape the SDK cannot read one from. */
 function refusalTextOf(error: APICallError): string {
@@ -27,7 +27,20 @@ export function refusesForcedTool(error: unknown): boolean {
     .some((sentence) => NAMES_TOOLS.test(sentence) && REFUSES.test(sentence));
 }
 
-/** The system turn with the schema written out: a JSON response format may not carry it. */
+/**
+ * The object a model wrote, with any reasoning, prose or code fence around it left out; undefined
+ * when there is none, which the caller's schema then refuses.
+ */
+export function jsonInText(text: string): unknown {
+  const reply = text.slice(text.lastIndexOf("</think>") + 1);
+  try {
+    return JSON.parse(reply.slice(reply.indexOf("{"), reply.lastIndexOf("}") + 1));
+  } catch {
+    return undefined;
+  }
+}
+
+/** The system turn with the schema written out, for a model asked in words only. */
 export function systemWithSchemaOf({
   system,
   jsonSchema,
@@ -35,5 +48,5 @@ export function systemWithSchemaOf({
   system: string;
   jsonSchema: unknown;
 }): string {
-  return `${system}\n\nAnswer with one JSON value and nothing else. It must match this JSON schema:\n${JSON.stringify(jsonSchema)}`;
+  return `${system}\n\nAnswer with one JSON object and nothing else. It must match this JSON schema:\n${JSON.stringify(jsonSchema)}`;
 }
