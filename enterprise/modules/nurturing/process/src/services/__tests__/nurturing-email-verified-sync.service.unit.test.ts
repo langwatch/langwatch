@@ -159,7 +159,7 @@ async function moduleOver({
   emailVerifiedSync,
 }: {
   rows: readonly UserEmailVerification[];
-  emailVerifiedSync: EmailVerifiedSyncSettings;
+  emailVerifiedSync: Parameters<typeof NurturingModule.create>[0]["config"]["emailVerifiedSync"];
 }) {
   const { users, reads } = usersOver(rows);
   const { channel, requests } = customerIo();
