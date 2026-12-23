@@ -56,16 +56,16 @@ function objectIn(text: string): unknown {
 
 /**
  * The object a model wrote, with any reasoning, prose or code fence around it left out; undefined
- * when there is none, which the caller's schema then refuses. A reply that is JSON as it stands is
- * read first, and reasoning ends at its first marker, so the marker inside a value stays.
+ * when there is none, which the caller's schema then refuses. A marker inside a value stays, and an
+ * object that ends before the marker is the model thinking, never its answer.
  */
 export function jsonInText(text: string): unknown {
   const reasoningEnd = text.indexOf(REASONING_END);
   if (reasoningEnd === -1) return objectIn(text);
   return (
-    parsed(text) ??
     objectIn(text.slice(reasoningEnd + REASONING_END.length)) ??
-    objectIn(text.slice(text.lastIndexOf(REASONING_END) + REASONING_END.length))
+    objectIn(text.slice(text.lastIndexOf(REASONING_END) + REASONING_END.length)) ??
+    (text.lastIndexOf("}") > reasoningEnd ? objectIn(text) : undefined)
   );
 }
 

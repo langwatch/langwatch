@@ -197,6 +197,7 @@ describe("structured generation on the wire", () => {
     it.each([
       ["on its own", ""],
       ["after reasoning", "<think>Hm.</think>"],
+      ["after prose", "Here it is: "],
     ])("keeps a reasoning marker inside a value, %s", async (_place, before) => {
       const answer = { name: "literal </think>" };
       const { generate } = await harness({
@@ -208,6 +209,18 @@ describe("structured generation on the wire", () => {
       });
 
       await expect(generate()).resolves.toEqual(answer);
+    });
+
+    it("never takes an object the model only thought about", async () => {
+      const { generate } = await harness({
+        model: "custom/in-house",
+        reply: (body) =>
+          "tools" in body
+            ? refusal("this model does not support tools")
+            : completion({ content: `<think>${WRITTEN}</think>Sorry, I can't.` }, "stop"),
+      });
+
+      await expect(generate()).rejects.toThrow("Invalid input");
     });
 
     /** @scenario "A refusal is logged without what the model was sent" */
