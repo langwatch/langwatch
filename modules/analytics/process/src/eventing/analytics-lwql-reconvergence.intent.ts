@@ -169,7 +169,7 @@ export const LWQL_UNCONFIRMED_CLOCK_TIMEOUT_MS = 2_000;
 
 /**
  * The Redis client queues commands while offline and retries without end, so a down Redis would
- * stall the check; past the timeout the call fails like any other Redis error.
+ * stall the check; past the timeout a clock or answer-store call fails like any other Redis error.
  */
 async function withinClockTimeout<T>(call: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -280,7 +280,7 @@ async function probeAccessModel({
 async function refreshAccessModelAnswer(
   refreshAnswer: LwqlReconvergenceRunDeps["refreshAnswer"],
 ): Promise<void> {
-  await refreshAnswer().catch((error: unknown) => {
+  await withinClockTimeout(refreshAnswer()).catch((error: unknown) => {
     logger.warn(
       { error: clickHouseErrorSummary(error) },
       "lwql could not store whether the access model is provisioned; the next check tries again in 5 minutes",

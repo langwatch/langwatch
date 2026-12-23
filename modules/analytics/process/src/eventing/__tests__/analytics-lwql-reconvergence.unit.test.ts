@@ -957,6 +957,30 @@ describe("given the check stores the access model's answer", () => {
     });
   });
 
+  describe("when the answer store does not answer, as Redis's offline queue does while it is down", () => {
+    /** @scenario "A store that does not answer does not hold the check" */
+    it("gives up after the timeout, completes and warns", async () => {
+      vi.useFakeTimers();
+      try {
+        const done = checkOver({ refreshAnswer: () => new Promise<void>(() => undefined) });
+        let settled = false;
+        void done.then(() => (settled = true));
+        await vi.advanceTimersByTimeAsync(LWQL_UNCONFIRMED_CLOCK_TIMEOUT_MS - 1);
+        expect(settled).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        await expect(done).resolves.toBeUndefined();
+        expect(logCalls).toContainEqual(
+          expect.objectContaining({
+            level: "warn",
+            message: expect.stringContaining(STORE_FAILED),
+          }),
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   describe("when the answer store refuses the write", () => {
     /** @scenario "A store that refuses the answer does not fail the check" */
     it("completes and warns", async () => {

@@ -46,6 +46,12 @@ Feature: The worker answers whether LangWatchQL's access model is provisioned; t
     And the check completes and logs a warning
 
   @unit
+  Scenario: A store that does not answer does not hold the check
+    Given a worker whose answer store never answers, as Redis queues commands while it is down
+    When the reconvergence check runs
+    Then the check gives up on the store after the clock timeout, completes and logs a warning
+
+  @unit
   Scenario: A store that refuses the answer does not fail the check
     Given a worker whose answer store refuses the write
     When the reconvergence check runs
