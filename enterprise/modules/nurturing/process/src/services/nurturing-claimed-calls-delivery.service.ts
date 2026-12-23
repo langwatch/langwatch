@@ -12,7 +12,7 @@ type ClaimedCallsDeliveryDependencies = Readonly<{
   claims: NurturingClaimRepository;
   /** Rejects when Customer.io did not take the call, so the delivery fails and is retried. */
   customerIo: Pick<NurturingService, "batchOrThrow">;
-  /** How long a sent call is remembered, the signal's own delivered window. */
+  /** How long a sent call is remembered, the delivered window. */
   windowSeconds: number;
 }>;
 

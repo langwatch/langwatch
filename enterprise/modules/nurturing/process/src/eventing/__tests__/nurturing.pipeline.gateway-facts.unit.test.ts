@@ -13,7 +13,7 @@ import {
   type RecordVkLifecycleCommandData,
 } from "@langwatch/gateway-contract";
 import { Temporal } from "@langwatch/time";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MemoryNurturingClaimRepository } from "../../repositories/memory/memory.nurturing.repositories.ts";
 import type { NurturingClaimRepository } from "../../repositories/nurturing-claim.repository.ts";
@@ -317,6 +317,74 @@ describe("gateway's key facts in nurturing", () => {
       await facts.deliverFact(crossed({ budget_id: "budget-2", virtual_key_id: "vk_2" }));
 
       expect(facts.sent).toHaveLength(beforeCrossings);
+    });
+  });
+
+  describe("when a key stays over its budget's line and keeps spending", () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const START = Temporal.Instant.from("2027-03-01T00:00:00Z").epochMilliseconds;
+    const END = Temporal.Instant.from("2027-04-01T00:00:00Z").epochMilliseconds;
+    const monthly = { period_started_at_ms: START, period_ends_at_ms: END };
+    let facts: Awaited<ReturnType<typeof gatewayFactsOver>>;
+
+    /** The same crossing as a later debit records it, `days` into March. */
+    const crossedOnDay = async (
+      days: number,
+      overrides: Partial<RecordBudgetCrossingCommandData> = {},
+    ) => {
+      vi.setSystemTime(START + days * DAY_MS);
+      await facts.deliverFact(
+        crossed({ ...monthly, occurred_at: START + days * DAY_MS, ...overrides }),
+      );
+    };
+
+    beforeEach(async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(START);
+      facts = await gatewayFactsOver();
+      await facts.joined("user-holder");
+      await facts.deliverFact(created());
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** @scenario "A key over its budget's line is told once for the whole period" */
+    it("sends nothing more 8 days later in the same period", async () => {
+      await crossedOnDay(1);
+      await crossedOnDay(9);
+
+      expect(thresholdProperties(facts.sent)).toHaveLength(1);
+    });
+
+    /** @scenario "A new budget period sends the crossing again" */
+    it("sends one more once the period has ended and the next one crosses", async () => {
+      await crossedOnDay(1);
+      await crossedOnDay(33, {
+        period_started_at_ms: END,
+        period_ends_at_ms: Temporal.Instant.from("2027-05-01T00:00:00Z").epochMilliseconds,
+      });
+
+      expect(thresholdProperties(facts.sent)).toHaveLength(2);
+    });
+
+    /** @scenario "A budget whose window never rolls sends each crossing once" */
+    it("sends nothing more for a TOTAL budget 30 days later", async () => {
+      const total = { window: "TOTAL", period_started_at_ms: 0, period_ends_at_ms: null };
+
+      await crossedOnDay(1, total);
+      await crossedOnDay(31, total);
+
+      expect(thresholdProperties(facts.sent)).toHaveLength(1);
+    });
+
+    /** @scenario "The warn line and the limit are each told in one period" */
+    it("sends the breach after the warn line in the same period", async () => {
+      await crossedOnDay(1);
+      await crossedOnDay(2, { kind: "breached", spent_usd: "120.000000" });
+
+      expect(thresholdProperties(facts.sent)).toHaveLength(2);
     });
   });
 

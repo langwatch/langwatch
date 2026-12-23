@@ -7,6 +7,7 @@ import type {
 } from "@langwatch/enterprise-nurturing-contract";
 import type { UsageReportReceivedEventData } from "@langwatch/enterprise-saas-contract";
 import type { GuidedOnboardingTurnFailedEventData } from "@langwatch/langy-contract";
+import { nowEpochMs } from "@langwatch/time";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { PostHogChannel } from "../channels/posthog.channel.ts";
@@ -16,6 +17,10 @@ import type { NurturingOrganizationMemberRepository } from "../repositories/nurt
 import { fire as fireActivity } from "../rules/nurturing-activity-tracking-service.rules.ts";
 import { isClaimedSignal } from "../rules/nurturing-claimed-calls.rules.ts";
 import { selfHostedTraits, unixSecondsOf } from "../rules/nurturing-customer-io-timestamp.rules.ts";
+import {
+  DELIVERED_WINDOW_SECONDS,
+  deliveredWindowSecondsOf,
+} from "../rules/nurturing-delivered-window.rules.ts";
 import { pickCustomerIoDebounce } from "../rules/nurturing-delivery-debounce.rules.ts";
 import {
   fireExperimentRan,
@@ -78,9 +83,6 @@ const MEMBER_BATCH_SIZE = 100;
 
 /** The same traits for each of these people. */
 type MemberBatch = Readonly<{ userIds: readonly string[]; traits: Partial<CioPersonTraits> }>;
-
-/** How long a delivered signal is remembered against a redelivered source event. */
-const DELIVERED_WINDOW_SECONDS = 7 * 24 * 60 * 60;
 
 /**
  * Sends each recorded signal once, as main sent it: Customer.io through the
@@ -159,7 +161,8 @@ export class NurturingDeliveryService {
     // Before the delivered claim: a replay it stops must still send a failed joined_organization.
     await this.parts.joinedOrganization?.deliver(signal);
     const deliveredClaim = `nurturing:${key}`;
-    if (!(await this.deps.claims.claim(deliveredClaim, DELIVERED_WINDOW_SECONDS))) return;
+    const window = deliveredWindowSecondsOf({ signal, nowMs: nowEpochMs() });
+    if (!(await this.deps.claims.claim(deliveredClaim, window))) return;
     this.sendCustomerIoCalls(fireEvaluationCompany(signal));
     if (await this.withinCustomerIoDebounce(signal)) return this.toPostHogSafely(signal);
     const memberBatch = await this.memberBatchOf({ signal, deliveredClaim });

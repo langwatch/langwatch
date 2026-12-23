@@ -86,6 +86,30 @@ Feature: Customer.io hears when a person's gateway key is created, first used, a
     And neither key_top_model nor key_top_model_share is sent, not even as null
 
   @unit
+  Scenario: A key over its budget's line is told once for the whole period
+    Given a monthly budget's crossing already sent to the key's holder
+    When gateway records the same crossing 8 days later in the same period
+    Then Customer.io receives no further call
+
+  @unit
+  Scenario: A new budget period sends the crossing again
+    Given a monthly budget's crossing already sent to the key's holder
+    When the period ends and gateway records a crossing in the next one
+    Then Customer.io receives one more key_budget_threshold
+
+  @unit
+  Scenario: A budget whose window never rolls sends each crossing once
+    Given a total budget's crossing already sent to the key's holder
+    When gateway records the same crossing 30 days later
+    Then Customer.io receives no further call
+
+  @unit
+  Scenario: The warn line and the limit are each told in one period
+    Given a monthly budget's warn line crossing already sent to the key's holder
+    When gateway records its breach in the same period
+    Then Customer.io receives a second key_budget_threshold
+
+  @unit
   Scenario: A crossing of an organization, project or team budget sends nothing
     Given a budget crossing that names no key
     When it is delivered
