@@ -106,6 +106,25 @@ describe("Registry Model Access", () => {
       const overlap = chatValues.filter((v) => embeddingValues.includes(v));
       expect(overlap.length).toBe(0);
     });
+
+    /** @scenario The app lists the catalogue's Mistral models for the Mistral provider */
+    /** @scenario The Mistral provider's available models include its embedding models */
+    it("lists catalogue models filed under a vendor alias of the provider", () => {
+      const chatValues = getProviderModelOptions("mistral", "chat").map((m) => m.value);
+      expect(chatValues).toContain("mistral-5-nano");
+      expect(chatValues).toContain("mistral-5-flash");
+
+      const embeddingValues = getProviderModelOptions("mistral", "embedding").map((m) => m.value);
+      expect(embeddingValues).toContain("mistral-embed-2312");
+    });
+
+    it("merges a provider's own and aliased catalogue models without duplicates", () => {
+      const values = getProviderModelOptions("voyage", "embedding").map((m) => m.value);
+      // Filed under `voyage` in the overlay and under `voyageai` in the base catalogue.
+      expect(values).toContain("voyage-3.5");
+      expect(values).toContain("voyage-4");
+      expect(new Set(values).size).toBe(values.length);
+    });
   });
 
   describe("when getting models for a provider", () => {
@@ -118,6 +137,12 @@ describe("Registry Model Access", () => {
     it("returns empty array for unknown provider", () => {
       const models = getModelsForProvider("nonexistent-provider");
       expect(models).toEqual([]);
+    });
+
+    it("returns models filed under a vendor alias of the provider", () => {
+      const models = getModelsForProvider("mistral");
+      expect(models.length).toBeGreaterThan(0);
+      expect(models.every((m) => m.provider === "mistralai")).toBe(true);
     });
   });
 
