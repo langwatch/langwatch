@@ -1,6 +1,6 @@
 {
-  "updatedAt": "2026-12-04T11:46:59.000Z",
-  "modelCount": 602,
+  "updatedAt": "2026-12-23T11:42:34.000Z",
+  "modelCount": 606,
   "models": {
     "minimax/minimax-m4": {
       "id": "minimax/minimax-m4",
@@ -3090,6 +3090,77 @@
       },
       "outputTokensParameter": "max_completion_tokens"
     },
+    "anthropic/claude-sonnet-5-6": {
+      "id": "anthropic/claude-sonnet-5-6",
+      "name": "Anthropic: Claude Sonnet 5.6",
+      "provider": "anthropic",
+      "pricing": {
+        "inputCostPerToken": 0.000002,
+        "outputCostPerToken": 0.00001,
+        "inputCacheReadPerToken": 1e-7,
+        "inputCacheWritePerToken": 0.0000025,
+        "inputCacheWrite1hPerToken": 0.000004,
+        "webSearchCostPerQuery": 0.01
+      },
+      "contextLength": 1000000,
+      "maxCompletionTokens": 128000,
+      "supportedParameters": [
+        "include_reasoning",
+        "max_completion_tokens",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "stop",
+        "structured_outputs",
+        "tool_choice",
+        "tools",
+        "verbosity"
+      ],
+      "defaultParameters": {},
+      "modality": "text+image+file->text",
+      "mode": "chat",
+      "description": "Claude Sonnet 5.6 is Anthropic's Sonnet-class model for high-volume coding, agentic, and everyday knowledge work, succeeding Claude Sonnet 5.5 at the same per-token price. Anthropic reports it is more intelligent...",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "anthropic/claude-sonnet-5-6:batch": {
+      "id": "anthropic/claude-sonnet-5-6:batch",
+      "name": "Anthropic: Claude Sonnet 5.6 (batch)",
+      "provider": "anthropic",
+      "pricing": {
+        "inputCostPerToken": 0.000001,
+        "outputCostPerToken": 0.000005,
+        "inputCacheReadPerToken": 5e-8,
+        "inputCacheWritePerToken": 0.00000125,
+        "inputCacheWrite1hPerToken": 0.000002,
+        "webSearchCostPerQuery": 0.01
+      },
+      "contextLength": 1000000,
+      "maxCompletionTokens": 128000,
+      "supportedParameters": [
+        "include_reasoning",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "stop",
+        "structured_outputs",
+        "tool_choice",
+        "tools",
+        "verbosity"
+      ],
+      "defaultParameters": {},
+      "modality": "text+image+file->text",
+      "mode": "chat",
+      "description": "Claude Sonnet 5.6 is Anthropic's Sonnet-class model for high-volume coding, agentic, and everyday knowledge work, succeeding Claude Sonnet 5.5 at the same per-token price. Anthropic reports it is more intelligent...",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
     "anthropic/claude-sonnet-5-5": {
       "id": "anthropic/claude-sonnet-5-5",
       "name": "Anthropic: Claude Sonnet 5.5",
@@ -3827,6 +3898,77 @@
         "canDisable": true
       },
       "outputTokensParameter": "max_completion_tokens"
+    },
+    "anthropic/claude-opus-5-6": {
+      "id": "anthropic/claude-opus-5-6",
+      "name": "Anthropic: Claude Opus 5.6",
+      "provider": "anthropic",
+      "pricing": {
+        "inputCostPerToken": 0.000004,
+        "outputCostPerToken": 0.00002,
+        "inputCacheReadPerToken": 2e-7,
+        "inputCacheWritePerToken": 0.000005,
+        "inputCacheWrite1hPerToken": 0.000008,
+        "webSearchCostPerQuery": 0.01
+      },
+      "contextLength": 1000000,
+      "maxCompletionTokens": 128000,
+      "supportedParameters": [
+        "include_reasoning",
+        "max_completion_tokens",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "stop",
+        "structured_outputs",
+        "tool_choice",
+        "tools",
+        "verbosity"
+      ],
+      "defaultParameters": {},
+      "modality": "text+image+file->text",
+      "mode": "chat",
+      "description": "Claude Opus 5.6 is Anthropic's flagship model for demanding reasoning, coding, and long-horizon agentic work, succeeding Claude Opus 5.5 at the same price. Anthropic reports a large jump in coding,...",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "anthropic/claude-opus-5-6:batch": {
+      "id": "anthropic/claude-opus-5-6:batch",
+      "name": "Anthropic: Claude Opus 5.6 (batch)",
+      "provider": "anthropic",
+      "pricing": {
+        "inputCostPerToken": 0.000002,
+        "outputCostPerToken": 0.00001,
+        "inputCacheReadPerToken": 1e-7,
+        "inputCacheWritePerToken": 0.0000025,
+        "inputCacheWrite1hPerToken": 0.000004,
+        "webSearchCostPerQuery": 0.01
+      },
+      "contextLength": 1000000,
+      "maxCompletionTokens": 128000,
+      "supportedParameters": [
+        "include_reasoning",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "stop",
+        "structured_outputs",
+        "tool_choice",
+        "tools",
+        "verbosity"
+      ],
+      "defaultParameters": {},
+      "modality": "text+image+file->text",
+      "mode": "chat",
+      "description": "Claude Opus 5.6 is Anthropic's flagship model for demanding reasoning, coding, and long-horizon agentic work, succeeding Claude Opus 5.5 at the same price. Anthropic reports a large jump in coding,...",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
     },
     "anthropic/claude-opus-5-5": {
       "id": "anthropic/claude-opus-5-5",
