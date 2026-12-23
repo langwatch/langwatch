@@ -1,4 +1,5 @@
 import {
+  llmModels,
   modelProviderExecutionSchema,
   type ModelProviderApi,
   type ModelProviderExecution,
@@ -160,7 +161,9 @@ describe("ModelProviderEvaluatorModelEnvService", () => {
       );
       expect(await prepare("vertex_ai/gemini-2.5-pro")).not.toHaveProperty("X_LITELLM_max_tokens");
       expect(await prepare("vertex_ai/gemini-2.5-pro", 128000)).toMatchObject({
-        X_LITELLM_max_tokens: "65536",
+        X_LITELLM_max_tokens: String(
+          llmModels.models["gemini/gemini-2.5-pro"]!.maxCompletionTokens,
+        ),
       });
       expect(await prepare("vertex_ai/my-tuned-endpoint", 4000)).toMatchObject({
         X_LITELLM_max_tokens: "4000",
