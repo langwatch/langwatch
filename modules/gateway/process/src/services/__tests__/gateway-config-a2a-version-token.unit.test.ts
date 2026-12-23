@@ -9,6 +9,7 @@ import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
+import { answerDnsFrom } from "../../__tests__/support/fake-dns.fixture.ts";
 import { memoryProjectWithTeam } from "../../__tests__/support/gateway-memory-seeds.fixture.ts";
 import { memoryGatewayService } from "../../__tests__/support/memory.gateway-service.ts";
 import { virtualKeyRow } from "../../app/__tests__/gateway-virtual-key.fixture.ts";
@@ -39,6 +40,8 @@ function projectsOf(organizationId: string): ProjectApi {
       memoryProjectWithTeam({ projectId, teamId: `team_${projectId}`, organizationId }),
   });
 }
+
+answerDnsFrom();
 
 describe("GatewayConfigMaterialiserService.versionToken", () => {
   describe("given a key whose trace project no longer resolves", () => {

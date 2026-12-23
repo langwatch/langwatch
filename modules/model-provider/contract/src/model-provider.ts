@@ -187,6 +187,8 @@ export type ModelProviderEmbeddingInput = Readonly<{
   projectId: string;
   featureKey: string;
   texts: readonly string[];
+  /** The online evaluation the call is made for, which its spend row names (ADR-275). */
+  onlineEvaluation?: SpendOnlineEvaluation | undefined;
   signal?: JudgeCallSignal;
 }>;
 
@@ -952,6 +954,13 @@ export interface JudgeCallSignal {
   addEventListener(type: "abort", listener: () => void, options?: { once?: boolean }): void;
 }
 
+/** The online evaluation a call is made for, as its spend row names it (ADR-275). */
+export type SpendOnlineEvaluation = Readonly<{
+  id: string;
+  name: string;
+  backfillId?: string | undefined;
+}>;
+
 /** One structured judge call (ADR-236). */
 export type ModelProviderJudgeStructuredInput<Schema extends z.ZodType> = Readonly<{
   projectId: string;
@@ -979,6 +988,8 @@ export type ModelProviderJudgeStructuredInput<Schema extends z.ZodType> = Readon
    * `cacheBreakpoint` (else the system turn) carries a cache marker that lasts that long.
    */
   promptCache?: Readonly<{ key: string; ttl?: JudgePromptCacheTtl }>;
+  /** The online evaluation the call is made for, which its spend row names (ADR-275). */
+  onlineEvaluation?: SpendOnlineEvaluation | undefined;
 }>;
 
 /** The verdict parsed by the caller's schema, what the call used, and what it cost. */

@@ -65,5 +65,7 @@ constraint-dependencies = [
   "pydantic>=2.14.2", # security: CVE-2026-133424, CVE-2026-133426, CVE-2026-133428 and CVE-2026-133429, fixed in 2.14.0 and 2.14.2
   "jupyterlab>=4.6.7", # security: GHSA-2v7v-5fcf-3c6m and 15 more covering <=4.6.6
   "nbconvert>=7.18.0", # security: GHSA-2jj5-w3xv-pmqg, GHSA-5j5r-362v-cxq3 and GHSA-rqhv-8q8m-8cx5 covering <7.18.0
+  "websockets>=17.4", # security: GHSA-6m5v-9gmr-5665 covering <17.4
   "sqlalchemy>=2.0.59", # security: GHSA-r8f3-r58r-x62g covering <2.0.59
+  "pyyaml>=6.0.5", # security: CVE-2026-142207 covering <=6.0.4
 ]
