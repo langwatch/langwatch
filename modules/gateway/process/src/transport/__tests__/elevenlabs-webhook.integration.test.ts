@@ -25,7 +25,7 @@ import {
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { createApp } from "@langwatch/process";
-import { resolvedSecrets } from "@langwatch/process-stores";
+import { type RateLimiter, resolvedSecrets } from "@langwatch/process-stores";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -149,6 +149,7 @@ async function mountWebhook(): Promise<MountableRestApp> {
     prisma: database(),
     clickhouse: peer("analytical store"),
     redis: memoryRedisDouble(),
+    rateLimiter: createApiFixture<RateLimiter>({}, "not asked: no Playground run"),
   };
   const secretsChain = SecretsResolver.over(SecretsChain.start({ environment: {} }));
   const runtime = await createApp({
