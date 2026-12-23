@@ -1,3 +1,4 @@
+/// <reference lib="es2024.string" />
 type Row = Readonly<Record<string, unknown>>;
 
 /**
