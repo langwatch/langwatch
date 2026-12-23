@@ -166,4 +166,18 @@ describe("AuthzService portable facade", () => {
       organizationId: ORG,
     });
   });
+
+  /** @scenario "The role settings list and other callers share the same listing" */
+  it("shares one next listing between the managed list and the plain one", async () => {
+    const { service, listing } = makeService();
+
+    await Promise.all([
+      service.listOrganizationBindings({ organizationId: ORG }),
+      service.listManagedBindingsForOrganization({ organizationId: ORG }),
+      service.listOrganizationBindings({ organizationId: ORG }),
+      service.listManagedBindingsForOrganization({ organizationId: ORG }),
+    ]);
+
+    expect(listing.findOrganizationBindings).toHaveBeenCalledTimes(2);
+  });
 });

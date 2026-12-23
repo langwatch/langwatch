@@ -4,6 +4,7 @@ import { type MailSender, sendAutomationLimitEmail } from "@langwatch/mail";
 import { createLogger, type Logger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
+import type { UserApi } from "@langwatch/user-contract";
 
 import type { AutomationContainmentClaimRepository } from "../../../repositories/automation-containment-claim.repository.ts";
 import {
@@ -13,11 +14,12 @@ import {
 
 /**
  * Who a limit notice goes to: a personal project's owner, or a shared one's admins. Those
- * are named on the ORGANIZATION, so the project directory bridges them.
+ * are named on the ORGANIZATION: the project directory bridges them and users give the addresses.
  */
 type AutomationRunawayDirectories = Readonly<{
   projects: Pick<ProjectApi, "getOrganizationId" | "findById" | "findPersonalWorkspaceOwner">;
-  authorization: Pick<AuthzApi, "listOrganizationBindings">;
+  authorization: Pick<AuthzApi, "findActiveOrganizationAdministrators" | "listUserBindings">;
+  users: Pick<UserApi, "getProfiles">;
 }>;
 
 /** Which addresses this project has already asked not to hear from again. */
@@ -89,22 +91,17 @@ export class AutomationRunawayService extends AutomationRunawayRepository {
   async notificationRecipients(input: { projectId: string; triggerId: string }): Promise<string[]> {
     const { projectId, triggerId } = input;
     const organizationId = await this.input.directories.projects.getOrganizationId(projectId);
-    const [bindings, workspace] = await Promise.all([
-      this.input.directories.authorization.listOrganizationBindings({ organizationId }),
-      this.input.directories.projects.findPersonalWorkspaceOwner({
-        organizationId,
-        scopeId: projectId,
-      }),
-    ]);
-    const emails = [
-      ...new Set(
-        bindings.flatMap(({ role, user }) => {
-          // A personal project is its owner's alone, with overseer access on too (ADR-272).
-          const isTold = workspace ? user?.id === workspace.ownerUserId : role === "ADMIN";
-          return isTold && user?.email ? [user.email] : [];
-        }),
-      ),
-    ];
+    const workspace = await this.input.directories.projects.findPersonalWorkspaceOwner({
+      organizationId,
+      scopeId: projectId,
+    });
+    // A personal project is its owner's alone, with overseer access on too (ADR-272).
+    const userIds = workspace
+      ? await this.ownerInOrganization({ organizationId, ownerUserId: workspace.ownerUserId })
+      : await this.input.directories.authorization.findActiveOrganizationAdministrators({
+          organizationId,
+        });
+    const emails = await this.emailsOf(userIds);
     if (emails.length === 0) return emails;
 
     try {
@@ -120,6 +117,35 @@ export class AutomationRunawayService extends AutomationRunawayRepository {
 
       return emails;
     }
+  }
+
+  /** The owner, unless no owner is on record or they hold nothing in the organization any more. */
+  private async ownerInOrganization({
+    organizationId,
+    ownerUserId,
+  }: {
+    organizationId: string;
+    ownerUserId: string | null;
+  }): Promise<string[]> {
+    if (!ownerUserId) return [];
+    const held = await this.input.directories.authorization.listUserBindings({
+      organizationId,
+      userId: ownerUserId,
+    });
+    return held.length > 0 ? [ownerUserId] : [];
+  }
+
+  private async emailsOf(userIds: string[]): Promise<string[]> {
+    if (userIds.length === 0) return [];
+    const profiles = await this.input.directories.users.getProfiles({ userIds });
+
+    return [
+      ...new Set(
+        profiles.flatMap((profile) =>
+          profile.email && !profile.deactivatedAt ? [profile.email] : [],
+        ),
+      ),
+    ];
   }
 
   sendLimitEmail(params: {
