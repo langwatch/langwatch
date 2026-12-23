@@ -312,6 +312,51 @@ function apiErrorOf({
   });
 }
 
+const MAX_REDIRECTS = 5;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+/**
+ * Follows redirects by hand: fetch keeps custom headers such as X-Auth-Token on a cross-origin
+ * hop, so the key goes only to the endpoint's own origin and is dropped everywhere else.
+ */
+async function fetchKeepingKeyOnOrigin({
+  url,
+  method,
+  headers,
+  body,
+}: {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body: string | undefined;
+}): Promise<Response> {
+  const origin = new URL(url).origin;
+  const { "X-Auth-Token": _key, ...withoutKey } = headers;
+  let hop = { url, method, body };
+  for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+    const response = await fetch(hop.url, {
+      method: hop.method,
+      headers: new URL(hop.url).origin === origin ? headers : withoutKey,
+      redirect: "manual",
+      ...(hop.body !== undefined ? { body: hop.body } : {}),
+    });
+    const location = response.headers?.get("location");
+    if (!REDIRECT_STATUSES.has(response.status) || !location) return response;
+    const toGet = response.status === 303 || (response.status <= 302 && hop.method === "POST");
+    hop = toGet
+      ? { url: new URL(location, hop.url).toString(), method: "GET", body: undefined }
+      : { ...hop, url: new URL(location, hop.url).toString() };
+  }
+  throw new LangWatchApiError(
+    `The LangWatch API at ${origin} redirected more than ${MAX_REDIRECTS} times.`,
+    0,
+    "",
+    {
+      code: "too_many_redirects",
+    },
+  );
+}
+
 /**
  * Sends an HTTP request to the LangWatch API. Builds the full URL from the configured endpoint,
  * adds authentication, and handles JSON serialization/deserialization. @throws
@@ -340,10 +385,11 @@ export async function makeRequest(
     headers["Content-Type"] = "application/json";
   }
 
-  const response = await fetch(url, {
+  const response = await fetchKeepingKeyOnOrigin({
+    url,
     method,
     headers,
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    body: body !== undefined ? JSON.stringify(body) : undefined,
   });
 
   if (!response.ok)
