@@ -150,9 +150,15 @@ function toEngineHistory(history: LangyMessageDto[]): UIMessage[] {
       .filter(isLangyTranscriptMessage)
       // `recorded` marks a message off the durable fold: a card fence still in its
       // TEXT is one the relay decided was not a block (ADR-060 §1). Its `parts`
-      // were stored VERBATIM off the stream and re-enter the engine checked.
+      // were stored VERBATIM off the stream and re-enter the engine checked. A team
+      // conversation's author rides along, for the name above the message.
       .map((m) =>
-        toEngineMessage({ id: m.id, role: m.role, parts: m.parts, metadata: { recorded: true } }),
+        toEngineMessage({
+          id: m.id,
+          role: m.role,
+          parts: m.parts,
+          metadata: m.author ? { recorded: true, author: m.author } : { recorded: true },
+        }),
       )
   );
 }

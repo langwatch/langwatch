@@ -15290,6 +15290,15 @@
           "documentation": ""
         },
         {
+          "name": "UserId",
+          "columnName": "userId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Who sent the message; null for an answer, an import, or a row from before it was kept."
+        },
+        {
           "name": "SourceEventId",
           "columnName": "sourceEventId",
           "type": "String",

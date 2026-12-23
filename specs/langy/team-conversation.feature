@@ -327,12 +327,27 @@ Feature: Team and private Langy conversations
 
   Rule: Several people talk with Langy in one team conversation
 
-    # Unimplemented until phase 4: only a team chat's starter may post yet (ADR-232 d9, Assumed interim).
-    @integration @unimplemented
+    # Each message carries its sender; a private conversation names nobody (langwatch/tasks#1420).
+    @integration
     Scenario: Every message shows who wrote it
       Given a team member asked Langy a question in a team conversation
       When the other team member opens the conversation
       Then they see the question with its author and Langy's answer
+
+    @integration
+    Scenario: A message from a deleted account shows as from an unknown author
+      Given a team conversation holds a message whose sender no longer has an account
+      When a team member opens the conversation
+      Then the message shows "Unknown author" with a plain placeholder avatar
+      And a message from a former member who still has an account shows their name
+
+    # Only a team conversation's starter could post before messages kept their sender (ADR-232 d9).
+    @integration
+    Scenario: An old message without its sender shows the conversation's starter
+      Given a team conversation holds a message stored before messages kept their sender
+      When a team member opens the conversation
+      Then the message shows the member who started the conversation as its author
+      And it shows "Unknown author" when that member's account was deleted
 
     # Unimplemented until phase 4: only a team chat's starter may post yet (ADR-232 d9, Assumed interim).
     @integration @unimplemented

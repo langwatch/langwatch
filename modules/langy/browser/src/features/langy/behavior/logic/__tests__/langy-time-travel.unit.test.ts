@@ -84,6 +84,7 @@ const historyRow = (
   role,
   parts: [{ type: "text", text }],
   createdAtMs,
+  author: null,
 });
 
 describe("buildTimeTravelView", () => {

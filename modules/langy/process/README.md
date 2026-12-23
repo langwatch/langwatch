@@ -64,10 +64,12 @@ getPage(input: LangyGetPageInput): Promise<LangyConversationListPage>;
 getEventsAfter(input: LangyGetEventsAfterInput): Promise<LangyConversationEventPage>;
 ```
 
-#### `recordUserMessage`
+#### `recordSystemNotice`
+
+Writes one system notice into the transcript without starting a turn. A person's message goes through a turn.
 
 ```typescript
-recordUserMessage(input: { projectId: string; conversationId: string; userId: string; parts: jsonModule.LangyMessagePart[]; title?: string | null; role?: jsonModule.LangyMessageRole; messageId?: string; }): Promise<{ messageId: string }>;
+recordSystemNotice(input: { projectId: string; conversationId: string; userId: string; parts: jsonModule.LangyMessagePart[]; title?: string | null; messageId?: string; }): Promise<{ messageId: string }>;
 ```
 
 #### `getLocalRecord`

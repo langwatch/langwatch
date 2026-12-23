@@ -29,6 +29,7 @@ import {
 } from "@langwatch/langy-contract";
 import { createLogger } from "@langwatch/observability";
 import type { PresenceApi } from "@langwatch/presence-contract";
+import type { UserApi } from "@langwatch/user-contract";
 import type { z } from "zod";
 
 import type { LangyRateLimitRepository } from "../../../repositories/langy-rate-limit.repository.ts";
@@ -46,6 +47,7 @@ import type { LangyDeleteConfirmationService } from "../../delete-confirmation/s
 import type { LangyTurnsBoundsService } from "../../turn/services/langy-turns-bounds.service.ts";
 import type { LangyUiActionPageService } from "../../ui-action/services/langy-ui-action-page.service.ts";
 import { LangyPanelAccessService } from "./langy-panel-access.service.ts";
+import { LangyPanelMessageAuthorsService } from "./langy-panel-message-authors.service.ts";
 
 const logger = createLogger("langwatch:langy:panel");
 
@@ -85,6 +87,8 @@ export type LangyPanelConversationMembers = Readonly<{
   teamGate?: Pick<LangyTeamReadGateService, "ask">;
   /** Who is on the project's team, asked live (ADR-232); absent, nobody can start a team chat. */
   teamAccess?: Pick<LangyTeamAccessService, "resolvePanelAccess">;
+  /** Names a team conversation's authors, once per read. */
+  users: Pick<UserApi, "getProfiles">;
 }>;
 
 /**
@@ -96,7 +100,11 @@ export class LangyPanelConversationService {
     return new LangyPanelConversationService(members);
   }
 
-  private constructor(private readonly members: LangyPanelConversationMembers) {}
+  private readonly messageAuthors: LangyPanelMessageAuthorsService;
+
+  private constructor(private readonly members: LangyPanelConversationMembers) {
+    this.messageAuthors = LangyPanelMessageAuthorsService.create(members);
+  }
 
   async listConversations(
     input: LangyPanelCall<typeof langyListInputSchema>,
@@ -186,11 +194,13 @@ export class LangyPanelConversationService {
     };
     const conversation = await this.members.langy.getById({ ...scope, id: input.conversationId });
     const rows = await this.members.langy.getAllByConversation(scope);
+    const authorOf = await this.messageAuthors.authorsOf({ conversation, rows });
     const messages = rows.map((row) => ({
       id: row.id,
       role: langyMessageRoleSchema.catch("assistant").parse(row.role),
       parts: row.parts.filter(isPart),
       createdAtMs: row.createdAt.epochMilliseconds,
+      author: authorOf(row),
     }));
     const isTurnInFlight =
       conversation.status === LANGY_CONVERSATION_STATUS.ACTIVE ||

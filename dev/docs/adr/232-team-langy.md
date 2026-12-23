@@ -129,6 +129,13 @@ Each decision carries one label, or none:
    a team conversation posts in it; teammates read it. For decision 7, "wrote in" means "started"
    until then. It waits for the product owner's sign-off (langwatch/tasks#1420).
 
+   A user message stored without its sender shows the conversation's starter as its author. Only
+   messages stored before the sender column existed, or written by a previous-release worker
+   mid-deploy, lack one; until teammate posting ships, only the starter can post. A sender or
+   starter whose account is gone shows as an unknown author. The sender column ships one release
+   before teammate posting, so every worker saves the sender before any non-starter can post.
+   That order removes the risk of a teammate's message stored without its sender.
+
 10. **The panel opens on team.** In a scope that has team conversations, Langy opens on the
     scope's latest team conversation, marked Team with its members' faces. New chat offers a team
     conversation first and a private one second. Recent chats lists a Team group (schedule

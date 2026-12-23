@@ -8,7 +8,6 @@ import {
   type LangyLocalWorkspaceDisconnectedEventData,
   type LangyCredentialSession,
   type LangyMessagePart,
-  type LangyMessageRole,
   type LocalControlCredential,
   type LocalControlRefusedCode,
   type PlatformFrame,
@@ -59,13 +58,12 @@ export interface ControlConversations {
     currentTurnId: string | null;
     lastModel: string | null;
   } | null>;
-  /** Writes one line into the transcript without starting a turn. */
-  recordUserMessage(args: {
+  /** Writes one system notice into the transcript without starting a turn. */
+  recordSystemNotice(args: {
     projectId: string;
     conversationId: string;
     userId: string;
     parts: LangyMessagePart[];
-    role?: LangyMessageRole;
   }): Promise<{ messageId: string }>;
 }
 

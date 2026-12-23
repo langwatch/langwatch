@@ -33,6 +33,8 @@ export type LangyConversationDetail = LangyConversationListItem & {
   lastError: string | null;
   lastModel: string | null;
   eventCursor: LangyEventCursor | null;
+  /** Who started it (the fold's first writer); server only, the detail DTO never carries it. */
+  ownerUserId: string;
 };
 
 export type LangyConversationListCursor = {
@@ -49,6 +51,8 @@ export type LangyMessageRow = {
   id: string;
   role: "user" | "assistant" | "tool" | "system";
   parts: unknown[];
+  /** Who sent it, when the row knows; an answer and an imported message have no author. */
+  userId?: string | null;
   createdAt: Instant;
 };
 

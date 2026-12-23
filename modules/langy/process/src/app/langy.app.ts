@@ -42,7 +42,6 @@ import {
   type LangyMessageRow,
   type LangyLocalRecord,
   type LangyMessagePart,
-  type LangyMessageRole,
   LangyApi,
   type LangyApi as LangyApiContract,
   type LangyGetPageInput,
@@ -564,6 +563,7 @@ export class LangyModule implements LangyApiContract {
         uiActions: LangyUiActionPageService.create({ uiActions: setup.repositories.uiActions }),
         ...(built.teamGate ? { teamGate: built.teamGate } : {}),
         teamAccess,
+        users: setup.dependencies.users,
       }),
       panelTurnStream: LangyPanelTurnStreamService.create({
         access,
@@ -1068,15 +1068,16 @@ export class LangyModule implements LangyApiContract {
     return this.dependencies.langy.recordPlanUpdated(input);
   }
 
-  /** Writes one line into the transcript without starting a turn (ADR-129). */
-  recordUserMessage(input: {
+  /** Writes one system line into the transcript without starting a turn (ADR-129). */
+  recordSystemNotice(input: {
     projectId: string;
     conversationId: string;
     userId: string;
     parts: LangyMessagePart[];
-    role?: LangyMessageRole;
+    title?: string | null;
+    messageId?: string;
   }): Promise<{ messageId: string }> {
-    return this.dependencies.langy.recordUserMessage(input);
+    return this.dependencies.langy.recordSystemNotice(input);
   }
 
   /** Every card and connection state for one conversation, off the durable record (ADR-129). */
