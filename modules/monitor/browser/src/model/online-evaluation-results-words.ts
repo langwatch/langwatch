@@ -352,7 +352,7 @@ export function lateTracesWordsOf(lateTraces: number | undefined): string | null
   const isOne = lateTraces === 1;
   const traces = `${count(lateTraces)} ${isOne ? "trace" : "traces"} in this project`;
   const ran = `more than ${LATE_TRACE_LIMIT_DAYS} days after ${isOne ? "it" : "they"} ran`;
-  return `${traces} arrived ${ran}, so ${isOne ? "it wasn't" : "they weren't"} judged`;
+  return `${traces} arrived ${ran}, so ${isOne ? "it wasn't" : "they weren't"} judged on arrival`;
 }
 
 /**

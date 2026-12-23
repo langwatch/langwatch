@@ -304,7 +304,7 @@ describe("given the online evaluations editor is on", () => {
       const { unmount } = renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
 
       expect(within(rowOf("mon_judge")).getByTestId("monitor-result-mon_judge")).toHaveTextContent(
-        "120 traces in this project arrived more than 3 days after they ran, so they weren't judged",
+        "120 traces in this project arrived more than 3 days after they ran, so they weren't judged on arrival",
       );
       unmount();
 
