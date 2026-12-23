@@ -45,6 +45,7 @@ import {
   type TraceApi,
   type TraceRecord,
 } from "@langwatch/trace-contract";
+import type { UserApi } from "@langwatch/user-contract";
 import type { WebhookApi, WebhookSendRequest } from "@langwatch/webhook-contract";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -243,6 +244,7 @@ async function bootWorker(peers: Peers) {
       notification: createApiFixture<NotificationService>(),
       slack: createApiFixture<SlackApi>(),
       webhook: peers.webhook ?? createApiFixture<WebhookApi>(),
+      user: createApiFixture<UserApi>(),
     })
     .boot();
   onTestFinished(() => runtime.stop());

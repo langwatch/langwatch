@@ -285,7 +285,8 @@ export class ClaudeCodeTruncatedRequestService {
 
   /**
    * Decode the content of a JSON string cut before its closing quote: drop a
-   * dangling escape (`\` or incomplete `\uXX`), close the quote, parse.
+   * dangling escape (`\` or incomplete `\uXX`), close the quote, parse, then
+   * drop the half of a character the cut left at the end.
    */
   private decodePartialJsonString(content: string): string | null {
     let body = content;
@@ -309,7 +310,13 @@ export class ClaudeCodeTruncatedRequestService {
 
     const parsed = this.safeParse(`"${body}"`);
 
-    return typeof parsed === "string" && parsed.length > 0 ? parsed : null;
+    if (typeof parsed !== "string") {
+      return null;
+    }
+
+    const text = parsed.replace(/[\uD800-\uDBFF]$/, "");
+
+    return text.length > 0 ? text : null;
   }
 
   /**

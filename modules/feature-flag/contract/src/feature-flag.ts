@@ -507,14 +507,14 @@ export const FEATURE_FLAGS = [
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "Opens the Insights inbox (/[project]/insights): each person's own saved insights for the project, which only they read, in Inbox, Stale and Archived folders, the LLM Ops sidebar entry with its unread count, and the topbar bell (spec: modules/insight/specs/insight-inbox.feature). Default off; while off the page answers not-found, the chrome shows nothing and every insights procedure refuses with insights_not_enabled. Force-enable in dev via FEATURE_FLAG_FORCE_ENABLE=release_insights.",
+      "Opens the Insights inbox (/[project]/insights): each person's own saved insights for the project, which only they read, in Inbox, Stale and Archived folders, the Team feed, whose insights every member with analytics:view on the project reads, the LLM Ops sidebar entry with its unread count, and the topbar bell. Also opens GET /api/insights/{insightId}/reactions, each member's reactions to a team insight, for any key with analytics:view (specs: modules/insight/specs/insight-inbox.feature, modules/insight/specs/insight-team-feed.feature). Default off; while off the page answers not-found, the chrome shows nothing and every insights procedure and REST read refuses with insights_not_enabled. Force-enable in dev via FEATURE_FLAG_FORCE_ENABLE=release_insights.",
   },
   {
     key: "release_insight_actions",
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "On top of release_insights: an insight card acts like a feed card, with up to three actions a daily run proposed, an optional draft preview, and a Comment, Postpone and Done row; the card menu and the page header copy directions for an outside agent, and GET /api/insights and GET /api/insights/{insightId} read the key owner's own insights (spec: modules/insight/specs/insight-feed-card-actions.feature). Default off; while off a daily run neither asks for nor stores actions or a draft, the card looks as before, and insights.runAction, insights.comment, insights.postpone and both REST reads refuse with insight_actions_not_enabled. Force-enable in dev via FEATURE_FLAG_FORCE_ENABLE=release_insights,release_insight_actions.",
+      "On top of release_insights: an insight card acts like a feed card, with up to three actions a daily run or a team Langy turn proposed, an optional draft preview, and a Comment, Postpone and Done row; the card menu and the page header copy directions for an outside agent; GET /api/insights lists the key owner's own insights, and GET /api/insights/{insightId} reads one of them or one of the project's team insights (specs: modules/insight/specs/insight-feed-card-actions.feature, modules/insight/specs/insight-team-feed.feature). Default off; while off a daily run neither asks for nor stores actions or a draft, a new team insight stores no actions, the card looks as before, and insights.runAction, insights.comment, insights.postpone and those two REST reads refuse with insight_actions_not_enabled; the reactions read needs only release_insights. Force-enable in dev via FEATURE_FLAG_FORCE_ENABLE=release_insights,release_insight_actions.",
   },
   {
     key: "release_braids",
