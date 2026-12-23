@@ -2199,8 +2199,8 @@ type Output =
     };
 
 // traces.routeSearch
-type Input = z.infer<typeof routeSearchInputSchema>; // ../contract/src/features/query/trace-search-route.ts:75
-type Output = z.infer<typeof routeSearchResultSchema>; // ../contract/src/features/query/trace-search-route.ts:134
+type Input = z.infer<typeof routeSearchInputSchema>; // ../contract/src/features/query/trace-search-route.ts:76
+type Output = z.infer<typeof routeSearchResultSchema>; // ../contract/src/features/query/trace-search-route.ts:135
 
 // traces.header
 // Input: inline, ../contract/src/traces.trpc.ts:477
