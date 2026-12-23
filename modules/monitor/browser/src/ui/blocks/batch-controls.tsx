@@ -9,12 +9,12 @@ import type { MonitorBatchPeriod } from "@langwatch/monitor-contract";
 
 import {
   BATCH_PERIOD_OPTIONS,
-  HOUR_OPTIONS,
   WEEKDAY_OPTIONS,
   WINDOW_DAY_OPTIONS,
   batchHintOf,
   batchPeriodOf,
   batchSlotOf,
+  hourOptionsOf,
   isBatchPeriod,
   viewerTimeZone,
   windowDaysOf,
@@ -162,7 +162,7 @@ export function BatchSlotPickers({
       <SlotSelect
         label="Hour"
         value={slot.hour}
-        options={HOUR_OPTIONS}
+        options={hourOptionsOf(slot.minute)}
         onChange={(hour) => onSlotChange({ hour })}
         testId="batch-hour"
       />

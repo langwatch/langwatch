@@ -46,7 +46,7 @@ export const TRACE_LEVEL: LevelSettingsValue = {
   onLevelChange: () => {},
   endRule: DEFAULT_END_RULE,
   onEndRuleChange: () => {},
-  schedule: scheduleOf({ period: "daily", timezone: "UTC" }),
+  schedule: scheduleOf({ period: "daily", minute: 0, timezone: "UTC" }),
   onPeriodChange: () => {},
   onSlotChange: () => {},
   onWindowDaysChange: () => {},

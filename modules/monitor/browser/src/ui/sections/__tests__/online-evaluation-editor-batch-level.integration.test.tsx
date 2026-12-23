@@ -12,6 +12,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MonitorApiMap } from "../../../behavior/monitor-api.ts";
+import { newBatchMinuteOf } from "../../../model/online-evaluation-batch.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import EditOnlineEvaluationScreen from "../edit-online-evaluation.screen.tsx";
 import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
@@ -183,6 +184,13 @@ const GRANTS = new Set(["evaluations:view", "evaluations:manage", "analytics:vie
 const VIEWER_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
+/** The minute this project's new batches start at. */
+const MINUTE = newBatchMinuteOf("proj-1");
+
+function timeOf(hour: number) {
+  return `${String(hour).padStart(2, "0")}:${String(MINUTE).padStart(2, "0")}`;
+}
+
 /** The hour and weekday a new batch starts at: the ones it is now. */
 function nowSlot() {
   const now = new Date();
@@ -190,7 +198,7 @@ function nowSlot() {
   return {
     hour,
     weekday: now.getDay(),
-    at: `${String(hour).padStart(2, "0")}:00`,
+    at: timeOf(hour),
     weekdayName: WEEKDAYS[now.getDay()] ?? "",
   };
 }
@@ -396,7 +404,7 @@ describe("given a new online evaluation", () => {
     expect(screen.getByTestId("batch-hint")).toHaveTextContent(
       `Every ${slot.weekdayName} at ${slot.at}, over the week before.`,
     );
-    const weeklyCron = `0 ${slot.hour} * * ${slot.weekday}`;
+    const weeklyCron = `${MINUTE} ${slot.hour} * * ${slot.weekday}`;
     await pause();
     fireEvent.change(screen.getByTestId("evaluation-name"), { target: { value: "Weekly" } });
     await user().click(screen.getByTestId("engine-llm_judge"));
@@ -446,7 +454,7 @@ describe("given a new online evaluation", () => {
     expect(wrote("monitors.create")[0]).toMatchObject({
       level: "batch",
       query: CONVERSATION_BATCH_STATEMENT,
-      schedule: { cron: `0 ${hour} * * ${weekday}`, timezone: VIEWER_ZONE },
+      schedule: { cron: `${MINUTE} ${hour} * * ${weekday}`, timezone: VIEWER_ZONE },
     });
     expect(isRefused()).toBe(false);
   });
@@ -464,7 +472,7 @@ describe("given a new online evaluation", () => {
     fireEvent.change(screen.getByTestId("batch-hour"), { target: { value: String(hour) } });
     fireEvent.change(screen.getByTestId("batch-window"), { target: { value: "14" } });
     expect(screen.getByTestId("batch-hint")).toHaveTextContent(
-      `Every ${slot.weekdayName} at ${String(hour).padStart(2, "0")}:00, over the 14 days before.`,
+      `Every ${slot.weekdayName} at ${timeOf(hour)}, over the 14 days before.`,
     );
     await pause();
     fireEvent.change(screen.getByTestId("evaluation-name"), { target: { value: "Weekly" } });
@@ -473,7 +481,11 @@ describe("given a new online evaluation", () => {
     await pause();
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
     expect(wrote("monitors.create")[0]).toMatchObject({
-      schedule: { cron: `0 ${hour} * * ${slot.weekday}`, timezone: VIEWER_ZONE, windowDays: 14 },
+      schedule: {
+        cron: `${MINUTE} ${hour} * * ${slot.weekday}`,
+        timezone: VIEWER_ZONE,
+        windowDays: 14,
+      },
     });
   });
 
@@ -566,7 +578,7 @@ describe("given a new online evaluation", () => {
     await pickBatch();
     await pick("batch-period", "Hourly");
     await pause();
-    const hourly = { cron: "0 * * * *", timezone: VIEWER_ZONE };
+    const hourly = { cron: `${MINUTE} * * * *`, timezone: VIEWER_ZONE };
     expect(wrote("preview").at(-1)).toMatchObject({
       level: "batch",
       schedule: hourly,

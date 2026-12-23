@@ -5,6 +5,7 @@
  */
 import {
   MONITOR_BATCH_PERIODS,
+  dailySlotMinuteOf,
   monitorScheduleSchema,
   type MonitorBatchPeriod,
   type MonitorSchedule,
@@ -43,44 +44,56 @@ export const WEEKDAY_OPTIONS: readonly { value: number; label: string }[] = [
   1, 2, 3, 4, 5, 6, 0,
 ].map((value) => ({ value, label: WEEKDAYS[value] ?? "" }));
 
-function hourLabelOf(hour: number): string {
-  return `${String(hour).padStart(2, "0")}:00`;
+function timeLabelOf({ hour, minute }: { hour: number; minute: number }): string {
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 }
 
-/** The hours a daily or weekly batch can run at, "00:00" to "23:00". */
-export const HOUR_OPTIONS: readonly { value: number; label: string }[] = Array.from(
-  { length: 24 },
-  (_, hour) => ({ value: hour, label: hourLabelOf(hour) }),
-);
+/** The times a daily or weekly batch can run at: each hour at its minute, "00:37" to "23:37". */
+export function hourOptionsOf(minute: number): readonly { value: number; label: string }[] {
+  return Array.from({ length: 24 }, (_, hour) => ({
+    value: hour,
+    label: timeLabelOf({ hour, minute }),
+  }));
+}
 
 /** The window lengths a daily or weekly batch offers, in days. */
 export const WINDOW_DAY_OPTIONS: readonly number[] = [1, 2, 3, 7, 14, 30];
 
-/** When a batch runs, as the editor offers it: the period, and the hour and weekday it starts. */
-export type BatchSlot = Readonly<{ period: MonitorBatchPeriod; hour: number; weekday: number }>;
+/** When a batch runs, as the editor offers it: the period, and the time and weekday it starts. */
+export type BatchSlot = Readonly<{
+  period: MonitorBatchPeriod;
+  minute: number;
+  hour: number;
+  weekday: number;
+}>;
 
+const MINUTE_FIELD = /^[1-5]?[0-9]$/;
 const HOUR_FIELD = /^(?:[0-9]|1[0-9]|2[0-3])$/;
 const WEEKDAY_FIELD = /^[0-7]$/;
 
 /**
- * The slot a cron is when the editor can show it: on the hour, every hour, every day at an hour
- * or every week on a day at an hour; undefined for any other cron.
+ * The slot a cron is when the editor can show it: at one minute of every hour, every day at a
+ * time or every week on a day at a time; undefined for any other cron.
  */
 export function batchSlotOf(cron: string): BatchSlot | undefined {
-  const [minute, hour, dayOfMonth, month, weekday, ...rest] = cron.trim().split(/\s+/);
-  if (rest.length > 0 || minute !== "0" || dayOfMonth !== "*" || month !== "*") return undefined;
-  if (hour === "*" && weekday === "*") return { period: "hourly", hour: 0, weekday: 1 };
-  if (hour === undefined || !HOUR_FIELD.test(hour)) return undefined;
-  if (weekday === "*") return { period: "daily", hour: Number(hour), weekday: 1 };
-  if (weekday === undefined || !WEEKDAY_FIELD.test(weekday)) return undefined;
-  return { period: "weekly", hour: Number(hour), weekday: Number(weekday) % 7 };
+  const [minuteField = "", hour = "", dayOfMonth, month, weekday = "", ...rest] = cron
+    .trim()
+    .split(/\s+/);
+  if (rest.length > 0 || dayOfMonth !== "*" || month !== "*") return undefined;
+  if (!MINUTE_FIELD.test(minuteField)) return undefined;
+  const minute = Number(minuteField);
+  if (hour === "*" && weekday === "*") return { period: "hourly", minute, hour: 0, weekday: 1 };
+  if (!HOUR_FIELD.test(hour)) return undefined;
+  if (weekday === "*") return { period: "daily", minute, hour: Number(hour), weekday: 1 };
+  if (!WEEKDAY_FIELD.test(weekday)) return undefined;
+  return { period: "weekly", minute, hour: Number(hour), weekday: Number(weekday) % 7 };
 }
 
 /** The cron a slot runs on. */
 export function cronOfSlot(slot: BatchSlot): string {
-  if (slot.period === "hourly") return MONITOR_BATCH_PERIODS.hourly;
-  if (slot.period === "daily") return `0 ${slot.hour} * * *`;
-  return `0 ${slot.hour} * * ${slot.weekday}`;
+  if (slot.period === "hourly") return `${slot.minute} * * * *`;
+  if (slot.period === "daily") return `${slot.minute} ${slot.hour} * * *`;
+  return `${slot.minute} ${slot.hour} * * ${slot.weekday}`;
 }
 
 /** The period a cron runs on, or "custom" when the editor cannot show it. */
@@ -88,21 +101,28 @@ export function batchPeriodOf(cron: string): MonitorBatchPeriod | "custom" {
   return batchSlotOf(cron)?.period ?? "custom";
 }
 
+/** The minute of the hour a project's new batches start at: the one its topic move picks too. */
+export function newBatchMinuteOf(projectId: string): number {
+  return dailySlotMinuteOf(projectId) % 60;
+}
+
 /**
- * A new batch starts at the hour and weekday it is now in its time zone, so batches spread over
- * the day instead of all running at midnight.
+ * A new batch starts at the hour and weekday it is now in its time zone, at the given minute, so
+ * batches spread over the day instead of starting together.
  */
 export function slotNowOf({
   period,
+  minute,
   timezone,
   now = nowInstant(),
 }: {
   period: MonitorBatchPeriod;
+  minute: number;
   timezone: string;
   now?: Instant;
 }): BatchSlot {
   const local = now.toZonedDateTimeISO(timezone);
-  return { period, hour: local.hour, weekday: local.dayOfWeek % 7 };
+  return { period, minute, hour: local.hour, weekday: local.dayOfWeek % 7 };
 }
 
 export function isBatchPeriod(value: string | null): value is MonitorBatchPeriod {
@@ -117,14 +137,16 @@ export function viewerTimeZone(): string {
 /** A schedule on one of the offered periods, in a time zone, at the hour and weekday of `now`. */
 export function scheduleOf({
   period,
+  minute,
   timezone,
   now,
 }: {
   period: MonitorBatchPeriod;
+  minute: number;
   timezone: string;
   now?: Instant;
 }): BatchSchedule {
-  return { cron: cronOfSlot(slotNowOf({ period, timezone, now })), timezone };
+  return { cron: cronOfSlot(slotNowOf({ period, minute, timezone, now })), timezone };
 }
 
 /** The days a schedule reads back from each run: its window days, else one period. */
@@ -152,22 +174,30 @@ export function withWindowDays({
 
 /**
  * The schedule with part of its slot changed. Moving to another period starts it at the hour and
- * weekday of `now`; the window goes back to one period when the period changes.
+ * weekday of `now` and keeps its minute; the window goes back to one period. A cron the editor
+ * cannot show has no minute to keep, so it takes `newMinute`.
  */
 export function withSlot({
   schedule,
   slot,
+  newMinute,
   now,
 }: {
   schedule: BatchSchedule;
   slot: Partial<BatchSlot>;
+  newMinute: number;
   now?: Instant;
 }): BatchSchedule {
   const current = batchSlotOf(schedule.cron);
   const isNewPeriod = slot.period !== undefined && slot.period !== current?.period;
   const from =
     isNewPeriod || !current
-      ? slotNowOf({ period: slot.period ?? "daily", timezone: schedule.timezone, now })
+      ? slotNowOf({
+          period: slot.period ?? "daily",
+          minute: current?.minute ?? newMinute,
+          timezone: schedule.timezone,
+          now,
+        })
       : current;
   const cron = cronOfSlot({ ...from, ...slot });
   const moved = { cron, timezone: schedule.timezone };
@@ -179,15 +209,19 @@ export function withSlot({
 /** A stored schedule as the editor holds it; absent or unreadable, every day at this hour. */
 export function batchScheduleOf({
   stored,
+  newMinute,
   timezone,
   now,
 }: {
   stored: unknown;
+  newMinute: number;
   timezone: string;
   now?: Instant;
 }): BatchSchedule {
   const parsed = monitorScheduleSchema.safeParse(stored);
-  return parsed.success ? parsed.data : scheduleOf({ period: "daily", timezone, now });
+  return parsed.success
+    ? parsed.data
+    : scheduleOf({ period: "daily", minute: newMinute, timezone, now });
 }
 
 /** "hour", "day", "week"; a schedule the editor does not offer is a "batch". */
@@ -207,10 +241,13 @@ function windowWordsOf(schedule: BatchSchedule): string {
     : `the ${PERIOD_NOUNS[period]} before`;
 }
 
-/** When the slot runs: "Every hour", "Every day at 16:00", "Every Tuesday at 16:00". */
+/** When the slot runs: "Every hour", "Every day at 14:37", "Every Tuesday at 16:00". */
 function slotWordsOf(slot: BatchSlot): string {
-  if (slot.period === "hourly") return "Every hour";
-  const at = hourLabelOf(slot.hour);
+  if (slot.period === "hourly") {
+    if (slot.minute === 0) return "Every hour";
+    return `Every hour at ${slot.minute} ${slot.minute === 1 ? "minute" : "minutes"} past`;
+  }
+  const at = timeLabelOf(slot);
   return slot.period === "daily"
     ? `Every day at ${at}`
     : `Every ${WEEKDAYS[slot.weekday]} at ${at}`;

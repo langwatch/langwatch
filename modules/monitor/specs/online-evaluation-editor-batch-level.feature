@@ -38,10 +38,24 @@ Feature: Batch level in the online evaluation editor
 
   @unit
   Scenario: A new batch runs at the hour it was set up, never all at midnight
-    Given it is Wednesday 16:20 for the member
+    Given it is Wednesday 16:20 for the member, in a project whose minute is 0
     When the member picks a daily batch
     Then it runs every day at 16:00
     And a weekly batch runs every Wednesday at 16:00
+
+  @unit
+  Scenario: New batches of different projects start at different minutes
+    Given each project has a stable minute, the one the topic clustering move gives it
+    When members of many projects set up a new batch in the same hour
+    Then each batch starts at its own project's minute of that hour, so they do not start together
+    And a custom schedule moved to an offered period takes the project's minute too
+
+  @unit
+  Scenario: A schedule off the hour keeps its minute
+    Given a batch stored as 37 14 * * *
+    Then its hint reads "Every day at 14:37, over the day before."
+    And picking another hour, weekday, window or period keeps the minute 37
+    And an hourly batch at that minute reads "Every hour at 37 minutes past, over the hour before."
 
   @unit
   Scenario: The day, the hour and the window of a batch can be changed
@@ -126,7 +140,7 @@ Feature: Batch level in the online evaluation editor
     When the member picks Batch
     Then the period offers Hourly, Daily and Weekly, with Daily picked
     And the item offers Trace and Conversation
-    And the hint reads "Every day at 00:00, over the day before."
+    And the hint names this hour at the project's minute, such as "Every day at 16:37, over the day before."
 
   @integration
   Scenario: Picking Batch over traces bounds the statement by the window

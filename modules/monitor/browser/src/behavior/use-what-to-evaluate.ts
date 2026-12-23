@@ -21,6 +21,7 @@ import { useRef, useState } from "react";
 import {
   batchItemOf,
   batchScheduleOf,
+  newBatchMinuteOf,
   batchBoundingOf,
   type BatchBounding,
   viewerTimeZone,
@@ -248,10 +249,12 @@ function initialHeldLevelOf({
 
 /** The level, whether it is a batch and the batch's schedule, as the editor holds them. */
 function useLevelState({
+  projectId,
   initialLevel,
   initialStatement,
   initialSchedule,
 }: {
+  projectId: string;
   initialLevel: string | undefined;
   initialStatement: string | undefined;
   initialSchedule: unknown;
@@ -259,8 +262,9 @@ function useLevelState({
   const [held, set] = useState<HeldLevel>(() =>
     initialHeldLevelOf({ initialLevel, initialStatement }),
   );
+  const newMinute = newBatchMinuteOf(projectId);
   const [schedule, setSchedule] = useState<BatchSchedule>(() =>
-    batchScheduleOf({ stored: initialSchedule, timezone: viewerTimeZone() }),
+    batchScheduleOf({ stored: initialSchedule, newMinute, timezone: viewerTimeZone() }),
   );
   const savedLevel: MonitorQueryLevel = held.isBatch ? "batch" : held.level;
   return {
@@ -271,8 +275,8 @@ function useLevelState({
     sentSchedule: held.isBatch ? schedule : null,
     set,
     setPeriod: (period: MonitorBatchPeriod) =>
-      setSchedule(withSlot({ schedule, slot: { period } })),
-    setSlot: (slot: Partial<BatchSlot>) => setSchedule(withSlot({ schedule, slot })),
+      setSchedule(withSlot({ schedule, slot: { period }, newMinute })),
+    setSlot: (slot: Partial<BatchSlot>) => setSchedule(withSlot({ schedule, slot, newMinute })),
     setWindowDays: (windowDays: number) => setSchedule(withWindowDays({ schedule, windowDays })),
   };
 }
@@ -313,7 +317,7 @@ export function useWhatToEvaluate({
   /** The batch schedule as stored. */
   initialSchedule?: unknown;
 }): WhatToEvaluate {
-  const held = useLevelState({ initialLevel, initialStatement, initialSchedule });
+  const held = useLevelState({ projectId, initialLevel, initialStatement, initialSchedule });
   const { level, isBatch, schedule, savedLevel } = held;
   const [endRule, setEndRule] = useState<EndRuleDraft>(() => endRuleDraftOrDefault(initialEndRule));
   // Switching back to a level brings back the statement it had, as written.
