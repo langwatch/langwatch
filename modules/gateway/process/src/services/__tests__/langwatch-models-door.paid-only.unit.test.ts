@@ -1,5 +1,5 @@
 /**
- * The door's paid-only mode, the Playground's way in (ADR-275 decision 3): with credits not
+ * The door's paid-only mode, the Playground's way in (ADR-276 decision 3): with credits not
  * released the call is refused before any model runs, never drawn from the free allowance.
  * Every other caller leaves the mode off and keeps today's path.
  */

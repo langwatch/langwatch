@@ -15,7 +15,7 @@ export type PlaygroundAvailability =
   | Readonly<{ state: "no-project" }>
   | Readonly<{ state: "available"; projectId: string; mayRun: boolean }>;
 
-/** A run needs the models API and model credits released: never the free allowance (ADR-275). */
+/** A run needs the models API and model credits released: never the free allowance (ADR-276). */
 export function usePlaygroundAvailability(): PlaygroundAvailability {
   const host = useGatewayHost();
   const flags = useUiFlags();
@@ -32,7 +32,7 @@ export function usePlaygroundAvailability(): PlaygroundAvailability {
   return { state: "available", projectId, mayRun: host.hasPermission("models:call") };
 }
 
-/** The balance, read only on Cloud with credits released, where billing shows it (ADR-275 d7). */
+/** The balance, read only on Cloud with credits released, where billing shows it (ADR-276 d7). */
 export function usePlaygroundBalance() {
   const host = useGatewayHost();
   const organizationId = useModelsOrganizationId();

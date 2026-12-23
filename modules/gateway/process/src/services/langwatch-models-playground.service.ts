@@ -1,7 +1,7 @@
 /**
  * One Models Playground run: one paid-only call through the models door under the project's
  * managed key, timed, answered with the door's own cost. Spec:
- * modules/gateway/specs/langwatch-models-playground.feature; why: ADR-275.
+ * modules/gateway/specs/langwatch-models-playground.feature; why: ADR-276.
  */
 import { MODEL_CREDITS_FLAG } from "@langwatch/enterprise-billing-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -31,7 +31,7 @@ type LangwatchModelsPlaygroundCollaborators = Readonly<{
   managedKeys: LangwatchModelsManagedKeys;
   projects: Pick<ProjectApi, "findOrganizationId">;
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
-  /** The Playground runs on LangWatch cloud only (ADR-275 decision 6). */
+  /** The Playground runs on LangWatch cloud only (ADR-276 decision 6). */
   isSaas: boolean;
   /** A monotonic clock in milliseconds, for the run's latency. */
   now?: () => number;
@@ -90,7 +90,7 @@ export class LangwatchModelsPlaygroundService {
     throw unreadableAnswer({ costUsd: read.costUsd });
   }
 
-  /** Both release flags: the models API, and credits so a run is never free (ADR-275 d3). */
+  /** Both release flags: the models API, and credits so a run is never free (ADR-276 d3). */
   private async isReleased({ organizationId }: { organizationId: string }): Promise<boolean> {
     const target = { kind: "organization" as const, organizationId };
     const [modelsApi, credits] = await Promise.all([

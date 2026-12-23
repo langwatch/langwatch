@@ -1,4 +1,4 @@
-# ADR-275: The Models Playground runs through the models door, paid as a model call
+# ADR-276: The Models Playground runs through the models door, paid as a model call
 
 **Date:** 2026-12-22
 
@@ -90,3 +90,4 @@ limit, and the route's input schema refuses the same limits when the page is byp
 - v1, 2026-12-22: forks decided by precedent (paths above); challenge round 1 (two refuters, other-vendor judge, FAIL on the `release_model_credits` off case) added decision 3, the balance gate in decision 7 and the not-enabled refusal. Captain: the Feature LW Models plan's ledger defaults; the precedents cited per decision.
 - v2, 2026-12-22: renumbered from 272 (another ADR took it). Review of #10929: The gate "nothing runs at zero" becomes the payer rule (a run needs an eligible payer; the 60 s paying cache still admits a run just after zero). PII runs pass `paidOnly` through to data-privacy, the run route `.spends()`, and a run's text is redacted from the audit trail.
 - v3, 2026-12-23: renumbered to 275 (273 and 274 went to other ADRs). Review of #10929: the input limits are named with their reason above, shown with a counter and never cut silently.
+- v4, 2026-12-23: renumbered to 276 (275 went to #10935).

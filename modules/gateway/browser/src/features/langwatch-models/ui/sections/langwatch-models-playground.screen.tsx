@@ -57,7 +57,7 @@ function PlaygroundHeader() {
   );
 }
 
-/** Try a LangWatch model without code: each run is a model call paid from credits (ADR-275). */
+/** Try a LangWatch model without code: each run is a model call paid from credits (ADR-276). */
 export default function LangWatchModelsPlaygroundScreen() {
   const availability = usePlaygroundAvailability();
   return (

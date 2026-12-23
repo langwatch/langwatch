@@ -120,7 +120,7 @@ export class PiiGatewayCallService {
   }
 
   /**
-   * With credits released (or paid-only, ADR-275), a priced call nobody pays for is refused
+   * With credits released (or paid-only, ADR-276), a priced call nobody pays for is refused
    * before the model runs with pii_credits_required (402). A failed read, or a bill named only
    * because the balance was unreadable, refuses with a retry (ADR-250 d. 8).
    */

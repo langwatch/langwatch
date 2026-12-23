@@ -227,6 +227,40 @@ describe("given the Models Playground in a real browser", () => {
     await shoot("07b-credits-used-up");
   });
 
+  /** @scenario "No credits bought yet offers Add credits" */
+  it("refuses a Judge run with credits required and charges nothing", async () => {
+    setup.run = refuse("credits_required", 402);
+    open();
+    await userEvent.selectOptions(page.getByLabelText("Model"), "langwatch/judge-preview");
+    await typeText("Agent: we refund every order.");
+    await userEvent.fill(page.getByLabelText("What to check"), "Only refunds the policy allows.");
+    await run();
+    const panel = answerPanel();
+    expect(await panel.findByText("Nothing was charged")).toBeVisible();
+    expect(
+      panel.getByText("Runs are paid from prepaid credits. Add credits to run a model."),
+    ).toBeVisible();
+    expect(panel.getByRole("link", { name: "Add credits" })).toBeVisible();
+    await shoot("07c-judge-credits-required");
+  });
+
+  /** @scenario "Credits used up offers Add credits" */
+  it("refuses a Decision run with credits used up and charges nothing", async () => {
+    setup.run = refuse("credits_exhausted", 402);
+    open();
+    await userEvent.selectOptions(page.getByLabelText("Model"), "langwatch/instant-preview");
+    await typeText(SENT);
+    await userEvent.fill(page.getByLabelText("Question"), "Does the reply share a phone number?");
+    await run();
+    const panel = answerPanel();
+    expect(await panel.findByText("Nothing was charged")).toBeVisible();
+    expect(
+      panel.getByText("Your prepaid credits are used up. Add credits to keep running models."),
+    ).toBeVisible();
+    expect(panel.getByRole("link", { name: "Add credits" })).toBeVisible();
+    await shoot("07d-decision-credits-used-up");
+  });
+
   /** @scenario "PII price not accepted sends an admin to Data privacy" */
   it("sends an admin to Data privacy when the PII price is not accepted", async () => {
     setup.run = refuse("pii_price_not_accepted", 403);

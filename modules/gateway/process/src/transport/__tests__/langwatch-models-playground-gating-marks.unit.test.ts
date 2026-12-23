@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  * @see packages/api/specs/email-confirmed-door.feature
- * A Playground run spends the organisation's money, so it carries `spends` (ADR-220, ADR-275).
+ * A Playground run spends the organisation's money, so it carries `spends` (ADR-220, ADR-276).
  */
 import type { TrpcProcedureFactory, TrpcProcedureRequest } from "@langwatch/api/trpc";
 import { describe, expect, it } from "vitest";

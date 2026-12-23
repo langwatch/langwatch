@@ -2,7 +2,7 @@ import { createTrpcRuntime } from "@langwatch/api/trpc";
 /**
  * @vitest-environment node
  * `langwatchModelsPlayground.run` through the tRPC runtime: models:call asked at the door before
- * the handler, a refused input never reaching the application (ADR-275 decision 1).
+ * the handler, a refused input never reaching the application (ADR-276 decision 1).
  * Spec: modules/gateway/specs/langwatch-models-playground.feature
  */
 import {

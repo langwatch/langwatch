@@ -85,7 +85,7 @@ type LangwatchModelsDoorCollaborators = Readonly<{
   ) => Promise<LicenceStanding>;
 }>;
 
-/** The Playground's paid-only refusal: credits not released, so nothing runs (ADR-275 d3). */
+/** The Playground's paid-only refusal: credits not released, so nothing runs (ADR-276 d3). */
 const PAID_ONLY_UNRELEASED = refusal(
   403,
   "models_playground_not_enabled",
@@ -138,7 +138,7 @@ export class LangwatchModelsDoorService {
 
   /**
    * The caller is the one the gateway resolved in the signed envelope, never the payload.
-   * `paidOnly` refuses a call nobody pays for instead of admitting it free (ADR-275 decision 3).
+   * `paidOnly` refuses a call nobody pays for instead of admitting it free (ADR-276 decision 3).
    */
   async answer({
     operation,

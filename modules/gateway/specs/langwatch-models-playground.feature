@@ -5,7 +5,7 @@ Feature: LangWatch Models Playground
 
   A run is one model call through the models door under the project's managed key, paid
   like an API call: from prepaid credits, then the monthly bill, never the free allowance.
-  Why: dev/docs/adr/275-the-models-playground-runs-through-the-models-door.md
+  Why: dev/docs/adr/276-the-models-playground-runs-through-the-models-door.md
 
   Background:
     Given LangWatch cloud
