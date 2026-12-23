@@ -15,12 +15,13 @@ export type CustomerIoChannelOptions = {
   errorReporter?: { capture(error: Error, context?: Record<string, unknown>): void };
 };
 
-/** A call Customer.io answered with an error status; a call with no answer rejects as it failed. */
+/** A call Customer.io did not take; `status` is undefined when no answer came. */
 export class CustomerIoCallError extends Error {
-  readonly status: number;
+  readonly status: number | undefined;
 
-  constructor({ path, status }: { path: string; status: number }) {
-    super(`Customer.io ${path} failed: HTTP ${status}`);
+  constructor({ path, status, cause }: { path: string; status?: number; cause?: unknown }) {
+    const reason = status === undefined ? `no answer (${String(cause)})` : `HTTP ${status}`;
+    super(`Customer.io ${path} failed: ${reason}`, { cause });
     this.name = "CustomerIoCallError";
     this.status = status;
   }

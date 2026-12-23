@@ -68,10 +68,11 @@ type RunEnd = "none" | "later" | "alarm" | "error";
 /** The open refusal streak and the place before its first refusal (undefined: the pass start). */
 type Streak = Readonly<{ refusalsInARow: number; before?: Position }>;
 
-/** How far a list of sends got: the place to save, what stopped it, the refusal streak. */
+/** How far a list of sends got: the place to save, what stopped it, the alarm it owes. */
 type SendOutcome = Readonly<{
   handledUpTo?: Position;
   stopped?: "later" | "alarm";
+  alarm?: Readonly<{ reason: EmailVerifiedSyncAlarmReason; failure: SendFailure }>;
   streak: Streak;
 }>;
 
@@ -95,7 +96,7 @@ export class NurturingEmailVerifiedSyncService {
   /**
    * One run at `now` (epoch ms). A refused person is skipped; a stop for later or with the alarm
    * saves the place and resolves, so the next scheduled run resumes there; only an unexpected
-   * failure (a read that broke) throws. Each switched-on run ends with one summary line.
+   * failure (a read that broke, a bug in a send) throws. Each switched-on run ends with one summary line.
    */
   async run({ now }: Readonly<{ now: number }>): Promise<void> {
     if (!this.dependencies.settings.enabled) return;
@@ -121,7 +122,8 @@ export class NurturingEmailVerifiedSyncService {
       limit: userIds.length,
       userIds,
     });
-    const { stopped } = await this.send({ people, streak: { refusalsInARow: 0 }, counts });
+    const { stopped, alarm } = await this.send({ people, streak: { refusalsInARow: 0 }, counts });
+    if (alarm) this.alarm(alarm);
     return stopped ?? "none";
   }
 
@@ -145,6 +147,8 @@ export class NurturingEmailVerifiedSyncService {
       after = sent.handledUpTo;
       // A stop on refusals in a row may move the place back, before a streak an earlier page saved.
       if (after || sent.stopped) await progress.saveProgress({ after, passStartedAt });
+      // After the save: a failed save retries the run, which must not have alarmed already.
+      if (sent.alarm) this.alarm(sent.alarm);
       if (sent.stopped) return sent.stopped;
       read += page.length;
       if (page.length < limit) {
@@ -181,8 +185,8 @@ export class NurturingEmailVerifiedSyncService {
         return { handledUpTo, stopped: "later", streak };
       }
       if (failure?.kind === "key") {
-        this.alarm({ reason: "key_rejected", failure });
-        return { handledUpTo, stopped: "alarm", streak };
+        const alarm = { reason: "key_rejected", failure } as const;
+        return { handledUpTo, stopped: "alarm", alarm, streak };
       }
       if (failure?.kind === "refused") {
         const before = streak.refusalsInARow === 0 ? handledUpTo : streak.before;
@@ -190,8 +194,8 @@ export class NurturingEmailVerifiedSyncService {
         counts.refused += 1;
         this.skip({ userId: person.userId, failure });
         if (streak.refusalsInARow >= EMAIL_VERIFIED_SYNC_ALARM_REFUSALS_IN_A_ROW) {
-          this.alarm({ reason: "refusals_in_a_row", failure });
-          return { handledUpTo: streak.before, stopped: "alarm", streak };
+          const alarm = { reason: "refusals_in_a_row", failure } as const;
+          return { handledUpTo: streak.before, stopped: "alarm", alarm, streak };
         }
       } else {
         streak = { refusalsInARow: 0 };
@@ -201,7 +205,7 @@ export class NurturingEmailVerifiedSyncService {
     return { handledUpTo, streak };
   }
 
-  /** Sends one person's value; resolves the failure instead of throwing it. */
+  /** Sends one person's value; resolves a Customer.io failure, throws anything else. */
   private async sendOne({
     person,
     counts,
@@ -222,8 +226,8 @@ export class NurturingEmailVerifiedSyncService {
       counts.sent += 1;
       return undefined;
     } catch (error) {
-      const status = error instanceof CustomerIoCallError ? error.status : undefined;
-      return { kind: emailVerifiedSendFailureOf(status), status };
+      if (!(error instanceof CustomerIoCallError)) throw error;
+      return { kind: emailVerifiedSendFailureOf(error.status), status: error.status };
     }
   }
 

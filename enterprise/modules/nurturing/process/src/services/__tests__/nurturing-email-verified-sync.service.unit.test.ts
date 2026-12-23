@@ -129,24 +129,31 @@ function syncOver({
   settings = {},
   failWith,
   users: usersApi,
+  updatePerson,
+  saveProgressFails = false,
 }: {
   rows: readonly UserEmailVerification[];
   settings?: Partial<EmailVerifiedSyncSettings>;
   failWith?: (request: SentRequest) => Answer | undefined;
   users?: Pick<UserApi, "listEmailVerifications">;
+  updatePerson?: () => Promise<void>;
+  saveProgressFails?: boolean;
 }) {
   const over = usersOver(rows);
   const users = usersApi ?? over.users;
   const reads = over.reads;
   const { channel, requests } = customerIo({ failWith });
   const progress = MemoryNurturingEmailVerifiedSyncRepository.create();
+  if (saveProgressFails) {
+    progress.saveProgress = () => Promise.reject(new Error("the save failed"));
+  }
   const logs: LogLine[] = [];
   const summaries: { payload: unknown; message: string }[] = [];
   const failures: Record<string, unknown>[] = [];
   const sync = NurturingEmailVerifiedSyncService.create({
     users,
     progress,
-    updatePerson: (input) => channel.updatePersonOrThrow(input),
+    updatePerson: updatePerson ?? ((input) => channel.updatePersonOrThrow(input)),
     settings: { enabled: true, userIds: [], maxPerRun: 1000, ...settings },
     failures: { inc: (attributes) => void failures.push(attributes ?? {}) },
     logger: {
@@ -492,6 +499,38 @@ describe("the email verified sync", () => {
           payload: { sent: 0, skipped: 0, refused: 0, stopped: "error" },
           message: expect.any(String),
         },
+      ]);
+    });
+
+    /** @scenario "A stopped run is not retried before the next scheduled run" */
+    it("a send that breaks in our own code fails the run without the alarm", async () => {
+      const { handle, summaries, logs } = scheduledRun({
+        rows: people(3),
+        updatePerson: () => Promise.reject(new TypeError("a code bug")),
+      });
+
+      await expect(handle()).rejects.toThrow("a code bug");
+
+      expect(alarmLines(logs)).toEqual([]);
+      expect(summaries.map(({ payload }) => payload)).toEqual([
+        { sent: 0, skipped: 0, refused: 0, stopped: "error" },
+      ]);
+    });
+
+    /** @scenario "A stopped run is not retried before the next scheduled run" */
+    it("a place that cannot be saved at an alarm stop fails the run before the alarm", async () => {
+      const { handle, summaries, logs, failures } = scheduledRun({
+        rows: people(3),
+        failWith: answering(401, ["user-001"]),
+        saveProgressFails: true,
+      });
+
+      await expect(handle()).rejects.toThrow("the save failed");
+
+      expect(alarmLines(logs)).toEqual([]);
+      expect(failures).toEqual([]);
+      expect(summaries.map(({ payload }) => payload)).toEqual([
+        { sent: 1, skipped: 0, refused: 0, stopped: "error" },
       ]);
     });
   });

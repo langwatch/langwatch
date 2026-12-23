@@ -214,7 +214,7 @@ When a send fails:
   `key_rejected` or `refusals_in_a_row`. After refusals in a row the place stays before them, even
   when they began on an earlier page.
 - A stopped run is not retried: it completes, and the next 15-minute run resumes from the saved
-  place. Only an unexpected failure (`stopped: error`, such as a database read that broke) fails
-  the run, and the outbox retries it.
+  place. Only an unexpected failure (`stopped: error`, such as a database read that broke or a bug
+  in a send) fails the run, and the outbox retries it.
 - Without a Customer.io key the sync does not run at all, so it never counts a send that did not
   leave.

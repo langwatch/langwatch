@@ -176,6 +176,8 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
         },
         body: JSON.stringify(body),
         signal: controller.signal,
+      }).catch((cause: unknown) => {
+        throw new CustomerIoCallError({ path, cause });
       });
       if (!response.ok) {
         const responseBody =

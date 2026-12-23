@@ -69,7 +69,7 @@ Feature: Nurturing tells Customer.io whether each person confirmed their email
     When a run stops for later or with the alarm
     Then the run completes once, with one summary line and at most one alarm line
     And the next 15-minute run resumes from the saved place
-    But an unexpected failure, such as a read that broke, still fails the run so it is retried
+    But an unexpected failure, such as a read that broke or a bug in a send, still fails the run so it is retried
 
   @unit
   Scenario: Many people changed at the same instant are each sent once
