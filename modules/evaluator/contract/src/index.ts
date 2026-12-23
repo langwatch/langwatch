@@ -38,6 +38,5 @@ export * from "./select-best-compare-prompts.ts";
 export * from "./evaluator.config.ts";
 export * from "./evaluator-engine.ts";
 export * from "./evaluator-engine-alias.ts";
-export * from "./evaluator-error-type.ts";
 export * from "./evaluator-failure-log.ts";
 export * from "./evaluator-template.ts";

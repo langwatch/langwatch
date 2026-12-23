@@ -78,6 +78,12 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
     And the skipped run's Reason is the skip's code, beside the sentence that names it
     And the causes are stored whether or not the project has the online evaluations editor
 
+  @unit
+  Scenario: A code evaluator that no longer exists is not filed as the customer's own error
+    Given an online evaluation whose code evaluator was archived
+    When it evaluates a trace
+    Then the run's cause is evaluator_not_found, set by the lookup that failed
+
   @integration
   Scenario: An error stored before its cause was reads as it did
     Given a stored error of a refused key with no Reason

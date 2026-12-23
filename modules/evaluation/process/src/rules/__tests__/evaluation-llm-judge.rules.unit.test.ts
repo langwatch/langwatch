@@ -228,7 +228,11 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       });
 
       expect(request).toMatchObject({ kind: "skip" });
-      expect(request.kind === "skip" && request.details).toContain("leaves no room");
+      expect(request).toMatchObject({
+        kind: "skip",
+        details: expect.stringContaining("leaves no room"),
+        reason: "evaluator_input_too_large",
+      });
     });
 
     /** @scenario Max tokens of 0 reads as the default budget */

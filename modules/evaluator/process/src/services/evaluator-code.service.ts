@@ -70,14 +70,16 @@ function isRetriedByCaller({
   return AuthzGrantNotConfirmedError.is(error) && error.retryable;
 }
 
-/** A run that threw, as the error result its caller records. */
+/** A run that threw, as the error result recorded; a missing evaluator names its cause. */
 function thrownRunResultOf(error: unknown): SingleEvaluationResult {
-  return {
+  const failed: SingleEvaluationResult & { reason?: string } = {
     status: "error",
     details: error instanceof Error ? error.message : String(error),
     error_type: CODE_EVALUATOR_ERROR_TYPE,
     traceback: [error instanceof Error ? (error.stack ?? "") : ""],
+    ...(error instanceof EvaluatorNotFoundError ? { reason: error.code } : {}),
   };
+  return failed;
 }
 
 export class EvaluatorCodeService {

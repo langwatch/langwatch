@@ -14,7 +14,7 @@ type RevisionState = {
   errors: Map<number, number>;
   setupErrors: Map<number, number>;
   messages: Map<number, Map<string, number>>;
-  causes: Map<string, string>;
+  causes: Map<number, Map<string, string>>;
   reported: boolean;
 };
 
@@ -57,7 +57,11 @@ export class MemoryMonitorErrorRateRepository implements MonitorErrorRateReposit
         const tallies = state.messages.get(newest) ?? new Map<string, number>();
         tallies.set(input.errorMessage, (tallies.get(input.errorMessage) ?? 0) + 1);
         state.messages.set(newest, tallies);
-        if (input.errorCause) state.causes.set(input.errorMessage, input.errorCause);
+        if (input.errorCause) {
+          const causes = state.causes.get(newest) ?? new Map<string, string>();
+          causes.set(input.errorMessage, input.errorCause);
+          state.causes.set(newest, causes);
+        }
       }
     }
     const sum = (counts: Map<number, number>) =>
@@ -80,6 +84,11 @@ export class MemoryMonitorErrorRateRepository implements MonitorErrorRateReposit
   async findTopErrors(input: MonitorRevisionKey & { now: number }): Promise<MonitorTopError[]> {
     const state = this.#state(input);
     const totals = new Map<string, number>();
+    const causes = new Map<string, string>();
+    // Oldest first, so the newest cause a message was counted with stands.
+    for (const bucket of monitorErrorRateBuckets(input.now).toReversed()) {
+      for (const [message, cause] of state.causes.get(bucket) ?? []) causes.set(message, cause);
+    }
     for (const bucket of monitorErrorRateBuckets(input.now)) {
       for (const [message, count] of state.messages.get(bucket) ?? []) {
         totals.set(message, (totals.get(message) ?? 0) + count);
@@ -87,7 +96,7 @@ export class MemoryMonitorErrorRateRepository implements MonitorErrorRateReposit
     }
     return [...totals]
       .toSorted(([, left], [, right]) => right - left)
-      .map(([message]) => ({ message, cause: state.causes.get(message) ?? null }));
+      .map(([message]) => ({ message, cause: causes.get(message) ?? null }));
   }
 
   async claimReport(input: MonitorRevisionKey): Promise<boolean> {

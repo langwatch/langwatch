@@ -134,6 +134,31 @@ describe("EvaluatorCodeService execute", () => {
   });
 });
 
+describe("EvaluatorCodeService execute when the evaluator was archived", () => {
+  /** @scenario "A code evaluator that no longer exists is not filed as the customer's own error" */
+  it("answers an error result that names the missing evaluator as its cause", async () => {
+    const service = EvaluatorCodeService.create({
+      repository: { ...unusedRepository(), findById: async () => undefined },
+      workflows: {} as never,
+      codeExecution: { execute: () => Promise.reject(new Error("nothing should run")) },
+      generateId: () => "fixed-id",
+      logger: createTestLogger().logger,
+    });
+
+    const result = await service.execute({
+      projectId: "test-project-id",
+      evaluatorId: "evaluator_archived",
+      data: {},
+    });
+
+    expect(result).toMatchObject({
+      status: "error",
+      error_type: "CODE_EVALUATOR_ERROR",
+      reason: "evaluator_not_found",
+    });
+  });
+});
+
 describe("EvaluatorCodeService execute when the engine cannot start", () => {
   /** @scenario "A code evaluator whose engine cannot start logs the runtime's error type" */
   it("answers an error result and logs the evaluator, the engine and the runtime's error type", async () => {
