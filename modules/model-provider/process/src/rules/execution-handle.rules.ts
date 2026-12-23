@@ -4,6 +4,7 @@ import type { PrivateEndpointsHeaders } from "@langwatch/model-provider-contract
 import { nlpInternalSecretHeaders } from "@langwatch/process/nlp-internal-secret";
 import type { EmbeddingModel } from "ai";
 
+import { cacheWriteExtractor } from "./chat-cache-usage.rules.ts";
 import type { MeterableModel } from "./vercel-provider-usage.rules.ts";
 
 /**
@@ -61,6 +62,8 @@ export function handleForParameters(input: {
   privateEndpointsHeaders?: PrivateEndpointsHeaders | undefined;
   /** The chat route unless the caller asked for the Messages route. */
   dialect?: ExecutionDialect | undefined;
+  /** A JSON answer's schema is sent as it is; without it the SDK drops the schema. */
+  sendsJsonSchema?: boolean | undefined;
 }): MeterableModel {
   const headers = {
     ...Object.fromEntries(
@@ -83,6 +86,8 @@ export function handleForParameters(input: {
     apiKey: input.parameters.api_key,
     baseURL: input.executionProxyBaseUrl,
     headers,
+    metadataExtractor: cacheWriteExtractor,
+    ...(input.sendsJsonSchema ? { supportsStructuredOutputs: true } : {}),
   });
 
   return vercelProvider(input.model);

@@ -96,7 +96,7 @@ const COST_KSUID_PREFIX = "cost";
  * The model an evaluator falls back to when the project's cascade names none.
  * Same reason as the ksuid prefixes: the constants module is a browser one.
  */
-const DEFAULT_MODEL = "openai/gpt-5";
+const DEFAULT_MODEL = "openai/gpt-6-luna";
 const DEFAULT_EMBEDDINGS_MODEL = "openai/text-embedding-3-small";
 
 const EVALUATE_MAX_BYTES = 30 * 1024 * 1024;
@@ -888,6 +888,9 @@ async function runAndReport({
       ...(evaluatorVersion === null ? {} : { evaluatorVersion }),
       verdictEngine: saved.verdictEngine ?? null,
       ...(isGuardrail ? { isGuardrail: true } : {}),
+      ...(isGuardrail && monitor
+        ? { onlineEvaluation: { id: monitor.id, name: monitor.name } }
+        : {}),
       signal,
     });
 
