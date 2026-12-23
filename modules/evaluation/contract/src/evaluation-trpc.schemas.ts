@@ -180,7 +180,12 @@ const onlineEvaluationTestPreviewInputSchemaDefinition = z
     schedule: onlineEvaluationDraftSchemaDefinition.shape.schedule,
     /** The draft's own mappings and evaluator, listed when the query selects no variable. */
     mapped: z
-      .object({ evaluatorType: z.string().min(1), mappings: evaluationRunMappingsSchema })
+      .object({
+        evaluatorType: z.string().min(1),
+        mappings: evaluationRunMappingsSchema,
+        /** The judge's model and max_tokens, which size how much of a trace it reads. */
+        settings: z.record(z.string(), z.unknown()).optional(),
+      })
       .strict()
       .optional(),
     limit: z.number().int().min(1).max(ONLINE_EVALUATION_TEST_MAX_TRACES).default(5),

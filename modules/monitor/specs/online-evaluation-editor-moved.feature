@@ -16,6 +16,7 @@ Feature: The editor opens an online evaluation the upgrade moved onto a query
     Given a moved evaluation of each kind
     When the member opens it in the editor
     Then How to judge names each field the judge reads and where on the trace or conversation it comes from
+    And for a code evaluator it names only the inputs the code declares
     And it says a variable added in What to evaluate replaces them
     And it does not say that nothing reaches the judge
 
@@ -44,6 +45,7 @@ Feature: The editor opens an online evaluation the upgrade moved onto a query
     Given a moved evaluation of each kind the editor can write
     When the member opens it and runs the test
     Then the preview and the test name the evaluation's own mappings
+    And the preview names the judge's model and token limit, so a long trace is cut as the run cuts it
     And the listed rows and verdicts show
 
   @integration

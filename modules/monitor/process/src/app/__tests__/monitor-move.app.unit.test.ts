@@ -278,9 +278,22 @@ describe("an evaluation written with a query the old path cannot judge", () => {
   });
 
   /** @scenario "An evaluation written with a query judges nothing on the old path" */
-  it("derives the mark from the query the write keeps, not a read another write changed", async () => {
+  it.each([
+    {
+      changed: "query",
+      stored: { query: null, matchPlan: null },
+      read: { query: "SELECT TraceId FROM traces" },
+      preconditions: [],
+    },
+    {
+      changed: "daily cap",
+      stored: { dailyCapUsd: 5, updatedAt: new Date("2026-12-02T00:00:00.000Z") },
+      read: { dailyCapUsd: null, updatedAt: new Date("2026-12-01T00:00:00.000Z") },
+      preconditions: [QUERY_ONLY_PRECONDITION],
+    },
+  ])("derives the mark from the $changed the write keeps, not a stale read", async (race) => {
     const repository = MemoryMonitorRepository.create({
-      seed: [{ ...movedMonitor({ query: null, matchPlan: null }), evaluator: null }],
+      seed: [{ ...movedMonitor(race.stored), evaluator: null }],
     });
     let staleReads = 1;
     const racing = new Proxy(repository, {
@@ -291,7 +304,7 @@ describe("an evaluation written with a query the old path cannot judge", () => {
         return async (input: { monitorIds: string[]; projectId: string }) => {
           const rows = await target.findAllByIds(input);
           if (staleReads-- <= 0) return rows;
-          return rows.map((row) => ({ ...row, query: "SELECT TraceId FROM traces" }));
+          return rows.map((row) => ({ ...row, ...race.read }));
         };
       },
     });
@@ -303,7 +316,8 @@ describe("an evaluation written with a query the old path cannot judge", () => {
     await app.patch({ id: "monitor-moved", projectId: PROJECT, changes: { name: "Renamed" } });
 
     const after = await repository.findById({ id: "monitor-moved", projectId: PROJECT });
-    expect(after).toMatchObject({ name: "Renamed", query: null, preconditions: [] });
+    expect(after).toMatchObject({ name: "Renamed", preconditions: race.preconditions });
+    expect(after?.query).toBe(movedMonitor(race.stored).query);
   });
 });
 

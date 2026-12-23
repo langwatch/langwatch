@@ -143,7 +143,7 @@ type TraceEvaluationParams = {
 /** What one trace gives an evaluator before any call, or the reason it gives nothing. */
 export type TraceInputs =
   | { kind: "skipped"; details: string }
-  | { kind: "built"; data: DataForEvaluation };
+  | { kind: "built"; data: DataForEvaluation; droppedCategories: string[] };
 
 /** One trace scored, or the reason it was not, before either caller shapes it. */
 type ScoredTrace =
@@ -165,6 +165,8 @@ type RunEvaluationParams = {
   data: DataForEvaluation;
   settings?: Record<string, unknown>;
   trace?: Trace;
+  /** What the trace lost at ingestion, for a caller that holds its data and not the trace. */
+  droppedCategories?: string[] | undefined;
   workflowId?: string | null;
   evaluatorId?: string | null;
   evaluatorVersion?: number | null;
@@ -253,7 +255,9 @@ export class EvaluationExecutionService {
   /** The data a run on this trace hands its evaluator, with no call made; or why it has none. */
   async readInputs(params: TraceEvaluationParams): Promise<TraceInputs> {
     const built = await this.buildInputs(params).catch(skippedForEmptyField);
-    return built.kind === "skipped" ? built : { kind: "built", data: built.data };
+    if (built.kind === "skipped") return built;
+    const droppedCategories = built.trace.privacy?.droppedCategories ?? [];
+    return { kind: "built", data: built.data, droppedCategories };
   }
 
   private async scoreTrace(params: TraceEvaluationParams): Promise<ScoredTrace> {
@@ -346,20 +350,9 @@ export class EvaluationExecutionService {
   }
 
   /** One evaluator over data the caller holds, no trace behind it; a draft names its monitor. */
-  executeForData(params: {
-    projectId: string;
-    evaluatorType: string;
-    data: DataForEvaluation;
-    settings?: Record<string, unknown>;
-    workflowId?: string | null;
-    evaluatorId?: string | null;
-    evaluatorVersion?: number | null;
-    idempotencyKey?: string;
-    signal?: AbortSignal | undefined;
-    guardrailDirection?: GuardrailCheckDirection | undefined;
-    isGuardrail?: boolean | undefined;
-    monitor?: EvaluationMonitorRun | undefined;
-  }): Promise<SingleEvaluationResult> {
+  executeForData(
+    params: Omit<RunEvaluationParams, "trace" | "parentCausalityDepth" | "variables">,
+  ): Promise<SingleEvaluationResult> {
     return this.runEvaluation(params);
   }
 
@@ -412,7 +405,7 @@ export class EvaluationExecutionService {
     }
     this.assertInstalled(builtInType);
 
-    const droppedCategories = trace?.privacy?.droppedCategories ?? [];
+    const droppedCategories = params.droppedCategories ?? trace?.privacy?.droppedCategories ?? [];
     const here = await this.deps.llmJudge?.judgeHere({ ...params, droppedCategories });
     if (here?.kind === "judged") return here.result;
 

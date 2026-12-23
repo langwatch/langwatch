@@ -35,6 +35,8 @@ export class EvaluationVerdictRunService {
   async runDraft(
     input: Omit<RunEvaluatorInput, "verdictEngine" | "guardrailDirection"> & {
       engine: EvaluatorEngine | null;
+      /** The content the trace lost at ingestion, which a check must not read as clean. */
+      droppedCategories?: string[] | undefined;
     },
   ): Promise<SingleEvaluationResult> {
     const { engine, ...run } = input;

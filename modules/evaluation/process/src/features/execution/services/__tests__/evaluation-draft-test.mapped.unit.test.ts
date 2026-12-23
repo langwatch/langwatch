@@ -47,7 +47,9 @@ const trace: Trace = {
 
 const passed = async () => ({ status: "processed" as const, score: 1, passed: true });
 
-function executionOver(): EvaluationExecutionService {
+/** `lost` is what the trace dropped at ingestion, which the evaluator module fails a check on. */
+function executionOver(lost: string[] = []): EvaluationExecutionService {
+  const read = { ...trace, privacy: { droppedCategories: lost } };
   return EvaluationExecutionService.create({
     runs: { findTraceEvaluations: async () => [] },
     authz: {
@@ -56,8 +58,8 @@ function executionOver(): EvaluationExecutionService {
       },
     },
     traces: {
-      readTracesWithSpans: async () => [trace],
-      readThreadsTraces: async () => [trace],
+      readTracesWithSpans: async () => [read],
+      readThreadsTraces: async () => [read],
     },
     spanDigest: {
       format: async () => "the whole trace, rendered",
@@ -66,7 +68,10 @@ function executionOver(): EvaluationExecutionService {
     modelEnvResolver: { resolveForEvaluator: async () => ({ env: {}, headers: {} }) },
     langevalsClient: { evaluate: passed },
     evaluators: createApiFixture<EvaluatorApi>({
-      augmentResult: ({ result }) => result,
+      augmentResult: ({ result, droppedCategories }) =>
+        droppedCategories.length === 0
+          ? result
+          : { status: "processed", passed: false, details: `Lost ${droppedCategories.join(", ")}` },
       executeCode: passed,
       resolveWorkflowVersion: async () => ({ kind: "published" }),
     }),
@@ -244,6 +249,38 @@ function movedMonitor({ checkType, level, mappings }: (typeof CASES)[number]) {
     }),
   });
 }
+
+describe("given PII detection on a trace that lost its input at ingestion", () => {
+  /** @scenario "A draft on a trace that lost content at ingestion is judged with what it lost" */
+  it("gives Test it the verdict of an online run", async () => {
+    const run = {
+      projectId: PROJECT_ID,
+      traceId: TRACE_ID,
+      evaluatorType: "presidio/pii_detection",
+      settings: {},
+      mappings: null,
+      level: "trace" as const,
+    };
+    const verdictOf = async (lost: string[]) => {
+      const execution = executionOver(lost);
+      const online = await execution.executeForTrace(run);
+      const inputs = await execution.readInputs(run);
+      if (inputs.kind !== "built") throw new Error(inputs.details);
+      const { kind: _kind, ...read } = inputs;
+      const tested = await EvaluationVerdictRunService.create({ execution }).runDraft({
+        projectId: PROJECT_ID,
+        evaluatorType: run.evaluatorType,
+        settings: {},
+        engine: null,
+        ...read,
+      });
+      return [online, tested].map((result) => ("passed" in result ? result.passed : undefined));
+    };
+
+    expect(await verdictOf(["input"])).toEqual([false, false]);
+    expect(await verdictOf([])).toEqual([true, true]);
+  });
+});
 
 describe.each(CASES)("given $kind at $level level with $stored mappings", (moved) => {
   /** @scenario "A draft without variables is judged on the evaluation's own mappings" */

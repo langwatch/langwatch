@@ -71,7 +71,10 @@ export async function withMappedInputs({
         level: level === "trace" ? "trace" : "thread",
         protections,
       });
-      if (inputs.kind === "built") return { kind: "data", data: inputs.data };
+      if (inputs.kind === "built") {
+        const { data, droppedCategories } = inputs;
+        return { kind: "data", data, droppedCategories };
+      }
       return { kind: "settled", result: { status: "skipped", details: inputs.details } };
     } catch (error) {
       return { kind: "settled", result: failedRun({ projectId, traceId, error }) };

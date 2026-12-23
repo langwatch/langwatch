@@ -696,20 +696,18 @@ export class PrismaEvaluatorRepository
     from: string;
     to: string;
   }): Promise<{ labelsMoved: string[]; labelsLeft: EngineMoveLeftLabel[] }> {
+    // Read back after the write, so a label removed or re-pinned meanwhile is not named as moved.
+    // Only this write can have put a label on `to`, which this transaction created.
+    await transaction.evaluatorVersionLabel.updateMany({
+      where: { projectId: input.projectId, evaluatorId: input.id, versionId: from },
+      data: { versionId: to, updatedById: null },
+    });
     const labels = await transaction.evaluatorVersionLabel.findMany({
       where: { projectId: input.projectId, evaluatorId: input.id },
       orderBy: { label: "asc" },
     });
-    const labelsMoved = labels
-      .filter((label) => label.versionId === from)
-      .map(({ label }) => label);
-    if (labelsMoved.length > 0) {
-      await transaction.evaluatorVersionLabel.updateMany({
-        where: { projectId: input.projectId, evaluatorId: input.id, versionId: from },
-        data: { versionId: to, updatedById: null },
-      });
-    }
-    const others = labels.filter((label) => label.versionId !== from);
+    const labelsMoved = labels.filter((label) => label.versionId === to).map(({ label }) => label);
+    const others = labels.filter((label) => label.versionId !== to);
     const versions = await transaction.evaluatorVersion.findMany({
       where: { projectId: input.projectId, id: { in: others.map((label) => label.versionId) } },
       select: { id: true, version: true },

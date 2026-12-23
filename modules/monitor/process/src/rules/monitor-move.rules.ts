@@ -92,6 +92,27 @@ export function storedPreconditionsOf<P extends Monitor["preconditions"]>(input:
   }) as P;
 }
 
+/** Whether a write leaves a setting the query-only mark is derived from as the row holds it. */
+export function keepsMarkedSettings({
+  input,
+  columns,
+}: {
+  input: Readonly<{
+    level?: MonitorLevelInput | undefined;
+    threadIdleTimeout?: number | null | undefined;
+  }>;
+  columns: QueryFieldsAfter;
+}): boolean {
+  return [
+    input.level,
+    input.threadIdleTimeout ?? columns.threadIdleTimeout,
+    columns.query,
+    columns.endRule,
+    columns.schedule,
+    columns.dailyCapUsd,
+  ].includes(undefined);
+}
+
 function pickMoved({ level, executionMode, preconditions, threadIdleTimeout }: MovedQueryFields) {
   return { level, executionMode, preconditions, threadIdleTimeout: threadIdleTimeout ?? null };
 }

@@ -31,6 +31,7 @@ export function useOnlineEvaluationPreview({
   const mapped = ownInputs && {
     evaluatorType: ownInputs.evaluatorType,
     mappings: ownInputs.mappings,
+    settings: ownInputs.settings,
   };
   return monitorApi.evaluations.previewOnlineEvaluationTest.useQuery(
     {

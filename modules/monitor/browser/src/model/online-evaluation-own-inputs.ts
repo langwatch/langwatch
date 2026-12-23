@@ -13,6 +13,8 @@ export type OwnInputs = Readonly<{
   evaluatorType: string;
   /** As stored; null reads the evaluator's defaults. */
   mappings: MappingState | null;
+  /** The judge's settings that size how much of a trace it reads: its model and max_tokens. */
+  settings: Readonly<Record<string, unknown>>;
   /** The fields the judge reads and where each comes from, in words. */
   reads: readonly Readonly<{ field: string; source: string }>[];
   /** The names the judge can use: a saved code evaluator's own inputs, else the fields. */
@@ -45,13 +47,14 @@ export function ownInputsOf({
   if (!origin.isJudgeReadOnly && (judge.engine === "query" || judge.engine === "topics")) {
     return undefined;
   }
-  const evaluatorType = evaluatorTypeOf({ origin, judge });
+  const { evaluatorType, settings } = evaluatorOf({ origin, judge });
   const mappings = (origin.monitor.mappings ?? null) as MappingState | null;
   const reads = readsOf({ evaluatorType, mappings, level });
   if (reads.length === 0) return undefined;
   const isSavedCode = judge.engine === "code" && codeInputs.length > 0;
   const variables = isSavedCode ? codeInputs : reads.map(({ field }) => field);
-  return { evaluatorType, mappings, reads, variables };
+  const shown = isSavedCode ? reads.filter(({ field }) => codeInputs.includes(field)) : reads;
+  return { evaluatorType, mappings, settings, reads: shown, variables };
 }
 
 /** Each mapped field the evaluator takes, over the mappings a run of it would use. */
@@ -80,13 +83,33 @@ function readsOf({
 }
 
 /** The evaluator the draft runs, or the saved one where the editor cannot write it. */
-function evaluatorTypeOf({ origin, judge }: { origin: EditOrigin; judge: JudgeDraft }): string {
+function evaluatorOf({
+  origin,
+  judge,
+}: {
+  origin: EditOrigin;
+  judge: JudgeDraft;
+}): Pick<OwnInputs, "evaluatorType" | "settings"> {
   const { base, evaluatorId, monitor } = origin;
   if (!origin.isJudgeReadOnly) {
-    return judgeWriteOf({ judge, variables: [], base, evaluatorId }).evaluatorType;
+    const write = judgeWriteOf({ judge, variables: [], base, evaluatorId });
+    return { evaluatorType: write.evaluatorType, settings: readSizeOf(write.settings) };
   }
-  const saved = base.type === "evaluator" ? base.config.evaluatorType : undefined;
-  return typeof saved === "string" ? saved : monitor.checkType;
+  const config = base.type === "evaluator" ? base.config : {};
+  const saved = config.evaluatorType;
+  return {
+    evaluatorType: typeof saved === "string" ? saved : monitor.checkType,
+    settings: readSizeOf(config.settings),
+  };
+}
+
+/** Only these two: the prompt changes with every key press and sizes nothing. */
+const READ_SIZE_SETTINGS: ReadonlySet<string> = new Set(["model", "max_tokens"]);
+
+function readSizeOf(settings: unknown): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(settings ?? {}).filter(([key]) => READ_SIZE_SETTINGS.has(key)),
+  );
 }
 
 const SOURCE_WORDS: Readonly<Record<string, string>> = {

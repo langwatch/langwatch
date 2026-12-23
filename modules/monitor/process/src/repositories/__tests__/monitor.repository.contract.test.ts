@@ -18,7 +18,7 @@ import {
 } from "@langwatch/prisma-client";
 import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
-import { fromDate, Temporal, toDate } from "@langwatch/time";
+import { fromDate, type Instant, Temporal, toDate } from "@langwatch/time";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { FakeMonitorEvaluators, FakeRecoverySwitch } from "../../app/__tests__/monitor.fixture.ts";
@@ -567,16 +567,20 @@ function contractCases(backend: Backend): void {
     });
 
     /** @scenario "The move's write on Postgres keeps everything else and refuses a stale revision" */
-    it("refuses an update whose read query is no longer the stored one", async () => {
+    it("refuses an update whose read row is no longer the stored one", async () => {
       const input = creation();
-      await backend.repository().create(input);
+      const created = await backend.repository().create(input);
+      const revision = fromDate(created.updatedAt);
+      const update = (read: { query: string | null; revision: Instant }) =>
+        backend.repository().update({ ...input, name: "Saved", read });
 
+      await expect(update({ query: "SELECT TraceId FROM traces", revision })).rejects.toMatchObject(
+        { code: "monitor_not_found" },
+      );
       await expect(
-        backend.repository().update({ ...input, readQuery: "SELECT TraceId FROM traces" }),
+        update({ query: null, revision: revision.subtract({ milliseconds: 1 }) }),
       ).rejects.toMatchObject({ code: "monitor_not_found" });
-      await expect(
-        backend.repository().update({ ...input, name: "Saved", readQuery: null }),
-      ).resolves.toMatchObject({ name: "Saved" });
+      await expect(update({ query: null, revision })).resolves.toMatchObject({ name: "Saved" });
     });
   });
 

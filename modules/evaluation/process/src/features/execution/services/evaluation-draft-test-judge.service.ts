@@ -44,6 +44,7 @@ export async function judgeDraftTrace({
         projectId,
         evaluatorType,
         data: mapped?.data ?? evaluatorDataOfVariables({ evaluatorType, variables }),
+        ...(mapped ? { droppedCategories: mapped.droppedCategories } : {}),
         settings: draft.settings,
         engine: draft.engine,
         ...(draft.workflowId === undefined ? {} : { workflowId: draft.workflowId }),

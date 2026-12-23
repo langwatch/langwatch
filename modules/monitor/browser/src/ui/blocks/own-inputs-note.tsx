@@ -12,6 +12,7 @@ import {
 } from "../../model/online-evaluation-preconditions.ts";
 
 export function OwnInputsNote({ reads }: Pick<OwnInputs, "reads">) {
+  if (reads.length === 0) return null;
   return (
     <Text textStyle="xs" color="fg.muted" data-testid="own-inputs">
       The judge reads{" "}

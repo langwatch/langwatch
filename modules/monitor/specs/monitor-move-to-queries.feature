@@ -179,6 +179,7 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     And a reader never sees that precondition, and a later write keeps it once
     And a query match never reads it
     And a monitor without a query, or with the move's own mapping, never stores it
+    And a write that keeps some of the query settings retries once when another write changed them after it read them
 
   @unit
   Scenario: The move marks an editor-saved query that predates the query-only precondition

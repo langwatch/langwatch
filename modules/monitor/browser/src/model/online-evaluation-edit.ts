@@ -29,6 +29,7 @@ export type SavedMonitor = Pick<
   | "executionMode"
   | "evaluatorId"
   | "preconditions"
+  | "preconditionsAfterQuery"
   | "mappings"
   | "matchPlan"
   | "sample"

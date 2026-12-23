@@ -97,7 +97,10 @@ function harness({
   canSeeCosts = true,
   pageRowCap = Number.POSITIVE_INFINITY,
   mapped = {},
+  droppedCategories = [],
 }: {
+  /** What every trace lost at ingestion. */
+  droppedCategories?: string[];
   /** What the draft's own mappings build for each trace; a trace left out gives a skip. */
   mapped?: Record<string, Record<string, unknown>>;
   traces?: Record<string, Record<string, unknown>>;
@@ -194,7 +197,7 @@ function harness({
         inputReads.push(input);
         const data = mapped[input.traceId];
         if (data === undefined) return { kind: "skipped", details: "Nothing to read" };
-        return { kind: "built", data: { type: "default", data } };
+        return { kind: "built", data: { type: "default", data }, droppedCategories };
       },
     },
     costs: {
@@ -886,18 +889,31 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       ]);
     });
 
+    /** @scenario "A draft on a trace that lost content at ingestion is judged with what it lost" */
+    it("names what the trace lost to the run", async () => {
+      const { service, runs } = harness({ ...withoutVariables, droppedCategories: ["input"] });
+
+      await service.test({ input: inputOf({ mappings: MAPPINGS }), by: USER });
+
+      expect(runs.map((run) => run.droppedCategories)).toEqual([["input"]]);
+    });
+
     /** @scenario "A preview without variables lists the data the mappings give" */
     it("lists the data and judges nothing", async () => {
       const { service, runs, inputReads } = harness(withoutVariables);
 
       const preview = await service.preview({
         input: previewOf(5, {
-          mapped: { evaluatorType: "langevals/llm_boolean", mappings: null },
+          mapped: {
+            evaluatorType: "langevals/llm_boolean",
+            mappings: null,
+            settings: { max_tokens: 4000 },
+          },
         }),
         by: USER,
       });
 
-      expect(inputReads[0]).toMatchObject({ mappings: null });
+      expect(inputReads[0]).toMatchObject({ mappings: null, settings: { max_tokens: 4000 } });
       expect(preview.traces).toEqual([
         { traceId: "trace-a", variables: { input: "hi", output: "hello" } },
         { traceId: "trace-b", variables: {} },

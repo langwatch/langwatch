@@ -431,7 +431,7 @@ interface Input {
   checkId?: string;
   name: string;
 }
-// Output: monitorNameAvailabilitySchema, ../contract/src/monitor-trpc.schemas.ts:148
+// Output: monitorNameAvailabilitySchema, ../contract/src/monitor-trpc.schemas.ts:149
 interface Output {
   available: boolean;
 }
@@ -441,7 +441,7 @@ type Input = z.infer<typeof monitorApiCreateInputSchema>; // ../contract/src/mon
 type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:165
 
 // monitors.update
-type Input = z.infer<typeof monitorApiUpdateInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:126
+type Input = z.infer<typeof monitorApiUpdateInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:127
 type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:165
 
 // monitors.toggle
@@ -451,14 +451,14 @@ interface Input {
   projectId: string;
   enabled: boolean;
 }
-// Output: monitorWriteAcknowledgedSchema, ../contract/src/monitor-trpc.schemas.ts:140
+// Output: monitorWriteAcknowledgedSchema, ../contract/src/monitor-trpc.schemas.ts:141
 interface Output {
   success: true;
 }
 
 // monitors.delete
 type Input = z.infer<typeof monitorApiMonitorInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:34
-type Output = z.infer<typeof monitorWriteAcknowledgedSchema>; // ../contract/src/monitor-trpc.schemas.ts:140
+type Output = z.infer<typeof monitorWriteAcknowledgedSchema>; // ../contract/src/monitor-trpc.schemas.ts:141
 
 // monitors.copy
 // Input: monitorApiCopyInputSchema, ../contract/src/monitor-trpc.schemas.ts:58

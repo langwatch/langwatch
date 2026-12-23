@@ -242,6 +242,12 @@ Feature: Test an unsaved online evaluation on the project's own traces
     And the trace is read with the member's own permissions, and the answer shows that data
 
   @unit
+  Scenario: A draft on a trace that lost content at ingestion is judged with what it lost
+    Given a trace whose input was dropped at ingestion, which an online run fails a privacy check on
+    When a draft without variables is tested on it
+    Then the run is told what the trace lost, and the verdict is the online run's
+
+  @unit
   Scenario: A preview without variables lists the data the mappings give
     When the member previews a query without variables, sent with the saved mappings
     Then each matched trace is listed with the data an online run would build, and nothing is judged

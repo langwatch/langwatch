@@ -833,6 +833,7 @@
     "MigrationStepCollectionError",
     "MigrationStepDeclarationError",
     "MigrationUnknownError",
+    "MigrationWaitsForOlderReleaseError",
     "MissingAnnotatorError",
     "MissingApiDoorError",
     "MissingChunkError",

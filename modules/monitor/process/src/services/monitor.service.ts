@@ -51,7 +51,7 @@ import { MonitorParametersService } from "./monitor-parameters.service.ts";
 type MonitorUpdateWrite = MonitorUpdateInput &
   Pick<
     Parameters<MonitorRepository["update"]>[0],
-    "matchPlan" | "cappedUntil" | "systemCreated" | "preconditionsAfterQuery" | "readQuery"
+    "matchPlan" | "cappedUntil" | "systemCreated" | "preconditionsAfterQuery" | "read"
   >;
 
 type MonitorServiceOptions = {
@@ -279,7 +279,7 @@ export class MonitorService {
     cappedUntil,
     systemCreated,
     preconditionsAfterQuery,
-    readQuery,
+    read,
     ...input
   }: MonitorUpdateWrite): Promise<Monitor> {
     const parsed = monitorUpdateInputSchema.parse(input);
@@ -299,7 +299,7 @@ export class MonitorService {
       ...(cappedUntil === undefined ? {} : { cappedUntil }),
       ...(systemCreated === undefined ? {} : { systemCreated }),
       ...(preconditionsAfterQuery === undefined ? {} : { preconditionsAfterQuery }),
-      ...(readQuery === undefined ? {} : { readQuery }),
+      ...(read === undefined ? {} : { read }),
       slug: slugifyMonitorName(parsed.name),
       // Null keeps an evaluator's defaults; an empty mapping gives a custom one no input at all.
       mappings: parsed.mappings === null ? null : monitorMappingsInputSchema.parse(parsed.mappings),

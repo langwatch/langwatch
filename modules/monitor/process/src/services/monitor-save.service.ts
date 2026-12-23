@@ -7,9 +7,11 @@ import {
   type MonitorPatchInput,
   type MonitorUpdateInput,
 } from "@langwatch/monitor-contract";
+import { fromDate } from "@langwatch/time";
 
+import type { MonitorRead } from "../repositories/monitor.repository.ts";
 import { resumesOnSave } from "../rules/monitor-auto-pause.rules.ts";
-import { storedPreconditionsOf } from "../rules/monitor-move.rules.ts";
+import { keepsMarkedSettings, storedPreconditionsOf } from "../rules/monitor-move.rules.ts";
 import { repurposesMonitor } from "../rules/monitor-system-created.rules.ts";
 import type { MonitorDependencyService } from "./monitor-dependency.service.ts";
 import type { MonitorQueryService } from "./monitor-query.service.ts";
@@ -155,8 +157,8 @@ export class MonitorSaveService {
     const repurposed = existing?.systemCreated === true && repurposesMonitor({ existing, write });
     const resumed = resumesAutoPause && resumesOnSave({ existing, write: input });
     const addsFirstQuery = !existing?.query && typeof columns.query === "string";
-    // The query-only mark reads the query this write keeps, so the write holds to it (ADR-274).
-    const keepsQuery = existing && columns.query === undefined;
+    // The query-only mark reads the settings this write keeps, so it holds to the row (ADR-274).
+    const read = existing && keepsMarkedSettings({ input, columns }) && readOf(existing);
     try {
       return await this.asReaderSees(
         await this.options.monitors.update({
@@ -168,12 +170,16 @@ export class MonitorSaveService {
           ...(namesPreconditions || addsFirstQuery
             ? { preconditionsAfterQuery: true as const }
             : {}),
-          ...(keepsQuery ? { readQuery: existing.query ?? null } : {}),
+          ...(read ? { read } : {}),
         }),
       );
     } catch (error) {
-      if (!keepsQuery || retried || !(error instanceof MonitorNotFoundError)) throw error;
+      if (!read || retried || !(error instanceof MonitorNotFoundError)) throw error;
       return this.save({ input, resumesAutoPause, namesPreconditions, retried: true });
     }
   }
+}
+
+function readOf(monitor: Monitor): MonitorRead {
+  return { query: monitor.query ?? null, revision: fromDate(monitor.updatedAt) };
 }

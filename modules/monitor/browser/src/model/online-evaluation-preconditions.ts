@@ -44,6 +44,23 @@ export function sentConditionsOf(kept: KeptConditions): KeptCondition[] | Record
   return kept.kind === "list" ? [...kept.conditions] : kept.value;
 }
 
+/**
+ * Whether what the query matches answers to the conditions: `not_yet` for an evaluation that had
+ * its own query before the upgrade, until a save; never at `batch`, which judges all it matched.
+ */
+export type ConditionsApply = "applied" | "not_yet" | "batch";
+
+export function conditionsApplyOf({
+  origin,
+  isBatch,
+}: {
+  origin: EditOrigin | undefined;
+  isBatch: boolean;
+}): ConditionsApply {
+  if (isBatch) return "batch";
+  return origin?.monitor.preconditionsAfterQuery === true ? "applied" : "not_yet";
+}
+
 /** Whether the editor shows the Only when block: only while a kept condition is left. */
 export function hasKeptConditions(
   kept: KeptConditions,
@@ -135,7 +152,8 @@ export function keptConditionsIssueOf(kept: KeptConditions): string | undefined 
   if (kept.kind !== "list") return undefined;
   const isIncomplete = kept.conditions.some(
     (condition) =>
-      condition.value.trim() === "" ||
+      // The runtime compares the value as written, so a single space is a value.
+      condition.value === "" ||
       (conditionKeyLabel(condition.field) !== undefined && !condition.key?.trim()),
   );
   return isIncomplete ? "Fill in every condition under Only when, or remove it." : undefined;

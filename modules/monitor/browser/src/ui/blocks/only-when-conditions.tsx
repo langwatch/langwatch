@@ -21,6 +21,7 @@ import {
   conditionKeyLabel,
   conditionRuleOptions,
   withConditionField,
+  type ConditionsApply,
   type KeptCondition,
 } from "../../model/online-evaluation-preconditions.ts";
 
@@ -71,7 +72,7 @@ function ConditionRow({
 }) {
   const keyLabel = conditionKeyLabel(condition.field);
   const keyInvalid = errorId !== undefined && !condition.key?.trim();
-  const valueInvalid = errorId !== undefined && condition.value.trim() === "";
+  const valueInvalid = errorId !== undefined && condition.value === "";
   return (
     <HStack gap={2} align="start" flexWrap="wrap" data-testid={`kept-condition-${position}`}>
       <ConditionSelect
@@ -123,18 +124,24 @@ function ConditionRow({
   );
 }
 
+const APPLY_NOTES: Readonly<Record<ConditionsApply, string>> = {
+  applied: "What the query matches is judged only when every one holds.",
+  not_yet:
+    "They are not applied yet: everything the query matches is judged. Saving this evaluation applies them.",
+  batch: "A batch judges everything the query matches, so they do not apply at Batch level.",
+};
+
 export function OnlyWhenConditions({
   conditions,
   onChange,
   issue,
-  isBatch,
+  apply,
 }: {
   conditions: readonly KeptCondition[];
   onChange: (conditions: readonly KeptCondition[]) => void;
   /** What stops these conditions from saving, shown once Save was pressed. */
   issue: string | undefined;
-  /** A batch judges every item it matched: the conditions are kept but not applied. */
-  isBatch: boolean;
+  apply: ConditionsApply;
 }) {
   const errorId = useId();
   const replace = (index: number, next: KeptCondition) =>
@@ -151,9 +158,7 @@ export function OnlyWhenConditions({
         </Button>
       </HStack>
       <Text textStyle="xs" color="fg.muted" marginBottom={2} data-testid="only-when-note">
-        {isBatch
-          ? "These conditions come from this evaluation's earlier setup. A batch judges everything the query matches, so they do not apply at Batch level."
-          : "These conditions come from this evaluation's earlier setup. What the query matches is judged only when every one holds."}
+        These conditions come from this evaluation's earlier setup. {APPLY_NOTES[apply]}
       </Text>
       <VStack align="stretch" gap={2}>
         {conditions.map((condition, index) => (

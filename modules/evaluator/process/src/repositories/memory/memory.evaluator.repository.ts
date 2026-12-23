@@ -355,16 +355,16 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
     const to = this.#versions.find(
       (row) => row.evaluatorId === input.id && row.version === version,
     );
-    const labels = await this.findLabels({ projectId: input.projectId, ids: [input.id] });
     if (!from || !to) return { kind: "written", version, labelsMoved: [], labelsLeft: [] };
-    const labelsMoved = labels.filter((label) => label.versionId === from.id).map((l) => l.label);
-    this.#labels = this.#labels.map((label) =>
-      label.evaluatorId === input.id && label.versionId === from.id
-        ? { ...label, versionId: to.id, updatedAt: nowInstant(), updatedById: null }
-        : label,
-    );
+    const labelsMoved: string[] = [];
+    this.#labels = this.#labels.map((label) => {
+      if (label.evaluatorId !== input.id || label.versionId !== from.id) return label;
+      labelsMoved.push(label.label);
+      return { ...label, versionId: to.id, updatedAt: nowInstant(), updatedById: null };
+    });
+    const labels = await this.findLabels({ projectId: input.projectId, ids: [input.id] });
     const labelsLeft = labels
-      .filter((label) => label.versionId !== from.id)
+      .filter((label) => label.versionId !== to.id)
       .map(({ label, version: number }) => ({ label, version: number }));
     return { kind: "written", version, labelsMoved, labelsLeft };
   }
