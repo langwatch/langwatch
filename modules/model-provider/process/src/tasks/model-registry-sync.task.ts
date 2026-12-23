@@ -23,13 +23,19 @@ import {
   auditCatalog,
   blockingFindings,
   renderAuditMarkdown,
-  withoutAcceptedCrossSource,
+  withoutAcceptedFindings,
   type AuditBaseline,
   type AuditReport,
 } from "../rules/catalog-price-audit.rules.ts";
+import {
+  settleCatalog,
+  settleUpdatedAt,
+  type CatalogUpdate,
+} from "../rules/catalog-safe-update.rules.ts";
+import { renderCatalogUpdateMarkdown } from "../rules/catalog-update-report.rules.ts";
 import { findDelistedModels } from "../rules/delisted-models.rules.ts";
 import { resolveDoublewordEntries } from "../rules/doubleword-models.rules.ts";
-import { applyLitellmPreference } from "../rules/litellm-preferred.rules.ts";
+import { applyLitellmPreference, litellmDecidedIds } from "../rules/litellm-preferred.rules.ts";
 import {
   litellmPricingById,
   mapLitellmModels,
@@ -66,6 +72,8 @@ const BASELINE_PATH = fileURLToPath(
   new URL("./model-registry-audit-baseline.json", import.meta.url),
 );
 
+type PreviousCatalog = { updatedAt?: string; models: Record<string, LLMModelEntry> };
+
 /** Raw pricing keys the OpenRouter SDK's generated schema drops, `overrides` among them. */
 type RawPricing = Record<string, unknown>;
 
@@ -89,16 +97,16 @@ function readOverlayModels(): Record<string, LLMModelEntry> {
  * The catalog currently on disk, empty only when there is none yet. An unreadable or broken
  * file throws: the sync keeps models from it, so writing without it would drop them.
  */
-function readPreviousModels(): Record<string, LLMModelEntry> {
+function readPreviousCatalog(): PreviousCatalog {
   let text: string;
   try {
     text = fs.readFileSync(OUTPUT_PATH, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { models: {} };
     throw error;
   }
-  const previous = JSON.parse(text) as { models?: Record<string, LLMModelEntry> };
-  return previous.models ?? {};
+  const previous = JSON.parse(text) as Partial<LLMModelRegistry>;
+  return { updatedAt: previous.updatedAt, models: previous.models ?? {} };
 }
 
 /** Findings already known and accepted. */
@@ -267,11 +275,13 @@ const DOUBLEWORD_KEY_NOT_SET: DoublewordModelList = {
 async function mergeDoublewordModels({
   transformedModels,
   overlayModels,
+  previousModels,
   apiKey,
   doubleword,
 }: {
   transformedModels: Record<string, LLMModelEntry>;
   overlayModels: Record<string, LLMModelEntry>;
+  previousModels: Record<string, LLMModelEntry>;
   apiKey: string | undefined;
   doubleword: DoublewordModelChannel;
 }): Promise<void> {
@@ -287,7 +297,7 @@ async function mergeDoublewordModels({
   const fetched = list.outcome === "fetched" ? list.models : undefined;
   const entries = resolveDoublewordEntries({
     fetched,
-    previousModels: readPreviousModels(),
+    previousModels,
     excludeIds,
     now: nowInstant(),
   });
@@ -302,12 +312,14 @@ async function mergeDoublewordModels({
 function keepDelistedModels({
   transformedModels,
   overlayModels,
+  previousModels,
 }: {
   transformedModels: Record<string, LLMModelEntry>;
   overlayModels: Record<string, LLMModelEntry>;
+  previousModels: Record<string, LLMModelEntry>;
 }): void {
   const delisted = findDelistedModels({
-    previous: readPreviousModels(),
+    previous: previousModels,
     generated: transformedModels,
     overlayIds: new Set(Object.keys(overlayModels)),
   });
@@ -333,38 +345,67 @@ function preferLitellmRates({
 }
 
 /**
- * Audits the catalog this run produced against litellm, writes the report,
- * and logs every blocking finding. litellm is independent of OpenRouter,
- * which is what makes a disagreement between them meaningful.
+ * What a run writes: the settled catalog, and the report of an audit of that same catalog
+ * against litellm. Litellm is independent of OpenRouter, so a disagreement means something.
  */
-function auditAndReport({
+export function settleRegistry({
+  previous,
   generated,
   overlay,
   litellmById,
   unrepresentable,
+  baseline,
+  now,
 }: {
+  previous: PreviousCatalog;
+  /** The merged sources, before any rule that protects the previous prices. */
   generated: Record<string, LLMModelEntry>;
   overlay: Record<string, LLMModelEntry>;
   /** litellm's pricing by catalog id; undefined when this run could not fetch it. */
   litellmById: Record<string, LLMModelPricing> | undefined;
   unrepresentable: UnrepresentableModel[];
-}): AuditReport {
-  const upstream: Record<string, Record<string, LLMModelPricing>> = {};
-  if (litellmById) upstream.litellm = litellmById;
-
-  const baseline = readAuditBaseline();
-  const report = withoutAcceptedCrossSource(
-    auditCatalog({ overlay, generated, upstream, unrepresentable }),
+  baseline: AuditBaseline;
+  now: string;
+}): {
+  registry: LLMModelRegistry;
+  update: CatalogUpdate;
+  report: AuditReport;
+  blocking: string[];
+  reportMarkdown: string;
+} {
+  const { models, update } = settleCatalog({
+    previous: previous.models,
+    generated,
+    overlay,
+    tiersFromLitellm: new Set(
+      litellmById ? litellmDecidedIds({ models: generated, litellmById }) : [],
+    ),
+  });
+  const report = withoutAcceptedFindings(
+    auditCatalog({
+      overlay,
+      generated: models,
+      upstream: litellmById ? { litellm: litellmById } : {},
+      unrepresentable,
+      unitChanges: update.unitChanges,
+    }),
     baseline,
   );
   const blocking = blockingFindings(report, baseline);
+  return {
+    registry: {
+      updatedAt: settleUpdatedAt({ previous, models, now }),
+      modelCount: Object.keys(models).length,
+      models,
+    },
+    update,
+    report,
+    blocking,
+    reportMarkdown: `${renderCatalogUpdateMarkdown(update)}\n\n${renderAuditMarkdown(report, blocking)}\n`,
+  };
+}
 
-  try {
-    fs.writeFileSync(AUDIT_PATH, `${renderAuditMarkdown(report, blocking)}\n`);
-  } catch (error) {
-    logger.warn({ error }, "Could not write audit report");
-  }
-
+function logAudit({ report, blocking }: { report: AuditReport; blocking: string[] }): void {
   for (const line of blocking) logger.warn({ line }, "Price audit finding");
   if (report.crossSource.length > 0) {
     const worst = report.crossSource[0]!;
@@ -373,9 +414,7 @@ function auditAndReport({
       "Price audit: the two sources disagree",
     );
   }
-  if (blocking.length === 0) logger.info("Price audit: no new findings");
-
-  return report;
+  if (blocking.length === 0) logger.info("Price audit: nothing blocks this update");
 }
 
 export type ModelRegistrySyncResult = {
@@ -411,8 +450,8 @@ function logCatalogSummary(models: Record<string, LLMModelEntry>): void {
 
 /**
  * Fetches OpenRouter's models, merges litellm's audio and image families and Doubleword's
- * models, keeps the ones no source lists any more, and writes `model-catalog.json`. The
- * overlay file is read, but never written, here.
+ * models, keeps the models and prices the catalog already has, and writes
+ * `model-catalog.json`. The overlay file is read, but never written, here.
  */
 export async function syncModelRegistry({
   apiKey,
@@ -470,6 +509,7 @@ export async function syncModelRegistry({
 
   logger.info("Fetching audio and image model prices from litellm");
   const overlayModels = readOverlayModels();
+  const previous = readPreviousCatalog();
   const litellmPrices = await litellm.fetchPriceRegistry();
   let unrepresentable: UnrepresentableModel[] = [];
   if (litellmPrices.outcome === "fetched") {
@@ -496,11 +536,12 @@ export async function syncModelRegistry({
   await mergeDoublewordModels({
     transformedModels,
     overlayModels,
+    previousModels: previous.models,
     apiKey: doublewordApiKey,
     doubleword,
   });
 
-  keepDelistedModels({ transformedModels, overlayModels });
+  keepDelistedModels({ transformedModels, overlayModels, previousModels: previous.models });
 
   // Where a person decided litellm is the right side of a price disagreement,
   // its rates are taken before the audit runs, so the audit checks what is written.
@@ -508,22 +549,24 @@ export async function syncModelRegistry({
     litellmPrices.outcome === "fetched" ? litellmPricingById(litellmPrices.prices) : undefined;
   preferLitellmRates({ models: transformedModels, litellmById });
 
-  auditAndReport({
+  const { registry, update, report, blocking, reportMarkdown } = settleRegistry({
+    previous,
     generated: transformedModels,
     overlay: overlayModels,
     litellmById,
     unrepresentable,
+    baseline: readAuditBaseline(),
+    now: nowInstant().toString({ fractionalSecondDigits: 3 }),
   });
+  logger.info({ update }, "Settled the catalog against the previous one");
+  logAudit({ report, blocking });
 
-  const registry: LLMModelRegistry = {
-    updatedAt: nowInstant().toString({ fractionalSecondDigits: 3 }),
-    modelCount: Object.keys(transformedModels).length,
-    models: transformedModels,
-  };
-
+  // The report first, and a failed write stops the run: only the report turns auto-merge off,
+  // and a retry can write it again only while the catalog on disk is still the old one.
+  fs.writeFileSync(AUDIT_PATH, reportMarkdown);
   fs.writeFileSync(OUTPUT_PATH, JSON.stringify(registry, null, 2));
   logger.info({ modelCount: registry.modelCount, outputPath: OUTPUT_PATH }, "Wrote model catalog");
-  logCatalogSummary(transformedModels);
+  logCatalogSummary(registry.models);
 
   return { modelCount: registry.modelCount, outputPath: OUTPUT_PATH, errors };
 }
