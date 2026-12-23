@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { DEFAULT_JUDGE } from "../online-evaluation-judge.ts";
+import { judgedOnOf } from "../online-evaluation-judged-on.ts";
 import {
   filterTextsOf,
   langyFeedbackQuestionOf,
@@ -149,13 +151,34 @@ describe("langyFeedbackQuestionOf", () => {
   /** @scenario "A verdict the member disagrees with goes to Langy with a note" */
   it("names the prompt, each disagreed verdict and the member's note", () => {
     const question = langyFeedbackQuestionOf({
-      prompt: "Is {{output}} polite?",
+      judgedOn: judgedOnOf({
+        judge: { ...DEFAULT_JUDGE, engine: "llm_judge", prompt: "Is {{output}} polite?" },
+        statement: "SELECT TraceId FROM traces",
+      }),
       disagreements: [{ traceId: "trace_2", verdict: "fail" }],
       note: " It was polite. ",
     });
     expect(question).toContain("Is {{output}} polite?");
     expect(question).toContain("- trace trace_2: the judge said fail");
     expect(question).toContain("What I expected: It was polite.");
+  });
+
+  /** @scenario "Langy is asked about what the judge runs on" */
+  it.each([
+    { engine: "code" as const, text: DEFAULT_JUDGE.code, change: "the code" },
+    { engine: "query" as const, text: "SELECT TraceId FROM traces", change: "the query" },
+    { engine: "topics" as const, text: "SELECT TraceId FROM traces", change: "the query" },
+    { engine: "pii" as const, text: "Email addresses", change: "what PII detection looks for" },
+  ])("names what $engine runs on, and never the unused prompt", ({ engine, text, change }) => {
+    const judge = { ...DEFAULT_JUDGE, engine };
+    const question = langyFeedbackQuestionOf({
+      judgedOn: judgedOnOf({ judge, statement: "SELECT TraceId FROM traces" }),
+      disagreements: [{ traceId: "trace_2", verdict: "fail" }],
+      note: "",
+    });
+    expect(question).toContain(text);
+    expect(question).toContain(`suggest how to change ${change} `);
+    expect(question).not.toContain(DEFAULT_JUDGE.prompt);
   });
 });
 

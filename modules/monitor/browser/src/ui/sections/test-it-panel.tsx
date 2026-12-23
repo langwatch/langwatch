@@ -32,6 +32,7 @@ import { useState } from "react";
 
 import type { RowRun, TestRun } from "../../behavior/use-online-evaluation-test.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
+import type { JudgedOn } from "../../model/online-evaluation-judged-on.ts";
 import {
   filterTextsOf,
   langyFeedbackQuestionOf,
@@ -521,11 +522,11 @@ function Placeholder({ testId }: { testId: string }) {
 
 /** The member's disagreements, sent to Langy with a note on what the judge should have said. */
 function LangyFeedback({
-  prompt,
+  judgedOn,
   verdicts,
   reading,
 }: {
-  prompt: string;
+  judgedOn: JudgedOn;
   /** The answers the member disagreed with, at least one. */
   verdicts: readonly OnlineEvaluationTestTrace[];
   reading: VerdictReading;
@@ -540,7 +541,7 @@ function LangyFeedback({
   const ask = async () => {
     const langy = await loadLangy();
     langy.ask({
-      question: langyFeedbackQuestionOf({ prompt, disagreements, note }),
+      question: langyFeedbackQuestionOf({ judgedOn, disagreements, note }),
       askedFrom: "online-evaluation-editor",
     });
   };
@@ -557,7 +558,7 @@ function LangyFeedback({
       <Text textStyle="xs" color="fg.muted">
         You disagree with {disagreements.length}{" "}
         {disagreements.length === 1 ? "verdict" : "verdicts"}. Say what the judge should have said,
-        and Langy suggests how to change the prompt.
+        and Langy suggests how to change {judgedOn.change}.
       </Text>
       <Textarea
         size="sm"
@@ -645,7 +646,7 @@ function YourTraces({
   reading,
   canViewCost,
   windowLine,
-  prompt,
+  judgedOn,
   statement = "",
 }: TestItPanelProps) {
   const [disagreed, setDisagreed] = useState<Disagreed>(new Map());
@@ -742,8 +743,8 @@ function YourTraces({
           A call still running when the test stopped may add to this cost.
         </Text>
       )}
-      {prompt !== undefined && disagreements.length > 0 && (
-        <LangyFeedback prompt={prompt} verdicts={disagreements} reading={reading} />
+      {judgedOn !== undefined && disagreements.length > 0 && (
+        <LangyFeedback judgedOn={judgedOn} verdicts={disagreements} reading={reading} />
       )}
     </VStack>
   );
@@ -781,8 +782,8 @@ type TestItPanelProps = Readonly<{
   reading: VerdictReading;
   /** The query, whose filter texts a conversation row looks for in its messages. */
   statement?: string | undefined;
-  /** The judge's prompt, which Langy reads when the member disagrees with a verdict. */
-  prompt?: string | undefined;
+  /** What the judge runs on, which Langy reads when the member disagrees with a verdict. */
+  judgedOn?: JudgedOn | undefined;
   /** What the Backtest tab runs; the tab mounts its pane only once it is opened. */
   backtest?: BacktestPaneProps;
 }>;

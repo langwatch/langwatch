@@ -49,10 +49,10 @@ import type { EditContext, EditOrigin } from "../../model/online-evaluation-edit
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import {
   estimateEngineOf,
-  judgePromptText,
   sentenceReadingOf,
   unreadVariablesOf,
 } from "../../model/online-evaluation-judge.ts";
+import { judgedOnOf } from "../../model/online-evaluation-judged-on.ts";
 import { pricePerThousand } from "../../model/online-evaluation-price.ts";
 import type { TemplateStart } from "../../model/online-evaluation-templates.ts";
 import { testBlockedReason } from "../../model/online-evaluation-test-gate.ts";
@@ -555,7 +555,7 @@ export function OnlineEvaluationEditor({
               canViewCost={canViewCost}
               blockedReason={test.blockedReason}
               reading={readingOf(form.judge)}
-              prompt={judgePromptText(form.judge)}
+              judgedOn={judgedOnOf({ judge: form.judge, statement: what.statement })}
               statement={what.statement}
               onRun={test.onRun}
               onRunOne={test.onRunOne}

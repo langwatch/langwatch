@@ -22,6 +22,7 @@ import {
 } from "@langwatch/evaluator-contract";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
 
+import { isReservedInPython } from "./online-evaluation-code-names.ts";
 import {
   DEFAULT_QUERY_JUDGE,
   queryJudgeIssuesOf,
@@ -147,6 +148,11 @@ export type JudgeDraft = Readonly<{
   query: QueryJudge;
   /** The kinds of personal data PII detection looks for, and the confidence it needs. */
   pii: PiiJudge;
+  /** The marks and reasons of the result types left, given back when one is picked again. */
+  setAside?: Readonly<{
+    failOn: Partial<Record<EvaluatorJudgeResultType, readonly string[]>>;
+    reasons?: readonly string[] | undefined;
+  }>;
 }>;
 
 /** The model a judge saved without one runs on; a new judge takes the project's own default. */
@@ -271,7 +277,13 @@ export function judgePromptText(judge: JudgeDraft): string {
   return judge.messages.map((message) => message.content).join("\n\n");
 }
 
-/** The judge in a mode: the prompt is the system message, as on the Prompts page. */
+/** The single prompt messages read as: the system message, or every message where there is none. */
+function promptOfMessages(messages: readonly JudgeMessage[]): string {
+  const system = messages.find((message) => message.role === "system");
+  return system ? system.content : messages.map((message) => message.content).join("\n\n");
+}
+
+/** The judge in a mode, its prompt and messages holding the same words. */
 export function withPromptMode({
   judge,
   mode,
@@ -279,30 +291,27 @@ export function withPromptMode({
   judge: JudgeDraft;
   mode: JudgePromptMode;
 }): JudgeDraft {
-  const system = judge.messages.find((message) => message.role === "system");
-  if (mode === "prompt") {
-    return { ...judge, promptMode: mode, prompt: system ? system.content : judge.prompt };
-  }
-  const messages = system
-    ? judge.messages.map((message) =>
-        message === system ? { ...message, content: judge.prompt } : message,
-      )
-    : [{ role: "system" as const, content: judge.prompt }, ...judge.messages];
-  return { ...judge, promptMode: mode, messages };
+  if (mode === "prompt" || judge.messages.length > 0) return { ...judge, promptMode: mode };
+  return { ...judge, promptMode: mode, messages: [{ role: "system", content: judge.prompt }] };
 }
 
-/** The judge with its prompt changed; the system message that shows it changes with it. */
-function withPrompt({ judge, prompt }: { judge: JudgeDraft; prompt: string }): JudgeDraft {
-  const system = judge.messages.find((message) => message.role === "system");
-  const messages = system
-    ? judge.messages.map((message) =>
-        message === system ? { ...message, content: prompt } : message,
-      )
-    : judge.messages;
-  return { ...judge, prompt, messages };
+/**
+ * The judge with its prompt changed, and its messages with it: the system message, or one user
+ * message in place of messages that have no system message.
+ */
+export function withPrompt({ judge, prompt }: { judge: JudgeDraft; prompt: string }): JudgeDraft {
+  const { messages } = judge;
+  const system = messages.find((message) => message.role === "system");
+  if (messages.length === 0) return { ...judge, prompt };
+  if (!system) return { ...judge, prompt, messages: [{ role: "user", content: prompt }] };
+  return {
+    ...judge,
+    prompt,
+    messages: messages.map((one) => (one === system ? { ...one, content: prompt } : one)),
+  };
 }
 
-/** The judge with its messages edited; the prompt follows the system message, as a switch does. */
+/** The judge with its messages edited; the prompt follows them. */
 export function withMessages({
   judge,
   messages,
@@ -310,8 +319,11 @@ export function withMessages({
   judge: JudgeDraft;
   messages: readonly JudgeMessage[];
 }): JudgeDraft {
-  const system = messages.find((message) => message.role === "system");
-  return { ...judge, messages, prompt: system ? system.content : judge.prompt };
+  return {
+    ...judge,
+    messages,
+    prompt: messages.length > 0 ? promptOfMessages(messages) : judge.prompt,
+  };
 }
 
 /** An LLM judge saved with messages opens in messages mode; a decision model never does. */
@@ -324,9 +336,7 @@ function messagesModeOf({
 }): Partial<Pick<JudgeDraft, "promptMode" | "messages" | "prompt">> {
   const messages = isDecision ? [] : findSavedMessages(recordOf(settings).messages);
   if (messages.length === 0) return {};
-  const system = messages.find((message) => message.role === "system");
-  // The saved prompt joins every message's text; the editor's own is the system message.
-  return { promptMode: "messages", messages, ...(system ? { prompt: system.content } : {}) };
+  return { promptMode: "messages", messages, prompt: promptOfMessages(messages) };
 }
 
 /** Saved messages with known roles; none, and the judge opens on its prompt. */
@@ -386,19 +396,25 @@ function defaultPromptsHolding(
   return prompt.includes("{{conversation}}") ? CONVERSATION_DEFAULT_PROMPTS : DEFAULT_PROMPTS;
 }
 
-/** The result type moved, with the failing answers it can still give and its default prompt. */
+/**
+ * The result type moved, with its default prompt and the marks and reasons it had when it was
+ * last picked. A score has neither, so what the type left held is set aside.
+ */
 export function withResultType(
   judge: JudgeDraft,
   resultType: EvaluatorJudgeResultType,
 ): JudgeDraft {
+  if (resultType === judge.resultType) return judge;
   const prompts = defaultPromptsHolding(judge.prompt);
   const prompt = prompts ? prompts[resultType] : judge.prompt;
-  const failOn = resultType === "pass_fail" ? ["false"] : [];
+  const marks = { ...judge.setAside?.failOn, [judge.resultType]: judge.failOn };
+  const reasons = judge.resultType === "score" ? judge.setAside?.reasons : judge.reasons;
   return {
     ...(prompt === judge.prompt ? judge : withPrompt({ judge, prompt })),
     resultType,
-    failOn,
-    reasons: resultType === "score" ? [] : judge.reasons,
+    failOn: marks[resultType] ?? (resultType === "pass_fail" ? ["false"] : []),
+    reasons: resultType === "score" ? [] : (reasons ?? judge.reasons),
+    setAside: { failOn: marks, reasons },
   };
 }
 
@@ -496,8 +512,11 @@ export type JudgeIssue = Readonly<{
 
 function codeIssuesOf(judge: JudgeDraft, variables: readonly string[]): JudgeIssue[] {
   if (judge.code.trim().length === 0) return [{ field: "code", message: "Write the code." }];
-  if (variables.includes("self")) {
-    return [{ field: "code", message: "Rename the query variable self; Python code reserves it." }];
+  const reserved = variables.filter(isReservedInPython).join(", ");
+  if (reserved) {
+    return [
+      { field: "code", message: `Rename the query variable ${reserved}; Python code reserves it.` },
+    ];
   }
   if (variables.length > 0) return [];
   return [{ field: "code", message: "Select at least one variable in the query for the code." }];

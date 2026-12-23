@@ -1,5 +1,6 @@
 /** The two lines a Test it row shows for a trace, read from the variables its query selected. */
 
+import type { JudgedOn } from "./online-evaluation-judged-on.ts";
 import { unquote } from "./online-evaluation-query-words.ts";
 
 const NUMBER = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
@@ -208,11 +209,11 @@ export type Disagreement = Readonly<{ traceId: string; verdict: string }>;
 
 /** The question Langy gets: the prompt, the verdicts the member disagreed with, and why. */
 export function langyFeedbackQuestionOf({
-  prompt,
+  judgedOn,
   disagreements,
   note,
 }: {
-  prompt: string;
+  judgedOn: JudgedOn;
   disagreements: readonly Disagreement[];
   note: string;
 }): string {
@@ -222,14 +223,14 @@ export function langyFeedbackQuestionOf({
   return [
     "I am testing an online evaluation and disagree with some of its verdicts.",
     "",
-    "The judge's prompt:",
-    prompt,
+    judgedOn.heading,
+    judgedOn.text,
     "",
     "The verdicts I disagree with:",
     ...lines,
     ...(note.trim() ? ["", `What I expected: ${note.trim()}`] : []),
     "",
-    "Read those traces and suggest how to change the prompt so it judges them the way I expect.",
+    `Read those traces and suggest how to change ${judgedOn.change} so it judges them the way I expect.`,
   ].join("\n");
 }
 

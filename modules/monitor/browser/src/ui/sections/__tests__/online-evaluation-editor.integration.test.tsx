@@ -156,6 +156,8 @@ const store = vi.hoisted(() => ({
   describePendingFor: undefined as string | undefined,
   /** Statements describe refuses. */
   describeRefusedFor: undefined as string | undefined,
+  /** Holds each test call until its trace is released, when set. */
+  heldTests: undefined as Map<string, () => void> | undefined,
   /** The list's summaries the edit screen reads the prompt cache share from. */
   promptCacheShares: {} as Record<string, number | null>,
   summariesAsked: 0,
@@ -276,6 +278,17 @@ function wrote(procedure: string): Record<string, unknown>[] {
 /** A read as react-query answers it. */
 function answeredRead(data: unknown, isError = false) {
   return { data, isLoading: false, isFetching: false, isError, error: null, refetch: () => {} };
+}
+
+/** A test call's answer, narrowed to the traces it named, once its trace is released. */
+async function answerTest(input: Record<string, unknown>): Promise<unknown> {
+  const only = input.traceIds as string[] | undefined;
+  const held = store.heldTests;
+  if (held) await new Promise<void>((resolve) => held.set(only?.[0] ?? "", resolve));
+  if (store.test.kind === "fail") throw new Error(store.test.message);
+  const result = store.test.result as { traces: { traceId: string }[] };
+  if (!only) return result;
+  return { ...result, traces: result.traces.filter(({ traceId }) => only.includes(traceId)) };
 }
 
 /** The evaluator catalogue as the PII body reads it: whether the PII model runs here. */
@@ -466,16 +479,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                 return answered(store.estimate);
               },
             },
-            testOnlineEvaluation: mutation("evaluations.testOnlineEvaluation", (input) => {
-              if (store.test.kind === "fail") throw new Error(store.test.message);
-              const result = store.test.result as { traces: { traceId: string }[] };
-              const only = input.traceIds as string[] | undefined;
-              if (!only) return result;
-              return {
-                ...result,
-                traces: result.traces.filter((trace) => only.includes(trace.traceId)),
-              };
-            }),
+            testOnlineEvaluation: mutation("evaluations.testOnlineEvaluation", answerTest),
             backtestOnlineEvaluation: mutation("evaluations.backtestOnlineEvaluation", () => ({
               rows: [],
               rowCount: 0,
@@ -605,6 +609,24 @@ function savedMonitor(overrides: Record<string, unknown> = {}) {
   };
 }
 
+const SAVED_CODE =
+  'class Code:\n    def __call__(self, output: str = None):\n        return {"passed": True}\n';
+
+/** A saved Code evaluation, whose evaluator is at version 1. */
+function savedCodeMonitor() {
+  return savedMonitor({
+    checkType: "code/evaluator_saved",
+    evaluatorLabel: "production",
+    evaluator: {
+      ...SAVED_JUDGE,
+      type: "code",
+      version: 1,
+      config: { code: SAVED_CODE, inputs: [{ identifier: "output", type: "str" }] },
+      engine: null,
+    },
+  });
+}
+
 beforeEach(() => {
   store.writes = [];
   store.evaluatorIds = 0;
@@ -629,6 +651,7 @@ beforeEach(() => {
   store.promptCacheShares = {};
   store.describePendingFor = undefined;
   store.describeRefusedFor = undefined;
+  store.heldTests = undefined;
   store.summariesAsked = 0;
   store.piiLevel = "DISABLED";
   store.piiUnavailable = undefined;
@@ -1029,6 +1052,28 @@ describe("given a new online evaluation", () => {
     expect(prompt).toHaveAttribute("data-variables", "input,answer");
   });
 
+  /** @scenario "Code that already uses a variable's name for something else says so" */
+  it("keeps the code and says the new name is taken when a rename meets a name in use", async () => {
+    renderNew();
+    await pickEngine("code");
+    const code =
+      "class Code:\n    def __call__(self, input, output):\n        answer = output.strip()\n        return {}\n";
+    fireEvent.change(await screen.findByTestId("judge-code"), { target: { value: code } });
+    await user().click(screen.getByText("Query", { selector: "span" }));
+    fireEvent.change(screen.getByTestId("query-statement"), {
+      target: {
+        value: "SELECT TraceId, CapturedInput AS input, CapturedOutput AS answer FROM traces",
+      },
+    });
+
+    const notice = await screen.findByTestId("code-inputs-differ", undefined, { timeout: 2_000 });
+    expect(notice).toHaveTextContent(
+      "The code already uses the name answer for something else. Rename the variable, or change that name in the code.",
+    );
+    expect(within(notice).queryByRole("button", { name: "Take those variables" })).toBeNull();
+    expect(screen.getByTestId("judge-code")).toHaveValue(code);
+  });
+
   /** @scenario "Code is written in the workflow code editor" */
   it("hands the lent code editor the query's variables as its inputs", async () => {
     renderNew();
@@ -1325,23 +1370,7 @@ describe("given Test it", () => {
 
   /** @scenario "Code is tested at the version the editor shows" */
   it("tests saved code at the version its label shows", async () => {
-    store.saved = {
-      kind: "found",
-      monitor: savedMonitor({
-        checkType: "code/evaluator_saved",
-        evaluatorLabel: "production",
-        evaluator: {
-          ...SAVED_JUDGE,
-          type: "code",
-          version: 1,
-          config: {
-            code: 'class Code:\n    def __call__(self, output: str = None):\n        return {"passed": True}\n',
-            inputs: [{ identifier: "output", type: "str" }],
-          },
-          engine: null,
-        },
-      }),
-    };
+    store.saved = { kind: "found", monitor: savedCodeMonitor() };
     renderEdit();
     await waitFor(() => expect(screen.getByTestId("run-test")).toBeEnabled());
     await user().click(screen.getByTestId("run-test"));
@@ -1435,23 +1464,25 @@ describe("given Test it", () => {
     renderNew();
     await pickEngine("llm_judge");
     await screen.findByTestId("test-run-trace_1");
+    const held = new Map<string, () => void>();
+    store.heldTests = held;
     await user().click(screen.getByTestId("run-test"));
 
-    expect(screen.getByTestId("test-trace-trace_1")).toBeInTheDocument();
     await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).toHaveLength(2));
+    const row = (id: string) => within(screen.getByTestId(`test-trace-${id}`));
+    expect(row("trace_1").getByTestId("test-running-trace_1")).toBeInTheDocument();
+    expect(row("trace_2").getByTestId("test-running-trace_2")).toBeInTheDocument();
     expect(
       wrote("evaluations.testOnlineEvaluation")
         .map((input) => (input as { traceIds: string[] }).traceIds.join(","))
         .toSorted((a, b) => a.localeCompare(b)),
     ).toEqual(["trace_1", "trace_2"]);
-    const rows = screen.getByTestId("test-rows");
-    await waitFor(() =>
-      expect(
-        within(rows)
-          .getAllByTestId("test-verdict")
-          .map((chip) => chip.textContent),
-      ).toEqual(["pass", "fail"]),
-    );
+
+    held.get("trace_2")?.();
+    expect(await row("trace_2").findByTestId("test-verdict")).toHaveTextContent("fail");
+    expect(row("trace_1").getByTestId("test-running-trace_1")).toBeInTheDocument();
+    held.get("trace_1")?.();
+    expect(await row("trace_1").findByTestId("test-verdict")).toHaveTextContent("pass");
   });
 
   /** @scenario "A skipped row says why on hover" */
@@ -1496,6 +1527,24 @@ describe("given Test it", () => {
     expect(question).toContain("Is {{output}} polite and short?");
     expect(question).toContain("- trace trace_2: the judge said fail");
     expect(question).toContain("What I expected: It was polite.");
+  });
+
+  /** @scenario "Langy is asked about what the judge runs on" */
+  it("sends the code a Code judge runs, not a prompt it never reads", async () => {
+    langyAsks.length = 0;
+    store.saved = { kind: "found", monitor: savedCodeMonitor() };
+    renderEdit();
+    await waitFor(() => expect(screen.getByTestId("run-test")).toBeEnabled());
+    await user().click(screen.getByTestId("run-test"));
+    await user().click(await screen.findByTestId("test-disagree-trace_2"));
+
+    const feedback = await screen.findByTestId("test-feedback");
+    expect(feedback).toHaveTextContent("Langy suggests how to change the code.");
+    await user().click(within(feedback).getByTestId("test-feedback-ask"));
+    await waitFor(() => expect(langyAsks).toHaveLength(1));
+    const question = (langyAsks[0] as { question: string }).question;
+    expect(question).toContain(SAVED_CODE);
+    expect(question).not.toContain("{{output}}");
   });
 
   /** @scenario "Backtest says what it still needs before it can run" */

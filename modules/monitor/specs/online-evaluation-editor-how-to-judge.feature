@@ -245,6 +245,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the range reads from 1 to 5
     And no answer can be marked as a fail
 
+  @unit
+  Scenario: Changing the result type and back keeps the marks and the reasons
+    Given a category judge with escalated marked as a fail and the reason wrong_order_status
+    When the member picks Score and then Category again
+    Then escalated still counts as a fail and the reason is still there
+
   @integration
   Scenario: A prompt variable the query does not select is refused
     Given the query selects input and output
@@ -280,6 +286,15 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given an LLM judge in messages mode
     When the member edits the system message and then picks Decision model
     Then the decision model's question is the edited system message
+    When the member edits that question and picks LLM judge again
+    Then the system message is the edited question
+
+  @unit
+  Scenario: Messages with no system message are kept when the mode is switched and back
+    Given an LLM judge in messages mode with only user and assistant messages
+    When the member switches it to Prompt and back to Messages
+    Then the messages are as they were, none added
+    And a prompt edited in between comes back as one user message
 
   @unit
   Scenario: A version that only moves a message to another role shows in the prompt's changes
@@ -353,6 +368,38 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the word output in a comment, a longer string or an attribute is kept, but a field of an f-string is renamed
     And a field holding a nested dictionary or a brace in a string is renamed to its last brace
     And adding, removing or reordering variables is not read as a rename
+
+  @unit
+  Scenario: A variable replaced by one that reads something else is not a rename
+    Given the query selects input and output
+    When output is replaced by model, which reads another column
+    Then the prompt and the code keep reading output, for the member to change
+
+  @unit
+  Scenario: A rename keeps the names of the arguments the code passes to other functions
+    Given code calling format(output=output)
+    When output is renamed to answer
+    Then the code calls format(output=answer)
+
+  @unit
+  Scenario: A rename to a name the code already uses leaves the code as it is
+    Given code that sets answer from output, or takes answer as another parameter
+    When output is renamed to answer
+    Then the code stays exactly as written
+
+  @unit
+  Scenario: A rename the code cannot follow leaves the code as it is
+    Given code that reads its variables through locals or eval, takes output again in a lambda, prints the name in an f-string or has no __call__
+    When output is renamed to answer
+    Then the code stays exactly as written
+
+  @integration
+  Scenario: Code that already uses a variable's name for something else says so
+    Given code that sets answer from output
+    When the member renames the variable output to answer in What to evaluate
+    Then the editor says the code already uses the name answer for something else
+    And asks to rename the variable or change that name in the code
+    And does not offer to take the variables, which would change the verdict
 
   @integration
   Scenario: A decision model judge without decision models says where to add one
@@ -544,6 +591,14 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then Langy is asked with the prompt, the disagreed verdict and the note
 
   @integration
+  Scenario: Langy is asked about what the judge runs on
+    Given Test it judged a trace and the member disagreed with it
+    When the member presses Ask Langy
+    Then a Code judge sends its code, and PII detection the kinds of data it looks for
+    And a Deterministic check and Topic clustering send the query
+    And none of them sends a prompt it never reads
+
+  @integration
   Scenario: A disagreement does not carry over to a new verdict
     Given the member disagreed with a trace's verdict and wrote a note
     When the trace is judged again
@@ -576,6 +631,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given a dataset with columns named after the query's variables
     When the member picks no column for one variable
     Then it stays without one and the pane asks for it
+
+  @unit
+  Scenario: A backtest's verdicts are counted, and its scores read as their spread
+    Given a backtest that scored three rows from 0.2 to 0.9, skipped four and failed on one
+    Then its tally reads "scores 0.2 to 0.9, skipped 4, error 1"
+    And passes and fails are counted, the most frequent first
 
   @unit
   Scenario: A backtest's verdict named true or false reads as its answer

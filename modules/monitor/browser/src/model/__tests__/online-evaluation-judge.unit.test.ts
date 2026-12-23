@@ -22,6 +22,8 @@ import {
   withResultType,
   type JudgeDraft,
   withMessages,
+  withPrompt,
+  withPromptMode,
 } from "../online-evaluation-judge.ts";
 
 const LLM: JudgeDraft = {
@@ -116,6 +118,47 @@ describe("given a draft judge", () => {
     expect(scored.prompt).toContain("Score from 1 to 5");
     const custom = withResultType({ ...LLM, prompt: "My own words" }, "category");
     expect(custom.prompt).toBe("My own words");
+  });
+
+  /** @scenario "Changing the result type and back keeps the marks and the reasons" */
+  it("gives back the marks and reasons of a result type picked again", () => {
+    const category = {
+      ...withCategories(withResultType(LLM, "category"), ["resolved", "escalated"]),
+      failOn: ["escalated"],
+      reasons: ["wrong_order_status"],
+    };
+    const scored = withResultType(category, "score");
+    expect(scored).toMatchObject({ failOn: [], reasons: [] });
+    expect(withResultType(scored, "category")).toMatchObject({
+      failOn: ["escalated"],
+      reasons: ["wrong_order_status"],
+    });
+    expect(withResultType(scored, "pass_fail")).toMatchObject({
+      failOn: ["false"],
+      reasons: ["wrong_order_status"],
+    });
+
+    const cleared = { ...withResultType(scored, "pass_fail"), failOn: ["true"], reasons: [] };
+    const back = withResultType(withResultType(cleared, "score"), "pass_fail");
+    expect(back).toMatchObject({ failOn: ["true"], reasons: [] });
+  });
+
+  /** @scenario "Changing the result type and back keeps the marks and the reasons" */
+  it("saves a stored decision judge unchanged after a visit to Score", () => {
+    const judge: JudgeDraft = {
+      ...LLM,
+      engine: "decision",
+      decisionModel: "openai/decisions:gpt-6-luna",
+      reasons: ["wrong_order_status", "rude"],
+    };
+    const before = judgeWriteOf({ judge, variables: VARIABLES });
+    const back = withResultType(withResultType(judge, "score"), "pass_fail");
+    const after = judgeWriteOf({ judge: back, variables: VARIABLES });
+    expect(after.decisionAsks?.reasons?.options.map(({ name }) => name)).toEqual([
+      "wrong_order_status",
+      "rude",
+    ]);
+    expect(isSameJudge(before, after)).toBe(true);
   });
 
   /** @scenario "The default prompt puts each variable under its own label" */
@@ -372,6 +415,47 @@ describe("given a draft to save", () => {
 });
 
 describe("given a judge written as messages", () => {
+  const USER_ONLY = [
+    { role: "user" as const, content: "Is {{output}} polite?" },
+    { role: "assistant" as const, content: "Yes." },
+  ];
+
+  /** @scenario "Messages with no system message are kept when the mode is switched and back" */
+  it("keeps user messages as they are through a visit to Prompt", () => {
+    const judge = withMessages({ judge: LLM, messages: USER_ONLY });
+    const prompt = withPromptMode({ judge, mode: "prompt" });
+    expect(prompt.prompt).toBe("Is {{output}} polite?\n\nYes.");
+    expect(withPromptMode({ judge: prompt, mode: "messages" }).messages).toEqual(USER_ONLY);
+  });
+
+  /** @scenario "Messages with no system message are kept when the mode is switched and back" */
+  it("turns user messages into one when the prompt they read as is edited", () => {
+    const judge = withMessages({ judge: LLM, messages: USER_ONLY });
+    const edited = withPrompt({ judge, prompt: "Is {{output}} kind?" });
+    expect(withPromptMode({ judge: edited, mode: "messages" }).messages).toEqual([
+      { role: "user", content: "Is {{output}} kind?" },
+    ]);
+  });
+
+  /** @scenario "The single prompt follows the system message as it is edited" */
+  it("carries a question edited under Decision model back to the system message", () => {
+    const judge = withMessages({
+      judge: { ...LLM, promptMode: "messages", engine: "decision" },
+      messages: [
+        { role: "system", content: "Old question?" },
+        { role: "user", content: "{{output}}" },
+      ],
+    });
+    const back: JudgeDraft = { ...withPrompt({ judge, prompt: "New?" }), engine: "llm_judge" };
+    expect(judgeWriteOf({ judge: back, variables: VARIABLES }).settings).toMatchObject({
+      prompt: "New?\n\n{{output}}",
+      messages: [
+        { role: "system", content: "New?" },
+        { role: "user", content: "{{output}}" },
+      ],
+    });
+  });
+
   /** @scenario "The single prompt follows the system message as it is edited" */
   it("keeps the prompt on the edited system message", () => {
     const judge = withMessages({

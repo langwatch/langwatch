@@ -32,12 +32,14 @@ import {
 } from "../../behavior/use-pii-redaction.ts";
 import { decisionModelRowsOf, decisionModelsListedOf } from "../../model/decision-models.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
+import { namesInUseOf } from "../../model/online-evaluation-code-names.ts";
 import { withQueryColumnFor } from "../../model/online-evaluation-deterministic.ts";
 import {
   codeForVariables,
   isMessagesJudge,
   isStarterCode,
   withMessages,
+  withPrompt,
   withPromptMode,
   withResultType,
   type JudgeDraft,
@@ -257,7 +259,7 @@ function JudgeBody({
           of={PromptTextareaToken}
           props={{
             value: judge.prompt,
-            onChange: (prompt: string) => onChange({ ...judge, prompt }),
+            onChange: (prompt: string) => onChange(withPrompt({ judge, prompt })),
             variables,
             hasError: !!promptError,
             minHeight: "96px",
@@ -316,6 +318,7 @@ function CodeBody({
   const parameters = codeParametersOf(judge.code);
   const isInStep =
     parameters.length === variables.length && variables.every((name) => parameters.includes(name));
+  const inUse = namesInUseOf({ code: judge.code, variables });
   return (
     <VStack align="stretch" gap={3} data-testid="code-body">
       <RowField label="Code" invalid={!!error}>
@@ -346,17 +349,21 @@ function CodeBody({
             <Alert.Description>
               It takes {parameters.join(", ") || "nothing"}; What to evaluate passes{" "}
               {variables.join(", ")}.
+              {inUse.length > 0 &&
+                ` The code already uses the name ${inUse.join(", ")} for something else. Rename the variable, or change that name in the code.`}
             </Alert.Description>
           </Alert.Content>
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() =>
-              onChange({ ...judge, code: codeForVariables({ code: judge.code, variables }) })
-            }
-          >
-            Take those variables
-          </Button>
+          {inUse.length === 0 && (
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() =>
+                onChange({ ...judge, code: codeForVariables({ code: judge.code, variables }) })
+              }
+            >
+              Take those variables
+            </Button>
+          )}
         </Alert.Root>
       )}
     </VStack>

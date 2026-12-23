@@ -8,6 +8,7 @@ import { TEMPLATE_DAILY_CAP_USD, type MonitorQueryLevel } from "@langwatch/monit
 import { useEffect, useRef, useState } from "react";
 
 import type { BatchSchedule } from "../model/online-evaluation-batch.ts";
+import { codeWithRename } from "../model/online-evaluation-code-names.ts";
 import { withQueryColumnFor } from "../model/online-evaluation-deterministic.ts";
 import type { EditOrigin, SavedMonitor } from "../model/online-evaluation-edit.ts";
 import {
@@ -36,9 +37,9 @@ import type { EditorLevel } from "../model/online-evaluation-query-words.ts";
 import { hasSpanSlot, type TemplateStart } from "../model/online-evaluation-templates.ts";
 import { upstreamVariablesOf } from "../model/online-evaluation-upstream.ts";
 import {
-  codeWithRename,
   promptWithRename,
   variableRenameOf,
+  type NamedExpression,
   type VariableRename,
 } from "../model/online-evaluation-variable-rename.ts";
 import { monitorApi } from "./monitor-api.ts";
@@ -173,23 +174,34 @@ function judgeOverQuery({
   return query === judge.query ? judge : { ...judge, query };
 }
 
+/** Each variable the judge is given once: the query's, then those of the evaluation it follows. */
+function givenVariablesOf(what: WhatToEvaluate): NamedExpression[] {
+  const given = new Map<string, NamedExpression>();
+  const upstream = upstreamVariablesOf(what.runsAfter).map((name) => ({ name, expression: name }));
+  for (const { name, expression } of [...what.parts.variables, ...upstream]) {
+    if (!given.has(name)) given.set(name, { name, expression });
+  }
+  return [...given.values()];
+}
+
 /** The judge over the query, keeping the column it moved to so the old one back does not revert. */
 function useJudgeOverQuery({
   heldJudge,
   setJudge,
-  variables,
+  given,
   level,
   isNew,
 }: {
   heldJudge: JudgeDraft;
   setJudge: (judge: JudgeDraft) => void;
-  variables: readonly string[];
+  given: readonly NamedExpression[];
   level: EditorLevel;
   isNew: boolean;
 }): JudgeDraft {
-  const [seenVariables, setSeenVariables] = useState(variables);
-  const rename = variableRenameOf({ before: seenVariables, after: variables });
-  if (seenVariables.join("\n") !== variables.join("\n")) setSeenVariables(variables);
+  const [seen, setSeen] = useState(given);
+  const rename = variableRenameOf({ before: seen, after: given });
+  if (JSON.stringify(seen) !== JSON.stringify(given)) setSeen(given);
+  const variables = given.map((variable) => variable.name);
   const renamed = rename === undefined ? heldJudge : judgeWithRename({ judge: heldJudge, rename });
   const judge = judgeOverQuery({ judge: renamed, variables, level: isNew ? level : undefined });
   if (judge !== heldJudge) setJudge(judge);
@@ -304,17 +316,13 @@ export function useOnlineEvaluationForm({
 
   const api = useSaveApi();
 
-  const variables = [
-    ...new Set([
-      ...what.parts.variables.map((variable) => variable.name),
-      ...upstreamVariablesOf(what.runsAfter),
-    ]),
-  ];
+  const given = givenVariablesOf(what);
+  const variables = given.map((variable) => variable.name);
   const isJudgeReadOnly = origin?.isJudgeReadOnly ?? false;
   const judgeOnQuery = useJudgeOverQuery({
     heldJudge,
     setJudge,
-    variables,
+    given,
     level: what.level,
     isNew: origin === undefined,
   });

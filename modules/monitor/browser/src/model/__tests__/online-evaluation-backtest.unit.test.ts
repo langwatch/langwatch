@@ -5,6 +5,7 @@ import {
   backtestVerdictWordsOf,
   backtestWaitingWordsOf,
   columnsForDataset,
+  verdictTallyLineOf,
 } from "../online-evaluation-backtest.ts";
 
 describe("columnsForDataset", () => {
@@ -27,5 +28,29 @@ describe("backtestVerdictWordsOf", () => {
       "fail",
     );
     expect(backtestVerdictWordsOf(verdict)).toBe("no result");
+  });
+});
+
+describe("verdictTallyLineOf", () => {
+  const verdict = { status: "processed" as const, passed: null, score: null, label: null };
+
+  /** @scenario "A backtest's verdicts are counted, and its scores read as their spread" */
+  it("reads scores as their spread and counts the rows without one", () => {
+    const skipped = { ...verdict, status: "skipped" as const };
+    const failed = { ...verdict, status: "error" as const };
+    const rows = [
+      { ...verdict, score: 0.9 },
+      { ...verdict, score: 0.2 },
+      { ...verdict, score: 0.5 },
+      failed,
+      ...Array.from({ length: 4 }, () => skipped),
+    ];
+    expect(verdictTallyLineOf(rows)).toBe("scores 0.2 to 0.9, skipped 4, error 1");
+  });
+
+  /** @scenario "A backtest's verdicts are counted, and its scores read as their spread" */
+  it("counts passes and fails, the most frequent first", () => {
+    const rows = [false, true, true].map((passed) => ({ ...verdict, passed }));
+    expect(verdictTallyLineOf(rows)).toBe("pass 2, fail 1");
   });
 });

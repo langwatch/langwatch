@@ -71,9 +71,46 @@ describe("TestItPanel after a whole run at conversation level", () => {
   });
 });
 
+describe("TestItPanel at trace level", () => {
+  /** @scenario "An opened Test it row opens its trace or its conversation" */
+  it("opens the trace a judged row answered", async () => {
+    const host = new FakeMonitorHost();
+    const trace = {
+      traceId: TRACE_ID,
+      variables: { input: "hi" },
+      status: "processed" as const,
+      passed: true,
+      score: null,
+      label: null,
+      details: null,
+      costUsd: null,
+    };
+    renderWithMonitorHost(
+      <TestItPanel
+        run={{ status: "idle" }}
+        rows={{ [TRACE_ID]: { status: "done", trace, hasLateCosts: false } }}
+        preview={{ status: "ready", traces: [{ traceId: TRACE_ID, variables: { input: "hi" } }] }}
+        windowLine="Last 7 days, matching the filters"
+        blockedReason={undefined}
+        reading={{ failOn: [], isCategory: false }}
+        canViewCost
+        onRun={() => undefined}
+        onRunOne={() => undefined}
+      />,
+      host,
+    );
+    await userEvent.click(screen.getByTestId(`test-row-${TRACE_ID}`));
+    await userEvent.click(screen.getByTestId(`test-open-${TRACE_ID}`));
+    expect(host.overlays).toEqual([
+      { drawer: "traceV2Details", params: expect.objectContaining({ traceId: TRACE_ID }) },
+    ]);
+    expect((host.overlays[0] as { params: object }).params).not.toHaveProperty("mode");
+  });
+});
+
 describe("TestItPanel after a trace is judged again", () => {
   /** @scenario "A disagreement does not carry over to a new verdict" */
-  it("does not mark the new verdict as disagreed", async () => {
+  it("does not mark the new verdict as disagreed, and starts its note empty", async () => {
     const judged = (passed: boolean) => ({
       traceId: TRACE_ID,
       variables: { input: "hi" },
@@ -104,6 +141,7 @@ describe("TestItPanel after a trace is judged again", () => {
             blockedReason={undefined}
             reading={{ failOn: [], isCategory: false }}
             canViewCost
+            judgedOn={{ heading: "The judge's prompt:", text: "Polite?", change: "the prompt" }}
             onRun={() => undefined}
             onRunOne={() => undefined}
           />
@@ -115,9 +153,15 @@ describe("TestItPanel after a trace is judged again", () => {
     const disagree = () => screen.getByTestId(`test-disagree-${TRACE_ID}`);
     await user.click(disagree());
     expect(disagree()).toHaveAttribute("aria-pressed", "true");
+    const note = () => screen.findByRole("textbox", { name: "What the judge should have said" });
+    await user.type(await note(), "It was polite.");
+    expect(await note()).toHaveValue("It was polite.");
 
     await user.click(screen.getByText("Judge again"));
     expect(screen.getByTestId("test-verdict")).toHaveTextContent("pass");
     expect(disagree()).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(disagree());
+    expect(await note()).toHaveValue("");
   });
 });
