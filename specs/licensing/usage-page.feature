@@ -145,6 +145,12 @@ Feature: Usage page
     Then the allowance row is "One-off free allowance" and says it is not renewed each month
     And the "Spent this month" row says it includes what the free allowance covered, not money owed
 
+  @integration
+  Scenario: The spend is called not owed only for an organization on the free allowance
+    Given the free allowance cannot be read, or the organization has none
+    When I open the Usage page
+    Then the "Spent this month" row does not say it is not money owed
+
   # By project
 
   @integration

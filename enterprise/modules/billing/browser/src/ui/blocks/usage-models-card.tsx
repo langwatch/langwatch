@@ -59,9 +59,11 @@ export function UsageModelsCard({ spent, allowance }: UsageModelsCardProps) {
   const hasAllowanceRow =
     allowance.state === "unavailable" || (allowance.state === "read" && allowance.value !== null);
   if (spent.state === "forbidden" && !hasAllowanceRow) return null;
+  // Only an organisation known to be on the free allowance is told its spend is not money owed.
+  const isOnFreeAllowance = allowance.state === "read" && allowance.value !== null;
   const spendHint = (isPartial: boolean) =>
     `Strict checks, Instant Evals and model calls${isPartial ? ", for the projects you can access" : ""}.${
-      hasAllowanceRow ? " Includes what the free allowance covered, not money owed." : ""
+      isOnFreeAllowance ? " Includes what the free allowance covered, not money owed." : ""
     }`;
   return (
     <Card data-testid="usage-models-card" title="LangWatch models">

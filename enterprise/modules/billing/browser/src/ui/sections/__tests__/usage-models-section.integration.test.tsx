@@ -227,4 +227,21 @@ describe("the LangWatch models card on the usage page", () => {
       screen.getByText(/Includes what the free allowance covered, not money owed/),
     ).toBeVisible();
   });
+
+  /** @scenario "The spend is called not owed only for an organization on the free allowance" */
+  it("does not say the spend is not owed when the allowance cannot be read or there is none", async () => {
+    open({
+      allowance: () => {
+        throw new Error("down");
+      },
+    });
+    await screen.findByTestId("usage-models-spent");
+    expect(screen.queryByText(/not money owed/)).toBeNull();
+    cleanup();
+
+    open({ allowance: () => ({ allowance: null }) });
+    await screen.findByTestId("usage-models-spent");
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByText(/not money owed/)).toBeNull();
+  });
 });
