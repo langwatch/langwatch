@@ -30,6 +30,10 @@ import type { EvaluationRunRepository } from "../../../repositories/evaluation.r
 import { maxCausalityDepthOfSpans } from "../../../rules/evaluation-causality.rules.ts";
 import { executionResultOf } from "../../../rules/evaluation-execution-result.rules.ts";
 import { traceSystemInstructionsOf } from "../../../rules/evaluation-prompt-cache.rules.ts";
+import {
+  INTERNAL_PROTECTIONS,
+  type ReadProtections,
+} from "../../../rules/evaluation-read-protections.rules.ts";
 import { evaluationRenderBudget } from "../../../rules/evaluation-render-budget.rules.ts";
 import { hasThreadMappings } from "../../../rules/evaluation-thread-mapping-service.rules.ts";
 import {
@@ -57,17 +61,7 @@ import type {
 } from "./evaluation-monitor-judgments.service.ts";
 import { EvaluationPiiModelService } from "./evaluation-pii-model.service.ts";
 import type { EvaluationSpanDigestService } from "./evaluation-span-digest.service.ts";
-import {
-  EvaluationTraceLoadingService,
-  type ReadProtections,
-} from "./evaluation-trace-loading.service.ts";
-
-// Evaluations need full access to trace data — no user-facing redaction.
-const INTERNAL_PROTECTIONS: ReadProtections = {
-  canSeeCosts: true,
-  canSeeCapturedInput: true,
-  canSeeCapturedOutput: true,
-};
+import { EvaluationTraceLoadingService } from "./evaluation-trace-loading.service.ts";
 
 // ---------------------------------------------------------------------------
 // Dependency interfaces (colocated — not shared)
