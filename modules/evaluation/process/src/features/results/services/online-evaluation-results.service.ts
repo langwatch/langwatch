@@ -5,6 +5,8 @@
  */
 import {
   OnlineEvaluationsEditorNotEnabledError,
+  type OnlineEvaluationLatestResults,
+  type OnlineEvaluationLatestResultsInput,
   type OnlineEvaluationResults,
   type OnlineEvaluationResultsInput,
   type OnlineEvaluationSummaries,
@@ -15,7 +17,7 @@ import {
 import { type MonitorApi, MonitorNotFoundError } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import { type Instant, nowInstant } from "@langwatch/time";
-import type { TraceApi } from "@langwatch/trace-contract";
+import { canReadCapturedContent, type TraceApi } from "@langwatch/trace-contract";
 
 import type {
   OnlineEvaluationResultBucket,
@@ -26,6 +28,7 @@ import {
   activeDays,
   bucketStartsIn,
   FAILURE_REASONS_SHOWN,
+  failureReasonTextOf,
   granularityFor,
   metricOf,
   pointsOver,
@@ -51,8 +54,8 @@ import type { EvaluationEditorFlagService } from "../../execution/services/evalu
 type OnlineEvaluationResultsDeps = Readonly<{
   repository: OnlineEvaluationResultsRepository;
   monitors: Pick<MonitorApi, "list" | "getById">;
-  /** Whether the caller holds `cost:view`, through the same protections trace reads use. */
-  traces: Pick<TraceApi, "resolveViewerProtections">;
+  /** What the caller may see of cost and content, through the protections trace reads use. */
+  traces: Pick<TraceApi, "resolveViewerProtections" | "findTraceHeadlines">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   now?: () => Instant;
   skipReasonsTimeoutMs?: number;
@@ -80,10 +83,12 @@ export class OnlineEvaluationResultsService {
   ): Promise<OnlineEvaluationSummaries> {
     const { projectId, timeZone: askedZone } = input;
     await this.assertEditorOn(projectId);
-    const summaries = await this.readSummaries({ projectId, askedZone });
-    return (await this.canSeeCosts({ projectId, by }))
-      ? summaries
-      : withoutCostSummaries(summaries);
+    const [summaries, protections] = await Promise.all([
+      this.readSummaries({ projectId, askedZone }),
+      this.protectionsOf({ projectId, by }),
+    ]);
+    const shown = canReadCapturedContent(protections) ? summaries : withoutSkipReasons(summaries);
+    return protections.canSeeCosts === true ? shown : withoutCostSummaries(shown);
   }
 
   private async readSummaries({
@@ -223,16 +228,23 @@ export class OnlineEvaluationResultsService {
     return reasons.find((reason) => reason.status === "skipped")?.message ?? null;
   }
 
-  /** One monitor over the window, its chart split by version and its score spread. */
+  /**
+   * One monitor over the window, its chart split by version and its score spread. The failure
+   * reasons quote stored text, so only a caller who may read captured content gets them.
+   */
   async getResults(
     input: OnlineEvaluationResultsInput,
     by: Readonly<{ id: string }>,
   ): Promise<OnlineEvaluationResults> {
     await this.assertEditorOn(input.projectId);
-    const results = await this.readResults(input);
-    return (await this.canSeeCosts({ projectId: input.projectId, by }))
-      ? results
-      : withoutCostResults(results);
+    const [{ failureReasons, ...results }, protections] = await Promise.all([
+      this.readResults(input),
+      this.protectionsOf({ projectId: input.projectId, by }),
+    ]);
+    return {
+      ...(protections.canSeeCosts === true ? results : withoutCostResults(results)),
+      ...(failureReasons && canReadCapturedContent(protections) ? { failureReasons } : {}),
+    };
   }
 
   private async readResults(input: OnlineEvaluationResultsInput): Promise<OnlineEvaluationResults> {
@@ -306,6 +318,47 @@ export class OnlineEvaluationResultsService {
   }
 
   /**
+   * One monitor's newest counted results. Details and error text quote what was judged, so only a
+   * caller who may read captured content gets them, redacted and cut as a failure reason.
+   */
+  async listLatestResults(
+    input: OnlineEvaluationLatestResultsInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationLatestResults> {
+    await this.assertEditorOn(input.projectId);
+    const monitor = await this.deps.monitors.getById({
+      projectId: input.projectId,
+      id: input.monitorId,
+    });
+    const stored = await this.deps.repository.findLatestResults({
+      tenantId: input.projectId,
+      monitorId: monitor.id,
+      startMs: input.start,
+      endMs: input.end,
+      limit: input.limit,
+      byConversation: countsLatestPerConversation(monitor),
+    });
+    const traceIds = [...new Set(stored.map((result) => result.traceId).filter(Boolean))];
+    const [protections, found] = await Promise.all([
+      this.protectionsOf({ projectId: input.projectId, by }),
+      traceIds.length === 0
+        ? []
+        : this.deps.traces.findTraceHeadlines({ projectId: input.projectId, traceIds }),
+    ]);
+    const headlines = new Map(found.map((headline) => [headline.traceId, headline]));
+    const showsText = canReadCapturedContent(protections);
+    return {
+      results: stored.map(({ scheduledAt, text, ...result }) => ({
+        ...result,
+        traceName: headlines.get(result.traceId)?.name ?? null,
+        durationMs: headlines.get(result.traceId)?.durationMs ?? null,
+        occurredAt: scheduledAt,
+        details: showsText && text !== null ? failureReasonTextOf(text) || null : null,
+      })),
+    };
+  }
+
+  /**
    * A topic clustering evaluation's topics over the window, each item once at its latest topic,
    * with the share the outcome evaluation passed (ADR-262 §10).
    */
@@ -338,18 +391,15 @@ export class OnlineEvaluationResultsService {
     return { monitorId: input.monitorId, ...topicsOf(counts), outcome, outcomes };
   }
 
-  private async canSeeCosts({
-    projectId,
-    by,
-  }: {
+  private protectionsOf({ projectId, by }: { projectId: string; by: Readonly<{ id: string }> }) {
+    return this.deps.traces.resolveViewerProtections({ projectId, userId: by.id });
+  }
+
+  private async canSeeCosts(caller: {
     projectId: string;
     by: Readonly<{ id: string }>;
   }): Promise<boolean> {
-    const protections = await this.deps.traces.resolveViewerProtections({
-      projectId,
-      userId: by.id,
-    });
-    return protections.canSeeCosts === true;
+    return (await this.protectionsOf(caller)).canSeeCosts === true;
   }
 
   private async assertEditorOn(projectId: string): Promise<void> {
@@ -361,6 +411,14 @@ export class OnlineEvaluationResultsService {
   private nowMs(): number {
     return (this.deps.now?.() ?? nowInstant()).epochMilliseconds;
   }
+}
+
+/** A skip reason is stored text that can quote a trace, as a failure reason can. */
+function withoutSkipReasons(summaries: OnlineEvaluationSummaries): OnlineEvaluationSummaries {
+  return {
+    ...summaries,
+    evaluations: summaries.evaluations.map((summary) => ({ ...summary, topSkipReason: null })),
+  };
 }
 
 function groupBy<Key>({

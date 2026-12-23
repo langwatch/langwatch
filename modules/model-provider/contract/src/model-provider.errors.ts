@@ -1,8 +1,10 @@
 import { HandledError, remediation, ValidationError } from "@langwatch/handled-error";
 
-import { CODING_ASSISTANT_SURFACES_ONLY_NEEDLE } from "./catalog/codex-refusal-message.ts";
 import type { ModelRole } from "./catalog/model-feature-registry.ts";
 import { ROUTING_HANDLE_RULE } from "./model-provider.ts";
+
+/** Shared refusal needle so error classifier recognizes codex surface enforcement. */
+export const CODING_ASSISTANT_SURFACES_ONLY_NEEDLE = "serves the coding-assistant surfaces only";
 
 export const MODEL_NOT_CONFIGURED_CAUSE = "MODEL_NOT_CONFIGURED" as const;
 

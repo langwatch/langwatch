@@ -109,7 +109,8 @@ const monitorApiUpdateInputSchemaDefinition = z.object({
   checkType: z.string(),
   preconditions: writtenMonitorPreconditionsSchema,
   settings: monitorSettingsSchema,
-  mappings: monitorApiMappingsSchema,
+  /** Null is an evaluation with no mapping stored: its evaluator reads its defaults. */
+  mappings: monitorApiMappingsSchema.nullable(),
   sample: z.number().min(0).max(1),
   enabled: z.boolean().optional(),
   executionMode: monitorExecutionModeSchema,

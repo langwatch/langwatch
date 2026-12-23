@@ -105,6 +105,7 @@ function bootTraceApp(options: {
         findExistingTraceIds: async ({ traceIds }) => [...traceIds],
         countUsage: async () => ({ traces: 0, spans: 0 }),
         findTraceCosts: async () => [],
+        findTraceHeadlines: async () => [],
         findTraceStartTimes: async () => [],
         countTracesByProject: async () => [],
         findTracePresence: async () => [],
