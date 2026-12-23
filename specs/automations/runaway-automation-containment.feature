@@ -250,7 +250,16 @@ Feature: Runaway automations are contained without punishing the customer
       And a colleague who is an admin only of the team of their own personal project
       When the limit email is addressed
       Then Olive is the only recipient, and neither the colleague nor an org admin is mailed
-      And where no owner is on record, nobody is mailed
+      And where no owner is on record, or they left the organization, nobody is mailed
+
+    # A failed mail is tried again on the next breach, so this read repeats. It
+    # must cost the administrators, not every access grant in the organization.
+    @unit
+    Scenario: Addressing a limit email reads only the organization's administrators
+      Given an organization with administrators, one of them deactivated
+      When the limit email is addressed
+      Then it goes to the administrators who can still sign in
+      And the organization's access grants are not listed
 
     # The recipients are independent sends, so one unroutable address must not
     # decide that the rest of the organization hears nothing. Only a batch where
