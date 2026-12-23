@@ -21,7 +21,10 @@ import {
 import { gateLegacyEvaluationsByTrace } from "../../../rules/evaluation-content-gate.rules.ts";
 import { mapTraceEvaluationsToLegacyEvaluations } from "../../../rules/trace-evaluation-mapping.rules.ts";
 import type { ResolvedTraceSpans } from "../../../services/trace-offload-resolution.service.ts";
-import { applyTraceProtections } from "../../read/rules/trace-read-redaction.rules.ts";
+import {
+  applyTraceProtections,
+  carryUnprovenText,
+} from "../../read/rules/trace-read-redaction.rules.ts";
 import type {
   ResolveTraceSpansBatchFn,
   ResolveTraceSpansFn,
@@ -453,5 +456,10 @@ function groupTraces(traces: Trace[], groupBy?: string): Trace[][] {
 }
 
 function withGuardrails(traces: Trace[]): TraceWithGuardrail[] {
-  return traces.map((trace) => ({ ...trace, lastGuardrail: void 0, annotations: void 0 }));
+  return traces.map((trace) =>
+    carryUnprovenText({
+      from: trace,
+      to: { ...trace, lastGuardrail: void 0, annotations: void 0 },
+    }),
+  );
 }

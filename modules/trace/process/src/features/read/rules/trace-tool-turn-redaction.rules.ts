@@ -1,10 +1,12 @@
 import { isAttributeNamespace } from "../../../rules/trace-attribute-redaction.rules.ts";
+import type { ConversationSteps } from "./trace-react-steps.rules.ts";
 import {
   isFreeOfRoles,
   isFreeOfToolMarks,
   isOfToolKind,
   isRunRecord,
   OFFER_KEYS,
+  readConversationSteps,
 } from "./trace-tool-mark-scan.rules.ts";
 import {
   hasMessageType,
@@ -186,6 +188,8 @@ interface Walk {
   isModelStep: boolean;
   /** Asked only where a name decides, as it reads the whole captured value. */
   isFreeOfMarks: () => boolean;
+  /** The labelled steps of the whole captured value: a call and its result can be two messages. */
+  conversation: () => ConversationSteps;
   /** Whether our intake cannot have written a role here: see {@link isRoleSent}. */
   isBelowIntake: boolean;
   speaker?: Speaker;
@@ -197,8 +201,14 @@ function isSpoken({ isModelStep, speaker }: Walk): boolean {
 }
 
 /** The plain text a string opens with; from the first line that is anything else, hidden. */
-function showPlainText(value: string, placeholder: string): string {
-  const text = hideToolTurnsInText(value, placeholder);
+function showPlainText({
+  value,
+  walk: { placeholder, conversation },
+}: {
+  value: string;
+  walk: Walk;
+}): string {
+  const text = hideToolTurnsInText({ value, placeholder, conversation });
   const endAt = text.search(NOT_PLAIN_TEXT);
 
   return endAt < 0 ? text : `${text.slice(0, text.lastIndexOf("\n", endAt) + 1)}${placeholder}`;
@@ -273,7 +283,7 @@ function showKnownInString(value: string, walk: Walk): string {
   if (!TEXT_PLACES.has(place) || (place === "speech" && !walk.isFreeOfMarks())) return placeholder;
   const isCutShort = mayBeSerialised(value) && !value.trimStart().startsWith('"');
 
-  return isCutShort ? placeholder : showPlainText(value, placeholder);
+  return isCutShort ? placeholder : showPlainText({ value, walk });
 }
 
 /** Who spoke a record, by its role or by the type LangChain gives a message; else undefined. */
@@ -552,7 +562,9 @@ export function hideToolTurns({
   isModelStep?: boolean;
 }): unknown {
   let isFree: boolean | undefined;
+  let steps: ConversationSteps | undefined;
   const isFreeOfMarks = (): boolean => (isFree ??= isFreeOfToolMarks(value));
+  const conversation = (): ConversationSteps => (steps ??= readConversationSteps(value));
 
   return showKnown(value, {
     placeholder,
@@ -560,6 +572,7 @@ export function hideToolTurns({
     place,
     isModelStep,
     isFreeOfMarks,
+    conversation,
     isBelowIntake: false,
   });
 }

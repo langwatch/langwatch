@@ -16,9 +16,12 @@ import {
   type TraceLogRecordReader,
 } from "../../claude-code/rules/claude-code-log-enrichment.rules.ts";
 import { ClaudeCodeLogEnrichmentService } from "../../claude-code/services/claude-code-log-enrichment.service.ts";
-import { redactPatchForViewer } from "../../edit-overlay/rules/trace-edit-overlay-redaction.rules.ts";
+import {
+  foldCustomMetadataNames,
+  redactPatchForViewer,
+} from "../../edit-overlay/rules/trace-edit-overlay-redaction.rules.ts";
 import type { TraceEditOverlayService } from "../../edit-overlay/services/trace-edit-overlay.service.ts";
-import { traceToolCallFacts } from "../rules/trace-read-redaction.rules.ts";
+import { traceToolCallFacts, traceWithJoinedSpans } from "../rules/trace-read-redaction.rules.ts";
 
 /** Spans after the log join, protected again where the join changed them. */
 function protectJoinedSpans({
@@ -136,14 +139,15 @@ export class TraceReadEnrichmentService {
         return trace;
       }
 
+      const readable = redactPatchForViewer({
+        patch,
+        protections,
+        isWindowRedacted: trace.redacted_by_visibility_window === true,
+        toolCalls: traceToolCallFacts(trace),
+      });
       const next = applyOverlayToTrace({
         trace,
-        patch: redactPatchForViewer({
-          patch,
-          protections,
-          isWindowRedacted: trace.redacted_by_visibility_window === true,
-          toolCalls: traceToolCallFacts(trace),
-        }),
+        patch: foldCustomMetadataNames({ patch: readable, protections }),
       });
       if (next !== trace) {
         changed = true;
@@ -198,7 +202,8 @@ export class TraceReadEnrichmentService {
           original: trace.spans,
           protections,
         });
-        enriched[index] = traceSpans === trace.spans ? trace : { ...trace, spans: traceSpans };
+        enriched[index] =
+          traceSpans === trace.spans ? trace : traceWithJoinedSpans({ trace, spans: traceSpans });
       });
     }
 
@@ -235,6 +240,8 @@ export class TraceReadEnrichmentService {
     });
     const protectedSpans = protectJoinedSpans({ spans, original: trace.spans, protections });
 
-    return protectedSpans === trace.spans ? trace : { ...trace, spans: protectedSpans };
+    return protectedSpans === trace.spans
+      ? trace
+      : traceWithJoinedSpans({ trace, spans: protectedSpans });
   }
 }

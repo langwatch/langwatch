@@ -17,6 +17,8 @@ import {
 } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import { TraceCanonicalisationService } from "#features/derivation/services/trace-canonicalisation.service";
+
 import { ownProof } from "../../../../__tests__/support/authorization-proofs.fixture.ts";
 import { createInitState } from "../../../../eventing/__tests__/trace-summary-test.fixtures.ts";
 import { MAX_DERIVATION_SPANS } from "../../../../repositories/span-storage.repository.ts";
@@ -26,6 +28,12 @@ import {
 } from "../../../../rules/__tests__/trace-tool-step.fixtures.ts";
 import { traceReadMapperPorts } from "../../../../rules/trace-read-mapper-ports.rules.ts";
 import { MemoryNullTraceBraidReadsRepository } from "../../../braid/repositories/memory/memory.null-trace-braid-reads.repository.ts";
+import type { TraceLogRecordReader } from "../../../claude-code/rules/claude-code-log-enrichment.rules.ts";
+import {
+  CLAUDE_CALL_ATTRIBUTES,
+  claudeCallLogRows,
+} from "../../../claude-code/services/__tests__/claude-code-log-rows.fixtures.ts";
+import { ClaudeCodeLogEnrichmentService } from "../../../claude-code/services/claude-code-log-enrichment.service.ts";
 import { TraceBraidDetailService } from "../trace-braid-detail.service.ts";
 import { TraceBraidedTotalsService } from "../trace-braided-totals.service.ts";
 import { TraceDrawerReadService } from "../trace-drawer-read.service.ts";
@@ -152,11 +160,6 @@ const FORMATS: [format: string, input: OwnedSpan["input"], output: OwnedSpan["ou
     "OpenInference's printed request and wrapped messages",
     { type: "text", value: JSON.stringify({ messages: [said(QUESTION)] }) },
     { type: "json", value: [{ message: { role: "assistant", content: ANSWER } }] },
-  ],
-  [
-    "Claude Code's joined turns",
-    { type: "chat_messages", value: [{ role: "user", content: QUESTION }] },
-    { type: "text", value: ANSWER },
   ],
 ];
 
@@ -533,6 +536,73 @@ describe("the drawer's views of a braided trace", () => {
         output: ANSWER,
         inputRedacted: false,
         outputRedacted: false,
+      });
+    });
+
+    describe("and Claude Code stored the step's text in log records", () => {
+      const storedStep = { ...step({}), params: CLAUDE_CALL_ATTRIBUTES };
+      const TEXTS = { question: QUESTION, answer: ANSWER };
+
+      /** The drawer over stored spans, its log join the real one. */
+      function claudeDrawer({ stored, texts }: { stored: OwnedSpan; texts?: typeof TEXTS }) {
+        const opened = drawer({ reader: withTools(false) });
+        const getLogsByTraceId = vi.fn<TraceLogRecordReader["getLogsByTraceId"]>(async () =>
+          texts ? claudeCallLogRows(texts) : [],
+        );
+        const join = ClaudeCodeLogEnrichmentService.create({
+          logRecords: { getLogsByTraceId },
+          traceCanonicalisation: TraceCanonicalisationService.create(),
+        });
+        opened.reads.readSpans.mockResolvedValue([stored]);
+        opened.reads.enrichSpansFromCodingAgentLogs.mockImplementation(({ projectId, ...trace }) =>
+          join.enrichCodingAgentSpansFromLogs({ ...trace, tenantId: projectId }),
+        );
+        return { ...opened, getLogsByTraceId };
+      }
+
+      /** @scenario "Messages of a supported format stay visible" */
+      it("shows the question and answer the joined step shows, from one read of the logs", async () => {
+        const { service, view, getLogsByTraceId } = claudeDrawer({
+          stored: storedStep,
+          texts: TEXTS,
+        });
+
+        const header = await service.header(view);
+
+        expect(header).toMatchObject({
+          input: QUESTION,
+          output: ANSWER,
+          inputRedacted: false,
+          outputRedacted: false,
+        });
+        expect(getLogsByTraceId).toHaveBeenCalledTimes(1);
+        expect(getLogsByTraceId).toHaveBeenCalledWith({
+          tenantId: READER,
+          traceId: "trace-1",
+          occurredAtMs: 1_000,
+        });
+        const [shown] = await service.spansFull(view);
+        expect(shown).toMatchObject({ input: QUESTION, output: ANSWER });
+      });
+
+      /** @scenario "Joined text a span hides stays hidden on the trace" */
+      it.each([
+        [
+          "the joined step is a tool call",
+          {
+            stored: { ...storedStep, params: { ...CLAUDE_CALL_ATTRIBUTES, tool_name: "lookup" } },
+            texts: TEXTS,
+          },
+        ],
+        ["the logs hold no text", { stored: storedStep }],
+      ])("hides both when %s", async (_why, trace) => {
+        const { service, view } = claudeDrawer(trace);
+
+        const header = await service.header(view);
+        const spans = await service.spansFull(view);
+
+        expect(header).toMatchObject({ input: PLACEHOLDER, output: PLACEHOLDER });
+        expect(JSON.stringify([header, spans])).not.toContain(ANSWER);
       });
     });
 

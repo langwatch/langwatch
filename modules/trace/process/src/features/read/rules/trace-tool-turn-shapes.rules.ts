@@ -1,5 +1,7 @@
 import { parsePythonInsideJson } from "@langwatch/trace-contract";
 
+import { type ConversationSteps, hideReactSteps } from "./trace-react-steps.rules.ts";
+
 /** Keys whose presence ties a record to one call; elsewhere than on a tool turn it can be data. */
 const TOOL_TURN_LINK_KEYS: readonly string[] = [
   "tool_call_id",
@@ -205,40 +207,20 @@ const XML_RESULT_BODY = /^(\s{0,20}[<{[]|[^\S\n]{0,20}\n)/;
 const XML_CALL_BODY =
   /^\s{0,20}(?:```\w{0,10}\s{0,5})?(?:[<{[]|[\w.-]{1,64}(?:\(|\s{0,20}\n\s{0,20}<))/;
 
-const LABEL_GAP = String.raw`[^\S\n]{0,20}`;
-const LABEL_JOINT = String.raw`(?:[^\S\n]|[_-]){0,3}`;
-
-/**
- * A label of an agent that writes its tool calls as plain text (ReAct): in any case, numbered or
- * not, in markdown or not, opening a line (which may be an escaped one) or inside it. A label in
- * quotes of its own is prose naming it. Every repeat is bounded, so the search stays linear.
- */
-const STEP_LABEL = new RegExp(
-  [
-    String.raw`(?:(?<opening>(?:^|(?<=\\n))[ \t\u00a0>#*_"'\x60•+-]{0,20}`,
-    String.raw`(?:\d{1,3}[.)])?[ \t*_#"'\x60-]{0,10})`,
-    String.raw`|(?<=[^\p{L}\p{N}])(?<!\p{L}[_-]))`,
-    String.raw`(?:(?<spoken>thought|final${LABEL_JOINT}answer)`,
-    String.raw`|(?<input>action${LABEL_JOINT}(?:\d{1,4}${LABEL_JOINT})?input)`,
-    String.raw`|(?<action>action)|(?<observation>observation))`,
-    String.raw`[*_]{0,3}${LABEL_GAP}[#(\[]?\d{0,4}[)\]]?[*_]{0,3}${LABEL_GAP}[:：][*_]{0,3}`,
-    String.raw`(?!["'\x60](?:[\s.,;)]|$))`,
-  ].join(""),
-  "gimu",
-);
-const STEP_LABEL_KINDS = ["spoken", "input", "action", "observation"] as const;
-
-/** A word leading into a label on its line: "Corrective action:" is a heading, not a tool step. */
-const ENDS_IN_WORD = /\p{L}[\s*_#"'`]*$/u;
-
-/** All that is shown after an `Action:` label: the tool's name, when it is one word. */
-const TOOL_NAME_WORD = /^[*_"'`]{0,4}[\p{L}\p{N}_.-]{1,64}[*_"'`]{0,4}(?:\\n)?$/u;
-
 /** Beyond this nesting a value is hidden whole: fail-closed, and no stack overflow. */
 export const MAX_DEPTH = 64;
 
-/** The roles whose words are a conversation's own (`model` is Gemini's); any other is hidden. */
-export const SPOKEN_ROLES: ReadonlySet<unknown> = new Set(["system", "user", "assistant", "model"]);
+/**
+ * The roles whose words are a conversation's own; any other is hidden. `developer` is OpenAI's
+ * newer name for `system`, `model` is Gemini's for `assistant`.
+ */
+export const SPOKEN_ROLES: ReadonlySet<unknown> = new Set([
+  "system",
+  "developer",
+  "user",
+  "assistant",
+  "model",
+]);
 
 /** The `type` a supported format gives a message, if any; a record with another is not one. */
 const MESSAGE_TYPES: ReadonlySet<unknown> = new Set([
@@ -581,80 +563,6 @@ function hideXmlToolBlocks(value: string, placeholder: string): string {
   return hidden + value.slice(at);
 }
 
-/** One ReAct label in a text, with the markdown before it when it opens its line. */
-interface StepLabel {
-  kind: (typeof STEP_LABEL_KINDS)[number];
-  opensLine: boolean;
-  start: number;
-  end: number;
-}
-
-/**
- * The ReAct labels of a text. One after a word counts only behind another label on its line. A
- * spoken one counts only at the start of a real line: a tool's input or result can hold the words
- * inside a line or after an escaped line break, and what follows would then be shown.
- */
-function readStepLabels(value: string): StepLabel[] {
-  const labels: StepLabel[] = [];
-  let previousEnd = 0;
-  for (const match of value.matchAll(STEP_LABEL)) {
-    const start = match.index;
-    const end = start + match[0].length;
-    const groups = match.groups ?? {};
-    const kind = STEP_LABEL_KINDS.find((name) => groups[name] !== undefined);
-    const opensLine = groups.opening !== undefined;
-    const followsLabel = previousEnd > 0 && !value.slice(previousEnd, start).includes("\n");
-    previousEnd = end;
-    const isHeading =
-      !opensLine && !followsLabel && ENDS_IN_WORD.test(value.slice(Math.max(0, start - 20), start));
-    const isQuotedWords = kind === "spoken" && !(opensLine && value[start - 1] === "\n");
-    if (kind && !isHeading && !isQuotedWords) labels.push({ kind, opensLine, start, end });
-  }
-
-  return labels;
-}
-
-/** Whether labels are an agent's steps: an action's input, or an action and what came of it. */
-function areToolSteps(labels: readonly StepLabel[]): boolean {
-  const kinds = new Set(labels.map(({ kind }) => kind));
-
-  return kinds.has("input") || (kinds.has("action") && kinds.has("observation"));
-}
-
-/** Whether what follows a label may be read: spoken words, a tool's bare name, or nothing. */
-function isShownAfterLabel({ kind, body }: { kind: StepLabel["kind"]; body: string }): boolean {
-  const text = body.trim();
-  if (kind === "spoken" || text === "") return true;
-
-  return kind === "action" && text.length <= 80 && TOOL_NAME_WORD.test(text);
-}
-
-/**
- * The text with its ReAct steps hidden: from the first tool label on, only labels, one-word tool
- * names and what follows a Thought or Final Answer label that opens a line stay. An `Action:` or
- * `Observation:` with no other tool label in the text is prose, such as a to-do list or a report.
- */
-function hideReactSteps(value: string, placeholder: string): string {
-  const labels = readStepLabels(value);
-  if (!areToolSteps(labels)) return value;
-  const steps = labels.slice(labels.findIndex(({ kind }) => kind !== "spoken"));
-  let shown = value.slice(0, steps[0]?.start);
-  for (const [index, { kind, start, end }] of steps.entries()) {
-    const next = steps[index + 1];
-    const body = value.slice(end, next?.start);
-    shown += value.slice(start, end);
-    if (isShownAfterLabel({ kind, body })) {
-      shown += body;
-      continue;
-    }
-    // On the label's own line: a placeholder that opens one with `[` would hide all below it.
-    shown += ` ${placeholder}`;
-    if (next) shown += next.opensLine ? "\n" : " ";
-  }
-
-  return shown;
-}
-
 /** The text with each DSPy section holding a tool's arguments or result replaced, headers kept. */
 function hideDspySections(value: string, placeholder: string): string {
   const headers = [...value.matchAll(DSPY_HEADER)];
@@ -714,10 +622,22 @@ function printedTurnAt(value: string, isSerialised: boolean): number {
   return Math.min(turnAt, callAt);
 }
 
-/** Prose with the tool calls written into it as text hidden, in every spelling known here. */
-export function hideToolTurnsInText(value: string, placeholder: string): string {
-  const readers = [hidePrintedCallLists, hideDspySections, hideXmlToolBlocks, hideReactSteps];
-  const text = readers.reduce((current, hide) => hide(current, placeholder), value);
+/**
+ * Prose with the tool calls written into it as text hidden, in every spelling known here.
+ * `conversation` tells the labelled steps of all that was captured with it, where that is known.
+ */
+export function hideToolTurnsInText({
+  value,
+  placeholder,
+  conversation,
+}: {
+  value: string;
+  placeholder: string;
+  conversation?: () => ConversationSteps;
+}): string {
+  const readers = [hidePrintedCallLists, hideDspySections, hideXmlToolBlocks];
+  const unlabelled = readers.reduce((current, hide) => hide(current, placeholder), value);
+  const text = hideReactSteps({ value: unlabelled, placeholder, conversation });
   const turnAt = printedTurnAt(text, EMBEDDED_STRUCTURE.test(text));
 
   return turnAt < 0 ? text : hideFromPrintedTurn(text, turnAt, placeholder);

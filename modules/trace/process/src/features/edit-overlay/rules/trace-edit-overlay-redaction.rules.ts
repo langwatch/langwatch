@@ -1,5 +1,6 @@
 import {
   type Protections,
+  type Trace,
   TRACE_EDIT_SPAN_FIELDS,
   TRACE_EDIT_TRACE_FIELDS,
   type TraceEditOverlayPatch,
@@ -18,6 +19,7 @@ import {
 } from "../../../rules/trace-attribute-redaction.rules.ts";
 import {
   createSpanAttributeRedactor,
+  hideCustomMetadata,
   isToolCallSpan,
 } from "../../read/rules/trace-read-redaction.rules.ts";
 import { hideToolTurns, type TextPlace } from "../../read/rules/trace-tool-turn-redaction.rules.ts";
@@ -385,6 +387,29 @@ export function redactPatchForViewer({
   }
 
   return next;
+}
+
+/**
+ * A redacted correction for a read that applies it: under a hidden tools category its custom
+ * metadata names fold into the one entry captured metadata has, as a name can hold content too.
+ * The correction read on its own keeps them, since a save matches a hidden value by its name.
+ */
+export function foldCustomMetadataNames({
+  patch,
+  protections,
+}: {
+  patch: TraceEditOverlayPatch;
+  protections: Protections;
+}): TraceEditOverlayPatch {
+  const audience = hiddenCategoryAudience({ protections, category: "tools" });
+  const metadata = patch.trace?.metadata;
+  if (!audience.hidden || !metadata) return patch;
+  const folded = hideCustomMetadata({
+    metadata: metadata as Trace["metadata"],
+    placeholder: redactedPlaceholder(audience.visibleTo),
+  });
+
+  return { ...patch, trace: { ...patch.trace, metadata: folded } };
 }
 
 /**

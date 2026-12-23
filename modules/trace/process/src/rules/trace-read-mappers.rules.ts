@@ -486,7 +486,11 @@ function turnsHiddenForViewer(protections: V2Protections): {
   let stripToolCalls = false;
   const cats = protections.contentCategories;
   if (cats) {
-    if (!cats.system.canSee) roles.add("system");
+    if (!cats.system.canSee) {
+      roles.add("system");
+      // OpenAI's newer name for the system role.
+      roles.add("developer");
+    }
     if (!cats.tools.canSee) {
       roles.add("tool");
       roles.add("function");
@@ -1368,8 +1372,9 @@ function withLogToolContentHidden({
 }
 
 /**
- * Apply both visibility gates: plan teaser window and viewer permission. Pre-cutoff
- * records are gated as if no captured content were visible.
+ * Apply both visibility gates: plan teaser window and viewer permission. Pre-cutoff records are
+ * gated as if no captured content were visible, and still under the viewer's own category rules:
+ * an absent tools entry counts as visible.
  */
 export function gateTraceLogVisibility({
   row,
@@ -1383,10 +1388,15 @@ export function gateTraceLogVisibility({
   derivedAttrPrefixes: TraceDerivedAttrPrefixes;
 }): TraceLogRecordDto {
   const isBeforeCutoff = visibilityCutoffMs !== null && row.timeUnixMs < visibilityCutoffMs;
+  const { contentCategories } = protections;
   return redactTraceLogContent({
     row,
     protections: isBeforeCutoff
-      ? { canSeeCapturedInput: false, canSeeCapturedOutput: false }
+      ? {
+          canSeeCapturedInput: false,
+          canSeeCapturedOutput: false,
+          ...(contentCategories ? { contentCategories } : {}),
+        }
       : protections,
     derivedAttrPrefixes,
   });

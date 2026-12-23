@@ -97,7 +97,7 @@ export function derivePromptStudioSpan({
 
 type RedactAttributes = (attributes: Record<string, unknown>) => Record<string, unknown>;
 
-/** How this viewer reads the messages in a row's attributes: as the span detail shows them. */
+/** How this viewer reads the messages of a model's row: as the span detail shows them. */
 function messageRedactorFor({
   row,
   protections,
@@ -114,6 +114,7 @@ function messageRedactorFor({
       name: row.SpanName,
       params: row.SpanAttributes,
     }),
+    isModelStep: true,
   });
 }
 

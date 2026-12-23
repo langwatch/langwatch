@@ -1,4 +1,5 @@
 import { wordsOf } from "../../../rules/trace-tool-step.rules.ts";
+import { type ConversationSteps, readStepsInText } from "./trace-react-steps.rules.ts";
 import {
   hideToolTurnsInText,
   isEmpty,
@@ -94,7 +95,7 @@ function isMarkedText(text: string): boolean {
   if (ONE_NAME.test(text) && hasMarkWord(text)) return true;
   if (TOOL_TURN_MARKER.test(text) || PRINTED_TOOL_OBJECT.test(text)) return true;
 
-  return hideToolTurnsInText(text, "\u0000") !== text;
+  return hideToolTurnsInText({ value: text, placeholder: "\u0000" }) !== text;
 }
 
 /** The values one step below, a string's being what it parses to. Offers are not looked into. */
@@ -146,4 +147,25 @@ export function isFreeOfToolMarks(value: unknown): boolean {
 /** Whether no record in a captured value names a role, at any depth and inside its strings. */
 export function isFreeOfRoles(value: unknown): boolean {
   return holdsThroughout({ value, accepts: (item) => !isRecord(item) || !("role" in item) });
+}
+
+/**
+ * The labelled steps (ReAct) all texts of a captured value hold, at any depth and in its strings.
+ * Both halves are taken as found beyond the reading limits, so what may be a step is hidden.
+ */
+export function readConversationSteps(value: unknown): ConversationSteps {
+  const found: ConversationSteps = { asksForTool: false, reportsResult: false };
+  const isReadWhole = holdsThroughout({
+    value,
+    accepts: (item) => {
+      if (typeof item !== "string") return true;
+      const steps = readStepsInText(item);
+      found.asksForTool ||= steps.asksForTool;
+      found.reportsResult ||= steps.reportsResult;
+
+      return !(found.asksForTool && found.reportsResult);
+    },
+  });
+
+  return isReadWhole ? found : { asksForTool: true, reportsResult: true };
 }

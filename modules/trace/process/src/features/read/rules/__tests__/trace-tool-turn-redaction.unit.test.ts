@@ -1302,3 +1302,26 @@ describe("given a message on a path a supported format keeps messages on", () =>
     expect(hide(text)).toEqual(text);
   });
 });
+
+describe("given a developer message, which is OpenAI's newer system message", () => {
+  const question = { role: "user", content: "What is my balance?" };
+  const developer = { role: "developer", content: "Answer in one sentence." };
+
+  /** @scenario "A developer message stays visible like a system message" */
+  it("shows its text and its role", () => {
+    for (const value of [developer, [developer, question], { messages: [developer, question] }]) {
+      expect(hide(value)).toEqual(value);
+      expect(hide(JSON.stringify(value))).toBe(JSON.stringify(value));
+    }
+  });
+
+  /** @scenario "A developer message stays visible like a system message" */
+  it("still hides a tool call printed in it", () => {
+    const content = `Answer in one sentence.\nAction: lookup\nAction Input: ${SECRET}`;
+
+    expect(hide([{ ...developer, content }, question])).toEqual([
+      { ...developer, content: `Answer in one sentence.\nAction: lookup\nAction Input: ${P}` },
+      question,
+    ]);
+  });
+});

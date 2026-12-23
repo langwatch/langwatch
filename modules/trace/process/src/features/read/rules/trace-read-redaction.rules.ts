@@ -805,6 +805,9 @@ export function applyTraceProtections(trace: Trace, protections: Protections): T
   const toolsAudience = hiddenCategoryAudience({ protections, category: "tools" });
   const spans = trace.spans?.map((span) => applySpanProtections({ span, protections, redactions }));
   const content = protectedContent({ trace, protections, redactions, shownSpans: spans });
+  const isPastWindow =
+    protections.visibilityCutoffMs != null &&
+    trace.timestamps.started_at < protections.visibilityCutoffMs;
   const transformed = {
     ...trace,
     ...content,
@@ -836,20 +839,82 @@ export function applyTraceProtections(trace: Trace, protections: Protections): T
 
   // Spans were already age-checked and teased individually, so they are held out of the
   // trace-level teaser pass rather than teased twice; that pass stamps the redacted flag.
-  if (
-    protections.visibilityCutoffMs !== null &&
-    protections.visibilityCutoffMs !== undefined &&
-    trace.timestamps.started_at < protections.visibilityCutoffMs
-  ) {
-    const { spans: _spans, ...traceWithoutSpans } = transformed;
+  const { spans: _spans, ...traceWithoutSpans } = transformed;
+  const read = isPastWindow
+    ? { ...redactTraceContent({ ...traceWithoutSpans, spans: [] }), spans }
+    : transformed;
+  if (toolsAudience.hidden) keepUnprovenText({ read, captured: trace, protections, isPastWindow });
 
-    return {
-      ...redactTraceContent({ ...traceWithoutSpans, spans: [] }),
-      spans,
-    };
+  return read;
+}
+
+/** One side of a trace's text no step showed yet: the text to find, and how it then reads. */
+type UnprovenText = { captured: string; shown: { value: string } };
+type UnprovenTexts = Partial<Record<"input" | "output", UnprovenText>>;
+
+/**
+ * The text a protected trace hides only because none of its spans shows it, for a later join to
+ * prove. Held beside the trace, never on it, so no answer can carry it out; a copy has none.
+ */
+const unprovenTexts = new WeakMap<Trace, UnprovenTexts>();
+
+function keepUnprovenText({
+  read,
+  captured,
+  protections,
+  isPastWindow,
+}: {
+  read: Trace;
+  captured: Trace;
+  protections: Protections;
+  isPastWindow: boolean;
+}): void {
+  const teased = isPastWindow ? redactTraceContent({ ...captured, spans: [] }) : captured;
+  const texts: UnprovenTexts = {};
+  const canSee = {
+    input: protections.canSeeCapturedInput === true,
+    output: protections.canSeeCapturedOutput === true,
+  };
+  for (const side of ["input", "output"] as const) {
+    const text = captured[side]?.value;
+    const shown = teased[side];
+    if (!canSee[side] || !shown || typeof text !== "string") continue;
+    texts[side] = { captured: text, shown };
+  }
+  unprovenTexts.set(read, texts);
+}
+
+/** Hands what `from` keeps for a later join to `to`, a copy of the same protected trace. */
+export function carryUnprovenText<T extends Trace>({ from, to }: { from: Trace; to: T }): T {
+  const texts = unprovenTexts.get(from);
+  if (texts) unprovenTexts.set(to, texts);
+
+  return to;
+}
+
+/**
+ * A protected trace with the spans a log join added content to, themselves protected again. Its
+ * input or output shows where one of those spans now shows the same text, and only there.
+ */
+export function traceWithJoinedSpans({
+  trace,
+  spans,
+}: {
+  trace: Trace;
+  spans: Trace["spans"];
+}): Trace {
+  const joined: Trace = { ...trace, spans };
+  const texts = unprovenTexts.get(trace);
+  if (!texts) return joined;
+  const shownTexts = shownTextsIn(
+    (spans ?? []).flatMap((span) => [span.input?.value, span.output?.value]),
+  );
+  for (const side of ["input", "output"] as const) {
+    const text = texts[side];
+    if (text && shownTexts.has(text.captured)) joined[side] = text.shown;
   }
 
-  return transformed;
+  return joined;
 }
 
 /**
@@ -954,7 +1019,7 @@ function isKnownSafeMetadata({ key, value }: { key: string; value: unknown }): b
 }
 
 /** Metadata with LangWatch's own fields left, and every custom one behind a single entry. */
-function hideCustomMetadata({
+export function hideCustomMetadata({
   metadata,
   placeholder,
 }: {

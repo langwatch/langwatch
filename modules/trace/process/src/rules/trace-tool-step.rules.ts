@@ -4,8 +4,15 @@ import { isPlainObject } from "./trace-attribute-redaction.rules.ts";
 
 /** Between two words of a key: a dot, a space where any other separator was, or nothing. */
 const GAP = String.raw`(?: \. | )?`;
-const ONE_TOOL = "(?:mcp ?)?(?:tool|function)";
 const ONE_CALL = `${GAP}(?:call|use|invocation|execution)`;
+/**
+ * A tool, or the call of one: `mcp_tool`, `function_tool`, `tool_call.function`, `function_call`.
+ * A `function` alone is any function a step may be about, such as a cloud function's own name.
+ */
+const ONE_TOOL = [
+  `(?:(?:(?:mcp|function) ?)?tool(?:${ONE_CALL})?|function${ONE_CALL})`,
+  `(?:${GAP}function)?`,
+].join("");
 const DETAILS = [
   "name|id|type|kind|title|description|parameters?|params|arguments?|args|kwargs",
   "input|output|result|response|content|schema|json",
@@ -13,15 +20,13 @@ const DETAILS = [
 const ONE_DETAIL = String.raw`${GAP}(?:${DETAILS})(?: (?:json|schema|\d+))*`;
 
 /** A key that is the tool or its call itself: `tool`, `gen_ai.tool.call`, `mcp_tool`. */
-const TOOL_KEY = new RegExp(String.raw`(?<=^| \. )${ONE_TOOL}(?:${ONE_CALL})?$`);
+const TOOL_KEY = new RegExp(String.raw`(?<=^| \. )${ONE_TOOL}$`);
 
 /**
  * A key for one detail of the tool or its call: `tool.name`, `toolCallId`, `tool_args_0`. Nothing
  * else may follow in its segment, so `tool_input_tokens` and `tool_call_count` are none.
  */
-const TOOL_DETAIL_KEY = new RegExp(
-  String.raw`(?:^| )${ONE_TOOL}(?:${ONE_CALL})?${ONE_DETAIL}(?= \. |$)`,
-);
+const TOOL_DETAIL_KEY = new RegExp(String.raw`(?:^| )${ONE_TOOL}${ONE_DETAIL}(?= \. |$)`);
 
 /**
  * What comes before a tool that did not run here: one that was chosen, one in a list, offered or in
@@ -33,12 +38,8 @@ const NOT_RUN_HERE = new RegExp(
   String.raw`(?:^| )(?:choice|(?:${LISTS}) \. \d+|(?:${DESCRIBES}) \.)(?: |$)`,
 );
 
-/**
- * Keys spelt like a tool's on ordinary steps: OpenTelemetry's source location, OpenInference's
- * call a model asked for, and the name Vercel AI's telemetry gives any step.
- */
-const ORDINARY_KEY =
-  /^(?:code \. function|llm \. function call)(?: |$)|(?:^| )telemetry \. function id$/;
+/** OpenInference's key for the call a model asked for, which is spelt like a tool step's own. */
+const ORDINARY_KEY = /^llm \. function call(?: |$)/;
 
 /** A key saying what a step did. An error's type can name a tool the model only asked for. */
 const KIND_KEY = /(?:^| )(?:type|kind|operation|method|(?:operation|method)(?: \.)? (?:name|id))$/;
@@ -97,9 +98,20 @@ const REQUEST_CONTENT_KEYS: readonly string[] = [
   "llm.prompt_template.variables",
 ];
 
-const UNREAD_KEYS: readonly string[] = [...CONVERSATION_KEYS, ...REQUEST_CONTENT_KEYS];
+/** Where customers put values of their own, under names they choose. */
+const CUSTOM_METADATA_KEYS: readonly string[] = [
+  "metadata",
+  "langwatch.metadata",
+  "ai.telemetry.metadata",
+];
 
-/** Whether a key holds what was said to or offered a model, and so nothing about the step. */
+const UNREAD_KEYS: readonly string[] = [
+  ...CONVERSATION_KEYS,
+  ...REQUEST_CONTENT_KEYS,
+  ...CUSTOM_METADATA_KEYS,
+];
+
+/** Whether a key holds a conversation, an offer or custom metadata: nothing about the step. */
 const isUnread = (path: string): boolean =>
   UNREAD_KEYS.some((key) => path === key || path.startsWith(`${key}.`));
 
@@ -184,7 +196,7 @@ const toolStepAttributes = new WeakSet<object>();
 /**
  * Whether attributes, flat or nested, are a tool step's: by kind, or by naming the one tool it ran
  * or a detail of that call, under any prefix. Tools offered or chosen, counts, calls in messages,
- * and names in a schema or a prompt's variables are none.
+ * and names in a schema, a prompt's variables or custom metadata are none.
  */
 export function declaresToolStep(attributes: unknown): boolean {
   if (!isPlainObject(attributes)) return false;

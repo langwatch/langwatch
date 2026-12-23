@@ -149,7 +149,8 @@ export class TraceDrawerReadService {
 
   /**
    * The trace's own spans as this viewer reads them, to check the header's text against. Read only
-   * for a viewer who cannot see tool calls; none when the read fails or may be cut short.
+   * for a viewer who cannot see tool calls; none when the read fails or may be cut short. A coding
+   * agent's text is joined from its log records before the protections run, as the step list does.
    */
   async #stepsShownBeside({
     header,
@@ -172,9 +173,14 @@ export class TraceDrawerReadService {
         limit: MAX_DERIVATION_SPANS,
       });
       if (spans.length >= MAX_DERIVATION_SPANS) return [];
-      const ownSpans = spans.filter((span) => !span.ownerProjectId);
+      const joinedSpans = await reads.enrichSpansFromCodingAgentLogs({
+        projectId: ownProjectIdReadBy(authorization),
+        traceId: header.traceId,
+        spans: spans.filter((span) => !span.ownerProjectId),
+        occurredAtMs: header.timestamp,
+      });
 
-      return mapSpansToDetailDtos({ spans: ownSpans, protections, ports: mappers });
+      return mapSpansToDetailDtos({ spans: joinedSpans, protections, ports: mappers });
     } catch (error) {
       this.#logger.warn(
         { error, traceId: header.traceId },

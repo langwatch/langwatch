@@ -378,6 +378,44 @@ describe("redactV2Content", () => {
     });
   });
 
+  describe("given a conversation with a developer message", () => {
+    const messages = [
+      { role: "developer", content: "secret instructions" },
+      { role: "user", content: "hi" },
+    ];
+    const conversation = JSON.stringify(messages);
+    const readWithSystem = (system: CategoryVisibility) =>
+      redactV2Content(
+        {
+          input: conversation,
+          params: { gen_ai: { input: { messages } } },
+          attributes: { "gen_ai.input.messages": conversation },
+        },
+        {
+          canSeeCapturedInput: true,
+          canSeeCapturedOutput: true,
+          contentCategories: cats({ system }),
+        },
+      );
+
+    /** @scenario "A developer message is hidden with the system instructions" */
+    it("hides it from a viewer who cannot see system instructions", () => {
+      const out = readWithSystem(restricted("Admins"));
+
+      expect(JSON.parse(out.input!)).toEqual([{ role: "user", content: "hi" }]);
+      expect(JSON.stringify(out)).not.toContain("secret instructions");
+    });
+
+    /** @scenario "A developer message is hidden with the system instructions" */
+    it("shows it to a viewer who can see system instructions", () => {
+      const out = readWithSystem(visible);
+
+      expect(out.input).toBe(conversation);
+      expect(out.params).toEqual({ gen_ai: { input: { messages } } });
+      expect(out.attributes).toEqual({ "gen_ai.input.messages": conversation });
+    });
+  });
+
   describe("given tool calls are restricted from the viewer", () => {
     /** @scenario Tool calls restricted to a group are visible to that group and hidden from others */
     it("hides a trace's conversation whole, naming who can read it", () => {
@@ -931,6 +969,31 @@ describe("gateTraceLogVisibility", () => {
       );
 
       expect(out.bodyVisibleTo).toBeNull();
+    });
+
+    /** @scenario "Tool content on log records older than the plan's window stays hidden" */
+    it("hides a tool run's key that is on no list from a viewer who cannot see tool calls", () => {
+      const toolRun = logRow(
+        { "event.name": "tool_result", tool_name: "Bash", command: "cat acct-4471" },
+        CUTOFF - 1,
+      );
+      const hidden = { ...full, contentCategories: cats({ tools: restricted("Admins") }) };
+
+      const out = gateTraceLogVisibility(toolRun, hidden, CUTOFF);
+
+      expect(out.attributes).toMatchObject({
+        "event.name": "tool_result",
+        tool_name: "Bash",
+        command: "[REDACTED] (visible to Admins)",
+      });
+    });
+
+    /** @scenario "Tool content on log records older than the plan's window stays hidden" */
+    it("shows that key to a viewer who can see tool calls", () => {
+      const toolRun = logRow({ "event.name": "tool_result", command: "ls" }, CUTOFF - 1);
+      const allowed = { ...full, contentCategories: cats() };
+
+      expect(gateTraceLogVisibility(toolRun, allowed, CUTOFF).attributes.command).toBe("ls");
     });
 
     it("keeps a stale cost anchor's metadata (no content body to withhold)", () => {

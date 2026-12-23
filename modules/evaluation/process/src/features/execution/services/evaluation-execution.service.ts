@@ -29,8 +29,8 @@ import type { Trace, TraceApi } from "@langwatch/trace-contract";
 import type { EvaluationRunRepository } from "../../../repositories/evaluation.repository.ts";
 import { maxCausalityDepthOfSpans } from "../../../rules/evaluation-causality.rules.ts";
 import { executionResultOf } from "../../../rules/evaluation-execution-result.rules.ts";
-import { traceSystemInstructionsOf } from "../../../rules/evaluation-prompt-cache.rules.ts";
 import {
+  HIDDEN_CONTENT_SKIP_DETAILS,
   INTERNAL_PROTECTIONS,
   type ReadProtections,
 } from "../../../rules/evaluation-read-protections.rules.ts";
@@ -60,6 +60,7 @@ import type {
   EvaluationMonitorRun,
 } from "./evaluation-monitor-judgments.service.ts";
 import { EvaluationPiiModelService } from "./evaluation-pii-model.service.ts";
+import { EvaluationReaderAccessService } from "./evaluation-reader-access.service.ts";
 import type { EvaluationSpanDigestService } from "./evaluation-span-digest.service.ts";
 import { EvaluationTraceLoadingService } from "./evaluation-trace-loading.service.ts";
 
@@ -212,6 +213,7 @@ export class EvaluationExecutionService {
   private readonly piiModel: EvaluationPiiModelService;
   private readonly langevalsRun: EvaluationLangevalsRunService;
   private readonly traceLoading: EvaluationTraceLoadingService;
+  private readonly readerAccess: EvaluationReaderAccessService;
 
   private constructor(private readonly deps: EvaluationExecutionDeps) {
     this.evaluationData = EvaluationDataService.create(deps);
@@ -220,6 +222,7 @@ export class EvaluationExecutionService {
     this.piiModel = EvaluationPiiModelService.create(deps);
     this.langevalsRun = EvaluationLangevalsRunService.create(deps);
     this.traceLoading = EvaluationTraceLoadingService.create(deps);
+    this.readerAccess = EvaluationReaderAccessService.create({ traceLoading: this.traceLoading });
   }
 
   /** The command carries its mappings as JSON; the engine reads them parsed. */
@@ -268,8 +271,8 @@ export class EvaluationExecutionService {
     const built = await this.buildInputs(params).catch(skippedForEmptyField);
     if (built.kind === "skipped") return built;
     const droppedCategories = built.trace.privacy?.droppedCategories ?? [];
-    const systemInstructions = traceSystemInstructionsOf(built.trace.spans);
-    return { kind: "built", data: built.data, droppedCategories, systemInstructions };
+    const { data, systemInstructions } = built;
+    return { kind: "built", data, droppedCategories, systemInstructions };
   }
 
   private async scoreTrace(params: TraceEvaluationParams): Promise<ScoredTrace> {
@@ -340,22 +343,31 @@ export class EvaluationExecutionService {
 
     const normalizedSettings = settings && typeof settings === "object" ? settings : undefined;
 
-    const data = await this.evaluationData.buildDataForEvaluation({
-      evaluatorType,
+    const read = await this.readerAccess.readInputs({
       trace,
-      mappings,
-      variables: params.variables,
-      upstream: params.upstream,
-      isThreadLevel,
       projectId,
       protections,
-      renderBudgetTokens: evaluationRenderBudget({ settings: normalizedSettings }),
+      build: (reading) =>
+        this.evaluationData.buildDataForEvaluation({
+          ...reading,
+          evaluatorType,
+          mappings,
+          variables: params.variables,
+          upstream: params.upstream,
+          isThreadLevel,
+          projectId,
+          renderBudgetTokens: evaluationRenderBudget({ settings: normalizedSettings }),
+        }),
     });
+    if (read.kind === "hidden") {
+      return { kind: "skipped" as const, details: HIDDEN_CONTENT_SKIP_DETAILS };
+    }
 
     return {
       kind: "built" as const,
       trace,
-      data,
+      data: read.data,
+      systemInstructions: read.systemInstructions,
       isThreadLevel,
       evaluationThreadId,
       settings: normalizedSettings,

@@ -5,10 +5,14 @@
 import type { CategoryVisibility, Protections } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
+import { createTestSpan } from "../../../../eventing/__tests__/trace-summary-test.fixtures.ts";
+import { traceReadMapperPorts } from "../../../../rules/trace-read-mapper-ports.rules.ts";
+import { mapSpansToDetailDtos } from "../../../../rules/trace-read-mappers.rules.ts";
 import {
   derivePromptStudioSpan,
   type PromptStudioSpanRow,
 } from "../trace-legacy-prompt-studio-span.rules.ts";
+import { mapNormalizedSpanToSpan } from "../trace-legacy-span-mapping.rules.ts";
 
 const RESULT = "balance 9120 on account 4471";
 const PLACEHOLDER = "[REDACTED] (visible to Admins)";
@@ -270,5 +274,75 @@ describe.each(["gen_ai.tool.name", "acme.tool.name"])("given a model call with %
     it("returns them as captured", () => {
       expect(JSON.stringify(open({ rows, tools: visible }))).toContain(RESULT);
     });
+  });
+});
+
+type Turn = { role: string; content: string };
+
+/** The texts of one conversation as each read shows them to a viewer who cannot see tool calls. */
+function readBoth(conversation: Turn[]): { studio: string[]; detail: string[] } {
+  const attributes = { ...LLM, "gen_ai.input.messages": JSON.stringify(conversation) };
+  const [detail] = mapSpansToDetailDtos({
+    spans: [mapNormalizedSpanToSpan(createTestSpan({ spanAttributes: attributes }))],
+    protections: protectionsFor(hidden),
+    ports: traceReadMapperPorts,
+  });
+  const params = detail?.params as { gen_ai: { input: { messages: string } } };
+  const shown = JSON.parse(params.gen_ai.input.messages) as Turn[];
+  const studio = open({ rows: [row({ spanId: "call", attributes })], tools: hidden });
+
+  return {
+    studio: (studio?.messages ?? []).map(({ content }) => String(content)),
+    detail: shown.map(({ content }) => content),
+  };
+}
+
+describe("given a model call opened as a step and in the prompt studio", () => {
+  const question = { role: "user", content: "what is my balance?" };
+  const jsonAnswer = { role: "assistant", content: '{"city":"Paris"}' };
+
+  /** @scenario "The prompt studio shows each message as the opened step does" */
+  it("shows an assistant's JSON answer in both", () => {
+    const { studio, detail } = readBoth([question, jsonAnswer]);
+
+    expect(studio).toEqual([question.content, jsonAnswer.content]);
+    expect(studio).toEqual(detail);
+  });
+
+  /** @scenario "The prompt studio shows each message as the opened step does" */
+  it("hides JSON a user message sends back beside another message's tool call", () => {
+    const call = { content: "One moment.", tool_calls: [{ id: "c1", name: "lookup" }] };
+    const { studio, detail } = readBoth([
+      question,
+      { role: "assistant", ...call },
+      { role: "user", content: '{"answer":"9120"}' },
+    ]);
+
+    expect(studio).toEqual([question.content, "One moment.", PLACEHOLDER]);
+    expect(studio).toEqual(detail);
+  });
+
+  /** @scenario "The prompt studio shows each message as the opened step does" */
+  it("shows the same JSON in both where no message holds a tool's mark", () => {
+    const { studio, detail } = readBoth([question, { role: "user", content: '{"answer":"9120"}' }]);
+
+    expect(studio).toEqual([question.content, '{"answer":"9120"}']);
+    expect(studio).toEqual(detail);
+  });
+
+  /** @scenario "A labelled tool result in a message of its own is hidden" */
+  it("hides a labelled result whose call is in another message", () => {
+    const { studio, detail } = readBoth([
+      question,
+      { role: "assistant", content: "Thought: I need it.\nAction: lookup\nAction Input: 4471" },
+      { role: "user", content: `Observation: ${RESULT}` },
+    ]);
+
+    expect(studio).toEqual([
+      question.content,
+      `Thought: I need it.\nAction: lookup\nAction Input: ${PLACEHOLDER}`,
+      `Observation: ${PLACEHOLDER}`,
+    ]);
+    expect(studio).toEqual(detail);
   });
 });

@@ -294,6 +294,20 @@ Scenario: A failed group membership read hides group-restricted trace content
     Then the question and the answer are visible to "dave" on the step and on the opened trace
 
   @unit
+  Scenario: A developer message stays visible like a system message
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads a conversation with a message of OpenAI's "developer" role
+    Then its text and its role are visible to "dave", as a system message's are
+    And a tool call printed in it still reads the placeholder
+
+  @unit
+  Scenario: A developer message is hidden with the system instructions
+    Given a conversation with a message of OpenAI's "developer" role
+    When a viewer who cannot see system instructions reads it
+    Then the developer message is left out, in the input and in the attributes that carry it
+    And a viewer who can see system instructions reads it as captured
+
+  @unit
   Scenario: Passages a tool retrieved are hidden
     Given "dave" cannot see tool calls, which are restricted to "Admins"
     When "dave" opens a tool call that retrieved passages of plain text
@@ -384,6 +398,7 @@ Scenario: A failed group membership read hides group-restricted trace content
     When "dave" reads a step that lists the tools offered to a model, its choice of one, how many it called, messages that hold calls, or a tool's word in its answer format, schema or prompt variables
     Then its question and answer are still visible to "dave"
     And so are those of a step with the word "tool" in its own name, or in a key that describes no tool
+    And so are those of a step that names a function, such as "aws.lambda.function_name", or a tool in its custom metadata
 
   @unit
   Scenario: A step's tool mark is not lost on the way to a reader
@@ -516,6 +531,23 @@ Scenario: A failed group membership read hides group-restricted trace content
     And so it is on the step, on the opened trace and on its share page
     And a viewer who can see tool calls, or anyone on a project without a rule, reads the answer as captured
 
+  # LlamaIndex's agent sends each result as a user message of its own, which has only one label.
+  @unit
+  Scenario: A labelled tool result in a message of its own is hidden
+    Given "dave" cannot see tool calls
+    When "dave" reads a conversation in which one message asks for a tool in labelled steps
+    Then everything after an "Observation" label that opens a line of any other message reads the placeholder
+    And so does the input of an action whose result is in another message
+    And so it is in the input, the output, the attributes and in the prompt studio
+    And a report with an "Observation" label stays visible where no message asks for a tool so, even beside a to-do list
+
+  @unit
+  Scenario: An action that holds its own arguments is hidden without a result
+    Given "dave" cannot see tool calls
+    When "dave" reads an answer that stops at an "Action" label with a name and its arguments in brackets, numbered or not
+    Then the action reads the placeholder and the thought before it is still visible to "dave"
+    And a to-do list with "Action" labels is left as written
+
   @unit
   Scenario: A JSON text that repeats a key shows only the value that was checked
     Given "dave" cannot see tool calls
@@ -623,6 +655,13 @@ Scenario: A failed group membership read hides group-restricted trace content
     And an error's text and any other field not known to be safe are hidden
 
   @unit
+  Scenario: Tool content on log records older than the plan's window stays hidden
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" opens a coding-agent trace whose log records are older than the plan's visibility window
+    Then a tool run's fields not known to be safe read "[REDACTED] (visible to Admins)", as on a recent record
+    And a viewer who can see tool calls still reads them
+
+  @unit
   Scenario: Hidden tool calls are redacted on every V2 read
     Given "dave" can see input and output but not tool calls, which are restricted to "Admins"
     When "dave" reads a span whose conversation and attributes carry tool calls and tool results
@@ -709,11 +748,36 @@ Scenario: A failed group membership read hides group-restricted trace content
     And corrected custom fields read it too, while corrected labels are still visible to "dave"
     And a viewer who can see tool calls reads the correction as saved
 
+  # The correction read on its own keeps the names, so that a save can put back what was hidden.
+  @unit
+  Scenario: A corrected custom field's name is hidden where the correction is applied
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads a trace with a correction to its custom metadata applied
+    Then the corrected custom fields read as the one "[REDACTED]" entry captured ones do
+    And corrected labels are still visible to "dave"
+    And a viewer who can see tool calls reads every corrected field as saved
+
   @unit
   Scenario: Content joined from coding-agent logs passes the same protections
     Given "dave" cannot see captured input or tool calls
     When "dave" reads a coding-agent trace whose span content is joined from its log records
     Then the joined content is redacted exactly as captured content would be
+
+  # Claude Code keeps its question and answer in log records, joined onto the spans at read time.
+  @unit
+  Scenario: A coding agent's trace shows its text over REST where a joined span shows it
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads over REST a stored Claude Code trace with its spans, alone, by conversation or in a list
+    Then the trace's question and answer are visible to "dave", as they are on the joined span
+    And the trace's log records are read once for it
+
+  @unit
+  Scenario: Joined text a span hides stays hidden on the trace
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" opens a coding-agent trace whose joined span is a tool call, or whose logs hold no text
+    Then the trace's input and output read "[REDACTED] (visible to Admins)"
+    And a side "dave" may not see at all stays hidden, whatever the joined spans show
+    And a trace older than the plan's window shows only the preview of its own text
 
   # The plan's preview is cut from what the trace itself stored, before the join.
   @unit
@@ -834,6 +898,13 @@ Scenario: A failed group membership read hides group-restricted trace content
     When "dave" opens a model call with a message that only its type or its tool call id ties to a tool
     Then that message's content reads "[REDACTED] (visible to Admins)"
     And the conversation keeps the messages and roles it has for a viewer who can see tool calls
+
+  @unit
+  Scenario: The prompt studio shows each message as the opened step does
+    Given "dave" may read input and output but not tool calls, which are restricted to "Admins"
+    When "dave" opens the same model call as a step and in the prompt studio
+    Then each message reads the same in both, judged by the whole conversation it is in
+    And an assistant's JSON answer is visible in both, unless the conversation holds a tool's mark
 
   @unit
   Scenario: The prompt-studio span read withholds the conversation from a viewer who cannot read it
