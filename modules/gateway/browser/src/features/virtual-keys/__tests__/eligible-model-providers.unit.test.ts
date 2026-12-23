@@ -166,6 +166,20 @@ describe("resolveEligible", () => {
     });
   });
 
+  describe("when the provider lists a model it has shut down", () => {
+    /** @scenario A virtual key's provider does not count a model that was shut down */
+    it("leaves that model out of the count and the example model", () => {
+      const [row] = resolveEligible({
+        scopes: keyAtProject,
+        providers: [{ ...orgProvider, models: ["gpt-5", "gpt-6-luna"] }],
+        hierarchy,
+      });
+
+      expect(row?.modelCount).toBe(1);
+      expect(row?.defaultModel).not.toBe("openai/gpt-5");
+    });
+  });
+
   describe("when the provider is attached at every tier the key reaches", () => {
     /** @scenario A provider reachable through several tiers is attributed to the broadest one */
     it("attributes it to the broadest tier", () => {

@@ -33,7 +33,7 @@ Feature: Model pickers offer only ids a call can name
   Scenario: A model its provider shut down is not offered
     Given OpenAI shut GPT-5 down on 11 December 2026
     When the model picker options are built after that day
-    Then GPT-5 is not offered by any OpenAI picker, list of models or suggestion
+    Then GPT-5 is not offered by any OpenAI picker or suggestion
     And its price is still in the catalogue
 
   @unit
@@ -74,6 +74,27 @@ Feature: Model pickers offer only ids a call can name
     When the Default models table is shown
     Then GPT-5 is marked "Model no longer offered"
     And it is not marked where an admin added GPT-5 as a custom model
+
+  @unit
+  Scenario: A virtual key's provider does not count a model that was shut down
+    Given an OpenAI provider that lists GPT-5 and GPT-6 Luna
+    When the providers a virtual key can use are resolved
+    Then the provider counts one model
+    And the key's example call does not name GPT-5
+
+  @integration
+  Scenario: A new virtual key cannot be limited to a model that was shut down
+    Given an OpenAI provider that lists GPT-5 and GPT-6 Luna
+    When the models of that provider are opened on a key with no model limit
+    Then GPT-6 Luna is listed
+    And GPT-5 is not
+
+  @integration
+  Scenario: A virtual key already limited to a model that was shut down can drop it
+    Given a virtual key limited to GPT-5 before OpenAI shut it down
+    When the models of its OpenAI provider are opened
+    Then GPT-5 is listed and ticked
+    And unticking it takes it off the key
 
   @unit
   Scenario: A custom model an admin added is offered whatever its shutdown date
