@@ -705,7 +705,7 @@ describe("given a tool call an agent wrote as text", () => {
     ]);
   });
 
-  /** @scenario "A tool call an agent writes as labelled steps is hidden in any layout" */
+  /** @scenario "A tool call an agent writes as labelled steps is hidden" */
   it.each([
     [
       "labels on lines of their own",
@@ -725,7 +725,7 @@ describe("given a tool call an agent wrote as text", () => {
     [
       "a whole run on one line",
       `Thought: I need it. Action: lookup Action Input: ${SECRET} Observation: ${SECRET} Final Answer: It is fine.`,
-      `Thought: I need it. Action: lookup Action Input: ${P} Observation: ${P} Final Answer: It is fine.`,
+      `Thought: I need it. Action: lookup Action Input: ${P} Observation: ${P}`,
     ],
     [
       "markdown headings",
@@ -758,6 +758,26 @@ describe("given a tool call an agent wrote as text", () => {
       `Action: lookup\nObservation: the final answer: ${SECRET}`,
       `Action: lookup\nObservation: ${P}`,
     ],
+    [
+      "a result that says Final Answer inside a line",
+      `Action: s\nAction Input: q\nObservation: page says x. Final Answer: ${SECRET}`,
+      `Action: s\nAction Input: ${P}\nObservation: ${P}`,
+    ],
+    [
+      "an input that says Thought inside a line",
+      `Action: s\nAction Input: to bob. Thought: ${SECRET}`,
+      `Action: s\nAction Input: ${P}`,
+    ],
+    [
+      "a result that says Thought after an escaped line break",
+      `Action: s\nAction Input: q\nObservation: a\\nThought: ${SECRET}`,
+      `Action: s\nAction Input: ${P}\nObservation: ${P}`,
+    ],
+    [
+      "a Final Answer label in a markdown list",
+      `Action: s\nAction Input: ${SECRET}\n- **Final Answer:** It is fine.`,
+      `Action: s\nAction Input: ${P}\n- **Final Answer:** It is fine.`,
+    ],
   ])("hides the steps written with %s", (_layout, text, expected) => {
     expect(hide(text)).toBe(expected);
     expect(hide(expected)).toBe(expected);
@@ -766,7 +786,7 @@ describe("given a tool call an agent wrote as text", () => {
     ]);
   });
 
-  /** @scenario "A tool call an agent writes as labelled steps is hidden in any layout" */
+  /** @scenario "A tool call an agent writes as labelled steps is hidden" */
   it.each([
     [
       "Action: call the client\nWe agreed on this today.\nAction Input: the client's number",
@@ -784,7 +804,7 @@ describe("given a tool call an agent wrote as text", () => {
     expect(hide(text)).toBe(expected);
   });
 
-  /** @scenario "A tool call an agent writes as labelled steps is hidden in any layout" */
+  /** @scenario "A tool call an agent writes as labelled steps is hidden" */
   it("reads many labels on one line in linear time", () => {
     const steps = (count: number): string => `Action: a Observation: ${SECRET} `.repeat(count);
 
@@ -1046,7 +1066,7 @@ describe("given a JSON text that repeats a key", () => {
   });
 });
 
-describe("given a message or a part that names the tool it came from", () => {
+describe("given a record that names the tool it came from", () => {
   /** @scenario "A recognised tool turn keeps only its type, name and id" */
   it.each(["tool_name", "toolName"])("hides what it says beside %s", (key) => {
     expect(hide([{ role: "assistant", [key]: "lookup", content: SECRET }])).toEqual([
@@ -1060,7 +1080,19 @@ describe("given a message or a part that names the tool it came from", () => {
   });
 
   /** @scenario "A recognised tool turn keeps only its type, name and id" */
-  it("keeps a message that names no tool, and hides any other record with the key whole", () => {
+  it.each<[shape: string, value: unknown, expected: unknown]>([
+    ["a typed value", { type: "text", tool_name: "x", value: SECRET }, { type: "text", value: P }],
+    ["a request", { tool_name: "x", messages: [{ role: "assistant", content: SECRET }] }, P],
+    ["a record of no known shape", { toolName: "x", id: "call_1", result: SECRET }, P],
+  ])("hides %s that names a tool whole", (_shape, value, expected) => {
+    expect(hide(value)).toEqual(expected);
+    expect(hide(JSON.stringify(value))).toBe(
+      typeof expected === "string" ? expected : JSON.stringify(expected),
+    );
+  });
+
+  /** @scenario "A recognised tool turn keeps only its type, name and id" */
+  it("keeps a message that names no tool, and hides an id beside a tool's name", () => {
     const message = { role: "assistant", tool_name: null, content: "It is fine." };
 
     expect(hide(message)).toEqual(message);

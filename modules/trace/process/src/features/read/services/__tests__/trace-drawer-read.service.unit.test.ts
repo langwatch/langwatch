@@ -416,7 +416,7 @@ describe("the drawer's views of a braided trace", () => {
     describe.each(STEP_LAYOUTS)("and a step's answer holds tool steps with %s", (_layout, text) => {
       const answered = step({ output: { type: "text", value: text } });
 
-      /** @scenario "A tool call an agent writes as labelled steps is hidden in any layout" */
+      /** @scenario "A tool call an agent writes as labelled steps is hidden" */
       it("hides them from an outsider on the step and the header", async () => {
         const { reads, service, view } = drawer({ reader: withTools(false) });
         reads.readTraceSummary.mockResolvedValueOnce(summaryOf({ output: text }));
@@ -429,7 +429,7 @@ describe("the drawer's views of a braided trace", () => {
         expect(JSON.stringify([header, spans])).not.toContain("4471");
       });
 
-      /** @scenario "A tool call an agent writes as labelled steps is hidden in any layout" */
+      /** @scenario "A tool call an agent writes as labelled steps is hidden" */
       it.each<[string, Protections]>([
         ["a tools viewer", withTools(true)],
         ["anyone on a project without a rule", { ...readerSees, canSeeCapturedOutput: true }],

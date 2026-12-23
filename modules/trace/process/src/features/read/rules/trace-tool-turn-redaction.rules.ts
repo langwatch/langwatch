@@ -26,7 +26,7 @@ const TOOL_TURN_LINK_KEYS: readonly string[] = [
   "toolUseId",
 ];
 
-/** Keys naming the tool whose result a message or one of its parts holds; elsewhere, any data. */
+/** Keys naming the tool a message or one of its parts came from; elsewhere they can be data. */
 const TOOL_NAME_KEYS: readonly string[] = ["tool_name", "toolName"];
 
 /** What tells a tool's `call_id` from a phone call's, which can carry a `result` as well. */
@@ -448,8 +448,9 @@ interface StepLabel {
 }
 
 /**
- * The ReAct labels of a text. One after a word counts only behind another label on its line, and
- * a spoken one inside a line only with a capital, as a tool's result can say "final answer:" too.
+ * The ReAct labels of a text. One after a word counts only behind another label on its line. A
+ * spoken one counts only at the start of a real line: a tool's input or result can hold the words
+ * inside a line or after an escaped line break, and what follows would then be shown.
  */
 function readStepLabels(value: string): StepLabel[] {
   const labels: StepLabel[] = [];
@@ -464,7 +465,7 @@ function readStepLabels(value: string): StepLabel[] {
     previousEnd = end;
     const isHeading =
       !opensLine && !followsLabel && ENDS_IN_WORD.test(value.slice(Math.max(0, start - 20), start));
-    const isQuotedWords = kind === "spoken" && !opensLine && !/^\p{Lu}/u.test(groups.spoken ?? "");
+    const isQuotedWords = kind === "spoken" && !(opensLine && value[start - 1] === "\n");
     if (kind && !isHeading && !isQuotedWords) labels.push({ kind, opensLine, start, end });
   }
 
@@ -488,8 +489,8 @@ function isShownAfterLabel({ kind, body }: { kind: StepLabel["kind"]; body: stri
 
 /**
  * The text with its ReAct steps hidden: from the first tool label on, only labels, one-word tool
- * names and what follows a Thought or Final Answer label stay. An `Action:` or `Observation:`
- * with no other tool label in the text is prose, such as a to-do list or a report.
+ * names and what follows a Thought or Final Answer label that opens a line stay. An `Action:` or
+ * `Observation:` with no other tool label in the text is prose, such as a to-do list or a report.
  */
 function hideReactSteps(value: string, placeholder: string): string {
   const labels = readStepLabels(value);
@@ -700,17 +701,9 @@ function isMessageAt({ record, place }: { record: JsonRecord; place: Place }): b
   return MESSAGE_PLACES.has(place) && SPOKEN_ROLES.has(record.role) && !isToolPartType(record.type);
 }
 
-/** Whether a message or a part names the tool it came from, whatever role it has. */
-function namesItsTool({
-  record,
-  isMessage,
-  place,
-}: {
-  record: JsonRecord;
-  isMessage: boolean;
-  place: Place;
-}): boolean {
-  return (isMessage || place === "content") && TOOL_NAME_KEYS.some((key) => record[key] != null);
+/** Whether a record has a key naming a tool; only its place tells if that name is safe to show. */
+function namesItsTool(record: JsonRecord): boolean {
+  return TOOL_NAME_KEYS.some((key) => record[key] != null);
 }
 
 /** Where one field of a record stands: on a known path, or `data`. */
@@ -770,9 +763,12 @@ function isShapeField({
 function showKnownInRecord(record: JsonRecord, walk: Walk): unknown {
   const { placeholder, depth, place } = walk;
   const isMessage = isMessageAt({ record, place });
-  if (isToolTurnRecord(record) || namesItsTool({ record, isMessage, place })) {
+  const isNamed = namesItsTool(record);
+  if (isToolTurnRecord(record) || (isNamed && (isMessage || place === "content"))) {
     return keepIdentityOnly(record, placeholder, depth);
   }
+  // In a shape not known here, a `name` or an `id` beside the tool's name can be data.
+  if (isNamed) return hiddenRecord(record, walk);
   const shown: JsonRecord = {};
   let holdsKnown = isMessage;
   for (const [key, item] of Object.entries(record)) {

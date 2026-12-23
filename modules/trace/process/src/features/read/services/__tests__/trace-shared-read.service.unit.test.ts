@@ -490,7 +490,7 @@ describe("TraceSharedReadService", () => {
       expect(JSON.stringify(payload)).not.toContain("acct 4471");
     });
 
-    /** @scenario "A tool call an agent writes as labelled steps is hidden in any layout" */
+    /** @scenario "A tool call an agent writes as labelled steps is hidden" */
     it.each(STEP_LAYOUTS)("hides tool steps written into an answer with %s", async (_as, text) => {
       const spans: Span[] = [{ ...span(0), output: { type: "text", value: text } }];
       const outside = setup({ canSeeToolCalls: false, computedOutput: text, spans });
