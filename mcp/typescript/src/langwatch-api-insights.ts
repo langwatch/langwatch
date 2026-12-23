@@ -7,7 +7,7 @@ export interface InsightActionResponse {
   prompt: string;
 }
 
-/** One of the key owner's insights, as `GET /api/v1/insights` answers it. */
+/** One of the key owner's insights, or a team insight, as `/api/v1/insights` answers it. */
 export interface InsightResponse {
   id: string;
   title: string;
@@ -18,6 +18,8 @@ export interface InsightResponse {
   lwql: string | null;
   board: { id: string; name: string; widget: { id: string; name: string } | null } | null;
   filedVia: string;
+  /** "person" is the key owner's own; a server from before the team feed leaves it out. */
+  audience?: "person" | "team";
   actions: InsightActionResponse[];
   draft: { body: string; header: string | null } | null;
   filedAt: number;

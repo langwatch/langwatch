@@ -40,6 +40,13 @@ Feature: Insights team feed
       Then the answer is 200 with the team insight
 
     @unit
+    Scenario: The MCP tool platform_get_insight says whose insight it is
+      Given a personal insight and a team insight
+      When an outside agent reads each through platform_get_insight
+      Then the first answer says its audience is person
+      And the second says its audience is team
+
+    @unit
     Scenario: An insight filed before the team feed stays personal
       Given an lw.insight.filed event stored before the audience field, owned by member A
       When it is folded into the projection
@@ -128,6 +135,13 @@ Feature: Insights team feed
       Given a team insight filed with the action "Fix it" from a turn with a source
       When a later team turn with the same source files the same finding with the action "Roll back"
       Then the insight's actions are "Roll back" alone
+
+    @unit
+    Scenario: A team insight renewed while card actions are off keeps its buttons
+      Given a team insight filed with the action "Fix it" from a turn with a source
+      And release_insight_actions is then switched off for the project
+      When a later team turn with the same source files the same finding
+      Then the insight is renewed and still carries "Fix it"
 
   Rule: Pressing or commenting is recorded as acted
 
@@ -317,6 +331,12 @@ Feature: Insights team feed
       Given a team insight that members A and B pressed an action on and member C only opened
       When member C opens the Team feed
       Then the card says "Acted on by 2 people"
+
+    @integration
+    Scenario: A team card keeps its acted line while a changed list loads
+      Given two team cards, one of which a member acted on
+      When the other leaves the feed and the reactions read for the shorter list is pending
+      Then the card that stays still says "Acted on by 1 person"
 
     @integration
     Scenario: An empty Team feed says where team insights come from

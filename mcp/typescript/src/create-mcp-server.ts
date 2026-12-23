@@ -1898,7 +1898,7 @@ function registerInsightTools(server: McpServer): void {
 
   server.tool(
     "platform_get_insight",
-    "Get one of your insights, or one of the project's team insights, by its ID: its full text, its evidence query, the actions its card offers and its draft.",
+    "Get one of your insights, or one of the project's team insights, by its ID: its audience (person or team), its full text, its evidence query, the actions its card offers and its draft.",
     {
       insightId: z.string().describe("The insight ID"),
     },

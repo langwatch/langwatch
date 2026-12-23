@@ -6,6 +6,7 @@ export async function handleGetInsight(params: { insightId: string }): Promise<s
   const insight = await apiGetInsight(params.insightId);
 
   const lines: string[] = [`# Insight ${insight.id}\n`];
+  if (insight.audience) lines.push(`**Audience**: ${insight.audience}`);
   lines.push(`**Tone**: ${insight.tone}`);
   if (insight.board) {
     const widget = insight.board.widget ? ` / ${insight.board.widget.name}` : "";

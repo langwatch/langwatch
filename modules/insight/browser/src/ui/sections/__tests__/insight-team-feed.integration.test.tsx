@@ -19,6 +19,7 @@ import {
   card,
   FIX_IT,
   folderRail,
+  held,
   NOW,
   project,
 } from "./insight-feed-card.fixture.tsx";
@@ -222,6 +223,70 @@ describe("given a team insight that members A and B pressed an action on and mem
       await openTeamFeed();
 
       expect(await (await card(TEAM_CARD.title)).findByText("Acted on by 2 people")).toBeVisible();
+    });
+  });
+});
+
+describe("given two team cards, one of which a member acted on", () => {
+  describe("when the other leaves the feed and the reactions read for the shorter list is pending", () => {
+    /** @scenario "A team card keeps its acted line while a changed list loads" */
+    it('still says "Acted on by 1 person" on the card that stays', async () => {
+      const leaving: InsightEntry = { ...TEAM_CARD, id: "team-2", title: "Refunds doubled" };
+      const acted = reaction({ userId: "member-a", actedAt: NOW, actionKind: "comment" });
+      const server = project({
+        entries: [],
+        reactions: [{ insightId: TEAM_CARD.id, members: [acted] }],
+      });
+      const secondRead = held();
+      let team = [TEAM_CARD, leaving];
+      let secondReads = 0;
+      const { readHint } = renderWithInsightHost({
+        element: <InsightsScreen />,
+        host: memberC(),
+        answer: (call) => {
+          if (call.path === "insights.getTeam") return Promise.resolve(team);
+          const { insightIds } = call.input as { insightIds?: string[] };
+          if (call.path === "insights.getReactions" && insightIds?.length === 1) {
+            secondReads += 1;
+            return secondRead.answer();
+          }
+          return server.answer(call);
+        },
+      });
+      await openTeamFeed();
+      await (await card(TEAM_CARD.title)).findByText("Acted on by 1 person");
+
+      team = [TEAM_CARD];
+      await readHint();
+      await waitFor(() => expect(secondReads).toBe(1));
+
+      expect(screen.queryByRole("article", { name: leaving.title })).not.toBeInTheDocument();
+      expect((await card(TEAM_CARD.title)).getByText("Acted on by 1 person")).toBeVisible();
+    });
+  });
+});
+
+describe("given a team insight's card in the Team feed", () => {
+  describe('when a member chooses "Copy directions for your agent" in its menu', () => {
+    /** @scenario "A team card's directions say the insight is the team's" */
+    it("copies directions that call it the team's and still ask for the person's own key", async () => {
+      const { host } = renderTeamFeed({ host: memberC() });
+
+      await openTeamFeed();
+      await userEvent.click(
+        (await card(TEAM_CARD.title)).getByRole("button", {
+          name: `More for "${TEAM_CARD.title}"`,
+        }),
+      );
+      await userEvent.click(
+        await screen.findByRole("menuitem", { name: "Copy directions for your agent" }),
+      );
+
+      await waitFor(() => expect(host.clipboard).toHaveLength(1));
+      expect(host.clipboard[0]).toContain(
+        "This insight belongs to the project's team, not to one person. " +
+          "Reading it still needs an API key I created for myself",
+      );
     });
   });
 });

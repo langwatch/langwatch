@@ -75,14 +75,17 @@ export async function closeWorlds(): Promise<void> {
 
 /**
  * One project over the memory tier, with Langy answering through the given channel, and a turn's
- * source read through the given one (Langy's memory twin unless a test names the stub).
+ * source read through the given one (Langy's memory twin unless a test names the stub). Card
+ * actions are on unless a test answers `isActionsEnabled` itself.
  */
 export function world({
   langy,
   turnSources = MemoryInsightTurnSourceChannel.create(),
+  isActionsEnabled = async () => true,
 }: {
   langy: InsightLangyChannel;
   turnSources?: InsightTurnSourceChannel;
+  isActionsEnabled?: () => Promise<boolean>;
 }) {
   const repositories = MemoryInsightRepositories.create();
   const eventStore = EventStoreMemory.createForTesting();
@@ -104,7 +107,7 @@ export function world({
     insights: repositories.insights,
     commands,
     turnSources,
-    rollout: { isActionsEnabled: async () => true },
+    rollout: { isActionsEnabled },
   });
   const reactions = InsightReactionService.create({ insights: repositories.insights });
   const eventsOf = (insightId: string) =>

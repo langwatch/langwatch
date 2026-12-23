@@ -19,7 +19,12 @@ export function useInsightTeamReactions({
   const asked = insightIds.slice(0, MOST_IDS_PER_READ);
   const query = insightApi.insights.getReactions.useQuery(
     { projectId, insightIds: asked },
-    { enabled: enabled && asked.length > 0 },
+    {
+      enabled: enabled && asked.length > 0,
+      // A changed list is a new read: the cards that stay keep their line until it answers.
+      // Insight ids are unique across projects, so an old answer never counts for another's card.
+      placeholderData: (previous) => previous,
+    },
   );
   return new Map(
     (query.data ?? []).map((reactions) => [reactions.insightId, actedMemberCount(reactions)]),

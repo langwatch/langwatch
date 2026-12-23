@@ -42,14 +42,19 @@ const turnOf = (turnId: string) => ({ conversationId: TEAM_CONVERSATION, turnId 
 /** A world whose turns hold the sources a test gives them, as Langy's team turn will. */
 function teamWorld() {
   const turnSources = MemoryInsightTurnSourceChannel.create();
+  let actionsEnabled = true;
   const { inbox, eventTypesOf } = world({
     langy: MemoryInsightCardPostChannel.create(),
     turnSources,
+    isActionsEnabled: async () => actionsEnabled,
   });
+  const switchActionsOff = () => {
+    actionsEnabled = false;
+  };
   const startedWith = ({ turnId, source }: { turnId: string; source: InsightLangyTurnSource }) =>
     turnSources.setTurnSource({ projectId: PROJECT, ...turnOf(turnId), source });
   const teamFeed = () => inbox.findTeamForReader({ projectId: PROJECT, userId: MEMBER_A });
-  return { inbox, eventTypesOf, startedWith, teamFeed };
+  return { inbox, eventTypesOf, startedWith, switchActionsOff, teamFeed };
 }
 
 describe("given a team Langy turn in the project that no schedule started", () => {
@@ -169,6 +174,34 @@ describe("given a team turn started with a source", () => {
 
       expect(again.actions).toEqual([expect.objectContaining(rollBack)]);
       expect((await teamFeed())[0]?.actions).toEqual([expect.objectContaining(rollBack)]);
+    });
+  });
+
+  describe("when card actions are switched off before a later turn with the same source files it", () => {
+    /** @scenario "A team insight renewed while card actions are off keeps its buttons" */
+    it("keeps the button on the stored insight and on the returned record", async () => {
+      const { inbox, startedWith, switchActionsOff, teamFeed } = teamWorld();
+      startedWith({ turnId: "turn-1", source: sourceOf("k1") });
+      startedWith({ turnId: "turn-2", source: sourceOf("k1") });
+      const fixIt = { label: "Fix it", prompt: "Find the deploy behind the errors." };
+      const first = await inbox.fileForTeam({
+        ...FINDING,
+        actions: [fixIt],
+        turn: turnOf("turn-1"),
+      });
+      switchActionsOff();
+
+      const again = await inbox.fileForTeam({ ...FINDING, turn: turnOf("turn-2") });
+
+      expect(first.actions).toEqual([expect.objectContaining(fixIt)]);
+      expect(again).toMatchObject({ id: first.id, actions: first.actions });
+      expect(await teamFeed()).toEqual([
+        expect.objectContaining({
+          id: first.id,
+          actions: first.actions,
+          renewedAt: expect.any(Number),
+        }),
+      ]);
     });
   });
 

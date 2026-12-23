@@ -148,6 +148,21 @@ describe("given the MCP server is configured with an API key", () => {
       );
       expect(text.trimEnd().endsWith("```")).toBe(true);
     });
+
+    /** @scenario "The MCP tool platform_get_insight says whose insight it is" */
+    it.each(["person", "team"])("says its audience is %s", async (audience) => {
+      answers({ ...INSIGHT, audience });
+
+      const text = await handleGetInsight({ insightId: "insight_1" });
+
+      expect(text.split("\n")).toContain(`**Audience**: ${audience}`);
+    });
+
+    it("prints no audience when an older server leaves it out", async () => {
+      answers(INSIGHT);
+
+      expect(await handleGetInsight({ insightId: "insight_1" })).not.toContain("Audience");
+    });
   });
 
   describe("when an insight's title breaks lines and its words hold a fence", () => {

@@ -625,10 +625,3 @@ Feature: The insights inbox
       When a member reads their inbox
       Then it carries the project's 500 newest team insights
       And their own personal insights beside them
-
-    @unit @unimplemented
-    Scenario: A team insight is filed by a team Langy turn, and a person's filing stays personal
-      Given a member with analytics:view on the project
-      When they file an insight through the filing route
-      Then it is filed as their own personal insight
-      And it does not show in the team feed

@@ -352,6 +352,7 @@ function FolderView({
                           endpoint: apiEndpoint(),
                           projectId,
                           insightId: entry.id,
+                          audience: entry.audience,
                         }),
                       }),
                     onCopyId: () => void actions.copyForAgent({ what: "id", text: entry.id }),
