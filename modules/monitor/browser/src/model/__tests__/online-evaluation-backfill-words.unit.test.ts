@@ -11,6 +11,7 @@ import {
   costText,
   defaultBackfillDay,
   previewNotesOf,
+  resultsRefreshMsOf,
   startOfDay,
   suggestedAmountOf,
   toJudgeText,
@@ -130,6 +131,17 @@ describe("the card of a backfill that ended", () => {
     );
     expect(reasonOf({ stopReason: "changed" })).toContain("The evaluation changed");
     expect(reasonOf({ stopReason: "errors" })).toContain("50 in a row failed");
+    expect(reasonOf({ stopReason: "errors", stopDetail: "The key was rejected." })).toContain(
+      "The last error: The key was rejected.",
+    );
+  });
+
+  /** @scenario "The results on the page follow a backfill" */
+  it("reads the results again while it runs and for a minute after", () => {
+    const refreshOf = (finishedAt: number | null) =>
+      resultsRefreshMsOf({ backfill: { finishedAt }, nowMs: NOW });
+    expect([null, NOW - 30_000, NOW - 3_600_000].map(refreshOf)).toEqual([10_000, 10_000, false]);
+    expect(resultsRefreshMsOf({ backfill: null, nowMs: NOW })).toBe(false);
   });
 
   it("counts what was judged, skipped and failed, and what it spent", () => {

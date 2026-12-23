@@ -175,6 +175,27 @@ describe("OnlineEvaluationResultsService", () => {
       expect(summary?.runsPerDay).toBeCloseTo(1);
     });
 
+    /** @scenario "A backfilled week is not read as one day's cost" */
+    it("spreads a backfilled week over the days it judged", async () => {
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge", createdAt: new Date(NOW_MS - 60 * 60 * 1000) })],
+        runs: [
+          run({
+            evaluatorId: "judge",
+            passed: true,
+            costUsd: 0.6,
+            scheduledAt: NOW_MS - 5 * DAY_MS,
+          }),
+          run({ evaluatorId: "judge", passed: true, costUsd: 0.4, scheduledAt: NOW_MS - DAY_MS }),
+        ],
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(summary?.costPerDayUsd).toBeCloseTo(0.2);
+      expect(summary?.runsPerDay).toBeCloseTo(0.4);
+    });
+
     /** @scenario "The list says when each evaluation last ran" */
     it("reads the newest run of the week, and none for an evaluation that did not run", async () => {
       const yesterday = NOW_MS - DAY_MS;

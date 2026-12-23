@@ -135,6 +135,20 @@ describe("a backfill's run", () => {
     expect(harness.sent[0]).toMatchObject({ traceId: "trace-0", threadId: "thread-1" });
   });
 
+  /** @scenario "A conversation spread over days is matched once, on its last trace" */
+  it("does not match a conversation again on a trace of an older day", async () => {
+    const harness = backfillHarness({
+      monitor: conversationMonitor(),
+      traces: storedTraces({ count: 3, everyMs: 2 * DAY_MS, conversationId: "thread-1" }),
+    });
+    await harness.start(WEEK_AGO);
+
+    await harness.run();
+
+    expect(harness.sent.map((item) => item.traceId)).toEqual(["trace-0"]);
+    expect(await harness.read()).toMatchObject({ checked: 3, matched: 1, sent: 1 });
+  });
+
   /** @scenario "The next page waits until the judge caught up" */
   it("reads no page while 100 sent traces are open", async () => {
     const harness = backfillHarness({ traces: storedTraces({ count: 5 }) });

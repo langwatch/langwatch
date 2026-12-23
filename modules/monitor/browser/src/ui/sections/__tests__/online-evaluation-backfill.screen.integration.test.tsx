@@ -247,6 +247,7 @@ describe("given an evaluation of new traces", () => {
     });
     await waitFor(() => expect(screen.queryByTestId("backfill-dialog")).not.toBeInTheDocument());
     expect(screen.getByTestId("backfill-line")).toHaveTextContent("Starting");
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
   });
 
   /** @scenario "A member is told when most traces are judged again" */

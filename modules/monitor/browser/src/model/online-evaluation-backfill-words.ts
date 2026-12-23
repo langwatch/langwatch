@@ -18,6 +18,9 @@ const DAY_MS = 86_400_000;
 /** How long the card of an ended backfill stays on the page. */
 const ENDED_CARD_MS = 7 * DAY_MS;
 const DEFAULT_DAYS_BACK = 30;
+const RESULTS_REFRESH_MS = 10_000;
+/** How long after a backfill's end its last results may still arrive. */
+const RESULTS_SETTLE_MS = 60_000;
 
 type Unit = OnlineEvaluationBackfillPreview["unit"];
 
@@ -159,7 +162,7 @@ export type BackfillCardWords = Readonly<{
   /** Why it ended early and what to do; undefined while it runs or when it is done. */
   reason?: string;
   tone: "blue" | "green" | "orange" | "red";
-  /** 0 to 100 while it runs; null before the first trace is judged. */
+  /** 0 to 100 while it runs; null once it ended. */
   percent: number | null;
 }>;
 
@@ -179,7 +182,7 @@ export function backfillCardOf({
   if (backfill.status === "running") {
     const title = `Backfilling from ${from}`;
     if (backfill.reachedAt === null) {
-      return { title, line: "Starting, this takes up to a minute", tone: "blue", percent: null };
+      return { title, line: "Starting, this takes up to a minute", tone: "blue", percent: 0 };
     }
     return {
       title,
@@ -202,11 +205,24 @@ export function backfillCardOf({
   };
 }
 
+/** How often the page's results are read again: while a backfill adds to them, and just after. */
+export function resultsRefreshMsOf({
+  backfill,
+  nowMs,
+}: {
+  backfill: Pick<OnlineEvaluationBackfill, "finishedAt"> | null | undefined;
+  nowMs: number;
+}): number | false {
+  if (!backfill) return false;
+  const isSettled = backfill.finishedAt !== null && nowMs - backfill.finishedAt > RESULTS_SETTLE_MS;
+  return isSettled ? false : RESULTS_REFRESH_MS;
+}
+
 /** The share of the previewed count that settled; it is full only once the backfill is done. */
-function percentOf(backfill: OnlineEvaluationBackfill): number | null {
+function percentOf(backfill: OnlineEvaluationBackfill): number {
   const settled = backfill.judged + backfill.skipped + backfill.failed;
   const expected = Math.max(backfill.expected, backfill.sent);
-  return settled === 0 || expected === 0 ? null : Math.min(99, (settled / expected) * 100);
+  return expected === 0 ? 0 : Math.min(99, (settled / expected) * 100);
 }
 
 function countsLineOf({
@@ -246,7 +262,9 @@ function endReasonOf({ stopReason, stopDetail }: OnlineEvaluationBackfill): stri
     case "changed":
       return "The evaluation changed. Start another one to judge with it as it is now.";
     case "errors":
-      return "50 in a row failed with an error. Check the latest results, then start another one.";
+      return stopDetail
+        ? `50 in a row failed with an error. Fix it, then start another one. The last error: ${stopDetail}`
+        : "50 in a row failed with an error. Check the latest results, then start another one.";
     case "limit":
       return "It reached the most one backfill judges. Start another one to go on.";
     case "off":

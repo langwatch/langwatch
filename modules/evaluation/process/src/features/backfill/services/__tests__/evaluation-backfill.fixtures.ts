@@ -165,6 +165,13 @@ export function backfillHarness(input: HarnessInput = {}) {
       passes.push(pass);
       if (pass.pass.kind !== "page") throw new Error("a backfill reads pages only");
       const { traceIds, conversationIds } = pass.pass;
+      if (conversationIds && !pass.sql.startsWith("SELECT TraceId, ConversationId ")) {
+        throw new Error("the query has to output ConversationId");
+      }
+      const isInWindow = inRange({
+        from: Date.parse(pass.timeWindow?.start ?? ""),
+        to: Date.parse(pass.timeWindow?.end ?? ""),
+      });
       const asked = stored.filter(
         (trace) => traceIds.includes(trace.traceId) && (input.matches?.(trace.traceId) ?? true),
       );
@@ -172,7 +179,9 @@ export function backfillHarness(input: HarnessInput = {}) {
       const rows = conversationIds
         ? asked.filter(
             (trace) =>
-              stored.find((other) => other.conversationId === trace.conversationId) === trace,
+              stored.find(
+                (other) => other.conversationId === trace.conversationId && isInWindow(other),
+              ) === trace,
           )
         : asked;
       return { columns: [], rows: rows.map(({ traceId }) => ({ TraceId: traceId })) } as never;

@@ -2,6 +2,7 @@ import {
   isEvaluationAttemptFailedEvent,
   isEvaluationReportedEvent,
   type EvaluationProcessingEvent,
+  type EvaluationReportedEvent,
   type ExecuteEvaluationCommandData,
 } from "@langwatch/evaluation-contract";
 import type { OnlineEvaluationBudgetCheck } from "@langwatch/gateway-contract";
@@ -15,7 +16,11 @@ import type {
   BackfillRecord,
   EvaluationBackfillRepository,
 } from "../../../repositories/evaluation-backfill.repository.ts";
-import { BACKFILL_MAX_ERROR_STREAK } from "../../../rules/evaluation-backfill.rules.ts";
+import {
+  BACKFILL_ENDED_SKIP,
+  BACKFILL_MAX_ERROR_STREAK,
+} from "../../../rules/evaluation-backfill.rules.ts";
+import { failureReasonTextOf } from "../../../rules/online-evaluation-results.rules.ts";
 
 const logger = createLogger("langwatch:evaluation:backfill-progress");
 
@@ -115,6 +120,7 @@ export class EvaluationBackfillProgressService {
     const reported = events.find(isEvaluationReportedEvent);
     if (!reported && events.some(isEvaluationAttemptFailedEvent)) return;
     const key: BackfillKey = { projectId: data.tenantId, id: data.backfill.id };
+    if (await this.isDropped({ key, reported })) return;
     const [row] = await this.deps.backfills.settle({
       ...key,
       outcome: reported ? OUTCOMES[reported.data.status] : "skipped",
@@ -123,10 +129,24 @@ export class EvaluationBackfillProgressService {
     });
     if (row?.status !== "running") return;
     if (row.errorStreak >= BACKFILL_MAX_ERROR_STREAK) {
-      await this.stop({ key, reason: "errors" });
+      const detail = failureReasonTextOf(reported?.data.error ?? "");
+      await this.stop({ key, reason: "errors", ...(detail ? { detail } : {}) });
     } else if (row.limitUsd !== null && row.spentUsd >= row.limitUsd) {
       await this.stop({ key, reason: "amount" });
     }
+  }
+
+  /** Whether the trace was dropped, as its backfill ended before it: it counts as nothing. */
+  private async isDropped({
+    key,
+    reported,
+  }: {
+    key: BackfillKey;
+    reported: EvaluationReportedEvent | undefined;
+  }): Promise<boolean> {
+    if (reported) return reported.data.reason === BACKFILL_ENDED_SKIP.reason;
+    const [row] = await this.deps.backfills.find(key);
+    return row?.status !== "running";
   }
 
   private async stop({

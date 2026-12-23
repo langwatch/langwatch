@@ -134,7 +134,8 @@ export class OnlineEvaluationResultsService {
       const over = activeDays({
         startMs: window.start,
         endMs: window.end,
-        createdAtMs: monitor.createdAt.getTime(),
+        // A backfill judges days before the evaluation existed, so those days count too.
+        createdAtMs: Math.min(monitor.createdAt.getTime(), counts.firstRunAt),
       });
       const cappedUntil = monitor.cappedUntil?.getTime() ?? null;
       return {

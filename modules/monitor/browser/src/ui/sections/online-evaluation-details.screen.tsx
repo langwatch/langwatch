@@ -20,6 +20,7 @@ import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { Switch } from "@langwatch/design-system/switch";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { monitorQueryLevelOf, monitorScheduleSchema } from "@langwatch/monitor-contract";
+import { nowEpochMs } from "@langwatch/time";
 import { Activity, SearchX } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { LuPencil } from "react-icons/lu";
@@ -31,6 +32,7 @@ import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation
 import { useOnlineEvaluationTopics } from "../../behavior/use-online-evaluation-topics.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
+import { resultsRefreshMsOf } from "../../model/online-evaluation-backfill-words.ts";
 import { noBatchYetOf } from "../../model/online-evaluation-batch-words.ts";
 import {
   resultTracesHrefOf,
@@ -396,12 +398,21 @@ export default function OnlineEvaluationDetailsScreen() {
   const canViewCost = host.hasPermission("cost:view");
   const timeZone = host.timeZone();
 
+  const backfill = useOnlineEvaluationBackfill({
+    projectId: projectId ?? "",
+    monitorId: monitorId ?? "",
+    enabled: !!projectId && !!monitorId && editor === true,
+    onStopFailed: (error) => host.failed({ error, fallbackTitle: "Couldn't stop the backfill" }),
+  });
+
   const { monitor, results, window, pickWindow } = useOnlineEvaluationResults({
     projectId,
     monitorId,
     timeZone,
     enabled: editor === true,
     linked: linkedWindowOf(host.route().query),
+    refreshMs: () =>
+      resultsRefreshMsOf({ backfill: backfill.state.data?.backfill, nowMs: nowEpochMs() }),
   });
 
   const toggle = useToggleMonitor({
@@ -420,13 +431,6 @@ export default function OnlineEvaluationDetailsScreen() {
     start: results.data?.window.start ?? 0,
     end: results.data?.window.end ?? 0,
     enabled: clustering && results.data !== undefined,
-  });
-
-  const backfill = useOnlineEvaluationBackfill({
-    projectId: projectId ?? "",
-    monitorId: monitorId ?? "",
-    enabled: monitor.data !== undefined,
-    onStopFailed: (error) => host.failed({ error, fallbackTitle: "Couldn't stop the backfill" }),
   });
 
   if (!projectId || !projectSlug || !monitorId) return null;

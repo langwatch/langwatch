@@ -113,6 +113,7 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     When a member stops it
     Then no waiting trace reaches the judge
     And the backfill says a member stopped it
+    And the traces it dropped are not counted as skipped
 
   @integration
   Scenario: The memory and Postgres backfill stores answer alike
@@ -155,6 +156,12 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     Given a conversation-level evaluation and a conversation of three stored traces
     When the job reads their page
     Then one item is sent, on the last trace, with the conversation's id
+
+  @unit
+  Scenario: A conversation spread over days is matched once, on its last trace
+    Given a conversation-level evaluation and a conversation with a trace every two days
+    When the job reads the pages of those days
+    Then the conversation matches once and one item is sent, on its last trace
 
   @unit
   Scenario: The next page waits until the judge caught up
@@ -252,7 +259,7 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     Given every backfilled trace errors
     When they settle
     Then none counts toward the error rate that pauses the evaluation
-    And the backfill stops after 50 errors in a row
+    And the backfill stops after 50 errors in a row, with the last error
 
   @unit
   Scenario: A backfill waits in four groups of the queue and a live trace in its own

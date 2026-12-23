@@ -43,6 +43,12 @@ Feature: Online evaluation results in the list and the Results tab
       Then its cost per day is 0.5 US dollars, not a seventh of it
 
     @unit
+    Scenario: A backfilled week is not read as one day's cost
+      Given an evaluation created an hour ago whose backfill judged traces from five days ago on
+      When the viewer opens the online evaluations list
+      Then its cost and runs per day are spread over those five days
+
+    @unit
     Scenario: The list says when each evaluation last ran
       Given an evaluation whose newest run this week was yesterday
       And an evaluation without a run this week

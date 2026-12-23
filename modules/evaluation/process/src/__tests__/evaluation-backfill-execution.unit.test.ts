@@ -223,7 +223,7 @@ describe("a backfilled trace at the judge", () => {
 
   /** @scenario "Stopping a backfill drops the traces still waiting" */
   it("is dropped once the backfill stopped, and a retried one ends as skipped", async () => {
-    const { intent, backfills, key, judgeCalls } = await executionOver();
+    const { intent, backfills, key, judgeCalls, read } = await executionOver();
     await backfills.end({ ...key, status: "stopped", reason: "user", nowMs: TRACE_AT });
 
     expect(await intent.handle(backfilled())).toEqual([]);
@@ -237,6 +237,7 @@ describe("a backfilled trace at the judge", () => {
       }),
     ]);
     expect(judgeCalls).not.toHaveBeenCalled();
+    expect(await read()).toMatchObject({ judged: 0, skipped: 0 });
   });
 
   it("is dropped once the evaluation was saved again", async () => {
@@ -259,7 +260,12 @@ describe("a backfilled trace at the judge", () => {
     expect(await read()).toMatchObject({ status: "running", failed: 49 });
     await intent.handle(backfilled());
 
-    expect(await read()).toMatchObject({ status: "stopped", stopReason: "errors", failed: 50 });
+    expect(await read()).toMatchObject({
+      status: "stopped",
+      stopReason: "errors",
+      stopDetail: expect.stringContaining("the judge failed"),
+      failed: 50,
+    });
     expect(monitorErrorRates.observe).not.toHaveBeenCalled();
   });
 

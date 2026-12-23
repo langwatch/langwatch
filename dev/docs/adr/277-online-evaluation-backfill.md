@@ -81,7 +81,7 @@ listing from it reads the page and little else. 100,000 traces are 200 checks, a
    a row; the evaluation edited, turned off, deleted or on a new version; the flag off; 100,000
    traces sent or 1,000,000 checked; nothing read or settled for 45 minutes.
    Each sent trace asks the row before its judge call, so a stop drops what still waits. Up to 4
-   calls may be in flight when the amount is reached.
+   calls may be in flight when the amount is reached. A dropped trace is not counted as skipped.
 8. **The judged trace.** It is sent as `executeEvaluation` with `backfill: { id, monitorRevision }`,
    pinned to the evaluator version and settings it was matched with. Its result carries the origin
    `backfill` at the trace's own time. By that origin it alerts no automation, starts no dependent

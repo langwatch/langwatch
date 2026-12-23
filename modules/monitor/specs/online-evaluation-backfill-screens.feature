@@ -17,7 +17,7 @@ Feature: A member backfills an online evaluation from its details page
     And the most it may spend is filled in a little above the cost, and can be changed
     When they start it
     Then the backfill starts from that date, with that count and that amount
-    And the card on the page says it is starting
+    And the card on the page says it is starting, with an empty bar
 
   @unit
   Scenario: A count from a sample does not read as exact
@@ -63,7 +63,13 @@ Feature: A member backfills an online evaluation from its details page
   Scenario: A backfill that ended says why
     Given backfills that ended done, stopped, at the amount, at a budget, by an edit and by errors
     When a member opens the page
-    Then each card says why it ended, and the budget is named
+    Then each card says why it ended, and the budget and the last error are named
+
+  @unit
+  Scenario: The results on the page follow a backfill
+    Given a backfill that runs, one that just ended and one that ended an hour ago
+    When the page reads its results
+    Then it reads them again every ten seconds for the first two, and not for the third
 
   @integration
   Scenario: An evaluation that cannot be backfilled says why

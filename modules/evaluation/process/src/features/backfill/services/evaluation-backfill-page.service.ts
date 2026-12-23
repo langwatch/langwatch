@@ -19,7 +19,10 @@ import {
   BATCH_ADMISSION_WAIT_MS,
   batchAdmissionStepOf,
 } from "../../../rules/evaluation-batch.rules.ts";
-import { conversationWindowOf } from "../../../rules/evaluation-conversation.rules.ts";
+import {
+  CONVERSATION_WINDOW_LEAD_MS,
+  conversationWindowOf,
+} from "../../../rules/evaluation-conversation.rules.ts";
 import {
   matchedRowsByTrace,
   matchedVariablesOf,
@@ -195,10 +198,14 @@ export class EvaluationBackfillPageService {
     const caller = await reads.admit({ waits: false });
     const view = estimateViewOf(target.query);
     const times = traces.map((trace) => trace.occurredAt);
-    const window = {
-      start: instantOf(Math.max(range.from, Math.min(...times) - BACKFILL_TIME_SLACK_MS)),
-      end: instantOf(Math.min(range.to, Math.max(...times) + BACKFILL_TIME_SLACK_MS)),
-    };
+    const [oldest, newest] = [Math.min(...times), Math.max(...times)];
+    // A conversation is read whole, so one that goes on past this page is not matched on it.
+    const window = target.byConversation
+      ? { start: instantOf(oldest - CONVERSATION_WINDOW_LEAD_MS), end: instantOf(range.to) }
+      : {
+          start: instantOf(Math.max(range.from, oldest - BACKFILL_TIME_SLACK_MS)),
+          end: instantOf(Math.min(range.to, newest + BACKFILL_TIME_SLACK_MS)),
+        };
     const conditions = countedConditions(target.plan.conditions);
     // A trace past the span cap is judged by no arriving evaluation, so by no backfill either.
     if (view === "traces") conditions.push(`SpanCount < ${MAX_PROCESSED_SPANS}`);
