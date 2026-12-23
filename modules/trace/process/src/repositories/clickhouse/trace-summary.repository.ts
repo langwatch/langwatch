@@ -89,7 +89,7 @@ interface TraceSummaryFieldsBase {
 
 const TABLE_NAME = "trace_summaries" as const;
 
-/** Goose 00130 and 00150 columns, read as NULL while the tenant's target lacks them (NO-HOLDS). */
+/** Goose 00130 and 00152 columns, read as NULL while the tenant's target lacks them (NO-HOLDS). */
 const LATE_COLUMNS = {
   IdLayout: "CAST(NULL AS Nullable(String))",
   FirstSpanArrivedAtMs: "CAST(NULL AS Nullable(UInt64))",
@@ -151,7 +151,7 @@ interface ClickHouseSummaryRecord extends TraceSummaryFieldsBase {
   EarliestSpanStartMs?: number | string;
   /** KSUID byte layout of ProjectionId; NULL on rows written before goose 00130. */
   IdLayout: KsuidLayout | null;
-  /** When the first span arrived, epoch ms; NULL when not known (goose 00150). */
+  /** When the first span arrived, epoch ms; NULL when not known (goose 00152). */
   FirstSpanArrivedAtMs: number | null;
   _retention_days: number;
 }

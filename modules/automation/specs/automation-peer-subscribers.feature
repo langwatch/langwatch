@@ -79,6 +79,12 @@ Feature: Automation reacts to trace's and evaluation's existing events from its 
     Then the project's graph triggers are swept with the same inputs both times
 
   @unit
+  Scenario: A batch result checks graph alerts at once, whatever period it is dated in
+    Given an evaluation result dated at the end of a period that ended sixteen hours ago
+    When the result is written now
+    Then the project's graph alerts are checked at once
+
+  @unit
   Scenario: A burst of span events for one trace stages one match per trigger
     Given trace recorded many spans for one trace inside its settle window
     When automation's trace trigger matching settles them

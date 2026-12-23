@@ -12,6 +12,7 @@ import {
 // Three paths: no row -> null; positive ms -> partition-pruned; 0 -> legacy fallback
 import type { TraceSummaryData } from "@langwatch/trace-contract";
 import {
+  MAX_PROCESSED_SPANS,
   TRACE_SUMMARY_PROJECTION_VERSION_LATEST,
   TRACE_SUMMARY_PROJECTION_VERSION_PRE_STORAGE_ANCHOR,
 } from "@langwatch/trace-contract";
@@ -506,6 +507,16 @@ describe("given when a trace's first span arrived", () => {
     const later = projection.apply(projection.init(), spanArrivedAt(ARRIVED + 60_000));
     const first = projection.apply(later, spanArrivedAt(ARRIVED));
     const state = projection.apply(first, spanArrivedAt(ARRIVED + 120_000));
+
+    expect((await written(state)).FirstSpanArrivedAtMs).toBe(ARRIVED);
+  });
+
+  /** @scenario "A trace summary records when its first span arrived" */
+  it("takes an earlier arrival from a span folded past the processing cap", async () => {
+    const { projection, written } = harness();
+    const first = projection.apply(projection.init(), spanArrivedAt(ARRIVED + 60_000));
+    const atCap = { ...first, spanCount: MAX_PROCESSED_SPANS };
+    const state = projection.apply(atCap, spanArrivedAt(ARRIVED));
 
     expect((await written(state)).FirstSpanArrivedAtMs).toBe(ARRIVED);
   });

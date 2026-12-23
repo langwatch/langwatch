@@ -596,7 +596,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
       options: GRAPH_ACTIVITY_OPTIONS,
       handle: (_data, context) =>
         deps.peerReactions.handleEvaluationGraphTriggerActivity(
-          { occurredAt: context.occurredAt },
+          { occurredAt: context.occurredAt, createdAt: context.createdAt },
           { tenantId: context.tenantId },
         ),
     })
@@ -608,7 +608,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
       handle: async (data, context) => {
         if (data.origin === "backfill") return;
         await deps.peerReactions.handleEvaluationGraphTriggerActivity(
-          { occurredAt: context.occurredAt },
+          { occurredAt: context.occurredAt, createdAt: context.createdAt },
           { tenantId: context.tenantId },
         );
       },

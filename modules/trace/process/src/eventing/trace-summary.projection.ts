@@ -261,14 +261,17 @@ export class TraceSummaryFoldProjection
       instrumentationScope: event.data.instrumentationScope,
     });
 
-    // Past the processing cap only usage keeps adding up; IO, name, status
+    const firstSpanArrivedAt = TraceSummaryFoldProjection.firstArrivalWith({ state, event });
+
+    // Past the processing cap only usage and the first arrival keep updating; IO, name, status
     // and attributes stay frozen at the first MAX_PROCESSED_SPANS.
     if (pastCap) {
-      return TraceSummaryFoldProjection.applySpanUsageToSummary({
+      const counted = TraceSummaryFoldProjection.applySpanUsageToSummary({
         state,
         span: normalizedSpan,
         runtime: this.runtime,
       });
+      return { ...counted, firstSpanArrivedAt };
     }
 
     this.runtime.spanNormalization.enrichRagContextIds(normalizedSpan);
@@ -280,7 +283,7 @@ export class TraceSummaryFoldProjection
         runtime: this.runtime,
       }),
       createdAt: state.createdAt,
-      firstSpanArrivedAt: TraceSummaryFoldProjection.firstArrivalWith({ state, event }),
+      firstSpanArrivedAt,
     };
   }
 
