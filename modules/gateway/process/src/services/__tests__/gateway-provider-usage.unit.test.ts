@@ -4,7 +4,11 @@
  * provider row, so the debit writer charges every budget it falls under (ADR-193).
  */
 import type { GatewayProviderUsage, SpendUsage } from "@langwatch/gateway-contract";
-import type { ModelProviderApi, ModelProviderExecution } from "@langwatch/model-provider-contract";
+import {
+  llmModels,
+  type ModelProviderApi,
+  type ModelProviderExecution,
+} from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
@@ -194,7 +198,8 @@ describe("given an entry summing an evaluator run's Claude Haiku 5.5 calls to 15
       usage: { input_tokens: 150_000 },
     });
 
-    // 150,000 x $0.10 per million = $0.015, never the long-context $0.075.
-    expect(sent[0]).toMatchObject({ cost_nano_usd: 15_000_000 });
+    const { inputCostPerToken, tiers } = llmModels.models["anthropic/claude-haiku-5-5"]!.pricing;
+    expect(tiers![0]!.inputCostPerToken).toBeGreaterThan(inputCostPerToken);
+    expect(sent[0]).toMatchObject({ cost_nano_usd: Math.round(150_000 * inputCostPerToken * 1e9) });
   });
 });

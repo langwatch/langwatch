@@ -7,7 +7,8 @@ Feature: Legacy project keys are ingestion-only, enforced per project
   prompts read, prompts write, traces read, annotations read, scenarios, evaluations,
   experiments and connected agents. A flag opens routes, not permissions: a route that asks the same permission without naming
   the flag is outside the key's scopes. A project on the `legacy_project_key_full_access`
-  flag keeps full access and writes no legacy key log line.
+  flag keeps full access and writes no legacy key log line. The key of a closed personal project
+  only sends, whatever flag lists it (personal-project-readers.feature, PP13).
 
   Outside its scopes, a legacy key is report-only by default: the request is answered as
   before, and the line "legacy project key outside its scopes" is logged with

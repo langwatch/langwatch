@@ -504,6 +504,13 @@ Feature: Insight cards act like feed cards
       And then holds the insight's id
 
     @integration
+    Scenario: A team card's directions say the insight is the team's
+      Given a team insight's card in the Team feed
+      When a member chooses "Copy directions for your agent" in its menu
+      Then the copied directions say the insight belongs to the project's team, not to one person
+      And they still ask for an API key the person created for themselves
+
+    @integration
     Scenario: The page offers one For your agent entry
       When the owner opens their insights
       Then the page header has one "For your agent" entry

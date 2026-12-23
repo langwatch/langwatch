@@ -17,6 +17,7 @@ import {
   createAutomationTestRuntime,
   createTestSlackConnections,
   fixedQueryFlag,
+  NOTHING_HELD,
 } from "../../__tests__/testing.ts";
 import { AutomationGraphService } from "../../features/graph-alert/services/trigger-graph.service.ts";
 import { ReportScheduleService } from "../../features/report/services/report-schedule.service.ts";
@@ -277,6 +278,7 @@ const makeService = (
     clock: frozenAt("2026-01-01T00:00:00Z"),
     triggers,
     instances: InMemoryProcessStore.createForTesting(),
+    holds: NOTHING_HELD,
   }),
   suppressions = new Suppressions(),
 ): AutomationService =>
@@ -347,6 +349,7 @@ const makeService = (
       templates,
       persistCaps,
       slackConnections: createTestSlackConnections(),
+      holds: NOTHING_HELD,
     });
   })();
 
@@ -523,6 +526,7 @@ describe("AutomationService email suppression", () => {
         clock: frozenAt("2026-01-01T00:00:00Z"),
         triggers: new Triggers(),
         instances: InMemoryProcessStore.createForTesting(),
+        holds: NOTHING_HELD,
       }),
       repo,
     );

@@ -55,9 +55,10 @@ class CaseSession extends UiSession {
 
   override snapshot(): UiSessionSnapshot {
     const { project, permissions } = this.given;
+    const team = project && { id: "team-1", isPersonal: project.isPersonal === true };
     return {
       session: { status: "anonymous", user: null },
-      scope: { status: "ready", organization: { id: "org-1" }, team: undefined, project },
+      scope: { status: "ready", organization: { id: "org-1" }, team, project },
       permissions: {
         status: "ready",
         isLoading: false,
@@ -80,7 +81,14 @@ function HostReader() {
         dashboards: host.isDashboardsEnabled() ?? "unanswered",
         analyticsView: host.hasPermission("analytics:view"),
         otherPermission: host.hasPermission("project:update"),
-        project: project ? { id: project.id, slug: project.slug, kind: project.kind } : "none",
+        project: project
+          ? {
+              id: project.id,
+              slug: project.slug,
+              kind: project.kind,
+              personal: project.isPersonal === true,
+            }
+          : "none",
       })}
     </span>
   );
@@ -190,6 +198,14 @@ const CASES: Case[] = [
     dashboards: true,
     permissions: ["analytics:view"],
     project: { ...PROJECT, kind: "aggregate" },
+  },
+  {
+    case: "a personal project",
+    insights: true,
+    actions: true,
+    dashboards: true,
+    permissions: ["analytics:view"],
+    project: { ...PROJECT, isPersonal: true },
   },
   {
     case: "no project in scope",
