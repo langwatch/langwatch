@@ -691,6 +691,7 @@ export const APP_ERROR_CODES = [
   "migration_run_requires_enrollment",
   "migration_state_not_found",
   "migration_unknown",
+  "migration_waits_for_older_release",
   "missing_annotator",
   "missing_credentials",
   "missing_provider",
