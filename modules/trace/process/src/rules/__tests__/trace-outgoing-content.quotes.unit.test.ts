@@ -40,10 +40,10 @@ function hiding({
 
 function step(fields: Record<string, unknown>) {
   return {
+    type: "llm",
     ...fields,
     span_id: "span-1",
     trace_id: "trace-1",
-    type: "llm",
     timestamps: { started_at: 1, finished_at: 2 },
   };
 }
@@ -110,6 +110,60 @@ describe("visible trace text that quotes hidden text", () => {
       ]);
     });
 
+    /** @scenario "Trace text for an unknown reader hides visible text that quotes a tool step" */
+    it("redacts the output that quotes a tool step, and the step's own input and output", () => {
+      const io = (value: unknown) => ({ type: "json", value });
+      const steps = [
+        step({ type: "tool", input: io({ note: SECRET }), output: io("done") }),
+        step({ type: "tool", input: io("look up"), output: io({ rows: [SECRET] }) }),
+      ];
+      const shown = steps.map((held) => read({ output: QUOTE, spans: [held] }, TOOLS));
+      const hidden = { type: "text", value: REDACTED };
+
+      expect(shown.map(({ output }) => output)).toEqual([REDACTED, REDACTED]);
+      expect(shown.flatMap(({ spans }) => spans)).toEqual(
+        steps.map((held) => ({ ...held, input: hidden, output: hidden })),
+      );
+    });
+
+    it("redacts the output that quotes a tool block of a message", () => {
+      const blocks = [
+        { type: "tool_use", id: "toolu_1", name: "refund", input: { note: SECRET } },
+        { type: "tool_result", tool_use_id: "toolu_1", content: SECRET },
+        { type: "tool_result", tool_use_id: "toolu_1", content: [{ type: "text", text: SECRET }] },
+        { type: "tool-result", toolCallId: "call-1", toolName: "refund", output: SECRET },
+        { type: "function_call_output", call_id: "call-1", output: SECRET },
+      ];
+      const shown = blocks.map((block) =>
+        read({ input: JSON.stringify([{ role: "user", content: [block] }]), output: QUOTE }, TOOLS),
+      );
+
+      expect(shown.map(({ output }) => output)).toEqual(blocks.map(() => REDACTED));
+      expect(JSON.stringify(shown)).not.toContain(SECRET);
+    });
+
+    it("keeps text that uses the word a tool block reports its status with", () => {
+      const block = { type: "tool_use", name: "refund", status: "completed", input: {} };
+      const input = JSON.stringify([{ role: "assistant", content: [block] }]);
+
+      expect(read({ input, output: "Your order is completed." }, TOOLS)).toEqual({
+        input,
+        output: "Your order is completed.",
+      });
+    });
+
+    it("finds the quote of one tool step among many, and keeps text that quotes none", () => {
+      const spans = Array.from({ length: 200 }, (_, index) =>
+        step({ type: "tool", output: { type: "text", value: `result number ${index}.` } }),
+      );
+      const kept = "No result number was found.";
+
+      expect(read({ output: "It says result number 142. Good.", spans }, TOOLS).output).toBe(
+        REDACTED,
+      );
+      expect(read({ output: kept, spans }, TOOLS).output).toBe(kept);
+    });
+
     it("keeps text that only names the tool or the shape of its call", () => {
       const toolCall = {
         id: "call-1",
@@ -142,6 +196,103 @@ describe("visible trace text that quotes hidden text", () => {
 
       expect(read({ input, output: QUOTE }, protections).output).toBe(REDACTED);
       expect(read({ output: QUOTE, spans }, protections).output).toBe(REDACTED);
+    });
+
+    /** @scenario "Trace text for an unknown reader hides developer instructions as system instructions" */
+    it("hides a developer turn and the output that quotes it", () => {
+      const question = { role: "user", content: "Where is my order?" };
+      const input = JSON.stringify([{ role: "developer", content: SECRET }, question]);
+
+      expect(read({ input, output: QUOTE }, hiding({ categories: ["system"] }))).toEqual({
+        input: JSON.stringify([question]),
+        output: REDACTED,
+      });
+    });
+  });
+
+  describe("given captured text that nests thousands of levels deep", () => {
+    const deep = (inner: string, depth = 3000) => "[".repeat(depth) + inner + "]".repeat(depth);
+    const TOOL_TURN = { role: "tool", content: SECRET };
+
+    /** @scenario "Trace text for an unknown reader is prepared however deep it nests" */
+    it("redacts the deep text that quotes hidden text and keeps the rest", () => {
+      const protections = hiding({ categories: ["tools", "system"], attributes: ["customer.*"] });
+      const input = JSON.stringify([TOOL_TURN]);
+      const keyed = deep(JSON.stringify({ [QUOTE]: 1 }));
+
+      expect(read({ input, output: deep(JSON.stringify(QUOTE)) }, protections).output).toBe(
+        REDACTED,
+      );
+      expect(read({ input, output: keyed }, protections).output).toBe(REDACTED);
+      expect(read({ input, output: deep("") }, protections).output).toBe(deep(""));
+      expect(read({ input, output: deep("", 50_000) }, protections).output).toBe(deep("", 50_000));
+    });
+
+    it("finds the hidden text that sits deep in a turn, a step, an attribute or an output", () => {
+      const turn = deep(JSON.stringify(TOOL_TURN));
+      const nested: unknown = JSON.parse(deep(JSON.stringify(SECRET)));
+      const tools = hiding({ categories: ["tools"] });
+      const outputs = [
+        read({ input: turn, output: QUOTE }, tools).output,
+        read({ output: QUOTE, spans: [step({ type: "tool", output: nested })] }, tools).output,
+        read(
+          { output: QUOTE, spans: [step({ params: { customer: { note: nested } } })] },
+          hiding({ attributes: ["customer.*"] }),
+        ).output,
+        read(
+          { input: QUOTE, output: deep(JSON.stringify(SECRET)) },
+          hiding({ categories: ["output"] }),
+        ).input,
+      ];
+
+      expect(outputs).toEqual([REDACTED, REDACTED, REDACTED, REDACTED]);
+    });
+
+    it("hides a metadata field that nests past what the rules can walk", () => {
+      const metadata = { page: "checkout", tree: JSON.parse(deep("")) as unknown };
+
+      expect(read({ metadata }, hiding({ categories: ["output"] })).metadata).toEqual({
+        page: "checkout",
+        tree: REDACTED,
+      });
+    });
+  });
+
+  describe("given hidden values that are numbers, padded text or quoted by a field's name", () => {
+    /** @scenario "Trace text for an unknown reader hides quotes of numbers, trimmed text and field names" */
+    it("redacts the output that quotes a long number of a list or of JSON text", () => {
+      const protections = hiding({ attributes: ["card"] });
+      const digits = "4111111111111111";
+      const cards = [[digits], [Number(digits)], JSON.stringify({ last: Number(digits) })];
+      const outputsFor = (output: string) =>
+        cards.map((card) => read({ output, metadata: { card } }, protections).output);
+
+      expect(outputsFor(`Paid with ${digits}`)).toEqual([REDACTED, REDACTED, REDACTED]);
+      expect(outputsFor(`{"paid":${digits}}`)).toEqual(cards.map(() => `{"paid":"${REDACTED}"}`));
+      expect(outputsFor("Paid with 4222222222222222")).toEqual(
+        cards.map(() => "Paid with 4222222222222222"),
+      );
+    });
+
+    it("redacts the output that quotes a hidden value without its last new line", () => {
+      const spans = [step({ params: { customer: { note: `${SECRET}\n` } } })];
+
+      expect(read({ output: QUOTE, spans }, hiding({ attributes: ["customer.*"] })).output).toBe(
+        REDACTED,
+      );
+      expect(
+        read({ input: ` ${SECRET}\n`, output: QUOTE }, hiding({ categories: ["input"] })).output,
+      ).toBe(REDACTED);
+    });
+
+    it("redacts the names of the output's fields that quote the hidden input", () => {
+      const output = JSON.stringify({ [QUOTE]: "yes", page: "checkout" });
+      const shown = (text: string) =>
+        read({ input: SECRET, output: text }, hiding({ categories: ["input"] })).output;
+      const expected = JSON.stringify({ [REDACTED]: "yes", page: "checkout" });
+
+      expect(shown(output)).toBe(expected);
+      expect(shown(JSON.stringify(output))).toBe(JSON.stringify(expected));
     });
   });
 
@@ -287,7 +438,7 @@ describe("visible trace text that quotes hidden text", () => {
         spans: [step({ params: { gen_ai: { tool: { call: { result: SECRET } } } } })],
       };
 
-      expect(read(content, hiding({}))).toEqual(content);
+      expect(read(content, hiding({}))).toBe(content);
     });
   });
 });

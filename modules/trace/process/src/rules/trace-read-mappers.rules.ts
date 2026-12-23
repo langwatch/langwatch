@@ -406,7 +406,10 @@ export function turnsHiddenForViewer(protections: V2Protections): {
   let stripToolCalls = false;
   const cats = protections.contentCategories;
   if (cats) {
-    if (!cats.system.canSee) roles.add("system");
+    if (!cats.system.canSee) {
+      roles.add("system");
+      roles.add("developer");
+    }
     if (!cats.tools.canSee) {
       roles.add("tool");
       roles.add("function");

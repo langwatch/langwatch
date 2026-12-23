@@ -259,6 +259,44 @@ Scenario: A failed group membership read hides group-restricted trace content
     Then that output reads "[REDACTED]"
 
   @unit
+  Scenario: Trace text for an unknown reader hides visible text that quotes a tool step
+    Given a project that restricts only the tool calls
+    And a trace whose visible output quotes the arguments or the result of a tool step or tool block
+    When a trace's text is prepared for a message whose reader is unknown
+    Then that output reads "[REDACTED]"
+    And the tool step's own input and output read "[REDACTED]"
+
+  @unit
+  Scenario: Trace text for an unknown reader hides what a tool call sent and returned
+    Given a project that restricts only the tool calls
+    And a trace whose visible input or output holds a tool call or a tool result in a message
+    When a trace's text is prepared for a message whose reader is unknown
+    Then the arguments and the result read "[REDACTED]", numbers and field names included
+    And the tool's name, the call's id and the rest of the conversation are unchanged
+
+  @unit
+  Scenario: Trace text for an unknown reader hides developer instructions as system instructions
+    Given a project that restricts only the system instructions
+    And a trace whose input holds a "developer" turn that its visible output quotes
+    When a trace's text is prepared for a message whose reader is unknown
+    Then the turn is gone from the conversation and the output reads "[REDACTED]"
+
+  @unit
+  Scenario: Trace text for an unknown reader is prepared however deep it nests
+    Given a project that restricts a part of its traces
+    And a trace whose captured text nests thousands of levels deep
+    When a trace's text is prepared for a message whose reader is unknown
+    Then a deep text that quotes hidden text reads "[REDACTED]"
+    And a deep text that quotes nothing is unchanged
+
+  @unit
+  Scenario: Trace text for an unknown reader hides quotes of numbers, trimmed text and field names
+    Given a hidden value that is a long number in a list or ends in a new line
+    And visible text that quotes it, also as the name of a field
+    When a trace's text is prepared for a message whose reader is unknown
+    Then the quote reads "[REDACTED]"
+
+  @unit
   Scenario: Trace text for an unknown reader hides visible text that quotes a restricted attribute
     Given a project that restricts a custom attribute
     And a trace whose visible output quotes that attribute's value

@@ -14,7 +14,6 @@ import {
 import {
   applyEventProtections,
   createRedactions,
-  extractRedactionsForObject,
   MIN_CONTAINED_REDACTION_LENGTH,
   redactObject,
 } from "../features/read/rules/trace-read-redaction.rules.ts";
@@ -22,11 +21,14 @@ import {
   createAttributeRedactor,
   hiddenContentCategoryRules,
 } from "./trace-attribute-redaction.rules.ts";
+import { isNestedTooDeep } from "./trace-content-depth.rules.ts";
 import {
   hiddenAttributeTexts,
-  hiddenTurnTexts,
+  parseJsonText,
   redactQuotingKeys,
+  textsOf,
 } from "./trace-hidden-text.rules.ts";
+import { hiddenTurnTexts, redactHiddenTurns } from "./trace-hidden-turns.rules.ts";
 import { traceReadMapperPorts } from "./trace-read-mapper-ports.rules.ts";
 import { redactV2Content, turnsHiddenForViewer } from "./trace-read-mappers.rules.ts";
 
@@ -59,6 +61,7 @@ function pathsTo(name: string): string[] {
   return parts.map((_, index) => parts.slice(0, index + 1).join("."));
 }
 
+type Step = NonNullable<TraceOutgoingContent["spans"]>[number];
 type TrackedEvent = NonNullable<TraceOutgoingContent["trackedEvents"]>[number];
 /** A value as the attribute rules leave it, `names` being every attribute it may have come from. */
 type ReadAttribute = (names: readonly string[], value: unknown) => unknown;
@@ -66,6 +69,41 @@ type ReadAttribute = (names: readonly string[], value: unknown) => unknown;
 /** The marker for hidden text; a trace that stored no text had nothing to hide. */
 function renderHiddenText(stored: string | null | undefined): string | null {
   return stored ? REDACTED : (stored ?? null);
+}
+
+/** The read privacy rules, which take no turns out of text nested too deep to encode again. */
+const contentPrivacy: typeof traceReadMapperPorts.contentPrivacy = {
+  ...traceReadMapperPorts.contentPrivacy,
+  stripRolesFromChatArrayJson: (json, roles, stripToolCalls) =>
+    isNestedTooDeep(parseJsonText(json))
+      ? { kind: "unchanged" }
+      : traceReadMapperPorts.contentPrivacy.stripRolesFromChatArrayJson(
+          json,
+          roles,
+          stripToolCalls,
+        ),
+};
+
+/** Metadata the rules can walk: a field nested past the bound is hidden whole. */
+function boundMetadata(metadata: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(metadata).map(([key, value]) => [
+      key,
+      isNestedTooDeep(value) ? REDACTED : value,
+    ]),
+  );
+}
+
+/** A tool step without its arguments and its result; any other step as given. */
+function redactToolStep(step: Step): Step {
+  if (step.type !== "tool") return step;
+  const hidden = { type: "text", value: REDACTED };
+
+  return {
+    ...step,
+    ...(step.input ? { input: hidden } : {}),
+    ...(step.output ? { output: hidden } : {}),
+  };
 }
 
 /** The media references to drop: their file URLs open the hidden content on their own. */
@@ -95,12 +133,16 @@ function attributeRecordsOf(content: TraceOutgoingContent): unknown[] {
 
 /** What the attribute rules and the hidden system and tool categories take out of the trace. */
 function hiddenPartTexts(content: TraceOutgoingContent, protections: Protections): string[] {
-  const { contentKeyCatalog } = traceReadMapperPorts.contentPrivacy;
+  const { contentKeyCatalog } = contentPrivacy;
   const records = attributeRecordsOf(content);
   const partRules = hiddenContentCategoryRules({
     protections,
     contentKeyCatalog: { ...contentKeyCatalog, input: [], output: [] },
   });
+  const turnRules = turnsHiddenForViewer(protections);
+  const toolSteps = turnRules.stripToolCalls
+    ? (content.spans ?? []).filter((span) => span.type === "tool")
+    : [];
   const stepValues = (content.spans ?? []).map(({ input, output, params }) => [
     input,
     output,
@@ -125,9 +167,15 @@ function hiddenPartTexts(content: TraceOutgoingContent, protections: Protections
     }),
     ...hiddenTurnTexts({
       value: [content.input, content.output, content.metadata, stepValues],
-      ...turnsHiddenForViewer(protections),
+      ...turnRules,
     }),
+    ...toolSteps.flatMap(({ input, output }) => [...textsOf(input), ...textsOf(output)]),
   ];
+}
+
+/** Each text once, also without the whitespace around it: a quote rarely keeps a last newline. */
+function withTrimmed(texts: readonly string[]): string[] {
+  return [...new Set(texts.flatMap((text) => [text, text.trim()]))];
 }
 
 /**
@@ -137,16 +185,16 @@ function hiddenPartTexts(content: TraceOutgoingContent, protections: Protections
 function hiddenStrings(content: TraceOutgoingContent, protections: Protections): Set<string> {
   const stringsOf = (side: "input" | "output") =>
     [content[side], ...(content.spans ?? []).map((span) => span[side])].flatMap((value) =>
-      extractRedactionsForObject(value),
+      textsOf(value),
     );
 
-  const partTexts = hiddenPartTexts(content, protections);
+  const partTexts = withTrimmed(hiddenPartTexts(content, protections));
   const isLong = (text: string) => text.length >= MIN_CONTAINED_REDACTION_LENGTH;
 
   return createRedactions({
     quoted: [
-      ...(protections.canSeeCapturedInput === true ? [] : stringsOf("input")),
-      ...(protections.canSeeCapturedOutput === true ? [] : stringsOf("output")),
+      ...(protections.canSeeCapturedInput === true ? [] : withTrimmed(stringsOf("input"))),
+      ...(protections.canSeeCapturedOutput === true ? [] : withTrimmed(stringsOf("output"))),
       ...partTexts.filter(isLong),
     ],
     exact: partTexts.filter((text) => !isLong(text)),
@@ -199,6 +247,42 @@ function redactEvent({
   };
 }
 
+/** The metadata without hidden media, attributes or text. */
+function redactMetadata({
+  metadata,
+  protections,
+  redactions,
+  read,
+}: {
+  metadata: Record<string, unknown>;
+  protections: Protections;
+  redactions: Set<string>;
+  read: ReadAttribute;
+}): Record<string, unknown> {
+  const droppedKeys = hiddenMediaRefs(protections);
+  const withoutTurns = redactHiddenTurns({
+    value: metadata,
+    ...turnsHiddenForViewer(protections),
+  });
+
+  // Keys last: the attribute rules find a field by its name.
+  return redactQuotingKeys({
+    value: Object.fromEntries(
+      Object.entries(redactObject(withoutTurns, redactions))
+        .filter(([key]) => !droppedKeys.has(key))
+        .map(([key, value]) => [key, read(attributeNamesOf(key), value)]),
+    ),
+    redactions,
+  });
+}
+
+/** The content as stored, with `null` for an input or output that was not read. */
+function withStoredText<Content extends TraceOutgoingContent>(content: Content): Content {
+  if (content.input !== undefined && content.output !== undefined) return content;
+
+  return { ...content, input: content.input ?? null, output: content.output ?? null };
+}
+
 /**
  * A trace's text as `protections` let it be read, with the redaction marker where a field is
  * hidden: a message has no lock icon to explain an empty line. What nothing hides is unchanged.
@@ -210,16 +294,6 @@ export function redactOutgoingContent<Content extends TraceOutgoingContent>({
   content: Content;
   protections: Protections;
 }): Content {
-  const { contentPrivacy } = traceReadMapperPorts;
-  const shown = redactV2Content(
-    {
-      input: content.input ?? null,
-      output: content.output ?? null,
-      params: content.metadata ?? null,
-    },
-    protections,
-    contentPrivacy,
-  );
   const hidden = [
     ...(protections.hiddenAttributes ?? []),
     ...hiddenContentCategoryRules({
@@ -227,40 +301,42 @@ export function redactOutgoingContent<Content extends TraceOutgoingContent>({
       contentKeyCatalog: contentPrivacy.contentKeyCatalog,
     }),
   ];
+  // Costs are left out: an unknown reader never sees them, so they would hide every project's text.
+  if (hidden.length === 0 && canReadCapturedContent(protections)) {
+    return withStoredText(content);
+  }
+
+  const shown = redactV2Content(
+    {
+      input: content.input ?? null,
+      output: content.output ?? null,
+      params: content.metadata ? boundMetadata(content.metadata) : null,
+    },
+    protections,
+    contentPrivacy,
+  );
   const redact = createAttributeRedactor({ hidden });
   const read: ReadAttribute = (names, value) =>
     names
       .flatMap(pathsTo)
       .reduce((shownValue, path) => redact({ [path]: shownValue })[path], value);
-  const droppedKeys = hiddenMediaRefs(protections);
   const redactions = hiddenStrings(content, protections);
+  const turnRules = turnsHiddenForViewer(protections);
+  // Turns first: once a quote in one is redacted, its type or its fields may no longer tell it.
+  const redactText = (text: string | null) =>
+    redactQuotingKeys({
+      value: redactObject(redactHiddenTurns({ value: text, ...turnRules }), redactions),
+      redactions,
+    });
   const hidesModels =
     !!content.models?.length && read(MODEL_ATTRIBUTE_NAMES, content.models) !== content.models;
-  // Costs are left out: an unknown reader never sees them, so they would hide every project's text.
-  const hidesDerivedText =
-    content.derivedText !== undefined &&
-    (hidden.length > 0 || !canReadCapturedContent(protections));
 
   return {
     ...content,
-    input: shown.inputRedacted
-      ? renderHiddenText(content.input)
-      : redactObject(shown.input, redactions),
-    output: shown.outputRedacted
-      ? renderHiddenText(content.output)
-      : redactObject(shown.output, redactions),
+    input: shown.inputRedacted ? renderHiddenText(content.input) : redactText(shown.input),
+    output: shown.outputRedacted ? renderHiddenText(content.output) : redactText(shown.output),
     ...(shown.params
-      ? {
-          // Keys last: the attribute rules find a field by its name.
-          metadata: redactQuotingKeys({
-            value: Object.fromEntries(
-              Object.entries(redactObject(shown.params, redactions))
-                .filter(([key]) => !droppedKeys.has(key))
-                .map(([key, value]) => [key, read(attributeNamesOf(key), value)]),
-            ),
-            redactions,
-          }),
-        }
+      ? { metadata: redactMetadata({ metadata: shown.params, protections, redactions, read }) }
       : {}),
     ...(content.trackedEvents
       ? {
@@ -269,7 +345,10 @@ export function redactOutgoingContent<Content extends TraceOutgoingContent>({
           ),
         }
       : {}),
+    ...(turnRules.stripToolCalls && content.spans
+      ? { spans: content.spans.map(redactToolStep) }
+      : {}),
     ...(hidesModels ? { models: [REDACTED] } : {}),
-    ...(hidesDerivedText ? { derivedText: REDACTED } : {}),
+    ...(content.derivedText === undefined ? {} : { derivedText: REDACTED }),
   };
 }

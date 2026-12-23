@@ -188,13 +188,15 @@ export class TriggerSettlementNotificationService {
     );
     const readable = await this.composition.traces.hideRestrictedContent({ projectId, contents });
 
-    return readable.map(({ traceId, input, output, fullTrace, metadata, trackedEvents }) => ({
-      traceId,
-      input: input ?? "",
-      output: output ?? "",
-      projectId,
-      fullTrace: { ...fullTrace, metadata, events: trackedEvents },
-    }));
+    return readable.map(
+      ({ traceId, input, output, fullTrace, metadata, trackedEvents, spans }) => ({
+        traceId,
+        input: input ?? "",
+        output: output ?? "",
+        projectId,
+        fullTrace: { ...fullTrace, metadata, events: trackedEvents, spans },
+      }),
+    );
   }
 
   private templateContext({

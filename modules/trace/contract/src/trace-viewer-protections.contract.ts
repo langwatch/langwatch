@@ -76,7 +76,10 @@ export interface TraceOutgoingContent {
   metadata?: Record<string, unknown>;
   /** The full record's events, whose fields the trace sent as `event.*` attributes. */
   trackedEvents?: TraceRecord["events"];
-  /** The full record's steps, read only to redact text that quotes one; answered as given. */
+  /**
+   * The full record's steps, read to redact text that quotes one. Answered as given, but for the
+   * input and output of a tool step when tool content is hidden.
+   */
   spans?: TraceRecord["spans"];
   /** The models the trace used, which its steps named by attribute. */
   models?: string[];

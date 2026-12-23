@@ -1,6 +1,7 @@
 /**
- * The text a reader may not see in a trace's attributes and chat turns, gathered so that visible
- * text quoting it is redacted too. Spec: modules/trace/specs/trace-viewer-protection.feature
+ * The text a reader may not see in a trace's attributes, gathered so that visible text quoting it
+ * is redacted too, in a field's name as well. Chat turns are in trace-hidden-turns.rules.ts.
+ * Spec: modules/trace/specs/trace-viewer-protection.feature
  */
 import {
   compileAttributePatterns,
@@ -11,22 +12,22 @@ import {
   extractRedactionsForObject,
   MIN_CONTAINED_REDACTION_LENGTH,
 } from "../features/read/rules/trace-read-redaction.rules.ts";
+import { isNestedTooDeep, MAX_CONTENT_DEPTH } from "./trace-content-depth.rules.ts";
+import { createQuoteMatcher } from "./trace-quote-matcher.rules.ts";
 
 const REDACTED = "[REDACTED]";
 
-/** Fields that say what a turn or a tool call is: a tool's name is not limited content. */
-const TURN_LABEL_KEYS: ReadonlySet<string> = new Set(["role", "type", "name", "toolName"]);
-/** Fields of a turn that hold tool calls, labelled the same way. */
-const TOOL_CALL_KEYS: ReadonlySet<string> = new Set(["tool_calls", "function"]);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
+/** Whether a value is an object with named fields. */
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** The object or array a JSON string holds, if it holds one. */
-function parseJsonObject(text: string): object | undefined {
+/** The object, array or string a JSON text holds, if it holds one. */
+export function parseJsonText(text: string): object | string | undefined {
+  if (!/^\s*[[{"]/.test(text)) return undefined;
   try {
     const parsed = JSON.parse(text) as unknown;
+    if (typeof parsed === "string") return parsed;
 
     return typeof parsed === "object" && parsed !== null ? parsed : undefined;
   } catch {
@@ -35,15 +36,13 @@ function parseJsonObject(text: string): object | undefined {
 }
 
 /** A hidden value's strings. A number counts once it is as long as an identifier. */
-function textsOf(value: unknown): string[] {
-  const text = typeof value === "number" ? String(value) : value;
-  const trimmed = typeof text === "string" ? text.trim() : "";
-  const isNumeric = Number.isFinite(Number(trimmed));
-  if (typeof text === "string" && trimmed !== "" && isNumeric) {
-    return text.length >= MIN_CONTAINED_REDACTION_LENGTH ? [text] : [];
-  }
+export function textsOf(value: unknown): string[] {
+  return extractRedactionsForObject(value, { longNumbers: true });
+}
 
-  return extractRedactionsForObject(value);
+/** Appends one by one: spreading a long list into `push` overflows the stack. */
+export function pushAll<T>(list: T[], items: readonly T[]): void {
+  for (const item of items) list.push(item);
 }
 
 /** The strings of every attribute a pattern hides, leaving out the ones in `except`. */
@@ -60,108 +59,87 @@ export function hiddenAttributeTexts({
   const hidden = compileAttributePatterns(patterns);
   const excepted = compileAttributePatterns(except);
 
-  const textsUnder = (node: unknown, path: string, isParentHidden: boolean): string[] => {
-    if (matchesAnyAttributePattern(path, excepted)) return [];
-    const isHidden = isParentHidden || matchesAnyAttributePattern(path, hidden);
-    if (!isRecord(node)) return isHidden ? textsOf(node) : [];
-
-    return Object.entries(node).flatMap(([key, value]) =>
-      textsUnder(value, `${path}.${key}`, isHidden),
-    );
+  const texts: string[] = [];
+  const pending: { node: unknown; path: string; isParentHidden: boolean }[] = [];
+  const queue = (node: Record<string, unknown>, prefix: string, isParentHidden: boolean) => {
+    for (const [key, value] of Object.entries(node)) {
+      pending.push({ node: value, path: `${prefix}${key}`, isParentHidden });
+    }
   };
+  for (const record of records) {
+    if (isRecord(record)) queue(record, "", false);
+  }
 
-  return records.flatMap((record) =>
-    isRecord(record)
-      ? Object.entries(record).flatMap(([key, value]) => textsUnder(value, key, false))
-      : [],
-  );
+  for (let next = pending.pop(); next; next = pending.pop()) {
+    const { node, path, isParentHidden } = next;
+    if (matchesAnyAttributePattern(path, excepted)) continue;
+    const isHidden = isParentHidden || matchesAnyAttributePattern(path, hidden);
+    if (isRecord(node)) queue(node, `${path}.`, isHidden);
+    else if (isHidden) pushAll(texts, textsOf(node));
+  }
+
+  return texts;
 }
 
-/** What a hidden turn or tool call says, without its labels. */
-function textsOfTurn(turn: unknown): string[] {
-  if (Array.isArray(turn)) return turn.flatMap(textsOfTurn);
-  if (!isRecord(turn)) return textsOf(turn);
+type QuoteMatcher = (text: string) => boolean;
 
-  return Object.entries(turn)
-    .filter(([key]) => !TURN_LABEL_KEYS.has(key))
-    .flatMap(([key, value]) => (TOOL_CALL_KEYS.has(key) ? textsOfTurn(value) : textsOf(value)));
+/** Whether any key in a value quotes hidden text, however deep it sits. */
+function hasQuotingKey(value: unknown, quotesHidden: QuoteMatcher): boolean {
+  const pending: unknown[] = [value];
+  while (pending.length > 0) {
+    const next = pending.pop();
+    const node = typeof next === "string" ? parseJsonText(next) : next;
+    if (typeof node === "string") pending.push(node);
+    if (typeof node !== "object" || node === null) continue;
+    const keys = isRecord(node) ? Object.keys(node) : [];
+    if (keys.some(quotesHidden)) return true;
+    pushAll<unknown>(pending, Object.values(node));
+  }
+
+  return false;
 }
 
-interface HiddenTurnRules {
-  roles: ReadonlySet<string>;
-  stripToolCalls: boolean;
+interface KeyRedaction<T> {
+  node: T;
+  quotesHidden: QuoteMatcher;
+  depth: number;
 }
 
-function turnTextsInRecord({
-  record,
-  rules,
-}: {
-  record: Record<string, unknown>;
-  rules: HiddenTurnRules;
-}): string[] {
-  if (typeof record.role === "string" && rules.roles.has(record.role)) return textsOfTurn(record);
-
-  return Object.entries(record).flatMap(([key, child]) =>
-    rules.stripToolCalls && key === "tool_calls"
-      ? textsOfTurn(child)
-      : turnTextsIn({ node: child, rules }),
-  );
-}
-
-function turnTextsIn({ node, rules }: { node: unknown; rules: HiddenTurnRules }): string[] {
-  const value = typeof node === "string" ? parseJsonObject(node) : node;
-  if (Array.isArray(value)) return value.flatMap((item) => turnTextsIn({ node: item, rules }));
-
-  return isRecord(value) ? turnTextsInRecord({ record: value, rules }) : [];
-}
-
-/** The strings of every chat turn in a hidden role, and of hidden tool calls, at any depth. */
-export function hiddenTurnTexts({
-  value,
-  roles,
-  stripToolCalls,
-}: {
-  value: unknown;
-  roles: ReadonlySet<string>;
-  stripToolCalls: boolean;
-}): string[] {
-  if (roles.size === 0 && !stripToolCalls) return [];
-
-  return turnTextsIn({ node: value, rules: { roles, stripToolCalls } });
-}
-
-function redactKeysInJson({ text, quotes }: { text: string; quotes: readonly string[] }): string {
-  const parsed = parseJsonObject(text);
-  if (!parsed) return text;
-  const redacted = JSON.stringify(redactKeysIn({ node: parsed, quotes }));
+function redactKeysInJson({ node: text, quotesHidden, depth }: KeyRedaction<string>): string {
+  const parsed = parseJsonText(text);
+  if (parsed === undefined) return text;
+  if (isNestedTooDeep(parsed)) return hasQuotingKey(parsed, quotesHidden) ? REDACTED : text;
+  const redacted = JSON.stringify(redactKeysIn({ node: parsed, quotesHidden, depth }));
 
   return redacted === JSON.stringify(parsed) ? text : redacted;
 }
 
 function redactKeysInRecord({
-  record,
-  quotes,
-}: {
-  record: Record<string, unknown>;
-  quotes: readonly string[];
-}): Record<string, unknown> {
+  node: record,
+  quotesHidden,
+  depth,
+}: KeyRedaction<Record<string, unknown>>): Record<string, unknown> {
   let hiddenKeys = 0;
 
   return Object.fromEntries(
     Object.entries(record).map(([key, child]) => {
-      const redactedChild = redactKeysIn({ node: child, quotes });
-      if (!quotes.some((quote) => key.includes(quote))) return [key, redactedChild];
+      const redactedChild = redactKeysIn({ node: child, quotesHidden, depth: depth + 1 });
+      if (!quotesHidden(key)) return [key, redactedChild];
       hiddenKeys += 1;
       return [hiddenKeys === 1 ? REDACTED : `${REDACTED} ${hiddenKeys}`, redactedChild];
     }),
   );
 }
 
-function redactKeysIn({ node, quotes }: { node: unknown; quotes: readonly string[] }): unknown {
-  if (typeof node === "string") return redactKeysInJson({ text: node, quotes });
-  if (Array.isArray(node)) return node.map((item) => redactKeysIn({ node: item, quotes }));
+function redactKeysIn({ node, quotesHidden, depth }: KeyRedaction<unknown>): unknown {
+  if (typeof node === "string") return redactKeysInJson({ node, quotesHidden, depth });
+  if (typeof node !== "object" || node === null) return node;
+  if (depth >= MAX_CONTENT_DEPTH) return hasQuotingKey(node, quotesHidden) ? REDACTED : node;
+  if (Array.isArray(node)) {
+    return node.map((item) => redactKeysIn({ node: item, quotesHidden, depth: depth + 1 }));
+  }
 
-  return isRecord(node) ? redactKeysInRecord({ record: node, quotes }) : node;
+  return isRecord(node) ? redactKeysInRecord({ node, quotesHidden, depth }) : node;
 }
 
 /**
@@ -178,5 +156,5 @@ export function redactQuotingKeys<T>({
   const quotes = [...redactions].filter((text) => text.length >= MIN_CONTAINED_REDACTION_LENGTH);
   if (quotes.length === 0) return value;
 
-  return redactKeysIn({ node: value, quotes }) as T;
+  return redactKeysIn({ node: value, quotesHidden: createQuoteMatcher(quotes), depth: 0 }) as T;
 }
