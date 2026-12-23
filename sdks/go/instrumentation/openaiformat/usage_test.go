@@ -84,9 +84,12 @@ func TestToGenAIUsage_CacheWritesAreTheirOwnBucket(t *testing.T) {
 		`{"input_tokens":12000,"input_tokens_details":{"cached_tokens":4000,"cache_write_tokens":7000}}`), &responses))
 	streamed := langwatch.GenAIUsage{}
 	mergeUsage(&streamed, &chat)
+	unknownEndpoint := decodeUsage([]byte(
+		`{"usage":{"input_tokens":12000,"input_tokens_details":{"cached_tokens":4000,"cache_write_tokens":7000}}}`))
 
 	for name, usage := range map[string]langwatch.GenAIUsage{
 		"chat": chat.toGenAIUsage(), "responses": responses.toGenAIUsage(), "streamed chat": streamed,
+		"unknown endpoint": unknownEndpoint.toGenAIUsage(),
 	} {
 		t.Run(name, func(t *testing.T) {
 			assert.Equal(t, langwatch.Int(1000), usage.InputTokens)

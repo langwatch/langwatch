@@ -58,7 +58,7 @@ func unmarshalFailure(raw string) *bfschemas.BifrostError {
 			Error:   errors.New("failed to peek at type field: mismatched type"),
 		},
 		ExtraFields: bfschemas.BifrostErrorExtraFields{
-			Provider:    bfschemas.OpenAI,
+			RoutingInfo: bfschemas.RoutingInfo{Provider: bfschemas.OpenAI},
 			RawResponse: json.RawMessage(raw),
 		},
 	}
@@ -69,7 +69,7 @@ func providerAnswer(status int, raw string) *bfschemas.BifrostError {
 		StatusCode: &status,
 		Error:      &bfschemas.ErrorField{Message: "provider said no"},
 		ExtraFields: bfschemas.BifrostErrorExtraFields{
-			Provider:    bfschemas.OpenAI,
+			RoutingInfo: bfschemas.RoutingInfo{Provider: bfschemas.OpenAI},
 			RawResponse: json.RawMessage(raw),
 		},
 	}

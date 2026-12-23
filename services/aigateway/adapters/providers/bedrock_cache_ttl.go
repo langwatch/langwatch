@@ -2,6 +2,7 @@ package providers
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -19,9 +20,13 @@ var claudeVersionPattern = regexp.MustCompile(`claude-(?:opus|sonnet|haiku)-(\d+
 
 // withAcceptedCacheLifetimes removes the TTL from cache_control when the Bedrock
 // model takes none: Nova answers 400 even to the default "5m", and older Claude
-// models to "1h". Without one they cache for the default lifetime.
-func withAcceptedCacheLifetimes(provider bfschemas.ModelProvider, model string, body []byte) ([]byte, error) {
-	if provider != bfschemas.Bedrock || bedrockModelTakesHourCache(model) || !bytes.Contains(body, []byte("cache_control")) {
+// models to "1h". Without one they cache for the default lifetime. The model is
+// the one the credential on ctx deploys under this name.
+func withAcceptedCacheLifetimes(ctx context.Context, target policyTarget, body []byte) ([]byte, error) {
+	if target.provider != bfschemas.Bedrock || !bytes.Contains(body, []byte("cache_control")) {
+		return body, nil
+	}
+	if converseCacheFor(target.model, bedrockModelID(target.model, credentialFromContext(ctx))).hour {
 		return body, nil
 	}
 	root := gjson.ParseBytes(body)

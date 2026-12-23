@@ -270,7 +270,7 @@ func (r *BifrostRouter) buildConverseInput(
 	model string,
 	cred domain.Credential,
 ) (*bedrockruntime.ConverseInput, []string, error) {
-	bfReq, dispatchCtx, err := buildChatRequest(ctx, req, provider, model)
+	bfReq, dispatchCtx, err := buildChatRequest(withCredential(ctx, cred), req, provider, model)
 	if err != nil {
 		return nil, nil, classifyRequestBuildError(ctx, err)
 	}

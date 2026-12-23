@@ -72,7 +72,7 @@ func buildMessagesResponsesRequest(
 		return nil, fmt.Errorf("empty messages request body")
 	}
 
-	body, err := withAcceptedCacheLifetimes(provider, model, req.Body)
+	body, err := withAcceptedCacheLifetimes(bfCtx, policyTarget{provider: provider, model: model}, req.Body)
 	if err != nil {
 		return nil, err
 	}

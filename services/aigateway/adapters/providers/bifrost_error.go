@@ -86,7 +86,7 @@ func errFromBifrost(ctx context.Context, berr *bfschemas.BifrostError, respHeade
 		Message:    bfErrorMsg(berr),
 		ErrorType:  errType,
 		ErrorCode:  errCode,
-		Provider:   string(berr.ExtraFields.Provider),
+		Provider:   string(berr.ExtraFields.RoutingInfo.Provider),
 		Headers:    forwardableUpstreamHeaders(respHeaders),
 	}, berr)
 }
@@ -191,14 +191,14 @@ func classifyBifrostError(ctx context.Context, berr *bfschemas.BifrostError) err
 	// it is on the response, and nothing renders it from here.
 	code := bfErrorCode(berr)
 	problem := bfConfigProblem(code, berr)
-	meta := herr.M{"message": bfCustomerMessage(code, problem, berr.ExtraFields.OriginalModelRequested)}
+	meta := herr.M{"message": bfCustomerMessage(code, problem, berr.ExtraFields.RoutingInfo.Model)}
 	if problem != "" {
 		meta["problem"] = string(problem)
 	}
-	if provider := string(berr.ExtraFields.Provider); provider != "" {
+	if provider := string(berr.ExtraFields.RoutingInfo.Provider); provider != "" {
 		meta["provider"] = provider
 	}
-	if model := berr.ExtraFields.OriginalModelRequested; model != "" {
+	if model := berr.ExtraFields.RoutingInfo.Model; model != "" {
 		meta["model"] = bfClampMetaValue(model)
 	}
 
@@ -609,7 +609,7 @@ func upstreamStreamError(e *bfschemas.BifrostError) *domain.UpstreamError {
 	if code := e.StatusCode; code != nil {
 		ue.StatusCode = *code
 	}
-	ue.Provider = string(e.ExtraFields.Provider)
+	ue.Provider = string(e.ExtraFields.RoutingInfo.Provider)
 	raw, ok := extractRawResponseBytes(e.ExtraFields.RawResponse)
 	if !ok {
 		if ue.Message == "" {

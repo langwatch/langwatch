@@ -441,7 +441,7 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 		}
 	}
 
-	bfReq, dispatchCtx, err := buildChatRequest(ctx, req, provider, model)
+	bfReq, dispatchCtx, err := buildChatRequest(withCredential(ctx, cred), req, provider, model)
 	if err != nil {
 		return nil, classifyRequestBuildError(ctx, err)
 	}
@@ -849,7 +849,7 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 		req.Body = ensureStreamIncludeUsage(req.Body)
 	}
 
-	bfReq, dispatchCtx, err := buildChatRequest(ctx, req, provider, model)
+	bfReq, dispatchCtx, err := buildChatRequest(withCredential(ctx, cred), req, provider, model)
 	if err != nil {
 		return nil, classifyRequestBuildError(ctx, err)
 	}
@@ -1318,8 +1318,8 @@ func (r *BifrostRouter) responseFromBifrostError(
 	}
 	if raw.parseFailure != nil && r.logger != nil {
 		r.logger.Warn("provider 2xx body did not fit the engine schema, forwarded as-is",
-			zap.String("provider", string(berr.ExtraFields.Provider)),
-			zap.String("model", berr.ExtraFields.OriginalModelRequested),
+			zap.String("provider", string(berr.ExtraFields.RoutingInfo.Provider)),
+			zap.String("model", berr.ExtraFields.RoutingInfo.Model),
 			zap.Int("prompt_tokens", raw.usage.PromptTokens),
 			zap.Int("completion_tokens", raw.usage.CompletionTokens),
 			zap.Error(raw.parseFailure))
@@ -2398,8 +2398,8 @@ func extractResponsesUsage(resp *bfschemas.BifrostResponsesResponse) domain.Usag
 // web_search_call output item per query, which is what OpenAI bills.
 func countWebSearchCalls(output []bfschemas.ResponsesMessage) int {
 	count := 0
-	for _, item := range output {
-		if item.Type != nil && *item.Type == bfschemas.ResponsesMessageTypeWebSearchCall {
+	for i := range output {
+		if kind := output[i].Type; kind != nil && *kind == bfschemas.ResponsesMessageTypeWebSearchCall {
 			count++
 		}
 	}

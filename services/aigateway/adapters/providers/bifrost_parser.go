@@ -183,7 +183,7 @@ func buildChatRequest(
 			nil
 	}
 
-	body, err := withAcceptedCacheLifetimes(provider, model, req.Body)
+	body, err := withAcceptedCacheLifetimes(ctx, policyTarget{provider: provider, model: model}, req.Body)
 	if err != nil {
 		return nil, ctx, err
 	}

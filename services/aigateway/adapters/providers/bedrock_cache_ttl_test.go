@@ -206,3 +206,18 @@ func TestTranslatedStream_CountsHourLongWrites(t *testing.T) {
 	assert.Equal(t, 800, iter.Usage().CacheCreationTokens)
 	assert.Equal(t, 600, iter.Usage().CacheCreation1hTokens)
 }
+
+// @scenario "An hour-long cache breakpoint keeps its lifetime on Bedrock"
+func TestHourCache_FollowsTheModelBehindADeploymentName(t *testing.T) {
+	body := []byte(judgeCacheBody)
+	cred := domain.Credential{ProviderID: domain.ProviderBedrock, DeploymentMap: map[string]string{"grader": bedrockSonnet, "drafter": bedrockSonnet4}}
+	ctx := withCredential(t.Context(), cred)
+
+	kept, err := withAcceptedCacheLifetimes(ctx, policyTarget{provider: bfschemas.Bedrock, model: "grader"}, body)
+	require.NoError(t, err)
+	assert.JSONEq(t, judgeCacheBody, string(kept))
+
+	removed, err := withAcceptedCacheLifetimes(ctx, policyTarget{provider: bfschemas.Bedrock, model: "drafter"}, body)
+	require.NoError(t, err)
+	assert.NotContains(t, string(removed), `"ttl"`)
+}

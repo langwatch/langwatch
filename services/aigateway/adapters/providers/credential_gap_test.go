@@ -253,7 +253,7 @@ func TestClassifyBifrostError_ConfigProblemsAreToldApart(t *testing.T) {
 			berr: &bfschemas.BifrostError{
 				Error: &bfschemas.ErrorField{Message: "deployments not set"},
 				ExtraFields: bfschemas.BifrostErrorExtraFields{
-					Provider: bfschemas.Azure, OriginalModelRequested: "gpt-5.6-terra",
+					RoutingInfo: bfschemas.RoutingInfo{Provider: bfschemas.Azure, Model: "gpt-5.6-terra"},
 				},
 			},
 			want:        domain.ConfigProblemDeploymentMissing,
@@ -263,7 +263,7 @@ func TestClassifyBifrostError_ConfigProblemsAreToldApart(t *testing.T) {
 			name: "no endpoint",
 			berr: &bfschemas.BifrostError{
 				Error:       &bfschemas.ErrorField{Message: "endpoint not set"},
-				ExtraFields: bfschemas.BifrostErrorExtraFields{Provider: bfschemas.Azure},
+				ExtraFields: bfschemas.BifrostErrorExtraFields{RoutingInfo: bfschemas.RoutingInfo{Provider: bfschemas.Azure}},
 			},
 			want:        domain.ConfigProblemEndpointMissing,
 			wantMessage: "no endpoint URL saved",
@@ -284,7 +284,7 @@ func TestClassifyBifrostError_ConfigProblemsAreToldApart(t *testing.T) {
 			berr: &bfschemas.BifrostError{
 				Error: &bfschemas.ErrorField{Message: "no keys found that support model: gpt-5.6-terra"},
 				ExtraFields: bfschemas.BifrostErrorExtraFields{
-					Provider: bfschemas.OpenAI, OriginalModelRequested: "gpt-5.6-terra",
+					RoutingInfo: bfschemas.RoutingInfo{Provider: bfschemas.OpenAI, Model: "gpt-5.6-terra"},
 				},
 			},
 			want:        domain.ConfigProblemModelNotServed,

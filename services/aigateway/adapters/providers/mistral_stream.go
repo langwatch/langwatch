@@ -245,13 +245,12 @@ type mistralPump struct {
 func (p *mistralPump) emit(chunk *bfschemas.BifrostStreamChunk) bool {
 	if resp := chunk.BifrostChatResponse; resp != nil {
 		resp.ExtraFields = bfschemas.BifrostResponseExtraFields{
-			RequestType:            bfschemas.ChatCompletionStreamRequest,
-			Provider:               bfschemas.Mistral,
-			OriginalModelRequested: p.model,
-			ResolvedModelUsed:      p.model,
-			ChunkIndex:             p.index,
-			Latency:                time.Since(p.started).Milliseconds(),
+			RequestType: bfschemas.ChatCompletionStreamRequest,
+			ChunkIndex:  p.index,
+			Latency:     time.Since(p.started).Milliseconds(),
 		}
+		stamped := bfschemas.BifrostResponse{ChatResponse: resp}
+		stamped.PopulateRoutingInfo(bfschemas.RoutingInfo{Provider: bfschemas.Mistral, Model: p.model})
 		p.index++
 	}
 	select {
@@ -303,7 +302,7 @@ func mistralInBandError(errField gjson.Result) *bfschemas.BifrostStreamChunk {
 func mistralStreamError(message string) *bfschemas.BifrostStreamChunk {
 	return &bfschemas.BifrostStreamChunk{BifrostError: &bfschemas.BifrostError{
 		Error:       &bfschemas.ErrorField{Message: message},
-		ExtraFields: bfschemas.BifrostErrorExtraFields{Provider: bfschemas.Mistral},
+		ExtraFields: bfschemas.BifrostErrorExtraFields{RoutingInfo: bfschemas.RoutingInfo{Provider: bfschemas.Mistral}},
 	}}
 }
 
