@@ -54,6 +54,14 @@ Unarchived evaluators saved on any of the models, across every project (staff re
 countByModel(input: { models: readonly string[] }): Promise<EvaluatorModelCount[]>;
 ```
 
+#### `findPinnedWorkflowVersionIds`
+
+Workflow versions unarchived evaluators are pinned to, across every project (staff reads).
+
+```typescript
+findPinnedWorkflowVersionIds(): Promise<string[]>;
+```
+
 #### `getAll`
 
 Every evaluator in the project.

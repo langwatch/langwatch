@@ -70,7 +70,7 @@ export function LLMModelDisplay({
   builtInModels,
   ...props
 }: LLMModelDisplayProps) {
-  const { modelOption, groupedByProvider, isLoading } = useModelSelectionOptions({
+  const { modelOption, groupedByProvider, isLoading, areProvidersRead } = useModelSelectionOptions({
     options: allModelOptions,
     model,
     mode: "chat",
@@ -128,7 +128,7 @@ export function LLMModelDisplay({
           </Text>
         </HStack>
       )}
-      {!isLoading && !isUnavailable && !isDisabled && !modelOption?.isCustom && (
+      {areProvidersRead && !isUnavailable && !isDisabled && !modelOption?.isCustom && (
         <ModelShutdownMark model={model} />
       )}
     </HStack>

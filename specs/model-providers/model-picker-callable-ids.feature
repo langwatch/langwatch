@@ -179,6 +179,12 @@ Feature: Model pickers offer only ids a call can name
     Then "my-finetune" is offered
 
   @unit
+  Scenario: A custom model of a switched-off provider is not offered
+    Given an OpenAI provider that is on, and a switched-off one with the custom model "my-finetune"
+    When the chat picker options are built
+    Then "my-finetune" is not offered
+
+  @unit
   Scenario: Audio, realtime, image and deep research models are not offered for chat
     Given the catalogue carries GPT Audio, GPT Realtime, GPT-5 Image and o3 Deep Research
     When the chat picker options are built

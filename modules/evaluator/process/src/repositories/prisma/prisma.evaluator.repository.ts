@@ -339,6 +339,24 @@ export class PrismaEvaluatorRepository
     return countEvaluatorsByModel({ rows, models });
   }
 
+  async findPinnedWorkflowVersionIds(): Promise<string[]> {
+    const rows = await this.database.$queryRaw<{ workflowVersionId: string }[]>`
+      SELECT "workflowVersionId" FROM "Evaluator"
+      WHERE "archivedAt" IS NULL AND "workflowVersionId" IS NOT NULL
+      UNION
+      SELECT v."workflowVersionId"
+      FROM "EvaluatorVersionLabel" l
+      JOIN "EvaluatorVersion" v ON v."id" = l."versionId"
+      JOIN "Evaluator" e ON e."id" = l."evaluatorId" AND e."archivedAt" IS NULL
+      WHERE v."workflowVersionId" IS NOT NULL
+      ${skipTenantCheck({
+        // Staff count every project's saved use of a model its provider shuts down (ADR-202)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+    return rows.map((row) => row.workflowVersionId);
+  }
+
   async findCopies(input: { evaluatorId: string }): Promise<EvaluatorCopy[]> {
     const rows = await this.prisma.evaluator.findMany({
       where: { copiedFromEvaluatorId: input.evaluatorId, archivedAt: null },

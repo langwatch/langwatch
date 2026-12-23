@@ -22,7 +22,7 @@ import type { WorkflowApi } from "@langwatch/workflow-contract";
 import { pageInputOf, pageOf } from "../rules/staff-access-function.rules.ts";
 
 type ModelShutdownReadsDeps = Readonly<{
-  evaluators: Pick<EvaluatorApi, "countByModel">;
+  evaluators: Pick<EvaluatorApi, "countByModel" | "findPinnedWorkflowVersionIds">;
   monitors: Pick<MonitorApi, "countByOwnModel">;
   prompts: Pick<PromptApi, "countByModel">;
   workflows: Pick<WorkflowApi, "countByModel">;
@@ -56,15 +56,20 @@ export class StaffAccessModelShutdownReadsService {
       this.deps.evaluators.countByModel({ models }),
       this.deps.monitors.countByOwnModel({ models }),
       this.deps.prompts.countByModel({ models }),
-      this.deps.workflows.countByModel({ models }),
+      this.deps.evaluators
+        .findPinnedWorkflowVersionIds()
+        .then((pinnedVersionIds) => this.deps.workflows.countByModel({ models, pinnedVersionIds })),
       this.deps.modelProviders.countDefaultsByModel({ models }),
     ]);
-    const inProjects = [...evaluators, ...monitors, ...prompts, ...workflows];
+    const saved = [...evaluators, ...monitors, ...prompts, ...workflows];
     const organizationOf = await this.organizationsOf({
-      projectIds: [...new Set(inProjects.map((row) => row.projectId))],
+      projectIds: [...new Set(saved.map((row) => row.projectId))],
     });
+    const isLive = (row: { projectId: string }) => organizationOf.has(row.projectId);
+    const inProjects = saved.filter(isLive);
     const rows = shutdowns.flatMap(({ modelId, date, isShutDown }) => {
       const ofModel = (row: { model: string }) => row.model === modelId;
+      const ofLive = (row: { model: string; projectId: string }) => ofModel(row) && isLive(row);
       const projectIds = new Set(inProjects.filter(ofModel).map((row) => row.projectId));
       const configs = defaults.filter(ofModel);
       if (projectIds.size === 0 && configs.length === 0) return [];
@@ -77,10 +82,10 @@ export class StaffAccessModelShutdownReadsService {
           model: modelId,
           shutdownDate: date,
           isShutDown,
-          evaluators: sumOf(evaluators.filter(ofModel).map((row) => row.evaluators)),
-          monitorsOnOwnSettings: sumOf(monitors.filter(ofModel).map((row) => row.monitors)),
-          llmConfigs: sumOf(prompts.filter(ofModel).map((row) => row.prompts)),
-          workflows: sumOf(workflows.filter(ofModel).map((row) => row.workflows)),
+          evaluators: sumOf(evaluators.filter(ofLive).map((row) => row.evaluators)),
+          monitorsOnOwnSettings: sumOf(monitors.filter(ofLive).map((row) => row.monitors)),
+          llmConfigs: sumOf(prompts.filter(ofLive).map((row) => row.prompts)),
+          workflows: sumOf(workflows.filter(ofLive).map((row) => row.workflows)),
           defaultConfigs: sumOf(configs.map((row) => row.configs)),
           projects: projectIds.size,
           organizations: organizationIds.size,
@@ -95,7 +100,7 @@ export class StaffAccessModelShutdownReadsService {
     });
   }
 
-  /** Each project's organization; a project deleted since has none. */
+  /** Each live project's organization; an archived or deleted project has none. */
   private async organizationsOf({
     projectIds,
   }: {
@@ -104,7 +109,10 @@ export class StaffAccessModelShutdownReadsService {
     const organizations = new Map<string, string>();
     for (let start = 0; start < projectIds.length; start += PROJECT_IDS_PER_READ) {
       const page = projectIds.slice(start, start + PROJECT_IDS_PER_READ);
-      const projects = await this.deps.projects.listNamesByIds({ projectIds: page });
+      const projects = await this.deps.projects.listNamesByIds({
+        projectIds: page,
+        liveOnly: true,
+      });
       for (const project of projects) organizations.set(project.id, project.organizationId);
     }
     return organizations;

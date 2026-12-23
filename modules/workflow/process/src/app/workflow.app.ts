@@ -1479,7 +1479,10 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     return this.#infrastructure.workflowRows.countUsage(input);
   }
 
-  countByModel(input: { models: readonly string[] }): Promise<WorkflowModelCount[]> {
+  countByModel(input: {
+    models: readonly string[];
+    pinnedVersionIds: readonly string[];
+  }): Promise<WorkflowModelCount[]> {
     return this.#infrastructure.workflowRows.countByModel(input);
   }
 

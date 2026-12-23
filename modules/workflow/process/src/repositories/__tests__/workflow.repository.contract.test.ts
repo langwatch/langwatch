@@ -200,8 +200,33 @@ describe.each(backends)("given the $name workflow backend", (backend) => {
       await expect(
         repositories.workflowRows.countByModel({
           models: ["openai/gpt-6-luna", "openai/gpt-5.4"],
+          pinnedVersionIds: [],
         }),
       ).resolves.toEqual([{ model: "openai/gpt-6-luna", projectId, workflows: 1 }]);
+
+      await repositories.workflows.createVersion({
+        id: "version_2",
+        workflowId: "workflow_1",
+        projectId,
+        parentId: "version_1",
+        version: "1.1",
+        autoSaved: false,
+        commitMessage: "second",
+        dsl: dslFor("1.1"),
+      });
+      await repositories.workflows.setVersionPointers({
+        id: "workflow_1",
+        projectId,
+        latestVersionId: "version_2",
+        currentVersionId: "version_2",
+      });
+      const replacedOn = (pinnedVersionIds: string[]) =>
+        repositories.workflowRows.countByModel({ models: ["openai/gpt-6-luna"], pinnedVersionIds });
+
+      await expect(replacedOn([])).resolves.toEqual([]);
+      await expect(replacedOn(["version_1"])).resolves.toEqual([
+        { model: "openai/gpt-6-luna", projectId, workflows: 1 },
+      ]);
     });
   });
 });

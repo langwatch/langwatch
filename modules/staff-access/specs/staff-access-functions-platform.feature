@@ -133,9 +133,12 @@ Feature: Platform ops functions
     Given a redeemed "ops:read" session naming "models.shutdown_usage" on 10 March 2027
     And evaluators, prompts, workflows and default model configs are saved on GPT-5, which shut down on 11 December 2026, and on GPT-5.4 nano, which shuts down on 1 April 2027
     And other evaluators are saved on a model with no shutdown date
+    And an evaluator is pinned to a workflow version on GPT-5 that a later version replaced
+    And evaluators and workflows in an archived and a deleted project are saved on them
     When the agent calls "models.shutdown_usage"
     Then each of the two models is answered with its date and how much of each kind is saved on it
     And with how many projects and organizations that is
+    And what is saved in the archived and the deleted project is not counted
     And no name, project id or prompt text
 
   @integration
@@ -146,7 +149,7 @@ Feature: Platform ops functions
 
   @integration
   Scenario: Saved models are counted across every project from what still runs
-    Given evaluators, an evaluator with a labelled older version, a prompt with a tagged older version, workflows in the current and older formats and a default model config saved on a model
+    Given evaluators, an evaluator with a labelled older version, a prompt with a tagged older version, workflows in the current and older formats, an evaluator pinned to an older workflow version and a default model config saved on a model
     And an archived evaluator, a deleted prompt and an archived workflow on it, and an old untagged prompt version
     When each module counts what is saved on that model
     Then what still runs is counted once per project, and per organization for the default model configs

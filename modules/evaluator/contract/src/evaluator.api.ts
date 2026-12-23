@@ -112,6 +112,8 @@ export interface EvaluatorApi {
 
   /** Unarchived evaluators saved on any of the models, across every project (staff reads). */
   countByModel(input: { models: readonly string[] }): Promise<EvaluatorModelCount[]>;
+  /** Workflow versions unarchived evaluators are pinned to, across every project (staff reads). */
+  findPinnedWorkflowVersionIds(): Promise<string[]>;
   /** Every evaluator in the project. */
   getAll(input: { projectId: string }): Promise<Evaluator[]>;
   /** Every evaluator in the project, with its computed input and output fields. */

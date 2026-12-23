@@ -40,13 +40,32 @@ export class WorkflowRowPrismaRepository extends WorkflowRowRepository {
     await this.database.workflow.create({ data: input });
   }
 
-  /** Reads only the parts of a graph that can name a model, so no dataset leaves the database. */
-  async countByModel({ models }: { models: readonly string[] }): Promise<WorkflowModelCount[]> {
+  /**
+   * Reads only the parts of a graph that can name a model, so no dataset leaves the database, and
+   * only of the versions that name one of the models anywhere.
+   */
+  async countByModel({
+    models,
+    pinnedVersionIds,
+  }: {
+    models: readonly string[];
+    pinnedVersionIds: readonly string[];
+  }): Promise<WorkflowModelCount[]> {
     const versions = await this.database.$queryRaw<WorkflowVersionRow[]>`
-      SELECT w."id" AS "workflowId", w."projectId", graph."dsl"
-      FROM "Workflow" w
-      JOIN "WorkflowVersion" v
-        ON v."id" IN (w."latestVersionId", w."currentVersionId", w."publishedId")
+      WITH run AS (
+        SELECT w."id" AS "workflowId", w."projectId",
+          unnest(ARRAY[w."latestVersionId", w."currentVersionId", w."publishedId"]) AS "versionId"
+        FROM "Workflow" w
+        WHERE w."archivedAt" IS NULL
+        UNION
+        SELECT w."id", w."projectId", v."id"
+        FROM "WorkflowVersion" v
+        JOIN "Workflow" w ON w."id" = v."workflowId" AND w."archivedAt" IS NULL
+        WHERE v."id" = ANY(${[...pinnedVersionIds]}::text[])
+      )
+      SELECT run."workflowId", run."projectId", graph."dsl"
+      FROM run
+      JOIN "WorkflowVersion" v ON v."id" = run."versionId"
       CROSS JOIN LATERAL (
         SELECT jsonb_strip_nulls(jsonb_build_object(
           'spec_version', v."dsl"->'spec_version',
@@ -62,12 +81,11 @@ export class WorkflowRowPrismaRepository extends WorkflowRowRepository {
         )) AS "dsl"
         FROM jsonb_path_query(v."dsl", '$.nodes[*]') node
       ) graph
-      WHERE w."archivedAt" IS NULL
-        AND jsonb_path_exists(
-          graph."dsl",
-          '$.**.model ? (@ == $models[*])',
-          jsonb_build_object('models', to_jsonb(${[...models]}::text[]))
-        )
+      WHERE jsonb_path_exists(
+        v."dsl",
+        '$.**.model ? (@ == $models[*])',
+        jsonb_build_object('models', to_jsonb(${[...models]}::text[]))
+      )
       ${skipTenantCheck({
         // Staff count every project's saved use of a model its provider shuts down (ADR-202)
         SKIP_TENANT_CHECK: true,

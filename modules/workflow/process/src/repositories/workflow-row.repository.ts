@@ -22,6 +22,9 @@ export abstract class WorkflowRowRepository {
     since?: number;
   }): Promise<WorkflowUsageCount>;
 
-  /** Unarchived workflows whose latest, current or published version names one of the models. */
-  abstract countByModel(input: { models: readonly string[] }): Promise<WorkflowModelCount[]>;
+  /** Unarchived workflows whose latest, current, published or a pinned version names a model. */
+  abstract countByModel(input: {
+    models: readonly string[];
+    pinnedVersionIds: readonly string[];
+  }): Promise<WorkflowModelCount[]>;
 }

@@ -392,10 +392,10 @@ countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<Wo
 
 #### `countByModel`
 
-Workflows whose latest, current or published version has a node on one of the models.
+Workflows whose latest, current or published version, or one of `pinnedVersionIds`, has a node on one of the models.
 
 ```typescript
-countByModel(input: { models: readonly string[] }): Promise<WorkflowModelCount[]>;
+countByModel(input: { models: readonly string[]; pinnedVersionIds: readonly string[]; }): Promise<WorkflowModelCount[]>;
 ```
 
 #### `listRunningRunners`

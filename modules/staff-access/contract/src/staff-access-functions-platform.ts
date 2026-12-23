@@ -343,9 +343,10 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
     title: "What is saved on a model its provider has shut down or is about to",
     scope: "platform",
     answers:
-      "How many evaluators, prompts, workflows and default model configs across the platform " +
-      "name a model already shut down or shut down within `withinDays` (30 by default), per " +
-      "model with its date, projects and organizations. Models nothing is saved on are left out.",
+      "How many evaluators, online evaluations, prompts, workflows and default model configs of " +
+      "live projects name a model already shut down or shut down within `withinDays` (30 by " +
+      "default), per model with its date, projects and organizations. Models nothing is saved " +
+      "on are left out.",
     input: z
       .object({ withinDays: z.number().int().min(0).max(365).optional(), ...pageInput })
       .strict(),
@@ -361,7 +362,7 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
           monitorsOnOwnSettings: z.number().int(),
           /** Prompts whose latest or a tagged version names the model. */
           llmConfigs: z.number().int(),
-          /** Workflows whose latest, current or published version names the model. */
+          /** Workflows whose latest, current, published or an evaluator's pinned version does. */
           workflows: z.number().int(),
           defaultConfigs: z.number().int(),
           /** Projects with any of these but default configs, which an organization owns. */

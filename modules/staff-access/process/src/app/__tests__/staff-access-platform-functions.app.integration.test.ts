@@ -317,7 +317,7 @@ describe("the platform ops functions", () => {
             workflows: 1,
             defaultConfigs: 0,
             projects: 2,
-            organizations: 1,
+            organizations: 2,
           },
           {
             model: "openai/gpt-5.4-nano",

@@ -39,16 +39,21 @@ export class WorkflowRowMemoryRepository extends WorkflowRowRepository {
     };
   }
 
-  async countByModel({ models }: { models: readonly string[] }): Promise<WorkflowModelCount[]> {
-    const versions = [...this.store.workflows.values()]
-      .filter((workflow) => workflow.archivedAt === null)
-      .flatMap(({ id: workflowId, projectId, ...workflow }) =>
-        [workflow.latestVersionId, workflow.currentVersionId, workflow.publishedId].map((id) => ({
-          workflowId,
-          projectId,
-          dsl: id === null ? undefined : this.store.versions.get(id)?.dsl,
-        })),
-      );
+  async countByModel({
+    models,
+    pinnedVersionIds,
+  }: {
+    models: readonly string[];
+    pinnedVersionIds: readonly string[];
+  }): Promise<WorkflowModelCount[]> {
+    const pinned = new Set(pinnedVersionIds);
+    const versions = [...this.store.versions.values()].flatMap(({ id, workflowId, dsl }) => {
+      const workflow = this.store.workflows.get(workflowId);
+      if (!workflow || workflow.archivedAt !== null) return [];
+      const { latestVersionId, currentVersionId, publishedId, projectId } = workflow;
+      const runs = pinned.has(id) || [latestVersionId, currentVersionId, publishedId].includes(id);
+      return runs ? [{ workflowId, projectId, dsl }] : [];
+    });
     return countWorkflowsByModel({ versions, models });
   }
 

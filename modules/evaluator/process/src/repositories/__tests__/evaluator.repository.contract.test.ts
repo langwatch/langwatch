@@ -97,6 +97,54 @@ function contractCases(backend: Backend): void {
         ]),
       );
     });
+
+    /** @scenario "Saved models are counted across every project from what still runs" */
+    it("names the workflow versions evaluators and labelled versions are pinned to", async () => {
+      const repository = backend.repository();
+      const pin = (suffix: string) => backend.id(`version-${suffix}`);
+      const pinned = (suffix: string, projectId = backend.projectId()) =>
+        create({
+          id: backend.id(suffix),
+          projectId,
+          name: suffix,
+          type: "workflow",
+          workflowId: backend.id("workflow"),
+          workflowVersionId: pin(suffix),
+        });
+      await pinned("pinned");
+      await pinned("pinned-elsewhere", backend.otherProjectId());
+      const labelled = await pinned("pinned-label");
+      const unpinned = await pinned("unpinned");
+      const [first] = await repository.findVersions({
+        projectId: backend.projectId(),
+        evaluatorId: labelled.id,
+      });
+      await repository.assignLabel({
+        projectId: backend.projectId(),
+        evaluatorId: labelled.id,
+        label: "production",
+        versionId: first?.id ?? "",
+        actorId: null,
+      });
+      for (const { id } of [labelled, unpinned]) {
+        await repository.update({
+          id,
+          projectId: backend.projectId(),
+          data: {},
+          workflowVersionId: null,
+        });
+      }
+      const archived = await pinned("pinned-archived");
+      await repository.archive({ id: archived.id, projectId: backend.projectId() });
+
+      const ids = await repository.findPinnedWorkflowVersionIds();
+
+      expect(ids.filter((id) => id.startsWith(pin(""))).toSorted()).toEqual([
+        pin("pinned"),
+        pin("pinned-elsewhere"),
+        pin("pinned-label"),
+      ]);
+    });
   });
 
   describe("when the project holds no evaluator", () => {

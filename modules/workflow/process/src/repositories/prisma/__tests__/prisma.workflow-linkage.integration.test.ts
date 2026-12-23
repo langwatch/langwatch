@@ -185,7 +185,7 @@ describe.skipIf(!databaseUrl)("persisted workflow linkage", () => {
   });
 
   /** @scenario "Saved models are counted across every project from what still runs" */
-  it("counts a model named by the latest or the published version, not an old one", async () => {
+  it("counts a model named by the latest, the published or a pinned version, not an old one", async () => {
     const model = `openai/${nanoid()}`;
     const latest = await createWorkflow([]);
     await commitVersion(latest, [], model);
@@ -199,8 +199,11 @@ describe.skipIf(!databaseUrl)("persisted workflow linkage", () => {
     const replaced = await createWorkflow([]);
     await commitVersion(replaced, [], model);
     await commitVersion(replaced, []);
+    const pinnedTo = await createWorkflow([]);
+    const pin = await commitVersion(pinnedTo, [], model);
+    await commitVersion(pinnedTo, []);
     const archived = await createWorkflow([]);
-    await commitVersion(archived, [], model);
+    const archivedPin = await commitVersion(archived, [], model);
     await repository().archiveLinked({ projectId, workflowId: archived });
 
     const older = await createWorkflow([]);
@@ -218,8 +221,13 @@ describe.skipIf(!databaseUrl)("persisted workflow linkage", () => {
 
     const rows = WorkflowRowPrismaRepository.create({ database: database() });
 
-    await expect(rows.countByModel({ models: [model] })).resolves.toEqual([
+    await expect(rows.countByModel({ models: [model], pinnedVersionIds: [] })).resolves.toEqual([
       { model, projectId, workflows: 3 },
+    ]);
+    // The published version is pinned as well, and its workflow still counts once.
+    const pinnedVersionIds = [pin.id, archivedPin.id, live.id, "version_deleted"];
+    await expect(rows.countByModel({ models: [model], pinnedVersionIds })).resolves.toEqual([
+      { model, projectId, workflows: 4 },
     ]);
   });
 });

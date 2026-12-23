@@ -297,6 +297,7 @@ export function copyCatalog() {
 
   const evaluators = createApiFixture<EvaluatorApi>({
     countByModel: modelPeers.evaluators,
+    findPinnedWorkflowVersionIds: modelPeers.pinnedVersions,
     getAll: async ({ projectId }) =>
       data.evaluators.filter((evaluator) => evaluator.projectId === projectId),
     getById: async ({ id, projectId }) => {

@@ -317,6 +317,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return this.#dependencies.evaluators.countByModel(input);
   }
 
+  findPinnedWorkflowVersionIds(): Promise<string[]> {
+    return this.#dependencies.workflowVersions.findPinnedWorkflowVersionIds();
+  }
+
   getAll(input: { projectId: string }): Promise<Evaluator[]> {
     return this.#dependencies.evaluators.getAll(input);
   }

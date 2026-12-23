@@ -90,6 +90,9 @@ export const useModelSelectionOptions = ({
      *  empty-state callout so the user doesn't see a "No models
      *  configured" flash before the data resolves. */
     isLoading: modelProviders.isLoading,
+    /** False while the providers are unread, or their read failed or has no project to ask for:
+     *  a custom model cannot be told from the provider's own then. */
+    areProvidersRead: modelProviders.data !== undefined,
     /** True when the project has zero models of the requested mode
      *  available. Lets callers that render their own trigger (e.g.
      *  LLMConfigField) swap to the empty-state callout instead of
