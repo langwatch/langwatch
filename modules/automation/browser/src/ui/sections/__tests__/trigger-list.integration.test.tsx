@@ -180,6 +180,15 @@ describe("given release_online_evaluations_editor is on", () => {
     expect(rowOf("Refund check: alert on fail")).toHaveTextContent("Paused with the evaluation");
   });
 
+  /** @scenario "OH06 The owner reads that an automation is held" */
+  it.each([true, false])("reads a held automation as held, flag on: %s", (flagOn) => {
+    triggers.rows = [{ ...TRACE_TRIGGER, heldForOwner: true }];
+    openList({ flagOn });
+
+    expect(rowOf("Costly traces")).toHaveTextContent("Held");
+    expect(rowOf("Costly traces")).not.toHaveTextContent("Active");
+  });
+
   /** @scenario "The list filters by subject and by action" */
   it("filters by subject, then by action", async () => {
     triggers.rows = [TRACE_TRIGGER, FOLLOW_UP];

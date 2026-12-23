@@ -11,14 +11,17 @@ import {
 } from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
-import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import {
+  withoutQueryOnlyPrecondition,
+  type MonitorWithEvaluator,
+} from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
-import type { EvaluationTraceEvent, EvaluationTraceSpan } from "@langwatch/trace-contract";
 
 import {
   MICROBATCH_SKIP,
   microbatchRevisionOf,
 } from "../../../rules/evaluation-microbatch.rules.ts";
+import { selectedVariablesOf } from "../../../rules/evaluation-missing-variables.rules.ts";
 import { isEvaluationSampled } from "../../../rules/evaluation-sampling.rules.ts";
 import type { AzureSafetyCredentialsService } from "../../evaluators/services/azure-safety-credentials.service.ts";
 import {
@@ -30,9 +33,9 @@ import {
   UNCONFIRMED_ORGANIZATION_SKIP_DETAILS,
 } from "./evaluation-confirmed-organization.service.ts";
 import type { ExecuteEvaluationCommandDeps } from "./evaluation-execution-intent.service.ts";
-import { EvaluationPreconditionService } from "./evaluation-precondition.service.ts";
 import type { EvaluationQueryMatch } from "./evaluation-query-match.service.ts";
 import type { EvaluationSettingsRecoverySwitchService } from "./evaluation-settings-recovery-switch.service.ts";
+import { EvaluationTracePreconditionCheckService } from "./evaluation-trace-precondition-check.service.ts";
 
 const logger = createLogger("langwatch:evaluation-processing:execute-evaluation");
 
@@ -56,6 +59,8 @@ export type PreparedEvaluation = {
   source: EvaluatorSettingsSource;
   /** The variables the micro-batch's statement selected; absent, the mappings build the data. */
   variables?: Readonly<Record<string, unknown>>;
+  /** The names the monitor's query gives the judge; absent when its own mappings do. */
+  selectedVariables?: readonly string[];
   /** Judged at a version the monitor no longer runs, so it says nothing about the current one. */
   isHistorical?: boolean;
 };
@@ -96,6 +101,32 @@ function resolvedVersionOf(monitor: Monitor): ResolvedEvaluatorVersion {
   };
 }
 
+/**
+ * Whether a match still answers to the stored preconditions: on a row the move or a write naming
+ * them marked (ADR-274), for a match the arriving trace or conversation end makes, never a batch
+ * item. An older query row keeps a match deciding alone (ADR-239).
+ */
+function appliesPreconditions(input: {
+  data: ExecuteEvaluationCommandData;
+  monitor: Monitor;
+  match: EvaluationQueryMatch;
+}): boolean {
+  return (
+    input.monitor.preconditionsAfterQuery === true &&
+    input.match.kind === "matched" &&
+    !input.data.batch
+  );
+}
+
+/** Preconditions that hold for every trace without reading it. */
+function isEmptyPreconditions(preconditions: unknown): boolean {
+  return (
+    preconditions === null ||
+    preconditions === undefined ||
+    (Array.isArray(preconditions) && preconditions.length === 0)
+  );
+}
+
 /** A micro-batch match dropped because the revision it matched at no longer runs. */
 function goneRevision({ data, reason }: { data: ExecuteEvaluationCommandData; reason: string }): {
   kind: "gone";
@@ -120,7 +151,7 @@ export class EvaluationExecutionPreparationService {
   }): EvaluationExecutionPreparationService {
     return new EvaluationExecutionPreparationService(
       input,
-      EvaluationPreconditionService.create(),
+      EvaluationTracePreconditionCheckService.create(input),
       EvaluatorSettingsService.create(),
     );
   }
@@ -135,7 +166,7 @@ export class EvaluationExecutionPreparationService {
       confirmedOrganization: Pick<EvaluationConfirmedOrganizationService, "allowsUnattendedSpend">;
       queryMatch?: ExecuteEvaluationCommandDeps["queryMatch"];
     },
-    private readonly preconditions: EvaluationPreconditionService,
+    private readonly traceChecks: EvaluationTracePreconditionCheckService,
     private readonly settings: EvaluatorSettingsService,
   ) {}
 
@@ -175,6 +206,10 @@ export class EvaluationExecutionPreparationService {
           microbatchFlag,
         })
       : { kind: "preconditions" };
+    // The query-only precondition holds the old path back; a query match never reads it (ADR-274).
+    if (match.kind === "matched") {
+      monitor = { ...monitor, preconditions: withoutQueryOnlyPrecondition(monitor.preconditions) };
+    }
     const decided = await this.decidedByMatch({
       data,
       monitor,
@@ -186,35 +221,21 @@ export class EvaluationExecutionPreparationService {
     if (match.kind === "matched" && match.mappings)
       monitor = { ...monitor, mappings: match.mappings };
 
-    const spans = await this.deps.traces.getEvaluationSpans({
-      tenantId: data.tenantId,
-      traceId: data.traceId,
-      occurredAtMs: data.occurredAt,
-    });
-    if (!this.preconditions.requiredFieldsArePresent({ evaluatorType, spans })) {
-      logger.debug(
-        {
-          tenantId: data.tenantId,
-          evaluatorId: data.evaluatorId,
-          traceId: data.traceId,
-        },
-        "Evaluator required fields not met — skipping evaluation",
-      );
-
+    const spans = await this.traceChecks.spansOf(data);
+    if (!this.traceChecks.requiredFieldsArePresent({ data, evaluatorType, spans })) {
       return drop("Evaluator required fields not met");
     }
 
-    if (match.kind === "matched") {
-      return {
-        kind: "ready",
-        value: await this.readyEvaluation({ data, monitor, resolvedVersion, isHistorical }),
-      };
+    // A match answers to the stored preconditions too, as the old path does (ADR-274).
+    if (appliesPreconditions({ data, monitor, match }) || match.kind !== "matched") {
+      const decision = await this.traceChecks.decide({ data, monitor, spans });
+      if (decision.kind !== "met") return { ...decision, resolved: resolvedVersion };
     }
 
-    const [held] = this.preconditions.findHeldReasons(monitor.preconditions);
-    if (held) return { kind: "reported-skip", details: held, resolved: resolvedVersion };
-    if (!(await this.preconditionsMet({ data, monitor, spans }))) {
-      return drop("Preconditions not met");
+    if (match.kind === "matched") {
+      const ready = await this.readyEvaluation({ data, monitor, resolvedVersion, isHistorical });
+      const selected = selectedVariablesOf({ match, plan: monitor.matchPlan });
+      return { kind: "ready", value: { ...ready, ...selected } };
     }
 
     return { kind: "ready", value: await this.readyEvaluation({ data, monitor, resolvedVersion }) };
@@ -244,8 +265,17 @@ export class EvaluationExecutionPreparationService {
       return { kind: "reported-skip", details: match.reason, resolved: resolvedVersion };
     }
     if (match.kind !== "matched" || !match.variables) return null;
+    if (
+      appliesPreconditions({ data, monitor, match }) &&
+      !isEmptyPreconditions(monitor.preconditions)
+    ) {
+      const spans = await this.traceChecks.spansOf(data);
+      const decision = await this.traceChecks.decide({ data, monitor, spans });
+      if (decision.kind !== "met") return { ...decision, resolved: resolvedVersion };
+    }
     const ready = await this.readyEvaluation({ data, monitor, resolvedVersion, isHistorical });
-    return { kind: "ready", value: { ...ready, variables: match.variables } };
+    const selected = selectedVariablesOf({ match, plan: monitor.matchPlan });
+    return { kind: "ready", value: { ...ready, ...selected, variables: match.variables } };
   }
 
   /** The monitor the run judges with; a micro-batch match keeps the version it matched at. */
@@ -313,32 +343,6 @@ export class EvaluationExecutionPreparationService {
       }
     }
     return goneRevision({ data, reason: revision.reason });
-  }
-
-  /** The monitor's preconditions on the trace's spans, and its events when one reads them. */
-  private async preconditionsMet({
-    data,
-    monitor,
-    spans,
-  }: {
-    data: ExecuteEvaluationCommandData;
-    monitor: Monitor;
-    spans: EvaluationTraceSpan[];
-  }): Promise<boolean> {
-    const events = await this.loadEvents(data, monitor.preconditions);
-    const met = this.preconditions.areMet({
-      data,
-      preconditions: monitor.preconditions,
-      spans,
-      events,
-    });
-    if (!met) {
-      logger.debug(
-        { tenantId: data.tenantId, evaluatorId: data.evaluatorId, traceId: data.traceId },
-        "Preconditions not met — skipping evaluation",
-      );
-    }
-    return met;
   }
 
   /** The settings a ready run hands the judge, and the judge engine those settings dispatch. */
@@ -456,20 +460,6 @@ export class EvaluationExecutionPreparationService {
     }
 
     return sampled;
-  }
-
-  private async loadEvents(
-    data: ExecuteEvaluationCommandData,
-    preconditions: unknown,
-  ): Promise<EvaluationTraceEvent[] | null> {
-    if (!this.preconditions.needEvents(preconditions)) {
-      return null;
-    }
-
-    return this.deps.traces.getEvaluationEvents({
-      tenantId: data.tenantId,
-      traceId: data.traceId,
-    });
   }
 
   private logRecovery(

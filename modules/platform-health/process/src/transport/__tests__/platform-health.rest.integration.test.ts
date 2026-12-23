@@ -9,8 +9,8 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it, vi } from "vitest";
 
+import { platformHealthTestSetup } from "../../__tests__/testing.ts";
 import { PlatformHealthModule } from "../../app/platform-health.app.ts";
-import { MemoryPlatformHealthChannels } from "../../channels/memory/memory.platform-health.channels.ts";
 import { platformHealthRest } from "../platform-health.rest.ts";
 
 /** The door the module builds from PLATFORM_HEALTH_API_KEY, unset where `key` is null. */
@@ -18,12 +18,7 @@ async function monitorDoor(key: string | null): Promise<RestIdentity> {
   const secrets = new ScopedSecrets(async (_handle: SecretHandle<unknown>, build) =>
     build(key ?? void 0),
   );
-  const app = await PlatformHealthModule.create({
-    dependencies: {},
-    config: { publicBaseUrl: undefined },
-    channels: MemoryPlatformHealthChannels.create(),
-    secrets,
-  } as never);
+  const app = await PlatformHealthModule.create(platformHealthTestSetup({ secrets }));
 
   return app.monitorDoor;
 }

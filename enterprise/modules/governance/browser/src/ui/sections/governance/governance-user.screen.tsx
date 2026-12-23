@@ -18,6 +18,8 @@ import { Link } from "../../../ui/elements/governance-link.tsx";
 import { PermissionRequiredNotice } from "../../../ui/elements/permission-required-notice.tsx";
 import GovernanceLayout from "../../../ui/sections/governance-layout.tsx";
 import { withGovernanceSection } from "../../../ui/sections/governance-section-gate.tsx";
+import { PersonalWorkspaceLink } from "./personal-workspace-link.tsx";
+
 const fmtUsd = (n: number | string) => {
   const v = typeof n === "string" ? Number(n) : n;
   return v === 0 ? "$0.00" : numeral(v).format("$0,0.00");
@@ -118,15 +120,9 @@ function GovernanceUserDetailPage() {
                   {actor}
                 </Text>
                 {personalProject && (
-                  <Link
-                    href={`/${personalProject.projectSlug}/traces`}
-                    color="accent.fg"
-                    fontSize="sm"
-                    display="inline-block"
-                    marginTop={2}
-                  >
-                    View {personalProject.displayName}'s personal workspace →
-                  </Link>
+                  <Box marginTop={2}>
+                    <PersonalWorkspaceLink organizationId={orgId} workspace={personalProject} />
+                  </Box>
                 )}
               </Card>
               <Card variant="showcase" padding="none" bodyLayout="stack">
@@ -159,20 +155,13 @@ function GovernanceUserDetailPage() {
                   Per-day spend trend and per-model breakdown for this user are not available yet.
                 </Text>
                 {personalProject && (
-                  <>
-                    <Link
-                      href={`/${personalProject.projectSlug}/traces`}
-                      color="accent.fg"
-                      fontSize="sm"
-                      fontWeight="medium"
-                    >
-                      View {personalProject.displayName}'s personal workspace →
-                    </Link>
-                    <Text fontSize="xs" color="fg.subtle" marginTop={1} marginBottom={3}>
-                      Opens their trace explorer with a 'Viewing as admin' banner. Each access is
-                      recorded at /settings/audit-log.
-                    </Text>
-                  </>
+                  <Box marginBottom={3}>
+                    <PersonalWorkspaceLink
+                      organizationId={orgId}
+                      workspace={personalProject}
+                      withNote
+                    />
+                  </Box>
                 )}
                 <Link href="/governance" color="accent.fg" fontSize="sm" fontWeight="medium">
                   See this user in the bird's-eye chart →

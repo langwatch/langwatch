@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"strings"
 	"testing"
 
 	bfbedrock "github.com/maximhq/bifrost/core/providers/bedrock"
@@ -220,4 +221,14 @@ func TestHourCache_FollowsTheModelBehindADeploymentName(t *testing.T) {
 	removed, err := withAcceptedCacheLifetimes(ctx, policyTarget{provider: bfschemas.Bedrock, model: "drafter"}, body)
 	require.NoError(t, err)
 	assert.NotContains(t, string(removed), `"ttl"`)
+}
+
+// @scenario "An hour-long cache breakpoint keeps its lifetime on Bedrock"
+func TestHourCache_RemovedFromAnEscapedMarker(t *testing.T) {
+	body := strings.ReplaceAll(judgeCacheBody, "cache_control", "cache_\u0063ontrol")
+
+	converse := converseFromMessages(t, bedrockSonnet4, body)
+
+	assert.True(t, converse.Get("system.1.cachePoint").Exists())
+	assert.NotContains(t, converse.Raw, "ttl")
 }

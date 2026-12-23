@@ -8,12 +8,14 @@ Feature: An aggregate project reads its member projects
   authorization proof that the store client turns into the tenant set. Only
   organisation admins may open it, every visit is audit-logged the way admin
   workspace views are today, and the strictest member privacy policy wins.
+  Other people's personal projects are read only where ADR-272 lets the reader
+  look (personal-project-privacy.feature PP06), as an admin may here.
   Decisions: ADR-144 (this feature), ADR-166 (the proof and the store client).
 
   The sections below follow the seven building blocks of ADR-144 v3.
 
   Background:
-    Given an organisation with several personal projects
+    Given an organisation with several personal projects, with overseer access on (ADR-272)
     And an organisation admin named ana
     And a member named sam who is not an admin
 
@@ -761,7 +763,8 @@ Feature: An aggregate project reads its member projects
     Given an aggregate project with one member holding one trace
     When ana opens the aggregate's trace list and then that trace within five minutes
     Then one audit row of kind aggregate exists for ana and that project
-    And no row names the trace or the member
+    And that row names neither the trace nor the member
+    # A personal member is named in its own personal_project.view row: PP18.
 
   @integration
   Scenario: The audit row repeats after the five-minute window

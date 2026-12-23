@@ -18,7 +18,7 @@ import { GatewayService, type GatewayBudgetOrganizations } from "../../services/
 export function memoryGatewayService({
   store,
   projects,
-  organizations = createApiFixture<OrganizationApi>({ listGroupsForMember: async () => [] }),
+  organizations = createApiFixture<OrganizationApi>({ listGroupIdsForMember: async () => [] }),
 }: {
   store: MemoryGatewayStore;
   projects: ProjectApi;

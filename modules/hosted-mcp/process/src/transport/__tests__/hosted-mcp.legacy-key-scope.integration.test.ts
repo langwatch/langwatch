@@ -5,6 +5,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 
 import { LEGACY_PROJECT_KEY_SCOPE_FLAGS } from "@langwatch/api-key-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ProjectApi, ProjectIdentity } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -61,10 +62,13 @@ afterEach(async () => {
 async function endpoint({
   enabled,
   lines = [],
+  isPersonal = false,
 }: {
   enabled: readonly string[];
   lines?: Line[];
+  isPersonal?: boolean;
 }): Promise<string> {
+  const identity = { ...IDENTITY, isPersonal, ownerUserId: isPersonal ? "olive" : null };
   const handler = McpEndpointService.create({
     sessionRecords: MemoryMcpSessionRepository.create(),
     oauthTokenRecords: RedisMcpOAuthTokenRepository.create({ redis: null }),
@@ -72,7 +76,12 @@ async function endpoint({
     projects: ProjectMcpProjectLookupService.create({
       projects: createApiFixture<ProjectApi>({
         findIdByLegacyApiKey: async ({ token }) => (token === LEGACY_KEY ? IDENTITY.id : null),
-        findIdentity: async () => IDENTITY,
+        findIdentity: async () => identity,
+      }),
+      // As authz answers a caller that names nobody: every personal project is closed to it.
+      authorization: createApiFixture<AuthzApi>({
+        findClosedPersonalProjects: async ({ asker, projectIds }) =>
+          new Set(isPersonal && asker.type === "anonymous" ? projectIds : []),
       }),
       featureFlags: createApiFixture<FeatureFlagApi>({
         isEnabled: async (flag) => enabled.includes(flag),
@@ -173,6 +182,24 @@ describe("given a legacy project key as the MCP bearer", () => {
 
       expect(response.status).toBe(200);
       expect(response.headers.get("mcp-session-id")).toBeTruthy();
+    });
+  });
+
+  describe("when its project is a personal one", () => {
+    /** @scenario "PP13 A closed personal project's legacy project key only sends" */
+    /** @scenario "PP13b With overseer access on, the legacy project key still only sends" */
+    it("is refused 403 and opens no session, on the full-access flag too", async () => {
+      const lines: Line[] = [];
+      const { response, text } = await initialize(
+        await endpoint({ enabled: [FULL_ACCESS], isPersonal: true, lines }),
+      );
+
+      expect(response.status).toBe(403);
+      expect(JSON.parse(text)).toMatchObject({ code: "legacy_project_key_ingestion_only" });
+      expect(response.headers.get("mcp-session-id")).toBeNull();
+      expect(lines).toEqual([
+        expect.objectContaining({ fields: expect.objectContaining({ enforced: true }) }),
+      ]);
     });
   });
 });

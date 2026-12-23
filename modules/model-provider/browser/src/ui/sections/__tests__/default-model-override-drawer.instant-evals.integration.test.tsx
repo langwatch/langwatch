@@ -164,6 +164,21 @@ describe("<DefaultModelOverrideDrawer/> Instant Evals column", () => {
       expect(within(listbox).queryByText(/key in Model Providers/)).not.toBeInTheDocument();
     });
 
+    /** @scenario "The Instant Evals picker is wide enough to read LangWatch Instant (preview) whole" */
+    it("gives the picker room for the whole name, not a clipped 'LangWatch Instant (...'", () => {
+      renderWithModelProviderHost(<DefaultModelOverrideDrawer editingId="cfg_1" />);
+
+      const picker = screen.getByTestId("role-row-instant_evals-picker");
+      expect(picker).toHaveTextContent("LangWatch Instant (preview)");
+      const style = getComputedStyle(picker);
+      // jsdom has no layout, so it cannot measure whether the text is cut off. This test guards the
+      // container width only: 340px on a wide screen, free to shrink so a phone-width drawer does
+      // not scroll sideways. The whole name and the 390px fit are proven by browser screenshots.
+      expect(style.width).toBe("340px");
+      expect(style.minWidth).toBe("0px");
+      expect(style.flexShrink).toBe("1");
+    });
+
     it("reads LangWatch Instant (preview) as the value when nothing is set", () => {
       renderWithModelProviderHost(<DefaultModelOverrideDrawer editingId="cfg_1" />);
 

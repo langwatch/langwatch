@@ -11,6 +11,7 @@ import type {
 import {
   evaluatorErrorTextOf,
   redactedText,
+  type EvaluationDispatchData,
   type OnlineEvaluationTestResult,
   type OnlineEvaluationTestTrace,
 } from "@langwatch/evaluation-contract";
@@ -40,9 +41,12 @@ const TRACE_ID_COLUMN = "TraceId";
 export function draftTestIssues({
   selections,
   plan,
+  hasMappings,
 }: {
   selections: readonly LangWatchQLSelection[];
   plan: MonitorMatchPlan;
+  /** Whether the draft's own mappings feed the judge while the query selects no variable. */
+  hasMappings: boolean;
 }): MonitorQueryIssue[] {
   const issues: MonitorQueryIssue[] = [];
   const selectsTraceId = selections.some(
@@ -55,7 +59,7 @@ export function draftTestIssues({
       message: "Select TraceId, so each row names the trace it was read from.",
     });
   }
-  if (plan.variables.length === 0) {
+  if (plan.variables.length === 0 && !hasMappings) {
     issues.push({
       field: "query",
       code: "no_variables",
@@ -136,7 +140,19 @@ export type DraftTestTraceInput = Readonly<{
   traceId: string;
   conversationId?: string;
   variables: Record<string, unknown>;
+  /** The input the draft's own mappings built, or the answer of a trace they build none for. */
+  mapped?: MappedDraftInput;
 }>;
+
+/** What the mappings of a draft whose query selects no variable give for one trace (ADR-274). */
+export type MappedDraftInput =
+  | Readonly<{
+      kind: "data";
+      data: EvaluationDispatchData;
+      droppedCategories: string[];
+      systemInstructions: string;
+    }>
+  | Readonly<{ kind: "settled"; result: SingleEvaluationResult }>;
 
 /** One trace's answer row: the verdict fields of a processed run, the reason of any other. */
 export function draftTestTraceOf({

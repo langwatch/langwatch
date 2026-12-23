@@ -42,6 +42,9 @@ type probeRequest struct {
 	// "read_only", "team"), never the key: a worker booted with another role's key
 	// reads as a probe MISS, so the turn mints its own and replaces it.
 	LangwatchKeyRole string `json:"langwatchKeyRole,omitempty"`
+	// StartedByAPIKeyID is the API key that started the turn, empty for the app: a
+	// worker booted for another starter reads as a probe MISS.
+	StartedByAPIKeyID string `json:"startedByApiKeyId,omitempty"`
 }
 
 type probeResponse struct {

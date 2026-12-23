@@ -234,6 +234,7 @@ export class LangWatchQLExecutionService {
       request,
       database,
       views,
+      blocks: validation.blocks,
       keyedFloor,
     });
     // Refused rather than cut: a body that looks whole but is missing its tail is the worse

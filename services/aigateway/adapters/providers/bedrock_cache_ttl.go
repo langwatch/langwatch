@@ -1,7 +1,6 @@
 package providers
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"regexp"
@@ -23,10 +22,10 @@ var claudeVersionPattern = regexp.MustCompile(`claude-(?:opus|sonnet|haiku)-(\d+
 // models to "1h". Without one they cache for the default lifetime. The model is
 // the one the credential on ctx deploys under this name.
 func withAcceptedCacheLifetimes(ctx context.Context, target policyTarget, body []byte) ([]byte, error) {
-	if target.provider != bfschemas.Bedrock || !bytes.Contains(body, []byte("cache_control")) {
+	if target.provider != bfschemas.Bedrock {
 		return body, nil
 	}
-	if converseCacheFor(target.model, bedrockModelID(target.model, credentialFromContext(ctx))).hour {
+	if converseModelFor(target.model, bedrockModelID(target.model, credentialFromContext(ctx))).cache.hour {
 		return body, nil
 	}
 	root := gjson.ParseBytes(body)

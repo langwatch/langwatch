@@ -1,14 +1,15 @@
 Feature: How to judge, Test it and Save in the online evaluation editor
   The online evaluation editor (/:project/online-evaluations/new, and
   /:project/online-evaluations/:monitorId/edit for a saved one) holds three sections: What to
-  evaluate, How to judge, and When it runs and what happens. Test it sits beside them and the
-  cost strip with the daily cap sits under them. How to judge picks an engine: an LLM judge, a
+  evaluate, How to judge, and When it runs and what happens, which ends on the follow-up actions.
+  Test it sits beside them and the cost strip with the daily cap sits under them. How to judge
+  picks an engine: an LLM judge, a
   decision model (ADR-240), code (ADR-242),
   Deterministic (ADR-247) or PII detection (online-evaluation-editor-pii.feature); agent and specialised engines are shown but cannot be picked yet. A judge's result is pass or fail, a score or a category, and the answers marked
   red are its failOn (ADR-238). The query's variables fill {{name}} in a judge's prompt and reach
   code by name (ADR-239). Test it runs the unsaved draft on recent traces through
   evaluations.testOnlineEvaluation (ADR-244). Save writes the evaluator, then the online
-  evaluation with its query, sample and daily cap (ADR-241). Editing How to judge on a saved
+  evaluation with its query, sample and daily cap (ADR-275). Editing How to judge on a saved
   evaluation appends an evaluator version with an optional message; the query is saved on the
   evaluation, never on the version.
 
@@ -53,8 +54,8 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: Deterministic over the default query asks for a true or false column
     Given the query selects only the trace's input and output, as a new evaluation does
     When the member picks Deterministic
-    Then the sentence reads "Every trace needs a true or false column to be matched, such as a condition AS matched."
-    And with the result type Score it reads "Every trace needs a number column to be scored, such as a count AS score."
+    Then the sentence reads "Every trace from your live application, not tests or simulations, needs a true or false column to be matched, such as a condition AS matched."
+    And with the result type Score it reads "Every trace from your live application, not tests or simulations, needs a number column to be scored, such as a count AS score."
     And Save says input is text, not true or false, and writes nothing
 
   @unit
@@ -179,6 +180,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the member picks the result type "Score"
     Then the range reads from 1 to 5
     And no answer can be marked as a fail
+
+  @unit
+  Scenario: Changing the result type and back keeps the marks and the reasons
+    Given a category judge with escalated marked as a fail and the reason wrong_order_status
+    When the member picks Score and then Category again
+    Then escalated still counts as a fail and the reason is still there
 
   @integration
   Scenario: A prompt variable the query does not select is refused
@@ -343,6 +350,34 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When Test it answers that it is unavailable
     Then the panel says Test it is not on for this project
 
+  # Header
+
+  @integration
+  Scenario: The name is the page title, with an Edit button
+    Given a saved evaluation named "Polite answers"
+    When the member opens its edit address
+    Then the header shows "Polite answers" as the page title, at the breadcrumb's size
+    And an Edit button turns it into a field of the same size, which a press on Enter closes
+    And the header holds History and Save changes as small header buttons, with no Cancel button
+
+  @integration
+  Scenario: A new evaluation with no name opens on the name field
+    When the member opens a new evaluation
+    Then the name shows as a field with "Name this evaluation"
+    And saving with no name marks the field
+
+  @integration
+  Scenario: A new evaluation is on from its first save
+    When the member opens a new evaluation
+    Then the header button reads "Turn on", where a saved evaluation reads "Save changes"
+    And pressing it creates the evaluation switched on
+
+  @integration
+  Scenario: The daily cap sits right after the estimated cost
+    When the member opens the editor
+    Then the cost strip shows the daily cap right after the estimated cost, clear of the Ask Langy button
+    And When it runs and what happens has no daily cap
+
   # Save
 
   @integration
@@ -359,6 +394,11 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the evaluator is created with the judge's settings
     And the online evaluation is created with the query, trace level, the evaluator, a daily cap of 5 and a sample of 0.5
     And the member returns to the online evaluations page with "Online evaluation saved"
+
+  @integration
+  Scenario: The editor has no Cancel button
+    When the member opens the editor
+    Then the header offers Save and no Cancel, because leaving without saving is just going back
 
   @integration
   Scenario: Save names what is missing
@@ -396,6 +436,19 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the query selects input before output and nothing else changes
     Then the judge counts as unchanged and Save writes no new evaluator version
     And a variable the query adds is listed after the saved inputs
+
+  @integration
+  Scenario: The daily cap says what happens when it is reached
+    When the member points at the help next to the daily cap
+    Then it says the evaluation stops for the rest of the UTC day
+    And that calls already running, and calls that start before the latest spend is read, still finish and are charged, so a day can end over the cap
+
+  @integration
+  Scenario: The daily cap says what it counts when the evaluator is a workflow
+    Given a saved online evaluation whose evaluator is a workflow
+    When the member points at the help next to the daily cap
+    Then it says only the workflow's LLM nodes count toward the cap
+    And that its evaluator nodes and nested workflows count toward budgets
 
   @integration
   Scenario: A daily cap that is not an amount is refused
@@ -548,6 +601,53 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the failure names the label and the version, and the editor stays open
     When Save is pressed again
     Then only the label move is retried, with no second version
+
+  @integration
+  Scenario: A label move that fails on a judge already running says only that
+    Given an evaluation on a label that points at no version, so it runs the latest one
+    And its new version was written and the label move to it failed
+    Then the failure names the label and the version, and does not say the new judge is not in use
+    When the evaluator was read again and Save is pressed again
+    Then only the label move is retried, with no second version
+
+  @integration
+  Scenario: A failed move of a label picked in the same save says which judge runs
+    Given a saved evaluation on the latest version, and a label that points at an older one
+    When the member picks that label, changes How to judge and saves, and the label move fails
+    Then the failure says the new judge is not in use
+
+  @integration
+  Scenario: An evaluation on the latest version is saved before its new judge
+    Given a saved evaluation that runs the latest version of its evaluator, or a label that points at none
+    When the member changes the query and How to judge and saves
+    Then the online evaluation is updated first and the evaluator version is written after it
+    And so the new judge never runs over the old query
+
+  @integration
+  Scenario: An evaluation on a label moves the label last
+    Given a saved evaluation that uses the production label
+    When the member changes How to judge and saves with "Move production to v3" ticked
+    Then the evaluator version is written, then the online evaluation, then production is moved
+
+  @integration
+  Scenario: A judge that could not be saved says so, and Save again writes it
+    Given a save whose online evaluation was updated and whose evaluator version failed
+    Then the failure says the judge was not saved, and the editor stays open with the change
+    When Save is pressed again
+    Then one evaluator version is written and the save ends
+
+  @integration
+  Scenario: An evaluation that could not be saved leaves its judge alone
+    Given a saved evaluation that runs the latest version of its evaluator
+    When its update fails
+    Then no evaluator version is written
+
+  @integration
+  Scenario: An evaluation on a label that fails to save keeps the version it wrote
+    Given a saved evaluation on the production label whose update fails after the version was written
+    Then production is not moved
+    When Save is pressed again
+    Then no second version is written, and production moves to the first
 
   @integration
   Scenario: Changing only the query writes no evaluator version

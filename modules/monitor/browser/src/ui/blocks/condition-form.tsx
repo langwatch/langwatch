@@ -29,6 +29,7 @@ import {
   type ConditionScope,
   type ConditionWords,
   isMicrobatchField,
+  isApplicationField,
   offeredConditionFields,
   type QueryCondition,
 } from "../../model/online-evaluation-query-words.ts";
@@ -150,6 +151,13 @@ function ConditionValue({
     return (
       <Text textStyle="xs" color="fg.muted" data-testid="conversation-ended-note">
         Runs once a span of the trace marks its conversation as over.
+      </Text>
+    );
+  }
+  if (isApplicationField(field.key)) {
+    return (
+      <Text textStyle="xs" color="fg.muted" data-testid="live-application-note">
+        Leaves out simulations, experiments, playground runs and other tests.
       </Text>
     );
   }

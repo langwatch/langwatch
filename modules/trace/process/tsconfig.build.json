@@ -11,6 +11,7 @@
   "files": [
     "./src/index.ts",
     "./src/__tests__/testing.ts",
+    "./src/__tests__/support/trace-filter-query-matcher.test-fakes.ts",
     "./src/__tests__/support/trace-removal-reads-over-memory.test-fakes.ts",
     "./src/repositories/prisma/prisma.trace-edit-overlay.repository.ts",
     "src/eventing/trace-processing-producer.pipeline.ts",

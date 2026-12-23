@@ -42,24 +42,20 @@ func messageTextParts(m bfschemas.ChatMessage) []textPart {
 
 // converseCache is what a model takes from a cache marker on the Converse
 // lane: cache points at all (Bedrock refuses them on models without prompt
-// caching, such as gpt-oss, Llama or Mistral), and an hour-long TTL on them.
+// caching, such as gpt-oss, Llama or Mistral), an hour-long TTL on them, and
+// whether only after text: Nova refuses one after an attachment or a result.
 type converseCache struct {
-	points bool
-	hour   bool
+	points   bool
+	hour     bool
+	textOnly bool
 }
 
-// converseCacheFor reads the cache a model takes from the id it dispatches as.
-// A deployment map can turn the model into an application inference profile or
-// provisioned model ARN, which names no model, so only then the requested name
-// decides. A foundation-model or system inference profile ARN names its model.
-func converseCacheFor(requested, resolved string) converseCache {
-	name := resolved
-	if isOpaqueBedrockARN(resolved) {
-		name = requested
-	}
+// converseCacheOf reads the cache a model takes from the name it goes by.
+func converseCacheOf(name string) converseCache {
 	return converseCache{
-		points: bfschemas.BedrockModelSupportsCachePoints(name),
-		hour:   bedrockModelTakesHourCache(name),
+		points:   bfschemas.BedrockModelSupportsCachePoints(name),
+		hour:     bedrockModelTakesHourCache(name),
+		textOnly: bfschemas.IsNovaModel(name),
 	}
 }
 
@@ -84,6 +80,12 @@ func bedrockCachePoint(cache *bfschemas.CacheControl, policy converseCache) *brt
 		point.Ttl = brtypes.CacheTTLOneHour
 	}
 	return point
+}
+
+// after is what the model takes right after a part.
+func (c converseCache) after(part *bfschemas.ChatContentBlock) converseCache {
+	c.points = c.points && (isTextPart(part) || !c.textOnly)
+	return c
 }
 
 // textContentBlocks maps a message's text onto Converse content blocks, each
