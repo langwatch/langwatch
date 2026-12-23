@@ -118,6 +118,14 @@ describe("given a shadow sampler over the enforcing reader", () => {
     it.each([
       ["a total", "SELECT count() AS n FROM trace_summaries WHERE TenantId = {tenantId:String}"],
       [
+        "a conditional total",
+        "SELECT countIf(TotalCost > 0) AS n FROM trace_summaries WHERE TenantId = {tenantId:String}",
+      ],
+      [
+        "a conditional sum",
+        "SELECT sumIf(TotalCost, TotalCost > 0) AS n FROM trace_summaries WHERE TenantId = {tenantId:String}",
+      ],
+      [
         "a grouped read",
         "SELECT TraceId FROM trace_summaries WHERE TenantId = {tenantId:String} GROUP BY TraceId",
       ],

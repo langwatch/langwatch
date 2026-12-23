@@ -31,7 +31,7 @@ const UNNAMED_TABLE = "unknown";
 
 /** A GROUP BY or an aggregate call anywhere, subqueries included: wider than needed, never less. */
 const AGGREGATE_READ =
-  /\bGROUP\s+BY\b|\b(?:count|sum|avg|min|max|uniq\w*|any\w*|argM(?:in|ax)\w*|group[A-Z]\w*|quantile\w*|median\w*|topK\w*)\s*\(/i;
+  /\bGROUP\s+BY\b|\b(?:(?:count|sum|avg|min|max)\w*|uniq\w*|any\w*|argM(?:in|ax)\w*|group[A-Z]\w*|quantile\w*|median\w*|topK\w*)\s*\(/i;
 
 export class ShadowSampler {
   private readonly driver: QueryDriver;
