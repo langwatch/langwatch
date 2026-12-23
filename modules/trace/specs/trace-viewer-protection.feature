@@ -169,8 +169,82 @@ Scenario: A failed group membership read hides group-restricted trace content
     Then the reserved input media-reference attribute is still absent
 
   # The tools category covers a tool call's arguments and result, and the tool definitions sent
-  # with a model request, wherever the trace read shows them: the tool-call span's own input and
-  # output, tool turns inside conversations, and the trace input and output of a tool-rooted trace.
+  # with a model request, wherever a trace read could show them. No list of shapes is complete, so
+  # a viewer outside the audience reads only what is known to be safe: the plain text of a system,
+  # user or assistant message, of a declared text value or of a retrieved passage, and the values
+  # of a fixed list of attribute keys. Anything else reads the audience placeholder.
+
+  @unit
+  Scenario: Content of an unknown shape is hidden
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads content holding a role, field, tag, JSON or bracketed label line that is not known to be safe
+    Then it reads "[REDACTED] (visible to Admins)", in a text from the line where it starts
+    And the plain text before that line is still visible to "dave"
+    And a record nothing in which is known to be safe is hidden with its keys
+    And a viewer who can see tool calls reads it as captured
+
+  # The cost of the rule above: structured answers, custom inputs and custom fields are hidden too.
+  @unit
+  Scenario: Plain chat text and retrieved text stay visible
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" opens a span with chat messages, retrieved passages and a custom input
+    Then a message and a passage of plain text are still visible to "dave"
+    And an assistant's JSON answer, a structured passage and the custom input read "[REDACTED] (visible to Admins)"
+    And a viewer who can see tool calls reads all of them as captured
+
+  @unit
+  Scenario: Passages a tool retrieved are hidden
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" opens a tool call that retrieved passages of plain text
+    Then each passage's text and ids read "[REDACTED] (visible to Admins)"
+    And a viewer who can see tool calls reads them as captured
+
+  @unit
+  Scenario: A trace's input and output are hidden on every list, header and share
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads a trace's row in a list, or its header or share page where no step shows the text
+    Then the trace's input, output and error text read "[REDACTED] (visible to Admins)"
+    And the input and output are flagged as redacted, whatever the type of its root span
+    And that the trace failed is still shown
+    And a trace that recorded no input shows none
+    And a viewer who can see tool calls reads them as captured
+
+  @unit
+  Scenario: A trace's own text is shown only where one of its spans still shows it
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads a trace over REST together with its spans
+    Then the trace's input or output is visible to "dave" where a span he reads still shows the same text
+    And otherwise it reads "[REDACTED] (visible to Admins)", as it does when the spans were not read
+
+  @unit
+  Scenario: An opened trace shows its input and output where one of its steps still shows the same text
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" opens a trace in the drawer or on its share page
+    Then its input is shown where one of the trace's own steps, as "dave" reads it, shows the same text
+    And its output is judged the same way on its own
+    And media sent with a shown message stays hidden
+    And the trace's row in a list or a session still reads "[REDACTED] (visible to Admins)"
+
+  @unit
+  Scenario: An opened trace's text that none of its steps shows stays hidden
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" opens a trace whose output only a tool call, or only another project's step, holds
+    Then the output reads "[REDACTED] (visible to Admins)" and is flagged as redacted
+    And so does an output that is JSON or a bare number
+    And so do its input and output when its steps cannot be read, or may not all have been read
+
+  @unit
+  Scenario: An opened trace keeps a hidden input or output category hidden
+    Given "dave" can see neither tool calls nor captured input
+    When "dave" opens a trace whose steps show its output
+    Then the input stays hidden and the output is shown
+
+  @unit
+  Scenario: Opening a trace reads no spans for a viewer who can see tool calls
+    Given a viewer who can see tool calls, or a project with no rule on them
+    When the viewer opens a trace in the drawer
+    Then its input and output read as captured
+    And no span is read to check them
 
   @unit
   Scenario: Hidden tool calls are redacted on the tool-call span
@@ -209,10 +283,11 @@ Scenario: A failed group membership read hides group-restricted trace content
     Then the tool-call span's hidden side is redacted and the other is still visible to "dave"
 
   @unit
-  Scenario: A tool turn of an unrecognised shape is hidden except its name and id
+  Scenario: A recognised tool turn keeps only its type, name and id
     Given "dave" cannot see tool calls, which are restricted to "Admins"
     When "dave" opens a trace whose model call carries tool turns in any provider's shape
-    Then every field of each tool turn other than its type, name and id reads "[REDACTED] (visible to Admins)"
+    Then every field of each recognised tool turn other than its type, name and id reads "[REDACTED] (visible to Admins)"
+    And a tool turn that is not recognised is hidden whole
 
   @unit
   Scenario: A tool result's own name and id are hidden with the rest of it
@@ -220,24 +295,21 @@ Scenario: A failed group membership read hides group-restricted trace content
     When "dave" reads a tool turn whose arguments or result are a record with its own "name" and "id"
     Then the whole record reads "[REDACTED] (visible to Admins)"
     And the tool's name and call id on the turn itself are still visible to "dave"
-    And a record with a name and an id outside a tool turn is left as captured
+    And a record with a name and an id outside a tool turn is hidden whole
 
   @unit
-  Scenario: A structured-chat action's input is hidden unless it is the final answer
+  Scenario: A structured-chat action is hidden whole
     Given "dave" cannot see tool calls, which are restricted to "Admins"
     When "dave" reads a message holding an "action" with an "action_input", as an object or as JSON text
-    Then the action's input reads "[REDACTED] (visible to Admins)"
-    And the action, which names the tool, is still visible to "dave" unless the text was printed or cut short
-    And the input of the action "Final Answer" is still visible to "dave"
-    And an "action" without an "action_input" is left as captured
+    Then the action and its input read "[REDACTED] (visible to Admins)", a "Final Answer" too
+    And the lines of text before it are still visible to "dave"
 
   @unit
   Scenario: Agent frameworks' tool turns are hidden
     Given "dave" cannot see tool calls, which are restricted to "Admins"
     When "dave" reads AutoGen, Semantic Kernel, Gemini code execution or LangChain agent steps in a conversation
     Then each call's arguments and each result read "[REDACTED] (visible to Admins)", however the type is capitalised
-    And each tool's name and call id are still visible to "dave"
-    And a record that carries a "call_id" with nothing else of a tool's, as a phone call's does, is still visible
+    And a record that only looks like one, such as a phone call's with its "call_id", is hidden too
 
   # The list is what is supported: a tool call in another framework's own shape is not claimed.
   @unit
@@ -245,7 +317,6 @@ Scenario: A failed group membership read hides group-restricted trace content
     Given "dave" cannot see tool calls, which are restricted to "Admins"
     When "dave" reads a span that recorded a tool call as <framework> does
     Then the tool's arguments, results and definitions read "[REDACTED] (visible to Admins)"
-    And the tool's name is still visible to "dave"
     And a viewer who can see tool calls reads the span as captured
 
     Examples:
@@ -265,18 +336,19 @@ Scenario: A failed group membership read hides group-restricted trace content
     Given "dave" cannot see tool calls
     When "dave" reads a message holding a tool call or result as XML, or as "Action" and "Action Input" lines
     Then the call's input and its result read the placeholder
-    And the text around them is still visible to "dave"
-    And prose that only names a tag or uses the word "Action" is left as written
+    And the text before them is still visible to "dave"
+    And prose that only uses the word "Action" is left as written
+    And a text is hidden from the first line that holds a tag, even one the prose only names
     And everything after a step's input or result reads the placeholder until the next step label
     And an answer after a "Final Answer" label is still visible to "dave"
 
   @unit
-  Scenario: Tool definitions keep only each definition's name
+  Scenario: Tool definitions keep at most each definition's name
     Given "dave" cannot see tool calls
     When "dave" opens a model call whose request lists the tools it may call
     Then each tool definition's description and schema read the placeholder
-    And each definition's name and the request's messages stay visible
-    And the same holds for OpenTelemetry's "gen_ai.tool.definitions" attribute, flat or unflattened
+    And the name of each definition listed beside the request's messages stays visible, as the messages do
+    And OpenTelemetry's "gen_ai.tool.definitions" attribute is hidden whole, flat or unflattened
     And a viewer who can see tool calls reads every definition as captured
 
   # Failing closed: a line that prints a tool turn is hidden even when a user pasted it as code.
@@ -295,29 +367,51 @@ Scenario: A failed group membership read hides group-restricted trace content
     Given "dave" cannot see tool calls
     When "dave" opens a trace whose tool call failed
     Then the tool span's error message, stacktrace and exception attributes read the placeholder
-    And the trace's error text reads the placeholder unless the trace has no tool call
+    And the trace's error text reads the placeholder
     And the error-message facet lists no values for "dave"
     And that the span and the trace failed is still shown
 
-  # A caller repeats the error of the tool that failed under it. Without the trace's spans the
-  # read cannot rule a tool call out, so the text fails closed.
+  # A caller repeats the error of the tool that failed under it, and nothing in the text says so.
   @unit
-  Scenario: A tool's error repeated by the spans above it is hidden
+  Scenario: A failed span's error text is hidden whatever its type
     Given "dave" cannot see tool calls, which are restricted to "Admins"
-    When "dave" opens a span that repeats the error of a tool that failed under it
+    When "dave" opens a failed span, in a trace with a tool call or with none
     Then its error message, stacktrace, exception and status attributes and exception events read "[REDACTED] (visible to Admins)"
-    And an "error" attribute that is only a flag or a number is still visible to "dave"
-    And the same holds when the read cannot tell whether the trace has a tool call
     And that the span failed is still shown
-    And in a trace with no tool call the error text is still visible to "dave"
     And a viewer who can see tool calls reads the error as captured
 
+  # An error's class name is free text, so only the names runtimes and model SDKs raise are shown.
   @unit
-  Scenario: A corrected error that may repeat a tool's is withheld
+  Scenario: Only a standard error type or an HTTP status code is shown
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" opens a failed span whose attributes or events name an error type or an HTTP status code
+    Then a standard error type, such as "TimeoutError", and a code from 100 to 599 are visible to "dave"
+    And any other error type or value under those keys reads "[REDACTED] (visible to Admins)"
+    And a viewer who can see tool calls reads them as captured
+
+  @unit
+  Scenario: A feedback vote stays visible and its text does not
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads the feedback sent on a trace
+    Then a vote of -1, 0 or 1 is visible to "dave" and the feedback text reads "[REDACTED] (visible to Admins)"
+    And any other number on an event is left out over REST and reads the placeholder in the drawer
+    And a viewer who can see tool calls reads the feedback as sent
+
+  # Only a model call's record is trusted with a cost: on any other, a tool may have written it.
+  @unit
+  Scenario: A coding agent's own figures stay visible on its log records
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads the log records of a coding agent's session
+    Then a model call's cost, durations and token counts are visible to "dave"
+    And text under any of those keys, or a cost on another record, reads "[REDACTED] (visible to Admins)"
+    And a viewer who can see tool calls reads every record as captured
+
+  @unit
+  Scenario: A corrected error is withheld
     Given "dave" cannot see tool calls
-    When "dave" reads a correction to the error of a span in a trace with a tool call
+    When "dave" reads a correction to the error of a span, in a trace with a tool call or with none
     Then the corrected error is withheld
-    And in a trace with no tool call the corrected error is still visible to "dave"
+    And a viewer who can see tool calls reads the correction as saved
 
   # The address in a media reference can be fetched on its own. A message's role does not prove
   # where its image came from: some providers send a tool's result back in a user message.
@@ -326,7 +420,8 @@ Scenario: A failed group membership read hides group-restricted trace content
     Given "dave" cannot see tool calls
     When "dave" reads a trace whose media references include an image a tool returned
     Then that reference is left out, whatever role it was recorded under
-    And a reference whose address is still in the content shown to "dave" is kept
+    And a reference whose address is still in the text shown to "dave" is kept
+    And an image recorded as a part of a message is left out, since nothing says who sent it
     And a read without the trace's spans leaves out every reference it cannot place in that content
     And a viewer who can see tool calls reads every reference
 
@@ -342,14 +437,15 @@ Scenario: A failed group membership read hides group-restricted trace content
     When "dave" opens a coding-agent trace whose log records carry tool runs and a prompt
     Then each tool run's arguments and result are withheld, naming "Admins" as the audience
     And the tool's name is still visible to "dave"
-    And the user's prompt is still visible to "dave"
+    And the plain text of the user's prompt and of the reply is still visible to "dave"
+    And an error's text and any other field not known to be safe are hidden
 
   @unit
   Scenario: Hidden tool calls are redacted on every V2 read
     Given "dave" can see input and output but not tool calls, which are restricted to "Admins"
     When "dave" reads a span whose conversation and attributes carry tool calls and tool results
     Then each tool-call argument and tool result reads "[REDACTED] (visible to Admins)"
-    And the message text, tool names and ids are still visible to "dave"
+    And the message text, tool names and ids inside the span's messages are still visible to "dave"
 
   @unit
   Scenario: Hidden tool calls in span events are redacted
@@ -357,57 +453,49 @@ Scenario: A failed group membership read hides group-restricted trace content
     When "dave" opens a span whose events carry tool messages and tool calls
     Then each tool message's content and each tool call's arguments read "[REDACTED] (visible to Admins)"
 
-  # The keys left on a tool span are a fixed list, since a tool's own keys are open-ended.
+  # The keys left are a fixed list, since a tool's own keys are open-ended and can sit on any span.
   @unit
-  Scenario: A tool span keeps only the attributes that carry no content
+  Scenario: A span keeps only the attributes that carry no content
     Given "dave" cannot see tool calls, which are restricted to "Admins"
     When "dave" opens a tool span carrying its command, its file path and custom keys of its own
     Then each of those values reads "[REDACTED] (visible to Admins)"
     And the tool's name, call id, duration, outcome, token counts and service are still visible to "dave"
     And the same holds for a coding agent's execution phase, which repeats the tool's command
-    And another span's custom attributes are still visible to "dave"
+    And the custom attributes of a span that is not a tool call are hidden too
     And a viewer who can see tool calls reads every attribute as captured
 
   @unit
-  Scenario: Every event of a tool span hides its content
+  Scenario: An event keeps only the attributes that carry no content
     Given "dave" cannot see tool calls, which are restricted to "Admins"
-    When "dave" reads the events of a tool span, or of the execution phase under it
-    Then each event's content reads "[REDACTED] (visible to Admins)" whatever the event is called
-    And an event named as a tool's, such as "tool.output", hides its content on a span of any type
-    And another span's ordinary events are still visible to "dave"
+    When "dave" reads the events of any span
+    Then each event's content reads "[REDACTED] (visible to Admins)" whatever the event or its span is called
+    And its name, span and time, and a tool's name or a standard error type on it, are still visible to "dave"
     And a viewer who can see tool calls reads every event as captured
-
-  # The span rows a read tells tool spans by stop at a limit on a very large trace.
-  @unit
-  Scenario: An event whose span was not read counts as a tool call's
-    Given "dave" cannot see tool calls, which are restricted to "Admins"
-    When "dave" reads the events of a trace with more spans than one read returns
-    Then an event on a span that was not read has its content hidden
-    And an ordinary event on a span that was read is still visible to "dave"
-
-  @unit
-  Scenario: The span summary and the span detail agree on which spans are tool calls
-    Given a span is tied to a tool call only by one of its attributes
-    When "dave", who cannot see tool calls, reads the trace's events
-    Then that span's events are hidden, whichever of those attributes it carries
 
   @unit
   Scenario: Tool content in a trace's metadata is hidden over REST
     Given "dave" cannot see tool calls, which are restricted to "Admins"
-    When "dave" reads over REST a trace whose metadata holds a tool's arguments or error text
+    When "dave" reads over REST a trace whose metadata holds custom fields, a tool's arguments or error text
     Then those values read "[REDACTED] (visible to Admins)", as they do in the drawer
-    And an attribute hidden from "dave" by a custom rule is hidden in the metadata too
-    And the rest of the metadata is still visible to "dave"
+    And the trace's user, thread and labels are still visible to "dave"
+    And an attribute hidden from a viewer by a custom rule is hidden in the metadata too
 
-  # An exception event fails closed on any span: it may repeat a tool call's error, which can
-  # quote the call's arguments or result.
+  # The caller names custom metadata, so a name can hold content as well as a value can.
+  @unit
+  Scenario: Custom metadata is hidden with its names
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads a trace's metadata over REST or in its header
+    Then its user, thread, customer, labels and SDK are visible to "dave", under their short names too
+    And all custom metadata reads as one "[REDACTED]" entry, with no name and no count
+    And a viewer who can see tool calls reads every field as captured
+
   @unit
   Scenario: Hidden tool calls in trace-level span events are redacted
     Given "dave" can see input and output but not tool calls, which are restricted to "Admins"
     When "dave" opens the trace's event timeline in the drawer or on its share page
     Then each exception event's message and stacktrace read "[REDACTED] (visible to Admins)"
     And each tool message's content and each tool call's arguments read the same placeholder
-    And the other content of each event and its name, span and time are still visible to "dave"
+    And a user or assistant message event's content reads it too, while its name, span and time are shown
     And a viewer who can see tool calls reads every event as captured
 
   @unit
@@ -421,6 +509,7 @@ Scenario: A failed group membership read hides group-restricted trace content
     Given "dave" cannot see tool calls
     When "dave" reads a correction to a tool span and to a model call's conversation
     Then the tool span's corrected content is withheld and the conversation's tool turns are hidden
+    And a corrected trace input or output reads the audience placeholder
     And when the read cannot tell which spans are tool calls, every corrected span content is withheld
 
   @unit
@@ -435,7 +524,7 @@ Scenario: A failed group membership read hides group-restricted trace content
     Given "dave" cannot see tool calls, which are restricted to "Admins"
     When "dave" reads a correction to a trace's metadata holding a tool's arguments, result or error text
     Then those values read "[REDACTED] (visible to Admins)", as they do in captured metadata
-    And the rest of the corrected metadata is still visible to "dave"
+    And corrected custom fields read it too, while corrected labels are still visible to "dave"
     And a viewer who can see tool calls reads the correction as saved
 
   @unit
@@ -445,25 +534,25 @@ Scenario: A failed group membership read hides group-restricted trace content
     Then the joined content is redacted exactly as captured content would be
 
   @unit
-  Scenario: A trace search without spans hides a tool-rooted trace's input and output
+  Scenario: A trace read without its spans hides its input and output
     Given "dave" cannot see tool calls, which are restricted to "Admins"
-    When "dave" searches traces without asking for spans and a result's root span is a tool call
-    Then that result's input and output read "[REDACTED] (visible to Admins)"
+    When "dave" searches traces without asking for spans
+    Then each result's input and output read "[REDACTED] (visible to Admins)", whatever its root span is
+    And a viewer who can see tool calls reads them as captured
 
   @unit
-  Scenario: A session whose latest trace is rooted at a tool call hides its previews
+  Scenario: A session's previews are hidden
     Given "dave" cannot see tool calls, which are restricted to "Admins"
-    When "dave" reads the Sessions lens and a session's latest trace has a tool call at its root
-    Then that session row's input and output previews are hidden and visible to "Admins"
-    And a session whose latest trace is rooted elsewhere keeps its previews
+    When "dave" reads the Sessions lens
+    Then each session row's input and output previews read "[REDACTED] (visible to Admins)"
+    And a session whose latest trace recorded neither shows none
     And a viewer who can see tool calls reads the previews as captured
 
   @unit
   Scenario: Tool input and result keys are hidden on a span of any type
     Given "dave" cannot see tool calls, which are restricted to "Admins"
     When "dave" reads a span not typed as a tool call whose content carries "tool_input", "tool_output", "tool_parameters" or "function_args" keys
-    Then each of those values reads "[REDACTED] (visible to Admins)"
-    And the span's other content is still visible to "dave"
+    Then each of those values reads "[REDACTED] (visible to Admins)", as does any field beside them
     And a viewer who can see tool calls reads those values as captured
 
   @unit
@@ -471,24 +560,25 @@ Scenario: A failed group membership read hides group-restricted trace content
     Given "dave" cannot see tool calls
     When "dave" asks for the values of a tool-call attribute or a captured input or output attribute
     Then the values are withheld
-    And the values of other attributes are still offered
+    And the values of an attribute known to carry no content are still offered
 
-  # A facet does not know the span or event a value came from, so the keys known to hold a tool's
-  # content are withheld on every span, and any other custom key is still offered.
+  # A facet does not know the span or event a value came from, so only the fixed list of keys that
+  # carry no content is offered.
   @unit
-  Scenario: Facet values under a key that may hold tool content are withheld
+  Scenario: Facet values under an unlisted attribute are withheld
     Given "dave" cannot see tool calls
-    When "dave" asks for the values of "tool_input", "tool.parameters", "full_command" or an event's "content"
+    When "dave" asks for the values of "tool_input", a custom attribute, an error type or an event's "content"
     Then the values are withheld, as they are on the span itself
-    And the values of a tool's name, a model, a token count and a custom attribute are still offered
+    And the values of a tool's name, a model and a token count are still offered
     And a viewer who can see tool calls is offered all of them
 
   @unit
-  Scenario: A filter on an attribute holding tool content matches nothing
+  Scenario: A filter on an unlisted attribute matches nothing
     Given "dave" cannot see tool calls
-    When "dave" filters traces on a "tool_input" or "full_command" attribute
+    When "dave" filters traces on a "tool_input" or custom attribute, of a span or of an event
     Then the filter matches nothing
-    And a filter on an ordinary custom attribute still applies
+    And a filter on a tool's name or a model still applies
+    And a viewer who can see tool calls filters on all of them
 
   @unit
   Scenario: The addresses of a tool's images are withheld from facets and filters
@@ -501,7 +591,7 @@ Scenario: A failed group membership read hides group-restricted trace content
   Scenario: A user's own words are not hidden because a tool was asked the same thing
     Given "dave" cannot see tool calls
     When "dave" opens a trace whose search tool was called with the question the user typed
-    Then the user's input and the trace output are still visible to "dave"
+    Then the user's input and the model's answer are still visible to "dave"
 
   @unit
   Scenario: An evaluation's inputs and details are withheld from a viewer who cannot see tool calls
@@ -535,12 +625,10 @@ Scenario: A failed group membership read hides group-restricted trace content
     And a viewer who can see tool calls reads the conversation as captured
 
   @unit
-  Scenario: Tool turns inside prompt variables are hidden in the prompt studio
+  Scenario: Prompt variables are hidden in the prompt studio
     Given "dave" may read input and output but not tool calls, which are restricted to "Admins"
-    When "dave" opens a model call whose prompt variables hold tool turns, its own or from the span that compiled the prompt
-    Then each tool result in them reads "[REDACTED] (visible to Admins)", also inside a JSON string
-    And the variables of a prompt compiled in a tool call are withheld
-    And the other variables are still visible to "dave"
+    When "dave" opens a model call with prompt variables, its own or from the span that compiled the prompt
+    Then each variable reads "[REDACTED] (visible to Admins)" and keeps its name
     And a viewer who can see tool calls reads every variable as captured
 
   @unit

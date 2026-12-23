@@ -300,32 +300,6 @@ describe("TraceBraidAuditedSpanReadService", () => {
     });
   });
 
-  describe("when a view asks which of its events are a tool call's", () => {
-    /** @scenario "A read made only to hide tool calls records no view" */
-    it("answers those events' span ids alone and records nothing", async () => {
-      const toolRow = { spanType: "tool", spanName: "lookup", toolUseId: null };
-      const { door, recordView, authorization } = doorOver({
-        results: {
-          getSpanSummaryByTraceId: [
-            { ...ownerRow, ...toolRow },
-            { ...ownRow, spanType: "llm", spanName: "answer", toolUseId: null },
-            { spanId: "silent-span", ownerProjectId: OWNER, ...toolRow },
-          ],
-        },
-      });
-
-      const spanIds = await door.readToolCallEventSpanIds({
-        authorization,
-        traceId: "trace-1",
-        reads: "spans",
-        events: [ownRow, ownerRow],
-      });
-
-      expect([...spanIds]).toEqual(["owner-span"]);
-      expect(recordView).not.toHaveBeenCalled();
-    });
-  });
-
   describe("when a read by owner and id finds nothing", () => {
     it("records nothing", async () => {
       const { door, recordView, params } = doorOver({ results: { findSpanById: null } });

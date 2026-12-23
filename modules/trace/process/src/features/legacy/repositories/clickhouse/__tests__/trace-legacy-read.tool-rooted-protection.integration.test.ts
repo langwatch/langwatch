@@ -1,9 +1,8 @@
 /**
  * @vitest-environment node
  * @integration
- * A tool-rooted trace read from a real ClickHouse: the summary's RootSpanType reaches the
- * protections, so a viewer who cannot see tool calls gets the trace input and output hidden on
- * the span-less search and on the joined read with spans alike.
+ * A tool-rooted trace read from a real ClickHouse: a viewer who cannot see tool calls gets the
+ * trace input and output hidden on the span-less search and on the joined read with spans alike.
  * @see modules/trace/specs/trace-viewer-protection.feature
  */
 import type { ClickHouseClient } from "@clickhouse/client";
@@ -17,14 +16,14 @@ import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ownProof } from "../../../../../__tests__/support/authorization-proofs.fixture.ts";
+import { authorizedClickHouseFor } from "../../../../../repositories/clickhouse/__tests__/support/authorized-clickhouse.support.ts";
 import {
   startMigratedTraceClickHouse,
   testClickHouseConfigured,
 } from "../../../../../repositories/clickhouse/__tests__/support/clickhouse-endpoint.support.ts";
 import { TraceCanonicalisationService } from "../../../../derivation/services/trace-canonicalisation.service.ts";
 import type { LegacyTraceMappingService } from "../../../services/legacy-trace-mapping.service.ts";
-import { TraceLegacyReadClickHouseRepository } from "../trace-legacy-read.repository.ts";
-import { fencedOver, mappedLegacyRead } from "./support/legacy-trace-mapping.support.ts";
+import { mappedLegacyRead } from "./support/legacy-trace-mapping.support.ts";
 
 const clickHouseConfigured = testClickHouseConfigured();
 
@@ -173,6 +172,7 @@ describe.skipIf(!clickHouseConfigured)("a tool-rooted trace read from ClickHouse
   beforeAll(async () => {
     ch = await startMigratedTraceClickHouse();
     service = mappedLegacyRead({
+      clickhouse: authorizedClickHouseFor(ch),
       resolveClickHouseClient: async () => ch,
       traceCanonicalisation: TraceCanonicalisationService.create(),
     });
@@ -190,26 +190,8 @@ describe.skipIf(!clickHouseConfigured)("a tool-rooted trace read from ClickHouse
     }
   });
 
-  describe("given the joined read with spans", () => {
-    /** @scenario "A trace whose root is a tool call hides its input and output" */
-    it("carries the summary's root span type from the store", async () => {
-      const repository = TraceLegacyReadClickHouseRepository.create({
-        resolveClickHouseClient: async () => ch,
-        clickhouse: fencedOver(async () => ch),
-      });
-      const [row] = await repository.findTracesWithSpans({
-        authorization,
-        projectId: tenantId,
-        traceIds: [toolRootedTraceId],
-        retentionDays: undefined,
-      });
-
-      expect(row?.summary.rootSpanType).toBe("tool");
-    });
-  });
-
   describe("given a viewer who cannot see tool calls", () => {
-    /** @scenario "A trace search without spans hides a tool-rooted trace's input and output" */
+    /** @scenario "A trace read without its spans hides its input and output" */
     it("hides the input and output on a search without spans", async () => {
       const trace = await searchWithoutSpans(protectionsWith(hidden));
 

@@ -394,20 +394,16 @@ async function sessionAsViewerReadsIt({
   return redactV2Content(result.sessions[0]!, protections, contentPrivacy);
 }
 
-describe("given a session whose latest trace is rooted at a tool call", () => {
-  const toolRooted = makeRow({
-    rootSpanType: "tool",
-    input: '{"account":"ACCT-4471"}',
-    output: "balance 912.40",
-  });
+describe("given a session whose latest trace is a tool call's", () => {
+  const row = makeRow({ input: '{"account":"ACCT-4471"}', output: "balance 912.40" });
 
-  /** @scenario "A session whose latest trace is rooted at a tool call hides its previews" */
+  /** @scenario "A session's previews are hidden" */
   it("hides the row's input and output from a viewer who cannot see tool calls", async () => {
-    const session = await sessionAsViewerReadsIt({ row: toolRooted, protections: toolsRestricted });
+    const session = await sessionAsViewerReadsIt({ row, protections: toolsRestricted });
 
     expect(session).toMatchObject({
-      input: null,
-      output: null,
+      input: "[REDACTED] (visible to Admins)",
+      output: "[REDACTED] (visible to Admins)",
       inputRedacted: true,
       outputRedacted: true,
       inputVisibleTo: "Admins",
@@ -415,22 +411,34 @@ describe("given a session whose latest trace is rooted at a tool call", () => {
     });
   });
 
-  /** @scenario "A session whose latest trace is rooted at a tool call hides its previews" */
+  /** @scenario "A session's previews are hidden" */
   it("shows the row's input and output to a viewer who can see tool calls", async () => {
-    const session = await sessionAsViewerReadsIt({ row: toolRooted, protections: toolsVisible });
+    const session = await sessionAsViewerReadsIt({ row, protections: toolsVisible });
 
     expect(session.input).toBe('{"account":"ACCT-4471"}');
     expect(session.output).toBe("balance 912.40");
   });
+});
 
-  /** @scenario "A session whose latest trace is rooted at a tool call hides its previews" */
-  it("keeps the previews of a session whose latest trace is rooted at a model call", async () => {
+describe("given a session whose latest trace is a model call's", () => {
+  /** @scenario "A session's previews are hidden" */
+  it("hides the previews too, since the row names no span they came from", async () => {
     const session = await sessionAsViewerReadsIt({
-      row: makeRow({ rootSpanType: "llm" }),
+      row: makeRow(),
       protections: toolsRestricted,
     });
 
-    expect(session.input).toBe("fix the flaky test");
-    expect(session.output).toBe("done, pushed");
+    expect(session.input).toBe("[REDACTED] (visible to Admins)");
+    expect(session.output).toBe("[REDACTED] (visible to Admins)");
+  });
+
+  /** @scenario "A session's previews are hidden" */
+  it("shows no placeholder where the trace recorded nothing", async () => {
+    const session = await sessionAsViewerReadsIt({
+      row: makeRow({ input: null, output: null }),
+      protections: toolsRestricted,
+    });
+
+    expect(session).toMatchObject({ input: null, output: null, inputRedacted: false });
   });
 });

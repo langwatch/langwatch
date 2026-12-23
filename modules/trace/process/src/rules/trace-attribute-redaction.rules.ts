@@ -13,19 +13,11 @@ import type { Protections } from "@langwatch/trace-contract";
 export interface HiddenAttributeRule {
   pattern: string;
   visibleTo: string;
-  /** Hide only a value that can hold words: a flag or a number under the key stays. */
-  textOnly?: boolean;
   /** Keys under a record the pattern matches that still name the tool call, by full path. */
   identityKeys?: readonly string[];
 }
 
 type HiddenMatcher = HiddenAttributeRule & CompiledAttributeMatcher;
-
-/** Which leaf keys stay visible on a record that hides every other one. */
-interface VisibleKeys {
-  isVisible: (path: string) => boolean;
-  visibleTo: string;
-}
 
 type RedactionResult = { value: Record<string, unknown>; changed: boolean };
 
@@ -49,13 +41,6 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   const proto: unknown = Object.getPrototypeOf(value);
 
   return proto === Object.prototype || proto === null;
-}
-
-/** Whether a value can hold words: a flag cannot, and a record's own keys are tested instead. */
-function holdsText(value: unknown): boolean {
-  if (typeof value === "string") return !/^\s*(true|false)\s*$/i.test(value);
-
-  return Array.isArray(value);
 }
 
 /** What replaces a value a rule hides: a placeholder, or a record keeping the call's identity. */
@@ -90,12 +75,10 @@ function redactMatched({
 
 function redactNode({
   matchers,
-  onlyVisible,
   node,
   prefix,
 }: {
   matchers: readonly HiddenMatcher[];
-  onlyVisible: VisibleKeys | undefined;
   node: Record<string, unknown>;
   prefix: string;
 }): RedactionResult {
@@ -103,9 +86,7 @@ function redactNode({
   const next: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(node)) {
     const path = prefix ? `${prefix}.${key}` : key;
-    const hiddenBy = matchers.find(
-      (matcher) => matcher.regex.test(path) && (!matcher.textOnly || holdsText(value)),
-    );
+    const hiddenBy = matchers.find((matcher) => matcher.regex.test(path));
     if (hiddenBy) {
       next[key] = redactMatched({ matchers, rule: hiddenBy, value, path });
       changed = true;
@@ -113,15 +94,9 @@ function redactNode({
     }
 
     if (isPlainObject(value)) {
-      const child = redactNode({ matchers, onlyVisible, node: value, prefix: path });
+      const child = redactNode({ matchers, node: value, prefix: path });
       next[key] = child.value;
       changed = changed || child.changed;
-      continue;
-    }
-
-    if (onlyVisible && value != null && !onlyVisible.isVisible(path)) {
-      next[key] = redactedPlaceholder(onlyVisible.visibleTo);
-      changed = true;
       continue;
     }
 
@@ -134,14 +109,12 @@ function redactNode({
 /**
  * Read-time redaction of restricted custom attributes: a value whose dotted path matches a hidden
  * pattern becomes a placeholder naming who can see it. Arrays are leaves, input is never mutated,
- * the original reference returns when nothing matches. `onlyVisible` hides every other leaf too.
+ * the original reference returns when nothing matches.
  */
 export function createAttributeRedactor({
   hidden,
-  onlyVisible,
 }: {
   hidden: readonly HiddenAttributeRule[] | undefined;
-  onlyVisible?: VisibleKeys | undefined;
 }): AttributeRedactor {
   const matchers: HiddenMatcher[] = (hidden ?? []).map((rule) => ({
     ...rule,
@@ -149,11 +122,11 @@ export function createAttributeRedactor({
   }));
 
   return <T extends Record<string, unknown> | null | undefined>(value: T): T => {
-    if (!value || (matchers.length === 0 && !onlyVisible)) {
+    if (!value || matchers.length === 0) {
       return value;
     }
 
-    const result = redactNode({ matchers, onlyVisible, node: value, prefix: "" });
+    const result = redactNode({ matchers, node: value, prefix: "" });
 
     return (result.changed ? result.value : value) as T;
   };
@@ -230,11 +203,11 @@ const TOOL_CALL_IDENTITY_KEYS: readonly string[] = ["ai.toolCall.name", "ai.tool
 const TOOL_DEFINITION_KEYS: readonly string[] = ["gen_ai.tool.description", "tool.description"];
 
 /**
- * All that stays readable on a tool-call span: what it is, whose it is, how long it took, how it
- * ended and what it cost. An allowlist, since a tool's own keys are open-ended and any of them
- * can hold an argument or a result; the drawer, transcript and log join need no other key.
+ * The attributes a viewer who may not see tool calls reads by their key alone, on any span, event,
+ * log record or trace: what it is, whose it is, how long it took, how it ended and what it cost.
+ * An allowlist, since keys are open-ended and any other can hold an argument or a result.
  */
-const TOOL_SPAN_VISIBLE_KEYS: readonly string[] = [
+const KNOWN_SAFE_KEYS: readonly string[] = [
   // Identity, name and type
   "langwatch.span.type",
   "langwatch.type",
@@ -343,6 +316,9 @@ const TOOL_SPAN_VISIBLE_KEYS: readonly string[] = [
   "service.*",
   "telemetry.sdk.*",
   "langwatch.sdk.*",
+  "sdk.name",
+  "sdk.version",
+  "sdk.language",
   "otel.scope.*",
   "otel.library.*",
   "deployment.environment",
@@ -365,13 +341,134 @@ function patternTest(patterns: readonly string[]): (path: string) => boolean {
   return (path) => exact.has(path) || matchesAnyAttributePattern(path, matchers);
 }
 
-/** Whether a key stays readable on a tool-call span; compiled once, as every leaf asks. */
-export const isToolSpanVisibleKey: (path: string) => boolean = patternTest(TOOL_SPAN_VISIBLE_KEYS);
+/** Compiled once, as every leaf asks. */
+const isKnownSafeKey: (path: string) => boolean = patternTest(KNOWN_SAFE_KEYS);
+
+/** What the model providers' SDKs raise, which Python records under the package's name too. */
+const PROVIDER_ERROR_NAMES: readonly string[] = [
+  "APIConnectionError",
+  "APIError",
+  "APIStatusError",
+  "APITimeoutError",
+  "AuthenticationError",
+  "BadRequestError",
+  "ConflictError",
+  "InternalServerError",
+  "NotFoundError",
+  "PermissionDeniedError",
+  "RateLimitError",
+  "UnprocessableEntityError",
+];
+
+/** Python's HTTP clients' timeouts, recorded under either package's name too. */
+const HTTP_CLIENT_ERROR_NAMES: readonly string[] = ["ConnectTimeout", "ReadTimeout"];
+
+/** The error names a viewer may read: a class name is free text, so any other can hold content. */
+const STANDARD_ERROR_NAMES: ReadonlySet<unknown> = new Set([
+  // OpenTelemetry's own fallback
+  "_OTHER",
+  // JavaScript
+  "AbortError",
+  "AggregateError",
+  "AxiosError",
+  "DOMException",
+  "Error",
+  "EvalError",
+  "FetchError",
+  "HeadersTimeoutError",
+  "RangeError",
+  "ReferenceError",
+  "SyntaxError",
+  "TypeError",
+  "URIError",
+  // Node.js system error codes
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ETIMEDOUT",
+  // Python
+  "ArithmeticError",
+  "AssertionError",
+  "AttributeError",
+  "BrokenPipeError",
+  "CancelledError",
+  "ConnectionAbortedError",
+  "ConnectionError",
+  "ConnectionRefusedError",
+  "ConnectionResetError",
+  "EOFError",
+  "Exception",
+  "ExceptionGroup",
+  "FileExistsError",
+  "FileNotFoundError",
+  "ImportError",
+  "IndexError",
+  "JSONDecodeError",
+  "KeyError",
+  "KeyboardInterrupt",
+  "LookupError",
+  "MemoryError",
+  "ModuleNotFoundError",
+  "NameError",
+  "NotImplementedError",
+  "OSError",
+  "OverflowError",
+  "PermissionError",
+  "RecursionError",
+  "RuntimeError",
+  "StopAsyncIteration",
+  "StopIteration",
+  "SystemExit",
+  "TimeoutError",
+  "UnicodeDecodeError",
+  "UnicodeEncodeError",
+  "UnicodeError",
+  "ValueError",
+  "ZeroDivisionError",
+  ...PROVIDER_ERROR_NAMES.flatMap((name) => [name, `openai.${name}`, `anthropic.${name}`]),
+  ...HTTP_CLIENT_ERROR_NAMES.flatMap((name) => [
+    name,
+    `httpx.${name}`,
+    `requests.exceptions.${name}`,
+  ]),
+]);
+
+const isStandardErrorName = (value: unknown): boolean => STANDARD_ERROR_NAMES.has(value);
+
+/** 100 to 599, as a number or as the text a string map stores it in. */
+const isHttpStatusCode = (value: unknown): boolean =>
+  (typeof value === "number" || typeof value === "string") && /^[1-5]\d{2}$/.test(String(value));
+
+/** The known safe keys whose value anyone can choose, each with the values that may be read. */
+const VALUE_CHECKS: ReadonlyMap<string, (value: unknown) => boolean> = new Map([
+  // OpenTelemetry records a failed HTTP call's status code as its error type.
+  ["error.type", (value: unknown) => isStandardErrorName(value) || isHttpStatusCode(value)],
+  ["exception.type", isStandardErrorName],
+  ["http.status_code", isHttpStatusCode],
+  ["http.response.status_code", isHttpStatusCode],
+]);
+
+/** Whether an attribute stays readable while tool calls are hidden. */
+export function isKnownSafeAttribute({ path, value }: { path: string; value: unknown }): boolean {
+  return isKnownSafeKey(path) && (VALUE_CHECKS.get(path)?.(value) ?? true);
+}
+
+/** Every key that a known safe key or a content key is nested under. */
+const PARENT_KEYS: ReadonlySet<string> = new Set(
+  [...KNOWN_SAFE_KEYS, ...Object.values(CONTENT_KEY_CATALOG).flat()].flatMap((key) => {
+    const parents = key.split(".").slice(0, -1);
+
+    return parents.map((_, index) => parents.slice(0, index + 1).join("."));
+  }),
+);
+
+/** Whether a record under this key is nested attributes; under any other its keys can be data. */
+export function isAttributeNamespace(path: string): boolean {
+  return PARENT_KEYS.has(path) || isKnownSafeKey(`${path}.*`);
+}
 
 /**
  * Attributes, on their own or as the parent of others, that tie a whole span to one tool call:
- * the call's id, or the keys its input or output is read from. The span detail and the light
- * summary row both ask these, so the two reads agree on which spans are tool calls.
+ * the call's id, or the keys its input or output is read from.
  */
 export const TOOL_CALL_SPAN_KEYS: readonly string[] = [
   ...CONTENT_KEY_CATALOG.tools,
@@ -381,59 +478,6 @@ export const TOOL_CALL_SPAN_KEYS: readonly string[] = [
   "toolCallId",
   "toolUseId",
 ];
-
-/**
- * Keys instrumentations write a tool's arguments, result or error under with nothing in the key
- * naming a tool. A span read hides them by the span; a facet knows no span, so it asks here.
- */
-export const TOOL_SPAN_CONTENT_KEYS: readonly string[] = [
-  "full_command",
-  "bash_command",
-  "command",
-  "file_path",
-  "arguments",
-  "args",
-  "parameters",
-  "result",
-  "stdout",
-  "stderr",
-  "diff",
-  "content",
-  "error",
-  "model_request_parameters",
-];
-
-/**
- * Generic event keys: the same key carries a tool's result on a tool event and a person's message
- * on another, and an evaluation event's text can quote either.
- */
-export const EVENT_CONTENT_KEYS: readonly string[] = [
-  ...TOOL_SPAN_CONTENT_KEYS,
-  "body",
-  "message",
-  "text",
-  "gen_ai.event.content",
-  "gen_ai.evaluation.explanation",
-  "json_encoded_event",
-];
-
-/** A span's recorded error text: on a tool call it can repeat the call's arguments or result. */
-const TOOL_ERROR_KEYS: readonly string[] = [
-  "exception.message",
-  "exception.stacktrace",
-  "error.message",
-  "span.error.message",
-  "status.message",
-  "otel.status_description",
-];
-
-/** Rules hiding error text that may be a tool's; a bare `error` can also be only a flag. */
-export function toolErrorRules(visibleTo: string): HiddenAttributeRule[] {
-  return [
-    ...TOOL_ERROR_KEYS.map((pattern) => ({ pattern, visibleTo })),
-    { pattern: "error", visibleTo, textOnly: true },
-  ];
-}
 
 /**
  * Whether a category is hidden from this viewer and, if so, who may read it for the placeholder.

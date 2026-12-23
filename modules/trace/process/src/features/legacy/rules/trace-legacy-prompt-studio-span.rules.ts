@@ -85,45 +85,42 @@ export function derivePromptStudioSpan({
     return undefined;
   }
 
-  const redactorOf = rowRedactorFor(protections);
-  const result = extractPromptStudioData({ row, redact: redactorOf(row) });
+  const result = extractPromptStudioData({ row, redact: messageRedactorFor({ row, protections }) });
 
   // The SDK sets the prompt reference on sibling spans (Prompt.compile, PromptApiService.get)
   if (!result.promptHandle) {
-    applyAncestorPromptReference({ result, row, rows, redactorOf });
+    applyAncestorPromptReference({ result, row, rows });
   }
 
   return protectPromptStudioSpan({ span: result, protections });
 }
 
 type RedactAttributes = (attributes: Record<string, unknown>) => Record<string, unknown>;
-type RowRedactor = (row: PromptStudioSpanRow) => RedactAttributes;
 
-/**
- * How this viewer reads the messages and prompt variables among a row's attributes: as stored,
- * or as the span detail shows them while tool calls are hidden.
- */
-function rowRedactorFor(protections: Protections): RowRedactor {
-  if (!hiddenCategoryAudience({ protections, category: "tools" }).hidden) {
-    return () => (attributes) => attributes;
-  }
+/** How this viewer reads the messages in a row's attributes: as the span detail shows them. */
+function messageRedactorFor({
+  row,
+  protections,
+}: {
+  row: PromptStudioSpanRow;
+  protections: Protections;
+}): RedactAttributes {
+  if (!hiddenCategoryAudience({ protections, category: "tools" }).hidden) return (same) => same;
 
-  return (row) =>
-    createSpanAttributeRedactor({
-      protections,
-      isToolCall: isToolCallSpan({
-        type: row.SpanAttributes["langwatch.span.type"] as string | undefined,
-        name: row.SpanName,
-        params: row.SpanAttributes,
-      }),
-      mayRepeatToolError: true,
-    });
+  return createSpanAttributeRedactor({
+    protections,
+    showsMessages: !isToolCallSpan({
+      type: row.SpanAttributes["langwatch.span.type"] as string | undefined,
+      name: row.SpanName,
+      params: row.SpanAttributes,
+    }),
+  });
 }
 
 /**
  * The span as the viewer may read it. Messages, system prompt, prompt variables and error text
- * quote the conversation, so they need both input and output; with tool calls hidden, tool turns
- * in the config and the error text (which can repeat a result) read the audience placeholder.
+ * quote the conversation, so they need both input and output; with tool calls hidden, the error
+ * text and each variable (whose words nothing names) read the audience placeholder.
  */
 function protectPromptStudioSpan({
   span,
@@ -145,9 +142,17 @@ function protectPromptStudioSpan({
   const tools = hiddenCategoryAudience({ protections, category: "tools" });
   if (!tools.hidden) return span;
   const placeholder = redactedPlaceholder(tools.visibleTo);
+  const { systemPrompt } = span.llmConfig;
+  const shownPrompt = hideToolTurns({ value: systemPrompt, placeholder, place: "content" });
   return {
     ...span,
-    llmConfig: hideToolTurns(span.llmConfig, placeholder) as PromptStudioSpanResult["llmConfig"],
+    llmConfig: {
+      ...span.llmConfig,
+      ...(systemPrompt ? { systemPrompt: shownPrompt as typeof systemPrompt } : {}),
+    },
+    promptVariables:
+      span.promptVariables &&
+      Object.fromEntries(Object.keys(span.promptVariables).map((name) => [name, placeholder])),
     error: withheldError({ error: span.error, placeholder }),
   };
 }
@@ -179,12 +184,10 @@ function applyAncestorPromptReference({
   result,
   row,
   rows,
-  redactorOf,
 }: {
   result: PromptStudioSpanResult;
   row: PromptStudioSpanRow;
   rows: PromptStudioSpanRow[];
-  redactorOf: RowRedactor;
 }): void {
   const ancestorRef = findPromptReferenceInAncestors({
     targetSpanId: row.SpanId,
@@ -192,7 +195,7 @@ function applyAncestorPromptReference({
       spanId: r.SpanId,
       parentSpanId: r.ParentSpanId ?? null,
       startTime: r.StartTime,
-      attributes: promptReferenceAttributesOf({ row: r, redactorOf }),
+      attributes: promptReferenceAttributesOf(r),
     })),
   });
   if (ancestorRef?.promptHandle) {
@@ -203,25 +206,16 @@ function applyAncestorPromptReference({
   }
 }
 
-/** The reference as stored, but for its variables: only they can hold a tool's content. */
-function promptReferenceAttributesOf({
-  row,
-  redactorOf,
-}: {
-  row: PromptStudioSpanRow;
-  redactorOf: RowRedactor;
-}): Record<string, unknown> {
+function promptReferenceAttributesOf(row: PromptStudioSpanRow): Record<string, unknown> {
   const attributes: Record<string, unknown> = {};
   for (const key of PROMPT_REFERENCE_ATTRIBUTES) {
     const value = row.SpanAttributes[key];
-    if (!value) continue;
-    attributes[key] =
-      key === "langwatch.prompt.variables" ? redactorOf(row)({ [key]: value })[key] : value;
+    if (value) attributes[key] = value;
   }
   return attributes;
 }
 
-/** The playground data one llm span's stored attributes carry, its content through `redact`. */
+/** The playground data one llm span's stored attributes carry, its messages through `redact`. */
 function extractPromptStudioData({
   row,
   redact,
@@ -252,7 +246,7 @@ function extractPromptStudioData({
     promptHandle: promptRef.promptHandle,
     promptVersionNumber: promptRef.promptVersionNumber,
     promptTag: promptRef.promptTag,
-    promptVariables: parsePromptTraceReference(redact(attrs)).promptVariables,
+    promptVariables: promptRef.promptVariables,
   };
 }
 

@@ -1,12 +1,12 @@
 /**
- * The timeline of a braided trace where a project hides tool calls: the span rows read to tell
- * which events are a tool call's are never shown, so only the events' owners are audited.
+ * The timeline of a braided trace where a project hides tool calls: each event reads under its own
+ * project's policy, and only the events' owners are audited.
  * Spec: modules/trace/specs/braided-spans.feature
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { DerivedTraceEvent, Protections, SpanSummaryRow } from "@langwatch/trace-contract";
+import type { DerivedTraceEvent, Protections } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { braidedProof } from "../../__tests__/support/authorization-proofs.fixture.ts";
@@ -35,28 +35,6 @@ const toolsHidden: Protections = {
   },
 };
 
-function spanRow(row: Pick<SpanSummaryRow, "spanId" | "spanType" | "ownerProjectId">) {
-  return {
-    parentSpanId: null,
-    spanName: "step",
-    durationMs: 1,
-    statusCode: null,
-    toolName: null,
-    requestId: null,
-    querySource: null,
-    toolUseId: null,
-    model: null,
-    cost: null,
-    inputTokens: null,
-    outputTokens: null,
-    cacheReadTokens: null,
-    cacheCreationTokens: null,
-    startTimeMs: 0,
-    updatedAtMs: 0,
-    ...row,
-  };
-}
-
 const readerEvents: DerivedTraceEvent[] = [
   { spanId: "reader-tool", timestamp: 1, name: "log", attributes: { message: "acct 4471" } },
   { spanId: "reader-llm", timestamp: 2, name: "log", attributes: { message: "asked" } },
@@ -69,27 +47,15 @@ const ownerEvent: DerivedTraceEvent = {
   ownerProjectId: OWNER,
 };
 
-const storedRows: SpanSummaryRow[] = [
-  spanRow({ spanId: "reader-tool", spanType: "tool" }),
-  spanRow({ spanId: "reader-llm", spanType: "llm" }),
-  spanRow({ spanId: "owner-llm", spanType: "llm", ownerProjectId: OWNER }),
-  spanRow({ spanId: "silent-tool", spanType: "tool", ownerProjectId: SILENT_OWNER }),
-];
-
 function timelineOf({
   events,
-  rows = storedRows,
   hidingProject = READER,
 }: {
   events: DerivedTraceEvent[];
-  rows?: SpanSummaryRow[];
   /** The one project whose protections hide tool calls from the viewer. */
   hidingProject?: string;
 }) {
   const recordBraidedSpansView = vi.fn<AuthzApi["recordBraidedSpansView"]>(async () => undefined);
-  const getSpanSummaryByTraceId = vi.fn<TracesSpanReader["getSpanSummaryByTraceId"]>(
-    async () => rows,
-  );
   const getTraceEventsByTraceId = vi.fn<TracesSpanReader["getTraceEventsByTraceId"]>(
     async () => events,
   );
@@ -115,10 +81,7 @@ function timelineOf({
         { getTraceAuthorization: async ({ authorization }) => authorization },
         "summary",
       ),
-      spans: createApiFixture<TracesSpanReader>(
-        { getSpanSummaryByTraceId, getTraceEventsByTraceId },
-        "spans",
-      ),
+      spans: createApiFixture<TracesSpanReader>({ getTraceEventsByTraceId }, "spans"),
     },
   });
   const authorization = braidedProof({
@@ -132,18 +95,12 @@ function timelineOf({
       traceId: "trace-1",
       viewerUserId: "sam",
     });
-  return {
-    read,
-    recordBraidedSpansView,
-    getSpanSummaryByTraceId,
-    getTraceEventsByTraceId,
-    authorization,
-  };
+  return { read, recordBraidedSpansView, authorization };
 }
 
 describe("the timeline of a braided trace, for a reader who cannot see tool calls", () => {
   describe("when an event comes from an owner's span", () => {
-    /** @scenario "A read made only to hide tool calls records no view" */
+    /** @scenario "The timeline hides events under each project's own tools restriction" */
     it("records one entry, naming only the owner whose event is shown", async () => {
       const { read, recordBraidedSpansView, authorization } = timelineOf({
         events: [...readerEvents, ownerEvent],
@@ -153,7 +110,7 @@ describe("the timeline of a braided trace, for a reader who cannot see tool call
 
       expect(events.map((event) => event.attributes.message)).toEqual([
         "[REDACTED] (visible to Admins)",
-        "asked",
+        "[REDACTED] (visible to Admins)",
         "answered",
       ]);
       expect(recordBraidedSpansView).toHaveBeenCalledTimes(1);
@@ -163,24 +120,10 @@ describe("the timeline of a braided trace, for a reader who cannot see tool call
         ownerProjectIds: [OWNER],
       });
     });
-
-    it("reads the span rows under the same proof and view as the events", async () => {
-      const { read, getSpanSummaryByTraceId, getTraceEventsByTraceId } = timelineOf({
-        events: [...readerEvents, ownerEvent],
-      });
-
-      await read();
-
-      expect(getSpanSummaryByTraceId).toHaveBeenCalledTimes(1);
-      const [rowsRead] = getSpanSummaryByTraceId.mock.calls[0]!;
-      const [eventsRead] = getTraceEventsByTraceId.mock.calls[0]!;
-      expect(rowsRead).toMatchObject({ traceId: "trace-1", reads: "spans" });
-      expect(rowsRead.authorization).toBe(eventsRead.authorization);
-    });
   });
 
   describe("when every event is the reader's own", () => {
-    /** @scenario "A read made only to hide tool calls records no view" */
+    /** @scenario "The timeline hides events under each project's own tools restriction" */
     it("records nothing, though the trace holds an owner's spans", async () => {
       const { read, recordBraidedSpansView } = timelineOf({ events: readerEvents });
 
@@ -191,39 +134,22 @@ describe("the timeline of a braided trace, for a reader who cannot see tool call
     });
   });
 
-  describe("when the span rows cannot be read", () => {
-    /** @scenario "A span id two projects share counts as a tool call when either span is one" */
-    it("refuses the timeline rather than show its events", async () => {
-      const { read, getSpanSummaryByTraceId } = timelineOf({ events: readerEvents });
-      getSpanSummaryByTraceId.mockRejectedValueOnce(new Error("span store unreachable"));
-
-      await expect(read()).rejects.toThrow("span store unreachable");
-    });
-  });
-
   describe("when the trace has no events", () => {
-    it("answers none without reading the span rows", async () => {
-      const { read, getSpanSummaryByTraceId } = timelineOf({ events: [] });
-
-      expect(await read()).toEqual([]);
-      expect(getSpanSummaryByTraceId).not.toHaveBeenCalled();
+    it("answers none", async () => {
+      expect(await timelineOf({ events: [] }).read()).toEqual([]);
     });
   });
 });
 
 describe("the timeline of a braided trace whose owner hides tool calls", () => {
-  describe("when the owner's tool span and the reader's own span share an id", () => {
-    /** @scenario "A span id two projects share counts as a tool call when either span is one" */
+  describe("when the owner's span and the reader's own span share an id", () => {
+    /** @scenario "The timeline hides events under each project's own tools restriction" */
     it("hides the owner's event and shows the reader's", async () => {
       const { read } = timelineOf({
         hidingProject: OWNER,
         events: [
           { spanId: "shared", timestamp: 1, name: "log", attributes: { message: "asked" } },
           { ...ownerEvent, spanId: "shared", attributes: { message: "acct 4471" } },
-        ],
-        rows: [
-          spanRow({ spanId: "shared", spanType: "llm" }),
-          spanRow({ spanId: "shared", spanType: "tool", ownerProjectId: OWNER }),
         ],
       });
 

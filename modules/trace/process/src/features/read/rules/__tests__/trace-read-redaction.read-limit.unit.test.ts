@@ -1,16 +1,14 @@
 /**
- * A read that came back as full as it can may have left a tool call out, so an error in it may be
- * that tool's. @see modules/trace/specs/trace-viewer-protection.feature
+ * An error's text is hidden however much of the trace a read returned, and a read that came back
+ * as full as it can may have left a tool call out.
+ * @see modules/trace/specs/trace-viewer-protection.feature
  */
 import type { Protections, Span, Trace } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { traceReadMapperPorts } from "../../../../rules/trace-read-mapper-ports.rules.ts";
 import { mapSpansToDetailDtos } from "../../../../rules/trace-read-mappers.rules.ts";
-import {
-  MAX_DERIVATION_SPANS,
-  MAX_SPANS_PER_TRACE,
-} from "../../../../rules/trace-span-read-limits.rules.ts";
+import { MAX_SPANS_PER_TRACE } from "../../../../rules/trace-span-read-limits.rules.ts";
 import { applyTraceProtections, traceToolCallFacts } from "../trace-read-redaction.rules.ts";
 
 const PLACEHOLDER = "[REDACTED] (visible to Admins)";
@@ -60,15 +58,15 @@ function legacyTrace(count: number): Trace {
 describe("given a read of a trace's spans that returned no tool call", () => {
   describe.each([
     ["hit its limit, for a viewer who cannot see tool calls", 0, false, PLACEHOLDER],
-    ["stayed below its limit, for the same viewer", 1, false, ERROR_TEXT],
+    ["stayed below its limit, for the same viewer", 1, false, PLACEHOLDER],
     ["hit its limit, for a viewer who can see tool calls", 0, true, ERROR_TEXT],
   ])("when the read %s", (_read, below, seesTools, shown) => {
     const protections = viewer({ seesTools });
 
-    /** @scenario "A tool's error repeated by the spans above it is hidden" */
-    it("reads the parent's error text as that allows in the full-span and transcript reads", () => {
+    /** @scenario "A failed span's error text is hidden whatever its type" */
+    it("reads the parent's error text as the viewer may in the full-span and transcript reads", () => {
       const [parent] = mapSpansToDetailDtos({
-        spans: spansRead(MAX_DERIVATION_SPANS - below),
+        spans: spansRead(2),
         protections,
         ports: traceReadMapperPorts,
       });
@@ -77,8 +75,8 @@ describe("given a read of a trace's spans that returned no tool call", () => {
       expect(parent?.params).toEqual({ exception: { message: shown } });
     });
 
-    /** @scenario "A tool's error repeated by the spans above it is hidden" */
-    it("reads the parent's and the trace's error text as that allows in the legacy read", () => {
+    /** @scenario "A failed span's error text is hidden whatever its type" */
+    it("reads the parent's and the trace's error text as the viewer may in the legacy read", () => {
       const trace = applyTraceProtections(legacyTrace(MAX_SPANS_PER_TRACE - below), protections);
 
       expect(trace.error?.message).toBe(shown);
@@ -88,7 +86,7 @@ describe("given a read of a trace's spans that returned no tool call", () => {
   });
 
   describe("when a correction asks which of its spans are tool calls", () => {
-    /** @scenario "A corrected error that may repeat a tool's is withheld" */
+    /** @scenario "A corrected error is withheld" */
     it.each([
       ["cannot say after a full read", 0, "unknown"],
       ["can say after a read below its limit", 1, "known"],

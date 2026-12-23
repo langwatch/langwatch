@@ -75,7 +75,7 @@ describe("given a viewer who can see tool calls", () => {
   });
 });
 
-const TOOL_CONTENT_FACETS = [
+const UNLISTED_FACETS = [
   "span.attribute.tool_input",
   "span.attribute.function_args",
   "span.attribute.tool.parameters",
@@ -97,37 +97,40 @@ const TOOL_CONTENT_FACETS = [
   "event.attribute.message",
   "event.attribute.output",
   "event.attribute.gen_ai.evaluation.explanation",
+  "event.attribute.app.step",
+  "span.attribute.pydantic_ai.all_messages",
+  "span.attribute.app.release_channel",
+  "trace.attribute.metadata.team",
+  "span.attribute.error.type",
+  "event.attribute.exception.type",
 ];
-const ORDINARY_FACETS = [
+const LISTED_FACETS = [
   "span.attribute.tool_name",
   "span.attribute.gen_ai.tool.name",
   "span.attribute.gen_ai.tool.call.id",
   "span.attribute.gen_ai.request.model",
   "span.attribute.gen_ai.usage.input_tokens",
-  "span.attribute.error.type",
   "span.attribute.otel.status_code",
-  "span.attribute.app.release_channel",
-  "trace.attribute.metadata.team",
-  "event.attribute.exception.type",
-  "event.attribute.app.step",
+  "trace.attribute.langwatch.labels",
+  "event.attribute.tool_name",
 ];
 
 describe("given attributes a facet cannot tie to a span or event", () => {
   describe("when a viewer who cannot see tool calls asks for their values", () => {
-    /** @scenario "Facet values under a key that may hold tool content are withheld" */
-    it.each(TOOL_CONTENT_FACETS)("withholds %s", (field) => {
+    /** @scenario "Facet values under an unlisted attribute are withheld" */
+    it.each(UNLISTED_FACETS)("withholds %s", (field) => {
       expect(resolves(field, hidden)).toBe(false);
     });
 
-    /** @scenario "Facet values under a key that may hold tool content are withheld" */
-    it.each(ORDINARY_FACETS)("still offers %s", (field) => {
+    /** @scenario "Facet values under an unlisted attribute are withheld" */
+    it.each(LISTED_FACETS)("still offers %s", (field) => {
       expect(resolves(field, hidden)).toBe(true);
     });
   });
 
   describe("when a viewer who can see tool calls asks for their values", () => {
-    /** @scenario "Facet values under a key that may hold tool content are withheld" */
-    it.each([...TOOL_CONTENT_FACETS, ...ORDINARY_FACETS])("offers %s", (field) => {
+    /** @scenario "Facet values under an unlisted attribute are withheld" */
+    it.each([...UNLISTED_FACETS, ...LISTED_FACETS])("offers %s", (field) => {
       expect(resolves(field, visible)).toBe(true);
     });
   });

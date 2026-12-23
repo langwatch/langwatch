@@ -3,6 +3,7 @@ import {
   narrowAuthorization,
   ownProjectIdReadBy,
 } from "@langwatch/authorization";
+import { createLogger } from "@langwatch/observability";
 import {
   traceSummaryReadSchema,
   traceWithholdingOf,
@@ -22,20 +23,21 @@ import {
   type AgentCallGraph,
 } from "@langwatch/trace-contract";
 
+import { MAX_DERIVATION_SPANS } from "../../../repositories/span-storage.repository.ts";
 import { buildAgentCallGraph, visibleResourcesOf } from "../../../rules/agent-call-graph.rules.ts";
 import { hiddenCategoryAudience } from "../../../rules/trace-attribute-redaction.rules.ts";
 import {
   deriveTraceDropPrivacy,
   mapLegacySpanSummaryToTreeNode,
   mapSpanDetailsByOwner,
+  mapSpansToDetailDtos,
   mapTraceSummaryToHeader,
-  redactV2Content,
+  redactTraceHeader,
   type TraceReadMapperMembers,
 } from "../../../rules/trace-read-mappers.rules.ts";
 import { gateHeaderCost, resourceInfoOf } from "../../../rules/trace-view-gates.rules.ts";
 import { readsBraidedSpans, verifiedMarksOf } from "../../braid/rules/braided-span-owner.rules.ts";
 import { braidedTraceSummaryOf } from "../../braid/rules/braided-trace-totals.rules.ts";
-import type { TraceBraidAuditedSpanReadService } from "../../braid/services/trace-braid-audited-span-read.service.ts";
 import type { TraceBraidDetailService } from "./trace-braid-detail.service.ts";
 import type { TraceBraidedTotalsService } from "./trace-braided-totals.service.ts";
 import { TraceOwnerProtectionsService } from "./trace-owner-protections.service.ts";
@@ -65,8 +67,6 @@ type StoredResources = Awaited<ReturnType<TraceDrawerReads["readSpanResources"]>
 
 type TraceDrawerReadDependencies = Readonly<{
   reads: TraceDrawerReads;
-  /** Asked for a view's own redaction, never shown, so apart from the reads that audit. */
-  toolCalls: Pick<TraceBraidAuditedSpanReadService, "readToolCallEventSpanIds">;
   braids: TraceBraidDetailService;
   totals: TraceBraidedTotalsService;
   mappers: TraceReadMapperMembers;
@@ -82,6 +82,7 @@ type OpenedTrace = Readonly<{ authorization: Authorization; protections: Protect
  */
 export class TraceDrawerReadService {
   readonly #owners: TraceOwnerProtectionsService;
+  readonly #logger = createLogger("langwatch:traces:drawer-read");
 
   private constructor(private readonly deps: TraceDrawerReadDependencies) {
     this.#owners = TraceOwnerProtectionsService.create(deps);
@@ -111,16 +112,26 @@ export class TraceDrawerReadService {
     );
     const rawHeader = mapTraceSummaryToHeader(summary);
     // Privacy follows the member the trace was found in (ADR-177 decision 9).
+    const authorization = narrowAuthorization({
+      authorization: input.authorization,
+      projectId: summary.tenantId,
+    });
     const memberProtections = await reads.resolveViewerProtections({
       projectId: input.projectId,
       userId: input.viewerUserId,
-      authorization: narrowAuthorization({
-        authorization: input.authorization,
-        projectId: summary.tenantId,
-      }),
+      authorization,
     });
     const header = gateHeaderCost({
-      header: redactV2Content(rawHeader, memberProtections, mappers.contentPrivacy),
+      header: redactTraceHeader({
+        header: rawHeader,
+        shownSteps: await this.#stepsShownBeside({
+          header: rawHeader,
+          authorization,
+          protections: memberProtections,
+        }),
+        protections: memberProtections,
+        contentPrivacy: mappers.contentPrivacy,
+      }),
       protections: memberProtections,
     });
     return {
@@ -134,6 +145,44 @@ export class TraceDrawerReadService {
         canSeeCosts: memberProtections.canSeeCosts === true,
       })),
     };
+  }
+
+  /**
+   * The trace's own spans as this viewer reads them, to check the header's text against. Read only
+   * for a viewer who cannot see tool calls; none when the read fails or may be cut short.
+   */
+  async #stepsShownBeside({
+    header,
+    authorization,
+    protections,
+  }: OpenedTrace & { header: TraceHeader }): Promise<SpanDetail[]> {
+    const { reads, mappers } = this.deps;
+    const mayShowText =
+      (protections.canSeeCapturedInput === true && header.input != null) ||
+      (protections.canSeeCapturedOutput === true && header.output != null);
+    if (!mayShowText || !hiddenCategoryAudience({ protections, category: "tools" }).hidden) {
+      return [];
+    }
+    try {
+      const spans = await reads.readSpans({
+        authorization,
+        traceId: header.traceId,
+        occurredAtMs: header.timestamp,
+        visibilityCutoffMs: protections.visibilityCutoffMs,
+        limit: MAX_DERIVATION_SPANS,
+      });
+      if (spans.length >= MAX_DERIVATION_SPANS) return [];
+      const ownSpans = spans.filter((span) => !span.ownerProjectId);
+
+      return mapSpansToDetailDtos({ spans: ownSpans, protections, ports: mappers });
+    } catch (error) {
+      this.#logger.warn(
+        { error, traceId: header.traceId },
+        "span read failed; the trace's input and output stay hidden",
+      );
+
+      return [];
+    }
   }
 
   async spansPage(
@@ -151,12 +200,7 @@ export class TraceDrawerReadService {
     });
     return {
       ...page,
-      spans: await this.#owners.protectSpans({
-        ...input,
-        spans: page.spans,
-        reader: protections,
-        isWholeTrace: page.spans.length >= page.total,
-      }),
+      spans: await this.#owners.protectSpans({ ...input, spans: page.spans, reader: protections }),
     };
   }
 
@@ -357,31 +401,6 @@ export class TraceDrawerReadService {
       viewerUserId: input.viewerUserId,
       events,
       reader: protections,
-      toolSpanIds: await this.#toolSpanIds({ input, authorization, protections, events }),
-    });
-  }
-
-  /**
-   * Which spans are tool calls, since an event row does not say. Read only when it can matter:
-   * the reader may not see tool calls, or an owner whose own rule may hide them holds an event.
-   */
-  async #toolSpanIds({
-    input,
-    authorization,
-    protections,
-    events,
-  }: OpenedTrace & {
-    input: TraceDrawerReadInput;
-    events: readonly DerivedTraceEvent[];
-  }): Promise<ReadonlySet<string>> {
-    const readerMaySee = !hiddenCategoryAudience({ protections, category: "tools" }).hidden;
-    if (readerMaySee && !events.some((event) => event.ownerProjectId)) return new Set();
-    return this.deps.toolCalls.readToolCallEventSpanIds({
-      authorization,
-      traceId: input.traceId,
-      ...(input.occurredAtMs === undefined ? {} : { occurredAtMs: input.occurredAtMs }),
-      reads: "spans",
-      events,
     });
   }
 

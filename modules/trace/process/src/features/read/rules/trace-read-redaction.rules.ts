@@ -1,17 +1,12 @@
-import {
-  compileAttributePatterns,
-  CONTENT_KEY_CATALOG,
-  matchesAnyAttributePattern,
-  PRIVACY_DROPPED_MARKER_ATTR,
-} from "@langwatch/data-privacy-contract";
+import { CONTENT_KEY_CATALOG, PRIVACY_DROPPED_MARKER_ATTR } from "@langwatch/data-privacy-contract";
 import type {
   Protections,
   DerivedTraceEvent,
   Event,
+  RAGChunk,
   Span,
   LegacySpanInputOutput,
   SpanMetrics,
-  SpanSummaryRow,
   Trace,
 } from "@langwatch/trace-contract";
 import {
@@ -20,6 +15,7 @@ import {
   parsePythonInsideJson,
   RESERVED_INPUT_MEDIA_REFS,
   RESERVED_OUTPUT_MEDIA_REFS,
+  reservedTraceMetadataSchema,
   spanInputOutputSchema,
 } from "@langwatch/trace-contract";
 import { z } from "zod";
@@ -28,25 +24,28 @@ import {
   type AttributeRedactor,
   type CategoryProtections,
   createAttributeRedactor,
-  EVENT_CONTENT_KEYS,
+  type HiddenAttributeRule,
   hiddenCategoryAudience,
   hiddenContentCategoryRules,
-  isToolSpanVisibleKey,
+  isKnownSafeAttribute,
   redactedPlaceholder,
   TOOL_CALL_SPAN_KEYS,
-  TOOL_SPAN_CONTENT_KEYS,
-  toolErrorRules,
 } from "../../../rules/trace-attribute-redaction.rules.ts";
 import { MAX_SPANS_PER_TRACE } from "../../../rules/trace-span-read-limits.rules.ts";
-import { evaluationEventContentGate } from "./trace-evaluation-event-redaction.rules.ts";
+import { openMixedTurns } from "../../claude-code/rules/claude-code-mixed-turn.rules.ts";
+import { RESERVED_ATTRIBUTE_MAPPINGS } from "../../legacy/rules/legacy-summary-attributes.rules.ts";
+import {
+  type EvaluationEventGate,
+  evaluationEventContentGate,
+} from "./trace-evaluation-event-redaction.rules.ts";
 import {
   findSerializedMediaRefsShownIn,
   storedFileUrlsIn,
 } from "./trace-media-ref-redaction.rules.ts";
 import {
   hideAttributeToolTurns,
-  hideEventToolTurns,
   hideToolTurns,
+  type TextPlace,
 } from "./trace-tool-turn-redaction.rules.ts";
 import { redactSpanContent, redactTraceContent } from "./trace-visibility-teaser.rules.ts";
 
@@ -363,188 +362,130 @@ export function isToolCallSpan(span: ToolCallCandidate): boolean {
   );
 }
 
-/** Whether a light summary row, which carries no attributes, is a tool call's span. */
-function isToolCallSummaryRow(row: ToolCallSummaryRow): boolean {
-  return (
-    row.carriesToolCall === true ||
-    row.toolUseId !== null ||
-    isToolCallSpan({ type: row.spanType, name: row.spanName })
-  );
-}
-
-type ToolCallSummaryRow = Pick<
-  SpanSummaryRow,
-  "spanId" | "ownerProjectId" | "spanType" | "spanName" | "toolUseId" | "carriesToolCall"
->;
-
-/** A span id is unique only within its project, so a braided trace may hold one id twice. */
-const ownedSpanKey = (span: Pick<DerivedTraceEvent, "spanId" | "ownerProjectId">): string =>
-  JSON.stringify([span.ownerProjectId ?? null, span.spanId]);
-
-/**
- * The spans whose events are a tool call's, since an event row does not say. An id counts as a
- * tool's when any project's span with it is one, or when an event's own span is not among the
- * rows, which stop at a limit on a very large trace.
- */
-export function toolCallEventSpanIds({
-  events,
-  rows,
-}: {
-  events: readonly Pick<DerivedTraceEvent, "spanId" | "ownerProjectId">[];
-  rows: readonly ToolCallSummaryRow[];
-}): ReadonlySet<string> {
-  const toolSpanIds = new Set(rows.filter(isToolCallSummaryRow).map((row) => row.spanId));
-  const readSpans = new Set(rows.map(ownedSpanKey));
-
-  return new Set(
-    events
-      .filter((event) => toolSpanIds.has(event.spanId) || !readSpans.has(ownedSpanKey(event)))
-      .map((event) => event.spanId),
-  );
-}
-
-/** A trace's spans as one read returned them, and the most spans that read can return. */
-type LimitedSpanRead = Readonly<{
-  spans: readonly ToolCallCandidate[] | null | undefined;
-  readLimit: number;
-}>;
-
-/** Whether the trace may have spans this read left out: it returned none, or hit its limit. */
-function mayHaveUnreadSpans({ spans, readLimit }: LimitedSpanRead): boolean {
-  return !spans?.length || spans.length >= readLimit;
-}
-
-/**
- * Whether an error in this trace may be a tool's: a caller repeats the text of the tool that
- * failed under it. A tool span can record an exception without an error status, so any tool call
- * counts, and so does a span that was not read.
- */
-export function mayHoldToolCall(read: LimitedSpanRead): boolean {
-  return mayHaveUnreadSpans(read) || (read.spans ?? []).some(isToolCallSpan);
-}
-
 type CategoryAudience = ReturnType<typeof hiddenCategoryAudience>;
-
-const HIDDEN_FROM_NO_ONE: CategoryAudience = { hidden: false };
-
-/** A value with its conversations' tool turns hidden, when the tools category is hidden. */
-function withToolTurnsHidden<T>(value: T, toolsAudience: CategoryAudience): T {
-  if (!toolsAudience.hidden) {
-    return value;
-  }
-
-  return hideToolTurns(value, redactedPlaceholder(toolsAudience.visibleTo)) as T;
-}
 
 /**
  * One side of a span's captured content as the viewer may read it: hidden by its own category,
- * hidden whole on a tool-call span or turn by turn elsewhere while the tools category is hidden,
- * and scrubbed of content hidden elsewhere.
+ * hidden whole on a tool-call span or but for its known safe text elsewhere while the tools
+ * category is hidden, and scrubbed of content hidden elsewhere.
  */
 function protectSpanIo({
   io,
   canSee,
-  toolSpanAudience,
+  isToolCall,
   toolsAudience,
   redactions,
 }: {
   io: LegacySpanInputOutput;
   canSee: boolean | null | undefined;
-  toolSpanAudience: CategoryAudience;
+  isToolCall: boolean;
   toolsAudience: CategoryAudience;
   redactions: Set<string>;
 }): LegacySpanInputOutput {
   if (canSee !== true) {
     return { type: "text", value: "[REDACTED]" };
   }
-  if (toolSpanAudience.hidden) {
-    return { type: "text", value: redactedPlaceholder(toolSpanAudience.visibleTo) };
-  }
-  const value = withToolTurnsHidden(redactObject(io.value, redactions), toolsAudience);
+  const opened = openMixedTurns({ io, showsToolCalls: !toolsAudience.hidden });
+  const value = redactObject(opened.value, redactions);
+  const scrubbed = { ...opened, value } as LegacySpanInputOutput;
+  if (!toolsAudience.hidden) return scrubbed;
+  const placeholder = redactedPlaceholder(toolsAudience.visibleTo);
+  if (isToolCall || scrubbed.value == null) return { type: "text", value: placeholder };
 
-  return { ...io, value } as LegacySpanInputOutput;
+  return hideToolTurns({ value: scrubbed, placeholder, place: "value" }) as LegacySpanInputOutput;
+}
+
+/** A retrieved chunk under a hidden tools category: its plain text, unless a tool retrieved it. */
+function protectRagChunk({
+  chunk,
+  isToolCall,
+  placeholder,
+}: {
+  chunk: RAGChunk;
+  isToolCall: boolean;
+  placeholder: string;
+}): RAGChunk {
+  const isText = typeof chunk.content === "string" && !isToolCall;
+
+  return {
+    document_id: chunk.document_id && placeholder,
+    chunk_id: chunk.chunk_id && placeholder,
+    content: isText
+      ? (hideToolTurns({ value: chunk.content, placeholder, place: "words" }) as string)
+      : placeholder,
+  };
 }
 
 type AttributeProtections = CategoryProtections & Pick<Protections, "hiddenAttributes">;
 
-interface SpanAttributeFacts {
-  isToolCall: boolean;
-  mayRepeatToolError: boolean;
+/** Every rule that hides an attribute from this viewer by its key, each with its own audience. */
+function hiddenAttributeRules(protections: AttributeProtections): HiddenAttributeRule[] {
+  return [
+    ...(protections.hiddenAttributes ?? []),
+    ...hiddenContentCategoryRules({ protections, contentKeyCatalog: CONTENT_KEY_CATALOG }),
+  ];
 }
 
-const redactorsByProtections = new WeakMap<AttributeProtections, Map<string, AttributeRedactor>>();
+/** Where the text of a captured conversation sits, by the attribute that carries it. */
+const TEXT_PLACES: ReadonlyMap<string, TextPlace> = new Map([
+  ...[...CONTENT_KEY_CATALOG.input, ...CONTENT_KEY_CATALOG.output].map(
+    (key): [string, TextPlace] => [key, "value"],
+  ),
+  ...CONTENT_KEY_CATALOG.system.map((key): [string, TextPlace] => [key, "content"]),
+]);
+
+const redactorsByProtections = new WeakMap<AttributeProtections, Map<boolean, AttributeRedactor>>();
 
 /**
- * What this viewer may read of a span's attributes. The span reads and the facets both ask here,
- * so a key cannot be hidden on one and listed on the other. A read resolves its protections once
- * and asks per span, so each redactor is built once per protections and kept with them.
+ * What this viewer may read of attributes, for the reads and the facets alike, so a key cannot be
+ * hidden on one and listed on the other. `showsMessages` only for a span that is no tool call:
+ * elsewhere nothing says whose words a value holds. Built once per protections.
  */
 export function createSpanAttributeRedactor({
   protections,
-  ...facts
-}: SpanAttributeFacts & { protections: AttributeProtections }): AttributeRedactor {
-  const built = redactorsByProtections.get(protections) ?? new Map<string, AttributeRedactor>();
+  showsMessages,
+}: {
+  protections: AttributeProtections;
+  showsMessages: boolean;
+}): AttributeRedactor {
+  const built = redactorsByProtections.get(protections) ?? new Map<boolean, AttributeRedactor>();
   redactorsByProtections.set(protections, built);
-  const key = facts.isToolCall ? "tool-call" : `other:${String(facts.mayRepeatToolError)}`;
-  const redactor = built.get(key) ?? buildSpanAttributeRedactor({ protections, ...facts });
-  built.set(key, redactor);
+  const redactor =
+    built.get(showsMessages) ?? buildSpanAttributeRedactor({ protections, showsMessages });
+  built.set(showsMessages, redactor);
 
   return redactor;
 }
 
-/**
- * A tool call keeps only the keys that carry no content; elsewhere its turns go, and its error
- * text where it may be.
- */
+/** Under a hidden tools category only known safe keys and texts stay; the rules go on top. */
 function buildSpanAttributeRedactor({
   protections,
-  isToolCall,
-  mayRepeatToolError,
-}: SpanAttributeFacts & { protections: AttributeProtections }): AttributeRedactor {
-  const rules = [
-    ...(protections.hiddenAttributes ?? []),
-    ...hiddenContentCategoryRules({ protections, contentKeyCatalog: CONTENT_KEY_CATALOG }),
-  ];
+  showsMessages,
+}: {
+  protections: AttributeProtections;
+  showsMessages: boolean;
+}): AttributeRedactor {
+  const redact = createAttributeRedactor({ hidden: hiddenAttributeRules(protections) });
   const tools = hiddenCategoryAudience({ protections, category: "tools" });
-  if (!tools.hidden) return createAttributeRedactor({ hidden: rules });
-  const { visibleTo } = tools;
-  if (isToolCall) {
-    return createAttributeRedactor({
-      hidden: rules,
-      onlyVisible: { isVisible: isToolSpanVisibleKey, visibleTo },
-    });
-  }
-  const redact = createAttributeRedactor({
-    hidden: [...rules, ...(mayRepeatToolError ? toolErrorRules(visibleTo) : [])],
-  });
+  if (!tools.hidden) return redact;
+  const door = {
+    placeholder: redactedPlaceholder(tools.visibleTo),
+    isVisible: isKnownSafeAttribute,
+    ...(showsMessages
+      ? { placeOf: (path: string): TextPlace => TEXT_PLACES.get(path) ?? "data" }
+      : {}),
+  };
 
-  return (attributes) => redact(hideAttributeToolTurns(attributes, redactedPlaceholder(visibleTo)));
+  return (attributes) => redact(hideAttributeToolTurns({ attributes, ...door }));
 }
 
-const withNestedKeys = (keys: readonly string[]): string[] =>
-  keys.flatMap((key) => [key, `${key}.*`]);
-
-/** Captured input and output, and the addresses of their images, which a tool may have returned. */
-const CAPTURED_IO_KEYS = [
-  ...CONTENT_KEY_CATALOG.input,
-  ...CONTENT_KEY_CATALOG.output,
-  RESERVED_INPUT_MEDIA_REFS,
-  RESERVED_OUTPUT_MEDIA_REFS,
-];
-const SPAN_TOOL_KEY_MATCHERS = compileAttributePatterns(
-  withNestedKeys([...CAPTURED_IO_KEYS, ...TOOL_SPAN_CONTENT_KEYS]),
-);
-const EVENT_TOOL_KEY_MATCHERS = compileAttributePatterns(
-  withNestedKeys([...CAPTURED_IO_KEYS, ...EVENT_CONTENT_KEYS]),
-);
-
-/** Any text: only whether the redactor leaves it alone matters. */
+/** Any text: a key read only for some of its values hides it, as its other values are withheld. */
 const PROBE = "probe";
 
 /**
  * Whether this viewer may read an attribute's values without knowing which span or event they sit
- * on. Under a hidden tools category that withholds every key a span read hides by the key, and
- * the keys known to hold a tool's content; any other custom key stays readable.
+ * on. Under a hidden tools category only a known safe key is, and on an event only while captured
+ * input is visible, since the event reads are blanked without it.
  */
 export function mayReadAttributeKey({
   key,
@@ -555,33 +496,25 @@ export function mayReadAttributeKey({
   isEventAttribute: boolean;
   protections: AttributeProtections;
 }): boolean {
-  const redact = createSpanAttributeRedactor({
-    protections,
-    isToolCall: false,
-    mayRepeatToolError: true,
-  });
+  const redact = createSpanAttributeRedactor({ protections, showsMessages: false });
   if (redact({ [key]: PROBE })[key] !== PROBE) return false;
-  if (!hiddenCategoryAudience({ protections, category: "tools" }).hidden) return true;
-  const toolKeys = isEventAttribute ? EVENT_TOOL_KEY_MATCHERS : SPAN_TOOL_KEY_MATCHERS;
+  const tools = hiddenCategoryAudience({ protections, category: "tools" });
 
-  return isToolSpanVisibleKey(key) || !matchesAnyAttributePattern(key, toolKeys);
+  return !tools.hidden || !isEventAttribute || protections.canSeeCapturedInput === true;
 }
 
 /**
- * A span's error as the viewer may read it: where the text may repeat a tool's result only that
- * the span failed stays; elsewhere copies of hidden content are scrubbed from it.
+ * An error as the viewer may read it: while tool calls are hidden only that it failed, since its
+ * text may repeat a tool's result; otherwise copies of hidden content are scrubbed from it.
  */
-function protectSpanError(
+function protectError(
   error: Span["error"],
-  errorAudience: CategoryAudience,
+  toolsAudience: CategoryAudience,
   redactions: Set<string>,
 ): Span["error"] {
-  if (!error) return error;
-  if (errorAudience.hidden) {
-    return { ...error, message: redactedPlaceholder(errorAudience.visibleTo), stacktrace: [] };
-  }
+  if (!error || !toolsAudience.hidden) return error && redactObject(error, redactions);
 
-  return redactObject(error, redactions);
+  return { ...error, message: redactedPlaceholder(toolsAudience.visibleTo), stacktrace: [] };
 }
 
 /** A trace whose root span is a tool call shows that call's arguments and result as its own. */
@@ -599,7 +532,7 @@ export function traceToolCallFacts(
   | { kind: "unknown" }
   | { kind: "known"; toolSpanIds: ReadonlySet<string>; rootIsToolCall: boolean } {
   const spans = trace.spans ?? [];
-  if (mayHaveUnreadSpans({ spans, readLimit: MAX_SPANS_PER_TRACE })) return { kind: "unknown" };
+  if (spans.length === 0 || spans.length >= MAX_SPANS_PER_TRACE) return { kind: "unknown" };
 
   return {
     kind: "known",
@@ -608,31 +541,24 @@ export function traceToolCallFacts(
   };
 }
 
-/**
- * One span as this viewer may read it. `traceMayHoldToolCall` is {@link mayHoldToolCall} over the
- * whole trace; a read holding only some of its spans leaves it unset, which fails closed.
- */
+/** One span as this viewer may read it. */
 export const applySpanProtections = ({
   span,
   protections,
   redactions,
-  traceMayHoldToolCall = true,
 }: {
   span: Span;
   protections: Protections;
   redactions: Set<string>;
-  traceMayHoldToolCall?: boolean;
 }): Span => {
   const toolsAudience = hiddenCategoryAudience({ protections, category: "tools" });
   const isToolCall = isToolCallSpan(span);
-  const mayRepeatToolError = isToolCall || traceMayHoldToolCall;
-  const toolSpanAudience = isToolCall ? toolsAudience : HIDDEN_FROM_NO_ONE;
   const transformedInput = !span.input
     ? span.input
     : protectSpanIo({
         io: span.input,
         canSee: protections.canSeeCapturedInput,
-        toolSpanAudience,
+        isToolCall,
         toolsAudience,
         redactions,
       });
@@ -641,7 +567,7 @@ export const applySpanProtections = ({
     : protectSpanIo({
         io: span.output,
         canSee: protections.canSeeCapturedOutput,
-        toolSpanAudience,
+        isToolCall,
         toolsAudience,
         redactions,
       });
@@ -662,19 +588,25 @@ export const applySpanProtections = ({
   // this order the scrub never rewrites a placeholder that shares a word with hidden content.
   const transformedParams = createSpanAttributeRedactor({
     protections,
-    isToolCall,
-    mayRepeatToolError,
+    showsMessages: !isToolCall,
   })(redactObject(span.params as Record<string, unknown> | null | undefined, redactions));
 
   const transformed = {
     ...span,
+    ...(toolsAudience.hidden && "contexts" in span
+      ? {
+          contexts: span.contexts.map((chunk) =>
+            protectRagChunk({
+              chunk,
+              isToolCall,
+              placeholder: redactedPlaceholder(toolsAudience.visibleTo),
+            }),
+          ),
+        }
+      : {}),
     input: transformedInput,
     output: transformedOutput,
-    error: protectSpanError(
-      span.error,
-      mayRepeatToolError ? toolsAudience : HIDDEN_FROM_NO_ONE,
-      redactions,
-    ),
+    error: protectError(span.error, toolsAudience, redactions),
     metrics: transformedMetrics,
     params: transformedParams as Span["params"],
   };
@@ -691,19 +623,47 @@ export const applySpanProtections = ({
   return transformed;
 };
 
+/** The event the feedback API records, and the only votes one can hold. */
+const FEEDBACK_EVENT = "thumbs_up_down";
+const FEEDBACK_VOTES: ReadonlySet<unknown> = new Set([-1, 0, 1, "-1", "0", "1"]);
+/** A read of one event names the vote bare, the trace's timeline as it is stored. */
+const FEEDBACK_VOTE_KEYS: ReadonlySet<string> = new Set(["vote", "event.metrics.vote"]);
+
+/** The votes among a feedback event's values; any other number on an event can be content. */
+function feedbackVotesOf<V>({
+  eventName,
+  values,
+}: {
+  eventName: string | undefined;
+  values: Record<string, V>;
+}): Record<string, V> {
+  if (eventName !== FEEDBACK_EVENT) return {};
+
+  return Object.fromEntries(
+    Object.entries(values).filter(
+      ([key, value]) => FEEDBACK_VOTE_KEYS.has(key) && FEEDBACK_VOTES.has(value),
+    ),
+  );
+}
+
 /**
- * Applies redaction protections to an event.
- * Redacts event_details when input is not visible, preserving event_type,
- * metrics, and timestamps.
+ * Applies redaction protections to an event, preserving event_type and timestamps. Redacts
+ * event_details when input is not visible; a hidden tools category leaves only a feedback vote
+ * of the metrics, which have no text to hold a placeholder.
  */
 export function applyEventProtections(
   event: Event,
   protections: Protections,
   redactions: Set<string>,
 ): Event {
+  const toolsAudience = hiddenCategoryAudience({ protections, category: "tools" });
+  const metrics = toolsAudience.hidden
+    ? feedbackVotesOf({ eventName: event.event_type, values: event.metrics })
+    : event.metrics;
   if (protections.canSeeCapturedInput !== true) {
     return {
       ...event,
+      metrics,
       event_details: Object.fromEntries(
         Object.keys(event.event_details).map((key) => [key, "[REDACTED]"]),
       ),
@@ -711,100 +671,104 @@ export function applyEventProtections(
   }
 
   const scrubbed = redactObject(event.event_details, redactions);
-  const toolsAudience = hiddenCategoryAudience({ protections, category: "tools" });
   if (!toolsAudience.hidden) return { ...event, event_details: scrubbed };
-  const { attributes } = hideEventToolTurns({
-    event: { name: event.event_type, attributes: scrubbed },
-    placeholder: redactedPlaceholder(toolsAudience.visibleTo),
-    whole: false,
-  });
+  const placeholder = redactedPlaceholder(toolsAudience.visibleTo);
 
-  return { ...event, event_details: attributes };
+  return {
+    ...event,
+    metrics,
+    event_details: hideAttributeToolTurns({
+      attributes: scrubbed,
+      placeholder,
+      isVisible: isKnownSafeAttribute,
+    }),
+  };
+}
+
+/**
+ * Hides a span event's content: an evaluation's as the evaluation reads do, and under a hidden
+ * tools category every other value but those of known safe keys and a feedback event's vote.
+ */
+export function spanEventContentGate({
+  protections,
+}: {
+  protections: Protections;
+}): EvaluationEventGate {
+  const gateEvaluation = evaluationEventContentGate({ protections });
+  const tools = hiddenCategoryAudience({ protections, category: "tools" });
+  if (!tools.hidden) return gateEvaluation;
+  const redact = createSpanAttributeRedactor({ protections, showsMessages: false });
+
+  return (event) => {
+    const gated = gateEvaluation(event);
+    if (!gated.attributes) return gated;
+    if (gated !== event) {
+      // An evaluation's own gate keeps its error type as sent, which can be any text.
+      const type = gated.attributes["error.type"];
+      if (type === undefined || isKnownSafeAttribute({ path: "error.type", value: type })) {
+        return gated;
+      }
+      const placeholder = redactedPlaceholder(tools.visibleTo);
+
+      return {
+        ...gated,
+        attributes: { ...gated.attributes, "error.type": placeholder },
+      } as typeof event;
+    }
+    const attributes = {
+      ...redact(gated.attributes),
+      ...feedbackVotesOf({ eventName: gated.name, values: gated.attributes }),
+    };
+
+    return { ...event, attributes } as typeof event;
+  };
 }
 
 /**
  * The derived trace events as this viewer may read them: blanked without content or past the
- * cutoff, else with evaluation content gated as the evaluation reads do and tool turns hidden as
- * the span-detail read does. `toolSpanIds` names the spans whose events are a tool call's.
+ * cutoff, else each through {@link spanEventContentGate} and the viewer's restrict rules.
  */
 export const applyDerivedTraceEventProtections = (
   events: DerivedTraceEvent[],
   protections: Protections,
-  { toolSpanIds = new Set() }: { toolSpanIds?: ReadonlySet<string> } = {},
 ): DerivedTraceEvent[] => {
   const contentVisible = protections.canSeeCapturedInput === true;
   const cutoffMs = protections.visibilityCutoffMs;
   const blank = (attrs: Record<string, string>): Record<string, string> =>
     Object.fromEntries(Object.keys(attrs).map((key) => [key, "[REDACTED]"]));
-  const hideTools = traceEventToolTurnHider({ protections, toolSpanIds });
-  const gateEvaluation = evaluationEventContentGate({ protections });
+  const gate = spanEventContentGate({ protections });
 
   return events.map((event) => {
     const beyondCutoff = cutoffMs != null && event.timestamp < cutoffMs;
     if (!contentVisible || beyondCutoff) {
       return { ...event, attributes: blank(event.attributes) };
     }
-    const gated = gateEvaluation(event);
+    const gated = gate(event);
 
-    return hideTools({
+    return {
       ...gated,
       attributes:
         createAttributeRedactor({ hidden: protections.hiddenAttributes })(gated.attributes) ??
         gated.attributes,
-    });
+    };
   });
 };
 
 /**
- * Hides a trace event's tool turns under a hidden tools category. The event row has no span type:
- * the caller names the tool spans, and an event named as a tool's is hidden on any other.
- */
-function traceEventToolTurnHider({
-  protections,
-  toolSpanIds,
-}: {
-  protections: Protections;
-  toolSpanIds: ReadonlySet<string>;
-}): (event: DerivedTraceEvent) => DerivedTraceEvent {
-  const audience = hiddenCategoryAudience({ protections, category: "tools" });
-  if (!audience.hidden) return (event) => event;
-  const placeholder = redactedPlaceholder(audience.visibleTo);
-
-  return (event) =>
-    hideEventToolTurns({ event, placeholder, whole: toolSpanIds.has(event.spanId) });
-}
-
-/**
  * Applies redaction protections to a legacy trace and its spans, returning the trace as this viewer
- * may read it. `rootSpanType` comes from the trace's summary, so a read without spans still knows a
- * tool-rooted trace.
+ * may read it.
  */
-export function applyTraceProtections(
-  trace: Trace,
-  protections: Protections,
-  facts: { rootSpanType?: string | null } = {},
-): Trace {
+export function applyTraceProtections(trace: Trace, protections: Protections): Trace {
   const redactions = collectTraceRedactions(trace, protections);
-  const traceMayHoldToolCall = mayHoldToolCall({
-    spans: trace.spans,
-    readLimit: MAX_SPANS_PER_TRACE,
-  });
-  const content = protectedContent({
-    trace,
-    protections,
-    redactions,
-    rootSpanType: facts.rootSpanType,
-  });
-  const spans = trace.spans?.map((span) =>
-    applySpanProtections({ span, protections, redactions, traceMayHoldToolCall }),
-  );
+  const toolsAudience = hiddenCategoryAudience({ protections, category: "tools" });
+  const spans = trace.spans?.map((span) => applySpanProtections({ span, protections, redactions }));
+  const content = protectedContent({ trace, protections, redactions, shownSpans: spans });
   const transformed = {
     ...trace,
     ...content,
     metadata: protectedMetadata({
       metadata: trace.metadata,
       protections,
-      mayRepeatToolError: traceMayHoldToolCall,
       shownContent: [
         content.input?.value,
         content.output?.value,
@@ -812,7 +776,7 @@ export function applyTraceProtections(
       ],
     }),
     metrics: protectedMetrics(trace, protections),
-    error: protectedTraceError(trace, protections, redactions),
+    error: protectError(trace.error, toolsAudience, redactions),
     spans,
     events: trace.events?.map((event) => applyEventProtections(event, protections, redactions)),
     // Which categories a drop policy stripped at ingestion, so the view can mark the absence.
@@ -874,28 +838,38 @@ function collectTraceRedactions(trace: Trace, protections: Protections): Set<str
   return redactions;
 }
 
-/** The content fields: each dropped when its category is hidden, redacted when it is not. */
+/** Every text a viewer still reads in protected span content; JSON and bare numbers are none. */
+export function shownTextsIn(content: readonly unknown[]): ReadonlySet<string> {
+  return new Set(content.flatMap((value) => extractRedactionsForObject(value)));
+}
+
+/**
+ * The content fields: each dropped when its category is hidden, redacted when it is not. The trace
+ * does not say which span its text came from, so under a hidden tools category it stays only where
+ * a protected span still shows the same text.
+ */
 function protectedContent({
   trace,
   protections,
   redactions,
-  rootSpanType,
+  shownSpans,
 }: {
   trace: Trace;
   protections: Protections;
   redactions: Set<string>;
-  rootSpanType: string | null | undefined;
+  shownSpans: Trace["spans"];
 }): Pick<Trace, "input" | "output"> {
   const toolsAudience = hiddenCategoryAudience({ protections, category: "tools" });
-  if (toolsAudience.hidden && (rootSpanType === "tool" || isRootToolCall(trace))) {
-    const value = redactedPlaceholder(toolsAudience.visibleTo);
-    return {
-      input: trace.input && (protections.canSeeCapturedInput === true ? { value } : void 0),
-      output: trace.output && (protections.canSeeCapturedOutput === true ? { value } : void 0),
-    };
-  }
-  const visible = <T>(value: T): T =>
-    withToolTurnsHidden(redactObject(value, redactions), toolsAudience);
+  const shownTexts = toolsAudience.hidden
+    ? shownTextsIn((shownSpans ?? []).flatMap((span) => [span.input?.value, span.output?.value]))
+    : new Set<string>();
+  const visible = <T extends { value: string }>(side: T): T => {
+    if (!toolsAudience.hidden) return redactObject(side, redactions);
+
+    return shownTexts.has(side.value)
+      ? side
+      : { ...side, value: redactedPlaceholder(toolsAudience.visibleTo) };
+  };
 
   return {
     input:
@@ -905,20 +879,75 @@ function protectedContent({
   };
 }
 
-/** The trace's metadata under the same rules as the attributes the V2 header reads it from. */
-function protectedMetadata({
-  mayRepeatToolError,
-  ...refs
-}: Parameters<typeof metadataWithShownMediaRefs>[0] & {
-  mayRepeatToolError: boolean;
-}): Trace["metadata"] {
-  const redact = createSpanAttributeRedactor({
-    protections: refs.protections,
-    isToolCall: false,
-    mayRepeatToolError,
-  });
+/**
+ * The metadata LangWatch reads or stamps itself, under its short names: whose trace it is, its
+ * topic, model and SDK. Media refs are filtered by the content shown, so one still there may be
+ * read.
+ */
+const OWN_METADATA_KEYS: ReadonlySet<string> = new Set([
+  ...Object.values(RESERVED_ATTRIBUTE_MAPPINGS).map(String),
+  "labels",
+  "topic_id",
+  "subtopic_id",
+  "model",
+  RESERVED_INPUT_MEDIA_REFS,
+  RESERVED_OUTPUT_MEDIA_REFS,
+]);
 
-  return redact(metadataWithShownMediaRefs(refs));
+/** The field names the API itself documents, which say nothing about what was captured. */
+const DOCUMENTED_METADATA_KEYS: ReadonlySet<string> = new Set(
+  Object.keys(reservedTraceMetadataSchema.shape),
+);
+
+/** What custom metadata reads as: its names are the caller's own, so they can be content too. */
+export const HIDDEN_METADATA_KEY = "[REDACTED]";
+
+/** Whether a metadata value may be read. A name with no dot is the caller's unless it is ours. */
+function isKnownSafeMetadata({ key, value }: { key: string; value: unknown }): boolean {
+  if (typeof value === "object" && value !== null && !Array.isArray(value)) return false;
+
+  return (
+    OWN_METADATA_KEYS.has(key) || (key.includes(".") && isKnownSafeAttribute({ path: key, value }))
+  );
+}
+
+/** Metadata with LangWatch's own fields left, and every custom one behind a single entry. */
+function hideCustomMetadata({
+  metadata,
+  placeholder,
+}: {
+  metadata: Trace["metadata"];
+  placeholder: string;
+}): Trace["metadata"] {
+  const shown: Trace["metadata"] = {};
+  for (const [key, value] of Object.entries(metadata)) {
+    const isDocumented = DOCUMENTED_METADATA_KEYS.has(key);
+    if (isKnownSafeMetadata({ key, value }) || (isDocumented && value == null)) {
+      shown[key] = value;
+    } else if (isDocumented) {
+      // A list field stays a list to every reader, so its placeholder is an entry of one.
+      shown[key] = Array.isArray(value) ? [placeholder] : placeholder;
+    } else if (value != null) {
+      shown[HIDDEN_METADATA_KEY] = placeholder;
+    }
+  }
+
+  return shown;
+}
+
+/** The trace's metadata as this viewer may read it, the viewer's custom rules on top. */
+function protectedMetadata(
+  refs: Parameters<typeof metadataWithShownMediaRefs>[0],
+): Trace["metadata"] {
+  const { protections } = refs;
+  const metadata = metadataWithShownMediaRefs(refs);
+  const redact = createAttributeRedactor({ hidden: hiddenAttributeRules(protections) });
+  const tools = hiddenCategoryAudience({ protections, category: "tools" });
+  if (!tools.hidden) return redact(metadata);
+
+  return redact(
+    hideCustomMetadata({ metadata, placeholder: redactedPlaceholder(tools.visibleTo) }),
+  );
 }
 
 /**
@@ -954,29 +983,6 @@ function metadataWithShownMediaRefs({
   }
 
   return changed ? next : metadata;
-}
-
-/**
- * The trace's error: it is copied from the first span that failed, so while the tools category
- * is hidden its text goes unless the trace has no tool call. Unread spans fail closed.
- */
-function protectedTraceError(
-  trace: Trace,
-  protections: Protections,
-  redactions: Set<string>,
-): Trace["error"] {
-  if (!trace.error) return trace.error;
-  const toolsAudience = hiddenCategoryAudience({ protections, category: "tools" });
-  const { spans } = trace;
-  if (toolsAudience.hidden && mayHoldToolCall({ spans, readLimit: MAX_SPANS_PER_TRACE })) {
-    return {
-      ...trace.error,
-      message: redactedPlaceholder(toolsAudience.visibleTo),
-      stacktrace: [],
-    };
-  }
-
-  return redactObject(trace.error, redactions);
 }
 
 /** The trace's metrics, with cost present only for a viewer who may read costs. */

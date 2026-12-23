@@ -114,6 +114,31 @@ describe("given a caller whose project restricts only the tools content category
     });
   });
 
+  describe("when a trace correction's patch is offered", () => {
+    const patchGatesFor = (protections: LangWatchQLProtections) =>
+      LangWatchQLCatalogShapesService.create().gatedColumnGates({
+        protections,
+        views: LWQL_VIEW_CATALOG.filter((view) => view.name === "trace_edit_overlays"),
+      }).Patch;
+    const everythingVisible = {
+      ...TOOLS_ONLY_RESTRICTED,
+      contentCategories: { tools: { canSee: true } },
+    };
+
+    /** @scenario "Tool-call content is gated by the tools category, not by input" */
+    it("withholds it from a caller who may not see tool calls, or input", () => {
+      expect(patchGatesFor(TOOLS_ONLY_RESTRICTED)).toEqual(["tools"]);
+      expect(patchGatesFor({ ...everythingVisible, canSeeCapturedInput: false })).toEqual([
+        "input",
+      ]);
+    });
+
+    /** @scenario "Tool-call content is gated by the tools category, not by input" */
+    it("offers it to a caller who may see input, output and tool calls", () => {
+      expect(patchGatesFor(everythingVisible)).toBeUndefined();
+    });
+  });
+
   describe("when tool calls are visible to the caller", () => {
     /** @scenario "Tool-call content is gated by the tools category, not by input" */
     it("holds tools", () => {

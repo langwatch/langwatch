@@ -18467,7 +18467,9 @@
               "description": "Patch",
               "unit": null,
               "gates": [
-                "output"
+                "output",
+                "input",
+                "tools"
               ],
               "available": true
             },

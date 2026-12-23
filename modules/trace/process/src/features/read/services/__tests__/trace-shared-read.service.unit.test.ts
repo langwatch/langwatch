@@ -17,7 +17,6 @@ import { describe, expect, it } from "vitest";
 
 import { ownProofAuthorizer } from "../../../../__tests__/support/authorization-proofs.fixture.ts";
 import { traceReadMapperPorts } from "../../../../rules/trace-read-mapper-ports.rules.ts";
-import { MAX_DERIVATION_SPANS } from "../../../../rules/trace-span-read-limits.rules.ts";
 import { TraceSharedReadService } from "../trace-shared-read.service.ts";
 
 const PROJECT_ID = "project-1";
@@ -379,45 +378,72 @@ describe("TraceSharedReadService", () => {
       ).toEqual([]);
     });
 
-    /** @scenario "An event whose span was not read counts as a tool call's" */
-    it.each([
+    describe.each([
       ["hides", false, "[REDACTED] (visible to Admins)"],
-      ["shows", true, "acct 4471"],
-    ])("%s an event whose span was not read", async (_does, canSeeToolCalls, message) => {
-      const { service } = setup({
-        canSeeToolCalls,
-        events: [
-          {
-            spanId: "beyond-limit",
-            timestamp: 1_000,
-            name: "log",
-            attributes: { message: "acct 4471" },
-          },
-        ],
+      ["shows", true, undefined],
+    ])("and the policy %s tool calls from the public", (_does, canSeeToolCalls, placeholder) => {
+      const shown = (text: string) => placeholder ?? text;
+
+      /** @scenario "An event keeps only the attributes that carry no content" */
+      it("reads an event's content as that allows", async () => {
+        const { service } = setup({
+          canSeeToolCalls,
+          events: [
+            {
+              spanId: "span-0",
+              timestamp: 1_000,
+              name: "log",
+              attributes: { message: "acct 4471" },
+            },
+          ],
+        });
+
+        const { events } = await service.getSharedTrace(ANONYMOUS);
+
+        expect(events[0]?.attributes.message).toBe(shown("acct 4471"));
       });
 
-      const { events } = await service.getSharedTrace(ANONYMOUS);
-
-      expect(events[0]?.attributes.message).toBe(message);
-    });
-
-    /** @scenario "A tool's error repeated by the spans above it is hidden" */
-    it.each([
-      ["hides", "a full read", MAX_DERIVATION_SPANS, false, "[REDACTED] (visible to Admins)"],
-      ["keeps", "a read below its limit", MAX_DERIVATION_SPANS - 1, false, "acct 4471 missing"],
-      ["shows a tools viewer", "a full read", MAX_DERIVATION_SPANS, true, "acct 4471 missing"],
-    ])(
-      "%s the parent's error text when %s returned no tool span",
-      async (_does, _read, count, canSeeToolCalls, message) => {
-        const spans = Array.from({ length: count }, (_, index) => span(index));
-        spans[0]!.error = { has_error: true, message: "acct 4471 missing", stacktrace: [] };
-        const { service } = setup({ spans, canSeeToolCalls });
+      /** @scenario "A failed span's error text is hidden whatever its type" */
+      it("reads a span's error text as that allows", async () => {
+        const failed = span(0);
+        failed.error = { has_error: true, message: "acct 4471 missing", stacktrace: [] };
+        const { service } = setup({ spans: [failed], canSeeToolCalls });
 
         const { spansFull } = await service.getSharedTrace(ANONYMOUS);
 
-        expect(spansFull[0]?.error?.message).toBe(message);
-      },
-    );
+        expect(spansFull[0]?.error?.message).toBe(shown("acct 4471 missing"));
+      });
+
+      /** @scenario "A trace's input and output are hidden on every list, header and share" */
+      it("reads the header's input and output as that allows", async () => {
+        const { service } = setup({ canSeeToolCalls });
+
+        const { header } = await service.getSharedTrace(ANONYMOUS);
+
+        expect(header.input).toBe(shown("the question"));
+        expect(header.output).toBe(shown("the answer"));
+      });
+    });
+
+    /** @scenario "An opened trace shows its input and output where one of its steps still shows the same text" */
+    it("shows the question a step shows, and hides the answer only a tool returned", async () => {
+      const { service } = setup({
+        canSeeToolCalls: false,
+        spans: [
+          { ...span(0), input: { type: "text", value: "the question" } },
+          baseSpanSchema.parse({
+            ...span(1),
+            type: "tool",
+            output: { type: "text", value: "the answer" },
+          }),
+        ],
+      });
+
+      const { header } = await service.getSharedTrace(ANONYMOUS);
+
+      expect(header.input).toBe("the question");
+      expect(header.output).toBe("[REDACTED] (visible to Admins)");
+    });
 
     /** @scenario A very large trace shares its timeline without every step's detail */
     it("caps per-span detail and says so", async () => {

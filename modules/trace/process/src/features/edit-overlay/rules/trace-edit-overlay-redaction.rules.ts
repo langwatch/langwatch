@@ -20,7 +20,7 @@ import {
   createSpanAttributeRedactor,
   isToolCallSpan,
 } from "../../read/rules/trace-read-redaction.rules.ts";
-import { hideToolTurns } from "../../read/rules/trace-tool-turn-redaction.rules.ts";
+import { hideToolTurns, type TextPlace } from "../../read/rules/trace-tool-turn-redaction.rules.ts";
 
 /**
  * Which spans of the trace are tool calls, when the caller has the trace's spans. Without them a
@@ -33,10 +33,12 @@ export type TraceToolCallFacts =
 /** How a hidden tools category narrows one span's or the trace's corrected content. */
 type ToolTurnView = Readonly<{
   isToolCall: boolean;
-  /** A corrected error may still quote the tool that failed under this span. */
+  /** A corrected error may still quote a tool's, whichever span it is on. */
   hidesError: boolean;
-  hide: <T>(value: T) => T;
+  /** `place` is `value` for a span's own input or output, `data` for text naming no span. */
+  hide: <T>(value: T, place: TextPlace) => T;
   hideParams: (params: TraceEditSpanPatch["params"]) => TraceEditSpanPatch["params"];
+  hideMetadata: (metadata: TraceMetadataEdits) => TraceMetadataEdits;
 }>;
 
 const TOOLS_VISIBLE: ToolTurnView = {
@@ -44,6 +46,7 @@ const TOOLS_VISIBLE: ToolTurnView = {
   hidesError: false,
   hide: (value) => value,
   hideParams: (params) => params,
+  hideMetadata: (metadata) => metadata,
 };
 
 /**
@@ -117,7 +120,7 @@ function readableFieldValue({
     );
   }
 
-  return category === null ? value : tools.hide(value);
+  return category === null ? value : tools.hide(value, "value");
 }
 
 /** The span edits this viewer may read, or null when none of them survive. */
@@ -181,8 +184,8 @@ export type TraceMetadataEdits = NonNullable<
 >;
 
 /**
- * Corrected metadata as the captured metadata reads: tool content by its bare key, restrict rules
- * by the attribute path the trace was ingested with, so the map is put back into that spelling.
+ * Corrected metadata as the captured metadata reads: every rule goes by the attribute path the
+ * trace was ingested with, so the map is put back into that spelling.
  * A value left alone stays the same reference, or a save would take it for one never shown.
  */
 function deriveRedactedMetadataEdits({
@@ -198,12 +201,14 @@ function deriveRedactedMetadataEdits({
     return metadata;
   }
 
-  const byAttributeKey: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(tools.hideParams(metadata) ?? {})) {
+  const byAttributeKey: TraceMetadataEdits = {};
+  for (const [key, value] of Object.entries(metadata)) {
     byAttributeKey[traceAttributeKeyForMetadata(key)] = value;
   }
 
-  const redacted = createAttributeRedactor({ hidden: hiddenAttributes })(byAttributeKey);
+  const redacted = createAttributeRedactor({ hidden: hiddenAttributes })(
+    tools.hideMetadata(byAttributeKey),
+  );
   const next: TraceMetadataEdits = {};
   for (const [key, value] of Object.entries(metadata)) {
     const readable = redacted[traceAttributeKeyForMetadata(key)];
@@ -250,7 +255,11 @@ function readableTraceFieldValue({
     });
   }
 
-  return tools.hide(value);
+  const edit = traceEdits[field];
+  if (!edit) return edit;
+  const text = tools.hide(edit.value, "data");
+
+  return text === edit.value ? edit : { value: text };
 }
 
 /** A redacted field equals the captured one when nothing in it was hidden. */
@@ -380,7 +389,7 @@ export function redactPatchForViewer({
 
 /**
  * The tools view for one span or the trace: hidden whole when it is a tool call, or when the
- * caller could not say (fail-closed); otherwise its conversations' tool turns hidden.
+ * caller could not say (fail-closed); otherwise only what is known safe in it is left.
  */
 function toolTurnViewFor({
   protections,
@@ -392,31 +401,20 @@ function toolTurnViewFor({
   const audience = hiddenCategoryAudience({ protections, category: "tools" });
   if (!audience.hidden) return () => TOOLS_VISIBLE;
   const placeholder = redactedPlaceholder(audience.visibleTo);
-  const hide = <T>(value: T): T => {
-    const hidden = hideToolTurns(value, placeholder) as T;
-    return isSameValue(hidden, value) ? value : hidden;
+  // A corrected tool call's params are withheld whole before they reach this redactor.
+  const redactParams = createSpanAttributeRedactor({ protections, showsMessages: true });
+  const view: Omit<ToolTurnView, "isToolCall"> = {
+    hidesError: true,
+    hide: <T>(value: T, place: TextPlace): T => {
+      const hidden = hideToolTurns({ value, placeholder, place }) as T;
+      return isSameValue(hidden, value) ? value : hidden;
+    },
+    hideParams: (params) => {
+      const hidden = redactParams(params);
+      return isSameValue(hidden, params) ? params : hidden;
+    },
+    hideMetadata: createSpanAttributeRedactor({ protections, showsMessages: false }),
   };
 
-  const spansKnown = toolCalls?.kind === "known";
-  const traceMayHoldToolCall = !spansKnown || toolCalls.toolSpanIds.size > 0;
-
-  return ({ isToolCall }) => {
-    const hidesError = traceMayHoldToolCall || isToolCall;
-    // A corrected tool call's params are withheld whole before they reach this redactor.
-    const redact = createSpanAttributeRedactor({
-      protections,
-      isToolCall: false,
-      mayRepeatToolError: hidesError,
-    });
-
-    return {
-      isToolCall: !spansKnown || isToolCall,
-      hidesError,
-      hide,
-      hideParams: (params) => {
-        const hidden = redact(params);
-        return isSameValue(hidden, params) ? params : hidden;
-      },
-    };
-  };
+  return ({ isToolCall }) => ({ ...view, isToolCall: toolCalls?.kind !== "known" || isToolCall });
 }

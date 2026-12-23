@@ -150,34 +150,35 @@ const readField = ({ field, tools }: { field: string; tools: CategoryVisibility 
     query: traceFacetsQuerySchema.parse({ field }),
   });
 
-const TOOL_CONTENT_FIELDS = [
+const UNLISTED_FIELDS = [
   "errorMessage",
   "span.attribute.tool_input",
   "span.attribute.full_command",
   "trace.attribute.tool.parameters",
   "event.attribute.content",
+  "span.attribute.app.release_channel",
 ];
 
 describe("given a REST facet read that names one field", () => {
-  describe("when a viewer who cannot see tool calls names a field that may hold tool content", () => {
-    /** @scenario "Facet values under a key that may hold tool content are withheld" */
-    it.each(TOOL_CONTENT_FIELDS)("refuses to list %s", async (field) => {
+  describe("when a viewer who cannot see tool calls names one", () => {
+    /** @scenario "Facet values under an unlisted attribute are withheld" */
+    it.each(UNLISTED_FIELDS)("refuses to list %s", async (field) => {
       await expect(readField({ field, tools: hidden })).rejects.toMatchObject({
         code: "trace_attribute_values_withheld",
       });
     });
 
-    /** @scenario "Facet values under a key that may hold tool content are withheld" */
-    it("still lists an ordinary custom attribute", async () => {
+    /** @scenario "Facet values under an unlisted attribute are withheld" */
+    it("still lists an attribute known to carry no content", async () => {
       await expect(
-        readField({ field: "span.attribute.app.release_channel", tools: hidden }),
+        readField({ field: "span.attribute.gen_ai.request.model", tools: hidden }),
       ).resolves.toMatchObject({ total: 1 });
     });
   });
 
   describe("when a viewer who can see tool calls names the same field", () => {
-    /** @scenario "Facet values under a key that may hold tool content are withheld" */
-    it.each(TOOL_CONTENT_FIELDS)("lists %s", async (field) => {
+    /** @scenario "Facet values under an unlisted attribute are withheld" */
+    it.each(UNLISTED_FIELDS)("lists %s", async (field) => {
       expect(JSON.stringify(await readField({ field, tools: visible }))).toContain(TOOL_ERROR_TEXT);
     });
   });

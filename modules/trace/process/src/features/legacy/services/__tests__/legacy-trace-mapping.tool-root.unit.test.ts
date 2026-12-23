@@ -1,5 +1,5 @@
 /**
- * A trace search that asks for no spans still knows a result's root span type from its summary.
+ * A trace search that asks for no spans cannot tell which span a result's text came from.
  * @see modules/trace/specs/trace-viewer-protection.feature
  */
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -100,21 +100,27 @@ async function searchWithoutSpans({
 }
 
 describe("given dave cannot see tool calls", () => {
-  describe("when dave searches without spans and the result's root span is a tool call", () => {
-    /** @scenario "A trace search without spans hides a tool-rooted trace's input and output" */
-    it("hides the result's input and output", async () => {
-      const trace = await searchWithoutSpans({ rootSpanType: "tool", tools: hidden });
+  describe("when dave searches without spans", () => {
+    /** @scenario "A trace read without its spans hides its input and output" */
+    it.each(["tool", "llm", null])(
+      "hides a result's input and output when its root span's type is %s",
+      async (rootSpanType) => {
+        const trace = await searchWithoutSpans({ rootSpanType, tools: hidden });
 
-      expect(trace?.input).toEqual({ value: PLACEHOLDER });
-      expect(trace?.output).toEqual({ value: PLACEHOLDER });
-    });
+        expect(trace?.input).toEqual({ value: PLACEHOLDER });
+        expect(trace?.output).toEqual({ value: PLACEHOLDER });
+      },
+    );
   });
+});
 
-  describe("when the result's root span is a model call", () => {
-    /** @scenario "A trace search without spans hides a tool-rooted trace's input and output" */
-    it("leaves the result's input and output visible", async () => {
-      const trace = await searchWithoutSpans({ rootSpanType: "llm", tools: hidden });
+describe("given a viewer who can see tool calls", () => {
+  describe("when the viewer searches without spans", () => {
+    /** @scenario "A trace read without its spans hides its input and output" */
+    it("reads a result's input and output as captured", async () => {
+      const trace = await searchWithoutSpans({ rootSpanType: "tool", tools: visible });
 
+      expect(JSON.stringify(trace?.input)).toContain("4471");
       expect(JSON.stringify(trace?.output)).toContain("balance 9120");
     });
   });

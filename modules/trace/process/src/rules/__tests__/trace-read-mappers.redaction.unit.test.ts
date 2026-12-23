@@ -380,7 +380,7 @@ describe("redactV2Content", () => {
 
   describe("given tool calls are restricted from the viewer", () => {
     /** @scenario Tool calls restricted to a group are visible to that group and hidden from others */
-    it("strips tool turns and assistant tool_calls, keeping user and assistant text", () => {
+    it("hides a trace's conversation whole, naming who can read it", () => {
       const conversation = JSON.stringify([
         { role: "user", content: "hi" },
         {
@@ -400,16 +400,14 @@ describe("redactV2Content", () => {
         },
       );
 
-      const parsed = JSON.parse(out.input!) as {
-        role: string;
-        tool_calls?: unknown;
-      }[];
-      expect(parsed.map((m) => m.role)).toEqual(["user", "assistant"]);
-      expect(parsed[1]!.tool_calls).toBeUndefined();
-      expect(out.input).not.toContain("tool result");
+      expect(out).toMatchObject({
+        input: "[REDACTED] (visible to Security group)",
+        inputRedacted: true,
+        inputVisibleTo: "Security group",
+      });
     });
 
-    it("strips the hidden turns from the raw chat-array attributes too (nested params and flat attributes)", () => {
+    it("hides the raw chat-array attributes too (nested params and flat attributes)", () => {
       const messages = [
         { role: "user", content: "hi" },
         {
@@ -434,15 +432,9 @@ describe("redactV2Content", () => {
         },
       );
 
-      const paramsMessages = (
-        out.params as {
-          gen_ai: { input: { messages: { role: string }[] } };
-        }
-      ).gen_ai.input.messages;
-      expect(paramsMessages.map((m) => m.role)).toEqual(["user", "assistant"]);
-      expect(JSON.stringify(out.params)).not.toContain("SECRET tool result");
-      expect(JSON.stringify(out.params)).not.toContain("tool_calls");
-      expect(out.attributes?.["gen_ai.input.messages"]).not.toContain("SECRET tool result");
+      const placeholder = "[REDACTED] (visible to Admins)";
+      expect(out.params).toEqual({ gen_ai: { input: { messages: placeholder } } });
+      expect(out.attributes).toEqual({ "gen_ai.input.messages": placeholder });
     });
   });
 });
@@ -880,13 +872,13 @@ describe("redactTraceLogContent with the tools category", () => {
 
   describe("given a viewer who sees input and output but not tool calls", () => {
     /** @scenario "Hidden tool calls on coding-agent log records are redacted" */
-    it("keeps a session error's text", () => {
+    it("hides a session error's text, which can repeat a tool's result", () => {
       const out = redactTraceLogContent(
         logRow({ "event.name": "session_error", error: "rate limited by upstream" }),
         toolsOnlyRestricted,
       );
 
-      expect(out.attributes.error).toBe("rate limited by upstream");
+      expect(out.attributes.error).toBe("[REDACTED] (visible to Admins)");
     });
   });
 });
@@ -1093,6 +1085,8 @@ describe("contentSearchTermsForViewer", () => {
 
 describe("redactTraceLogContent on a raw model response body", () => {
   const responseBody = JSON.stringify({
+    type: "message",
+    role: "assistant",
     content: [
       { type: "text", text: "Here is the summary." },
       { type: "tool_use", id: "t1", name: "Bash", input: { command: "cat /etc/private" } },

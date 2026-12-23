@@ -8,13 +8,16 @@ import {
   PRIVACY_PII_INCOMPLETE_MARKER_ATTR,
   stripRolesFromChatArrayJson,
 } from "@langwatch/data-privacy-contract";
-import type { CategoryVisibility } from "@langwatch/trace-contract";
+import type { CategoryVisibility, Protections, Span } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
+import { applySpanProtections } from "../../features/read/rules/trace-read-redaction.rules.ts";
+import { traceReadMapperPorts } from "../trace-read-mapper-ports.rules.ts";
 import {
+  mapSpanToDetail,
+  redactSpanDetail,
   redactV2Content,
   type TraceContentPrivacy,
-  type V2Protections,
 } from "../trace-read-mappers.rules.ts";
 
 const contentPrivacy: TraceContentPrivacy = {
@@ -32,16 +35,34 @@ const visible: CategoryVisibility = { canSee: true, restrictVisibleTo: null };
 const hidden: CategoryVisibility = { canSee: false, restrictVisibleTo: "Admins" };
 
 /** Input, output and system visible; only tool calls restricted. */
-const toolsOnlyRestricted: V2Protections = {
+const toolsOnlyRestricted: Protections = {
   canSeeCapturedInput: true,
   canSeeCapturedOutput: true,
   contentCategories: { input: visible, output: visible, system: visible, tools: hidden },
 };
-const allVisible: V2Protections = {
+const allVisible: Protections = {
   canSeeCapturedInput: true,
   canSeeCapturedOutput: true,
   contentCategories: { input: visible, output: visible, system: visible, tools: visible },
 };
+
+/** A span as the drawer reads it: through its protections, then the detail's own redaction. */
+function detailOf(span: Partial<Span>, protections: Protections) {
+  const captured = {
+    span_id: "span-1",
+    trace_id: "trace-1",
+    type: "agent",
+    timestamps: { started_at: 1_000, finished_at: 2_000 },
+    ...span,
+  } as Span;
+  const shown = applySpanProtections({ span: captured, protections, redactions: new Set() });
+
+  return redactSpanDetail({
+    detail: mapSpanToDetail(shown, [], traceReadMapperPorts.spanDisplay),
+    protections,
+    contentPrivacy,
+  });
+}
 
 const CONVERSATION = [
   { role: "user", content: "What is the weather?" },
@@ -70,10 +91,12 @@ describe("given a viewer who can see input and output but not tool calls", () =>
   describe("when the drawer reads a span whose conversation carries tool turns", () => {
     /** @scenario "Hidden tool calls are redacted on every V2 read" */
     it("hides provider tool parts and tool results in input and output, keeping the text", () => {
-      const out = redactV2Content(
-        { input: JSON.stringify(CONVERSATION), output: JSON.stringify(OUTPUT_PARTS) },
+      const out = detailOf(
+        {
+          input: { type: "json", value: CONVERSATION },
+          output: { type: "json", value: OUTPUT_PARTS },
+        },
         toolsOnlyRestricted,
-        contentPrivacy,
       );
 
       expect(JSON.parse(out.input!)).toEqual([
@@ -104,7 +127,25 @@ describe("given a viewer who can see input and output but not tool calls", () =>
     });
 
     /** @scenario "Hidden tool calls are redacted on every V2 read" */
-    it("hides tool turns in flattened and tool-call attributes, keeping names and text", () => {
+    it("hides the same tool turns in the attribute carrying them, keeping names and text", () => {
+      const { params } = detailOf(
+        { params: { "gen_ai.output.messages": JSON.stringify(OUTPUT_PARTS) } },
+        toolsOnlyRestricted,
+      );
+
+      expect(JSON.parse(String(params?.["gen_ai.output.messages"]))).toEqual([
+        {
+          role: "assistant",
+          parts: [
+            { type: "text", content: "Sure." },
+            { type: "tool_call", id: "c_3", name: "weather", arguments: PLACEHOLDER },
+          ],
+        },
+      ]);
+    });
+
+    /** @scenario "Hidden tool calls are redacted on every V2 read" */
+    it("keeps only the attributes that carry no content on a trace's header", () => {
       const out = redactV2Content(
         {
           input: null,
@@ -124,21 +165,21 @@ describe("given a viewer who can see input and output but not tool calls", () =>
         contentPrivacy,
       );
 
-      expect(out.attributes).toMatchObject({
-        "llm.output_messages.0.message.content": "Sure.",
-        "llm.output_messages.0.message.tool_calls.0.tool_call.function.name": "weather",
+      expect(out.attributes).toEqual({
+        "llm.output_messages.0.message.content": PLACEHOLDER,
+        "llm.output_messages.0.message.tool_calls.0.tool_call.function.name": PLACEHOLDER,
         "llm.output_messages.0.message.tool_calls.0.tool_call.function.arguments": PLACEHOLDER,
         "ai.toolCall.name": "weather",
         "ai.toolCall.result": PLACEHOLDER,
         "ai.response.toolCalls": PLACEHOLDER,
+        "gen_ai.output.messages": PLACEHOLDER,
       });
-      expect(out.attributes?.["gen_ai.output.messages"]).not.toContain("Leiden");
     });
   });
 
   describe("when the span detail carries model events", () => {
     /** @scenario "Hidden tool calls in span events are redacted" */
-    it("hides tool messages, tool calls on choices and assistant messages", () => {
+    it("hides what every one of them carries", () => {
       const out = redactV2Content(
         {
           input: null,
@@ -163,14 +204,14 @@ describe("given a viewer who can see input and output but not tool calls", () =>
       );
 
       expect(out.events).toEqual([
-        { name: "gen_ai.tool.message", attributes: { id: "c_1", content: PLACEHOLDER } },
-        { name: "gen_ai.choice", attributes: { index: 0, "message.tool_calls": PLACEHOLDER } },
+        { name: "gen_ai.tool.message", attributes: { id: PLACEHOLDER, content: PLACEHOLDER } },
+        {
+          name: "gen_ai.choice",
+          attributes: { index: PLACEHOLDER, "message.tool_calls": PLACEHOLDER },
+        },
         {
           name: "gen_ai.assistant.message",
-          attributes: {
-            content: "Checking.",
-            tool_calls: [{ id: "c_1", function: { name: "weather", arguments: PLACEHOLDER } }],
-          },
+          attributes: { content: PLACEHOLDER, tool_calls: PLACEHOLDER },
         },
       ]);
     });
@@ -186,8 +227,8 @@ describe("given a viewer who can see input and output but not tool calls", () =>
       );
 
       expect(out).toMatchObject({
-        input: null,
-        output: null,
+        input: PLACEHOLDER,
+        output: PLACEHOLDER,
         inputRedacted: true,
         outputRedacted: true,
         inputVisibleTo: "Admins",
@@ -197,7 +238,7 @@ describe("given a viewer who can see input and output but not tool calls", () =>
   });
 
   describe("when a conversation is stored as a Python list repr", () => {
-    /** @scenario "A tool turn of an unrecognised shape is hidden except its name and id" */
+    /** @scenario "A recognised tool turn keeps only its type, name and id" */
     it("hides the whole value rather than pass the tool turn through", () => {
       const out = redactV2Content(
         {
@@ -239,7 +280,7 @@ describe("given a viewer who can see tool calls", () => {
 describe("given a viewer who cannot see tool calls opening a tool span's detail", () => {
   describe("when the span's events carry its result in a shape that is not tool-shaped", () => {
     /** @scenario "Hidden tool calls in span events are redacted" */
-    it("hides every event attribute but the identity keys", () => {
+    it("hides every event attribute", () => {
       const out = redactV2Content(
         {
           type: "tool",
@@ -252,7 +293,7 @@ describe("given a viewer who cannot see tool calls opening a tool span's detail"
       );
 
       expect(out.events).toEqual([
-        { name: "gen_ai.choice", attributes: { id: "c1", message: PLACEHOLDER } },
+        { name: "gen_ai.choice", attributes: { id: PLACEHOLDER, message: PLACEHOLDER } },
       ]);
     });
   });
@@ -362,8 +403,8 @@ const GEN_AI_TOOL_DEFINITIONS = JSON.stringify([
 ]);
 
 describe("given a model call span carrying the OpenTelemetry tool definitions attribute", () => {
-  /** @scenario "Tool definitions keep only each definition's name" */
-  it("keeps each definition's name and hides its description and schema", () => {
+  /** @scenario "Tool definitions keep at most each definition's name" */
+  it("hides the attribute whole", () => {
     const out = redactV2Content(
       {
         input: null,
@@ -374,17 +415,10 @@ describe("given a model call span carrying the OpenTelemetry tool definitions at
       contentPrivacy,
     );
 
-    expect(JSON.parse(out.attributes!["gen_ai.tool.definitions"] as string)).toEqual([
-      {
-        type: "function",
-        name: "lookup_account",
-        description: PLACEHOLDER,
-        parameters: PLACEHOLDER,
-      },
-    ]);
+    expect(out.attributes).toEqual({ "gen_ai.tool.definitions": PLACEHOLDER });
   });
 
-  /** @scenario "Tool definitions keep only each definition's name" */
+  /** @scenario "Tool definitions keep at most each definition's name" */
   it("reads every definition as captured for a viewer who can see tool calls", () => {
     const out = redactV2Content(
       {
@@ -410,37 +444,26 @@ const FLAT_TOOL_CONTENT = {
 
 describe("given a span not typed as a tool call whose content carries flat tool keys", () => {
   /** @scenario "Tool input and result keys are hidden on a span of any type" */
-  it("hides each tool input, output and result, keeping the span's other content", () => {
-    const out = redactV2Content(
-      {
-        type: "agent",
-        input: JSON.stringify({ tool_input: { account: "ACCT-4471" }, goal: "check balance" }),
-        output: null,
-        attributes: FLAT_TOOL_CONTENT,
-      },
+  it("hides each tool input, output and result, and any field beside them", () => {
+    const value = { tool_input: { account: "ACCT-4471" }, goal: "check balance" };
+    const out = detailOf(
+      { input: { type: "json", value }, params: FLAT_TOOL_CONTENT },
       toolsOnlyRestricted,
-      contentPrivacy,
     );
 
-    expect(JSON.parse(out.input!)).toEqual({ tool_input: PLACEHOLDER, goal: "check balance" });
-    expect(out.attributes).toEqual({
+    expect(out.input).toBe(PLACEHOLDER);
+    expect(out.params).toEqual({
       tool_input: PLACEHOLDER,
       tool_output: PLACEHOLDER,
       tool_result: PLACEHOLDER,
       "crewai.task.tool_input": PLACEHOLDER,
-      "agent.step": "lookup",
+      "agent.step": PLACEHOLDER,
     });
   });
 
   /** @scenario "Tool input and result keys are hidden on a span of any type" */
   it("reads every tool key as captured for a viewer who can see tool calls", () => {
-    const out = redactV2Content(
-      { type: "agent", input: null, output: null, attributes: FLAT_TOOL_CONTENT },
-      allVisible,
-      contentPrivacy,
-    );
-
-    expect(out.attributes).toEqual(FLAT_TOOL_CONTENT);
+    expect(detailOf({ params: FLAT_TOOL_CONTENT }, allVisible).params).toEqual(FLAT_TOOL_CONTENT);
   });
 });
 
@@ -453,7 +476,7 @@ const LOG_EVENT = { name: "log", attributes: { message: "started" } };
 const SPAN_EVENTS = [TOOL_OUTPUT_EVENT, EXCEPTION_EVENT, LOG_EVENT];
 
 describe("given a span detail whose events carry a tool's result or repeat its error", () => {
-  const detailAs = (span: { type: string; name: string }, protections: V2Protections) =>
+  const detailAs = (span: { type: string; name: string }, protections: Protections) =>
     redactV2Content(
       { ...span, input: null, output: null, events: SPAN_EVENTS },
       protections,
@@ -461,7 +484,7 @@ describe("given a span detail whose events carry a tool's result or repeat its e
     ).events;
 
   describe("when a viewer who cannot see tool calls opens a tool's execution phase", () => {
-    /** @scenario "Every event of a tool span hides its content" */
+    /** @scenario "An event keeps only the attributes that carry no content" */
     it("hides the content of every event", () => {
       expect(
         detailAs({ type: "span", name: "claude_code.tool.execution" }, toolsOnlyRestricted),
@@ -477,17 +500,17 @@ describe("given a span detail whose events carry a tool's result or repeat its e
   });
 
   describe("when a viewer who cannot see tool calls opens the span above the tool", () => {
-    /** @scenario "A tool's error repeated by the spans above it is hidden" */
-    it("hides the exception and tool events and keeps the span's own", () => {
+    /** @scenario "A failed span's error text is hidden whatever its type" */
+    it("hides the exception and tool events, and the span's own", () => {
       const events = detailAs({ type: "agent", name: "assistant" }, toolsOnlyRestricted);
 
       expect(JSON.stringify(events)).not.toContain("4471");
-      expect(events[2]).toEqual(LOG_EVENT);
+      expect(events[2]).toEqual({ name: "log", attributes: { message: PLACEHOLDER } });
     });
   });
 
   describe("when a viewer who can see tool calls opens either span", () => {
-    /** @scenario "Every event of a tool span hides its content" */
+    /** @scenario "An event keeps only the attributes that carry no content" */
     it("reads every event as captured", () => {
       expect(detailAs({ type: "tool", name: "claude_code.tool" }, allVisible)).toEqual(SPAN_EVENTS);
     });
@@ -520,27 +543,12 @@ const MEDIA_ROW = {
 describe("given a list row or header that references an image a tool returned", () => {
   describe("when a viewer who cannot see tool calls reads it", () => {
     /** @scenario "Media returned by a tool is not referenced" */
-    it("leaves the tool's image out of the parsed refs and the reserved attribute", () => {
+    it("leaves out every image, since the row shows none of its content", () => {
       const out = redactV2Content(MEDIA_ROW, toolsOnlyRestricted, contentPrivacy);
 
-      expect(out.inputMediaRefs).toEqual([USER_IMAGE]);
-      expect(out.attributes).toEqual({
-        "langwatch.reserved.media_refs.input": JSON.stringify([USER_IMAGE]),
-        "service.name": "support",
-      });
-    });
-
-    /** @scenario "Media returned by a tool is not referenced" */
-    it("leaves out every image when the shown text holds no address", () => {
-      const out = redactV2Content(
-        { ...MEDIA_ROW, input: "What is on this statement?" },
-        toolsOnlyRestricted,
-        contentPrivacy,
-      );
-
+      expect(out.input).toBe(PLACEHOLDER);
       expect(out.inputMediaRefs).toBeUndefined();
       expect(out.attributes).toEqual({ "service.name": "support" });
-      expect(out.input).toBe("What is on this statement?");
     });
   });
 

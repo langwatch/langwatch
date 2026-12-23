@@ -1,13 +1,12 @@
 /**
- * Attributes that may repeat a tool's error, a trace's metadata, and the light summary row's
- * answer to which spans are tool calls. @see modules/trace/specs/trace-viewer-protection.feature
+ * Attributes that may repeat a tool's error, a trace's metadata, and the keys a facet or filter
+ * may read. @see modules/trace/specs/trace-viewer-protection.feature
  */
 import {
   baseSpanSchema,
   type CategoryVisibility,
   type Protections,
   type Span,
-  type SpanSummaryRow,
   type Trace,
 } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
@@ -16,7 +15,6 @@ import {
   applyTraceProtections,
   createSpanAttributeRedactor,
   mayReadAttributeKey,
-  toolCallEventSpanIds,
 } from "../trace-read-redaction.rules.ts";
 
 const SECRET = "acct 4471 missing";
@@ -68,24 +66,24 @@ describe("given a span above a failed tool that records its error in status attr
   };
 
   describe("when a viewer who cannot see tool calls opens the trace", () => {
-    /** @scenario "A tool's error repeated by the spans above it is hidden" */
+    /** @scenario "A failed span's error text is hidden whatever its type" */
     it("hides the text and keeps the status code", () => {
       expect(paramsRead(captured, viewerWith(hidden))).toEqual({
         error: P,
-        status: { message: P },
-        span: { error: { message: P } },
+        status: P,
+        span: { error: P },
         otel: { status_code: "ERROR", status_description: P },
       });
     });
 
-    /** @scenario "A tool's error repeated by the spans above it is hidden" */
-    it.each([true, false, 500, "true"])("keeps an error attribute that is only %s", (error) => {
-      expect(paramsRead({ error }, viewerWith(hidden))).toEqual({ error });
+    /** @scenario "A failed span's error text is hidden whatever its type" */
+    it.each([true, false, 500, "true"])("hides an error attribute that is only %s too", (error) => {
+      expect(paramsRead({ error }, viewerWith(hidden))).toEqual({ error: P });
     });
   });
 
   describe("when a viewer who can see tool calls opens the trace", () => {
-    /** @scenario "A tool's error repeated by the spans above it is hidden" */
+    /** @scenario "A failed span's error text is hidden whatever its type" */
     it("reads them as captured", () => {
       expect(paramsRead(captured, viewerWith(visible))).toEqual(captured);
     });
@@ -104,13 +102,10 @@ describe("given a trace whose metadata holds a tool's arguments and error text",
 
   describe("when it is read over REST by a viewer who cannot see tool calls", () => {
     /** @scenario "Tool content in a trace's metadata is hidden over REST" */
-    it("hides them and keeps the rest", () => {
+    it("hides them and every custom field, names too, keeping whose trace it is", () => {
       expect(applyTraceProtections(captured, viewerWith(hidden)).metadata).toEqual({
         user_id: "ana",
-        plan: "pro",
-        tool_input: P,
-        error: P,
-        history: JSON.stringify([{ role: "tool", tool_call_id: "call_1", content: P }]),
+        "[REDACTED]": P,
       });
     });
   });
@@ -137,79 +132,6 @@ describe("given a trace whose metadata holds a tool's arguments and error text",
   });
 });
 
-function summaryRow(row: Partial<SpanSummaryRow> & Pick<SpanSummaryRow, "spanId">): SpanSummaryRow {
-  return {
-    parentSpanId: null,
-    spanName: "step",
-    durationMs: 1,
-    statusCode: 1,
-    spanType: "span",
-    toolName: null,
-    requestId: null,
-    querySource: null,
-    toolUseId: null,
-    model: null,
-    cost: null,
-    inputTokens: null,
-    outputTokens: null,
-    cacheReadTokens: null,
-    cacheCreationTokens: null,
-    startTimeMs: 0,
-    updatedAtMs: 0,
-    ...row,
-  };
-}
-
-describe("given the light summary rows of a trace's spans", () => {
-  const rows = [
-    summaryRow({ spanId: "typed", spanType: "tool" }),
-    summaryRow({ spanId: "linked", carriesToolCall: true }),
-    summaryRow({ spanId: "ordinary", carriesToolCall: false }),
-  ];
-
-  /** @scenario "The span summary and the span detail agree on which spans are tool calls" */
-  it("counts a span its attributes tie to a tool call, and one with no row, as a tool's", () => {
-    const events = ["typed", "linked", "ordinary", "unread"].map((spanId) => ({ spanId }));
-
-    expect([...toolCallEventSpanIds({ events, rows })]).toEqual(["typed", "linked", "unread"]);
-  });
-});
-
-describe("given a braided trace where two projects' spans share one id", () => {
-  const readerSpan = { spanId: "shared" };
-  const ownerSpan = { spanId: "shared", ownerProjectId: "proj_specialists" };
-  const events = [readerSpan, ownerSpan];
-
-  /** @scenario "A span id two projects share counts as a tool call when either span is one" */
-  it.each([
-    { side: "owner", readerType: "llm", ownerType: "tool" },
-    { side: "reader", readerType: "tool", ownerType: "llm" },
-  ])("counts the id as a tool's when only the $side's span is one", ({ readerType, ownerType }) => {
-    const rows = [
-      summaryRow({ ...readerSpan, spanType: readerType }),
-      summaryRow({ ...ownerSpan, spanType: ownerType }),
-    ];
-
-    expect([...toolCallEventSpanIds({ events, rows })]).toEqual(["shared"]);
-    expect([...toolCallEventSpanIds({ events, rows: rows.toReversed() })]).toEqual(["shared"]);
-  });
-
-  /** @scenario "A span id two projects share counts as a tool call when either span is one" */
-  it("does not count the id as a tool's when neither span is one", () => {
-    const rows = [summaryRow(readerSpan), summaryRow(ownerSpan)];
-
-    expect([...toolCallEventSpanIds({ events, rows })]).toEqual([]);
-  });
-
-  /** @scenario "A span id two projects share counts as a tool call when either span is one" */
-  it("counts the id as a tool's when an event's own span was not read", () => {
-    const rows = [summaryRow(readerSpan)];
-
-    expect([...toolCallEventSpanIds({ events, rows })]).toEqual(["shared"]);
-    expect([...toolCallEventSpanIds({ events: [readerSpan], rows })]).toEqual([]);
-  });
-});
-
 describe("given the attributes holding a trace's media references", () => {
   const mediaRefKeys = [
     "langwatch.reserved.media_refs.input",
@@ -231,10 +153,10 @@ describe("given the attributes holding a trace's media references", () => {
 });
 
 describe("given one read's protections asked about span after span", () => {
-  const redactorFor = (protections: Protections, isToolCall: boolean) =>
-    createSpanAttributeRedactor({ protections, isToolCall, mayRepeatToolError: true });
+  const redactorFor = (protections: Protections, showsMessages: boolean) =>
+    createSpanAttributeRedactor({ protections, showsMessages });
 
-  /** @scenario "A tool span keeps only the attributes that carry no content" */
+  /** @scenario "A span keeps only the attributes that carry no content" */
   it("builds each redactor once, and never shares one between viewers", () => {
     const dave = viewerWith(hidden);
 

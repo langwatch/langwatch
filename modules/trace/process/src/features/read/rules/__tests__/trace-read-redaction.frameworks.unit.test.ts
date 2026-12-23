@@ -53,6 +53,9 @@ const DSPY_SECTIONS = [
   "[[ ## completed ## ]]",
 ].join("\n\n");
 
+/** What stands in for an item of no known shape beside others that are shown. */
+const HIDDEN_ITEM = { role: "unknown", content: P };
+
 /** Each framework, the attributes its span holds, and what the reader outside still sees. */
 const FRAMEWORKS: [string, Record<string, unknown>, Record<string, unknown>][] = [
   [
@@ -68,33 +71,9 @@ const FRAMEWORKS: [string, Record<string, unknown>, Record<string, unknown>][] =
         next_tool_args: { q: SECRET },
       },
     },
-    {
-      state: {
-        trajectory: {
-          thought_0: "I should search.",
-          tool_name_0: "search",
-          tool_args_0: P,
-          observation_0: P,
-        },
-        next_tool_args: P,
-      },
-    },
+    { state: P },
   ],
-  [
-    "a DSPy ReAct prompt's sections",
-    { prompt: DSPY_SECTIONS },
-    {
-      prompt: [
-        "[[ ## thought_0 ## ]]\nI should search.",
-        "[[ ## tool_name_0 ## ]]\nsearch",
-        `[[ ## tool_args_0 ## ]]\n${P}`,
-        `[[ ## observation_0 ## ]]\n${P}`,
-        "[[ ## next_tool_name ## ]]\nsearch",
-        `[[ ## next_tool_args ## ]]\n${P}`,
-        "[[ ## completed ## ]]",
-      ].join("\n\n"),
-    },
-  ],
+  ["a DSPy ReAct prompt's sections", { prompt: DSPY_SECTIONS }, { prompt: P }],
   [
     "Pydantic AI's request parameters",
     {
@@ -112,14 +91,14 @@ const FRAMEWORKS: [string, Record<string, unknown>, Record<string, unknown>][] =
         function_tools: [{ name: "search", description: P, parameters_json_schema: P }],
         output_tools: [{ name: "answer", description: P }],
         builtin_tools: [{ name: "web_search", user_location: P }],
-        allow_text_output: true,
+        allow_text_output: P,
       }),
     },
   ],
   [
     "a LlamaIndex tool selection",
     { selection: { tool_name: "search", tool_kwargs: { q: SECRET }, tool_id: "call_1" } },
-    { selection: { tool_name: "search", tool_kwargs: P, tool_id: "call_1" } },
+    { selection: P },
   ],
   [
     "a LangChain agent action",
@@ -132,26 +111,14 @@ const FRAMEWORKS: [string, Record<string, unknown>, Record<string, unknown>][] =
         message_log: [{ type: "AIMessageChunk", content: SECRET }],
       },
     },
-    {
-      step: {
-        tool: "search",
-        tool_input: P,
-        log: P,
-        type: "AgentActionMessageLog",
-        message_log: P,
-      },
-    },
+    { step: P },
   ],
   [
     "the calls smolagents prints",
     {
       message: `Searching.\nCalling tools:\n[{'id': 'call_1', 'type': 'function', 'function': {'name': 'search', 'arguments': {'q': '${SECRET}'}}}]\nDone.`,
     },
-    {
-      message: `Searching.\nCalling tools:\n${JSON.stringify([
-        { id: "call_1", type: "function", function: { name: "search", arguments: P } },
-      ])}\nDone.`,
-    },
+    { message: P },
   ],
   [
     "the Claude Agent SDK's content blocks",
@@ -166,11 +133,7 @@ const FRAMEWORKS: [string, Record<string, unknown>, Record<string, unknown>][] =
     },
     {
       reply: {
-        content: [
-          { text: "Checking." },
-          { id: "toolu_1", name: "search", input: P },
-          { tool_use_id: "toolu_1", content: P },
-        ],
+        content: [HIDDEN_ITEM, HIDDEN_ITEM, { tool_use_id: "toolu_1", content: P }],
       },
     },
   ],
@@ -187,7 +150,7 @@ const FRAMEWORKS: [string, Record<string, unknown>, Record<string, unknown>][] =
         ToolResultBlock: { tool_use_id: "toolu_1", content: P, is_error: null },
       }),
       reply: JSON.stringify([
-        { TextBlock: { text: "Checking." } },
+        HIDDEN_ITEM,
         { ToolUseBlock: { id: "toolu_1", name: "search", input: P } },
       ]),
     },
@@ -205,7 +168,7 @@ const FRAMEWORKS: [string, Record<string, unknown>, Record<string, unknown>][] =
 
 describe.each(FRAMEWORKS)("given a span that recorded %s", (_framework, captured, shown) => {
   /** @scenario "A supported framework's tool calls are hidden" */
-  it("hides everything but the tool's identity from a viewer who cannot see tool calls", () => {
+  it("hides everything but a recognised call's identity from a viewer who cannot see them", () => {
     const { params } = read(spanWith(captured), viewerWith(hidden));
 
     expect(params).toEqual(shown);
@@ -229,6 +192,10 @@ describe.each(FRAMEWORKS)("given a span that recorded %s", (_framework, captured
   });
 });
 
+/** The most that is ever shown of a value: what a text already known to be one keeps. */
+const inText = (value: unknown): unknown =>
+  hideToolTurns({ value, placeholder: P, place: "words" });
+
 describe("given a tool call a framework printed where it cannot be read back", () => {
   /** @scenario "A supported framework's tool calls are hidden" */
   it.each([
@@ -240,7 +207,7 @@ describe("given a tool call a framework printed where it cannot be read back", (
     ["a cut-short definition list", `{"function_tools":[{"name":"search","description":"${SECRET}`],
     ["a trajectory printed as a dict", `{'tool_name_0': 'x', 'tool_args_0': {'q': '${SECRET}'}}`],
   ])("hides %s", (_shape, text) => {
-    expect(hideToolTurns(text, P)).not.toContain(SECRET);
+    expect(inText(text)).not.toContain(SECRET);
   });
 });
 
@@ -255,9 +222,15 @@ describe("given content that shares a word with a framework's tool call", () => 
     ],
     ["a workflow step", { id: "step-1", name: "Refund", input: "order 5" }],
     ["a tool named without its input", { tool: "hammer", log: "Used on Monday" }],
-    ["prose about calling tools", "Calling tools: [see the docs](https://example.com)"],
-  ])("keeps %s", (_shape, value) => {
-    expect(hideToolTurns(value, P)).toEqual(value);
+  ])("hides %s, as nothing tells it from a call's", (_shape, value) => {
+    expect(inText(value)).toBe(P);
+  });
+
+  /** @scenario "A supported framework's tool calls are hidden" */
+  it("keeps prose about calling tools", () => {
+    const prose = "Calling tools: [see the docs](https://example.com)";
+
+    expect(inText(prose)).toBe(prose);
   });
 });
 

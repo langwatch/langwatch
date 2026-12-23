@@ -379,7 +379,6 @@ export class LegacyTraceMappingService {
         ...(recomputedOutput !== null ? { output: { value: recomputedOutput.text } } : {}),
       },
       protections,
-      { rootSpanType: summary.rootSpanType },
     );
   }
 

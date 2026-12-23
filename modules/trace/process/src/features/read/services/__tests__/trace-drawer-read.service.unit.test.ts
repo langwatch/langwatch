@@ -8,24 +8,20 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
+  type OwnedSpan,
   type Protections,
-  type SpanSummaryRow,
+  RESERVED_INPUT_MEDIA_REFS,
   type SpanTreeNode,
   type TraceApi,
   TraceWithheldOverPlanError,
 } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
-import type { TracesSpanReader } from "#app/trace.app";
-
 import { ownProof } from "../../../../__tests__/support/authorization-proofs.fixture.ts";
+import { createInitState } from "../../../../eventing/__tests__/trace-summary-test.fixtures.ts";
+import { MAX_DERIVATION_SPANS } from "../../../../repositories/span-storage.repository.ts";
 import { traceReadMapperPorts } from "../../../../rules/trace-read-mapper-ports.rules.ts";
-import { MAX_DERIVATION_SPANS } from "../../../../rules/trace-span-read-limits.rules.ts";
 import { MemoryNullTraceBraidReadsRepository } from "../../../braid/repositories/memory/memory.null-trace-braid-reads.repository.ts";
-import {
-  TraceBraidAuditedSpanReadService,
-  type TraceSpanTreeReads,
-} from "../../../braid/services/trace-braid-audited-span-read.service.ts";
 import { TraceBraidDetailService } from "../trace-braid-detail.service.ts";
 import { TraceBraidedTotalsService } from "../trace-braided-totals.service.ts";
 import { TraceDrawerReadService } from "../trace-drawer-read.service.ts";
@@ -57,32 +53,43 @@ function treeNode(node: Pick<SpanTreeNode, "spanId" | "cost" | "ownerProjectId">
   };
 }
 
-function summaryRow(row: Pick<SpanSummaryRow, "spanId" | "spanType">): SpanSummaryRow {
-  return {
-    parentSpanId: null,
-    spanName: "step",
-    durationMs: 1,
-    statusCode: 1,
-    toolName: null,
-    requestId: null,
-    querySource: null,
-    toolUseId: null,
-    model: null,
-    cost: null,
-    inputTokens: null,
-    outputTokens: null,
-    cacheReadTokens: null,
-    cacheCreationTokens: null,
-    startTimeMs: 0,
-    updatedAtMs: 0,
-    ...row,
-  };
-}
-
 const treeNodes = [
   treeNode({ spanId: "reader-span", cost: 0.5 }),
   treeNode({ spanId: "owner-span", cost: 0.25, ownerProjectId: OWNER }),
 ];
+
+const QUESTION = "How long do refunds take?";
+const ANSWER = "Refunds take five days.";
+const STORED_IMAGE = JSON.stringify([{ kind: "image", url: "/api/files/project/image-1" }]);
+
+function step(
+  fields: Pick<OwnedSpan, "input" | "output" | "ownerProjectId"> & { type?: "llm" | "tool" },
+): OwnedSpan {
+  return {
+    span_id: "step-1",
+    trace_id: "trace-1",
+    type: "llm",
+    timestamps: { started_at: 1_000, finished_at: 1_010 },
+    ...fields,
+  };
+}
+
+const chatStep = step({
+  input: { type: "chat_messages", value: [{ role: "user", content: QUESTION }] },
+  output: { type: "chat_messages", value: [{ role: "assistant", content: ANSWER }] },
+});
+
+function summaryOf({ output = ANSWER }: { output?: string }) {
+  return {
+    ...createInitState(),
+    tenantId: READER,
+    traceId: "trace-1",
+    occurredAt: 1_000,
+    computedInput: QUESTION,
+    computedOutput: output,
+    attributes: { [RESERVED_INPUT_MEDIA_REFS]: STORED_IMAGE },
+  };
+}
 
 function drawer({ reader = readerSees, owner = ownerHides } = {}) {
   const reads = {
@@ -98,6 +105,7 @@ function drawer({ reader = readerSees, owner = ownerHides } = {}) {
       nextCursor: null,
     })),
     readSpanTreeDelta: vi.fn<TraceApi["readSpanTreeDelta"]>(async () => treeNodes),
+    readTraceSummary: vi.fn<TraceApi["readTraceSummary"]>(async () => summaryOf({})),
     readSpans: vi.fn<TraceApi["readSpans"]>(async () => []),
     enrichSpansFromCodingAgentLogs: vi.fn<TraceApi["enrichSpansFromCodingAgentLogs"]>(
       async ({ spans }) => spans,
@@ -138,7 +146,6 @@ function drawer({ reader = readerSees, owner = ownerHides } = {}) {
       },
     ]),
   };
-  const storedSpanRows = vi.fn<TracesSpanReader["getSpanSummaryByTraceId"]>(async () => []);
   const braids = TraceBraidDetailService.create({
     directory: {
       authz: createApiFixture<AuthzApi>({}, "authz"),
@@ -149,15 +156,6 @@ function drawer({ reader = readerSees, owner = ownerHides } = {}) {
     },
   });
   const service = TraceDrawerReadService.create({
-    toolCalls: TraceBraidAuditedSpanReadService.create({
-      spans: createApiFixture<TracesSpanReader>(
-        { getSpanSummaryByTraceId: storedSpanRows },
-        "spans",
-      ),
-      tree: createApiFixture<TraceSpanTreeReads>({}, "tree"),
-      braids: MemoryNullTraceBraidReadsRepository.create(),
-      audit: braids,
-    }),
     reads: createApiFixture<Parameters<typeof TraceDrawerReadService.create>[0]["reads"]>(
       reads,
       "reads",
@@ -175,7 +173,7 @@ function drawer({ reader = readerSees, owner = ownerHides } = {}) {
     traceId: "trace-1",
     viewerUserId: "user_ana",
   };
-  return { reads, storedSpanRows, service, view };
+  return { reads, service, view };
 }
 
 describe("the drawer's views of a braided trace", () => {
@@ -196,7 +194,7 @@ describe("the drawer's views of a braided trace", () => {
     });
   });
 
-  describe("when a reader who cannot see tool calls opens the timeline of a tool span", () => {
+  describe("when a reader opens a trace that may hold a tool call", () => {
     const visible = { canSee: true, restrictVisibleTo: null };
     const withTools = (canSee: boolean): Protections => ({
       ...readerSees,
@@ -209,108 +207,155 @@ describe("the drawer's views of a braided trace", () => {
       },
     });
 
-    /** @scenario "Every event of a tool span hides its content" */
-    it("hides an ordinary event on the tool span and keeps another span's", async () => {
-      const { reads, storedSpanRows, service, view } = drawer({ reader: withTools(false) });
-      reads.readTraceEvents.mockResolvedValueOnce([
-        { spanId: "tool-span", timestamp: 1, name: "log", attributes: { message: "acct 4471" } },
-        { spanId: "llm-span", timestamp: 2, name: "log", attributes: { message: "asked" } },
-      ]);
-      storedSpanRows.mockResolvedValueOnce([
-        summaryRow({ spanId: "tool-span", spanType: "tool" }),
-        summaryRow({ spanId: "llm-span", spanType: "llm" }),
-      ]);
-
-      const events = await service.traceEvents(view);
-
-      expect(events.map((event) => event.attributes.message)).toEqual([
-        "[REDACTED] (visible to Admins)",
-        "asked",
-      ]);
-    });
-
-    /** @scenario "An event whose span was not read counts as a tool call's" */
-    it("hides an event whose span is not among the rows read", async () => {
-      const { reads, storedSpanRows, service, view } = drawer({ reader: withTools(false) });
-      reads.readTraceEvents.mockResolvedValueOnce([
-        { spanId: "beyond-limit", timestamp: 1, name: "log", attributes: { message: "acct 4471" } },
-        { spanId: "llm-span", timestamp: 2, name: "log", attributes: { message: "asked" } },
-      ]);
-      storedSpanRows.mockResolvedValueOnce([summaryRow({ spanId: "llm-span", spanType: "llm" })]);
-
-      const events = await service.traceEvents(view);
-
-      expect(events.map((event) => event.attributes.message)).toEqual([
-        "[REDACTED] (visible to Admins)",
-        "asked",
-      ]);
-    });
-
-    /** @scenario "Every event of a tool span hides its content" */
-    it("shows a reader who can see tool calls the event without reading the span types", async () => {
-      const { reads, storedSpanRows, service, view } = drawer({ reader: withTools(true) });
-      reads.readTraceEvents.mockResolvedValueOnce([
-        { spanId: "tool-span", timestamp: 1, name: "log", attributes: { message: "acct 4471" } },
-      ]);
-
-      const events = await service.traceEvents(view);
-
-      expect(events[0]?.attributes.message).toBe("acct 4471");
-      expect(storedSpanRows).not.toHaveBeenCalled();
-    });
-
-    /** @scenario "A tool's error repeated by the spans above it is hidden" */
+    /** @scenario "An event keeps only the attributes that carry no content" */
     it.each([
-      [
-        "hides a span's error on a page that is not the whole trace",
-        2,
-        "[REDACTED] (visible to Admins)",
-      ],
-      ["keeps a span's error when the page is the whole trace, with no tool call", 1, "timed out"],
-    ])("%s", async (_case, total, message) => {
+      ["hides", false, "[REDACTED] (visible to Admins)"],
+      ["shows a tools viewer", true, "acct 4471"],
+    ])("%s every span's event without reading the spans", async (_does, canSee, message) => {
+      const { reads, service, view } = drawer({ reader: withTools(canSee) });
+      reads.readTraceEvents.mockResolvedValueOnce([
+        { spanId: "tool-span", timestamp: 1, name: "log", attributes: { message: "acct 4471" } },
+        { spanId: "llm-span", timestamp: 2, name: "log", attributes: { message: "acct 4471" } },
+      ]);
+
+      const events = await service.traceEvents(view);
+
+      expect(events.map((event) => event.attributes.message)).toEqual([message, message]);
+      expect(reads.readSpans).not.toHaveBeenCalled();
+      expect(reads.readSpanSummaries).not.toHaveBeenCalled();
+    });
+
+    const PLACEHOLDER = "[REDACTED] (visible to Admins)";
+
+    /** @scenario "An opened trace shows its input and output where one of its steps still shows the same text" */
+    it("shows an outsider the header's question and answer a chat step shows, from one read", async () => {
       const { reads, service, view } = drawer({ reader: withTools(false) });
-      reads.readSpansPage.mockResolvedValueOnce({
-        spans: [
-          {
-            span_id: "llm-span",
-            trace_id: "trace-1",
-            type: "llm",
-            timestamps: { started_at: 1, finished_at: 2 },
-            error: { has_error: true, message: "timed out", stacktrace: [] },
-          },
-        ],
-        total,
+      reads.readSpans.mockResolvedValueOnce([chatStep]);
+
+      const header = await service.header(view);
+
+      expect(header).toMatchObject({
+        input: QUESTION,
+        output: ANSWER,
+        inputRedacted: false,
+        outputRedacted: false,
       });
+      expect(reads.readSpans).toHaveBeenCalledTimes(1);
+    });
+
+    /** @scenario "An opened trace shows its input and output where one of its steps still shows the same text" */
+    it("leaves out the image sent with a question it shows", async () => {
+      const { reads, service, view } = drawer({ reader: withTools(false) });
+      reads.readSpans.mockResolvedValueOnce([chatStep]);
+
+      const header = await service.header(view);
+
+      expect(header.input).toBe(QUESTION);
+      expect(header.attributes).not.toHaveProperty([RESERVED_INPUT_MEDIA_REFS]);
+    });
+
+    /** @scenario "An opened trace's text that none of its steps shows stays hidden" */
+    it.each<[string, string, OwnedSpan[]]>([
+      [
+        "only a tool returned",
+        "acct 4471",
+        [chatStep, step({ type: "tool", output: { type: "text", value: "acct 4471" } })],
+      ],
+      [
+        "only another project's step shows",
+        "acct 4471",
+        [chatStep, step({ output: { type: "text", value: "acct 4471" }, ownerProjectId: OWNER })],
+      ],
+      ["is a bare number", "4471", [chatStep, step({ output: { type: "text", value: "4471" } })]],
+      [
+        "is JSON",
+        '{"account":"4471"}',
+        [chatStep, step({ output: { type: "json", value: { account: "4471" } } })],
+      ],
+    ])("hides an answer that %s and still shows the question", async (_why, output, spans) => {
+      const { reads, service, view } = drawer({ reader: withTools(false) });
+      reads.readTraceSummary.mockResolvedValueOnce(summaryOf({ output }));
+      reads.readSpans.mockResolvedValueOnce(spans);
+
+      const header = await service.header(view);
+
+      expect(header).toMatchObject({
+        input: QUESTION,
+        output: PLACEHOLDER,
+        outputRedacted: true,
+        outputVisibleTo: "Admins",
+      });
+    });
+
+    /** @scenario "An opened trace's text that none of its steps shows stays hidden" */
+    it("hides both when the spans cannot be read or may be cut short", async () => {
+      const { reads, service, view } = drawer({ reader: withTools(false) });
+      reads.readSpans
+        .mockRejectedValueOnce(new Error("store unavailable"))
+        .mockResolvedValueOnce(Array.from({ length: MAX_DERIVATION_SPANS }, () => chatStep));
+
+      const unread = await service.header(view);
+      const cutShort = await service.header(view);
+
+      for (const header of [unread, cutShort]) {
+        expect(header).toMatchObject({ input: PLACEHOLDER, output: PLACEHOLDER });
+      }
+    });
+
+    /** @scenario "An opened trace keeps a hidden input or output category hidden" */
+    it("shows the answer alone to an outsider the input is hidden from as well", async () => {
+      const { reads, service, view } = drawer({
+        reader: { ...withTools(false), canSeeCapturedInput: false },
+      });
+      reads.readSpans.mockResolvedValueOnce([chatStep]);
+
+      const header = await service.header(view);
+
+      expect(header).toMatchObject({ input: null, inputRedacted: true, output: ANSWER });
+    });
+
+    /** @scenario "Opening a trace reads no spans for a viewer who can see tool calls" */
+    it.each<[string, Protections]>([
+      ["a tools viewer", withTools(true)],
+      ["anyone on a project without a rule", { ...readerSees, canSeeCapturedOutput: true }],
+    ])("shows %s the header as captured without reading the spans", async (_who, reader) => {
+      const { reads, service, view } = drawer({ reader });
+
+      const header = await service.header(view);
+
+      expect(header).toMatchObject({
+        input: QUESTION,
+        output: ANSWER,
+        inputRedacted: false,
+        outputRedacted: false,
+        attributes: { [RESERVED_INPUT_MEDIA_REFS]: STORED_IMAGE },
+      });
+      expect(reads.readSpans).not.toHaveBeenCalled();
+    });
+
+    const failedSpan = {
+      span_id: "llm-span",
+      trace_id: "trace-1",
+      type: "llm" as const,
+      timestamps: { started_at: 1, finished_at: 2 },
+      error: { has_error: true as const, message: "timed out", stacktrace: [] },
+    };
+
+    /** @scenario "A failed span's error text is hidden whatever its type" */
+    it.each([
+      ["hides", false, "[REDACTED] (visible to Admins)"],
+      ["shows a tools viewer", true, "timed out"],
+    ])("%s a span's error text on a page and in the full read", async (_does, canSee, message) => {
+      const { reads, service, view } = drawer({ reader: withTools(canSee) });
+      reads.readSpansPage.mockResolvedValueOnce({ spans: [failedSpan], total: 1 });
+      reads.readSpans.mockResolvedValueOnce([failedSpan]);
 
       const page = await service.spansPage({ ...view, limit: 1, offset: 0 });
+      const [full] = await service.spansFull(view);
 
       expect(page.spans[0]?.error?.message).toBe(message);
+      expect(full?.error?.message).toBe(message);
     });
-
-    /** @scenario "A tool's error repeated by the spans above it is hidden" */
-    it.each([
-      ["hides", "a full read", MAX_DERIVATION_SPANS, false, "[REDACTED] (visible to Admins)"],
-      ["keeps", "a read below its limit", MAX_DERIVATION_SPANS - 1, false, "timed out"],
-      ["shows a tools viewer", "a full read", MAX_DERIVATION_SPANS, true, "timed out"],
-    ])(
-      "%s the parent's error text when %s returned no tool span",
-      async (_does, _read, count, canSeeToolCalls, message) => {
-        const { reads, service, view } = drawer({ reader: withTools(canSeeToolCalls) });
-        reads.readSpans.mockResolvedValueOnce(
-          Array.from({ length: count }, (_, index) => ({
-            span_id: `span-${index}`,
-            trace_id: "trace-1",
-            type: "span" as const,
-            timestamps: { started_at: index, finished_at: index + 1 },
-            error: { has_error: true as const, message: "timed out", stacktrace: [] },
-          })),
-        );
-
-        const [parent] = await service.spansFull(view);
-
-        expect(parent?.error?.message).toBe(message);
-      },
-    );
   });
 
   describe("when the span tree prices a braided span", () => {

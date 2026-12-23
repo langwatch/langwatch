@@ -227,6 +227,7 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
     Then the caller holds the input and output gates but not the tools gate
     And a column carrying tool-call content is withheld while captured input stays readable
     And a function or column that mixes tool calls with other content is withheld until tool calls are visible
+    And a trace correction's patch is withheld until input, output and tool calls are all visible
     And the trace reads behind app functions are told every content category, tool calls included
     And a caller whose protections name no content categories holds the tools gate, as span reads do
     And a protections read that fails names the tools category hidden

@@ -409,7 +409,7 @@ function llmSpanWithProviderToolTurns(): Span {
 
 describe("given dave cannot see tool calls recorded in other providers' shapes", () => {
   describe("when dave opens the trace", () => {
-    /** @scenario "A tool turn of an unrecognised shape is hidden except its name and id" */
+    /** @scenario "A recognised tool turn keeps only its type, name and id" */
     it("hides every argument and result field, keeping only names and ids", () => {
       const llm = spanById(
         applyTraceProtections(
@@ -432,10 +432,10 @@ describe("given dave cannot see tool calls recorded in other providers' shapes",
           content: [{ type: "tool_result", tool_use_id: "tu_1", content: PLACEHOLDER }],
         },
         {
-          role: "model",
+          role: PLACEHOLDER,
           parts: [
             { functionCall: { name: "lookup_balance", args: PLACEHOLDER } },
-            { functionResponse: { name: "lookup_balance", response: PLACEHOLDER } },
+            { role: "unknown", content: PLACEHOLDER },
           ],
         },
         {
@@ -489,7 +489,7 @@ describe("given dave cannot see tool calls on a trace whose root span is a tool 
 
 describe("given dave cannot see tool calls and a tool turn's role is capitalised", () => {
   describe("when dave opens the trace", () => {
-    /** @scenario "A tool turn of an unrecognised shape is hidden except its name and id" */
+    /** @scenario "A recognised tool turn keeps only its type, name and id" */
     it("still hides the tool result", () => {
       // wrong-typed input: a capitalised role the message schema does not list
       const llm = {
@@ -511,7 +511,7 @@ describe("given dave cannot see tool calls and the user typed what the tool was 
     ["a weather tool", { city: "San Francisco" }, "What is the weather in San Francisco?"],
   ])("when %s was called with the user's words", (_tool, args, userText) => {
     /** @scenario "A user's own words are not hidden because a tool was asked the same thing" */
-    it("keeps the user's input and the trace output visible", () => {
+    it("keeps the user's input and the model's answer visible", () => {
       const childTool = {
         ...toolCallSpan(),
         parent_id: "llm-span",
@@ -521,6 +521,10 @@ describe("given dave cannot see tool calls and the user typed what the tool was 
       const llm = {
         ...llmSpan(),
         input: { type: "chat_messages", value: [{ role: "user", content: userText }] },
+        output: {
+          type: "chat_messages",
+          value: [{ role: "assistant", content: "Refunds are accepted within 30 days." }],
+        },
       } as Span;
       const result = applyTraceProtections(
         {
@@ -536,6 +540,44 @@ describe("given dave cannot see tool calls and the user typed what the tool was 
       expect(spanById(result, "llm-span")?.input?.value).toEqual([
         { role: "user", content: userText },
       ]);
+    });
+  });
+});
+
+describe("given dave cannot see tool calls and a trace's text is shown by one of its spans", () => {
+  const traceSaying = (text: string): Trace => ({
+    ...trace([{ ...toolCallSpan(), parent_id: "llm-span" } as Span, llmSpan()]),
+    input: { value: text },
+    output: { value: text },
+  });
+
+  describe("when dave opens the trace with its spans", () => {
+    /** @scenario "A trace's own text is shown only where one of its spans still shows it" */
+    it.each([
+      ["keeps a text a message still shows", "What is my balance?", "What is my balance?"],
+      ["hides a text only the tool returned", TOOL_RESULT, PLACEHOLDER],
+      ["hides a text no span shows", "Balance: 9120", PLACEHOLDER],
+    ])("%s", (_does, text, shown) => {
+      const result = applyTraceProtections(
+        traceSaying(text),
+        protectionsFor({ tools: hiddenFromDave }),
+      );
+
+      expect(result.input).toEqual({ value: shown });
+      expect(result.output).toEqual({ value: shown });
+    });
+  });
+
+  describe("when dave reads the trace without its spans", () => {
+    /** @scenario "A trace's own text is shown only where one of its spans still shows it" */
+    it("hides both sides", () => {
+      const result = applyTraceProtections(
+        { ...traceSaying("What is my balance?"), spans: undefined } as Trace,
+        protectionsFor({ tools: hiddenFromDave }),
+      );
+
+      expect(result.input).toEqual({ value: PLACEHOLDER });
+      expect(result.output).toEqual({ value: PLACEHOLDER });
     });
   });
 });
@@ -571,14 +613,14 @@ describe("given dave cannot see tool calls and a tool call failed", () => {
 
   describe("when the trace has no tool call and a model call failed", () => {
     /** @scenario "A failed tool call's error text is hidden on the span and on the trace" */
-    it("keeps the error text", () => {
+    it("hides the error text all the same", () => {
       const failedLlm = {
         ...llmSpan(),
         error: { has_error: true, message: "upstream timeout", stacktrace: [] },
       } as Span;
       const result = applyTraceProtections(failedTrace([failedLlm]), toolsHidden);
 
-      expect(result.error?.message).toBe("upstream timeout");
+      expect(result.error).toEqual({ has_error: true, message: PLACEHOLDER, stacktrace: [] });
     });
   });
 
@@ -670,7 +712,7 @@ describe("given a tool span whose arguments sit under keys that do not name a to
   const toolsHidden = protectionsFor({ tools: hiddenFromDave });
 
   describe("when dave, who cannot see tool calls, opens the trace", () => {
-    /** @scenario "A tool span keeps only the attributes that carry no content" */
+    /** @scenario "A span keeps only the attributes that carry no content" */
     it("hides every value but the ones that carry no content", () => {
       const tool = spanById(
         applyTraceProtections(trace([agentSpan(), commandToolSpan()]), toolsHidden),
@@ -682,7 +724,7 @@ describe("given a tool span whose arguments sit under keys that do not name a to
         tool_use_id: "toolu_1",
         full_command: PLACEHOLDER,
         file_path: PLACEHOLDER,
-        statement: { sql: PLACEHOLDER },
+        statement: PLACEHOLDER,
         duration_ms: 420,
         success: "true",
         result_tokens: 12,
@@ -693,7 +735,7 @@ describe("given a tool span whose arguments sit under keys that do not name a to
       });
     });
 
-    /** @scenario "A tool span keeps only the attributes that carry no content" */
+    /** @scenario "A span keeps only the attributes that carry no content" */
     it.each(["claude_code.tool.execution", "claude_code.tool.blocked_on_user"])(
       "hides the command a %s phase repeats, though it is not typed as a tool",
       (name) => {
@@ -715,22 +757,22 @@ describe("given a tool span whose arguments sit under keys that do not name a to
       },
     );
 
-    /** @scenario "A tool span keeps only the attributes that carry no content" */
-    it("keeps the custom attributes of a span that is not a tool call", () => {
+    /** @scenario "A span keeps only the attributes that carry no content" */
+    it("hides the custom attributes of a span that is not a tool call too", () => {
       const agent = spanById(
         applyTraceProtections(trace([agentSpan(), commandToolSpan()]), toolsHidden),
         "agent-span",
       );
 
       expect(agent?.params).toMatchObject({
-        full_command: "assistant --mode support",
-        release: { channel: "beta" },
+        full_command: PLACEHOLDER,
+        release: PLACEHOLDER,
       });
     });
   });
 
   describe("when a viewer who can see tool calls opens the trace", () => {
-    /** @scenario "A tool span keeps only the attributes that carry no content" */
+    /** @scenario "A span keeps only the attributes that carry no content" */
     it("reads every attribute as captured", () => {
       const tool = spanById(
         applyTraceProtections(trace([commandToolSpan()]), protectionsFor({})),
@@ -746,7 +788,7 @@ describe("given a span that repeats the error of the tool that failed under it",
   const toolsHidden = protectionsFor({ tools: hiddenFromDave });
 
   describe("when dave, who cannot see tool calls, opens the trace", () => {
-    /** @scenario "A tool's error repeated by the spans above it is hidden" */
+    /** @scenario "A failed span's error text is hidden whatever its type" */
     it("hides the error text and exception attributes, keeping that the span failed", () => {
       const agent = spanById(
         applyTraceProtections(trace([agentSpan(), commandToolSpan()]), toolsHidden),
@@ -760,13 +802,12 @@ describe("given a span that repeats the error of the tool that failed under it",
       });
     });
 
-    /** @scenario "A tool's error repeated by the spans above it is hidden" */
+    /** @scenario "A failed span's error text is hidden whatever its type" */
     it("hides the error text when the read holds only part of the trace", () => {
       const [agent] = protectSpans({
         spans: [agentSpan()],
         protections: toolsHidden,
         spanProtection: traceReadMapperPorts.spanProtection,
-        traceMayHoldToolCall: true,
       });
       const alone = traceReadMapperPorts.spanProtection.applySpanProtections({
         span: agentSpan(),
@@ -777,20 +818,20 @@ describe("given a span that repeats the error of the tool that failed under it",
       expect(JSON.stringify([agent, alone])).not.toContain("4471");
     });
 
-    /** @scenario "A tool's error repeated by the spans above it is hidden" */
-    it("keeps the error text of a trace with no tool call", () => {
+    /** @scenario "A failed span's error text is hidden whatever its type" */
+    it("hides the error text of a trace with no tool call too", () => {
       const agent = spanById(
         applyTraceProtections(trace([agentSpan(), llmSpan()]), toolsHidden),
         "agent-span",
       );
 
-      expect(agent?.error).toEqual(agentSpan().error);
-      expect(agent?.params).toEqual(agentSpan().params);
+      expect(agent?.error).toEqual({ has_error: true, message: PLACEHOLDER, stacktrace: [] });
+      expect(JSON.stringify(agent?.params)).not.toContain("4471");
     });
   });
 
   describe("when a viewer who can see tool calls opens the trace", () => {
-    /** @scenario "A tool's error repeated by the spans above it is hidden" */
+    /** @scenario "A failed span's error text is hidden whatever its type" */
     it("reads the error as captured", () => {
       const agent = spanById(
         applyTraceProtections(trace([agentSpan(), commandToolSpan()]), protectionsFor({})),
@@ -818,14 +859,17 @@ function shownRefs(metadata: Trace["metadata"], key: string): unknown {
   return JSON.parse(serialized);
 }
 
-/** Anthropic's shape: the user's own image, then a tool's image inside another user message. */
+/**
+ * The user's own image, linked in their text, then a tool's image inside another user message, as
+ * Anthropic records it. The reply holds its image as a part.
+ */
 function traceWithMedia(spans: "with spans" | "without spans" = "with spans"): Trace {
   const llm: Span = {
     ...llmSpan(),
     input: {
       type: "json",
       value: [
-        { role: "user", content: [{ type: "image_url", image_url: { url: USER_IMAGE.url } }] },
+        { role: "user", content: `What does ${USER_IMAGE.url} show?` },
         {
           role: "user",
           content: [
@@ -864,14 +908,14 @@ function traceWithMedia(spans: "with spans" | "without spans" = "with spans"): T
 describe("given a trace whose metadata references an image a tool returned", () => {
   describe("when dave, who cannot see tool calls, reads it over REST", () => {
     /** @scenario "Media returned by a tool is not referenced" */
-    it("leaves out the tool's images and keeps the ones the shown messages hold", () => {
+    it("leaves out the tool's images and image parts, keeping one the shown text links", () => {
       const { metadata } = applyTraceProtections(
         traceWithMedia(),
         protectionsFor({ tools: hiddenFromDave }),
       );
 
       expect(shownRefs(metadata, INPUT_REFS)).toEqual([USER_IMAGE]);
-      expect(shownRefs(metadata, OUTPUT_REFS)).toEqual([REPLY_IMAGE]);
+      expect(metadata).not.toHaveProperty([OUTPUT_REFS]);
       expect(metadata.user_id).toBe("ana");
     });
 

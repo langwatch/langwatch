@@ -579,6 +579,7 @@ import {
   readPiiIncompleteFromParams,
   findTruncatedAttributesInParams,
   mapLegacySpanSummaryToTreeNode,
+  redactSpanDetail,
   redactV2Content,
   toConversationContextTurn,
 } from "../rules/trace-read-mappers.rules.ts";
@@ -1886,7 +1887,6 @@ export class TraceModule implements TraceApi, CollectorApp {
     });
     this.#drawer = TraceDrawerReadService.create({
       reads: this,
-      toolCalls: this.#spanReads,
       braids: this.#braidDetail,
       totals: this.#braidedTotals,
       mappers: traceReadMapperPorts,
@@ -2485,11 +2485,11 @@ export class TraceModule implements TraceApi, CollectorApp {
       });
     }
 
-    const redactedDetail = redactV2Content(
-      spanDetail,
+    const redactedDetail = redactSpanDetail({
+      detail: spanDetail,
       protections,
-      traceReadMapperPorts.contentPrivacy,
-    );
+      contentPrivacy: traceReadMapperPorts.contentPrivacy,
+    });
     const detailParams = spanDetail.params as Record<string, unknown> | null;
     redactedDetail.contentPrivacy = buildContentPrivacy(
       protections,
@@ -3282,17 +3282,23 @@ export class TraceModule implements TraceApi, CollectorApp {
     /** The viewer's; under any content protection free text skips captured I/O. */
     protections?: Protections;
   }): { sql: string; params: Record<string, unknown> } | null {
+    const { protections } = input;
+    const attributes = protections && {
+      protections,
+      contentPrivacy: traceReadMapperPorts.contentPrivacy,
+      derivedPrefixes: traceDerivedAttrPrefixes,
+    };
     return this.#queryTranslation.translateFilter({
       queryText: input.query,
       timeRange: input.timeRange,
       ...(input.evalRuns ? { evalRuns: input.evalRuns } : {}),
-      ...(input.protections
+      ...(attributes
         ? {
-            searchContent: canSearchCapturedContent(input.protections),
-            isHiddenAttribute: hiddenAttributeKeyMatcher({
-              protections: input.protections,
-              contentPrivacy: traceReadMapperPorts.contentPrivacy,
-              derivedPrefixes: traceDerivedAttrPrefixes,
+            searchContent: canSearchCapturedContent(attributes.protections),
+            isHiddenAttribute: hiddenAttributeKeyMatcher(attributes),
+            isHiddenEventAttribute: hiddenAttributeKeyMatcher({
+              ...attributes,
+              isEventAttribute: true,
             }),
           }
         : {}),

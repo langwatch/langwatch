@@ -143,7 +143,7 @@ describe("given a correction to the error of a model call", () => {
   } as TraceEditOverlayPatch;
 
   describe("when a viewer who cannot see tool calls reads it in a trace with a tool call", () => {
-    /** @scenario "A corrected error that may repeat a tool's is withheld" */
+    /** @scenario "A corrected error is withheld" */
     it("withholds the error, keeping the corrected name", () => {
       const out = redactPatchForViewer({
         patch: errorPatch,
@@ -156,15 +156,63 @@ describe("given a correction to the error of a model call", () => {
   });
 
   describe("when the trace has no tool call", () => {
-    /** @scenario "A corrected error that may repeat a tool's is withheld" */
-    it("returns the correction unchanged", () => {
+    /** @scenario "A corrected error is withheld" */
+    it("withholds the error all the same", () => {
+      const out = redactPatchForViewer({
+        patch: errorPatch,
+        protections: protectionsFor(hidden),
+        toolCalls: { kind: "known", toolSpanIds: new Set(), rootIsToolCall: false },
+      });
+
+      expect(out.spans).toEqual([{ spanId: "llm-span", name: "answer" }]);
+    });
+  });
+
+  describe("when a viewer who can see tool calls reads it", () => {
+    /** @scenario "A corrected error is withheld" */
+    it("returns the correction itself", () => {
       expect(
         redactPatchForViewer({
           patch: errorPatch,
-          protections: protectionsFor(hidden),
-          toolCalls: { kind: "known", toolSpanIds: new Set(), rootIsToolCall: false },
+          protections: protectionsFor(visible),
+          toolCalls,
         }),
       ).toBe(errorPatch);
+    });
+  });
+});
+
+describe("given a correction to the trace's own input", () => {
+  const tracePatch: TraceEditOverlayPatch = {
+    version: 1,
+    spans: [],
+    deletedSpanIds: [],
+    trace: { input: { value: "balance of acct 4471" } },
+  };
+
+  describe("when a viewer who cannot see tool calls reads it", () => {
+    /** @scenario "A corrected tool call is withheld like a captured one" */
+    it("reads the placeholder, since the edit names no span its text came from", () => {
+      const out = redactPatchForViewer({
+        patch: tracePatch,
+        protections: protectionsFor(hidden),
+        toolCalls,
+      });
+
+      expect(out.trace).toEqual({ input: { value: PLACEHOLDER } });
+    });
+  });
+
+  describe("when a viewer who can see tool calls reads it", () => {
+    /** @scenario "A corrected tool call is withheld like a captured one" */
+    it("returns the correction itself", () => {
+      expect(
+        redactPatchForViewer({
+          patch: tracePatch,
+          protections: protectionsFor(visible),
+          toolCalls,
+        }),
+      ).toBe(tracePatch);
     });
   });
 });
@@ -229,7 +277,7 @@ describe("given a correction to trace metadata with a tool's arguments, result a
     it.each([
       { read: "knows the tool spans", facts: toolCalls },
       { read: "cannot tell the tool spans", facts: undefined },
-    ])("hides them and keeps the rest when the read $read", ({ facts }) => {
+    ])("hides them and every custom field when the read $read", ({ facts }) => {
       const out = redactPatchForViewer({
         patch: stored,
         protections: protectionsFor(hidden),
@@ -237,11 +285,11 @@ describe("given a correction to trace metadata with a tool's arguments, result a
       });
 
       expect(out.trace?.metadata).toEqual({
-        plan: "pro",
+        plan: PLACEHOLDER,
         labels: ["billing"],
         tool_input: PLACEHOLDER,
         error: PLACEHOLDER,
-        history: [{ role: "tool", tool_call_id: "c1", content: PLACEHOLDER }],
+        history: PLACEHOLDER,
       });
     });
   });

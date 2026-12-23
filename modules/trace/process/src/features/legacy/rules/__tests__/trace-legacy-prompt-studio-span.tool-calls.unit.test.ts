@@ -93,17 +93,21 @@ describe("given prompt variables that hold tool turns", () => {
   ];
 
   describe("when a viewer who cannot see tool calls opens the model call", () => {
-    /** @scenario "Tool turns inside prompt variables are hidden in the prompt studio" */
-    it.each(sources)("hides the tool results and keeps the rest, from $source", ({ rows }) => {
+    /** @scenario "Prompt variables are hidden in the prompt studio" */
+    it.each(sources)("hides every variable and keeps its name, from $source", ({ rows }) => {
       const span = open({ rows, tools: hidden });
 
-      expect(span?.promptVariables).toEqual(readVariablesWith(PLACEHOLDER));
+      expect(span?.promptVariables).toEqual({
+        question: PLACEHOLDER,
+        history: PLACEHOLDER,
+        transcript: PLACEHOLDER,
+      });
       expect(span?.promptHandle).toBe("support");
     });
   });
 
   describe("when a viewer who can see tool calls opens the model call", () => {
-    /** @scenario "Tool turns inside prompt variables are hidden in the prompt studio" */
+    /** @scenario "Prompt variables are hidden in the prompt studio" */
     it.each(sources)("returns the variables as captured, from $source", ({ rows }) => {
       expect(open({ rows, tools: visible })?.promptVariables).toEqual(readVariablesWith(RESULT));
     });
@@ -123,17 +127,17 @@ describe("given a prompt compiled in a tool call", () => {
   ];
 
   describe("when a viewer who cannot see tool calls opens the model call", () => {
-    /** @scenario "Tool turns inside prompt variables are hidden in the prompt studio" */
-    it("withholds the variables and still names the prompt", () => {
+    /** @scenario "Prompt variables are hidden in the prompt studio" */
+    it("hides the variables and still names the prompt", () => {
       const span = open({ rows, tools: hidden });
 
-      expect(span?.promptVariables).toBeNull();
+      expect(span?.promptVariables).toEqual({ account: PLACEHOLDER });
       expect(span?.promptHandle).toBe("support");
     });
   });
 
   describe("when a viewer who can see tool calls opens the model call", () => {
-    /** @scenario "Tool turns inside prompt variables are hidden in the prompt studio" */
+    /** @scenario "Prompt variables are hidden in the prompt studio" */
     it("returns the variables as captured", () => {
       expect(open({ rows, tools: visible })?.promptVariables).toEqual({ account: "4471" });
     });

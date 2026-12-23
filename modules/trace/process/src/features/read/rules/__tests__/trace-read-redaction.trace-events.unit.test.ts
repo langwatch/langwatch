@@ -68,14 +68,14 @@ describe("given a viewer who can see input and output but not tool calls", () =>
     });
 
     /** @scenario "Hidden tool calls in trace-level span events are redacted" */
-    it("hides a tool message event's content, keeping its id", () => {
-      expect(out[1]?.attributes).toEqual({ id: "call_1", content: PLACEHOLDER });
+    it("hides a tool message event's content", () => {
+      expect(out[1]?.attributes).toEqual({ id: PLACEHOLDER, content: PLACEHOLDER });
     });
 
     /** @scenario "Hidden tool calls in trace-level span events are redacted" */
-    it("hides tool calls inside another event, keeping the rest of it", () => {
-      expect(out[2]?.attributes).toEqual({ index: "0", "message.tool_calls": PLACEHOLDER });
-      expect(out[3]?.attributes).toEqual({ content: "What is my balance?" });
+    it("hides what another event carries, since nothing ties it to who said it", () => {
+      expect(out[2]?.attributes).toEqual({ index: PLACEHOLDER, "message.tool_calls": PLACEHOLDER });
+      expect(out[3]?.attributes).toEqual({ content: PLACEHOLDER });
     });
 
     /** @scenario "Hidden tool calls in trace-level span events are redacted" */
@@ -217,11 +217,11 @@ const TOOL_SPAN_EVENTS: DerivedTraceEvent[] = [
   },
 ];
 
-describe("given a tool span that recorded its result in events of its own", () => {
+describe("given spans that recorded content in events of their own", () => {
   describe("when a viewer who cannot see tool calls reads the trace's span events", () => {
-    /** @scenario "Every event of a tool span hides its content" */
-    it("hides an event named as a tool's without knowing its span's type", () => {
-      const [output] = applyDerivedTraceEventProtections(
+    /** @scenario "An event keeps only the attributes that carry no content" */
+    it("hides every value but the ones that carry no content, whatever the event is called", () => {
+      const [output, log, other] = applyDerivedTraceEventProtections(
         TOOL_SPAN_EVENTS,
         protectionsWithTools(hiddenFromDave),
       );
@@ -231,28 +231,16 @@ describe("given a tool span that recorded its result in events of its own", () =
         bash_command: PLACEHOLDER,
         tool_name: "Bash",
       });
-    });
-
-    /** @scenario "Every event of a tool span hides its content" */
-    it("hides every event of a span named as a tool call and keeps another span's", () => {
-      const out = applyDerivedTraceEventProtections(
-        TOOL_SPAN_EVENTS,
-        protectionsWithTools(hiddenFromDave),
-        { toolSpanIds: new Set(["tool-span"]) },
-      );
-
-      expect(out[1]?.attributes).toEqual({ message: PLACEHOLDER });
-      expect(out[2]?.attributes).toEqual({ message: "asked the model" });
+      expect(log?.attributes).toEqual({ message: PLACEHOLDER });
+      expect(other?.attributes).toEqual({ message: PLACEHOLDER });
     });
   });
 
   describe("when a viewer who can see tool calls reads the trace's span events", () => {
-    /** @scenario "Every event of a tool span hides its content" */
+    /** @scenario "An event keeps only the attributes that carry no content" */
     it("reads every event as captured", () => {
       expect(
-        applyDerivedTraceEventProtections(TOOL_SPAN_EVENTS, protectionsWithTools(visible), {
-          toolSpanIds: new Set(["tool-span"]),
-        }),
+        applyDerivedTraceEventProtections(TOOL_SPAN_EVENTS, protectionsWithTools(visible)),
       ).toEqual(TOOL_SPAN_EVENTS);
     });
   });
