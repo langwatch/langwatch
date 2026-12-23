@@ -660,6 +660,7 @@ describe("gateway's key facts in nurturing", () => {
           claimed.push(key);
           return memory.claim(key, ttlSeconds);
         },
+        confirm: (key, ttlSeconds) => memory.confirm(key, ttlSeconds),
         release: (key) => memory.release(key),
       };
       const facts = await gatewayFactsOver({ claims });
