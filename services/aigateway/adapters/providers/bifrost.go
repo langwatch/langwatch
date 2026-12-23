@@ -445,6 +445,7 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	if err != nil {
 		return nil, classifyRequestBuildError(ctx, err)
 	}
+	noteUnsentToolParts(ctx, bfReq)
 	stampParamsDropped(ctx, paramsDroppedFrom(dispatchCtx))
 
 	bfCtx := bfschemas.NewBifrostContext(withCredential(dispatchCtx, cred), time.Time{})
@@ -853,6 +854,7 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 	if err != nil {
 		return nil, classifyRequestBuildError(ctx, err)
 	}
+	noteUnsentToolParts(ctx, bfReq)
 	dropped := paramsDroppedFrom(dispatchCtx)
 	stampParamsDropped(ctx, dropped)
 

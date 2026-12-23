@@ -4,56 +4,12 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
-	"mime"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	brtypes "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 	bfproviderutils "github.com/maximhq/bifrost/core/providers/utils"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
-
-	"github.com/langwatch/langwatch/pkg/herr"
-	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
-
-// userContentBlocks maps a user message's text and images onto Converse
-// content blocks in the order they were sent, each marked part followed by
-// its cache point.
-func userContentBlocks(ctx context.Context, m bfschemas.ChatMessage, policy converseCache) ([]brtypes.ContentBlock, error) {
-	if m.Content == nil || m.Content.ContentStr != nil {
-		return textContentBlocks(m, policy), nil
-	}
-	var blocks []brtypes.ContentBlock
-	for i := range m.Content.ContentBlocks {
-		part := &m.Content.ContentBlocks[i]
-		block, err := userContentBlock(ctx, part)
-		if err != nil {
-			return nil, err
-		}
-		if block == nil {
-			continue
-		}
-		blocks = append(blocks, block)
-		if point := bedrockCachePoint(part.CacheControl, policy); point != nil {
-			blocks = append(blocks, &brtypes.ContentBlockMemberCachePoint{Value: *point})
-		}
-	}
-	return blocks, nil
-}
-
-// userContentBlock is one text or image part as a Converse block, nil for an
-// empty text or a part this lane does not carry.
-func userContentBlock(ctx context.Context, part *bfschemas.ChatContentBlock) (brtypes.ContentBlock, error) {
-	if part.Type == bfschemas.ChatContentBlockTypeText && part.Text != nil && *part.Text != "" {
-		return &brtypes.ContentBlockMemberText{Value: *part.Text}, nil
-	}
-	if part.Type != bfschemas.ChatContentBlockTypeImage || part.ImageURLStruct == nil {
-		return nil, nil
-	}
-	image, err := converseImage(ctx, part.ImageURLStruct.URL)
-	if err != nil {
-		return nil, herr.New(ctx, domain.ErrBadRequest, herr.M{"message": "image could not be read: " + err.Error()})
-	}
-	return &brtypes.ContentBlockMemberImage{Value: *image}, nil
-}
 
 // converseImage reads an image the way bifrost's own Bedrock path does:
 // Converse takes inline bytes only, so a remote URL is fetched first, by
@@ -64,13 +20,8 @@ func converseImage(ctx context.Context, rawURL string) (*brtypes.ImageBlock, err
 		return nil, err
 	}
 	info := bfschemas.ExtractURLTypeInfo(url)
-	var mediaType, encoded string
-	if info.MediaType != nil {
-		mediaType = *info.MediaType
-	}
-	if info.Type == bfschemas.ImageContentTypeBase64 && info.DataURLWithoutPrefix != nil {
-		encoded = *info.DataURLWithoutPrefix
-	} else {
+	mediaType, encoded := aws.ToString(info.MediaType), aws.ToString(info.DataURLWithoutPrefix)
+	if info.Type != bfschemas.ImageContentTypeBase64 || encoded == "" {
 		fetchedType, fetched, err := bfproviderutils.FetchAndEncodeURL(ctx, url)
 		if err != nil {
 			return nil, err
@@ -92,10 +43,7 @@ func converseImage(ctx context.Context, rawURL string) (*brtypes.ImageBlock, err
 }
 
 func converseImageFormat(mediaType string) (brtypes.ImageFormat, error) {
-	if parsed, _, err := mime.ParseMediaType(mediaType); err == nil {
-		mediaType = parsed
-	}
-	switch mediaType {
+	switch bareMediaType(mediaType) {
 	case "image/png":
 		return brtypes.ImageFormatPng, nil
 	case "image/gif":

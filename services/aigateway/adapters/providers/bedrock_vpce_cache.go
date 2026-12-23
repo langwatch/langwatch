@@ -48,15 +48,8 @@ type converseCache struct {
 	hour   bool
 }
 
-// converseCacheFor reads the cache a model takes from the id it dispatches as.
-// A deployment map can turn the model into an application inference profile or
-// provisioned model ARN, which names no model, so only then the requested name
-// decides. A foundation-model or system inference profile ARN names its model.
-func converseCacheFor(requested, resolved string) converseCache {
-	name := resolved
-	if isOpaqueBedrockARN(resolved) {
-		name = requested
-	}
+// converseCacheOf reads the cache a model takes from the name it goes by.
+func converseCacheOf(name string) converseCache {
 	return converseCache{
 		points: bfschemas.BedrockModelSupportsCachePoints(name),
 		hour:   bedrockModelTakesHourCache(name),

@@ -79,6 +79,7 @@ func buildMessagesResponsesRequest(
 	if len(anthReq.Messages) == 0 {
 		return nil, fmt.Errorf("anthropic messages body has no messages")
 	}
+	noteToolResultDocuments(bfCtx, anthReq.Messages)
 	if provider == bfschemas.Bedrock {
 		anthReq.Messages = inlineMidConversationSystem(anthReq.Messages)
 	}

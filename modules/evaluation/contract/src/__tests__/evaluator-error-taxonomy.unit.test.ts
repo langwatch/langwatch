@@ -118,6 +118,20 @@ describe("evaluatorFailureOf", () => {
     );
   });
 
+  /** @scenario "A decision model's failure names its provider" */
+  it.each([
+    ["classifier_rate_limited. The decision model is rate limited.", "evaluator_rate_limited"],
+    ["classifier_failed. The classifier could not read this text.", "evaluator_error"],
+  ])("keeps the provider of a decision model named before %s", (text, cause) => {
+    const stored = evaluatorErrorTextOf(
+      `OpenAI: Instant Evals could not judge this trace: ${text}`,
+    );
+
+    expect(stored).toMatch(/^OpenAI: /);
+    expect(evaluatorFailureOf(stored).cause).toBe(cause);
+    expect(evaluatorErrorTextOf(stored)).toBe(stored);
+  });
+
   /** @scenario "An unnamed failure keeps one plain line of its own message" */
   it("keeps one plain line of an unnamed failure, with no address or host", () => {
     const raw =

@@ -298,7 +298,7 @@ export function plainErrorLineOf(details: string | null | undefined): string {
 
 /** What a text naming its provider goes on with: a cause's hint, or the judge's own line. */
 const NAMED_PROVIDER = new RegExp(
-  `^([^:\\n]{2,40}: )(?:${[...CAUSE_RULES.map(({ hint }) => escapedForPattern(hint)), "The judge model "].join("|")})`,
+  `^([^:\\n]{2,40}: )(?:${[...CAUSE_RULES.map(({ hint }) => escapedForPattern(hint)), "The judge model ", "Instant Evals could not judge "].join("|")})`,
 );
 
 /** An evaluator's error text with the model provider that caused it named first, "" names none. */

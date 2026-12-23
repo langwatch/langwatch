@@ -41,7 +41,7 @@ func (r *BifrostRouter) dispatchMessagesTranslatedBedrockVPCE(
 ) (*domain.Response, error) {
 	input, err := converseInputFromResponsesRequest(bfCtx, bfReq, model, cred)
 	if err != nil {
-		return nil, anthropicUpstreamError(http.StatusBadRequest, err.Error())
+		return nil, anthropicUpstreamError(http.StatusBadRequest, refusalText(err))
 	}
 
 	client := newBedrockRuntimeClient(cred, endpoint)
@@ -79,7 +79,7 @@ func (r *BifrostRouter) dispatchMessagesTranslatedBedrockVPCEStream(
 ) (domain.StreamIterator, error) {
 	input, err := converseInputFromResponsesRequest(bfCtx, bfReq, model, cred)
 	if err != nil {
-		return nil, anthropicUpstreamError(http.StatusBadRequest, err.Error())
+		return nil, anthropicUpstreamError(http.StatusBadRequest, refusalText(err))
 	}
 
 	streamInput := converseStreamInput(input)
@@ -129,8 +129,9 @@ func converseInputFromResponsesRequest(
 	}
 
 	restoreResponsesCacheControl(bfReq, chatReq)
-	policy := converseCacheFor(model, bedrockModelID(model, cred))
-	system, messages, err := mapBedrockMessages(bfCtx, chatReq.Input, policy)
+	restoreResponsesFiles(bfReq, chatReq)
+	traits := converseModelFor(model, bedrockModelID(model, cred))
+	system, messages, err := mapBedrockMessages(bfCtx, chatReq.Input, traits)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +151,7 @@ func converseInputFromResponsesRequest(
 		Messages:        messages,
 		System:          system,
 		InferenceConfig: convertBedrockInferenceConfig(vendored.InferenceConfig),
-		ToolConfig:      mapBedrockToolConfig(chatReq.Params, policy),
+		ToolConfig:      mapBedrockToolConfig(chatReq.Params, traits.cache),
 	}
 	if fields := vendored.AdditionalModelRequestFields; fields != nil && fields.Len() > 0 {
 		input.AdditionalModelRequestFields = brdocument.NewLazyDocument(fields.ToMap())

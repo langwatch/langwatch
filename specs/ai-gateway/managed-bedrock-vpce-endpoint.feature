@@ -138,6 +138,53 @@ Feature: Managed-Bedrock dispatch through a customer VPC endpoint
       When the Converse request is built
       Then the request is refused as a bad request that says why
 
+    @unit
+    Scenario: A file in a user message reaches the model
+      Given a user message with a PDF or a text file, as a data URL, base64 or plain text
+      When the Converse request is built
+      Then the file is sent as a document with its format and a name Converse accepts
+
+    @unit
+    Scenario: An image or a file in a tool result reaches the model
+      Given a tool result with text, an image and a PDF, for a Claude model
+      When the Converse request is built
+      Then the tool result carries all three in order
+
+    # Bedrock takes images from the user on OpenAI models, never from a tool.
+    @unit
+    Scenario: An image in a tool result is lifted for a model that takes images only from the user
+      Given several tool results in one turn, some with images, for an OpenAI model
+      When the Converse request is built
+      Then every image follows the tool results of its turn, after a line naming its tool call
+      And the tool result it came from points to it under the same name
+      And on a Nova model, which takes images from a tool but not files, a file is lifted the same way
+
+    # An agent cannot change what its tool returned, so the call goes on and
+    # the model is told, instead of answering as if nothing was returned.
+    @unit
+    Scenario: A tool result attachment the model cannot take is named in its place
+      Given a tool result with an attachment the model or Converse cannot read
+      When the Converse request is built
+      Then the tool result says what was left out, and the gateway logs it
+
+    @unit
+    Scenario: A document in a tool result is named where the conversion would lose it
+      Given a document in a tool result, on a route whose conversion leaves it out
+      When the request is built
+      Then the tool result says a file was left out
+
+    @unit
+    Scenario: Attachments of an Anthropic request reach the model
+      Given an Anthropic request with an image in a tool result and a document
+      When the Converse request is built
+      Then both are sent, and a document given by URL is fetched
+
+    @unit
+    Scenario: An attachment Converse cannot take is a bad request that says why
+      Given a user message with audio, a file id or an unsupported file type, or an attachment in a system or assistant turn
+      When the Converse request is built
+      Then the request is refused as a bad request that names the part
+
   Rule: A Bedrock refusal keeps its status
 
     # The Converse lane wrapped every Bedrock error in a 502 provider_error,
