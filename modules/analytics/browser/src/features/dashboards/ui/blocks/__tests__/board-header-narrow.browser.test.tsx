@@ -29,12 +29,15 @@ const nothing = () => undefined;
 const NAME = "Is my agent recommending the right products?";
 const LONG_NAME = `${NAME} Weekly review for the storefront and support teams, all regions`;
 const DESCRIPTION = "How often the agent's suggestions match what people buy.";
+const SHORT_DESCRIPTION = "Weekly sales";
 const NAMES = { project: "Storefront production", organization: "Acme Retail" };
 const PROJECT = { id: "proj-1", slug: "storefront", name: NAMES.project };
 /** A title narrower than this breaks inside its words. */
 const READABLE_TITLE_PX = 120;
 /** Two 24px lines and the title button's border. */
 const TWO_LINES_PX = 51;
+/** A description field narrower than this is too small to type in. */
+const EDITABLE_TEXT_PX = 200;
 
 type HeaderProps = ComponentProps<typeof BoardHeader>;
 type Board = Omit<HeaderProps, "name" | "description" | "pointer" | "periodControl">;
@@ -141,12 +144,14 @@ async function renderHeader({
   windowWidth,
   hasInsights,
   name = NAME,
+  description = DESCRIPTION,
 }: {
   board: Board;
   boardWidth: number;
   windowWidth: number;
   hasInsights: boolean;
   name?: string;
+  description?: string;
 }) {
   await page.viewport(windowWidth, 800);
   const lends = hasInsights ? [INSIGHTS_LEND] : [];
@@ -165,7 +170,7 @@ async function renderHeader({
             <BoardHeader
               {...board}
               name={name}
-              description={DESCRIPTION}
+              description={description}
               pointer={{
                 boardKind: "dashboard",
                 boardId: "board-1",
@@ -203,7 +208,7 @@ async function renderHeader({
       .querySelectorAll("button, label, [data-scope-locked], [aria-label^='Data from']"),
   ].filter((element) => element !== title);
   const secondRow = [
-    screen.getByText(DESCRIPTION),
+    screen.getByText(description),
     ...controls.filter((element) => /^(Data from|Project:|Period)/.test(labelOf(element) ?? "")),
   ];
   const content = screen.getByRole("region", { name: "Widgets" });
@@ -348,6 +353,49 @@ describe("given a board in a 390px wide window", () => {
       expect(rect(period).left).toBeCloseTo(field.left, 0);
       expect(field.width).toBeCloseTo(textBox.width, 0);
     });
+  });
+});
+
+describe("given a narrow board with a short description", () => {
+  describe("when the reader opens the description to edit it", () => {
+    /** @scenario "Editing a short description leaves room to type and moves no control" */
+    it.each([
+      { boardWidth: 250, windowWidth: 1280, project: undefined, dataFrom: "without Data from" },
+      { boardWidth: 250, windowWidth: 1280, project: dataFromPicker, dataFrom: "with Data from" },
+      { boardWidth: 390, windowWidth: 390, project: undefined, dataFrom: "without Data from" },
+      { boardWidth: 390, windowWidth: 390, project: dataFromPicker, dataFrom: "with Data from" },
+    ])(
+      "keeps the field wide and the controls on their line at $boardWidth px $dataFrom",
+      async ({ boardWidth, windowWidth, project }) => {
+        const { controls, content } = await renderHeader({
+          board: { ...EDITABLE, project },
+          hasInsights: true,
+          boardWidth,
+          windowWidth,
+          description: SHORT_DESCRIPTION,
+        });
+        const rowControls = controls.filter((element) =>
+          /^(Data from|Period)/.test(labelOf(element) ?? ""),
+        );
+        expect(rowControls).toHaveLength(project ? 2 : 1);
+        const placesBeside = (text: Element) =>
+          rowControls.map((element) => ({
+            control: labelOf(element),
+            isBelowText: rect(element).top >= rect(text).bottom - 0.5,
+            left: Math.round(rect(element).left),
+          }));
+        const minimum = Math.min(EDITABLE_TEXT_PX, rect(content).width) - 0.5;
+        const description = screen.getByRole("button", { name: SHORT_DESCRIPTION });
+        const placesBefore = placesBeside(description);
+        expect(rect(description).width).toBeGreaterThanOrEqual(minimum);
+
+        await userEvent.click(description);
+
+        const field = await screen.findByRole("textbox", { name: "Dashboard description" });
+        expect(rect(field).width).toBeGreaterThanOrEqual(minimum);
+        expect(placesBeside(field)).toEqual(placesBefore);
+      },
+    );
   });
 });
 

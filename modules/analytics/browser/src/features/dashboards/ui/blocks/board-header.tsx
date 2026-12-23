@@ -14,6 +14,9 @@ import { type ReactNode, Suspense, useState } from "react";
 
 import { InlineTextField } from "../elements/inline-text-field.tsx";
 
+/** The width the title and an editable description ask for before controls may share their line. */
+const TEXT_MIN_WIDTH = "200px";
+
 export function BoardHeader({
   name,
   description,
@@ -46,10 +49,16 @@ export function BoardHeader({
 }) {
   return (
     <VStack align="stretch" gap={2} marginBottom={5}>
-      {/* The title asks for 200px: beside less than that, the actions drop to a line of their own.
+      {/* Beside less than the title's minimum, the actions drop to a line of their own.
           Wrapping follows the board's width, which a docked Langy panel narrows. */}
       <HStack columnGap={3} rowGap={2} flexWrap="wrap">
-        <HStack columnGap={2.5} rowGap={1} flex="1 1 200px" minWidth={0} flexWrap="wrap">
+        <HStack
+          columnGap={2.5}
+          rowGap={1}
+          flex={`1 1 ${TEXT_MIN_WIDTH}`}
+          minWidth={0}
+          flexWrap="wrap"
+        >
           <BoardTitle name={name} onRename={onRename} />
           {isFromLangWatch && <FromLangWatchBadge />}
           {scope}
@@ -60,8 +69,9 @@ export function BoardHeader({
         </HStack>
       </HStack>
       <HStack columnGap={4} rowGap={2} flexWrap="wrap">
-        {/* This box grows, so controls beside it sit right and controls that wrap start left. */}
-        <HStack flex="1 1 auto" minWidth={0}>
+        {/* This box grows, so controls beside it sit right and controls that wrap start left.
+            An editable description keeps room to type in, before and while it is edited. */}
+        <HStack flex="1 1 auto" minWidth={onDescribe ? `min(${TEXT_MIN_WIDTH}, 100%)` : 0}>
           <BoardDescription description={description} onDescribe={onDescribe} />
         </HStack>
         <HStack columnGap={4} rowGap={2} minWidth={0} flexWrap="wrap">
