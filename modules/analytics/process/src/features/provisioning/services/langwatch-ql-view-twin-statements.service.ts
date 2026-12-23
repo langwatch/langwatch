@@ -1,7 +1,7 @@
 /**
  * The twins provisioned beside a LangWatchQL view: floored (analytics ADR-005), cut by trace and
- * by period (ADR-006), and unjoined (ADR-012). @see specs/lwql/dedup-floor.feature,
- * dedup-trace-ids.feature, dedup-window.feature and modules/analytics/specs/lwql-unused-join.feature
+ * by period (ADR-006), and unjoined (ADR-012).
+ * @see specs/lwql (dedup-floor, dedup-trace-ids, dedup-window), and lwql-unused-join.feature
  */
 
 import {
