@@ -154,6 +154,7 @@ Reusable framework decisions live with their packages:
 | [268](./268-sign-in-with-claude-is-a-social-method.md)                                | Sign in with Claude is a social sign-in method mounted through genericOAuth                                                | Accepted                  |
 | [269](./269-workflow-evaluators-follow-the-latest-published-version.md)               | Workflow evaluators follow the latest published version unless pinned                                                      | Accepted                  |
 | [270](./270-a-virtual-key-budget-caps-langwatch-models-calls.md)                      | A virtual key's budget caps its LangWatch models calls; the organisation's payer pays                                      | Accepted                  |
+| [274](./274-online-evaluations-move-to-engines-and-queries.md)                        | Online evaluations move to LangWatch engines and trace queries by two tenant steps                                         | Proposed                  |
 | [275](./275-online-evaluation-spend-is-held-and-charged-on-the-gateway-ledger.md)     | Online evaluation spend is held and charged on the gateway budget ledger                                                   | Proposed                  |
 
 Package-local decisions are indexed beside their owners. The framework

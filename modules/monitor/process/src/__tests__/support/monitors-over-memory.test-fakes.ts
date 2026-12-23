@@ -29,7 +29,7 @@ export function monitorsOverMemory({
 }): MonitorApi {
   return MonitorModule.create({
     repositories: { monitors: MemoryMonitorRepository.create({ seed }) },
-    config: { publicBaseUrl: "https://app.langwatch.test" },
+    config: { publicBaseUrl: "https://app.langwatch.test", isSaas: false },
     dependencies: {
       permissions: createApiFixture<AuthzApi>({ hasProjectPermission: async () => true }),
       evaluators,

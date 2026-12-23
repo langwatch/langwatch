@@ -125,13 +125,19 @@ async function ownStores({ redisDbIndex }: { redisDbIndex: string }) {
 /** {@link bootLiveWorker} over a Postgres database of its own, dropped on close. */
 export async function bootIsolatedLiveWorker({
   redisDbIndex,
+  environment = {},
 }: {
   redisDbIndex: string;
+  environment?: Readonly<Record<string, string>>;
 }): Promise<LiveWorker> {
   const stores = await ownStores({ redisDbIndex });
   try {
     const worker = await bootLiveWorker({
-      environment: { REDIS_DB_INDEX: redisDbIndex, DATABASE_URL: stores.databaseUrl },
+      environment: {
+        ...environment,
+        REDIS_DB_INDEX: redisDbIndex,
+        DATABASE_URL: stores.databaseUrl,
+      },
     });
     return { ...worker, close: () => worker.close().finally(stores.drop) };
   } catch (error) {

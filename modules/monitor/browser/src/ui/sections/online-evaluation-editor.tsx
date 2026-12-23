@@ -48,10 +48,12 @@ import { batchLimitNoteOf } from "../../model/online-evaluation-batch.ts";
 import type { EditContext, EditOrigin } from "../../model/online-evaluation-edit.ts";
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import { estimateEngineOf, sentenceReadingOf } from "../../model/online-evaluation-judge.ts";
+import { hasKeptConditions } from "../../model/online-evaluation-preconditions.ts";
 import { pricePerThousand } from "../../model/online-evaluation-price.ts";
 import type { TemplateStart } from "../../model/online-evaluation-templates.ts";
 import { testBlockedReason } from "../../model/online-evaluation-test-gate.ts";
 import { CostStrip } from "../blocks/cost-strip.tsx";
+import { OnlyWhenConditions } from "../blocks/only-when-conditions.tsx";
 import { SaveVersionDialog } from "../blocks/save-version-dialog.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { HowToJudgeSection } from "./how-to-judge.tsx";
@@ -484,6 +486,14 @@ export function OnlineEvaluationEditor({
                 reading={sentenceReadingOf(form.judge)}
                 endRuleIssues={form.issues.endRule}
               />
+              {hasKeptConditions(form.conditions) && (
+                <OnlyWhenConditions
+                  conditions={form.conditions.conditions}
+                  onChange={form.setConditions}
+                  issue={issues.conditions}
+                  isBatch={what.isBatch}
+                />
+              )}
               <SectionRule />
               <HowToJudgeSection
                 projectId={projectId}

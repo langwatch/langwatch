@@ -2562,9 +2562,15 @@ importers:
       '@langwatch/data-privacy-contract':
         specifier: workspace:*
         version: link:../../modules/data-privacy/contract
+      '@langwatch/enterprise-licensing-contract':
+        specifier: workspace:*
+        version: link:../../enterprise/modules/licensing/contract
       '@langwatch/evaluation-contract':
         specifier: workspace:*
         version: link:../../modules/evaluation/contract
+      '@langwatch/evaluator-contract':
+        specifier: workspace:*
+        version: link:../../modules/evaluator/contract
       '@langwatch/eventing':
         specifier: workspace:*
         version: link:../../packages/eventing
@@ -2580,6 +2586,12 @@ importers:
       '@langwatch/module':
         specifier: workspace:*
         version: link:../../packages/module
+      '@langwatch/monitor-contract':
+        specifier: workspace:*
+        version: link:../../modules/monitor/contract
+      '@langwatch/ops-contract':
+        specifier: workspace:*
+        version: link:../../modules/ops/contract
       '@langwatch/organization-contract':
         specifier: workspace:*
         version: link:../../modules/organization/contract
@@ -2598,6 +2610,9 @@ importers:
       '@langwatch/secrets':
         specifier: workspace:*
         version: link:../../packages/secrets
+      '@langwatch/system-migrations':
+        specifier: workspace:*
+        version: link:../../packages/system-migrations
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../packages/test-harness
@@ -8925,6 +8940,9 @@ importers:
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../../packages/test-harness
+      '@langwatch/trace-process':
+        specifier: workspace:*
+        version: link:../../trace/process
       '@langwatch/user-contract':
         specifier: workspace:*
         version: link:../../user/contract
@@ -9213,6 +9231,9 @@ importers:
       '@langwatch/authz-contract':
         specifier: workspace:*
         version: link:../../authz/contract
+      '@langwatch/data-privacy-contract':
+        specifier: workspace:*
+        version: link:../../data-privacy/contract
       '@langwatch/enterprise-licensing-contract':
         specifier: workspace:*
         version: link:../../../enterprise/modules/licensing/contract
@@ -12289,6 +12310,12 @@ importers:
       '@langwatch/analytics-client':
         specifier: workspace:*
         version: link:../../analytics/client
+      '@langwatch/analytics-contract':
+        specifier: workspace:*
+        version: link:../../analytics/contract
+      '@langwatch/analytics-filters':
+        specifier: workspace:*
+        version: link:../../analytics/filters
       '@langwatch/api':
         specifier: workspace:*
         version: link:../../../packages/api
@@ -12511,9 +12538,15 @@ importers:
       '@langwatch/project-contract':
         specifier: workspace:*
         version: link:../../project/contract
+      '@langwatch/system-migrations':
+        specifier: workspace:*
+        version: link:../../../packages/system-migrations
       '@langwatch/time':
         specifier: workspace:*
         version: link:../../../packages/time
+      '@langwatch/upgrade':
+        specifier: workspace:*
+        version: link:../../../packages/upgrade
       '@langwatch/user-contract':
         specifier: workspace:*
         version: link:../../user/contract
@@ -12530,6 +12563,9 @@ importers:
       '@clickhouse/client':
         specifier: 'catalog:'
         version: 1.23.0
+      '@langwatch/analytics-process':
+        specifier: workspace:*
+        version: link:../../analytics/process
       '@langwatch/clickhouse-client':
         specifier: workspace:*
         version: link:../../../packages/clickhouse-client

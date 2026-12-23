@@ -88471,38 +88471,95 @@ For the split into api, worker and tasks applications, see [the chart's upgrade 
 
 ## Rollback
 
-A rollback never runs migrations and never needs a down migration. Every migration in the supported window only adds, so the previous version runs on the upgraded schema as it is. The pre-upgrade Job, where one renders, runs on `helm upgrade` only, never on `helm rollback`.
+A rollback applies no new migration and never needs a down migration. Every migration in the supported window only adds, so the previous version runs on the upgraded schema as it is. Its workers, or its pre-upgrade Job where one renders, still run `pnpm task upgrade` when they start, and find the schema already applied.
 
 - The previous version starts on the newer schema.
 - The Upgrades page shows **Rolled back** while the older version runs. Background steps that an older version can undo are reopened, and run again after you upgrade again.
 - Data the newer version wrote stays. Features the older version does not know about are unavailable until you upgrade again.
 - The agent registry's change feed and `/versions` skip an event type the running version does not know, so they keep answering after a rollback. LangWatch 3.25 and earlier refuse such an event, so a release adds a feed event type only once every version it can roll back to skips unknown types.
 
+### Before you roll back: turn off the online evaluations editor
+
+The upgrade gives a query to every online evaluation it can move. An older version does not check an evaluation's "Only when" conditions after its query matches, so it would run the evaluator on traces those conditions leave out. Roll back with `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` set on the app and the workers, as the steps below show. The variable takes only `1` or `0`, and it overrides any setting in Ops.
+
+With the flag off, each online evaluation the upgrade moved runs on its "Only when" conditions, on the older version and on this one.
+
+An evaluation you save on this version with its own query skips every trace while the flag is off, on either version. It runs again once you upgrade and turn the flag back on.
+
+For evaluations saved with their own query before this upgrade, the `monitor:move-to-queries` step does the same when they have no "Only when" conditions. Before you roll back, check in **Ops > Upgrades > Tenant migrations** that it has finished.
+
+An evaluation from before this upgrade with both its own query and "Only when" conditions is left as it is. With the flag off it runs on those conditions alone and ignores its query. Disable it before you roll back if it must not run that way.
+
+Evaluators the upgrade moves onto LangWatch engines keep their type and settings, so the older version runs them as before. Their deploy labels stay on the moved version.
+
 ### Helm
 
+Do not use `helm rollback`: it restores the old revision's environment, which does not turn the flag off. Run `helm upgrade` to the previous chart version instead. First add the variable to `app.extraEnvs` and `workers.extraEnvs` in your values file. An explicit `0` there wins over anything loaded through `extraEnvFrom`.
+
+```yaml
+app:
+  extraEnvs:
+    - name: RELEASE_ONLINE_EVALUATIONS_EDITOR
+      value: "0"
+workers:
+  extraEnvs:
+    - name: RELEASE_ONLINE_EVALUATIONS_EDITOR
+      value: "0"
+```
+
+If your values file sets a tag under `images` (`app`, `langwatch_nlp`, `langevals` or `pii_redaction_model`), remove it or set it to the previous version. A tag you set wins over the chart's own, so the newer image would keep running.
+
 ```bash
-# List release history
+# Find the chart version you upgraded from
 helm history langwatch --namespace langwatch
 
-# Rollback to a previous revision
-helm rollback langwatch <revision> --namespace langwatch
+helm upgrade langwatch langwatch/langwatch --namespace langwatch \
+  --version <previous-chart-version> -f <your-values>.yaml \
+  --wait --timeout 45m
 ```
+
+Then check the image and the variable in the app and the workers. Each `printenv` must print `0`:
+
+```bash
+kubectl get deployments --namespace langwatch -o wide
+
+kubectl exec --namespace langwatch deploy/langwatch-app -c langwatch-app \
+  -- printenv RELEASE_ONLINE_EVALUATIONS_EDITOR
+kubectl exec --namespace langwatch deploy/langwatch-workers -c langwatch-workers \
+  -- printenv RELEASE_ONLINE_EVALUATIONS_EDITOR
+```
+
+With `workers.enabled: false` there is no `langwatch-workers` deployment: the worker is a container in the app pod. Use `deploy/langwatch-app -c langwatch-workers` in the last command. It still reads `workers.extraEnvs`.
+
+When you upgrade again, set the variable to `1`, or remove it to go back to the setting in Ops.
 
 ### Docker Compose
 
-Pin image tags to a specific version instead of `latest`:
+Pin every LangWatch image to the previous version instead of `latest`, the workers' included, and set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` in the env file the app and workers read:
 
 ```yaml
 services:
   app:
     image: langwatch/langwatch:<previous-version> # the release you are rolling back to
+  workers:
+    image: langwatch/langwatch:<previous-version>
+  langwatch_nlp:
+    image: langwatch/langwatch_nlp:<previous-version>
+  langevals:
+    image: langwatch/langevals:<previous-version>
 ```
 
-Then restart:
+Then restart and check the images and the variable. Each `printenv` must print `0`:
 
 ```bash
 docker compose up -d
+docker compose images
+for service in app workers; do
+  docker compose exec $service printenv RELEASE_ONLINE_EVALUATIONS_EDITOR
+done
 ```
+
+When you upgrade again, set the variable to `1`, or remove it to go back to the setting in Ops.
 
 ## Breaking Changes
 

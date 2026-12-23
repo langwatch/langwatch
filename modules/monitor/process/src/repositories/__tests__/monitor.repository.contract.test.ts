@@ -450,6 +450,119 @@ function contractCases(backend: Backend): void {
     });
   });
 
+  describe("when the upgrade's move records a monitor's check type, query and end rule", () => {
+    const QUIET_END = { onEndedAttribute: false, alsoEndsWhen: null, quietMinutes: 5 };
+    const MOVED_PLAN: MonitorMatchPlan = {
+      version: 2,
+      mode: "conversation_end",
+      conditions: [],
+      end: { onEndedAttribute: false, quietMinutes: 5, conditions: [] },
+      reads: [],
+      dependsOn: [],
+      runsAfter: [],
+      variables: [],
+    };
+
+    /** @scenario "The move's write on Postgres keeps everything else and refuses a stale revision" */
+    it("writes only those, keeps updatedAt, and refuses a stale revision or a stored query", async () => {
+      const written = await backend.repository().create(creation());
+      const key = { id: written.id, projectId: backend.projectId() };
+      const revision = fromDate(written.updatedAt);
+      const statement = "SELECT TraceId,\n  ConversationId\nFROM conversations";
+      const query = { statement, matchPlan: MOVED_PLAN, endRule: QUIET_END };
+
+      const moved = await backend.repository().recordMove({
+        ...key,
+        revision,
+        readCheckType: written.checkType,
+        checkType: "langevals/llm_boolean",
+        query,
+      });
+      const movedBefore = await backend.repository().recordMove({
+        ...key,
+        revision,
+        readCheckType: written.checkType,
+        checkType: "langevals/llm_score",
+      });
+      const overStored = await backend.repository().recordMove({
+        ...key,
+        revision,
+        readCheckType: "langevals/llm_boolean",
+        checkType: "langevals/llm_boolean",
+        query: { ...query, statement: "SELECT TraceId FROM traces" },
+      });
+      const stale = await backend.repository().recordMove({
+        ...key,
+        revision: fromDate(new Date(written.updatedAt.getTime() - 1_000)),
+        readCheckType: "langevals/llm_boolean",
+        checkType: "langevals/llm_score",
+      });
+
+      expect([moved, movedBefore, overStored, stale]).toEqual([true, false, false, false]);
+      const after = await backend.repository().findById(key);
+      expect(after).toMatchObject({
+        checkType: "langevals/llm_boolean",
+        query: statement,
+        matchPlan: MOVED_PLAN,
+        endRule: QUIET_END,
+        preconditionsAfterQuery: true,
+        updatedAt: written.updatedAt,
+        enabled: written.enabled,
+        preconditions: written.preconditions,
+        parameters: written.parameters,
+        mappings: written.mappings,
+        sample: written.sample,
+        name: written.name,
+        slug: written.slug,
+      });
+    });
+
+    /** @scenario "The move's write on Postgres keeps everything else and refuses a stale revision" */
+    it("writes the query-only mark only on a row that has a query, keeping updatedAt", async () => {
+      const MARK = [{ field: "traces.error", rule: "is", value: "query_only" }];
+      const withQuery = await backend.repository().create(creation());
+      const without = await backend.repository().create(creation());
+      const statement = "SELECT TraceId FROM traces WHERE TraceName = 'checkout'";
+      await backend.repository().recordMove({
+        id: withQuery.id,
+        projectId: backend.projectId(),
+        revision: fromDate(withQuery.updatedAt),
+        readCheckType: withQuery.checkType,
+        checkType: withQuery.checkType,
+        query: { statement, matchPlan: STORED_PLAN, endRule: null },
+      });
+      const mark = (row: typeof withQuery) =>
+        backend.repository().recordMove({
+          id: row.id,
+          projectId: backend.projectId(),
+          revision: fromDate(row.updatedAt),
+          readCheckType: row.checkType,
+          checkType: row.checkType,
+          queryOnlyPreconditions: MARK,
+        });
+
+      expect([await mark(withQuery), await mark(without)]).toEqual([true, false]);
+      const marked = await backend
+        .repository()
+        .findById({ id: withQuery.id, projectId: backend.projectId() });
+      expect(marked).toMatchObject({ preconditions: MARK, query: statement });
+      expect(marked?.updatedAt).toEqual(withQuery.updatedAt);
+    });
+
+    /** @scenario "The move's write on Postgres keeps everything else and refuses a stale revision" */
+    it("refuses an update whose read query is no longer the stored one", async () => {
+      const input = creation();
+      await backend.repository().create(input);
+
+      await expect(
+        backend.repository().update({ ...input, readQuery: "SELECT TraceId FROM traces" }),
+      ).rejects.toMatchObject({ code: "monitor_not_found" });
+      await expect(
+        backend.repository().update({ ...input, name: "Saved", readQuery: null }),
+      ).resolves.toMatchObject({ name: "Saved" });
+    });
+  });
+
   describe("when an experiment is published as a monitor twice", () => {
     it("edits the row the first save created rather than adding another", async () => {
       const experimentId = id("experiment");

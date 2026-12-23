@@ -21,6 +21,7 @@ import {
   type MonitorExecutionMode,
   type MonitorExperimentUpsertInput,
   type MonitorMappingState,
+  type MonitorEndRule,
   type MonitorMatchPlan,
   type MonitorBatchSchedule,
   type MonitorSummary,
@@ -45,6 +46,14 @@ function clearedWhenSwitched(enabled: boolean | undefined) {
 
 /** A stored row: the monitor, plus the evaluator name a listing reads off it. */
 type StoredMonitor = Monitor & { evaluator: MonitorWithEvaluator["evaluator"] };
+
+/** The marks a write sets: the system-created mark cleared, preconditions after the query set. */
+function writtenMarks(input: { systemCreated?: false; preconditionsAfterQuery?: true }) {
+  return {
+    ...(input.systemCreated === false ? { systemCreated: false } : {}),
+    ...(input.preconditionsAfterQuery ? { preconditionsAfterQuery: true } : {}),
+  };
+}
 
 export class MemoryMonitorRepository implements MonitorRepository {
   #rows: StoredMonitor[] = [];
@@ -241,6 +250,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       slug: string;
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
+      preconditionsAfterQuery?: true;
     },
   ): Promise<Monitor> {
     const now = toDate(nowInstant());
@@ -271,6 +281,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       matchPlan: input.matchPlan ?? null,
       systemCreated: input.systemCreated ?? false,
       batchStartsAt: input.batchStartsAt ?? null,
+      preconditionsAfterQuery: input.preconditionsAfterQuery ?? false,
       createdAt: now,
       updatedAt: now,
     });
@@ -304,6 +315,47 @@ export class MemoryMonitorRepository implements MonitorRepository {
     return true;
   }
 
+  async recordMove(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    readCheckType: string;
+    checkType: string;
+    query?: Readonly<{
+      statement: string;
+      matchPlan: MonitorMatchPlan;
+      endRule: MonitorEndRule | null;
+    }>;
+    /** Preconditions for a row that keeps its own query, so the old path judges nothing for it. */
+    queryOnlyPreconditions?: Monitor["preconditions"];
+  }): Promise<boolean> {
+    const row = this.#find(input);
+    if (row?.updatedAt.getTime() !== input.revision.epochMilliseconds) return false;
+    if (row.checkType !== input.readCheckType) return false;
+    if (input.query && row.query != null) return false;
+    if (input.queryOnlyPreconditions && row.query == null) return false;
+    row.checkType = input.checkType;
+    if (input.queryOnlyPreconditions) {
+      row.preconditions = structuredClone(input.queryOnlyPreconditions);
+    }
+    if (input.query) {
+      row.query = input.query.statement;
+      row.matchPlan = structuredClone(input.query.matchPlan);
+      row.endRule = structuredClone(input.query.endRule);
+      row.preconditionsAfterQuery = true;
+    }
+    return true;
+  }
+
+  /** The row, refused like a missing one when it no longer holds the query the caller read. */
+  #requireWithQuery(input: { id: string; projectId: string; readQuery?: string | null }) {
+    const row = this.#require(input);
+    if (input.readQuery !== undefined && (row.query ?? null) !== input.readQuery) {
+      throw new MonitorNotFoundError(input.id);
+    }
+    return row;
+  }
+
   async update(
     input: MonitorUpdateInput & {
       slug: string;
@@ -311,9 +363,11 @@ export class MemoryMonitorRepository implements MonitorRepository {
       matchPlan?: MonitorMatchPlan | null;
       cappedUntil?: null;
       systemCreated?: false;
+      preconditionsAfterQuery?: true;
+      readQuery?: string | null;
     },
   ): Promise<Monitor> {
-    const row = this.#require(input);
+    const row = this.#requireWithQuery(input);
 
     Object.assign(row, {
       name: input.name,
@@ -342,7 +396,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
         : { threadIdleTimeout: input.threadIdleTimeout }),
       ...(input.evaluatorLabel === undefined ? {} : { evaluatorLabel: input.evaluatorLabel }),
       ...(input.actorId === undefined ? {} : { updatedById: input.actorId }),
-      ...(input.systemCreated === false ? { systemCreated: false } : {}),
+      ...writtenMarks(input),
       ...(input.query === undefined ? {} : { query: input.query }),
       ...(input.endRule === undefined ? {} : { endRule: input.endRule }),
       ...(input.schedule === undefined ? {} : { schedule: input.schedule }),

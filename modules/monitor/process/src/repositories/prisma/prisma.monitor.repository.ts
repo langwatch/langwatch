@@ -16,6 +16,7 @@ import {
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
   MonitorNotFoundError,
+  type MonitorEndRule,
   type MonitorMatchPlan,
   type MonitorUsageCount,
   monitorEndRuleSchema,
@@ -129,6 +130,14 @@ function queryColumns(input: {
     ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
     ...(input.matchPlan === undefined ? {} : { matchPlan: jsonOrNull(input.matchPlan) }),
     ...(input.cappedUntil === undefined ? {} : { cappedUntil: input.cappedUntil }),
+  };
+}
+
+/** The marks a write sets: the system-created mark cleared, preconditions after the query set. */
+function writtenMarks(input: { systemCreated?: false; preconditionsAfterQuery?: true }) {
+  return {
+    ...(input.systemCreated === false ? { systemCreated: false } : {}),
+    ...(input.preconditionsAfterQuery ? { preconditionsAfterQuery: true } : {}),
   };
 }
 
@@ -349,6 +358,7 @@ export class PrismaMonitorRepository
       slug: string;
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
+      preconditionsAfterQuery?: true;
     },
   ): Promise<Monitor> {
     const row = await this.prisma.monitor.create({
@@ -372,6 +382,7 @@ export class PrismaMonitorRepository
         updatedById: input.actorId ?? null,
         systemCreated: input.systemCreated ?? false,
         batchStartsAt: input.batchStartsAt ?? null,
+        preconditionsAfterQuery: input.preconditionsAfterQuery ?? false,
         ...queryColumns(input),
       },
     });
@@ -400,6 +411,7 @@ export class PrismaMonitorRepository
         evaluatorLabel: input.evaluatorLabel ?? null,
         createdById: input.createdById ?? null,
         updatedById: input.createdById ?? null,
+        preconditionsAfterQuery: input.preconditionsAfterQuery ?? false,
         ...queryColumns(input),
       },
     });
@@ -428,6 +440,51 @@ export class PrismaMonitorRepository
     return count === 1;
   }
 
+  async recordMove(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    readCheckType: string;
+    checkType: string;
+    query?: Readonly<{
+      statement: string;
+      matchPlan: MonitorMatchPlan;
+      endRule: MonitorEndRule | null;
+    }>;
+    /** Preconditions for a row that keeps its own query, so the old path judges nothing for it. */
+    queryOnlyPreconditions?: Monitor["preconditions"];
+  }): Promise<boolean> {
+    const revision = toDate(input.revision);
+    const { query, queryOnlyPreconditions } = input;
+    // Writing updatedAt as it stands keeps the move from reading as an edit of the monitor.
+    const { count } = await this.prisma.monitor.updateMany({
+      where: {
+        id: input.id,
+        projectId: input.projectId,
+        updatedAt: revision,
+        checkType: input.readCheckType,
+        ...(query ? { query: null } : {}),
+        ...(queryOnlyPreconditions ? { query: { not: null } } : {}),
+      },
+      data: {
+        checkType: input.checkType,
+        updatedAt: revision,
+        ...(queryOnlyPreconditions
+          ? { preconditions: queryOnlyPreconditions as Prisma.InputJsonValue }
+          : {}),
+        ...(query
+          ? {
+              query: query.statement,
+              matchPlan: jsonOrNull(query.matchPlan),
+              endRule: jsonOrNull(query.endRule),
+              preconditionsAfterQuery: true,
+            }
+          : {}),
+      },
+    });
+    return count === 1;
+  }
+
   async update(
     input: MonitorUpdateInput & {
       slug: string;
@@ -435,11 +492,14 @@ export class PrismaMonitorRepository
       matchPlan?: MonitorMatchPlan | null;
       cappedUntil?: null;
       systemCreated?: false;
+      preconditionsAfterQuery?: true;
+      readQuery?: string | null;
     },
   ): Promise<Monitor> {
+    const readQuery = input.readQuery === undefined ? {} : { query: input.readQuery };
     const row = await whenPresent(input.id, () =>
       this.prisma.monitor.update({
-        where: { id: input.id, projectId: input.projectId },
+        where: { id: input.id, projectId: input.projectId, ...readQuery },
         data: {
           name: input.name,
           checkType: input.checkType,
@@ -458,7 +518,7 @@ export class PrismaMonitorRepository
             : {}),
           ...(input.evaluatorLabel !== undefined ? { evaluatorLabel: input.evaluatorLabel } : {}),
           ...(input.actorId !== undefined ? { updatedById: input.actorId } : {}),
-          ...(input.systemCreated === false ? { systemCreated: false } : {}),
+          ...writtenMarks(input),
           ...queryColumns(input),
           slug: input.slug,
         },

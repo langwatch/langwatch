@@ -7,6 +7,7 @@ import type {
   MonitorExecutionMode,
   MonitorExperimentUpsertInput,
   MonitorMappingState,
+  MonitorEndRule,
   MonitorMatchPlan,
   MonitorSummary,
   MonitorToggleInput,
@@ -57,12 +58,34 @@ export interface MonitorRepository {
     revision: Instant;
     until: Instant;
   }): Promise<boolean>;
+  /**
+   * The upgrade move's write on a monitor still at `revision` (its `updatedAt`), which it keeps:
+   * the check type, a query with its plan and end rule where none is stored, or the query-only
+   * mark where one is. False when it is gone, was changed since, or got a query meanwhile.
+   */
+  recordMove(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    /** The check type as the caller read it: a move keeps updatedAt, so it guards the write. */
+    readCheckType: string;
+    checkType: string;
+    query?: Readonly<{
+      statement: string;
+      matchPlan: MonitorMatchPlan;
+      endRule: MonitorEndRule | null;
+    }>;
+    /** Preconditions for a row that keeps its own query, so the old path judges nothing for it. */
+    queryOnlyPreconditions?: Monitor["preconditions"];
+  }): Promise<boolean>;
   create(
     input: MonitorCreateInput & {
       id: string;
       slug: string;
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
+      /** True when the write names the preconditions: a query match then answers to them. */
+      preconditionsAfterQuery?: true;
     },
   ): Promise<Monitor>;
   createReplica(input: Monitor): Promise<Monitor>;
@@ -75,6 +98,10 @@ export interface MonitorRepository {
       cappedUntil?: null;
       /** False clears the system-created mark, when the write repurposed the evaluation. */
       systemCreated?: false;
+      /** True when the write names the preconditions; absent keeps the stored mark. */
+      preconditionsAfterQuery?: true;
+      /** The query the caller read, for a write that keeps it; a different stored one refuses. */
+      readQuery?: string | null;
     },
   ): Promise<Monitor>;
   delete(input: { id: string; projectId: string }): Promise<void>;

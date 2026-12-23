@@ -378,8 +378,9 @@ function admitsUnenrolled({
 }
 
 /**
- * A parked or held tenant. A hold waiting on a person settles its step yet still wakes a pass:
- * once the person acts (proves the account, lifts a pin) only a pass moves the tenant.
+ * A parked tenant, or any `migrated` one: a hold on a person and a steady step's settled tenant
+ * settle their step yet still wake a pass, since only a pass moves them once the person acts or
+ * the condition clears. A steady step (identity:secret-heal) so costs one pass an hour.
  */
 async function couldStillMove({
   state,
@@ -392,7 +393,6 @@ async function couldStillMove({
   const waiting = await state.findRecordsByStatus({
     migrationName,
     statuses: ["migrated"],
-    heldReason: "person",
     limit: 1,
   });
   return waiting.length > 0;

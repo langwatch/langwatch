@@ -707,7 +707,7 @@ describe("SystemMigrationsService enrollment", () => {
 
   describe("when a step's migrated is its steady state", () => {
     /** @scenario "A step that never finalizes by design keeps its users in step, not held" */
-    it("asks only for its parked tenants as needing attention, and says so", async () => {
+    it("asks only for its parked and held tenants as needing attention, and says so", async () => {
       const { service, state } = serviceWith({
         record: null,
         migrations: [
@@ -719,11 +719,19 @@ describe("SystemMigrationsService enrollment", () => {
       const overview = await service.getOverview();
 
       expect(state.findRecordsByStatus).toHaveBeenCalledWith(
-        expect.objectContaining({ migrationName: "heal", statuses: ["parked"] }),
+        expect.objectContaining({
+          migrationName: "heal",
+          statuses: ["migrated", "parked"],
+          heldOnly: true,
+        }),
       );
       // A step that can genuinely hold a tenant still lists its held ones.
       expect(state.findRecordsByStatus).toHaveBeenCalledWith(
-        expect.objectContaining({ migrationName: "backfill", statuses: ["migrated", "parked"] }),
+        expect.objectContaining({
+          migrationName: "backfill",
+          statuses: ["migrated", "parked"],
+          heldOnly: false,
+        }),
       );
       expect(overview.map(({ name, migratedIsSteady }) => ({ name, migratedIsSteady }))).toEqual([
         { name: "heal", migratedIsSteady: true },
