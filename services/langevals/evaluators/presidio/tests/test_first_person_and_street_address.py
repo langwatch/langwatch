@@ -50,3 +50,31 @@ def test_a_street_address_is_found_as_a_location():
 )
 def test_ordinary_text_is_not_an_address(text):
     assert street_address_recognizer().analyze(text, ["LOCATION"]) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Python 3 Google Drive integration failed.",
+        "In 2025 Google Drive added it.",
+        "Run 2 Test Drive now.",
+        "in 1999 Test Way started",
+    ],
+)
+def test_product_text_with_a_number_and_a_street_word_is_not_an_address(text):
+    assert street_address_recognizer().analyze(text, ["LOCATION"]) == []
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("Post it to 1847 Juniper Hollow Road, Springfield.", "1847 Juniper Hollow Road"),
+        ("We are at 350 5th Avenue", "350 5th Avenue"),
+        ("Lives at 221B Baker Street.", "221B Baker Street"),
+        ("Send it to 12 Elm Drive, Leeds", "12 Elm Drive"),
+    ],
+)
+def test_real_street_addresses_are_found(text, expected):
+    found = street_address_recognizer().analyze(text, ["LOCATION"])
+
+    assert [text[r.start : r.end] for r in found] == [expected]

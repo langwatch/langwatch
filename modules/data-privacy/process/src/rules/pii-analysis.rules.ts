@@ -246,11 +246,12 @@ function redactFromFindings({
   const strippedByEither =
     text !== text.trim() || isPythonSpace(text[0]) || isPythonSpace(text.at(-1));
   if (strippedByEither || /[\\\uD800-\uDFFF]/.test(text)) return { kind: "unplaceable" };
-  const kept = parsed.data
-    .filter(isKept)
-    .filter(
-      (finding) => finding.start >= 0 && finding.end <= text.length && finding.start < finding.end,
-    );
+  const kept = parsed.data.filter(isKept);
+  // A retained finding that cannot be placed must not be dropped: the caller then keeps the
+  // service's own full redaction rather than leaving that span readable.
+  if (kept.some((f) => f.start < 0 || f.end > text.length || f.start >= f.end)) {
+    return { kind: "unplaceable" };
+  }
   if (kept.length === 0) return { kind: "unchanged" };
 
   let redacted = "";

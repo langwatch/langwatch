@@ -457,6 +457,32 @@ Feature: Redacting personal data from traces
     And a real name found beside it is still replaced by its marker
 
   @unit
+  Scenario: A first-person pronoun in escaped JSON stays when the model's mask is kept
+    Given the model reads the escaped JSON text {"content":"I'm sorry, Ivan.\nBye"} and finds "I'm" and "Ivan" as persons
+    When the text is redacted at the strict level
+    Then "I'm" stays in the text
+    And "Ivan" is replaced by its marker
+
+  @unit
+  Scenario: The masked text of an evaluated text leaves out a pronoun finding
+    Given the model finds "I" and "Ivan" as persons in "I am Ivan"
+    When the text is evaluated
+    Then the evaluator reports one finding
+    And its masked text is "I am <PERSON>"
+
+  @unit
+  Scenario: A finding that cannot be placed keeps the service's full redaction
+    Given the analysis service returns a finding that falls outside the text
+    When the text is redacted
+    Then the service's own masked text is kept
+
+  @unit
+  Scenario: Ordinary text with a number and a street word is not an address
+    Given the text "Python 3 Google Drive integration failed." or "In 2025 Google Drive added it."
+    When the strict analysis service reads it
+    Then no location is found
+
+  @unit
   Scenario: A street address is redacted at the strict level
     Given the strict analysis service reads "1847 Juniper Hollow Road" in a text
     When the text is redacted

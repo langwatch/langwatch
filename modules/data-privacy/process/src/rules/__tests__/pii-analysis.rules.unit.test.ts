@@ -219,4 +219,25 @@ describe("first-person pronouns", () => {
 
     expect(clearing).toEqual({ kind: "redacted", text: "Post it to [LOCATION] please." });
   });
+
+  /** @scenario "A finding that cannot be placed keeps the service's full redaction" */
+  it("keeps the service's own mask when a retained finding falls outside the text", () => {
+    const person = (start: number, end: number) => ({
+      entity_type: "PERSON",
+      start,
+      end,
+      score: 0.85,
+    });
+
+    const clearing = clearingOfAnswer({
+      input: "I met Ana Silva",
+      rawResponse: {
+        results: [person(0, 1), person(6, 100)],
+        anonymized: "<PERSON> met <PERSON>",
+      },
+      spareNamesAndPlaces: false,
+    });
+
+    expect(clearing).toEqual({ kind: "redacted", text: "[PERSON] met [PERSON]" });
+  });
 });
