@@ -122,7 +122,8 @@ export function passesEvaluationTriggerGuards({
 
 /**
  * A span event is dated when it arrived. An origin resolution is dated at its trace's start
- * (ADR-087) and written minutes later, so its trace arrived when its summary was first written.
+ * (ADR-087) and written minutes later, so its trace is dated by the earlier of its summary's
+ * first write and its latest event. Neither is ever before the trace arrived.
  */
 function arrivedAtOf({
   event,
@@ -133,7 +134,8 @@ function arrivedAtOf({
 }): number {
   const writtenAt = event.createdAt ?? event.occurredAt;
   if (event.type !== ORIGIN_RESOLVED_EVENT_TYPE) return Math.min(event.occurredAt, writtenAt);
-  return foldState.createdAt > 0 ? Math.min(foldState.createdAt, writtenAt) : writtenAt;
+  const known = [foldState.createdAt, foldState.LastEventOccurredAt].filter((at) => at > 0);
+  return Math.min(writtenAt, ...known);
 }
 
 function isFreshMessageEvent({

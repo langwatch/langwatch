@@ -48,6 +48,7 @@ describe.skipIf(!testClickHouseConfigured())("late traces (real ClickHouse)", ()
     spans: [StoredSpan, ...StoredSpan[]];
     tenantId?: string;
     summaryAt?: number;
+    summaryUpdatedAt?: number;
     anchoredAt?: number;
   }) {
     const TenantId = input.tenantId ?? project;
@@ -62,7 +63,7 @@ describe.skipIf(!testClickHouseConfigured())("late traces (real ClickHouse)", ()
         OccurredAt: clock(input.anchoredAt ?? first.startedAt),
         EarliestSpanStartMs: input.anchoredAt === undefined ? 0 : first.startedAt,
         CreatedAt: clock(input.summaryAt ?? first.storedAt),
-        UpdatedAt: clock(input.summaryAt ?? first.storedAt),
+        UpdatedAt: clock(input.summaryUpdatedAt ?? input.summaryAt ?? first.storedAt),
         TotalDurationMs: 100,
         SpanCount: input.spans.length,
         ContainsErrorStatus: false,
@@ -154,10 +155,28 @@ describe.skipIf(!testClickHouseConfigured())("late traces (real ClickHouse)", ()
       spans: [spanOf({ storedAgoMs: HOUR_MS, lateMs: 5 * DAY_MS })],
       anchoredAt: now - HOUR_MS,
     });
+    await store({
+      spans: [{ startedAt: now - 8 * DAY_MS, storedAt: now - HOUR_MS }],
+      summaryAt: now - 8 * DAY_MS,
+      summaryUpdatedAt: now - HOUR_MS,
+    });
 
     expect(
       await repo.countLateTraces({ projectId: project, since: [WEEK_AGO], until: now }),
-    ).toEqual([1]);
+    ).toEqual([2]);
+  });
+
+  /** @scenario "A trace that arrived in time and got an older span later is not counted as late" */
+  it("dates a trace by its first arrival, whichever span that was", async () => {
+    const parent = { startedAt: now - 4 * DAY_MS, storedAt: now - HOUR_MS };
+    await store({
+      spans: [parent, { startedAt: now - 2 * DAY_MS, storedAt: now - 2 * DAY_MS }],
+      summaryAt: now - HOUR_MS / 2,
+    });
+
+    expect(
+      await repo.countLateTraces({ projectId: project, since: [WEEK_AGO], until: now }),
+    ).toEqual([0]);
   });
 
   /** @scenario "Traces whose summaries were rebuilt are not counted as late" */
