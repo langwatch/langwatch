@@ -348,14 +348,15 @@ Feature: A personal project is private to its owner
       When Adam, an organisation key or the directory sync takes the right from her
       Then her next request there, 30 seconds later, is refused
 
-    @integration
+    @unit @integration
     Scenario: PP30 Giving and taking the right each leave a row
       Given "Acme" is opened
       When the right is given to Vera, and taken away by a revoke, a swap, a key or the directory sync
       Then each writes one "personal_project.right_given" or "personal_project.right_taken" row
       And the row names who did it, the key or the sync included, whose right it is, and the role
       And a right someone gives themselves is marked as such
-      And the role's name stays when the role is renamed or deleted, and a redelivery adds no row
+      And the role's id is the one given or taken, and its name is the one when the row is written
+      And a written row stays when the role is renamed or deleted, and a redelivery adds no row
 
     @integration
     Scenario: PP30b A change to a role without the right leaves the rows it always left
@@ -392,6 +393,14 @@ Feature: A personal project is private to its owner
       Then it offers one switch, which says that looks are recorded in the audit log
       And exactly one of "None" and "Read" is marked as chosen, on a role that has it too
       And full access to projects leaves it off
+
+    @integration
+    Scenario: PP31b The role editor shows the right as fixed on a stored role
+      Given a stored role with the right and other permissions
+      When Adam opens it in the editor
+      Then the right's line is disabled at "Read", and reads "Set when the role was created."
+      When he clears every permission, or changes another one, and saves
+      Then the role is saved with the right still in it
 
   Rule: Only the operators turn overseer access on
 

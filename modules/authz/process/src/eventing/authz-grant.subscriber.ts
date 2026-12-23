@@ -292,8 +292,8 @@ async function actingWithoutPerson({
 
 /**
  * ADR-272: giving or taking the right to look inside personal projects writes a row of its own,
- * beside the grant's. A role carries it from its creation or never, so the stored role, edited or
- * deleted since, says whether this event moved it.
+ * beside the grant's. A role carries it from its creation or never, so the stored role says if this
+ * event moved it. Its name is the one when the row is written; its id is exact.
  */
 async function findViewerRightRow({
   row,

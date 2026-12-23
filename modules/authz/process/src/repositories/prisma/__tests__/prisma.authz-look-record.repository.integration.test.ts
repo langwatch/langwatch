@@ -19,7 +19,7 @@ const ROUNDS = 10;
 describe.skipIf(!DB_URL)("given one look recorded by two processes at once", () => {
   const connect = () =>
     new PrismaClient({
-      adapter: PrismaDriverAdapterService.create().create(DB_URL ?? "").adapter,
+      adapter: PrismaDriverAdapterService.create().createOwnedAdapter(DB_URL ?? ""),
     });
   const processes = [connect(), connect()];
   const organizationId = `org_look_record_${randomUUID()}`;

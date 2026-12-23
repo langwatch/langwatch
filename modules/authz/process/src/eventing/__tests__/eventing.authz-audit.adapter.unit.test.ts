@@ -402,17 +402,17 @@ describe("given two roles stamped by another server's clock just after their gra
   const READER = "custom:role_reader";
 
   /** The rows about the right to look inside personal projects one event leaves. */
-  async function rightRowsAfter(happened: AuthzGrantsEvent) {
+  async function rightRowsAfter(happened: AuthzGrantsEvent, overseerName = "Overseer") {
     const memory = AuthzMemoryStore.create();
     const later = Temporal.Instant.fromEpochMilliseconds(OCCURRED_AT + 5);
-    for (const { id, permissions } of [
-      { id: "role_overseer", permissions: ["personalProjects:view"] },
-      { id: "role_reader", permissions: ["traces:view"] },
+    for (const { id, name, permissions } of [
+      { id: "role_overseer", name: overseerName, permissions: ["personalProjects:view"] },
+      { id: "role_reader", name: "Reader", permissions: ["traces:view"] },
     ]) {
       memory.roleHeads.push({
         id,
         organizationId: TENANT_ID,
-        name: id,
+        name,
         description: null,
         permissions,
         kind: "custom",
@@ -439,7 +439,12 @@ describe("given two roles stamped by another server's clock just after their gra
     await adapter.handler(happened);
     return store.attempts
       .filter(({ action }) => action.startsWith("personal_project."))
-      .map(({ action, targetId, metadata }) => [action, targetId, metadata.roleId]);
+      .map(({ action, targetId, metadata }) => [
+        action,
+        targetId,
+        metadata.roleId,
+        metadata.roleName,
+      ]);
   }
 
   const swapped = (from: string, to: string) =>
@@ -468,7 +473,14 @@ describe("given two roles stamped by another server's clock just after their gra
     { what: "a swap off the right", happened: swapped(OVERSEER, READER), action: "right_taken" },
   ])("writes one row for $what", async ({ happened, action }) => {
     expect(await rightRowsAfter(happened)).toEqual([
-      [`personal_project.${action}`, "user_vera", "role_overseer"],
+      [`personal_project.${action}`, "user_vera", "role_overseer", "Overseer"],
+    ]);
+  });
+
+  /** @scenario PP30 Giving and taking the right each leave a row */
+  it("names a role renamed before the row is written by its new name and its own id", async () => {
+    expect(await rightRowsAfter(given, "Support lead")).toEqual([
+      ["personal_project.right_given", "user_vera", "role_overseer", "Support lead"],
     ]);
   });
 });
