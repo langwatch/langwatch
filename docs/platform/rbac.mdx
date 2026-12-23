@@ -235,9 +235,11 @@ With overseer access on:
 
 #### Naming an overseer
 
-`personalProjects:view` lets a person look inside other people's personal projects. It is read only: it changes, shares and runs nothing, and it opens no shared project. It can be given, and does something, only while overseer access is on.
+`personalProjects:view` lets a person look inside other people's personal projects. It is read only: it does not change, share or run what is inside, and it does not open shared projects. It can be given, and does something, only while overseer access is on.
 
-No built-in role has this permission, Admin included, and `manage` on another resource never brings it. Add it to a custom role, then give that role directly to a person with a full seat, at organization scope. It does not count through a group, or on a team or a project. It cannot be put on an API key, and Langy cannot use it. An API key uses its owner's permission to look only when that person made the key and nobody else has rotated it.
+No built-in role has this permission, Admin included, and `manage` on another resource never brings it. Add it to a custom role, then give that role directly to a person with a full seat, at organization scope. It does not count through a group, or on a team or a project.
+
+`personalProjects:view` cannot be put on an API key, and Langy cannot use it. An API key uses its owner's permission to look only when that person made the key and nobody else has rotated it.
 
 Someone with `organization:manage` can give it, themselves included. They must be signed in as themselves: an API key cannot give it. Anyone with `organization:manage`, API keys included, can take it away at any time. You cannot add it to a role, or remove it from one, while somebody holds that role.
 
