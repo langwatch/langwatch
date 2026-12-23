@@ -6729,6 +6729,7 @@
     "/gateway/dashboards/:dashboardId",
     "/gateway/guardrails",
     "/gateway/models",
+    "/gateway/models/playground",
     "/gateway/models/usage",
     "/gateway/routing-policies",
     "/gateway/usage",
