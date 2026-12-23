@@ -162,7 +162,8 @@ export class NurturingDeliveryService {
     await this.parts.joinedOrganization?.deliver(signal);
     const deliveredClaim = `nurturing:${key}`;
     const window = deliveredWindowSecondsOf({ signal, nowMs: nowEpochMs() });
-    if (!(await this.deps.claims.claim(deliveredClaim, window))) return;
+    const ttlSeconds = window.kind === "never" ? null : window.seconds;
+    if (!(await this.deps.claims.claim(deliveredClaim, ttlSeconds))) return;
     this.sendCustomerIoCalls(fireEvaluationCompany(signal));
     if (await this.withinCustomerIoDebounce(signal)) return this.toPostHogSafely(signal);
     const memberBatch = await this.memberBatchOf({ signal, deliveredClaim });

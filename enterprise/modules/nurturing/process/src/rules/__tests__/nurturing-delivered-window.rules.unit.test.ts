@@ -33,21 +33,27 @@ const windowOf = (signal: NurturingSignal) => deliveredWindowSecondsOf({ signal,
 describe("deliveredWindowSecondsOf", () => {
   describe("when a key budget's period ends beyond the delivered window", () => {
     it("holds the claim to a day past the end", () => {
-      expect(windowOf(crossing("2027-03-31T00:00:00.000Z"))).toBe(31 * DAY_SECONDS);
+      expect(windowOf(crossing("2027-03-31T00:00:00.000Z"))).toEqual({
+        kind: "expires",
+        seconds: 31 * DAY_SECONDS,
+      });
     });
   });
 
   describe("when the period ends soon, has ended or was never named", () => {
     it("holds the claim for the delivered window", () => {
       for (const end of ["2027-03-02T00:00:00.000Z", "2027-02-01T00:00:00.000Z", undefined]) {
-        expect(windowOf(crossing(end))).toBe(DELIVERED_WINDOW_SECONDS);
+        expect(windowOf(crossing(end))).toEqual({
+          kind: "expires",
+          seconds: DELIVERED_WINDOW_SECONDS,
+        });
       }
     });
   });
 
   describe("when the budget's window never rolls", () => {
     it("never expires the claim", () => {
-      expect(windowOf(crossing(null))).toBeNull();
+      expect(windowOf(crossing(null))).toEqual({ kind: "never" });
     });
   });
 });
