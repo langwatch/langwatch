@@ -31,7 +31,7 @@ const (
 const mediatedLLMPlaceholderKey = "langy-mediated"
 
 // defaultModel is what a turn that names no model runs on.
-const defaultModel = "openai/gpt-5-mini"
+const defaultModel = "openai/gpt-6-luna"
 
 // langyAgentPrompt is the agent's own system prompt, the whole persona slot.
 // The operating contract stays in AGENTS.md, which the wrapper appends as an

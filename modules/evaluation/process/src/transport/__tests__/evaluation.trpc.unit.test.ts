@@ -39,7 +39,7 @@ describe("given the evaluations tRPC transport", () => {
           kind: "permission",
           permission: "evaluations:view",
         },
-        "evaluations.runEvaluation": { kind: "permission", permission: "evaluations:manage" },
+        "evaluations.runEvaluation": { kind: "permission", permission: "evaluations:create" },
         "evaluations.testOnlineEvaluation": {
           kind: "permission-all",
           permissions: ["evaluations:manage", "traces:view"],
@@ -63,6 +63,10 @@ describe("given the evaluations tRPC transport", () => {
           permission: "evaluations:view",
         },
         "evaluations.getOnlineEvaluationResults": {
+          kind: "permission",
+          permission: "evaluations:view",
+        },
+        "evaluations.listOnlineEvaluationLatestResults": {
           kind: "permission",
           permission: "evaluations:view",
         },
@@ -94,11 +98,12 @@ describe("given the evaluations tRPC transport", () => {
     });
 
     /** @scenario "Both reads ask only for evaluations:view" */
-    it("asks the online evaluations list and Results tab for evaluations:view alone", () => {
+    it("asks the list, the Results tab and its latest results for evaluations:view alone", () => {
       const declared = declaredAccess();
       for (const procedure of [
         "evaluations.listOnlineEvaluationSummaries",
         "evaluations.getOnlineEvaluationResults",
+        "evaluations.listOnlineEvaluationLatestResults",
       ]) {
         expect(declared[procedure]).toEqual({ kind: "permission", permission: "evaluations:view" });
       }

@@ -62,12 +62,23 @@ export type LangyWorkerCancelInput = {
   projectId: string;
 };
 
+export type LangyWorkerTurnStateInput = LangyWorkerCancelInput;
+
+/** Whether a worker still holds a turn, finished it without delivering its final, or neither. */
+export type LangyWorkerTurnState = "held" | "undelivered" | "unknown";
+
 /** The channel to the external Langy worker manager. */
 export abstract class LangyWorker {
   abstract probe(input: LangyWorkerProbeInput): Promise<boolean>;
   abstract warm(input: LangyWorkerWarmInput): Promise<void>;
   abstract dispatch(input: LangyWorkerDispatchInput): Promise<LangyDispatchOutcome>;
   abstract cancel(input: LangyWorkerCancelInput): Promise<void>;
+}
+
+/** Asks the worker manager whether a worker still holds a turn, for the liveness check. */
+export abstract class LangyTurnHolder {
+  /** Never throws: an unreachable manager answers `unknown`. */
+  abstract turnState(input: LangyWorkerTurnStateInput): Promise<LangyWorkerTurnState>;
 }
 
 /** Preserves worker dispatch metrics without coupling the feature to app metrics. */

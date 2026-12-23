@@ -1,6 +1,7 @@
 /** The online evaluations list's seven-day summaries, read while the editor is on (ADR-245). */
 
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import { toEpochMs } from "@langwatch/time";
 
 import type { OnlineEvaluationSummaryRow } from "../model/online-evaluation-results-words.ts";
 import { monitorApi } from "./monitor-api.ts";
@@ -12,11 +13,16 @@ type ListedMonitor = Pick<
   | "name"
   | "checkType"
   | "level"
+  | "query"
   | "enabled"
   | "autoPausedReason"
   | "executionMode"
   | "createdBy"
-> & { evaluator: OnlineEvaluationSummaryRow["evaluator"] };
+> & {
+  evaluator: OnlineEvaluationSummaryRow["evaluator"];
+  /** ISO, as the list query hands it over the wire. */
+  createdAt?: string;
+};
 
 /** Every evaluation's row with its last seven days; nothing is read while `enabled` is false. */
 export function useOnlineEvaluationSummaries({
@@ -42,10 +48,12 @@ export function useOnlineEvaluationSummaries({
     name: monitor.name,
     checkType: monitor.checkType,
     level: monitor.level,
+    query: monitor.query,
     enabled: monitor.enabled,
     autoPausedReason: monitor.enabled ? null : (monitor.autoPausedReason ?? null),
     executionMode: monitor.executionMode,
     createdByName: monitor.createdBy?.name ?? null,
+    createdAt: monitor.createdAt ? toEpochMs(monitor.createdAt) : null,
     evaluator: monitor.evaluator,
     summary: byMonitor.get(monitor.id),
   }));

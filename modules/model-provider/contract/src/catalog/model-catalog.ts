@@ -6,9 +6,11 @@ import type { Named } from "@langwatch/module";
  */
 import { z } from "zod";
 
+import { bedrockCatalogueIdsOf } from "../model-cost.ts";
 import llmModelsRaw from "./model-catalog.json" with { type: "json" };
 import llmModelsOverlayRaw from "./model-catalog.overlay.json" with { type: "json" };
 import type { LLMModelEntry, LLMModelRegistry } from "./model-catalog.types.ts";
+import { isShutDownModel } from "./model-shutdowns.ts";
 
 /**
  * The rates a request is priced at once its prompt (fresh input, cache reads and cache writes)
@@ -114,7 +116,8 @@ export const llmModels: LLMModelRegistry = {
   models: mergedModels,
 };
 
-export function pickModelMetadata(modelId: string): {
+/** What the catalogue records about one model's parameters, limits, price and inputs. */
+export type ModelMetadata = {
   supportedParameters: string[];
   contextLength: number;
   maxCompletionTokens: number | null;
@@ -122,7 +125,10 @@ export function pickModelMetadata(modelId: string): {
   pricing: LLMModelEntry["pricing"];
   supportsImageInput: boolean;
   supportsAudioInput: boolean;
-} | null {
+  reasoningConfig?: LLMModelEntry["reasoningConfig"];
+};
+
+export function pickModelMetadata(modelId: string): ModelMetadata | null {
   const model = llmModels.models[modelId];
   if (model === undefined) {
     return null;
@@ -136,7 +142,25 @@ export function pickModelMetadata(modelId: string): {
     pricing: model.pricing,
     supportsImageInput: model.supportsImageInput,
     supportsAudioInput: model.supportsAudioInput,
+    ...(model.reasoningConfig ? { reasoningConfig: model.reasoningConfig } : {}),
   };
+}
+
+/**
+ * The catalogue entry of the model a served id runs: the id itself, else the model behind a
+ * Bedrock inference profile, else the OpenAI model an Azure deployment is named after (the Azure
+ * convention; trusted for temperature and reasoning, never to refuse media).
+ */
+export function pickServedModelMetadata(modelId: string): ModelMetadata | null {
+  const own = pickModelMetadata(modelId);
+  if (own) return own;
+  const azure = /^azure\/(.+)$/i.exec(modelId)?.[1];
+  const candidates = azure ? [`openai/${azure}`] : bedrockCatalogueIdsOf(modelId);
+  for (const candidate of candidates) {
+    const served = pickModelMetadata(candidate);
+    if (served) return served;
+  }
+  return null;
 }
 
 export function getAllModels(): Record<string, LLMModelEntry> {
@@ -144,6 +168,7 @@ export function getAllModels(): Record<string, LLMModelEntry> {
 }
 
 export function findModelById(modelId: string): LLMModelEntry[] {
+  if (!Object.hasOwn(llmModels.models, modelId)) return [];
   const entry = llmModels.models[modelId];
   return entry ? [entry] : [];
 }
@@ -158,6 +183,16 @@ export function getProviderModelOptions(
       const value = model.id.split("/").slice(1).join("/");
       return { value, label: value };
     });
+}
+
+/** The provider's catalogue models a reader may pick, leaving out the ids a call cannot name. */
+export function getPickableProviderModelOptions(
+  provider: string,
+  mode: "chat" | "embedding",
+): { value: string; label: string }[] {
+  return getProviderModelOptions(provider, mode).filter((option) =>
+    isPickableCatalogModel(`${provider}/${option.value}`),
+  );
 }
 
 export function getModelsForProvider(provider: string): LLMModelEntry[] {
@@ -204,7 +239,12 @@ const isUnservedOpenAITierPro = (modelId: string): boolean =>
 
 /** Whether a model picker may offer this catalog id: a call naming it reaches a real model. */
 export function isPickableCatalogModel(modelId: string): boolean {
-  return !hasVariantSuffix(modelId) && !isBatchTier(modelId) && !isUnservedOpenAITierPro(modelId);
+  return (
+    !hasVariantSuffix(modelId) &&
+    !isBatchTier(modelId) &&
+    !isUnservedOpenAITierPro(modelId) &&
+    !isShutDownModel(modelId)
+  );
 }
 
 /**

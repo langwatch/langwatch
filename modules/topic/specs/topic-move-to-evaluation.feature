@@ -24,6 +24,12 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     And the project's Topic rows are untouched
 
   @unit
+  Scenario: Moved evaluations run spread across the UTC day, not all at once
+    Given 2,400 projects moved to topic clustering evaluations
+    When their daily run times are read
+    Then every hour of the UTC day holds some of them and no hour holds more than twice its share
+
+  @unit
   Scenario: A project whose traces carry conversation ids is grouped per conversation
     Given traces of the last 30 days carry a conversation id
     When the step moves the project
@@ -348,13 +354,19 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Then the project is moved
 
   @unit
-  Scenario: Backfill results wait for their own flag, after the evaluation and its topics
-    Given release_topic_move_backfill is off for the project
+  Scenario: The editor flag alone moves the project and writes its history
     When the step runs for the project
     Then the evaluation is created, its topics are seeded and it is the default topic evaluation
-    And no backfill result is sent and the project is held, waiting on the flag
-    When release_topic_move_backfill is turned on and the step runs again
+    And the backfill results are sent in the same pass and the project is moved
+
+  @unit
+  Scenario: A project held before its history gets it on the next pass, once
+    Given an earlier pass created the evaluation and seeded its topics, then held before any history
+    When the step runs for the project
     Then the backfill results are sent and the project is moved
+    And no second evaluation is created
+    When the step runs again
+    Then no backfill result is sent twice
 
   @unit
   Scenario: A project whose evaluation cannot be saved is held with the reason

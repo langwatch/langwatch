@@ -53,7 +53,7 @@ Feature: Platform calls on stored provider credentials land on the spend ledger
     Given the spend pipeline refuses the usage
     When an evaluation answers with a verdict
     Then the verdict is returned unchanged
-    And the refusal is logged with every figure it carried
+    And a refusal is logged with every figure it carried, and a write that throws is handed to the worker to retry (modules/evaluation/specs/evaluation-provider-spend.feature)
 
   @unit
   Scenario: A platform feature or playground call through the execution proxy lands on the ledger
@@ -61,6 +61,12 @@ Feature: Platform calls on stored provider credentials land on the spend ledger
     When the provider answers, generated or streamed
     Then its usage lands on the ledger under the project and provider row
     And the provider's response id keys the row
+
+  @unit
+  Scenario: A judge call is charged to the provider row it runs on
+    Given a project with two rows of one provider, the second listing the judge's model
+    When the judge is called
+    Then its spend is charged to the second row, as the budget check reads it
 
   @unit
   Scenario: A platform call's hour-long cache writes land on the ledger apart
@@ -76,6 +82,14 @@ Feature: Platform calls on stored provider credentials land on the spend ledger
     Then that usage lands on the ledger as workflow spend under the project and the node's model
     And its request id names the trace, workflow, node and model, so a repeat is one row
     And cached prompt tokens are counted apart from the fresh input tokens
+
+  @unit
+  Scenario: A usage write stored before its answer was lost is one row when the hand-off replays it
+    Given an evaluation's langevals usage or an own decision model's usage written to the ledger
+    And the write stored its row but the caller saw an error, so it handed the usage off
+    When the hand-off replays the same usage under its request id, more than once
+    Then the ledger holds one row for that request id
+    And its cost is counted once in the request type's total and debited from its budget once
 
   @unit
   Scenario: An evaluated studio row reports its LLM usage on its own progress event
@@ -96,4 +110,4 @@ Feature: Platform calls on stored provider credentials land on the spend ledger
     When a classification answers
     Then the provider tokens land on the ledger as instant_eval_decision_model spend
     And the Instant Evals customer price stays zero
-    And a ledger refusal is logged and keeps the verdict
+    And a ledger refusal is logged and keeps the verdict, and a write that throws is handed to the worker to retry (modules/instant-eval-judge/specs/instant-eval-judge-own-model-spend.feature)

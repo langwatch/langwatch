@@ -101,7 +101,7 @@ const evaluationInputSchemaDefinition = z.object({
     .nullable()
     .default(false)
     .describe(
-      "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. The /api/guardrails path sets this for you.",
+      "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`. The /api/guardrails path sets this for you.",
     ),
 });
 export interface EvaluationInputSchema extends Named<typeof evaluationInputSchemaDefinition> {}
@@ -164,7 +164,9 @@ const evaluateResponseSchemaDefinition = z.union([
     passed: z
       .boolean()
       .optional()
-      .describe("Always true in guardrail mode, so a failure does not block"),
+      .describe(
+        "In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text",
+      ),
   }),
 ]);
 export interface EvaluateResponseSchema extends Named<typeof evaluateResponseSchemaDefinition> {}
@@ -182,6 +184,7 @@ const evaluateErrorSchemaDefinition = z.object({
     .record(z.string(), z.unknown())
     .optional()
     .describe("What the code needs to be acted on, such as the missing field"),
+  retryable: z.boolean().optional().describe("True when the same call can simply be sent again"),
 });
 export interface EvaluateErrorSchema extends Named<typeof evaluateErrorSchemaDefinition> {}
 export const evaluateErrorSchema: EvaluateErrorSchema = evaluateErrorSchemaDefinition;

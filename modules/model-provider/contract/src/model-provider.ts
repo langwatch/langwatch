@@ -187,6 +187,8 @@ export type ModelProviderEmbeddingInput = Readonly<{
   projectId: string;
   featureKey: string;
   texts: readonly string[];
+  /** The online evaluation the call is made for, which its spend row names (ADR-275). */
+  onlineEvaluation?: SpendOnlineEvaluation | undefined;
   signal?: JudgeCallSignal;
 }>;
 
@@ -952,6 +954,13 @@ export interface JudgeCallSignal {
   addEventListener(type: "abort", listener: () => void, options?: { once?: boolean }): void;
 }
 
+/** The online evaluation a call is made for, as its spend row names it (ADR-275). */
+export type SpendOnlineEvaluation = Readonly<{
+  id: string;
+  name: string;
+  backfillId?: string | undefined;
+}>;
+
 /** One structured judge call (ADR-236). */
 export type ModelProviderJudgeStructuredInput<Schema extends z.ZodType> = Readonly<{
   projectId: string;
@@ -966,13 +975,21 @@ export type ModelProviderJudgeStructuredInput<Schema extends z.ZodType> = Readon
   /** Stops the call early, on top of `timeoutMs`: the caller's own deadline. */
   signal?: JudgeCallSignal;
   maxRetries?: number;
+  /** Left out where the catalogue says the resolved model refuses a temperature. */
   temperature?: number;
+  /**
+   * Temperature 0 where the catalogue says the resolved model accepts one and no `temperature`
+   * is given; an explicit `temperature` wins. None where the model refuses one or is unknown.
+   */
+  deterministic?: boolean;
   /**
    * Prompt caching (ADR-249). `key` groups the calls that share a prefix where the provider routes
    * by one (OpenAI's `prompt_cache_key`). With `ttl`, the prefix up to the part marked
    * `cacheBreakpoint` (else the system turn) carries a cache marker that lasts that long.
    */
   promptCache?: Readonly<{ key: string; ttl?: JudgePromptCacheTtl }>;
+  /** The online evaluation the call is made for, which its spend row names (ADR-275). */
+  onlineEvaluation?: SpendOnlineEvaluation | undefined;
 }>;
 
 /** The verdict parsed by the caller's schema, what the call used, and what it cost. */

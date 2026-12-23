@@ -8,6 +8,7 @@ import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
 import { monitorBatchPeriodOf, monitorScheduleSchema } from "@langwatch/monitor-contract";
 import { escapeValue } from "@langwatch/trace-contract";
 
+import { resultTracesHrefOf } from "./online-evaluation-drilldown.ts";
 import { formatPercent, judgedCountOf } from "./online-evaluation-results-words.ts";
 
 /** Whether the saved evaluator groups topics, so its Results tab lists them. */
@@ -61,12 +62,14 @@ export function topicTracesHrefOf({
   end: number;
   sourceSpanMs: number;
 }): string {
-  const params = new URLSearchParams({
-    q: `(evaluator:${escapeValue(monitorId)} AND evaluatorLabel:${escapeValue(topic)})`,
-    from: String(start - sourceSpanMs),
-    to: String(end),
+  return resultTracesHrefOf({
+    projectSlug,
+    monitorId,
+    start,
+    end,
+    condition: `evaluatorLabel:${escapeValue(topic)}`,
+    leadMs: sourceSpanMs,
   });
-  return `/${projectSlug}/traces#all-traces?${params.toString()}`;
 }
 
 /** The items counted, named conversations, traces, or both when a window holds both kinds. */
@@ -92,14 +95,14 @@ export type TopicTiles = Readonly<{
  * windows that overlap never count a conversation twice (ADR-262).
  */
 export function topicTilesOf(topics: OnlineEvaluationTopics): TopicTiles {
-  const leading =
-    topics.topics.find((topic) => topic.name !== OTHER_TOPIC_LABEL) ?? topics.topics[0];
+  const named = topics.topics.filter((topic) => topic.name !== OTHER_TOPIC_LABEL);
+  const leading = named[0] ?? topics.topics[0];
   return {
     headline: leading
       ? {
-          label: "Most common topic",
-          value: leading.name,
-          hint: `${formatPercent(leading.share)} of ${topicItemsWordsOf(topics)}`,
+          label: "Topics",
+          value: named.length.toLocaleString("en-US"),
+          hint: `largest ${leading.name}, ${formatPercent(leading.share)} of ${topicItemsWordsOf(topics)}`,
         }
       : null,
     judged: topics.totalItems,

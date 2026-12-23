@@ -14261,6 +14261,12 @@
                   "groupByKey": {
                     "type": "string"
                   },
+                  "onlineResultsOnly": {
+                    "type": "boolean"
+                  },
+                  "latestPerConversation": {
+                    "type": "boolean"
+                  },
                   "timeScale": {
                     "anyOf": [
                       {
@@ -16887,6 +16893,12 @@
                   },
                   "groupByKey": {
                     "type": "string"
+                  },
+                  "onlineResultsOnly": {
+                    "type": "boolean"
+                  },
+                  "latestPerConversation": {
+                    "type": "boolean"
                   },
                   "timeScale": {
                     "anyOf": [
@@ -29350,7 +29362,7 @@
             "project_api_key"
           ],
           "permissions": [
-            "triggers:manage"
+            "triggers:delete"
           ]
         },
         "parameters": [
@@ -30709,7 +30721,7 @@
             "content": {}
           },
           "403": {
-            "description": "The API key lacks triggers:manage",
+            "description": "The API key lacks triggers:create",
             "content": {}
           },
           "422": {
@@ -30733,7 +30745,7 @@
             "project_api_key"
           ],
           "permissions": [
-            "triggers:manage"
+            "triggers:create"
           ]
         },
         "requestBody": {
@@ -55428,7 +55440,7 @@
                           "description": "The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted"
                         },
                         "passed": {
-                          "description": "Always true in guardrail mode, so a failure does not block",
+                          "description": "In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text",
                           "type": "boolean"
                         }
                       },
@@ -55471,6 +55483,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -55502,6 +55518,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -55512,7 +55532,7 @@
             }
           },
           "403": {
-            "description": "The API key lacks evaluations:manage",
+            "description": "The API key lacks evaluations:create",
             "content": {
               "application/json": {
                 "schema": {
@@ -55533,6 +55553,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -55564,6 +55588,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -55572,9 +55600,126 @@
                 }
               }
             }
+          },
+          "499": {
+            "description": "The request ended before the evaluator finished, because the caller left or a deploy cut it. Nothing was recorded; `kind` is `evaluation_request_aborted` and `retryable` is true, so send it again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "The failure, as a sentence"
+                    },
+                    "kind": {
+                      "description": "Stable failure code, on the failures that carry one",
+                      "type": "string"
+                    },
+                    "meta": {
+                      "description": "What the code needs to be acted on, such as the missing field",
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "A plain JSON call whose judge did not finish within 95 seconds; `code` is `evaluation_response_timeout`. The judge keeps going and its result may still be recorded. Send `Accept: text/event-stream` to wait for the grade",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "retryable": {
+                      "type": "boolean"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "trace_id": {
+                      "type": "string"
+                    },
+                    "span_id": {
+                      "type": "string"
+                    },
+                    "trace": {
+                      "type": "object",
+                      "properties": {
+                        "traceId": {
+                          "type": "string"
+                        },
+                        "spanId": {
+                          "type": "string"
+                        },
+                        "traceUrl": {
+                          "type": "string"
+                        },
+                        "logsUrl": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "tips": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "docs_url": {
+                      "type": "string"
+                    },
+                    "fault": {
+                      "type": "string",
+                      "enum": [
+                        "customer",
+                        "platform",
+                        "provider",
+                        "presumed_platform"
+                      ]
+                    },
+                    "reasons": {
+                      "type": "array",
+                      "items": {}
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "code",
+                    "message",
+                    "retryable"
+                  ]
+                }
+              }
+            }
           }
         },
-        "description": "Run one evaluator over a single input and get its score back. Built-in evaluators whose id has two segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies up to 30MB are accepted. A caller that sends `Accept: text/event-stream` gets an event stream instead: a comment line every 25 seconds while the evaluator runs, then one `result` event whose data is `{\"status\": <evaluation status>, \"body\": <the JSON answer>}`. Once the stream is open the response is HTTP 200, and every outcome arrives as the `status` inside the event, including the evaluator input checks (a 400 for invalid settings, data or a missing required field) and any failure. Framework refusals (authentication, body limit, a body that is not JSON) answer as a normal HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a proxy between you and LangWatch closes requests that stay silent for long.",
+        "description": "Run one evaluator over a single input and get its score back. Built-in evaluators whose id has two segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies up to 30MB are accepted. A caller that sends `Accept: text/event-stream` gets an event stream instead: a comment line every 25 seconds while the evaluator runs, then one `result` event whose data is `{\"status\": <evaluation status>, \"body\": <the JSON answer>}`. Once the stream is open the response is HTTP 200, and every outcome arrives as the `status` inside the event, including the evaluator input checks (a 400 for invalid settings, data or a missing required field) and any failure. Framework refusals (authentication, body limit, a body that is not JSON) answer as a normal HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a proxy between you and LangWatch closes requests that stay silent for long. A plain JSON call waits at most 95 seconds for the judge, then answers 504 `evaluation_response_timeout`; the judge keeps going and its result may still be recorded.",
         "summary": "Run an evaluator",
         "tags": [
           "Evaluations"
@@ -55634,7 +55779,7 @@
                   },
                   "as_guardrail": {
                     "default": false,
-                    "description": "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. The /api/guardrails path sets this for you.",
+                    "description": "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`. The /api/guardrails path sets this for you.",
                     "type": [
                       "boolean",
                       "null"
@@ -55659,7 +55804,7 @@
             "project_api_key"
           ],
           "permissions": [
-            "evaluations:manage"
+            "evaluations:create"
           ]
         },
         "parameters": [
@@ -55797,7 +55942,7 @@
                           "description": "The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted"
                         },
                         "passed": {
-                          "description": "Always true in guardrail mode, so a failure does not block",
+                          "description": "In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text",
                           "type": "boolean"
                         }
                       },
@@ -55840,6 +55985,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -55871,6 +56020,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -55881,7 +56034,7 @@
             }
           },
           "403": {
-            "description": "The API key lacks evaluations:manage",
+            "description": "The API key lacks evaluations:create",
             "content": {
               "application/json": {
                 "schema": {
@@ -55902,6 +56055,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -55933,10 +56090,131 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
                     "error"
+                  ]
+                }
+              }
+            }
+          },
+          "499": {
+            "description": "The request ended before the evaluator finished, because the caller left or a deploy cut it. Nothing was recorded; `kind` is `evaluation_request_aborted` and `retryable` is true, so send it again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "The failure, as a sentence"
+                    },
+                    "kind": {
+                      "description": "Stable failure code, on the failures that carry one",
+                      "type": "string"
+                    },
+                    "meta": {
+                      "description": "What the code needs to be acted on, such as the missing field",
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "A plain JSON call whose judge did not finish within 95 seconds; `code` is `evaluation_response_timeout`. The judge keeps going and its result may still be recorded. Send `Accept: text/event-stream` to wait for the grade",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "retryable": {
+                      "type": "boolean"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "trace_id": {
+                      "type": "string"
+                    },
+                    "span_id": {
+                      "type": "string"
+                    },
+                    "trace": {
+                      "type": "object",
+                      "properties": {
+                        "traceId": {
+                          "type": "string"
+                        },
+                        "spanId": {
+                          "type": "string"
+                        },
+                        "traceUrl": {
+                          "type": "string"
+                        },
+                        "logsUrl": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "tips": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "docs_url": {
+                      "type": "string"
+                    },
+                    "fault": {
+                      "type": "string",
+                      "enum": [
+                        "customer",
+                        "platform",
+                        "provider",
+                        "presumed_platform"
+                      ]
+                    },
+                    "reasons": {
+                      "type": "array",
+                      "items": {}
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "code",
+                    "message",
+                    "retryable"
                   ]
                 }
               }
@@ -56003,7 +56281,7 @@
                   },
                   "as_guardrail": {
                     "default": false,
-                    "description": "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. The /api/guardrails path sets this for you.",
+                    "description": "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`. The /api/guardrails path sets this for you.",
                     "type": [
                       "boolean",
                       "null"
@@ -56028,7 +56306,7 @@
             "project_api_key"
           ],
           "permissions": [
-            "evaluations:manage"
+            "evaluations:create"
           ]
         },
         "parameters": [
@@ -56175,7 +56453,7 @@
                           "description": "The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted"
                         },
                         "passed": {
-                          "description": "Always true in guardrail mode, so a failure does not block",
+                          "description": "In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text",
                           "type": "boolean"
                         }
                       },
@@ -56218,6 +56496,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -56249,6 +56531,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -56259,7 +56545,7 @@
             }
           },
           "403": {
-            "description": "The API key lacks evaluations:manage",
+            "description": "The API key lacks evaluations:create",
             "content": {
               "application/json": {
                 "schema": {
@@ -56280,6 +56566,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -56311,6 +56601,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -56319,9 +56613,126 @@
                 }
               }
             }
+          },
+          "499": {
+            "description": "The request ended before the evaluator finished, because the caller left or a deploy cut it. Nothing was recorded; `kind` is `evaluation_request_aborted` and `retryable` is true, so send it again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "The failure, as a sentence"
+                    },
+                    "kind": {
+                      "description": "Stable failure code, on the failures that carry one",
+                      "type": "string"
+                    },
+                    "meta": {
+                      "description": "What the code needs to be acted on, such as the missing field",
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "A plain JSON call whose judge did not finish within 95 seconds; `code` is `evaluation_response_timeout`. The judge keeps going and its result may still be recorded. Send `Accept: text/event-stream` to wait for the grade",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "retryable": {
+                      "type": "boolean"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "trace_id": {
+                      "type": "string"
+                    },
+                    "span_id": {
+                      "type": "string"
+                    },
+                    "trace": {
+                      "type": "object",
+                      "properties": {
+                        "traceId": {
+                          "type": "string"
+                        },
+                        "spanId": {
+                          "type": "string"
+                        },
+                        "traceUrl": {
+                          "type": "string"
+                        },
+                        "logsUrl": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "tips": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "docs_url": {
+                      "type": "string"
+                    },
+                    "fault": {
+                      "type": "string",
+                      "enum": [
+                        "customer",
+                        "platform",
+                        "provider",
+                        "presumed_platform"
+                      ]
+                    },
+                    "reasons": {
+                      "type": "array",
+                      "items": {}
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "code",
+                    "message",
+                    "retryable"
+                  ]
+                }
+              }
+            }
           }
         },
-        "description": "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so an evaluator that skips or fails does not block the request it was guarding. Check `passed` and let the request through when it is true.",
+        "description": "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so an evaluator that skips or fails does not block the request it was guarding. PII detection is the exception: a check that could not run answers `passed: false`. Check `passed` and let the request through when it is true.",
         "summary": "Run an evaluator as a guardrail",
         "tags": [
           "Evaluations"
@@ -56381,7 +56792,7 @@
                   },
                   "as_guardrail": {
                     "default": false,
-                    "description": "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. The /api/guardrails path sets this for you.",
+                    "description": "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`. The /api/guardrails path sets this for you.",
                     "type": [
                       "boolean",
                       "null"
@@ -56406,7 +56817,7 @@
             "project_api_key"
           ],
           "permissions": [
-            "evaluations:manage"
+            "evaluations:create"
           ]
         },
         "parameters": [
@@ -57956,7 +58367,7 @@
             "project_api_key"
           ],
           "permissions": [
-            "evaluations:manage"
+            "evaluations:delete"
           ]
         },
         "parameters": [
@@ -61282,6 +61693,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -61313,6 +61728,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -61441,6 +61860,12 @@
                           ]
                         },
                         "target_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "trace_id": {
                           "type": [
                             "string",
                             "null"
@@ -61841,7 +62266,7 @@
                           "description": "The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted"
                         },
                         "passed": {
-                          "description": "Always true in guardrail mode, so a failure does not block",
+                          "description": "In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text",
                           "type": "boolean"
                         }
                       },
@@ -61918,6 +62343,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -61949,6 +62378,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -65462,6 +65895,9 @@
                           "content",
                           "structural"
                         ]
+                      },
+                      "langwatchModels": {
+                        "type": "boolean"
                       }
                     }
                   },
@@ -67282,6 +67718,9 @@
                           "content",
                           "structural"
                         ]
+                      },
+                      "langwatchModels": {
+                        "type": "boolean"
                       }
                     }
                   },
@@ -114327,7 +114766,7 @@
                         ]
                       },
                       "cappedUntil": {
-                        "description": "When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.",
+                        "description": "While in the future, the online evaluation is stopped by its daily cap or a budget. The limit is checked again at this time, the next UTC midnight at the latest, and a budget still spent then stops it again.",
                         "type": [
                           "string",
                           "null"
@@ -114854,7 +115293,7 @@
                       ]
                     },
                     "cappedUntil": {
-                      "description": "When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.",
+                      "description": "While in the future, the online evaluation is stopped by its daily cap or a budget. The limit is checked again at this time, the next UTC midnight at the latest, and a budget still spent then stops it again.",
                       "type": [
                         "string",
                         "null"
@@ -115790,7 +116229,7 @@
                       ]
                     },
                     "cappedUntil": {
-                      "description": "When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.",
+                      "description": "While in the future, the online evaluation is stopped by its daily cap or a budget. The limit is checked again at this time, the next UTC midnight at the latest, and a budget still spent then stops it again.",
                       "type": [
                         "string",
                         "null"
@@ -116350,7 +116789,7 @@
                       ]
                     },
                     "cappedUntil": {
-                      "description": "When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.",
+                      "description": "While in the future, the online evaluation is stopped by its daily cap or a budget. The limit is checked again at this time, the next UTC midnight at the latest, and a budget still spent then stops it again.",
                       "type": [
                         "string",
                         "null"
@@ -116998,7 +117437,7 @@
             "project_api_key"
           ],
           "permissions": [
-            "evaluations:manage"
+            "evaluations:delete"
           ]
         },
         "parameters": [
@@ -117550,6 +117989,8 @@
                               "gateway",
                               "license",
                               "connect",
+                              "langwatch_judge",
+                              "langwatch_managed_models",
                               "usage_report",
                               "reach_connect_host",
                               "reach_gateway_host",
@@ -117785,6 +118226,8 @@
                               "gateway",
                               "license",
                               "connect",
+                              "langwatch_judge",
+                              "langwatch_managed_models",
                               "usage_report",
                               "reach_connect_host",
                               "reach_gateway_host",
@@ -117943,6 +118386,8 @@
                         "gateway",
                         "license",
                         "connect",
+                        "langwatch_judge",
+                        "langwatch_managed_models",
                         "usage_report",
                         "reach_connect_host",
                         "reach_gateway_host",
@@ -143123,6 +143568,28 @@
                       "type": "string",
                       "format": "uri",
                       "description": "Where to watch this run in the LangWatch platform."
+                    },
+                    "shadowedEvaluators": {
+                      "description": "Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "evaluatorId": {
+                            "type": "string",
+                            "description": "The evaluator the plan attaches."
+                          },
+                          "suiteId": {
+                            "type": "string",
+                            "description": "The test suite whose own attachment of it runs."
+                          }
+                        },
+                        "required": [
+                          "evaluatorId",
+                          "suiteId"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -144418,6 +144885,28 @@
                       "type": "string",
                       "format": "uri",
                       "description": "Where to watch this run in the LangWatch platform."
+                    },
+                    "shadowedEvaluators": {
+                      "description": "Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "evaluatorId": {
+                            "type": "string",
+                            "description": "The evaluator the plan attaches."
+                          },
+                          "suiteId": {
+                            "type": "string",
+                            "description": "The test suite whose own attachment of it runs."
+                          }
+                        },
+                        "required": [
+                          "evaluatorId",
+                          "suiteId"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -146492,6 +146981,28 @@
                       "type": "string",
                       "format": "uri",
                       "description": "Where to watch this run in the LangWatch platform."
+                    },
+                    "shadowedEvaluators": {
+                      "description": "Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "evaluatorId": {
+                            "type": "string",
+                            "description": "The evaluator the plan attaches."
+                          },
+                          "suiteId": {
+                            "type": "string",
+                            "description": "The test suite whose own attachment of it runs."
+                          }
+                        },
+                        "required": [
+                          "evaluatorId",
+                          "suiteId"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -153515,6 +154026,9 @@
                                               "type": "number"
                                             },
                                             "erroredCount": {
+                                              "type": "number"
+                                            },
+                                            "skippedCount": {
                                               "type": "number"
                                             },
                                             "scoreMin": {

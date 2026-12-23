@@ -159,7 +159,6 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     Given the evaluation's last judged item spent its daily cap
     When the next window asks the cap before its first page
     Then the evaluation is recorded as capped for the day, as a capped judge call records it
-    And a probe refused only by calls still in flight records nothing
 
   @unit
   Scenario: The daily cap does not stop a window of a query-engine evaluation
@@ -229,11 +228,63 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     Then its run in evaluation_runs carries the end of its window
     And a run at trace or conversation level carries no window
 
+  # --- What a batch item's run stores of its inputs (ADR-267) ---
+
+  @unit
+  Scenario: A batch item's run stores only a preview of its inputs and the item they came from
+    When a batch item is judged
+    Then its run stores a preview of at most 16 KiB of its inputs, never the inputs themselves
+    And the preview sits in the stored-object marker with no object, as an oversized input's does
+    And the marker names the item's trace, its conversation, its evaluation and its window
+    And nothing is uploaded to object storage, however large the inputs are
+    And this holds when inline offloading is switched off by the operator
+
+  @unit
+  Scenario: A run at trace or conversation level keeps its inputs as before
+    When a trace-level run is judged with inputs under 1 MiB
+    Then its run stores the inputs inline, as the judge saw them
+
+  @unit
+  Scenario: A batch item's full inputs are read again from its trace or conversation
+    Given a batch item's run stored only its preview
+    When its inputs are read, by the trace drawer or a dataset row
+    Then the evaluation's statement is read again for that item inside its window
+    And the inputs are the variables that read selects, in full
+    And over conversations the read is bound to the item's conversation
+
+  @integration
+  Scenario: A window's items store previews and read their full inputs back over ClickHouse
+    Given a window over traces whose inputs are 100 KiB each
+    When its items are judged and their results reported
+    Then each result stores at most about 16 KiB of inputs
+    And reading an item's inputs again answers its 100 KiB of variables in full
+
+  @unit
+  Scenario: A batch item whose inputs cannot be read again shows its preview
+    Given a batch item's run stored only its preview
+    And its evaluation was deleted, or the read fails or is refused by the LangWatchQL limit
+    When its inputs are read
+    Then the preview is answered, marked as preview only
+
+  @unit
+  Scenario: A dataset row from a batch result waits for its inputs instead of writing none
+    Given an automation adds a batch result to a dataset with its variables
+    When reading the result's inputs again is refused by the LangWatchQL limit or fails
+    Then the read throws, so the job is retried and no row is written without its variables
+    And when the evaluation was deleted, the row gets no variables, as for inputs that are gone
+
+  @unit
+  Scenario: The previous release reads a batch item's stored inputs as a preview
+    Given a batch item's run stored only its preview
+    When a release from before the change reads its inputs
+    Then it reads the marker as a preview with no object to fetch
+    And the trace drawer shows that preview
+
   @unit
   Scenario: Each judged, capped, skipped or failed batch item counts toward its window
-    When the items of a window are judged, skipped for the daily cap, skipped for another reason, or fail
+    When the items of a window are judged, skipped for the daily cap or a budget, skipped for another reason, or fail
     Then the window's counts, read from the runs that carry the window, are judged, capped, skipped and failed
-    And a daily cap skip is told apart by its reason code daily_cap_reached, not by its text
+    And a daily cap or budget skip is told apart by its reason code, daily_cap_reached or budget_exceeded, not by its text
     And only a run that ended with an error counts as failed
     And an item skipped before its judge call, such as for missing safety credentials, counts as skipped
 

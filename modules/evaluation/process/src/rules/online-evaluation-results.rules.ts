@@ -3,15 +3,18 @@
  * counts into a result. The memory twin buckets with the same functions the service fills with.
  * @see dev/docs/adr/245-online-evaluation-results.md
  */
-import type {
-  OnlineEvaluationResultPoint,
-  OnlineEvaluationResults,
-  OnlineEvaluationResultTotals,
-  OnlineEvaluationSummaries,
+import {
+  redactSecretFragments,
+  type OnlineEvaluationResultPoint,
+  type OnlineEvaluationResults,
+  type OnlineEvaluationResultTotals,
+  type OnlineEvaluationSummaries,
 } from "@langwatch/evaluation-contract";
+import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { Temporal } from "@langwatch/time";
 
 import type {
+  FailureReason,
   OnlineEvaluationResultBucket,
   OnlineEvaluationResultGranularity,
   OnlineEvaluationScoreSpread,
@@ -27,6 +30,62 @@ export const SUMMARY_LABELS_SHOWN = 5;
 /** Labels the Results tab's share chart names before grouping the rest. */
 export const RESULTS_LABELS_SHOWN = 10;
 export const SCORE_HISTOGRAM_BINS = 10;
+/** Error texts, and apart from them skip texts, the Results tab names. */
+export const FAILURE_REASONS_SHOWN = 5;
+/** A stored error or skip text longer than this is cut, and ends in an ellipsis. */
+export const FAILURE_REASON_MAX_CHARS = 200;
+
+/** The log reference a judge failure ends with: one per result, so reasons group without it. */
+export const LOG_REFERENCE_RE2 = " ?[(]reference [A-Za-z0-9_]+[)]";
+const LOG_REFERENCE = new RegExp(LOG_REFERENCE_RE2, "g");
+
+/**
+ * A stored error or skip text as the Results tab shows it: log reference, key and token text taken
+ * out first, then trimmed and cut past the shown length. Rows written before redaction read safe.
+ */
+export function failureReasonTextOf(text: string): string {
+  const chars = Array.from(redactSecretFragments(text.replace(LOG_REFERENCE, "")).trim());
+  return chars.length > FAILURE_REASON_MAX_CHARS
+    ? `${chars.slice(0, FAILURE_REASON_MAX_CHARS).join("")}…`
+    : chars.join("");
+}
+
+/**
+ * Raw texts read per status: redaction and truncation merge texts after the read, so the query
+ * keeps more than are shown or a merged reason could lose to one counted whole.
+ */
+export function rawFailureReasonsLimitOf({ shown }: { shown: number }): number {
+  return Math.max(shown * 20, 100);
+}
+
+/**
+ * Stored texts counted as the Results tab shows them: texts that read the same once redacted
+ * and cut become one reason with their counts summed, the most frequent `limit` of each kind first.
+ */
+export function shownFailureReasons({
+  stored,
+  limit,
+}: {
+  stored: FailureReason[];
+  limit: number;
+}): FailureReason[] {
+  const merged = new Map<string, FailureReason>();
+  for (const reason of stored) {
+    const message = failureReasonTextOf(reason.message);
+    const key = `${reason.status}\u0000${message}`;
+    const count = (merged.get(key)?.count ?? 0) + reason.count;
+    merged.set(key, { status: reason.status, message, count });
+  }
+  const byStatus = (status: FailureReason["status"]) =>
+    [...merged.values()]
+      .filter((reason) => reason.status === status)
+      .toSorted(
+        (left, right) => right.count - left.count || (left.message < right.message ? -1 : 1),
+      )
+      .slice(0, limit);
+  return [...byStatus("error"), ...byStatus("skipped")];
+}
+
 /** Up to this long a window reads by the hour; up to {@link DAY_GRANULARITY_MAX_DAYS} by day. */
 const HOUR_GRANULARITY_MAX_MS = 2 * DAY_MS;
 const DAY_GRANULARITY_MAX_DAYS = 92;
@@ -150,6 +209,13 @@ export function summaryWindow({ nowMs, timeZone }: { nowMs: number; timeZone: st
     .subtract({ days: SUMMARY_DAYS - 1 })
     .startOfDay().epochMilliseconds;
   return { start, end: nowMs };
+}
+
+/** Whether an evaluation judges traces as they arrive, so one that arrived too late is missed. */
+export function judgesArrivingTraces(
+  monitor: Pick<MonitorWithEvaluator, "enabled" | "executionMode" | "level">,
+): boolean {
+  return monitor.enabled && monitor.executionMode === "ON_MESSAGE" && monitor.level !== "batch";
 }
 
 const EMPTY_COUNTS: BucketCounts = {

@@ -65,6 +65,8 @@ export type RunEvaluatorInput = Readonly<{
   guardrailDirection?: GuardrailCheckDirection | undefined;
   /** A guardrail run over REST or SDK: it blocks a request, so Instant keeps the single call. */
   isGuardrail?: boolean | undefined;
+  /** The guardrail's online evaluation, which its judge calls' spend rows name (ADR-275). */
+  onlineEvaluation?: Readonly<{ id: string; name: string }> | undefined;
   /** The judge engine whose failing answers decide `passed` (ADR-238); absent, the result's own. */
   verdictEngine?: EvaluatorEngine | null | undefined;
 }>;
@@ -127,8 +129,8 @@ export type DatasetEvaluationRow = Readonly<{
   projectId: string;
   data: Record<string, unknown>;
   status: string;
-  score: number;
-  passed: boolean;
+  score: number | null;
+  passed: boolean | null;
   label: string | null;
   details: string;
   cost: number;

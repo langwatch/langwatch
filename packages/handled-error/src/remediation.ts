@@ -1030,6 +1030,13 @@ const registry = {
       "If it persists, check the LangWatch status page or contact support",
     ],
   },
+  evaluation_response_timeout: {
+    tips: [
+      "Send the header `Accept: text/event-stream`: the answer then stays open with a keepalive every 25 seconds until the judge finishes",
+      "To grade traces you already send to LangWatch, set the evaluator up as an online evaluation instead of calling it inline",
+    ],
+    docsPath: "/evaluations/online-evaluation/overview",
+  },
   evaluator_input_too_large: {
     tips: [
       "Shorten the input sent to this evaluator; the payload exceeded the evaluator's size limit",
@@ -1052,6 +1059,10 @@ const registry = {
     tips: [
       "Publish the evaluator's workflow in the workflow editor, then update the evaluator to the published version",
     ],
+    docsPath: "/evaluations/evaluators/list",
+  },
+  evaluator_workflow_changed: {
+    tips: ["Reopen the evaluator to see the workflow it uses now, then choose its version again"],
     docsPath: "/evaluations/evaluators/list",
   },
   evaluator_workflow_version_not_published: {
@@ -1418,10 +1429,22 @@ const registry = {
     ],
   },
   langy_turn_timeout: {
-    tips: ["Retry — or ask for a narrower slice: a shorter time range or a single trace"],
+    tips: [
+      "The reply hit its time limit; what it said and ran before the limit is kept, send a follow-up to continue",
+    ],
+  },
+  langy_turn_idle: {
+    tips: [
+      "The reply produced nothing for too long and was stopped; what it said and ran before that is kept, send a follow-up to continue",
+    ],
   },
   langy_worker_restarting: {
     tips: ["An update interrupted this reply; resend the message"],
+  },
+  langy_turn_result_undelivered: {
+    tips: [
+      "The agent finished but its answer could not be saved while LangWatch was unreachable; resend the message",
+    ],
   },
 
   // ---- billing ----
@@ -1513,6 +1536,12 @@ const registry = {
       "Check the key, and that the provider row is switched on, in Settings > Model Providers",
     ],
   },
+  instant_eval_decision_model_not_found: {
+    tips: [
+      "Every row of the run was answered that the project's own Instant Evals model or deployment does not exist",
+      "Check the model or deployment name in Settings > Model Providers",
+    ],
+  },
   instant_eval_estimate_unavailable: {
     tips: [
       "The statement was accepted; working out how many rows it matches is what failed",
@@ -1582,6 +1611,12 @@ const registry = {
     tips: [
       "Read `meta.cap` against `meta.maxCap`; the first is what this plan judges in one run and the second is the ceiling any plan offers",
       "Lower the requested limit, or split the selection across more than one run with a keyset predicate on (TraceId, SpanId) where the statement projects SpanId, and on TraceId alone where it does not",
+    ],
+  },
+  instant_eval_spend_not_recorded: {
+    tips: [
+      "The judgement was made but its charge could not be recorded, so no verdict was returned",
+      "Retry shortly; a queued online evaluation retries on its own under the same charge, so it is billed once",
     ],
   },
   lwql_app_function_key_cap: {

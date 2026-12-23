@@ -174,6 +174,29 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       And Instant Evals is not called
 
     @unit
+    Scenario: A decision judge reads the conversation its prompt names
+      Given a conversation-level decision judge whose prompt reads "Read {{conversation}}."
+      And the statement selects the conversation's transcript as conversation
+      When the conversation is evaluated
+      Then Instant Evals is asked about the transcript as a section named Conversation
+      And the question points at "the conversation below" instead of the raw braces
+
+    @unit
+    Scenario: A decision judge never skips a conversation that has text
+      Given a conversation-level decision judge of any result type
+      And its prompt may or may not name the conversation
+      When a conversation whose transcript has text is evaluated
+      Then Instant Evals is asked about the transcript
+      And the result is never skipped as nothing to judge
+
+    @unit
+    Scenario: A decision judge whose named variable is empty is skipped
+      Given a decision judge whose prompt reads "Read {{conversation}}."
+      And the conversation's transcript came back blank
+      When the conversation is evaluated
+      Then the result is skipped as nothing to judge
+
+    @unit
     Scenario Outline: A refused judge is an error with the reason
       Given <refusal>
       When a trace is evaluated by a judge on Instant Evals
@@ -193,17 +216,23 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       Then the reported error text names the <code> code
 
       Examples:
-        | code                  |
-        | free budget exhausted |
-        | project unknown       |
+        | code            |
+        | project unknown |
+
+    @unit
+    Scenario: A free budget refusal is reported as its own cause with the way to upgrade
+      Given a judge result that is an error with the free budget exhausted code
+      When the evaluation's outcome is reported
+      Then the reported error says the free Instant Evals budget is used up and how to upgrade
+      And it is filed under evaluator_free_evals_used_up
 
     @integration
-    Scenario: A refused monitor evaluation is stored as an error naming its code
+    Scenario: A refused monitor evaluation is stored as an error naming its cause
       Given a monitor whose judge is on Instant Evals
       And an organization whose free budget is spent
       When the monitor evaluates a trace
       Then the stored evaluation is an error
-      And its error text names the free budget exhausted code
+      And its error is filed under evaluator_free_evals_used_up
 
     @unit
     Scenario: Off LangWatch cloud a judge call is not configured
@@ -309,6 +338,30 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       Given a judge call whose caller cancels after the classifier answered
       When it finishes
       Then one spend row is recorded
+
+    @unit @regression
+    Scenario: A judge call whose spend append fails once is recorded on retry, once
+      Given a judge call the classifier answered
+      And appending its priced fact fails once
+      When it finishes
+      Then the fact is appended again under the same request id
+      And the call answers its verdict and price
+
+    @unit @regression
+    Scenario: A judge call whose spend cannot be recorded fails, never reporting a cost
+      Given a judge call whose every spend append is refused before the queue stores it
+      When the judge answers
+      Then the append is tried three times under one request id, each within 500 ms
+      And the call fails with instant_eval_spend_not_recorded, which a queued evaluation retries
+      And the price that could not be recorded is logged with its request id
+
+    @unit @regression
+    Scenario: A judge call whose spend append may have landed keeps its verdict, charged once
+      Given a judge call whose every spend append fails after the queue may have stored it
+      When the judge answers
+      Then the verdict and its price are returned, since the row can still land under its request id
+      And the call is not failed, so a caller's retry cannot charge it a second time
+      And the unconfirmed price is logged with its request id
 
     @unit
     Scenario: A guardrail check writes one cost row

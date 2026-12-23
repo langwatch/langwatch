@@ -82,6 +82,11 @@ export class InstantEvalDecisionModelJudgeService implements InstantEvalJudgeCha
     await this.options.hosted.close?.();
   }
 
+  /** Whether the project's own model resolved and is called, so its provider's answer is real. */
+  async isReachableOwnDecisionModel({ projectId }: { projectId: string }): Promise<boolean> {
+    return (await this.options.decisionModels.resolveDecisionModel({ projectId })).kind === "own";
+  }
+
   /** Whether the project runs on its own key, which the $1 budget never binds (decision 7). */
   async isOwnDecisionModel({ projectId }: { projectId: string }): Promise<boolean> {
     return (

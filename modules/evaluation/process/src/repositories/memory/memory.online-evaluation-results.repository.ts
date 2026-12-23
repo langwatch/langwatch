@@ -4,10 +4,17 @@ import {
   type BatchWindowRunCounts,
   batchCountsOfRuns,
 } from "../../rules/evaluation-batch.rules.ts";
-import { bucketStartOf, sumCounts } from "../../rules/online-evaluation-results.rules.ts";
 import {
+  bucketStartOf,
+  shownFailureReasons,
+  sumCounts,
+} from "../../rules/online-evaluation-results.rules.ts";
+import {
+  type FailureReason,
   MATCHED_RESULT_LABEL,
+  type OnlineEvaluationFailureReasonQuery,
   type OnlineEvaluationBatchCountsQuery,
+  type OnlineEvaluationLatestResultQuery,
   OnlineEvaluationResultsRepository,
   type OnlineEvaluationResultBucket,
   type OnlineEvaluationResultBucketQuery,
@@ -17,6 +24,7 @@ import {
   type OnlineEvaluationTopicOutcomeQuery,
   type OnlineEvaluationTopicOverlap,
   type OnlineEvaluationTopicWindow,
+  type StoredLatestResult,
   type TopicItemCounts,
 } from "../online-evaluation-results.repository.ts";
 import type { MemoryEvaluationRunRepository } from "./memory.evaluation-run.repository.ts";
@@ -157,6 +165,57 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
     return [...counts.values()];
   }
 
+  async findFailureReasons(input: OnlineEvaluationFailureReasonQuery): Promise<FailureReason[]> {
+    if (input.endMs <= input.startMs || input.limit < 1) return [];
+    const runs = this.windowRuns({ ...input, monitorIds: [input.monitorId] });
+    const counted = countedRuns({
+      runs,
+      conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
+    });
+    const counts = new Map<string, FailureReason>();
+    for (const run of counted) {
+      if (run.status !== "error" && run.status !== "skipped") continue;
+      const text = ((run.status === "error" ? run.error : run.details) ?? "").trim();
+      if (text === "") continue;
+      const key = `${run.status}\u0000${text}`;
+      const count = (counts.get(key)?.count ?? 0) + 1;
+      counts.set(key, { status: run.status, message: text, count });
+    }
+    return shownFailureReasons({ stored: [...counts.values()], limit: input.limit });
+  }
+
+  async findLatestResults(input: OnlineEvaluationLatestResultQuery): Promise<StoredLatestResult[]> {
+    if (input.endMs <= input.startMs || input.limit < 1) return [];
+    const runs = this.windowRuns({ ...input, monitorIds: [input.monitorId] });
+    const counted = countedRuns({
+      runs,
+      conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
+    });
+    return [...counted]
+      .flatMap((run): StoredLatestResult[] => {
+        const { status } = run;
+        if (status !== "processed" && status !== "error" && status !== "skipped") return [];
+        return [
+          {
+            evaluationId: run.evaluationId,
+            traceId: run.traceId ?? "",
+            conversationId: run.conversationId ?? null,
+            scheduledAt: run.scheduledAt ?? run.createdAt,
+            status,
+            passed: run.passed ?? null,
+            score: run.score ?? null,
+            label: run.label ?? null,
+            text: (status === "error" ? run.error : run.details) ?? null,
+          },
+        ];
+      })
+      .toSorted(
+        (left, right) =>
+          right.scheduledAt - left.scheduledAt || byteOrder(right.evaluationId, left.evaluationId),
+      )
+      .slice(0, input.limit);
+  }
+
   /** Each item's latest processed result under one evaluation, keyed as the ClickHouse read. */
   private latestPerItem(
     input: OnlineEvaluationTopicWindow & { withVerdict?: boolean },
@@ -232,6 +291,12 @@ function countedRuns({
   }
   for (const run of latest.values()) counted.add(run);
   return counted;
+}
+
+/** Negative when `left` sorts first in byte order, as ClickHouse orders strings. */
+function byteOrder(left: string, right: string): number {
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
 }
 
 /** An item is its conversation, or its trace when it has none, the kind kept apart. */

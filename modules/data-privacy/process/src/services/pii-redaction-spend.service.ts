@@ -3,7 +3,7 @@
  * Spec: modules/data-privacy/specs/pii-redaction-billing.feature
  */
 import type { PiiRedactionSpendPricedEventData } from "@langwatch/data-privacy-contract/pii-redaction-spend";
-import { isQueueStagingClosed } from "@langwatch/group-queue";
+import { isQueueStagingClosed, isTenantBacklogFull } from "@langwatch/group-queue";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
@@ -20,6 +20,20 @@ const PRICED_WRITE_RETRY_WAITS_MS = [100, 200] as const;
 
 /** How long one write may take before it is abandoned: a call waits at most 3 × this + 300 ms. */
 const WRITE_DEADLINE_MS = 500;
+
+/** The spend pipeline is not registered yet, so nothing was sent. */
+export class PiiRedactionSpendNotConnectedError extends Error {
+  override readonly name = "PiiRedactionSpendNotConnectedError";
+}
+
+/** A refusal raised before the queue stored the write: that attempt can never land. */
+function neverSent(error: unknown): boolean {
+  return (
+    error instanceof PiiRedactionSpendNotConnectedError ||
+    isQueueStagingClosed(error) ||
+    isTenantBacklogFull(error)
+  );
+}
 
 /** A write that did not answer within its deadline; it may still land, as the same one fact. */
 class SpendWriteDeadlineError extends Error {
@@ -42,6 +56,9 @@ async function withinDeadline(write: Promise<void>): Promise<void> {
   }
 }
 
+/** Whether a call's fact was written, and whether an unanswered write can still land. */
+type PiiRedactionSpendOutcome = Readonly<{ billed: boolean; mayLand: boolean }>;
+
 type SpendLogger = {
   error(fields: Record<string, unknown>, message: string): void;
   warn(fields: Record<string, unknown>, message: string): void;
@@ -56,11 +73,15 @@ type PiiRedactionAnsweredCall = Readonly<{
   recordKey?: string | undefined;
   /** Each model call's duration (ADR-201 decision 6, ADR-207): our cost sums them. */
   callDurationsMs: readonly number[];
+  /** Its part of the calls' cost when records shared them; the whole cost when absent. */
+  costNanoUsd?: number | undefined;
   /**
    * Whether its routing priced it: false for the free list and self-hosted. Decided when the
    * batch was routed, so no flag read after the call answered can change its price.
    */
   priced: boolean;
+  /** The online evaluation the check was made for (ADR-275). */
+  onlineEvaluation?: PiiRedactionSpendPricedEventData["onlineEvaluation"];
 }>;
 
 type PiiRedactionSpendDeps = Readonly<{
@@ -97,9 +118,10 @@ export class PiiRedactionSpendService {
 
   /**
    * Never throws: a call that cannot be billed is logged with its amounts, not failed.
-   * Says whether its fact was written, so a caller reports a price only when it was billed.
+   * Says whether its fact was written. `mayLand` is true when a failed write may have reached the
+   * queue and can still land as the one fact, so a caller reports zero only when nothing can.
    */
-  async record(call: PiiRedactionAnsweredCall): Promise<{ billed: boolean }> {
+  async record(call: PiiRedactionAnsweredCall): Promise<PiiRedactionSpendOutcome> {
     const key = this.deps.requestIdKey;
     if (key === void 0) {
       this.deps.log.error(
@@ -113,7 +135,7 @@ export class PiiRedactionSpendService {
         },
         "PII redaction model call not billed: no key pepper to derive its request id from",
       );
-      return { billed: false };
+      return { billed: false, mayLand: false };
     }
     const fact = piiRedactionSpendFact({
       organizationId: call.organizationId,
@@ -121,14 +143,17 @@ export class PiiRedactionSpendService {
       texts: call.texts,
       recordKey: call.recordKey,
       callDurationsMs: call.callDurationsMs,
+      costNanoUsd: call.costNanoUsd,
       key,
       free: !call.priced,
       occurredAt: this.deps.now(),
+      onlineEvaluation: call.onlineEvaluation,
     });
 
+    const attempts = { mayLand: false };
     try {
-      await this.#write(fact);
-      return { billed: true };
+      await this.#write({ fact, attempts });
+      return { billed: true, mayLand: false };
     } catch (error) {
       const fields = {
         organizationId: fact.organizationId,
@@ -143,13 +168,13 @@ export class PiiRedactionSpendService {
           fields,
           "Free PII redaction call not recorded: shutdown closed queue staging",
         );
-        return { billed: false };
+        return { billed: false, mayLand: false };
       }
       this.deps.log.error(
         { ...fields, errorName: error instanceof Error ? error.name : typeof error },
         "PII redaction model call not billed: its priced fact could not be recorded",
       );
-      return { billed: false };
+      return { billed: false, mayLand: attempts.mayLand };
     }
   }
 
@@ -158,15 +183,29 @@ export class PiiRedactionSpendService {
    * so a write that did land is still one fact. A free one, and a shutdown's closed staging,
    * are written once. Each write has a deadline, so the whole wait is bounded.
    */
-  async #write(fact: PiiRedactionSpendPricedEventData): Promise<void> {
+  async #write({
+    fact,
+    attempts,
+  }: {
+    fact: PiiRedactionSpendPricedEventData;
+    attempts: { mayLand: boolean };
+  }): Promise<void> {
+    const attempt = async (): Promise<void> => {
+      try {
+        await withinDeadline(this.deps.recordSpendPriced(fact));
+      } catch (error) {
+        if (!neverSent(error)) attempts.mayLand = true;
+        throw error;
+      }
+    };
     for (const waitMs of PRICED_WRITE_RETRY_WAITS_MS) {
       try {
-        return await withinDeadline(this.deps.recordSpendPriced(fact));
+        return await attempt();
       } catch (error) {
         if (fact.priceNanoUsd === 0 || isQueueStagingClosed(error)) throw error;
         await this.deps.sleep(waitMs);
       }
     }
-    await withinDeadline(this.deps.recordSpendPriced(fact));
+    await attempt();
   }
 }

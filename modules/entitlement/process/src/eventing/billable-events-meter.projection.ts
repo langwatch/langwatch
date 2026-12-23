@@ -1,5 +1,6 @@
 import {
   isBackfillEvaluationReport,
+  isSpendLimitSkippedEvaluationReport,
   isSystemCreatedEvaluationReport,
 } from "@langwatch/evaluation-contract";
 import type { AppendStore, Event, MapProjectionDefinition } from "@langwatch/eventing";
@@ -20,6 +21,12 @@ export const BILLABLE_EVENTS_METER_PROJECTION_NAME = "orgBillableEventsMeter";
  * The store resolves the organization and writes through its organization-keyed ClickHouse
  * client, so a private-instance customer's rows stay on their own cluster.
  */
+const UNBILLED_REPORTS = [
+  isBackfillEvaluationReport,
+  isSystemCreatedEvaluationReport,
+  isSpendLimitSkippedEvaluationReport,
+] as const;
+
 export class BillableEventsMeterProjection {
   static create(store: AppendStore<BillableEventRecord>): BillableEventsMeterProjection {
     return new BillableEventsMeterProjection(store);
@@ -63,9 +70,10 @@ export class BillableEventsMeterProjection {
         groupKeyFn: (event: Event) => BillableEventsMeterProjection.groupKey(event),
       },
 
-      // A result written for history, or from an evaluation the system created, is not billed.
+      // A result written for history, from an evaluation the system created, or skipped by the
+      // daily cap with nothing judged, is not billed.
       map: (event: Event): BillableEventRecord | null =>
-        isBackfillEvaluationReport(event) || isSystemCreatedEvaluationReport(event)
+        UNBILLED_REPORTS.some((isUnbilled) => isUnbilled(event))
           ? null
           : {
               organizationId: "", // resolved by the store

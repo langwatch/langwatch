@@ -86,7 +86,52 @@ export abstract class OnlineEvaluationResultsRepository {
   ): Promise<OnlineEvaluationTopicOverlap[]>;
   /** Each topic's items at their latest topic, and with an outcome, its verdicts on them. */
   abstract findTopicCounts(input: OnlineEvaluationTopicCountsQuery): Promise<TopicItemCounts[]>;
+  /**
+   * The counted results that errored, by their error text, and that were skipped, by their skip
+   * details: up to `limit` texts of each kind, most frequent first, cut to the shown length.
+   */
+  abstract findFailureReasons(input: OnlineEvaluationFailureReasonQuery): Promise<FailureReason[]>;
+  /** Up to `limit` counted results, newest first, each with its stored text whole, unredacted. */
+  abstract findLatestResults(
+    input: OnlineEvaluationLatestResultQuery,
+  ): Promise<StoredLatestResult[]>;
 }
+
+export type OnlineEvaluationLatestResultQuery = {
+  tenantId: string;
+  monitorId: string;
+  startMs: number;
+  endMs: number;
+  limit: number;
+  /** Set when the evaluation is conversation level: only each conversation's latest run counts. */
+  byConversation?: boolean;
+};
+
+/** A processed, errored or skipped result; `text` is its details, or its error text on an error. */
+export type StoredLatestResult = {
+  evaluationId: string;
+  traceId: string;
+  conversationId: string | null;
+  scheduledAt: number;
+  status: "processed" | "error" | "skipped";
+  passed: boolean | null;
+  score: number | null;
+  label: string | null;
+  text: string | null;
+};
+
+export type OnlineEvaluationFailureReasonQuery = {
+  tenantId: string;
+  monitorId: string;
+  startMs: number;
+  endMs: number;
+  /** How many texts of each kind to read. */
+  limit: number;
+  /** Set when the evaluation is conversation level: only each conversation's latest run counts. */
+  byConversation?: boolean;
+};
+
+export type FailureReason = { status: "error" | "skipped"; message: string; count: number };
 
 /**
  * The window of one topic clustering evaluation. Items are keyed by their conversation, or their

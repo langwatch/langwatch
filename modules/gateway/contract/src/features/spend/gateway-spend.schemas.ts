@@ -7,6 +7,8 @@ import type { Instant } from "@langwatch/time";
  */
 import { z } from "zod";
 
+import type { OnlineEvaluationSpendReference } from "../budget/online-evaluation-budget.ts";
+
 export type SpendEventStatus = "admitted" | "confirmed" | "failed" | "settled";
 
 /**
@@ -176,18 +178,24 @@ export interface GatewayPricedSpend {
   readonly teamId: string;
   /** The key the spend is billed to, so its budgets are debited. Absent for a project's own. */
   readonly virtualKeyId?: string;
+  /** The key's owner, so their personal and group budgets are debited too. */
+  readonly principalUserId?: string;
   /** How the ledger, the budgets and the meters group this spend. */
   readonly requestType: string;
   readonly model: string;
   /** The stamp of the rating that produced the price. Never empty. */
   readonly rateVersion: string;
   readonly inputTokens: number;
+  /** Output tokens the call reported, stored beside the price. Never re-rated. */
+  readonly outputTokens?: number;
   /** Characters the price was counted on, for a call priced per character. Never re-rated. */
   readonly inputChars?: number;
   /** The CUSTOMER price, which is what every ledger consumer charges. */
   readonly costNanoUsd: number;
   /** JSON the row carries beside the price. Empty when there is none. */
   readonly metadata?: string;
+  /** The online evaluation the call judged for, named on its row (ADR-275). */
+  readonly onlineEvaluation?: OnlineEvaluationSpendReference;
   /** Epoch milliseconds. */
   readonly occurredAt: number;
 }
@@ -209,6 +217,14 @@ const gatewayProviderUsageSchemaDefinition = z.object({
   requestType: z.string().min(1),
   usage: spendUsageSchema,
   durationMs: z.number().min(0).optional(),
+  /** The online evaluation the call judged for, named on its row (ADR-275). */
+  onlineEvaluation: z
+    .object({
+      id: z.string().min(1),
+      name: z.string(),
+      backfillId: z.string().min(1).optional(),
+    })
+    .optional(),
   /** Epoch milliseconds. */
   occurredAt: z.number().int(),
 });
@@ -228,6 +244,28 @@ export const PROVIDER_USAGE_RETRY_MAX_ATTEMPTS = 21;
 
 export function providerUsageRetryDelayMs({ attempt }: { attempt: number }): number {
   return Math.min(5_000 * 2 ** Math.max(0, attempt - 1), 30 * 60 * 1000);
+}
+
+/** How long a call waits on handing a failed usage write to its worker before it answers. */
+export const PROVIDER_USAGE_HAND_OFF_TIMEOUT_MS = 5_000;
+
+/** The hand-off's answer, or a refusal once `ms` pass; the hand-off itself carries on. */
+export function providerUsageHandOffWithin({
+  work,
+  ms,
+}: {
+  work: Promise<void>;
+  ms: number;
+}): Promise<void> {
+  let cancel = () => {};
+  const late = new Promise<never>((_, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error(`the hand-off did not answer within ${ms} ms`)),
+      ms,
+    );
+    cancel = () => clearTimeout(timer);
+  });
+  return Promise.race([work, late]).finally(() => cancel());
 }
 
 /** Recorded, or why not: no spend pipeline, or a project with no team to bill. */

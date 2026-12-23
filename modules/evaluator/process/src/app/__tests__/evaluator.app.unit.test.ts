@@ -292,6 +292,37 @@ describe("EvaluatorModule", () => {
       });
     });
 
+    /** @scenario A type that calls no model is created in a project with no default model */
+    it.each(["presidio/pii_detection", "lingua/language_detection", "openai/moderation"])(
+      "creates %s with no default model when the project has none",
+      async (evaluatorType) => {
+        const { app, repository } = harness({
+          modelProviders: {
+            resolveModelForFeature: vi.fn(async ({ featureKey }: { featureKey: string }) => {
+              throw new ModelNotConfiguredError({
+                featureKey,
+                role: featureKey === "evaluator.create_default" ? "DEFAULT" : "EMBEDDINGS",
+                featureDisplayName: "Evaluator default",
+                projectId: "project-1",
+              });
+            }),
+          },
+        });
+        const create = vi.spyOn(repository, "create");
+
+        await app.createWithResolvedDefaults({
+          projectId: "project-1",
+          name: evaluatorType,
+          config: { evaluatorType },
+        });
+
+        expect(firstCall(create)).toMatchObject({
+          resolved: { defaultModel: null, embeddingsModel: null },
+        });
+      },
+    );
+
+    /** @scenario A type that calls a model still refuses when no default model is configured */
     it("still refuses when the DEFAULT model itself is unconfigured", async () => {
       const { app, repository } = harness({
         modelProviders: {
@@ -450,14 +481,12 @@ describe("EvaluatorModule", () => {
       // Only workflow-1 of project-1 exists, as the project-scoped workflow lookup answers.
       const workflowsOfProjectOne = () => {
         const setWorkflowFlags = vi.fn(async () => void 0);
-        const getById = vi.fn(async (input: { id: string; projectId: string }) => {
-          if (input.id === "workflow-1" && input.projectId === "project-1") {
-            return { id: input.id, publishedId: null } as never;
-          }
-          throw new WorkflowNotFoundError(input.id, input.projectId);
+        const assertInProject = vi.fn(async (input: { workflowId: string; projectId: string }) => {
+          if (input.workflowId === "workflow-1" && input.projectId === "project-1") return;
+          throw new WorkflowNotFoundError(input.workflowId, input.projectId);
         });
         const { app, repository } = createEvaluatorTestApp({
-          workflows: { setWorkflowFlags, getById },
+          workflows: { setWorkflowFlags, assertInProject },
         });
         return { app, repository, setWorkflowFlags };
       };

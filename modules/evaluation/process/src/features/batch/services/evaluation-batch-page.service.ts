@@ -72,6 +72,36 @@ export class EvaluationBatchPageService {
     return { rows, conversations };
   }
 
+  /** One item's rows only, with no conversation lookup: a stored batch item names its own. */
+  readItemRows({
+    admit,
+    passCaller,
+    sql,
+    calls,
+    traceId,
+    conversationId,
+    timeWindow,
+  }: {
+    admit: () => Promise<unknown>;
+    passCaller: PassCaller;
+    sql: string;
+    calls: ReturnType<AnalyticsApi["validateLangWatchQL"]>["appFunctions"];
+    traceId: string;
+    /** Set over `conversations`, so the page filters below the view's GROUP BY. */
+    conversationId: string | null;
+    timeWindow: LangWatchQLTimeWindow;
+  }): Promise<BatchRow[]> {
+    return this.rowsOf({
+      admit,
+      passCaller,
+      sql,
+      calls,
+      traceIds: [traceId],
+      conversationIdsOf: conversationId === null ? undefined : () => [conversationId],
+      timeWindow,
+    });
+  }
+
   /**
    * A trace-level page's conversations, read under the window's admission. A read that fails
    * leaves the page's items keyed by trace; a per-minute refusal stops the page like any read.

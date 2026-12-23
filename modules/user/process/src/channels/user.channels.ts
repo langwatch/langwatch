@@ -14,6 +14,7 @@ export interface UserChannels {
     | "getSignedInWith"
     | "listBrowserSessions"
     | "getSsoSetupStatus"
+    | "findHeldBackSocialMethodIds"
   >;
 }
 

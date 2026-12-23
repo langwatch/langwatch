@@ -12,6 +12,7 @@ import {
   type JudgeUsage,
   type ModelCostRate,
   pickModelMetadata,
+  pickServedModelMetadata,
 } from "@langwatch/model-provider-contract";
 import type { LanguageModelUsage, ModelMessage, SystemModelMessage } from "ai";
 
@@ -25,6 +26,28 @@ const PROMPT_CACHE_KEY_MAX = 64;
 /** The Anthropic cache marker that keeps the prefix for `ttl` (ADR-249). */
 function breakpointOf(ttl: JudgePromptCacheTtl): ProviderOptions {
   return { anthropic: { cacheControl: { type: "ephemeral", ttl } } };
+}
+
+/** The same marker on OpenAI chat completions, whose cache lifetime is not the caller's choice. */
+const OPENAI_BREAKPOINT: ProviderOptions = {
+  openaiCompatible: { prompt_cache_breakpoint: { mode: "explicit" } },
+};
+
+/**
+ * Whether the call marks its stable block for OpenAI. The models that bill cache writes (GPT-5.6
+ * and later) never read a block back unmarked, unlike the older ones, which refuse the marker.
+ */
+function marksForOpenAi(cache: JudgePromptCache | undefined): boolean {
+  if (cache?.dialect !== "chat" || !cache.ttl || !cache.model.startsWith("openai/")) return false;
+  return pickServedModelMetadata(cache.model)?.pricing.inputCacheWritePerToken !== undefined;
+}
+
+/** The options a marked text part is sent with for this call's provider; none sends it unmarked. */
+function markerOf(cache: JudgePromptCache | undefined): { providerOptions?: ProviderOptions } {
+  if (cache?.dialect === "anthropic_messages") {
+    return cache.ttl ? { providerOptions: breakpointOf(cache.ttl) } : {};
+  }
+  return marksForOpenAi(cache) ? { providerOptions: OPENAI_BREAKPOINT } : {};
 }
 
 /** What one judge call's prompt-cache request needs to know about the call. */
@@ -42,16 +65,14 @@ export function judgeModelMessagesOf(
   messages: readonly JudgeMessage[],
   cache?: JudgePromptCache,
 ): ModelMessage[] {
-  const ttl = cache?.dialect === "anthropic_messages" ? cache.ttl : undefined;
+  const marker = markerOf(cache);
   return messages.map((message): ModelMessage => {
     if (message.role === "assistant") return { role: "assistant", content: message.content };
     return {
       role: "user",
       content: message.content.map((part) => {
         if (part.type === "text") {
-          const breakpoint =
-            ttl && part.cacheBreakpoint ? { providerOptions: breakpointOf(ttl) } : {};
-          return { type: "text", text: part.text, ...breakpoint };
+          return { type: "text", text: part.text, ...(part.cacheBreakpoint ? marker : {}) };
         }
         if (part.type === "image")
           return { type: "image", image: part.data, mediaType: part.mediaType };
@@ -94,15 +115,31 @@ function promptCacheKeyOptionsOf(cache?: JudgePromptCache): { providerOptions?: 
     cache.key.length <= PROMPT_CACHE_KEY_MAX
       ? cache.key
       : createHash("sha256").update(cache.key).digest("hex").slice(0, PROMPT_CACHE_KEY_MAX);
-  return { providerOptions: { [providerKey]: { prompt_cache_key: key } } };
+  const explicit = marksForOpenAi(cache) ? { prompt_cache_options: { mode: "explicit" } } : {};
+  return { providerOptions: { [providerKey]: { prompt_cache_key: key, ...explicit } } };
 }
 
-/** The prompt of one judge call: system turn, messages and the prompt-cache hints (ADR-249). */
+/**
+ * Reasoning off on an OpenAI or Azure model whose entry can turn it off: their chat completions
+ * refuse function tools, so the verdict tool, under any other reasoning effort.
+ */
+function reasoningOffOptionsOf(model: string): ProviderOptions {
+  const providerKey = model.split("/")[0] ?? "";
+  if (providerKey !== "openai" && providerKey !== "azure") return {};
+  const reasoning = pickServedModelMetadata(model)?.reasoningConfig;
+  if (!reasoning?.canDisable || !reasoning.allowedValues.includes("none")) return {};
+  return { [providerKey]: { reasoningEffort: "none" } };
+}
+
+/** The prompt of one judge call: system turn, messages and the provider hints (ADR-249). */
 export function judgePromptOf({
+  model,
   system,
   messages,
   cache,
 }: {
+  /** The model that runs, provider prefixed. */
+  model: string;
   system: string;
   messages: readonly JudgeMessage[];
   cache?: JudgePromptCache;
@@ -111,16 +148,23 @@ export function judgePromptOf({
   messages: ModelMessage[];
   providerOptions?: ProviderOptions;
 } {
+  const cacheKey = promptCacheKeyOptionsOf(cache).providerOptions ?? {};
+  const reasoningOff = reasoningOffOptionsOf(model);
+  const providerKeys = new Set([...Object.keys(cacheKey), ...Object.keys(reasoningOff)]);
+  const providerOptions: ProviderOptions = Object.fromEntries(
+    [...providerKeys].map((key) => [key, { ...cacheKey[key], ...reasoningOff[key] }]),
+  );
   return {
     system: judgeSystemOf({ system, messages, ...(cache ? { cache } : {}) }),
     messages: judgeModelMessagesOf(messages, cache),
-    ...promptCacheKeyOptionsOf(cache),
+    ...(providerKeys.size > 0 ? { providerOptions } : {}),
   };
 }
 
 /**
- * The media kinds the messages carry that the catalogue says the model cannot read. A model the
- * catalogue does not list is not refused here: the provider answers for it.
+ * The media kinds the messages carry that the catalogue says the model cannot read. An Azure
+ * deployment name, trusted for temperature, is not trusted here: a wrong guess would refuse calls
+ * that work today. A model the catalogue does not list is not refused either: the provider answers.
  */
 export function unreadableMediaKindsOf({
   model,
@@ -129,7 +173,9 @@ export function unreadableMediaKindsOf({
   model: string;
   messages: readonly JudgeMessage[];
 }): JudgeMediaKind[] {
-  const metadata = pickModelMetadata(model);
+  const metadata = model.startsWith("azure/")
+    ? pickModelMetadata(model)
+    : pickServedModelMetadata(model);
   if (!metadata) return [];
   const carried = new Set(
     messages.flatMap((message) =>
@@ -215,4 +261,56 @@ export function judgeCostOf({
     return { priced: false, reason: "unpriced_model" };
   }
   return { priced: true, usd: estimateModelCost(input, catalogueRates) };
+}
+
+/**
+ * The temperature a judge call sends: none where the catalogue says the model refuses one; for a
+ * deterministic call 0, only where the catalogue says the model accepts one. A model the
+ * catalogue does not know keeps the caller's own temperature and gets no deterministic one.
+ */
+export function judgeTemperatureOptionOf({
+  model,
+  temperature,
+  deterministic,
+}: {
+  model: string;
+  temperature: number | undefined;
+  deterministic: boolean | undefined;
+}): { temperature?: number } {
+  const supported = pickServedModelMetadata(model)?.supportedParameters ?? [];
+  const accepts = supported.includes("temperature");
+  if (supported.length > 0 && !accepts) return {};
+  if (temperature !== undefined) return { temperature };
+  return deterministic && accepts ? { temperature: 0 } : {};
+}
+
+type SchemaIssue = { path: PropertyKey[]; message: string };
+
+/** The schema issues an error carries, on itself or on a cause up to three levels down. */
+function schemaIssuesOf(error: unknown): SchemaIssue[] {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && current && typeof current === "object"; depth++) {
+    const issues = (current as { issues?: unknown }).issues;
+    if (Array.isArray(issues)) return issues as SchemaIssue[];
+    current = (current as { cause?: unknown }).cause;
+  }
+  return [];
+}
+
+/**
+ * Why the schema refused a verdict: each field and the rule it broke, never the values, which can
+ * quote the judged content. Worded as "no verdict", the failure the evaluation records.
+ */
+export function judgeInvalidVerdictReasonOf(error: unknown): string {
+  const issues = schemaIssuesOf(error).map(({ path, message }) => {
+    const field = path.map(String).join(".") || "verdict";
+    return `${field}: ${clipped({ text: message.split("\n")[0] ?? "", max: 240 })}`;
+  });
+  const detail = issues.length > 0 ? issues.join("; ") : "the answer did not match the tool schema";
+  return `The judge model returned no verdict the tool schema accepts (${clipped({ text: detail, max: 480 })})`;
+}
+
+/** `text` cut to `max` characters, so the closing parenthesis survives a caller's bound. */
+function clipped({ text, max }: { text: string; max: number }): string {
+  return text.length > max ? `${text.slice(0, max - 3)}...` : text;
 }

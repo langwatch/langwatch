@@ -22,10 +22,7 @@ import type { AutomationMatchRecordMetricsSink } from "../../features/runaway/se
 import type { AutomationTriggerMatchRecorder } from "../../features/settlement/services/automation-trigger-match-dispatcher.service.ts";
 import type { AutomationEvaluationTraceSummary } from "../../services/automation-evaluation-subscriber.service.ts";
 import type { AutomationEvaluationTriggerFilter } from "../../services/automation-evaluation-trigger-filter.service.ts";
-import {
-  type AutomationTraceResultRows,
-  handleEvaluationAlertTriggerMatch,
-} from "../evaluation-alert-trigger-match.subscriber.ts";
+import { handleEvaluationAlertTriggerMatch } from "../evaluation-alert-trigger-match.subscriber.ts";
 
 type Match = Parameters<AutomationTriggerMatchRecorder["send"]>[0];
 
@@ -87,9 +84,6 @@ async function land(input: {
       }),
       queryFlag: fixedQueryFlag(true),
       microbatchQueue: recordingMicrobatchQueue(),
-      traceResults: createApiFixture<AutomationTraceResultRows>({
-        findTraceResultRows: async () => [],
-      }),
     },
     { occurredAt: now },
     {

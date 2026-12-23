@@ -33,6 +33,14 @@ Feature: Evaluation tells when a monitor's runs are mostly errors
     And a window that mixes refused runs with other errors waits for the usual volume
 
   @unit
+  Scenario: A monitor whose free Instant Evals are used up is reported at ten runs
+    Given an on-message monitor that judges with LangWatch Instant in a free organization
+    And the organization's free Instant Evals are used up, so every run is refused
+    When the 10th refused run settles in the hour
+    Then evaluation records that the monitor's error rate was exceeded
+    And the fact's most common error says the free Instant Evals budget is used up
+
+  @unit
   Scenario: Failed verdicts and skipped runs are not errors
     Given an on-message monitor whose 100 runs in the last hour all returned passed = false
     And 100 more of its runs were skipped

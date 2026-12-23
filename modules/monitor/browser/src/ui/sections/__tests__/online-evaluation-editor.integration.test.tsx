@@ -6,6 +6,7 @@
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  * @see modules/monitor/specs/monitor-dependent-evaluations.feature
  * @see modules/monitor/specs/online-evaluation-editor-pii.feature
+ * @see modules/monitor/specs/online-evaluation-editor-what-to-evaluate.feature
  */
 import {
   UiHostServicesContextProvider,
@@ -158,6 +159,8 @@ const store = vi.hoisted(() => ({
     | undefined,
   turnOnRefusal: undefined as unknown,
   invalidated: [] as string[],
+  listReads: [] as { filters: unknown }[],
+  listReadFails: false,
 }));
 
 /** The selections between SELECT and FROM. */
@@ -305,6 +308,12 @@ function dataPrivacyFixture() {
   );
 }
 
+/** The list's cache read again after a save, which can fail. */
+async function readListAgain(_input: unknown, filters: unknown): Promise<void> {
+  store.listReads.push({ filters });
+  if (store.listReadFails) throw new Error("offline");
+}
+
 vi.mock("../../../behavior/monitor-api.ts", () => {
   const invalidate = { invalidate: () => Promise.resolve() };
   const mutation = (procedure: string, answer: (input: Record<string, unknown>) => unknown) => ({
@@ -336,7 +345,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
     monitorApi: createApiFixture<MonitorApiMap & { useUtils: unknown }>(
       {
         useUtils: (() => ({
-          monitors: { getAllForProject: invalidate, getById: invalidate },
+          monitors: {
+            getAllForProject: { invalidate: readListAgain },
+            getById: invalidate,
+          },
           evaluators: { listVersions: invalidate },
           dataPrivacy: Object.fromEntries(
             ["getPiiRedactionLevel", "getSnapshot", "getOrganizationSnapshot"].map((read) => [
@@ -576,6 +588,8 @@ beforeEach(() => {
   store.piiUnavailable = undefined;
   store.turnOnRefusal = undefined;
   store.invalidated = [];
+  store.listReads = [];
+  store.listReadFails = false;
 });
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
@@ -774,6 +788,29 @@ describe("given a new online evaluation", () => {
     );
   });
 
+  /** @scenario "The judge editor never shows a saved model it does not offer by its raw id" */
+  it("keeps a saved model that is no longer offered selectable when nothing else is offered", () => {
+    store.decision = { kind: "ready", own: [], hosted: false };
+    store.saved = {
+      kind: "found",
+      monitor: savedMonitor({
+        evaluator: {
+          ...SAVED_JUDGE,
+          config: {
+            evaluatorType: "langevals/llm_boolean",
+            settings: { model: "typesafe/decisions:jev-1.14.0", prompt: "Is {{output}} polite?" },
+          },
+        },
+      }),
+    };
+    renderEdit();
+
+    expect(screen.queryByTestId("no-decision-models")).not.toBeInTheDocument();
+    const select = screen.getByLabelText("Decision model") as HTMLSelectElement;
+    expect(select.value).toBe("typesafe/decisions:jev-1.14.0");
+    expect(select.selectedOptions[0]?.textContent).toBe("Model no longer offered");
+  });
+
   /** @scenario "The decision models that fail to load can be retried" */
   it("says it couldn't load the decision models and offers Retry", async () => {
     store.decision = { kind: "fail" };
@@ -858,7 +895,7 @@ describe("given a new online evaluation", () => {
     await pickEngine("llm_judge");
     await waitFor(() =>
       expect(store.estimated.at(-1)).toMatchObject({
-        engine: { kind: "llm_judge", model: "openai/gpt-5-mini" },
+        engine: { kind: "llm_judge", model: "openai/gpt-6-luna" },
       }),
     );
     expect((store.estimated.at(-1) as { engine: { prompt: string } }).engine.prompt).toContain(
@@ -947,7 +984,7 @@ describe("given Test it", () => {
         level: "trace",
         query: START,
         evaluatorType: "langevals/llm_boolean",
-        settings: { model: "openai/gpt-5-mini" },
+        settings: { model: "openai/gpt-6-luna" },
       },
     });
     expect(
@@ -1222,7 +1259,7 @@ describe("given Save on a new evaluation", () => {
       type: "evaluator",
       config: {
         evaluatorType: "langevals/llm_boolean",
-        settings: { model: "openai/gpt-5-mini" },
+        settings: { model: "openai/gpt-6-luna" },
       },
     });
     expect(wrote("monitors.create")[0]).toMatchObject({
@@ -1238,6 +1275,29 @@ describe("given Save on a new evaluation", () => {
     });
     expect(host.successes).toEqual([{ title: "Online evaluation saved" }]);
     expect(host.navigations).toEqual(["/web-app/online-evaluations"]);
+  });
+
+  /** @scenario "The list opens with the evaluation just saved" */
+  it.each([
+    ["is read again", false],
+    ["cannot be read", true],
+  ])("opens the list after the save when it %s", async (_case, fails) => {
+    store.listReadFails = fails;
+    const { host } = renderNew();
+    const readsAtOpen: number[] = [];
+    const navigate = host.navigate.bind(host);
+    host.navigate = (href) => {
+      readsAtOpen.push(store.listReads.length);
+      navigate(href);
+    };
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+
+    await waitFor(() => expect(host.navigations).toEqual(["/web-app/online-evaluations"]));
+    expect(readsAtOpen).toEqual([1]);
+    expect(store.listReads).toEqual([{ filters: { refetchType: "all" } }]);
+    expect(host.failures).toEqual([]);
   });
 
   /** @scenario "The Sample slider sets the share of matches judged" */
@@ -1278,6 +1338,13 @@ describe("given Save on a new evaluation", () => {
     await user().click(screen.getByTestId("engine-specialised"));
     expect(view.host.overlays).toEqual([{ drawer: "onlineEvaluation" }]);
     expect(screen.getByTestId("engine-empty")).toHaveTextContent("Pick how to judge");
+  });
+
+  /** @scenario "The editor has no Cancel button" */
+  it("offers Save and no Cancel", () => {
+    renderNew();
+    expect(screen.getByTestId("save-evaluation")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   });
 
   /** @scenario "Save names what is missing" */
@@ -1499,6 +1566,36 @@ describe("given a saved online evaluation", () => {
     expect(screen.getByLabelText("Daily cap")).toHaveValue("10");
     await user().click(screen.getByText("Query", { selector: "span" }));
     expect((screen.getByTestId("query-statement") as HTMLTextAreaElement).value).toBe(START);
+  });
+
+  /** @scenario "The daily cap says what happens when it is reached" */
+  it("says the cap stops the day and that running calls still finish", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    renderEdit();
+
+    await user().hover(screen.getByRole("button", { name: "How the daily cap works" }));
+
+    const help = await screen.findByRole("tooltip");
+    expect(help).toHaveTextContent(
+      "Calls already running when it is reached, and calls that start before the latest spend is read, still finish and are charged",
+    );
+    expect(help).not.toHaveTextContent("workflow");
+  });
+
+  /** @scenario "The daily cap says what it counts when the evaluator is a workflow" */
+  it("says only a workflow's LLM nodes count toward the cap", async () => {
+    const evaluator = { ...SAVED_JUDGE, type: "workflow", config: {}, workflowId: "wf_1" };
+    store.saved = {
+      kind: "found",
+      monitor: savedMonitor({ checkType: "custom/wf_1", evaluator }),
+    };
+    renderEdit();
+
+    await user().hover(screen.getByRole("button", { name: "How the daily cap works" }));
+
+    const help = await screen.findByRole("tooltip");
+    expect(help).toHaveTextContent("only its LLM nodes count toward the cap");
+    expect(help).toHaveTextContent("evaluator nodes and nested workflows count toward budgets");
   });
 
   /** @scenario "A saved evaluation sampling 0% saves without changing its sample" */
@@ -2591,5 +2688,147 @@ describe("given PII detection", () => {
     await save();
     expect(store.writes).toEqual([]);
     expect(screen.getByTestId("pii-body")).toHaveTextContent("PII detection cannot run here.");
+  });
+});
+
+describe("given conditions kept from an earlier setup", () => {
+  const REFUND = { field: "input", rule: "contains", value: "refund" };
+  const CHANNEL = { field: "metadata.value", rule: "is", value: "web", key: "channel" };
+
+  function onlyWhen() {
+    return within(screen.getByTestId("only-when"));
+  }
+
+  /** @scenario "A moved evaluation shows its kept conditions under What to evaluate" */
+  it("shows each condition's field, rule and value with a note on where they came from", () => {
+    store.saved = { kind: "found", monitor: savedMonitor({ preconditions: [REFUND] }) };
+    renderEdit();
+    const block = onlyWhen();
+    expect(block.getByLabelText("Condition 1 field")).toHaveDisplayValue("Input");
+    expect(block.getByLabelText("Condition 1 rule")).toHaveDisplayValue("contains");
+    expect(block.getByLabelText("Condition 1 value")).toHaveValue("refund");
+    expect(screen.getByTestId("only-when")).toHaveTextContent(
+      "These conditions come from this evaluation's earlier setup.",
+    );
+  });
+
+  /** @scenario "Kept conditions the query does not answer to yet say so" */
+  it("says whether the conditions apply today", () => {
+    const monitor = savedMonitor({ preconditions: [REFUND] });
+    store.saved = { kind: "found", monitor };
+    const before = renderEdit();
+    expect(screen.getByTestId("only-when-note")).toHaveTextContent(
+      "They are not applied yet: everything the query matches is judged. Saving this evaluation applies them.",
+    );
+    before.unmount();
+
+    store.saved = { kind: "found", monitor: { ...monitor, preconditionsAfterQuery: true } };
+    renderEdit();
+    expect(screen.getByTestId("only-when-note")).toHaveTextContent(
+      "What the query matches is judged only when every one holds.",
+    );
+  });
+
+  /** @scenario "A new evaluation has no Only when block and saves no conditions" */
+  it("shows no block on a new evaluation and creates it with empty preconditions", async () => {
+    renderNew();
+    expect(screen.queryByTestId("only-when")).not.toBeInTheDocument();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("monitors.create")[0]).toMatchObject({ preconditions: [] });
+  });
+
+  /** @scenario "Editing a kept condition saves the edited condition" */
+  it("writes the edited rule and value back", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor({ preconditions: [REFUND] }) };
+    renderEdit();
+    fireEvent.change(onlyWhen().getByLabelText("Condition 1 rule"), {
+      target: { value: "not_contains" },
+    });
+    fireEvent.change(onlyWhen().getByLabelText("Condition 1 value"), {
+      target: { value: "chargeback" },
+    });
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]).toMatchObject({
+      preconditions: [{ field: "input", rule: "not_contains", value: "chargeback" }],
+    });
+  });
+
+  /** @scenario "Removing kept conditions saves without them" */
+  it("writes the other condition after one is removed, and none after Remove all", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor({ preconditions: [REFUND, CHANNEL] }) };
+    const first = renderEdit();
+    await user().click(onlyWhen().getByRole("button", { name: "Remove condition 1" }));
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]?.preconditions).toEqual([CHANNEL]);
+    first.unmount();
+
+    store.writes = [];
+    renderEdit();
+    await user().click(onlyWhen().getByRole("button", { name: "Remove all" }));
+    expect(screen.queryByTestId("only-when")).not.toBeInTheDocument();
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]?.preconditions).toEqual([]);
+  });
+
+  /** @scenario "A kept condition left without a value stops the save" */
+  it("writes nothing and names the issue in the block", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor({ preconditions: [REFUND] }) };
+    renderEdit();
+    fireEvent.change(onlyWhen().getByLabelText("Condition 1 value"), { target: { value: "" } });
+    await save();
+    expect(
+      await onlyWhen().findByText("Fill in every condition under Only when, or remove it."),
+    ).toBeInTheDocument();
+    expect(onlyWhen().getByLabelText("Condition 1 value")).toHaveAttribute("aria-invalid", "true");
+    expect(onlyWhen().getByLabelText("Condition 1 value")).toHaveAccessibleDescription(
+      "Fill in every condition under Only when, or remove it.",
+    );
+    expect(wrote("monitors.update")).toHaveLength(0);
+  });
+
+  /** @scenario "A kept condition may match a single space" */
+  it("saves a condition whose value is one space", async () => {
+    const SPACE = { ...REFUND, value: " " };
+    store.saved = { kind: "found", monitor: savedMonitor({ preconditions: [SPACE] }) };
+    renderEdit();
+    await name("Polite spaced answers");
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]?.preconditions).toEqual([SPACE]);
+  });
+
+  /** @scenario "A kept condition may match a single space" */
+  it("saves a metadata condition whose key is one space, and refuses an empty key", async () => {
+    const SPACE_KEY = { ...CHANNEL, key: " " };
+    store.saved = { kind: "found", monitor: savedMonitor({ preconditions: [SPACE_KEY] }) };
+    renderEdit();
+    await name("Polite spaced keys");
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]?.preconditions).toEqual([SPACE_KEY]);
+
+    const key = onlyWhen().getByLabelText("Condition 1 metadata key");
+    fireEvent.change(key, { target: { value: "" } });
+    await save();
+    await waitFor(() => expect(key).toHaveAttribute("aria-invalid", "true"));
+    expect(wrote("monitors.update")).toHaveLength(1);
+  });
+
+  /** @scenario "A metadata condition keeps its key" */
+  it("shows the metadata key beside the field and writes it back", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor({ preconditions: [CHANNEL] }) };
+    renderEdit();
+    expect(onlyWhen().getByLabelText("Condition 1 field")).toHaveDisplayValue("Metadata");
+    expect(onlyWhen().getByLabelText("Condition 1 metadata key")).toHaveValue("channel");
+    await name("Polite web answers");
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]?.preconditions).toEqual([CHANNEL]);
   });
 });

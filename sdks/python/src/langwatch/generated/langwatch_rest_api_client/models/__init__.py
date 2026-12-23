@@ -7297,6 +7297,24 @@ from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_404 import 
 from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_404_meta import (
     PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse404Meta,
 )
+from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_499 import (
+    PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499,
+)
+from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_499_meta import (
+    PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499Meta,
+)
+from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_504 import (
+    PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse504,
+)
+from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_504_fault import (
+    PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse504Fault,
+)
+from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_504_meta import (
+    PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse504Meta,
+)
+from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_504_trace import (
+    PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse504Trace,
+)
 from .post_api_evaluations_by_evaluator_evaluate_body import PostApiEvaluationsByEvaluatorEvaluateBody
 from .post_api_evaluations_by_evaluator_evaluate_body_data import PostApiEvaluationsByEvaluatorEvaluateBodyData
 from .post_api_evaluations_by_evaluator_evaluate_body_settings_type_0 import (
@@ -7335,6 +7353,20 @@ from .post_api_evaluations_by_evaluator_evaluate_response_403_meta import (
 from .post_api_evaluations_by_evaluator_evaluate_response_404 import PostApiEvaluationsByEvaluatorEvaluateResponse404
 from .post_api_evaluations_by_evaluator_evaluate_response_404_meta import (
     PostApiEvaluationsByEvaluatorEvaluateResponse404Meta,
+)
+from .post_api_evaluations_by_evaluator_evaluate_response_499 import PostApiEvaluationsByEvaluatorEvaluateResponse499
+from .post_api_evaluations_by_evaluator_evaluate_response_499_meta import (
+    PostApiEvaluationsByEvaluatorEvaluateResponse499Meta,
+)
+from .post_api_evaluations_by_evaluator_evaluate_response_504 import PostApiEvaluationsByEvaluatorEvaluateResponse504
+from .post_api_evaluations_by_evaluator_evaluate_response_504_fault import (
+    PostApiEvaluationsByEvaluatorEvaluateResponse504Fault,
+)
+from .post_api_evaluations_by_evaluator_evaluate_response_504_meta import (
+    PostApiEvaluationsByEvaluatorEvaluateResponse504Meta,
+)
+from .post_api_evaluations_by_evaluator_evaluate_response_504_trace import (
+    PostApiEvaluationsByEvaluatorEvaluateResponse504Trace,
 )
 from .post_api_evaluators_body import PostApiEvaluatorsBody
 from .post_api_evaluators_body_config import PostApiEvaluatorsBodyConfig
@@ -8768,6 +8800,20 @@ from .post_api_guardrails_by_evaluator_evaluate_response_403_meta import (
 from .post_api_guardrails_by_evaluator_evaluate_response_404 import PostApiGuardrailsByEvaluatorEvaluateResponse404
 from .post_api_guardrails_by_evaluator_evaluate_response_404_meta import (
     PostApiGuardrailsByEvaluatorEvaluateResponse404Meta,
+)
+from .post_api_guardrails_by_evaluator_evaluate_response_499 import PostApiGuardrailsByEvaluatorEvaluateResponse499
+from .post_api_guardrails_by_evaluator_evaluate_response_499_meta import (
+    PostApiGuardrailsByEvaluatorEvaluateResponse499Meta,
+)
+from .post_api_guardrails_by_evaluator_evaluate_response_504 import PostApiGuardrailsByEvaluatorEvaluateResponse504
+from .post_api_guardrails_by_evaluator_evaluate_response_504_fault import (
+    PostApiGuardrailsByEvaluatorEvaluateResponse504Fault,
+)
+from .post_api_guardrails_by_evaluator_evaluate_response_504_meta import (
+    PostApiGuardrailsByEvaluatorEvaluateResponse504Meta,
+)
+from .post_api_guardrails_by_evaluator_evaluate_response_504_trace import (
+    PostApiGuardrailsByEvaluatorEvaluateResponse504Trace,
 )
 from .post_api_model_defaults_body import PostApiModelDefaultsBody
 from .post_api_model_defaults_body_config import PostApiModelDefaultsBodyConfig
@@ -11625,6 +11671,7 @@ from .rerun_run_plan_response_200_items_item_target_scenario_mappings_additional
     RerunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1,
 )
 from .rerun_run_plan_response_200_items_item_target_type import RerunRunPlanResponse200ItemsItemTargetType
+from .rerun_run_plan_response_200_shadowed_evaluators_item import RerunRunPlanResponse200ShadowedEvaluatorsItem
 from .rerun_run_plan_response_200_skipped_archived import RerunRunPlanResponse200SkippedArchived
 from .rerun_run_plan_response_404 import RerunRunPlanResponse404
 from .revoke_api_key_response_200 import RevokeApiKeyResponse200
@@ -11698,6 +11745,7 @@ from .run_run_plan_response_200_items_item_target_scenario_mappings_additional_p
     RunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1,
 )
 from .run_run_plan_response_200_items_item_target_type import RunRunPlanResponse200ItemsItemTargetType
+from .run_run_plan_response_200_shadowed_evaluators_item import RunRunPlanResponse200ShadowedEvaluatorsItem
 from .run_run_plan_response_200_skipped_archived import RunRunPlanResponse200SkippedArchived
 from .run_test_suite_body import RunTestSuiteBody
 from .run_test_suite_body_parameters import RunTestSuiteBodyParameters
@@ -11736,6 +11784,7 @@ from .run_test_suite_response_200_items_item_target_scenario_mappings_additional
     RunTestSuiteResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1,
 )
 from .run_test_suite_response_200_items_item_target_type import RunTestSuiteResponse200ItemsItemTargetType
+from .run_test_suite_response_200_shadowed_evaluators_item import RunTestSuiteResponse200ShadowedEvaluatorsItem
 from .run_test_suite_response_200_skipped_archived import RunTestSuiteResponse200SkippedArchived
 from .run_test_suite_response_404 import RunTestSuiteResponse404
 from .sample_instant_eval_run_response_200 import SampleInstantEvalRunResponse200
@@ -16075,6 +16124,12 @@ __all__ = (
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse403Meta",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse404",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse404Meta",
+    "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499",
+    "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499Meta",
+    "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse504",
+    "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse504Fault",
+    "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse504Meta",
+    "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse504Trace",
     "PostApiEvaluationsByEvaluatorEvaluateBody",
     "PostApiEvaluationsByEvaluatorEvaluateBodyData",
     "PostApiEvaluationsByEvaluatorEvaluateBodySettingsType0",
@@ -16092,6 +16147,12 @@ __all__ = (
     "PostApiEvaluationsByEvaluatorEvaluateResponse403Meta",
     "PostApiEvaluationsByEvaluatorEvaluateResponse404",
     "PostApiEvaluationsByEvaluatorEvaluateResponse404Meta",
+    "PostApiEvaluationsByEvaluatorEvaluateResponse499",
+    "PostApiEvaluationsByEvaluatorEvaluateResponse499Meta",
+    "PostApiEvaluationsByEvaluatorEvaluateResponse504",
+    "PostApiEvaluationsByEvaluatorEvaluateResponse504Fault",
+    "PostApiEvaluationsByEvaluatorEvaluateResponse504Meta",
+    "PostApiEvaluationsByEvaluatorEvaluateResponse504Trace",
     "PostApiEvaluatorsBody",
     "PostApiEvaluatorsBodyConfig",
     "PostApiEvaluatorsBodyType",
@@ -16783,6 +16844,12 @@ __all__ = (
     "PostApiGuardrailsByEvaluatorEvaluateResponse403Meta",
     "PostApiGuardrailsByEvaluatorEvaluateResponse404",
     "PostApiGuardrailsByEvaluatorEvaluateResponse404Meta",
+    "PostApiGuardrailsByEvaluatorEvaluateResponse499",
+    "PostApiGuardrailsByEvaluatorEvaluateResponse499Meta",
+    "PostApiGuardrailsByEvaluatorEvaluateResponse504",
+    "PostApiGuardrailsByEvaluatorEvaluateResponse504Fault",
+    "PostApiGuardrailsByEvaluatorEvaluateResponse504Meta",
+    "PostApiGuardrailsByEvaluatorEvaluateResponse504Trace",
     "PostApiModelDefaultsBody",
     "PostApiModelDefaultsBodyConfig",
     "PostApiModelDefaultsBodyScopesItem",
@@ -18243,6 +18310,7 @@ __all__ = (
     "RerunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType0",
     "RerunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1",
     "RerunRunPlanResponse200ItemsItemTargetType",
+    "RerunRunPlanResponse200ShadowedEvaluatorsItem",
     "RerunRunPlanResponse200SkippedArchived",
     "RerunRunPlanResponse404",
     "RevokeApiKeyResponse200",
@@ -18292,6 +18360,7 @@ __all__ = (
     "RunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType0",
     "RunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1",
     "RunRunPlanResponse200ItemsItemTargetType",
+    "RunRunPlanResponse200ShadowedEvaluatorsItem",
     "RunRunPlanResponse200SkippedArchived",
     "RunTestSuiteBody",
     "RunTestSuiteBodyParameters",
@@ -18312,6 +18381,7 @@ __all__ = (
     "RunTestSuiteResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType0",
     "RunTestSuiteResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1",
     "RunTestSuiteResponse200ItemsItemTargetType",
+    "RunTestSuiteResponse200ShadowedEvaluatorsItem",
     "RunTestSuiteResponse200SkippedArchived",
     "RunTestSuiteResponse404",
     "SampleInstantEvalRunResponse200",
