@@ -47,6 +47,14 @@ Feature: An Azure API gateway is called with the provider's own key
       Then every naming request carries the row's key
 
     @unit
+    Scenario: A clustering endpoint the outbound policy refuses is answered as an error
+      Given the instance blocks local calls
+      And a clustering request whose naming model names a private endpoint with its key
+      When the clustering runs
+      Then the request is answered as a refused model provider endpoint, without retrying
+      And no naming request is sent
+
+    @unit
     Scenario: Clustering through the engine proxy keeps working under a blocking policy
       Given the instance blocks local calls
       And the clustering request's calls go to the engine proxy the server names
@@ -62,9 +70,17 @@ Feature: An Azure API gateway is called with the provider's own key
   Rule: Execution parameters the app prepares
 
     @unit
+    Scenario: A gateway provider's saved api-key header is its key
+      Given the deployment environment holds an Azure OpenAI key
+      And an Azure provider that saved a gateway URL, no key and an api-key header in any letter case
+      When the model call parameters are prepared, or the AI gateway's credential is built
+      Then the key is the header's value
+      And the header is still sent
+
+    @unit
     Scenario: A gateway URL saved on the provider is never paired with a deployment key
       Given the deployment environment holds an Azure OpenAI key
-      And an Azure provider that saved a gateway URL and no key
+      And an Azure provider that saved a gateway URL, no key and no api-key header
       When the model call parameters are prepared
       Then they carry no API key
 
@@ -75,6 +91,12 @@ Feature: An Azure API gateway is called with the provider's own key
       Given the instance blocks local calls
       When an Azure provider is saved with a gateway URL on a private address
       Then the save is refused for its endpoint
+
+    @unit
+    Scenario: Testing the connection judges the gateway URL's bound host too
+      Given an Azure provider with a gateway URL whose host is bound to a private endpoint
+      When its connection is tested
+      Then the test is refused for its endpoint
 
     @unit
     Scenario: A kept gateway URL whose host was bound since is refused on save

@@ -313,9 +313,10 @@ export class HttpModelProviderCredentialProbeService extends ModelProviderCreden
     }
 
     // Before the probeability check: Test Connection names no model, and must still refuse.
-    const endpointKey = providerDef.endpointKey;
-    const endpoint = endpointKey ? (customKeys[endpointKey]?.trim() ?? "") : "";
-    if (isUnpinnableBoundEndpoint({ provider, endpoint, privateEndpoints })) {
+    const boundEndpoint = savedProviderEndpoints({ provider, customKeys }).some((endpoint) =>
+      isUnpinnableBoundEndpoint({ provider, endpoint, privateEndpoints }),
+    );
+    if (boundEndpoint) {
       return refused(new ProviderEndpointRefusedError({ provider }).serialize());
     }
 

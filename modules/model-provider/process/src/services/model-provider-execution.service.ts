@@ -1,4 +1,5 @@
 import {
+  apiKeyHeaderValue,
   DEFAULT_AZURE_API_VERSION,
   expandLatestAlias,
   isCodexModel,
@@ -287,7 +288,7 @@ export class ModelProviderExecutionService {
     }
   }
 
-  /** A gateway URL the row saved is sent the key the row saved, and only that key. */
+  /** A gateway URL the row saved is sent the key the row saved (or its `api-key` header), only. */
   private keepOnlyStoredKeyForStoredGateway(
     parameters: ModelProviderExecutionParameters,
     provider: ModelProvider | ModelProviderExecution,
@@ -296,7 +297,9 @@ export class ModelProviderExecutionService {
       return;
     }
 
-    const storedKey = this.storedExecutionValue(provider, "AZURE_OPENAI_API_KEY");
+    const storedKey =
+      this.storedExecutionValue(provider, "AZURE_OPENAI_API_KEY") ||
+      apiKeyHeaderValue(provider.extraHeaders);
     if (storedKey) {
       parameters.api_key = storedKey;
     } else {

@@ -11,6 +11,7 @@ Spec: specs/model-providers/azure-api-gateway-credentials.feature
 import json
 import os
 import threading
+import time
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -248,3 +249,24 @@ def test_calls_through_the_engine_proxy_still_pass_the_fence(client, recorder, m
         "/go/proxy/v1/embeddings",
         "/go/proxy/v1/chat/completions",
     }
+
+
+# @scenario "A clustering endpoint the outbound policy refuses is answered as an error"
+def test_a_naming_endpoint_the_policy_refuses_is_answered_without_retrying(client, recorder, monkeypatch):
+    monkeypatch.setenv("BLOCK_LOCAL_HTTP_CALLS", "true")
+    monkeypatch.setenv("LANGWATCH_NLP_SERVICE", recorder.origin)
+    proxy = f"{recorder.origin}/go/proxy/v1"
+    embeddings = {"model": "openai/text-embedding-3-small", "api_base": proxy, "api_key": ENGINE_PROXY_API_KEY}
+    naming = {"model": "openai/gpt-4o", "api_base": "http://10.0.5.3/v1", "api_key": REQUEST_KEY}
+
+    started = time.monotonic()
+    response = client.post(
+        "/topics/batch_clustering",
+        json=batch_body(naming, embeddings),
+        headers={ENGINE_PROXY_HEADER: proxy, ENGINE_SECRET_HEADER: "engine-dummy"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "model_provider_endpoint_refused"
+    assert time.monotonic() - started < 10, "a refused endpoint is not retried"
+    assert {r["path"] for r in recorder.requests} == {"/go/proxy/v1/embeddings"}

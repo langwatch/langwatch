@@ -1270,6 +1270,22 @@ describe("given a check that never reached the provider", () => {
       expect(mockFetch).not.toHaveBeenCalled();
     });
 
+    /** @scenario "Testing the connection judges the gateway URL's bound host too" */
+    it("refuses Test Connection for a gateway URL on the bound host", async () => {
+      const result = await HttpModelProviderCredentialProbeService.validateProviderApiKey({
+        provider: "azure",
+        customKeys: {
+          AZURE_OPENAI_API_KEY: "azure-key",
+          AZURE_API_GATEWAY_BASE_URL: "https://llm.internal.acme.test/openai",
+        },
+        egress,
+        privateEndpoints: [binding],
+      });
+
+      expect(codeOf(result)).toBe("provider_endpoint_refused");
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
     /** @scenario "Test Connection and save refuse an Azure endpoint whose host is bound" */
     it("refuses saving the endpoint", async () => {
       const probe = HttpModelProviderCredentialProbeService.create({ egress });

@@ -5,6 +5,7 @@ from typing import Optional
 
 import litellm
 
+from langevals_core.egress import EgressDestinationRefusedError
 from langevals_core.litellm_patch import RequestEndpointWithoutKeyError
 
 # litellm raises a key it could not find as a server, connection or generic API
@@ -50,3 +51,13 @@ def is_auth_refusal(error: BaseException) -> bool:
         isinstance(cause, litellm.exceptions.AuthenticationError)
         for cause in causes(error)
     )
+
+
+def is_endpoint_refusal(error: BaseException) -> bool:
+    """True when the outbound policy refused the model endpoint before anything was sent."""
+    return any(isinstance(cause, EgressDestinationRefusedError) for cause in causes(error))
+
+
+def is_refusal(error: BaseException) -> bool:
+    """True for a failure every retry with the same settings repeats: a key or endpoint refused."""
+    return is_auth_refusal(error) or is_endpoint_refusal(error)

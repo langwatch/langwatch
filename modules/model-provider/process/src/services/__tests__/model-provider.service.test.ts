@@ -1700,6 +1700,36 @@ describe("ModelProviderService", () => {
     });
     expect(parameters.api_key).toBeUndefined();
   });
+  /** @scenario "A gateway provider's saved api-key header is its key" */
+  it.each(["api-key", "Api-Key", "API-KEY"])(
+    "uses the %s header a gateway provider saved as its key and still sends it",
+    async (header) => {
+      const providers = new Providers();
+      providers.rows = [
+        provider({
+          provider: "azure",
+          customKeys: { AZURE_API_GATEWAY_BASE_URL: "https://gateway.acme.test/azure" },
+          customModels: [{ id: "gpt-5.4", label: "GPT 5.4", type: "chat" }],
+          extraHeaders: [{ key: header, value: "header-azure-key" }],
+        }),
+      ];
+      const catalog = new ExecutionCatalog({ AZURE_OPENAI_API_KEY: "deployment-azure-key" });
+
+      const parameters = await service(providers, catalog).prepareExecution({
+        projectId: "project_1",
+        model: "azure/gpt-5.4",
+      });
+
+      expect(parameters).toMatchObject({
+        api_key: "header-azure-key",
+        api_base: "https://gateway.acme.test/azure",
+        use_azure_gateway: "true",
+      });
+      expect(JSON.parse(parameters.extra_headers ?? "{}")).toEqual({
+        [header]: "header-azure-key",
+      });
+    },
+  );
   it("normalizes an mp-id model reference with the stored provider", async () => {
     const providers = new Providers();
     providers.rows = [
