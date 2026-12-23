@@ -17,6 +17,7 @@ import { ModelProviderDecisionModelService } from "../model-provider-decision-mo
 
 const OPENAI_DECISIONS = "openai/decisions:gpt-6-luna";
 const INCEPTION_DECISIONS = "inception/decisions:mercury-decide";
+const RETIRED_TYPESAFE_JEV = "typesafe/decisions:jev-1.14.0";
 const UNSET_ERROR = {
   feature: { featureKey: "instant_eval.judge", role: "INSTANT_EVALS" as const },
   rest: { featureDisplayName: "Instant Evals", projectId: "proj_1" },
@@ -363,6 +364,43 @@ describe("ModelProviderDecisionModelService.listPickable", () => {
       "perplexity/decisions:pplx-decider-flash-v1.2",
     ]);
     expect(providerLookups.filter((provider) => provider === "perplexity")).toEqual(["perplexity"]);
+  });
+
+  /** @scenario "A retired decision model is not offered for a new pick" */
+  it("leaves the retired Jev models out, whatever keys the project holds", async () => {
+    const { service } = harness({
+      stored: OPENAI_DECISIONS,
+      rowsByProvider: {
+        typesafe: rowOf({ provider: "typesafe", customKeys: { TYPESAFE_API_KEY: "k" } }),
+        openrouter: rowOf({ provider: "openrouter", customKeys: { OPENROUTER_API_KEY: "k" } }),
+      },
+    });
+
+    const offered = (await service.listPickable({ projectId: "proj_1" })).map(
+      (model) => model.value,
+    );
+
+    expect(offered).not.toContain(RETIRED_TYPESAFE_JEV);
+    expect(offered).not.toContain("openrouter/decisions:typesafe/jev-1.14");
+    expect(offered).toContain("openrouter/decisions:liquid/d1.1");
+    expect(offered.some((value) => value.includes("jev"))).toBe(false);
+  });
+});
+
+describe("ModelProviderDecisionModelService.resolve on a retired model", () => {
+  /** @scenario "A judge already holding a retired decision model still runs" */
+  it("still runs a column that holds one", async () => {
+    const { service } = harness({
+      stored: RETIRED_TYPESAFE_JEV,
+      rowsByProvider: {
+        typesafe: rowOf({ provider: "typesafe", customKeys: { TYPESAFE_API_KEY: "k" } }),
+      },
+    });
+
+    expect(await service.resolve({ projectId: "proj_1" })).toMatchObject({
+      kind: "own",
+      model: RETIRED_TYPESAFE_JEV,
+    });
   });
 });
 
