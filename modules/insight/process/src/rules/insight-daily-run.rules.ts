@@ -89,13 +89,20 @@ export function dailyRunWindows({
   };
 }
 
-/** The run's window as an insight's query replays it, with the values the query takes. */
+/**
+ * The run's window as an insight's query replays it, with the values the query takes and the
+ * axis titles Langy wrote for its chart, kept only when there are some.
+ */
 export function dailyRunReplay({
   window,
   parameters = {},
+  yLabel = null,
+  xLabel = null,
 }: {
   window: RunWindow;
   parameters?: InsightReplay["parameters"];
+  yLabel?: string | null;
+  xLabel?: string | null;
 }): InsightReplay {
   return {
     start: window.start,
@@ -103,6 +110,8 @@ export function dailyRunReplay({
     granularitySeconds: DAILY_RUN_GRANULARITY_SECONDS,
     period: null,
     parameters,
+    ...(yLabel === null ? {} : { yLabel }),
+    ...(xLabel === null ? {} : { xLabel }),
   };
 }
 
@@ -167,6 +176,8 @@ type BoardInsights = Readonly<{
   entries: readonly InsightEntry[];
   boardId: string;
   slot: number;
+  /** `release_insight_actions` for the project: off, a stored postponement holds nothing open. */
+  actionsEnabled: boolean;
 }>;
 
 /**
@@ -178,13 +189,14 @@ export function matchableInsightsOfBoard({
   entries,
   boardId,
   slot,
+  actionsEnabled,
 }: BoardInsights): InsightEntry[] {
   return entries
     .filter(
       (entry) =>
         entry.board?.id === boardId &&
         entry.filedAt < slot &&
-        insightFolder({ entry, now: slot }) !== "stale",
+        insightFolder({ entry, now: slot, actionsOn: actionsEnabled }) !== "stale",
     )
     .toSorted((a, b) => b.filedAt - a.filedAt || a.id.localeCompare(b.id));
 }

@@ -1,0 +1,41 @@
+import { makeRequest } from "./langwatch-api.ts";
+
+/** One action a card offers; an empty prompt only marks the insight done. */
+export interface InsightActionResponse {
+  id: string;
+  label: string;
+  prompt: string;
+}
+
+/** One of the key owner's insights, as `GET /api/v1/insights` answers it. */
+export interface InsightResponse {
+  id: string;
+  title: string;
+  body: string;
+  tone: string;
+  topic: string | null;
+  validDays: number;
+  lwql: string | null;
+  board: { id: string; name: string; widget: { id: string; name: string } | null } | null;
+  filedVia: string;
+  actions: InsightActionResponse[];
+  draft: { body: string; header: string | null } | null;
+  filedAt: number;
+  renewedAt: number | null;
+  seenAt: number | null;
+  archivedAt: number | null;
+  keptAt: number | null;
+  postponedUntil: number | null;
+}
+
+/** The key owner's own insights in the key's project; a key with no person is refused. */
+export async function listInsights(): Promise<InsightResponse[]> {
+  return makeRequest("GET", "/api/v1/insights") as Promise<InsightResponse[]>;
+}
+
+export async function getInsight(insightId: string): Promise<InsightResponse> {
+  return makeRequest(
+    "GET",
+    `/api/v1/insights/${encodeURIComponent(insightId)}`,
+  ) as Promise<InsightResponse>;
+}

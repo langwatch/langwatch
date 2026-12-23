@@ -132,6 +132,7 @@ export const reads = {
   "@langwatch/insight-process": [
     "services/langyagent/internal/assets/skills/daily-insights/SKILL.md",
     "pnpm-workspace.yaml",
+    "skills/_tests/**/*",
   ],
   "@langwatch/enterprise-billing-process": [
     "docs/pricing/**/*",
