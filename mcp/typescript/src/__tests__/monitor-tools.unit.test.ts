@@ -355,3 +355,21 @@ describe("platform_create_evaluator", () => {
     expect(bodyOf("POST /api/v1/evaluators")).toMatchObject({ failOn: ["rude"] });
   });
 });
+
+/** OpenAI models shut down by 14 January 2027. */
+const SHUT_DOWN_MODEL =
+  /\b(?:gpt-5(?:-mini|-nano)?|o3|gpt-4o(?:-mini)?|gpt-4\.1(?:-mini|-nano)?)(?![\w.-])/;
+
+describe("the tools' examples", () => {
+  /** @scenario The tools' examples name models that still answer */
+  it("name no model its provider shut down", async () => {
+    const { tools } = await client.listTools();
+
+    const outdated = tools
+      .filter((tool) => SHUT_DOWN_MODEL.test(JSON.stringify(tool)))
+      .map((tool) => tool.name);
+
+    expect(tools.length).toBeGreaterThan(0);
+    expect(outdated).toEqual([]);
+  });
+});

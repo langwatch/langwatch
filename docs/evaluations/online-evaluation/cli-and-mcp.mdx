@@ -23,7 +23,7 @@ The judge's prompt reads the names your query selects as `{{name}}`.
 ```bash
 langwatch evaluator create "Request solved" \
   --type langevals/llm_boolean \
-  --settings '{"model":"openai/gpt-5-mini","prompt":"Did the agent solve what the user asked for? Answer false when it did not.\n\n{{conversation}}"}'
+  --settings '{"model":"openai/gpt-6-luna","prompt":"Did the agent solve what the user asked for? Answer false when it did not.\n\n{{conversation}}"}'
 ```
 </Step>
 

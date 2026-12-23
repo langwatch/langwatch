@@ -162,3 +162,8 @@ Feature: Online Evaluation Monitor CLI Commands
     Given my project has monitors configured
     When I run "langwatch monitor list --format json"
     Then I see the monitors as a JSON array
+
+  @unit
+  Scenario: The evaluator commands' examples name models that still answer
+    When I run "langwatch evaluator create --help" or "langwatch evaluator update --help"
+    Then the example settings name no model its provider has shut down or is about to

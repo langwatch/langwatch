@@ -69,6 +69,19 @@ Feature: Creating an evaluator asks only for the models its type needs
     Then the request fails with code "model_not_configured"
     And no evaluator is written
 
+  @unit
+  Scenario: A judge that names its model is created in a project with no default model
+    Given a project with no default model and no embeddings model configured
+    When I create an evaluator of type "langevals/llm_boolean" with the model "openai/gpt-6-luna"
+    Then the evaluator is created with the model "openai/gpt-6-luna"
+
+  @unit
+  Scenario: A judge that sends an empty model still refuses when no default model is configured
+    Given a project with no default model configured
+    When I create an evaluator of type "langevals/llm_boolean" with an empty model
+    Then the request fails with code "model_not_configured"
+    And no evaluator is written
+
   # ============================================================================
   # The refusal names where to set the model
   # ============================================================================

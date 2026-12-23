@@ -837,7 +837,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return copies.filter((_, index) => decisions[index] === true);
   }
 
-  /** Null only when the project has no default model AND the evaluator type calls none. */
+  /** Null only when the project has no default model AND the evaluator needs none. */
   async #resolveDefaultModel(
     projectId: string,
     config: EvaluatorConfig,
@@ -854,9 +854,9 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   }
 
   /**
-   * Null only when the project has no default AND the evaluator type
-   * declares none (#7556); when the type DOES declare one, absence stays a
-   * failure rather than silently falling back to the catalog at RUN time.
+   * Null only when the project has no default AND the evaluator needs none
+   * (#7556); otherwise absence stays a failure rather than silently falling
+   * back to the catalog at RUN time.
    */
   async #resolveEmbeddingsModel(
     projectId: string,
@@ -932,13 +932,21 @@ function declaredSettings(config: EvaluatorConfig): Record<string, { default: un
   return definition.settings as Record<string, { default: unknown }>;
 }
 
-/** Whether the evaluator type's own settings declare an embeddings model. */
-function usesEmbeddingsModel(config: EvaluatorConfig): boolean {
-  return "embeddings_model" in declaredSettings(config);
+/** Whether the evaluator being created names its own model for this setting. */
+function namesModel(config: EvaluatorConfig, setting: "model" | "embeddings_model"): boolean {
+  const settings = config.settings as Record<string, unknown> | null | undefined;
+  const named = settings?.[setting];
+  return typeof named === "string" && named.trim() !== "";
 }
 
-/** Whether the evaluator type's settings take the project's chat model (a fixed one does not). */
+/** Whether the evaluator type declares an embeddings model that this one does not name. */
+function usesEmbeddingsModel(config: EvaluatorConfig): boolean {
+  return "embeddings_model" in declaredSettings(config) && !namesModel(config, "embeddings_model");
+}
+
+/** Whether this evaluator takes the project's chat model: a fixed or a named one does not. */
 function usesDefaultModel(config: EvaluatorConfig): boolean {
+  if (namesModel(config, "model")) return false;
   const model = declaredSettings(config).model;
   return model !== undefined && takesProjectModel(model);
 }

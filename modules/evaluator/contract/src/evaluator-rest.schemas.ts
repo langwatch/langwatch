@@ -7,7 +7,6 @@ import {
   judgeFailOnSchema,
   QUERY_EVALUATOR_TYPE,
   queryEvaluatorSettingsSchema,
-  storedEvaluatorEngineSchema,
 } from "./evaluator-engine.ts";
 import {
   evaluatorLabelSchema,
@@ -108,7 +107,6 @@ const apiResponseEvaluatorSchemaDefinition = z.object({
   outputFields: z.array(evaluatorWireFieldSchema),
   workflowName: z.string().optional(),
   workflowIcon: z.string().optional(),
-  engine: storedEvaluatorEngineSchema.default(null),
   version: z.number().int().positive().nullable().default(null),
   labels: z
     .array(z.object({ label: z.string(), version: z.number().int().positive() }))

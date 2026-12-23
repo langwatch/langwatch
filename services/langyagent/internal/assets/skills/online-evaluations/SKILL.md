@@ -83,7 +83,7 @@ An online evaluation has three parts: a level, a query that chooses what to judg
    ```bash
    langwatch evaluator types --format json
    langwatch evaluator create "Request solved" --type langevals/llm_boolean \
-     --settings '{"model":"openai/gpt-5-mini","prompt":"Did the agent solve what the user asked for?\n\n{{conversation}}"}' --format json
+     --settings '{"model":"openai/gpt-6-luna","prompt":"Did the agent solve what the user asked for?\n\n{{conversation}}"}' --format json
    ```
 
 3. **Query.** Without `--query` the default one is saved: application traffic only, with simulations and tests left out. Write one when the user wants a narrower set, and keep the origin condition:

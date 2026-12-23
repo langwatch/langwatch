@@ -1588,7 +1588,7 @@ function registerScenarioDocsCommands(program: Command): void {
 }
 
 const EVALUATOR_SETTINGS_HELP =
-  'Settings of a built-in evaluator, as JSON, e.g. {"model":"openai/gpt-5-mini","prompt":"Did the agent help in {{conversation}}?"}. A prompt reads the query\'s AS names';
+  'Settings of a built-in evaluator, as JSON, e.g. {"model":"openai/gpt-6-luna","prompt":"Did the agent help in {{conversation}}?"}. A prompt reads the query\'s AS names';
 const EVALUATOR_FAIL_ON_HELP =
   "The answers of an LLM judge that count as a fail, comma-separated: true or false for langevals/llm_boolean, category names for langevals/llm_category";
 

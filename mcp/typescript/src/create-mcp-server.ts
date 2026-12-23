@@ -1198,7 +1198,7 @@ function registerEvaluatorTools(server: McpServer): void {
       config: z
         .record(z.string(), z.unknown())
         .describe(
-          'For a built-in evaluator: "evaluatorType" (e.g. "langevals/llm_boolean") and optional "settings" overrides, such as { "model": "openai/gpt-5-mini", "prompt": "Did the agent solve the request? {{conversation}}" }. A prompt reads the names the online evaluation\'s query selects as {{name}}. "langwatch/query" judges with no model, by a column of that query: settings { "resultType": "matched" or "score", "column": "is_long", "failOnMatch": true }. For type "code": "code" (a Python class Code with __call__) and "inputs" ([{ identifier, type }]). For type "workflow": {}.',
+          'For a built-in evaluator: "evaluatorType" (e.g. "langevals/llm_boolean") and optional "settings" overrides, such as { "model": "openai/gpt-6-luna", "prompt": "Did the agent solve the request? {{conversation}}" }. A prompt reads the names the online evaluation\'s query selects as {{name}}. "langwatch/query" judges with no model, by a column of that query: settings { "resultType": "matched" or "score", "column": "is_long", "failOnMatch": true }. For type "code": "code" (a Python class Code with __call__) and "inputs" ([{ identifier, type }]). For type "workflow": {}.',
         ),
       workflowId: z.string().optional().describe('The workflow a "workflow" evaluator wraps.'),
       failOn: evaluatorFailOnSchema.optional().describe(EVALUATOR_FAIL_ON_DESCRIPTION),

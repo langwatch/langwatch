@@ -26,6 +26,7 @@ import {
   type EvaluatorCaller,
   type EvaluatorWithFields,
   isJudgeEngine,
+  storedEvaluatorEngineSchema,
   evaluatorLabelRemovedSchema,
   evaluatorLabelResponseSchema,
   evaluatorLabelRestBodySchema,
@@ -48,13 +49,17 @@ const badRequest = documentedResponses({ 400: badRequestSchema, 404: badRequestS
 /** What a route knows about the project behind the credential. */
 type ProjectContext = z.output<typeof projectRequestContext.schema>;
 
+/** The engine is read for the answers that fail; the REST answer itself carries no engine. */
+const recordedEngineSchema = z.object({ engine: storedEvaluatorEngineSchema.default(null) });
+
 /** One evaluator as the wire publishes it, with its editor address. */
 function evaluatorWire(params: {
   app: EvaluatorApi;
   projectSlug: string;
   evaluator: unknown;
 }): z.infer<typeof evaluatorWireSchema> {
-  const { engine, ...parsed } = apiResponseEvaluatorSchema.parse(params.evaluator);
+  const parsed = apiResponseEvaluatorSchema.parse(params.evaluator);
+  const { engine } = recordedEngineSchema.parse(params.evaluator);
   // The evaluators page opens a code evaluator in its own editor, so the link must too.
   const drawer = parsed.type === "code" ? "codeEvaluatorEditor" : "evaluatorEditor";
 

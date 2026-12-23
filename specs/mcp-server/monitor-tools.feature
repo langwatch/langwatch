@@ -66,3 +66,8 @@ Feature: MCP online evaluation tools
   Scenario: Agent creates an evaluator with the answers that fail
     When the agent calls platform_create_evaluator with failOn
     Then the platform receives it
+
+  @unit
+  Scenario: The tools' examples name models that still answer
+    When the agent lists the tools
+    Then no description names a model its provider has shut down or is about to
