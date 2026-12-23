@@ -109,9 +109,9 @@ function panelOver({
   return { service: LangyPanelConversationService.create(members), lookups };
 }
 
-const read = (service: LangyPanelConversationService) =>
+const read = (service: LangyPanelConversationService, caller = READER) =>
   service.getConversationMessages({
-    caller: READER,
+    caller,
     projectId: PROJECT_ID,
     conversationId: "conversation-1",
   });
@@ -125,6 +125,18 @@ const face = (userId: string, name: string) => ({
 describe("LangyPanelConversationService.getConversationMessages", () => {
   describe("given a team conversation", () => {
     /** @scenario "Every message shows who wrote it" */
+    it("names the owner's message by the owner, and Langy's answer by no one", async () => {
+      const { service } = panelOver({ visibility: "team" });
+
+      const { messages } = await read(service, { userId: "member_2", name: "Ben", email: null });
+
+      expect(messages.slice(1, 3).map(({ id, author }) => ({ id, author }))).toEqual([
+        { id: "m2", author: null },
+        { id: "m3", author: face("member_1", "Ada") },
+      ]);
+    });
+
+    // Guards for teammate posting (ADR-232 d9, Assumed interim): no scenario binding until then.
     it("names each person's message by its sender, and Langy's answer by no one", async () => {
       const { service } = panelOver({ visibility: "team" });
 
@@ -137,7 +149,6 @@ describe("LangyPanelConversationService.getConversationMessages", () => {
       ]);
     });
 
-    /** @scenario "Every message shows who wrote it" */
     it("names a message that recorded its sender by that sender, never the owner", async () => {
       const { service } = panelOver({ visibility: "team", ownerUserId: "member_2" });
 
@@ -167,7 +178,7 @@ describe("LangyPanelConversationService.getConversationMessages", () => {
 
     /** @scenario "A message from a deleted account shows as from an unknown author" */
     it("keeps a deleted sender's id with no name or picture", async () => {
-      const { service } = panelOver({ visibility: "team" });
+      const { service } = panelOver({ visibility: "team", ownerUserId: "deleted_1" });
 
       const { messages } = await read(service);
 
@@ -180,7 +191,7 @@ describe("LangyPanelConversationService.getConversationMessages", () => {
 
     /** @scenario "A message from a deleted account shows as from an unknown author" */
     it("names a former member who still has an account", async () => {
-      const { service } = panelOver({ visibility: "team" });
+      const { service } = panelOver({ visibility: "team", ownerUserId: "former_1" });
 
       const { messages } = await read(service);
 

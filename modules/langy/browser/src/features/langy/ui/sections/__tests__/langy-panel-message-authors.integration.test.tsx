@@ -6,6 +6,7 @@
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import type { LangyConversationMessagesDto, LangyMessageDto } from "@langwatch/langy-contract";
 import { cleanup, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 if (typeof window !== "undefined" && !window.ResizeObserver) {
@@ -89,12 +90,13 @@ const BEN = { userId: "user-2", name: "Ben", image: null };
 
 type Visibility = "team" | "private";
 
-/** The open conversation: its kind, and the message rows its history read answers with. */
+/** The open conversation: its kind, whether the reader started it, and its history rows. */
 const open: {
   id: string;
   visibility: Visibility;
+  isStarter: boolean;
   history: LangyConversationMessagesDto | undefined;
-} = { id: "chat-1", visibility: "team", history: undefined };
+} = { id: "chat-1", visibility: "team", isStarter: false, history: undefined };
 
 vi.mock("../../../../../behavior/langy-api.ts", async () => {
   const { createTrpcUtils, idleQuery, modelProviderRouter, withFallback } =
@@ -106,7 +108,7 @@ vi.mock("../../../../../behavior/langy-api.ts", async () => {
     visibility: open.visibility,
     access: "open",
     isShared: false,
-    isOwn: open.visibility === "private",
+    isOwn: open.visibility === "private" || open.isStarter,
     messageCount: open.history?.messages.length ?? 0,
     lastActivityAtMs: 1_000,
   });
@@ -238,6 +240,7 @@ const authorNames = () =>
 beforeEach(() => {
   open.id = "chat-1";
   open.visibility = "team";
+  open.isStarter = false;
   open.history = undefined;
   chat.messages = [];
   chat.sendMessage.mockClear();
@@ -248,48 +251,74 @@ afterEach(() => {
   cleanup();
 });
 
-describe("given a team conversation two members wrote in", () => {
+describe("given a team conversation its starter asked Langy in", () => {
   beforeEach(() => {
     open.history = history([
-      message("m1", "user", "why do refunds escalate?", BEN),
+      message("m1", "user", "why do refunds escalate?", ANA),
       message("m2", "assistant", "Refunds over the limit go to a person."),
-      message("m3", "user", "which ones are stuck?", ANA),
     ]);
   });
 
   /** @scenario "Every message shows who wrote it" */
-  it("shows each question under its author's name, and Langy's answer under none", async () => {
-    renderPanel();
+  it("shows a teammate the starter's name on the question, none on Langy's answer", async () => {
+    renderPanel({ reader: BEN });
 
-    await waitFor(() => expect(authorNames()).toEqual(["Ben", "Ana Lima"]));
+    await waitFor(() => expect(authorNames()).toEqual(["Ana Lima"]));
     expect(screen.getByText("Refunds over the limit go to a person.")).toBeInTheDocument();
   });
 });
 
-describe("given a team conversation holding messages whose author's account was deleted", () => {
+describe("given the starter's own team conversation", () => {
+  it("the starter sends and sees their own name", async () => {
+    open.isStarter = true;
+    open.history = history([]);
+    renderPanel({ reader: ANA });
+
+    const user = userEvent.setup();
+    await user.type(await screen.findByRole("textbox"), "which ones are stuck?{Enter}");
+
+    await waitFor(() => expect(chat.sendMessage).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(authorNames()).toEqual(["Ana Lima"]));
+  });
+});
+
+describe("given a team conversation whose starter's account was deleted", () => {
   beforeEach(() => {
     open.history = history([
       message("m1", "user", "who closed this?", { userId: "gone", name: null, image: null }),
-      message("m2", "user", "an old question", { userId: "gone-starter", name: null, image: null }),
-      message("m3", "user", "still here", { userId: "former", name: "Cy Former", image: null }),
+      message("m2", "assistant", "Refunds over the limit go to a person."),
     ]);
   });
 
   /** @scenario "A message from a deleted account shows as from an unknown author" */
-  it("shows Unknown author, and a former member who still has an account by name", async () => {
-    renderPanel();
+  it("shows a teammate Unknown author on the starter's question", async () => {
+    renderPanel({ reader: BEN });
 
-    await waitFor(() =>
-      expect(authorNames()).toEqual(["Unknown author", "Unknown author", "Cy Former"]),
-    );
+    await waitFor(() => expect(authorNames()).toEqual(["Unknown author"]));
   });
 
   /** @scenario "A message from a deleted account shows as from an unknown author" */
   it("draws a plain placeholder for an unknown author, with no initials", async () => {
-    renderPanel();
+    renderPanel({ reader: BEN });
 
     const [unknown] = await screen.findAllByTestId("langy-message-author");
     expect(unknown?.textContent).toBe("Unknown author");
+  });
+});
+
+describe("given a team conversation whose starter is a former member", () => {
+  beforeEach(() => {
+    open.history = history([
+      message("m1", "user", "still here", { userId: "former", name: "Cy Former", image: null }),
+      message("m2", "assistant", "Refunds over the limit go to a person."),
+    ]);
+  });
+
+  /** @scenario "A message from a deleted account shows as from an unknown author" */
+  it("shows a teammate the former member's name, as they still have an account", async () => {
+    renderPanel({ reader: BEN });
+
+    await waitFor(() => expect(authorNames()).toEqual(["Cy Former"]));
   });
 });
 
