@@ -6,6 +6,7 @@
 import {
   type InsightDailyRunSetting,
   INSIGHT_DAILY_RUN_EXPIRY_MS,
+  INSIGHT_RUN_FAILURE_REASONS,
   INSIGHT_RUN_RECORDED_SKIP_REASONS,
   INSIGHT_SCHEDULE_OFF_REASONS,
   type InsightRunReason,
@@ -18,6 +19,7 @@ import {
   hourWords,
   type InsightLastRun,
   lastRunWords,
+  lostRunWords,
   OFF_REASON_WORDS,
   requestedRunOf,
   RUN_HOURS,
@@ -162,15 +164,54 @@ describe("given a board that is on", () => {
       expect(words({ outcome: "nothing", renewedCount: 3 })).toBe("Ran 12:34 · seen again 3");
     });
 
-    /** @scenario "The dropdown says how the last run ended" */
-    it.each<InsightRunReason | null>(["turn_failed", "timeout", "rate_limited", null])(
-      "says a failed run filed nothing and the next one tries again (%s)",
-      (reason) => {
-        expect(words({ outcome: "failed", reason })).toBe(
-          "Failed 12:34 · nothing was filed, and the next run tries again",
-        );
-      },
-    );
+    /** @scenario "A failed run names its cause on the board" */
+    it.each<[InsightRunReason | null, string]>([
+      ["timeout", "Timed out 12:34 · nothing was filed"],
+      [
+        "needs_input",
+        "Stopped 12:34 · Langy asked a question nobody was there to answer; nothing was filed",
+      ],
+      ["turn_failed", "Failed 12:34 · Langy's turn ended in an error; nothing was filed"],
+      [
+        "turn_stopped",
+        "Stopped 12:34 · Langy's turn was stopped before it finished; nothing was filed",
+      ],
+      [
+        "bad_output",
+        "Failed 12:34 · Langy couldn't read the board's data, or gave no answer to file; nothing was filed",
+      ],
+      ["rate_limited", "Failed 12:34 · Langy was too busy to take the run; nothing was filed"],
+      ["error", "Failed 12:34 · the run hit an error; nothing was filed"],
+      [null, "Failed 12:34 · nothing was filed"],
+    ])("names why a run that failed as %s filed nothing", (reason, said) => {
+      expect(words({ outcome: "failed", reason })).toBe(`${said}, the next run tries again`);
+    });
+
+    /** @scenario "A run that times out says it timed out" */
+    it("says how long a timed-out run waited, from its start", () => {
+      const startedAt = NOW - 25 * 60_000;
+
+      expect(words({ outcome: "failed", reason: "timeout", startedAt })).toBe(
+        "Timed out 12:34 after 25 min · nothing was filed, the next run tries again",
+      );
+    });
+
+    /** @scenario "A failed run names its cause on the board" */
+    it("has words of its own for every failure reason, and never says nothing new", () => {
+      const said = INSIGHT_RUN_FAILURE_REASONS.map((reason) =>
+        words({ outcome: "failed", reason }),
+      );
+
+      expect(new Set(said).size).toBe(INSIGHT_RUN_FAILURE_REASONS.length);
+      for (const line of said) expect(line).not.toContain("nothing new");
+    });
+
+    /** @scenario "A run that never finished says so on the board" */
+    it("says a run that started and never finished filed nothing", () => {
+      expect(lostRunWords({ lostRun: { startedAt: NOW }, now: NOW, timezone: AMSTERDAM })).toBe(
+        "Started 12:34, never finished · nothing was filed, the next run tries again",
+      );
+    });
 
     /** @scenario "The dropdown says how the last run ended" */
     it.each(INSIGHT_RUN_RECORDED_SKIP_REASONS)(

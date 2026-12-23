@@ -33,6 +33,7 @@ export function dailyScheduleStateFromRow(row: InsightDailyScheduleRow): Insight
     timezone: row.timezone,
     maxInsights:
       row.maxInsights === null ? null : insightRunMaxInsightsSchema.parse(row.maxInsights),
+    instructions: row.instructions,
     lastRunId: row.lastRunId,
     lastRunAt: row.lastRunAt,
     lastRunOutcome:
@@ -42,6 +43,7 @@ export function dailyScheduleStateFromRow(row: InsightDailyScheduleRow): Insight
     lastRunFiled: row.lastRunFiled,
     lastRunRenewed: row.lastRunRenewed,
     lastRunConversationId: row.lastRunConversationId,
+    conversationId: row.conversationId,
     consecutiveSkips: row.consecutiveSkips,
     skipStreakSlot: row.skipStreakSlot,
   };

@@ -1,6 +1,7 @@
 /**
  * The insight module: what its doors call. Every operation asks the `release_insights` gate
- * first, then hands the work to the service, which answers for the caller's own insights only.
+ * first (a card's actions and the agent reads `release_insight_actions` too), then hands the work
+ * to the service, which answers for the caller's own insights only.
  */
 
 import { AnalyticsApi } from "@langwatch/analytics-contract";
@@ -10,9 +11,14 @@ import { DashboardApi } from "@langwatch/dashboard-contract";
 import type { EventingCommands, ProcessStore } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
+  type CommentOnInsightInput,
   type ConfigureInsightDailyRunInput,
   InsightApi,
   type FileInsightInput,
+  type InsightActionRun,
+  type InsightClicker,
+  type InsightCommentSent,
+  type InsightBoardDailyRun,
   type InsightBoardDailyRunScope,
   type InsightDailyRun,
   type InsightDailyRunRequested,
@@ -20,9 +26,12 @@ import {
   type InsightEntry,
   type InsightApi as InsightApiContract,
   type InsightOperatorDailySchedule,
+  type PostponeInsightInput,
   type RequestInsightDailyRunInput,
+  type RunInsightActionInput,
   type TurnOffInsightDailyRunInput,
 } from "@langwatch/insight-contract";
+import { insightConfig, type InsightServerConfig } from "@langwatch/insight-contract/config";
 import { LangyApi } from "@langwatch/langy-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import { OrganizationApi } from "@langwatch/organization-contract";
@@ -30,6 +39,7 @@ import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
 import { UserApi } from "@langwatch/user-contract";
 
+import type { InsightChannels } from "../channels/insight.channels.ts";
 import {
   buildInsightDailyRunPipeline,
   type InsightDailyRunPipelineDefinition,
@@ -39,6 +49,7 @@ import {
   type InsightPipelineDefinition,
 } from "../eventing/insight.pipeline.ts";
 import type { InsightRepositories } from "../repositories/insight.repositories.ts";
+import { InsightActionService } from "../services/insight-action.service.ts";
 import { InsightCommandsService } from "../services/insight-commands.service.ts";
 import { InsightDailyRunAuditService } from "../services/insight-daily-run-audit.service.ts";
 import { InsightDailyRunCommandsService } from "../services/insight-daily-run-commands.service.ts";
@@ -53,13 +64,20 @@ import { InsightRunGateService } from "../services/insight-run-gate.service.ts";
 import { InsightRunQueryService } from "../services/insight-run-query.service.ts";
 import { InsightService } from "../services/insight.service.ts";
 
-type InsightSetup = FeatureSetup<typeof InsightModule.dependencies, undefined, InsightRepositories>;
+type InsightSetup = FeatureSetup<
+  typeof InsightModule.dependencies,
+  InsightServerConfig,
+  InsightRepositories,
+  InsightChannels
+>;
 
 type Reader = { userId: string };
+type Clicked = Reader & { clicker: InsightClicker };
 type ReaderScope = { projectId: string; insightId: string } & Reader;
 
 export class InsightModule implements InsightApiContract {
   static readonly contract = InsightApi;
+  static readonly config = insightConfig;
   static readonly dependencies = {
     featureFlags: FeatureFlagApi,
     projects: ProjectApi,
@@ -79,6 +97,7 @@ export class InsightModule implements InsightApiContract {
   };
 
   readonly #insights: InsightService;
+  readonly #actions: InsightActionService;
   readonly #commands: InsightCommandsService;
   readonly #rollout: InsightRolloutService;
   readonly #pipeline: InsightPipelineDefinition;
@@ -91,6 +110,7 @@ export class InsightModule implements InsightApiContract {
 
   private constructor(parts: {
     insights: InsightService;
+    actions: InsightActionService;
     commands: InsightCommandsService;
     rollout: InsightRolloutService;
     pipeline: InsightPipelineDefinition;
@@ -102,6 +122,7 @@ export class InsightModule implements InsightApiContract {
     runs: InsightDailyRunService;
   }) {
     this.#insights = parts.insights;
+    this.#actions = parts.actions;
     this.#commands = parts.commands;
     this.#rollout = parts.rollout;
     this.#pipeline = parts.pipeline;
@@ -114,7 +135,7 @@ export class InsightModule implements InsightApiContract {
   }
 
   static create(setup: InsightSetup): InsightModule {
-    const { repositories, dependencies } = setup;
+    const { repositories, dependencies, channels, config } = setup;
     const commands = InsightCommandsService.create();
     const dailyRunCommands = InsightDailyRunCommandsService.create();
     const rollout = InsightRolloutService.create({
@@ -138,6 +159,8 @@ export class InsightModule implements InsightApiContract {
       insightCommands: commands,
       runCommands: dailyRunCommands,
       metrics: InsightDailyRunMetricsService.create(),
+      rollout,
+      turnDeadlineMs: config.dailyRunTurnWaitMs,
     });
     const scheduleReconcile = InsightDailyScheduleReconcileService.create({
       schedules: repositories.dailySchedules,
@@ -145,6 +168,12 @@ export class InsightModule implements InsightApiContract {
     });
     return new InsightModule({
       insights: InsightService.create({ insights: repositories.insights, commands }),
+      actions: InsightActionService.create({
+        insights: repositories.insights,
+        schedules: repositories.dailySchedules,
+        commands,
+        langy: channels.langy,
+      }),
       commands,
       rollout,
       pipeline: buildInsightPipeline({
@@ -237,6 +266,31 @@ export class InsightModule implements InsightApiContract {
     await this.#insights.keep(input);
   }
 
+  async runInsightAction(input: RunInsightActionInput & Clicked): Promise<InsightActionRun> {
+    await this.#rollout.assertActionsEnabled(input);
+    return this.#actions.run(input);
+  }
+
+  async commentOnInsight(input: CommentOnInsightInput & Clicked): Promise<InsightCommentSent> {
+    await this.#rollout.assertActionsEnabled(input);
+    return this.#actions.comment(input);
+  }
+
+  async postponeInsight(input: PostponeInsightInput & Reader): Promise<void> {
+    await this.#rollout.assertActionsEnabled(input);
+    await this.#insights.postpone(input);
+  }
+
+  async listInsightsForAgent(input: { projectId: string } & Reader): Promise<InsightEntry[]> {
+    await this.#rollout.assertActionsEnabled(input);
+    return this.#insights.findForReader(input);
+  }
+
+  async getInsightForAgent(input: ReaderScope): Promise<InsightEntry> {
+    await this.#rollout.assertActionsEnabled(input);
+    return this.#insights.getForReader(input);
+  }
+
   /** With the flag off no run is asked for; one already asked for is skipped when it starts. */
   async requestDailyRun(input: RequestInsightDailyRunInput): Promise<{ requestId: string }> {
     await this.#rollout.assertEnabled(input);
@@ -251,6 +305,14 @@ export class InsightModule implements InsightApiContract {
   async findDailyRuns(input: { projectId: string; userId: string }): Promise<InsightDailyRun[]> {
     await this.#rollout.assertEnabled(input);
     return this.#dailySchedules.findForUser(input);
+  }
+
+  async findDailyRunSettings(input: {
+    projectId: string;
+    userId: string;
+  }): Promise<InsightBoardDailyRun[]> {
+    await this.#rollout.assertEnabled(input);
+    return this.#dailySchedules.findSettingsForUser(input);
   }
 
   async getDailyRunSetting(

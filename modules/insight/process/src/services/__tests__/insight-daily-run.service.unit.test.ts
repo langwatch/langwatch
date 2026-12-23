@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
- * The run's own deadline, which the installed module fixes at ten minutes: here it is a few
- * milliseconds, over a turn that never settles.
+ * The run's own deadline, which the installed module reads from its config (25 minutes by
+ * default): here it is a few milliseconds, over a turn that never settles.
  * @see modules/insight/specs/insight-daily-run.feature
  */
 
@@ -16,6 +16,7 @@ import type { InsightCommandsService } from "../insight-commands.service.ts";
 import type { InsightDailyRunCommandsService } from "../insight-daily-run-commands.service.ts";
 import { InsightDailyRunMetricsService } from "../insight-daily-run-metrics.service.ts";
 import { InsightDailyRunService } from "../insight-daily-run.service.ts";
+import type { InsightRolloutService } from "../insight-rollout.service.ts";
 import type { InsightRunGateService } from "../insight-run-gate.service.ts";
 import type { InsightRunQueryService } from "../insight-run-query.service.ts";
 
@@ -67,6 +68,9 @@ function harness({ stopTurn }: { stopTurn?: Langy["stopTurn"] } = {}) {
       findLastOccurredAt: async ({ since }) => [since],
     }),
     metrics: InsightDailyRunMetricsService.create(),
+    rollout: createApiFixture<Pick<InsightRolloutService, "isActionsEnabled">>({
+      isActionsEnabled: async () => true,
+    }),
     queries: createApiFixture<Pick<InsightRunQueryService, "keepValid">>({
       keepValid: async ({ findings }) => [...findings],
     }),

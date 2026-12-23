@@ -115,6 +115,10 @@ export type LwqlReplayChartProps = {
   name: string;
   /** Keeps the workbench's note about its table for screen readers only; a peer shows no table. */
   isResultNoteHidden?: boolean;
+  /** The value axis title. With none, the chart names the measure from its column in words. */
+  yLabel?: string | null;
+  /** The other axis title. With none, a time axis stays bare and any other is named in words. */
+  xLabel?: string | null;
 };
 
 export const LwqlReplayChartToken =

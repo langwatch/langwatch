@@ -258,6 +258,8 @@ export function refusal(code: string): Error {
 export function runWorld() {
   return {
     flagOn: true,
+    /** `release_insight_actions`, on top of `flagOn`. */
+    actionsOn: true,
     project: { kind: "application", archived: false } as { kind: string; archived: boolean } | null,
     /** Who exists; `true` marks a deactivated account. */
     users: new Map<string, { deactivated: boolean }>([
@@ -529,6 +531,7 @@ export async function installDailyRuns(
   const listedOrganizations: string[] = [];
   const installed = await installInsight({
     isEnabled: () => world.flagOn,
+    isActionsEnabled: () => world.actionsOn,
     peers: {
       ...scriptedPeers(world),
       dashboard,

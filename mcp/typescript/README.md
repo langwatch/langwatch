@@ -175,6 +175,15 @@ sugar over a run plan, and creates or joins the plan `<suite name> <target name>
 | `platform_list_model_providers` | List configured model providers |
 | `platform_set_model_provider`   | Configure a model provider      |
 
+### Insights (requires a personal API key)
+
+| Tool                     | Description                                         |
+| ------------------------ | --------------------------------------------------- |
+| `platform_list_insights` | List your own insights in the project               |
+| `platform_get_insight`   | Get one of your insights with its actions and draft |
+
+Both tools need two feature flags on for the project: `release_insights` (while it is off they answer 403 `insights_not_enabled`) and `release_insight_actions` (while it is off they answer 403 `insight_actions_not_enabled`).
+
 ## Output Formats
 
 Several tools support a `format` parameter:
