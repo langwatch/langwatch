@@ -17,6 +17,7 @@ import {
   MICROBATCH_SKIP,
   microbatchRevisionOf,
 } from "../../../rules/evaluation-microbatch.rules.ts";
+import { selectedVariablesOf } from "../../../rules/evaluation-missing-variables.rules.ts";
 import {
   type ResolvedEvaluatorVersion,
   resolvedVersionOf,
@@ -58,6 +59,8 @@ export type PreparedEvaluation = {
   source: EvaluatorSettingsSource;
   /** The variables the micro-batch's statement selected; absent, the mappings build the data. */
   variables?: Readonly<Record<string, unknown>>;
+  /** The names the monitor's query gives the judge; absent when its own mappings do. */
+  selectedVariables?: readonly string[];
   /** Judged at a version the monitor no longer runs, so it says nothing about the current one. */
   isHistorical?: boolean;
 };
@@ -207,10 +210,9 @@ export class EvaluationExecutionPreparationService {
     }
 
     if (match.kind === "matched") {
-      return {
-        kind: "ready",
-        value: await this.readyEvaluation({ data, monitor, resolvedVersion, isHistorical }),
-      };
+      const ready = await this.readyEvaluation({ data, monitor, resolvedVersion, isHistorical });
+      const selected = selectedVariablesOf({ match, plan: monitor.matchPlan });
+      return { kind: "ready", value: { ...ready, ...selected } };
     }
 
     return { kind: "ready", value: await this.readyEvaluation({ data, monitor, resolvedVersion }) };
@@ -249,7 +251,8 @@ export class EvaluationExecutionPreparationService {
       if (decision.kind !== "met") return { ...decision, resolved: resolvedVersion };
     }
     const ready = await this.readyEvaluation({ data, monitor, resolvedVersion, isHistorical });
-    return { kind: "ready", value: { ...ready, variables: match.variables } };
+    const selected = selectedVariablesOf({ match, plan: monitor.matchPlan });
+    return { kind: "ready", value: { ...ready, ...selected, variables: match.variables } };
   }
 
   /** The monitor the run judges with; a micro-batch match keeps the version it matched at. */

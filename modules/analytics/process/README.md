@@ -90,10 +90,10 @@ appendEvaluationAnalyticsRollupBatch(input: AnalyticsEvaluationRollupAppendBatch
 
 #### `findLastOccurredAt`
 
-When the project's newest trace or evaluation since `since` occurred, from the analytics tables this module owns; empty when none did. The graph-alert heartbeat reads it. `excludeOrigins` leaves out traces of those origins; an evaluation read ignores it.
+When the project's newest trace or evaluation since `since` occurred; empty when none did. `excludeOrigins` leaves out traces of those origins, `excludeConversationIds` Langy's own traces of those conversations; an evaluation read ignores both.
 
 ```typescript
-findLastOccurredAt(input: { readonly projectId: string; readonly source: AnalyticsMetricSource; readonly since: Instant; readonly excludeOrigins?: readonly string[]; }): Promise<Instant[]>;
+findLastOccurredAt(input: { readonly projectId: string; readonly source: AnalyticsMetricSource; readonly since: Instant; readonly excludeOrigins?: readonly string[]; readonly excludeConversationIds?: readonly string[]; }): Promise<Instant[]>;
 ```
 
 #### `isLangWatchQLAvailable`
@@ -158,6 +158,14 @@ Judges a stored statement as the project's own jobs run it, then describes it: i
 describeLangWatchQLStatement(input: Readonly<{ projectId: string; sql: string }>): Promise<LangWatchQLStatementDescription>;
 ```
 
+#### `findLangWatchQLUnseenAttributes`
+
+The attribute keys whose absence alone empties a statement's result, and that no row of the project since `since` carries: a filter requires the key, or such keys are all it shows. Empty on any doubt: a key only excluded or a fallback, one not traced, no rows, a read past its cap.
+
+```typescript
+findLangWatchQLUnseenAttributes(input: { projectId: string; sql: string; since: Instant; }): Promise<string[]>;
+```
+
 #### `assertLangWatchQLTimeBoundOnSave`
 
 Refuses saving a statement its run would refuse `TIME_RANGE_REQUIRED`: the flag on for every project it reads, `projects` or else `projectId`; anything else is the run's (ADR-010). Judged under `protections`, else the project's own. Throws LangWatchQLNotPermittedError.
@@ -180,6 +188,14 @@ The keys one execution of a hydration plan may hydrate, the lowest cap winning. 
 
 ```typescript
 langWatchQLKeyCapFor(input: { appFunctions: readonly LangWatchQLAppFunctionCall[] }): number;
+```
+
+#### `mightJudgeLangWatchQL`
+
+Whether running this statement might call a judge model, which is paid for: a text test that may say yes for one that judges nothing. For a caller that must spend nothing.
+
+```typescript
+mightJudgeLangWatchQL(input: { sql: string }): boolean;
 ```
 
 #### `executeLangWatchQL`
@@ -418,7 +434,7 @@ Contract `../contract/src/features/lwql/analytics-lwql.trpc.ts:179`, router `src
 interface Input {
   projectId: string;
 }
-// Output: langWatchQLAvailabilitySchema, ../contract/src/features/lwql/analytics.lwql.ts:605
+// Output: langWatchQLAvailabilitySchema, ../contract/src/features/lwql/analytics.lwql.ts:608
 interface Output {
   available: boolean;
   reason?: "disabled" | "unprovisioned";
@@ -586,13 +602,13 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                              | Environment variable                                       | Declared at                              |
 | ------ | --------------------------------- | ---------------------------------------------------------- | ---------------------------------------- |
-| secret | `lwqlClickHousePassword`          | `LWQL_CLICKHOUSE_PASSWORD`                                 | `src/app/analytics.app.ts:677`           |
-| secret | `lwqlPostgresReaderPassword`      | `LWQL_POSTGRES_READER_PASSWORD`                            | `src/app/analytics.app.ts:678`           |
-| secret | `queryHashKey`                    | `API_KEY_PEPPER`                                           | `src/app/analytics.app.ts:679`           |
-| secret | `queryHashKeyFallback`            | `CREDENTIALS_SECRET`                                       | `src/app/analytics.app.ts:680`           |
-| secret | `queryHashKeyLastFallback`        | `NEXTAUTH_SECRET`                                          | `src/app/analytics.app.ts:681`           |
-| secret | `lwqlPrivateReaderPasswords`      | ≈ `Secret.family(LWQL_PRIVATE_READER_PASSWORD_ENV_PREFIX)` | `src/app/analytics.app.ts:683`           |
-| secret | `lwqlPrivateKeyMap`               | ≈ `Secret.family(LWQL_PRIVATE_KEY_MAP_ENV_PREFIX)`         | `src/app/analytics.app.ts:685`           |
+| secret | `lwqlClickHousePassword`          | `LWQL_CLICKHOUSE_PASSWORD`                                 | `src/app/analytics.app.ts:680`           |
+| secret | `lwqlPostgresReaderPassword`      | `LWQL_POSTGRES_READER_PASSWORD`                            | `src/app/analytics.app.ts:681`           |
+| secret | `queryHashKey`                    | `API_KEY_PEPPER`                                           | `src/app/analytics.app.ts:682`           |
+| secret | `queryHashKeyFallback`            | `CREDENTIALS_SECRET`                                       | `src/app/analytics.app.ts:683`           |
+| secret | `queryHashKeyLastFallback`        | `NEXTAUTH_SECRET`                                          | `src/app/analytics.app.ts:684`           |
+| secret | `lwqlPrivateReaderPasswords`      | ≈ `Secret.family(LWQL_PRIVATE_READER_PASSWORD_ENV_PREFIX)` | `src/app/analytics.app.ts:686`           |
+| secret | `lwqlPrivateKeyMap`               | ≈ `Secret.family(LWQL_PRIVATE_KEY_MAP_ENV_PREFIX)`         | `src/app/analytics.app.ts:688`           |
 | config | `langwatchQl.url`                 | `LWQL_CLICKHOUSE_URL`                                      | `../contract/src/analytics.config.ts:17` |
 | config | `langwatchQl.username`            | `LWQL_CLICKHOUSE_USER`                                     | `../contract/src/analytics.config.ts:18` |
 | config | `langwatchQl.database`            | `LWQL_DATABASE`                                            | `../contract/src/analytics.config.ts:19` |

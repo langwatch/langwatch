@@ -2,6 +2,7 @@ import {
   LangWatchQLRateLimitedError,
   LWQL_ALERT_SWEEP_PER_MINUTE,
   LWQL_BACKFILL_PER_MINUTE,
+  LWQL_INSIGHT_BOARD_CHECK_PER_MINUTE,
   type LangWatchQLRateBudget,
 } from "@langwatch/analytics-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
@@ -9,10 +10,16 @@ import type { ProjectApi } from "@langwatch/project-contract";
 
 import type { AnalyticsRateLimitRepository } from "../repositories/analytics-rate-limit.repository.ts";
 
-/** The fixed windows apart from the members' one, each its own counter. */
-const OWN_WINDOWS: Readonly<Record<LangWatchQLRateBudget, { key: string; requests: number }>> = {
-  alert_sweep: { key: "lwql-alert-sweep", requests: LWQL_ALERT_SWEEP_PER_MINUTE },
-  backfill: { key: "lwql-backfill", requests: LWQL_BACKFILL_PER_MINUTE },
+/** The window each budget counts in, at a fixed bound no plan changes. */
+const BUDGET_WINDOWS: Readonly<
+  Record<LangWatchQLRateBudget, Readonly<{ keyPrefix: string; requests: number }>>
+> = {
+  alert_sweep: { keyPrefix: "lwql-alert-sweep", requests: LWQL_ALERT_SWEEP_PER_MINUTE },
+  backfill: { keyPrefix: "lwql-backfill", requests: LWQL_BACKFILL_PER_MINUTE },
+  insight_board_check: {
+    keyPrefix: "lwql-insight-board-check",
+    requests: LWQL_INSIGHT_BOARD_CHECK_PER_MINUTE,
+  },
 };
 
 /**
@@ -38,17 +45,17 @@ export class LangWatchQLBoundsService {
   ) {}
 
   /**
-   * Counts one execution against the project's window, before the statement runs. The alert
-   * sweep and a backfill have their own windows at a fixed bound, apart from the members' one.
+   * Counts one execution against the project's window, before the statement runs. A
+   * budget is its own window at a fixed bound, apart from the members' one.
    */
   async assertQueryWithinBounds(input: {
     projectId: string;
     budget?: LangWatchQLRateBudget;
   }): Promise<void> {
-    if (input.budget) {
-      const own = OWN_WINDOWS[input.budget];
-      const decision = await this.deps.rateLimits.check(`${own.key}:${input.projectId}`, {
-        requests: own.requests,
+    if (input.budget !== undefined) {
+      const { keyPrefix, requests } = BUDGET_WINDOWS[input.budget];
+      const decision = await this.deps.rateLimits.check(`${keyPrefix}:${input.projectId}`, {
+        requests,
         seconds: 60,
       });
       if (!decision.allowed) {

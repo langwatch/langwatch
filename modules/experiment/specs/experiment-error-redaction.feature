@@ -27,6 +27,26 @@ Feature: Experiment runs keep no key text in their errors
     Then both results read "[redacted]" in place of the key, each on its own instance
 
   @integration
+  Scenario: The stored-error cleanup passes a tenant whose project is gone
+    Given a leaked experiment result of a tenant whose project no longer exists, so no ClickHouse route reaches it
+    And a leaked experiment result of a tenant that still exists
+    When the background step "experiment:redact-stored-evaluator-errors" runs
+    Then the step finishes, counting and naming the unreachable tenant as skipped
+    And the reachable tenant's result reads "[redacted]" in place of the key
+
+  @integration
+  Scenario: The stored-error cleanup's newer version keeps every other column of the row
+    Given a leaked experiment result with every column filled
+    When the background step "experiment:redact-stored-evaluator-errors" runs
+    Then the result's newer version differs from it only in its error texts and its version
+
+  @integration
+  Scenario: The stored-error cleanup rewrites an error text larger than a request URL may carry
+    Given a leaked experiment result whose error text is over a megabyte long
+    When the background step "experiment:redact-stored-evaluator-errors" runs
+    Then the result gets a newer version with "[redacted]" in place of the key and the rest of the text unchanged
+
+  @integration
   Scenario: A result erased while the cleanup rewrites it stays erased
     Given a leaked experiment result of a trace
     And the trace is erased while the cleanup inserts the result's newer version, so the delete misses it

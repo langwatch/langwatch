@@ -127,15 +127,16 @@ export interface AnalyticsApi {
     input: AnalyticsEvaluationRollupAppendBatchInput,
   ): Promise<void>;
   /**
-   * When the project's newest trace or evaluation since `since` occurred, from the analytics
-   * tables this module owns; empty when none did. The graph-alert heartbeat reads it.
-   * `excludeOrigins` leaves out traces of those origins; an evaluation read ignores it.
+   * When the project's newest trace or evaluation since `since` occurred; empty when none did.
+   * `excludeOrigins` leaves out traces of those origins, `excludeConversationIds` Langy's own
+   * traces of those conversations; an evaluation read ignores both.
    */
   findLastOccurredAt(input: {
     readonly projectId: string;
     readonly source: AnalyticsMetricSource;
     readonly since: Instant;
     readonly excludeOrigins?: readonly string[];
+    readonly excludeConversationIds?: readonly string[];
   }): Promise<Instant[]>;
   isLangWatchQLAvailable(): boolean;
   /**
@@ -189,6 +190,16 @@ export interface AnalyticsApi {
     input: Readonly<{ projectId: string; sql: string }>,
   ): Promise<LangWatchQLStatementDescription>;
   /**
+   * The attribute keys whose absence alone empties a statement's result, and that no row of the
+   * project since `since` carries: a filter requires the key, or such keys are all it shows. Empty
+   * on any doubt: a key only excluded or a fallback, one not traced, no rows, a read past its cap.
+   */
+  findLangWatchQLUnseenAttributes(input: {
+    projectId: string;
+    sql: string;
+    since: Instant;
+  }): Promise<string[]>;
+  /**
    * Refuses saving a statement its run would refuse `TIME_RANGE_REQUIRED`: the flag on for every
    * project it reads, `projects` or else `projectId`; anything else is the run's (ADR-010). Judged
    * under `protections`, else the project's own. Throws LangWatchQLNotPermittedError.
@@ -213,6 +224,11 @@ export interface AnalyticsApi {
    * over conversations is bound far below one over traces.
    */
   langWatchQLKeyCapFor(input: { appFunctions: readonly LangWatchQLAppFunctionCall[] }): number;
+  /**
+   * Whether running this statement might call a judge model, which is paid for: a text test
+   * that may say yes for one that judges nothing. For a caller that must spend nothing.
+   */
+  mightJudgeLangWatchQL(input: { sql: string }): boolean;
   executeLangWatchQL(input: LangWatchQLExecuteInput): Promise<LangWatchQLQueryResult>;
   /**
    * Proves each project exists and holds `analytics:view` for the member, so a widget never

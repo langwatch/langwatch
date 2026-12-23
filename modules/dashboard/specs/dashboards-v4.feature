@@ -520,8 +520,8 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     Then its widgets read the Gateway traffic of the virtual keys I can see, by the rules of "An org-level board reads Gateway traces in the governance project, for the keys I can see"
     # Evidence: as that scenario names
 
-  # Until those reads are built, Gateway traffic and Governance read my projects, as "All your
-  # data" names them (ADR-003): "all" still holds other members' personal projects.
+  # Until those reads are built, Gateway traffic and Governance name my projects one by one, as
+  # "All your data" does (ADR-003).
   @unit @integration
   Scenario: A Gateway or Governance Data from reads only my own projects
     Given an Organization board whose Data from is "Gateway traffic" or "Governance"

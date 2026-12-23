@@ -142,6 +142,10 @@ export class TestOrganizationService {
     return unsupported();
   }
 
+  listGroupIdsForMember(): never {
+    return unsupported();
+  }
+
   listGroupsForMember(): never {
     return unsupported();
   }

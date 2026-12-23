@@ -112,6 +112,8 @@ import {
 import { LangWatchQLHydrationService } from "../features/hydration/services/langwatch-ql-hydration.service.ts";
 import { LangWatchQLProductionProvisioningService } from "../features/provisioning/services/langwatch-ql-production-provisioning.service.ts";
 import type { LwqlAppOwnedDrift } from "../features/provisioning/services/langwatch-ql-self-provisioning.service.ts";
+import type { AnalyticsAttributeKeysRepository } from "../features/unseen-attributes/repositories/analytics-attribute-keys.repository.ts";
+import { LangWatchQLUnseenAttributesService } from "../features/unseen-attributes/services/langwatch-ql-unseen-attributes.service.ts";
 import type { AnalyticsRecencyRepository } from "../repositories/analytics-recency.repository.ts";
 import type {
   AnalyticsRepositories,
@@ -302,6 +304,7 @@ interface AnalyticsAppDependencies {
   appFunctionStore: LangWatchQLAppFunctionStoreRepository;
   /** The newest slim-table row per source, which the graph-alert heartbeat reads. */
   recency: AnalyticsRecencyRepository;
+  attributeKeys: AnalyticsAttributeKeysRepository;
   /** The access model's owner probe and convergence; no-ops where LangWatchQL is unavailable. */
   lwqlProvisioning: LwqlProvisioningOperations;
   /** A new project's key-map row, written on project's created event; no-op without LangWatchQL. */
@@ -830,6 +833,7 @@ export class AnalyticsModule
         traces: setup.dependencies.traces,
         appFunctionStore: setup.repositories.appFunctionStore,
         recency: setup.repositories.recency,
+        attributeKeys: setup.repositories.attributeKeys,
         lwqlProvisioning,
         lwqlKeyMap: LwqlKeyMapService.create({
           projects: setup.dependencies.projects,
@@ -1094,6 +1098,7 @@ export class AnalyticsModule
     readonly source: AnalyticsMetricSource;
     readonly since: Instant;
     readonly excludeOrigins?: readonly string[];
+    readonly excludeConversationIds?: readonly string[];
   }): Promise<Instant[]> {
     return this.#dependencies.recency.findLastOccurredAt(input);
   }
@@ -1476,6 +1481,17 @@ export class AnalyticsModule
     });
   }
 
+  /** Literal attribute keys a statement reads that no recent row carries; empty on any doubt. */
+  findLangWatchQLUnseenAttributes(input: {
+    projectId: string;
+    sql: string;
+    since: Instant;
+  }): Promise<string[]> {
+    return LangWatchQLUnseenAttributesService.create({
+      attributeKeys: this.#dependencies.attributeKeys,
+    }).findUnseen(input);
+  }
+
   validateLangWatchQLForRun(
     input: LangWatchQLValidationInput,
   ): Promise<LangWatchQLAcceptedStatement> {
@@ -1537,6 +1553,11 @@ export class AnalyticsModule
   /** The keys one execution of this plan may hydrate, the lowest cap winning. */
   langWatchQLKeyCapFor(input: { appFunctions: readonly LangWatchQLAppFunctionCall[] }): number {
     return lwqlHydrationKeyCap(input.appFunctions);
+  }
+
+  /** Whether a statement names an eval function; see {@link statementMightCallEvalFunction}. */
+  mightJudgeLangWatchQL({ sql }: { sql: string }): boolean {
+    return statementMightCallEvalFunction(sql);
   }
 
   /** Whether the Workbench is open to this project: rollout first, then a provisioned identity. */

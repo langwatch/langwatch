@@ -258,7 +258,7 @@ describe("given a topic clustering evaluation", () => {
 
   describe("when the member clicks a topic", () => {
     /** @scenario "Clicking a topic opens the traces filtered to it" */
-    it("opens the traces filtered to this evaluation's label, reaching back one weekly window", async () => {
+    it("opens the traces filtered to this evaluation's label, reaching back one weekly window and its catch-up weeks", async () => {
       const fake = host();
       renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, fake);
 
@@ -267,8 +267,10 @@ describe("given a topic clustering evaluation", () => {
       const [to] = fake.navigations;
       expect(to).toMatch(/^\/[^/]+\/traces#all-traces\?/);
       const params = new URLSearchParams(to?.split("#all-traces?")[1]);
-      expect(params.get("q")).toBe('(evaluator:mon_topics AND evaluatorLabel:"Refund requests")');
-      expect(params.get("from")).toBe(String(DAY_ONE - 7 * DAY - HOUR));
+      expect(params.get("q")).toBe(
+        `(evaluator:mon_topics AND evaluatorLabel:"Refund requests" AND evaluatorRunAt:>=${DAY_ONE} AND evaluatorRunAt:<${DAY_ONE + 7 * DAY})`,
+      );
+      expect(params.get("from")).toBe(String(DAY_ONE - 8 * 7 * DAY - HOUR));
       expect(params.get("to")).toBe(String(DAY_ONE + 7 * DAY));
     });
   });

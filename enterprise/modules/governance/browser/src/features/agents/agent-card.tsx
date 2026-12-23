@@ -4,6 +4,7 @@ import { type GovernanceAgentRow } from "@langwatch/enterprise-governance-contra
 
 import {
   AGENT_NEVER_RUN,
+  AgentDetailsHidden,
   AgentEnvironment,
   AgentFigure,
   agentCostMissingReason,
@@ -59,6 +60,7 @@ export function AgentCard({
             {agent.owner}
           </Text>
         )}
+        {agent.detailsHidden && <AgentDetailsHidden />}
         {agent.models.map((model) => (
           <Badge key={model} size="xs" variant="outline" colorPalette="gray">
             {model}

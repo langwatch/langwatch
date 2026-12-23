@@ -7,6 +7,7 @@
 import {
   LWQL_ALERT_SWEEP_PER_MINUTE,
   LWQL_BACKFILL_PER_MINUTE,
+  LWQL_INSIGHT_BOARD_CHECK_PER_MINUTE,
   type LangWatchQLRateBudget,
 } from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
@@ -158,6 +159,37 @@ describe("AnalyticsModule.executeLangWatchQL", () => {
 
       expect(await execute("project-free", "backfill")).toBe("lwql_rate_limited");
       expect(await execute("project-free")).toBe("lwql_unavailable");
+    });
+  });
+
+  describe("given the insights board check's own budget", () => {
+    /** @scenario "The check takes nothing from the limit Langy and members share" */
+    it("leaves the members' and the sweep's whole windows once its own is spent", async () => {
+      const { execute } = await harness();
+      for (let index = 0; index < LWQL_INSIGHT_BOARD_CHECK_PER_MINUTE; index++) {
+        expect(await execute("project-free", "insight_board_check")).toBe("lwql_unavailable");
+      }
+      expect(await execute("project-free", "insight_board_check")).toBe("lwql_rate_limited");
+
+      for (let index = 0; index < FREE_QUERIES_PER_MINUTE; index++) {
+        expect(await execute("project-free")).toBe("lwql_unavailable");
+      }
+      for (let index = 0; index < LWQL_ALERT_SWEEP_PER_MINUTE; index++) {
+        expect(await execute("project-free", "alert_sweep")).toBe("lwql_unavailable");
+      }
+    });
+
+    /** @scenario "The check takes nothing from the limit Langy and members share" */
+    it("still runs once the members' and the sweep's windows are spent", async () => {
+      const { execute } = await harness();
+      for (let index = 0; index < FREE_QUERIES_PER_MINUTE; index++) {
+        await execute("project-free");
+      }
+      for (let index = 0; index < LWQL_ALERT_SWEEP_PER_MINUTE; index++) {
+        await execute("project-free", "alert_sweep");
+      }
+
+      expect(await execute("project-free", "insight_board_check")).toBe("lwql_unavailable");
     });
   });
 });
