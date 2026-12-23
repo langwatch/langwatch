@@ -61,6 +61,7 @@ def test_ordinary_text_is_not_an_address(text):
         "in 1999 Test Way started",
     ],
 )
+# @scenario "Ordinary text with a number and a street word is not an address"
 def test_product_text_with_a_number_and_a_street_word_is_not_an_address(text):
     assert street_address_recognizer().analyze(text, ["LOCATION"]) == []
 
