@@ -1,6 +1,6 @@
 /**
- * Provider ops functions (ADR-202): an organization's provider rows, a key's dispatch chain, and
- * which organization owns a key id. Ids, types, settings and times; never a key.
+ * Provider ops functions (ADR-202): an organization's provider rows, a key's dispatch chain, which
+ * organization owns a key id, and who is over a budget. Ids, settings and times; never a key.
  * Spec: modules/staff-access/specs/staff-access-functions-providers.feature
  */
 import { z } from "zod";
@@ -9,6 +9,7 @@ import {
   entry,
   isoTime,
   pageInput,
+  SCAN_PAGES,
   staffAccessPageSchema,
   type StaffAccessFunctionEntry,
 } from "./staff-access-function-shapes.ts";
@@ -114,5 +115,14 @@ export const STAFF_ACCESS_PROVIDER_FUNCTIONS = {
         })
         .strict(),
     ),
+  }),
+  "orgs.over_blocking_budget": entry({
+    title: "Organizations with an organization, team or project budget that blocks and is spent",
+    scope: "platform",
+    answers:
+      "Which organizations have online evaluations or keys a spent budget stops, as ids alone. " +
+      SCAN_PAGES,
+    input: z.object({ ...pageInput }).strict(),
+    output: staffAccessPageSchema(z.object({ organizationId: z.string() }).strict()),
   }),
 } as const satisfies Record<string, StaffAccessFunctionEntry>;

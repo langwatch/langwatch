@@ -143,6 +143,9 @@ export class TestUserApi implements UserApi {
   listLinkedAccounts: UserApi["listLinkedAccounts"] = (input) =>
     this.overrides.listLinkedAccounts?.(input) ?? this.unimplemented("listLinkedAccounts");
 
+  findHeldBackSignInMethods: UserApi["findHeldBackSignInMethods"] = () =>
+    this.overrides.findHeldBackSignInMethods?.() ?? this.unimplemented("findHeldBackSignInMethods");
+
   unlinkAccount: UserApi["unlinkAccount"] = (input) =>
     this.overrides.unlinkAccount?.(input) ?? this.unimplemented("unlinkAccount");
 

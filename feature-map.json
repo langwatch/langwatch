@@ -1604,6 +1604,33 @@
           "consumes": []
         },
         {
+          "id": "settings.langwatch-models",
+          "name": "LangWatch models",
+          "description": "List the models LangWatch hosts with their prices, read the credits that pay for them, and try one",
+          "surfaces": {
+            "code": {
+              "sdk": {
+                "python": "langwatch.models",
+                "typescript": "langwatch.models"
+              },
+              "cli": ["models list", "models credits", "models try"],
+              "skill": null,
+              "docs": "https://langwatch.ai/docs/ai-gateway/langwatch-models.md"
+            },
+            "platform": {
+              "ui": "/settings/subscription",
+              "mcp": null,
+              "skill": null,
+              "docs": "https://langwatch.ai/docs/ai-gateway/langwatch-models.md"
+            },
+            "api": "/api/v1/credits",
+            "docs": "https://langwatch.ai/docs/ai-gateway/langwatch-models.md"
+          },
+          "sync": null,
+          "produces": [],
+          "consumes": []
+        },
+        {
           "id": "settings.secrets",
           "name": "Project Secrets",
           "description": "Manage encrypted environment variables for agents and workflows",

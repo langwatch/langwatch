@@ -6,10 +6,9 @@
 import { createHash } from "node:crypto";
 
 import type { LangWatchQLProtections } from "@langwatch/analytics-contract";
+import { readsConversationsView } from "@langwatch/monitor-contract";
 import type { Instant } from "@langwatch/time";
 import { TRACE_CONVERSATION_ID_CLICKHOUSE_EXPRESSION } from "@langwatch/trace-contract";
-
-import { readsConversationsView } from "../../../rules/evaluation-conversation.rules.ts";
 
 /** Above this many traces a day the estimate counts the last 24 hours instead of 7 days. */
 export const ESTIMATE_DAILY_TRACE_LIMIT = 100_000;
