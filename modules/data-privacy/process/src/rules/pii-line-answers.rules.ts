@@ -180,6 +180,22 @@ type PlacedText =
   | Readonly<{ kind: "placed"; pieces: PlacedPiece[]; whole: boolean }>
   | Readonly<{ kind: "masked"; answer: PieceAnswer }>;
 
+/**
+ * What the model found in a text from all its pieces' answers, in its UTF-16 offsets; `unplaced`
+ * when they do not index its characters.
+ */
+export function placedTextFindings({
+  text,
+  answers,
+}: {
+  text: string;
+  answers: readonly PieceAnswer[];
+}): Readonly<{ kind: "placed"; findings: PresidioFinding[] }> | Readonly<{ kind: "unplaced" }> {
+  const placed = placedPiecesOf({ text, answers });
+  if ("unplaceable" in placed || placed.kind === "masked") return { kind: "unplaced" };
+  return { kind: "placed", findings: placed.pieces.flatMap((piece) => piece.findings) };
+}
+
 function placedPiecesOf({
   text,
   answers,

@@ -324,6 +324,25 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
     expect(paying.freeCosts).toEqual([]);
   });
 
+  /** @scenario "A model answer that could not be used still counts towards the cap" */
+  it("counts the calls that were answered before another call of the text failed", async () => {
+    const turns: FakeTurn[] = ["answer", ...Array<FakeTurn>(12).fill("fail")];
+    const slots = new ConcurrencyLimiter({ maxConcurrent: 1, maxQueued: 100 });
+    const financed = setup({ turns, slots, freeListed: true });
+    const slotsOfPaying = new ConcurrencyLimiter({ maxConcurrent: 1, maxQueued: 100 });
+    const paying = setup({ turns, slots: slotsOfPaying });
+    financed.presidio.answerWith(presidioAnswer(1));
+    paying.presidio.answerWith(presidioAnswer(1));
+
+    expect(await financed.clear([filler(20_000)])).toEqual([PRESIDIO_MASK]);
+    expect(await paying.clear([filler(20_000)])).toEqual([PRESIDIO_MASK]);
+
+    expect(financed.freeCosts).toEqual([expect.any(Number)]);
+    expect(financed.freeCosts[0]).toBeGreaterThan(0);
+    expect(financed.priced).toEqual([]);
+    expect(paying.freeCosts).toEqual([]);
+  });
+
   /** @scenario "A whole text in a split call keeps the model's own masked text" */
   it("gives a whole JSON text and a whole spared text exactly a single call's masking", async () => {
     const json = '{"note":"line\\nMaria van der Berg","n":NaN}';

@@ -24,6 +24,7 @@ import {
   type PiiModelKeptFreeWrite,
   type PiiModelScopeWrite,
   type PiiDetection,
+  type PiiReadAroundEstimate,
   type PiiRedaction,
   type PiiEvaluationOnModel,
   type PiiEvaluationAccess,
@@ -71,9 +72,14 @@ import { OtlpSpanPiiRedactionService } from "../services/otlp-span-pii-redaction
 import { PiiAnalysisMetricsOtelService } from "../services/pii-analysis-metrics-otel.service.ts";
 import { PiiAnalysisService } from "../services/pii-analysis.service.ts";
 import { PiiCheckPayerService } from "../services/pii-check-payer.service.ts";
+import { PiiDailySpendService } from "../services/pii-daily-spend.service.ts";
 import { PiiGatewayCallService } from "../services/pii-gateway-call.service.ts";
 import { PiiModelFinancingService } from "../services/pii-model-financing.service.ts";
+import { PiiPatternCacheService } from "../services/pii-pattern-cache.service.ts";
 import { PiiPieceAnswersService } from "../services/pii-piece-answers.service.ts";
+import { PiiReadAroundCountService } from "../services/pii-read-around-count.service.ts";
+import { PiiReadAroundRedactionService } from "../services/pii-read-around-redaction.service.ts";
+import { PiiReadAroundService } from "../services/pii-read-around.service.ts";
 import { PiiRedactionModelAcceptanceService } from "../services/pii-redaction-model-acceptance.service.ts";
 import { PiiRedactionModelService } from "../services/pii-redaction-model.service.ts";
 import { PiiRedactionOutcomeTallyService } from "../services/pii-redaction-outcome-tally.service.ts";
@@ -83,6 +89,7 @@ import {
   PiiRedactionSpendService,
   PiiRedactionSpendNotConnectedError,
 } from "../services/pii-redaction-spend.service.ts";
+import { PiiWindowAnswersService } from "../services/pii-window-answers.service.ts";
 import { PresidioRedactionService } from "../services/presidio-redaction.service.ts";
 
 /** A project's place in the organization chain, plus the name it renders under. */
@@ -192,6 +199,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
   #googleCredentials: GoogleCredentialsUse;
   readonly #spendCommands: { current: EventingCommands<PiiRedactionSpendPipeline> | undefined };
   readonly #outcomes: PiiRedactionOutcomeTallyService;
+  readonly #readAroundCounts: PiiReadAroundCountService;
 
   private constructor(services: {
     privacy: DataPrivacyService;
@@ -206,6 +214,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
     googleCredentials: GoogleCredentialsUse;
     spendCommands: { current: EventingCommands<PiiRedactionSpendPipeline> | undefined };
     outcomes: PiiRedactionOutcomeTallyService;
+    readAroundCounts: PiiReadAroundCountService;
   }) {
     this.#privacy = services.privacy;
     this.#redaction = services.redaction;
@@ -219,6 +228,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
     this.#googleCredentials = services.googleCredentials;
     this.#spendCommands = services.spendCommands;
     this.#outcomes = services.outcomes;
+    this.#readAroundCounts = services.readAroundCounts;
   }
 
   static async create({
@@ -276,12 +286,13 @@ export class DataPrivacyModule implements DataPrivacyApi {
     const pieceAnswerKey = await intoKeyPepper(secrets, (pepper) =>
       pepper === void 0 ? void 0 : piiPieceAnswerKey(pepper),
     );
-    const pieceAnswers = PiiPieceAnswersService.create({
+    const keptAnswers = {
       repository: repositories.pieceAnswers,
       key: pieceAnswerKey,
       model: config.piiRedactionModelEndpoint ?? "",
       metrics,
-    });
+    };
+    const pieceAnswers = PiiPieceAnswersService.create(keptAnswers);
     // One payer read a minute per organization, shared by traces and the /v1/pii door.
     const payers = PiiRedactionPayerService.create({
       featureFlags: dependencies.featureFlags,
@@ -340,6 +351,22 @@ export class DataPrivacyModule implements DataPrivacyApi {
         metrics,
       }),
     });
+    const { compile } = PiiPatternCacheService.create();
+    const readAroundCounts = PiiReadAroundCountService.create({
+      counts: repositories.readAroundCounts,
+      compile,
+    });
+    const readAround = PiiReadAroundRedactionService.create({
+      finder: PiiReadAroundService.create({
+        reader: piiModel.stretches,
+        answers: PiiWindowAnswersService.create(keptAnswers),
+        spend: PiiDailySpendService.create({ spend: repositories.dailySpend }),
+        compile,
+      }),
+      counts: readAroundCounts,
+      model: piiModel.stretches,
+      spend,
+    });
     return new DataPrivacyModule({
       privacy,
       redaction: OtlpSpanPiiRedactionService.create({
@@ -350,6 +377,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
         nativePolicyEnforced: config.enforcement !== "off",
         dataPrivacy: privacy,
         featureFlags: dependencies.featureFlags,
+        readAround,
       }),
       snapshots: DataPrivacySnapshotService.create({
         policies: privacy,
@@ -391,6 +419,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
       googleCredentials,
       spendCommands,
       outcomes,
+      readAroundCounts,
     });
   }
 
@@ -464,6 +493,16 @@ export class DataPrivacyModule implements DataPrivacyApi {
 
   setPiiModelScope(input: PiiModelScopeWrite): Promise<PiiModelScope> {
     return this.#privacy.setPiiModelScope(input);
+  }
+
+  async findPiiReadAroundEstimates(input: {
+    organizationId: string;
+    projectId: string;
+    days: number;
+  }): Promise<PiiReadAroundEstimate[]> {
+    const { organizationId, projectId, days } = input;
+    await this.#privacy.assertProjectIn({ organizationId, projectId });
+    return this.#readAroundCounts.findEstimates({ projectId, days });
   }
 
   setPiiModelKeptFree(input: PiiModelKeptFreeWrite): Promise<PiiModelKeptFree> {

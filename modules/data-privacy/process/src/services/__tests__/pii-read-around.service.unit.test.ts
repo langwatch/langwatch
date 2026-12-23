@@ -9,6 +9,7 @@ import type { PresidioFinding } from "../../rules/pii-analysis.rules.ts";
 import { PII_DAILY_LIMIT_NANO_USD, utcDayOf } from "../../rules/pii-daily-spend.rules.ts";
 import { piiPieceAnswerKey } from "../../rules/pii-piece-answers.rules.ts";
 import { matcherOf, PATTERN_SEARCH_BUDGET_MS } from "../../rules/pii-read-around.rules.ts";
+import { piiRedactionCostNanoUsd } from "../../rules/pii-redaction-spend.rules.ts";
 import { PiiDailySpendService } from "../pii-daily-spend.service.ts";
 import { PiiReadAroundService, type StretchReader } from "../pii-read-around.service.ts";
 import { PiiWindowAnswersService } from "../pii-window-answers.service.ts";
@@ -18,7 +19,8 @@ const ORGANIZATION = { organizationId: "org-1", projectId: "project-1" };
 const PATTERNS = [{ named: "sign_off" }] as const;
 const FILLER = "the policy covers damage to the roof and the walls of the house. ".repeat(5);
 const LETTER = `The file of Oldenkamp is open. ${FILLER}\nKind regards,\nMira Oldenkamp`;
-const COST = 40_000;
+const CALL_MS = 100;
+const COST = piiRedactionCostNanoUsd({ durationMs: CALL_MS });
 
 /** A model that knows one person. */
 function findingsIn(text: string): PresidioFinding[] {
@@ -29,7 +31,7 @@ function findingsIn(text: string): PresidioFinding[] {
 function setup({
   read = async ({ texts }) => ({
     kind: "read",
-    costNanoUsd: COST,
+    callDurationsMs: [CALL_MS],
     findings: texts.map(findingsIn),
   }),
   clock,
@@ -60,9 +62,12 @@ function setup({
       amountNanoUsd,
       limitNanoUsd: PII_DAILY_LIMIT_NANO_USD,
     });
-  const find = (texts: readonly string[] = [LETTER]) =>
-    service.findPersonalData({ ...ORGANIZATION, texts, patterns: PATTERNS });
-  return { repository, service, reader, find, isFree, time, day, log };
+  const find = async (texts: readonly string[] = [LETTER], asked: object = ORGANIZATION) => {
+    const input = { ...ORGANIZATION, texts, patterns: PATTERNS, ...asked };
+    const { billed, ...result } = await service.findPersonalData(input);
+    return { ...result, billedCharacters: billed.flat().join("").length };
+  };
+  return { repository, reader, find, isFree, time, day, log };
 }
 
 function maskedWords(text: string, findings: readonly PresidioFinding[] = []): string[] {
@@ -102,6 +107,7 @@ describe("PiiReadAroundService", () => {
       source: "none",
       sentCharacters: 0,
       billedCharacters: 0,
+      callDurationsMs: [],
       findings: [[]],
     });
     expect(reader.read).not.toHaveBeenCalled();
@@ -142,7 +148,7 @@ describe("PiiReadAroundService", () => {
     const second = await find();
 
     expect(reader.read).toHaveBeenCalledOnce();
-    expect(second).toEqual({ ...first, sentCharacters: 0 });
+    expect(second).toEqual({ ...first, sentCharacters: 0, callDurationsMs: [] });
     expect(second.billedCharacters).toBe(28);
   });
 
@@ -197,17 +203,28 @@ describe("PiiReadAroundService", () => {
   });
 
   /** @scenario "A failed model call masks likely names" */
-  it.each<[string, StretchReader["read"], boolean]>([
-    ["fails", async () => ({ kind: "failed", costNanoUsd: COST }), true],
-    ["answers too few", async () => ({ kind: "read", costNanoUsd: COST, findings: [] }), true],
-    ["throws", async () => Promise.reject(new Error("gone")), false],
-  ])("masks likely names when the call %s", async (_, read, isSettled) => {
+  it.each<[string, StretchReader["read"], number, boolean]>([
+    ["fails", async () => ({ kind: "failed" }), PII_DAILY_LIMIT_NANO_USD - COST, false],
+    ["is not made", async () => ({ kind: "failed", unsent: true }), PII_DAILY_LIMIT_NANO_USD, true],
+    [
+      "answers too few",
+      async () => ({ kind: "read", callDurationsMs: [CALL_MS], findings: [] }),
+      PII_DAILY_LIMIT_NANO_USD - COST,
+      true,
+    ],
+    [
+      "throws",
+      async () => Promise.reject(new Error("gone")),
+      PII_DAILY_LIMIT_NANO_USD - COST,
+      false,
+    ],
+  ])("masks likely names when the call %s", async (_, read, amount, isLeft) => {
     const { find, isFree } = setup({ read });
     const { source, findings } = await find();
 
     expect(source).toBe("failed");
     expect(maskedWords(LETTER, findings[0])).toEqual(["Oldenkamp", "Mira", "Oldenkamp"]);
-    expect(await isFree(PII_DAILY_LIMIT_NANO_USD - COST)).toBe(isSettled);
+    expect(await isFree(amount)).toBe(isLeft);
   });
 
   /** @scenario "A call settles at what it cost" */
@@ -238,28 +255,28 @@ describe("PiiReadAroundService", () => {
     expect(maskedWords(LETTER, findings[0])).toEqual(["Oldenkamp", "Mira", "Oldenkamp"]);
   });
 
-  /** @scenario "Compare mode answers with counts only" */
-  it("counts what both and each mask", async () => {
-    const { service } = setup();
-    const signed = LETTER.indexOf("Mira Oldenkamp");
-    const compared = await service.compare({
-      ...ORGANIZATION,
-      texts: [LETTER],
-      patterns: PATTERNS,
-      current: [
-        [
-          { start: signed, end: signed + 4 },
-          { start: 40, end: 46 },
-        ],
-      ],
-    });
+  /** @scenario "An organization the model may not be asked for has likely names masked" */
+  it("asks and reserves nothing without an organization, and masks from kept answers", async () => {
+    const { find, reader, isFree } = setup();
+    const refused = { organizationId: undefined };
+    const { source, findings } = await find([LETTER], refused);
 
-    expect(compared).toEqual({
-      both: 1,
-      onlyCurrent: 1,
-      onlyPatterns: 1,
-      source: "model",
-      sentCharacters: 28,
+    expect(source).toBe("refused");
+    expect(maskedWords(LETTER, findings[0])).toEqual(["Oldenkamp", "Mira", "Oldenkamp"]);
+    expect(reader.read).not.toHaveBeenCalled();
+    expect(await isFree(PII_DAILY_LIMIT_NANO_USD)).toBe(true);
+  });
+
+  /** @scenario "An answer that cannot be placed masks likely names and is not kept" */
+  it("masks a stretch locally whose answer has no place, and asks it again", async () => {
+    const { find, reader } = setup({
+      read: async () => ({ kind: "read", callDurationsMs: [CALL_MS], findings: [null] }),
     });
+    const { findings, billedCharacters } = await find();
+    await find();
+
+    expect(maskedWords(LETTER, findings[0])).toEqual(["Oldenkamp", "Mira", "Oldenkamp"]);
+    expect(billedCharacters).toBe(0);
+    expect(reader.read).toHaveBeenCalledTimes(2);
   });
 });

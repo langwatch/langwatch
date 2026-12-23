@@ -59,6 +59,7 @@ import {
 import type { PiiRedactionPayerService } from "./pii-redaction-payer.service.ts";
 import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
 import { PiiRedactionSplitCallsService } from "./pii-redaction-split-calls.service.ts";
+import { PiiStretchModelService } from "./pii-stretch-model.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 
 const logger = createLogger("langwatch:data-privacy:pii-redaction-model");
@@ -135,6 +136,8 @@ export class PiiRedactionModelService {
     });
   }
 
+  /** The same model reading only the stretches around a rule's patterns (ADR-275). */
+  readonly stretches: PiiStretchModelService;
   /** The model's breakers, per process, shared with evaluator checks. */
   private readonly breakers: PiiRedactionModelBreakersService;
   /** Evaluator and guardrail checks on the same model (ADR-213). */
@@ -186,6 +189,10 @@ export class PiiRedactionModelService {
       metrics: input.metrics,
       log: input.log,
       routing: this.routing,
+    });
+    this.stretches = PiiStretchModelService.create({
+      splitCalls: this.splitCalls,
+      usage: this.usage,
     });
   }
 
@@ -291,7 +298,7 @@ export class PiiRedactionModelService {
       held: heldTexts || undefined,
     };
     const sent = splitting
-      ? await this.#sendSplit({ input, pieces: plan.pieces, call: sentCall })
+      ? await this.#sendSplit({ input, pieces: plan.pieces, call: sentCall, priced })
       : await this.#sendSingle({ input, pieces: plan.pieces, projectId, call: sentCall });
     if (!sent) return null;
     const cleared = "unplaceable" in sent ? sent : clearOf(sent.answers);
@@ -388,10 +395,12 @@ export class PiiRedactionModelService {
     input,
     pieces,
     call,
+    priced,
   }: {
     input: ModelClearInput;
     pieces: readonly SplitPiece[];
     call: UsageCall;
+    priced: boolean;
   }): Promise<SentPieces | null> {
     const calls = packCalls(pieces);
     const spanCall = { ...call, calls: calls.length };
@@ -410,7 +419,7 @@ export class PiiRedactionModelService {
 
     const startedAt = performance.now();
     // The oldest span first, or shed when it cannot finish (ADR-207 v14).
-    const { organizationId } = call;
+    const { organizationId, projectId } = call;
     const queue = { organizationId, deadlineMs: PII_REDACTION_MODEL_SPAN_DEADLINE_MS, startedAt };
     const result = await withDeadline({
       ms: PII_REDACTION_MODEL_SPAN_DEADLINE_MS,
@@ -427,7 +436,11 @@ export class PiiRedactionModelService {
     const durationMs = elapsedSince(startedAt);
     const line = { ...spanCall, ...splitRetryFieldsOf(result) };
     if (result.kind === "failed") {
-      const { reason, error, shed } = result;
+      const { reason, error, shed, callDurationsMs } = result;
+      if (callDurationsMs) {
+        const { texts } = input;
+        this.spend.countUnusedAnswer({ organizationId, projectId, texts, callDurationsMs, priced });
+      }
       const detail = reason === "error" ? errorDetailOf(error) : shed;
       return fallBack(reason, { line, durationMs, detail, error });
     }

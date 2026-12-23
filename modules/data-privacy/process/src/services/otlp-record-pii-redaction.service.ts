@@ -3,7 +3,11 @@
  * The span half lives in `otlp-span-pii-redaction.service.ts`, which composes this one.
  */
 
-import type { PiiLevel, ResolvedDataPrivacy } from "@langwatch/data-privacy-contract";
+import type {
+  PiiLevel,
+  PiiReadAround,
+  ResolvedDataPrivacy,
+} from "@langwatch/data-privacy-contract";
 import type { TenantId } from "@langwatch/eventing";
 import {
   isHeldOutIdentifierAttribute,
@@ -182,6 +186,7 @@ export class OtlpRecordPiiRedactionService {
         exceptPatterns: lambda.exceptPatterns,
         projectId: tenantId,
         effectivePiiLevel: native.level,
+        readAround: lambda.readAround,
         scope: piiModelScopeOf(native.policy.pii),
       });
     }
@@ -201,6 +206,7 @@ export class OtlpRecordPiiRedactionService {
       exceptPatterns?: readonly string[];
       projectId?: string | undefined;
       effectivePiiLevel?: PiiLevel | undefined;
+      readAround?: PiiReadAround | undefined;
       levelUnresolved?: true | undefined;
       scope?: PiiModelScope;
     },
@@ -211,6 +217,7 @@ export class OtlpRecordPiiRedactionService {
       exceptPatterns: lambda?.exceptPatterns,
       projectId: lambda?.projectId,
       effectivePiiLevel: lambda?.effectivePiiLevel,
+      readAround: lambda?.readAround,
       levelUnresolved: lambda?.levelUnresolved,
     });
     if (redaction.kind === "skip_redaction") {
@@ -278,6 +285,7 @@ export class OtlpRecordPiiRedactionService {
         exceptPatterns: lambda.exceptPatterns,
         projectId: tenantId,
         effectivePiiLevel: native.level,
+        readAround: lambda.readAround,
         scope: piiModelScopeOf(native.policy.pii),
       });
     }
@@ -316,6 +324,7 @@ export class OtlpRecordPiiRedactionService {
       exceptPatterns?: readonly string[];
       projectId?: string | undefined;
       effectivePiiLevel?: PiiLevel | undefined;
+      readAround?: PiiReadAround | undefined;
       levelUnresolved?: true | undefined;
       scope?: PiiModelScope;
     },
@@ -326,6 +335,7 @@ export class OtlpRecordPiiRedactionService {
       exceptPatterns: lambda?.exceptPatterns,
       projectId: lambda?.projectId,
       effectivePiiLevel: lambda?.effectivePiiLevel,
+      readAround: lambda?.readAround,
       levelUnresolved: lambda?.levelUnresolved,
     });
     if (redaction.kind === "skip_redaction") {
@@ -419,6 +429,7 @@ export class OtlpRecordPiiRedactionService {
       return;
     }
 
+    this.policy.countAroundPatterns(batch.items, options);
     const results = await this.policy.clearBatch(
       batch.items,
       recordKey === undefined ? options : { ...options, recordKey },

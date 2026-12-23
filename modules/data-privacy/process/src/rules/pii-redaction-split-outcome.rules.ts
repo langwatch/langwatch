@@ -25,6 +25,8 @@ export type SplitOutcome =
       atDeadline?: true;
       shed?: "backlog";
       error?: unknown;
+      /** The calls the model did answer, which cost all the same; absent when none did. */
+      callDurationsMs?: number[];
     }>;
 
 /** A span shed before any call: the spans before it leave it no time to finish. */
@@ -35,13 +37,20 @@ export function shedOutcome(): SplitOutcome {
 /** A failed try of a piece, as its run's outcome reads it. */
 type PieceFailure = Readonly<{ reason: "timeout" | "throttled" | "error"; error: unknown }>;
 
+/** A run's calls so far. */
+type RunCalls = Readonly<{ retried: boolean; callDurationsMs: readonly number[] }>;
+
+function answeredCallsOf({ callDurationsMs }: RunCalls): { callDurationsMs?: number[] } {
+  return callDurationsMs.length > 0 ? { callDurationsMs: [...callDurationsMs] } : {};
+}
+
 /** A run whose piece is out of tries, or `stopped` before its next one. */
 export function failedRun({
   run,
   failures,
   stopped,
 }: {
-  run: Readonly<{ retried: boolean }>;
+  run: RunCalls;
   failures: readonly PieceFailure[];
   stopped?: "busy" | "breaker_open";
 }): SplitOutcome {
@@ -53,16 +62,17 @@ export function failedRun({
     retried: run.retried,
     ...(failures.length > 0 && run.retried && last ? { retryOutcome: last } : {}),
     ...(first ? { error: first.error } : {}),
+    ...answeredCallsOf(run),
   };
 }
 
 /** What a run had when its deadline passed. */
-type RunAtDeadline = Readonly<{
-  retried: boolean;
-  throttled: ReadonlySet<unknown>;
-  heldByBreaker: number;
-  dispatched: boolean;
-}>;
+type RunAtDeadline = RunCalls &
+  Readonly<{
+    throttled: ReadonlySet<unknown>;
+    heldByBreaker: number;
+    dispatched: boolean;
+  }>;
 
 /**
  * What held a run back as its deadline passed: a full model, the breaker, the slots, or its own
@@ -70,7 +80,13 @@ type RunAtDeadline = Readonly<{
  * queues for a slot or meets the open breaker.
  */
 export function outcomeAtDeadline(run: RunAtDeadline): SplitOutcome {
-  return { kind: "failed", reason: reasonAtDeadline(run), retried: run.retried, atDeadline: true };
+  return {
+    kind: "failed",
+    reason: reasonAtDeadline(run),
+    retried: run.retried,
+    atDeadline: true,
+    ...answeredCallsOf(run),
+  };
 }
 
 function reasonAtDeadline({

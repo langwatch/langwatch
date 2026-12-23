@@ -91,7 +91,7 @@ export type PiiSlotWait = Readonly<{
  */
 export type PiiPieceAnswerOutcome = "hit" | "miss" | "kept" | "unkept" | "unavailable";
 
-/** Why a batch routed to the PII redaction model went to Presidio instead. */
+/** Why a batch routed to the model went to Presidio, or around patterns to the local masks. */
 export type PiiRedactionModelFallbackReason =
   | "too_long"
   | "timeout"
@@ -108,6 +108,9 @@ export type PiiRedactionModelFallbackReason =
   | "no_credits"
   /** Cloud, paid by LangWatch, and this month's cost passed the cap (pii-model-financing). */
   | "financing_capped"
+  /** Around patterns: the organization's 0.90 USD of the day is used, or could not be read. */
+  | "daily_limit"
+  | "daily_spend_unread"
   /** A routed project whose policy could not be resolved, so its level was not known. */
   | "level_unresolved";
 
@@ -148,7 +151,7 @@ export class PiiAnalysisMetricsOtelService {
       }),
       modelFallbacks: counter({
         name: PII_REDACTION_MODEL_FALLBACKS_METRIC_NAME,
-        description: "Batches routed to the PII redaction model that went to Presidio, by reason",
+        description: "Batches routed to the PII redaction model that it did not answer, by reason",
       }),
       modelRepeatsHeld: counter({
         name: PII_REDACTION_MODEL_REPEATS_HELD_METRIC_NAME,

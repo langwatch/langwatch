@@ -159,6 +159,24 @@ describe("windowsAround", () => {
     expect(windows).toEqual([]);
     expect(unsearched).toEqual({ start: 0, end: text.length });
   });
+
+  /** @scenario "Text the search did not reach is masked locally" */
+  it.each([
+    ["finds nothing", []],
+    ["matches up to the end", [{ start: 0, end: 4 }]],
+  ])("reads nothing of a text whose last search %s after the time is up", (_, found) => {
+    let time = 0;
+    const findNext = () => {
+      time += PATTERN_SEARCH_BUDGET_MS + 1;
+      return found;
+    };
+    const matchers = [{ matcher: { findNext }, unit: "characters" as const, before: 0, after: 0 }];
+
+    expect(windowsAround({ text: "Mira", matchers, clock: () => time })).toEqual({
+      windows: [],
+      unsearched: { start: 0, end: 4 },
+    });
+  });
 });
 
 describe("stretchTextsOf", () => {
@@ -193,6 +211,7 @@ describe("likelyNamesIn", () => {
 
   it("masks initials and particles with the name, and an escaped letter in it", () => {
     expect(masked("from M.J. van der Oldenkamp-Smit")).toBe("from #");
+    expect(masked(String.raw`from M\u00edra and \u00c9va now`)).toBe("from # and # now");
     expect(masked(String.raw`from Oldenkëmp now`)).toBe("from # now");
   });
 

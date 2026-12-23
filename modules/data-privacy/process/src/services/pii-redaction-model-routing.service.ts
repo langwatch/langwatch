@@ -41,6 +41,9 @@ type PiiRedactionModelRouting =
   /** A read failed: Presidio, counted by the caller, tallied when the organization was read. */
   | Readonly<{ kind: "routing_error"; organizationId: string | undefined }>;
 
+/** How a project's traces are read: whole, or only around its rule's patterns (ADR-275). */
+export type TraceUse = "traces" | "traces_read_around";
+
 /** Where an evaluator or guardrail check goes (ADR-213). */
 export type EvaluationRouting =
   | Readonly<{ kind: "model"; organizationId: string; priced: boolean }>
@@ -98,7 +101,13 @@ export class PiiRedactionModelRoutingService {
    * the flag or the database; then the flag, so an off flag reads nothing else; then the licence
    * self-hosted, or the free list and the acceptance on Cloud.
    */
-  async routingOf({ projectId }: { projectId: string }): Promise<PiiRedactionModelRouting> {
+  async routingOf({
+    projectId,
+    use = "traces",
+  }: {
+    projectId: string;
+    use?: TraceUse;
+  }): Promise<PiiRedactionModelRouting> {
     let organizationId: string | undefined;
     try {
       if (!(await this.deps.model.isConfigured())) return { kind: "presidio" };
@@ -110,7 +119,7 @@ export class PiiRedactionModelRoutingService {
         organizationId,
       });
       if (!routed) return { kind: "presidio" };
-      if (!this.deps.selfHosted) return await this.#cloudRoutingOf({ organizationId });
+      if (!this.deps.selfHosted) return await this.#cloudRoutingOf({ organizationId, use });
 
       const { licensed, firstInAMinute } = await this.#licenceOf({ organizationId });
       return licensed
@@ -152,13 +161,15 @@ export class PiiRedactionModelRoutingService {
    */
   async #cloudRoutingOf({
     organizationId,
+    use,
   }: {
     organizationId: string;
+    use: TraceUse;
   }): Promise<PiiRedactionModelRouting> {
     const financing = await this.deps.financing.stateOf({ organizationId });
-    const financed = financedRouteOf({ state: financing.state, use: "traces" });
+    const financed = financedRouteOf({ state: financing.state, use });
     if (financed === "model") return { kind: "model", organizationId, priced: false };
-    if (financed === "rule_based") {
+    if (financed !== "not_financed") {
       return {
         kind: "financing_capped",
         organizationId,

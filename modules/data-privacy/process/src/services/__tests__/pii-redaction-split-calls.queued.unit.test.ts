@@ -156,7 +156,12 @@ describe("given a long evaluator text waiting for a slot", () => {
     const outcome = await process.check(deadline.signal);
     await flush();
 
-    expect(outcome).toEqual({ kind: "failed", reason: "breaker_open", retried: false });
+    expect(outcome).toEqual({
+      kind: "failed",
+      reason: "breaker_open",
+      retried: false,
+      callDurationsMs: [expect.any(Number)],
+    });
     expect(process.sent).toHaveLength(1);
   });
 

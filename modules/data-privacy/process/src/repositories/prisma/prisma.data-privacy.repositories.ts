@@ -19,7 +19,7 @@ export const PostgresDataPrivacyRepositories = {
   ...policyRepositories,
   create: (
     input: Parameters<typeof policyRepositories.create>[0],
-  ): Omit<DataPrivacyRepositories, "pieceAnswers"> => ({
+  ): Omit<DataPrivacyRepositories, "pieceAnswers" | "dailySpend" | "readAroundCounts"> => ({
     ...policyRepositories.create(input),
     directory: PrismaDataPrivacyDirectoryRepository.create(input.prisma),
     projectScopes: PrismaDataPrivacyProjectScopeRepository.create(input.prisma),

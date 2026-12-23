@@ -3,7 +3,11 @@
  * BYTE-FAITHFUL, SPAN HALF ONLY.
  */
 
-import type { PiiLevel, ResolvedDataPrivacy } from "@langwatch/data-privacy-contract";
+import type {
+  PiiLevel,
+  PiiReadAround,
+  ResolvedDataPrivacy,
+} from "@langwatch/data-privacy-contract";
 import type { TenantId } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import type {
@@ -246,6 +250,7 @@ export class OtlpSpanPiiRedactionService {
             entities: lambda.entities,
             exceptPatterns: lambda.exceptPatterns,
             effectivePiiLevel: level,
+            readAround: lambda.readAround,
             scope: piiModelScopeOf(policy.pii),
           },
           projectId: tenantId,
@@ -299,6 +304,7 @@ export class OtlpSpanPiiRedactionService {
       entities?: readonly string[];
       exceptPatterns?: readonly string[];
       effectivePiiLevel?: PiiLevel;
+      readAround?: PiiReadAround | undefined;
       scope?: PiiModelScope;
     };
   }): Promise<boolean> {
@@ -308,6 +314,7 @@ export class OtlpSpanPiiRedactionService {
       exceptPatterns: lambda?.exceptPatterns,
       projectId: projectId,
       effectivePiiLevel: lambda?.effectivePiiLevel,
+      readAround: lambda?.readAround,
       levelUnresolved,
     });
     // Skipped (disabled, or no service outside production): the caller marks a strict pass.
@@ -334,7 +341,12 @@ export class OtlpSpanPiiRedactionService {
       storeAnswered({ collected, done: new Set(done.map(({ span }) => span)), cleared, finished });
     store(collected.filter(({ sent }) => sent.length === 0));
     const failures: unknown[] = [];
-    for (const call of spanCallsOf(collected.map(({ sent }) => sent))) {
+    const sent = collected.map((each) => each.sent);
+    this.policy.countAroundPatterns(
+      sent.flat().map(({ item }) => item),
+      options,
+    );
+    for (const call of callsOf({ sent, options })) {
       try {
         await this.clearSpanCall({ call, options, cleared });
         store(call);
@@ -494,4 +506,17 @@ export class OtlpSpanPiiRedactionService {
   ): Promise<void> {
     await this.records.redactMetricAttributes(metric, piiRedactionLevel, tenantId);
   }
+}
+
+/** The batch's analysis calls; around patterns one, so a name found in one span hides in all. */
+function callsOf<Sent extends { item: PiiAnalysisItem }>({
+  sent,
+  options,
+}: {
+  sent: readonly (readonly Sent[])[];
+  options: PIICheckOptions;
+}): Sent[][] {
+  if (options.readAround?.mode !== "redact") return spanCallsOf(sent);
+  const all = sent.flat();
+  return all.length === 0 ? [] : [all];
 }

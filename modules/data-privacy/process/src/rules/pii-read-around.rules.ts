@@ -4,6 +4,7 @@
  * Spec: modules/data-privacy/specs/pii-read-around-patterns.feature
  */
 import { readEscapedLineBreaks } from "./escaped-line-breaks.rules.ts";
+import { readEscapedLetters } from "./pii-escaped-letters.rules.ts";
 import type { TextRange } from "./pii-name-rule.rules.ts";
 import {
   type NamedPattern,
@@ -110,19 +111,19 @@ export function windowsAround({
   matchers: readonly ReachingMatcher[];
   clock?: () => number;
 }): AroundPatterns {
-  const view = readableViewOf(text);
+  const { text: view, sourceOf } = readEscapedLetters(readableViewOf(text));
   const deadline = clock() + PATTERN_SEARCH_BUDGET_MS;
   const windows: TextRange[] = [];
   for (const { matcher, ...reach } of matchers) {
     for (let from = 0; from < view.length;) {
-      if (clock() > deadline) return { windows: [], unsearched: { start: 0, end: text.length } };
       const [match] = matcher.findNext({ text: view, from });
+      if (clock() > deadline) return { windows: [], unsearched: { start: 0, end: text.length } };
       if (!match) break;
       windows.push(stretchAround({ view, match, reach }));
       from = Math.max(match.end, from + 1);
     }
   }
-  return { windows: mergedRanges(windows), unsearched: undefined };
+  return { windows: mergedRanges(windows).map(sourceOf), unsearched: undefined };
 }
 
 function stretchAround({

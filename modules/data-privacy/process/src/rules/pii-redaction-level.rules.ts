@@ -21,7 +21,7 @@ export function publicPiiRedactionLevel(level: PiiLevel): DataPrivacyPiiRedactio
 /**
  * The rule with its PII level replaced and every other field kept. The entity list
  * belongs to `custom` only, exception patterns mean nothing when nothing is redacted, and
- * the model field rule means nothing below strict.
+ * the model field rule and patterns mean nothing below strict.
  */
 export function withPiiRedactionLevel({
   config,
@@ -34,6 +34,7 @@ export function withPiiRedactionLevel({
   const keepsExceptions = level !== "DISABLED" && exceptPatterns !== undefined;
   const fields = config?.pii?.fields;
   const skipCategories = config?.pii?.skipCategories;
+  const readAround = config?.pii?.readAround;
   const keepsModelScope = level === "STRICT";
 
   return {
@@ -43,6 +44,7 @@ export function withPiiRedactionLevel({
       ...(keepsExceptions && { exceptPatterns }),
       ...(keepsModelScope && fields && { fields }),
       ...(keepsModelScope && skipCategories && { skipCategories }),
+      ...(keepsModelScope && readAround && { readAround }),
     },
   };
 }

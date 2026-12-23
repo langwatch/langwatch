@@ -275,6 +275,11 @@ export class DataPrivacyService {
     return this.getPiiModelScope(input);
   }
 
+  /** @throws {ProjectNotFoundError} for a project of another organization, as for none */
+  async assertProjectIn(input: { organizationId: string; projectId: string }): Promise<void> {
+    await this.projectFactsIn(input);
+  }
+
   private async projectFactsIn(input: {
     organizationId: string;
     projectId: string;

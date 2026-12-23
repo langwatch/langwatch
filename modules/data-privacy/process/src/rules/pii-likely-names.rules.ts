@@ -3,11 +3,11 @@
  * when the model may not be asked. Reads more words as names than there are, never fewer by choice.
  * Spec: modules/data-privacy/specs/pii-read-around-patterns.feature
  */
+import { readEscapedLetters } from "./pii-escaped-letters.rules.ts";
 import { findNames, searchedNamesOf, type TextRange } from "./pii-name-rule.rules.ts";
 import { mergedRanges, readableViewOf } from "./pii-read-around.rules.ts";
 
-/** A letter, or one written as an escape such as `\\u00EB`, however often it was escaped. */
-const LETTER = String.raw`(?:[\p{L}\p{M}]|\\{1,4}u0[01][\da-fA-F]{2})`;
+const LETTER = String.raw`[\p{L}\p{M}]`;
 
 /**
  * Capitalised words, with what joins them into one name: "J.M. van der Berg-Smit". The words of a
@@ -39,19 +39,27 @@ export function likelyNamesIn({
   within: readonly TextRange[];
 }): TextRange[] {
   const view = readableViewOf(text);
-  const ordinary = lowerCaseWordsOf(view);
+  const whole = readEscapedLetters(view);
+  const ordinary = lowerCaseWordsOf(whole.text);
   const names = new Set<string>();
   const found: TextRange[] = [];
-  for (const range of within) {
-    for (const match of view.slice(range.start, range.end).matchAll(CAPITALISED_RUN)) {
-      const start = range.start + match.index;
+  for (const { start: from, end: to } of within) {
+    const stretch = readEscapedLetters(view.slice(from, to));
+    for (const match of stretch.text.matchAll(CAPITALISED_RUN)) {
       const words = match[0].split(/\s+/).filter((word) => /^\p{Lu}[\p{L}\p{M}]/u.test(word));
       if (words.every((word) => isOrdinary({ word, ordinary }))) continue;
-      found.push({ start, end: start + match[0].length });
+      const place = stretch.sourceOf({
+        start: match.index,
+        end: match.index + match[0].length,
+      });
+      found.push({ start: from + place.start, end: from + place.end });
       for (const name of searchedNamesOf(match[0])) names.add(name);
     }
   }
-  return mergedRanges([...found, ...findNames({ text: view, names })]);
+  return mergedRanges([
+    ...found,
+    ...findNames({ text: whole.text, names }).map((match) => whole.sourceOf(match)),
+  ]);
 }
 
 function isOrdinary({ word, ordinary }: { word: string; ordinary: ReadonlySet<string> }): boolean {

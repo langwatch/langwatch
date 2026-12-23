@@ -6,7 +6,6 @@
 import { type PresidioFinding } from "../rules/pii-analysis.rules.ts";
 import { withNamesAcrossTexts } from "../rules/pii-batch-names.rules.ts";
 import { likelyNamesIn } from "../rules/pii-likely-names.rules.ts";
-import { comparedMasks, type PiiMaskComparison } from "../rules/pii-mask-comparison.rules.ts";
 import type { TextRange } from "../rules/pii-name-rule.rules.ts";
 import { withNamesAcrossPieces } from "../rules/pii-names-across-pieces.rules.ts";
 import {
@@ -15,6 +14,7 @@ import {
   type ReadAroundPattern,
   windowsAround,
 } from "../rules/pii-read-around.rules.ts";
+import { piiRedactionCostNanoUsd } from "../rules/pii-redaction-spend.rules.ts";
 import { placeInText, type StretchText, stretchTextsOf } from "../rules/pii-stretch-text.rules.ts";
 import type { PiiDailySpendService } from "./pii-daily-spend.service.ts";
 import type {
@@ -23,38 +23,53 @@ import type {
   WindowAnswerScope,
 } from "./pii-window-answers.service.ts";
 
-/** Per text, what the model found in it, in UTF-16 offsets of that text; or that it failed. */
-export type StretchReading = Readonly<{ costNanoUsd: number }> &
-  (
-    | Readonly<{ kind: "read"; findings: readonly (readonly PresidioFinding[])[] }>
-    | Readonly<{ kind: "failed" }>
-  );
+/**
+ * Per text, what the model found in it, in UTF-16 offsets of that text, or null where its answer
+ * could not be placed; or that it failed, `unsent` when no call was made, else with the calls that
+ * were answered before.
+ */
+export type StretchReading =
+  | Readonly<{
+      kind: "read";
+      findings: readonly (readonly PresidioFinding[] | null)[];
+      callDurationsMs: readonly number[];
+    }>
+  | Readonly<{ kind: "failed"; unsent?: true; callDurationsMs?: readonly number[] }>;
+
+type StretchRequest = WindowAnswerScope &
+  Readonly<{ organizationId: string; texts: readonly string[] }>;
 
 /** The model as this service asks it: distinct stretches no kept answer holds. */
-export type StretchReader = Readonly<{
-  read: (input: WindowAnswerScope & { texts: readonly string[] }) => Promise<StretchReading>;
-}>;
+export type StretchReader = Readonly<{ read: (input: StretchRequest) => Promise<StretchReading> }>;
 
 /**
  * Who found a batch's names: the model, or the local rule and why. A stretch with a kept answer
  * is masked from it either way.
  */
-export type ReadAroundSource = "model" | "none" | "over_limit" | "unavailable" | "failed";
+export type ReadAroundSource =
+  | "model"
+  | "none"
+  | "refused"
+  | "over_limit"
+  | "unavailable"
+  | "failed";
 
 /** Per text its findings, in order, in UTF-16 offsets. */
 export type ReadAroundResult = Readonly<{
   source: ReadAroundSource;
   /** Characters no kept answer held, which the model was sent. */
   sentCharacters: number;
-  /** Characters of the stretches the model answered, repeats and kept answers included. */
-  billedCharacters: number;
+  callDurationsMs: readonly number[];
+  /** Per text its stretches with an answer, repeats and kept answers included. */
+  billed: readonly (readonly string[])[];
   findings: readonly (readonly PresidioFinding[])[];
 }>;
 
 /** `texts` are of one trace: a name found in one is masked in them all. */
 type ReadAroundInput = WindowAnswerScope &
   Readonly<{
-    organizationId: string;
+    /** Whose day the calls count for; undefined when the model may not be asked. */
+    organizationId: string | undefined;
     texts: readonly string[];
     patterns: readonly ReadAroundPattern[];
   }>;
@@ -109,27 +124,11 @@ export class PiiReadAroundService {
     }));
     return {
       ...reading,
-      billedCharacters: charactersOf(sent.filter((stretch) => answers.has(stretch))),
+      billed: around.map((stretches) =>
+        stretches.sent.flatMap(({ text }) => (answers.has(text) ? [text] : [])),
+      ),
       findings: withNamesAcrossTexts({ texts: found, names: namesIn(answers) }),
     };
-  }
-
-  /** Compare mode: how the patterns' masks differ from the current ones, and what was sent. */
-  async compare({
-    current,
-    ...input
-  }: ReadAroundInput & { current: readonly (readonly TextRange[])[] }): Promise<
-    PiiMaskComparison & Readonly<{ source: ReadAroundSource; sentCharacters: number }>
-  > {
-    const { source, sentCharacters, findings } = await this.findPersonalData(input);
-    const counts = { both: 0, onlyCurrent: 0, onlyPatterns: 0 };
-    for (const [index, patterns] of findings.entries()) {
-      const compared = comparedMasks({ current: current[index] ?? [], patterns });
-      counts.both += compared.both;
-      counts.onlyCurrent += compared.onlyCurrent;
-      counts.onlyPatterns += compared.onlyPatterns;
-    }
-    return { ...counts, source, sentCharacters };
   }
 
   /** Kept answers, then the model's within the day's limit, which are kept in turn. */
@@ -138,43 +137,46 @@ export class PiiReadAroundService {
     scope,
     stretches,
   }: {
-    organizationId: string;
+    organizationId: string | undefined;
     scope: WindowAnswerScope;
     stretches: readonly string[];
-  }): Promise<{ source: ReadAroundSource; sentCharacters: number; answers: WindowAnswers }> {
-    if (stretches.length === 0) return { source: "none", sentCharacters: 0, answers: new Map() };
+  }): Promise<Omit<ReadAroundResult, "billed" | "findings"> & { answers: WindowAnswers }> {
+    const unasked = { sentCharacters: 0, callDurationsMs: [] };
+    if (stretches.length === 0) return { source: "none", ...unasked, answers: new Map() };
     const kept = await this.deps.answers.recall({ scope, windows: stretches });
     const unheld = stretches.filter((stretch) => !kept.has(stretch));
-    if (unheld.length === 0) return { source: "model", sentCharacters: 0, answers: kept };
+    if (organizationId === undefined) return { source: "refused", ...unasked, answers: kept };
+    if (unheld.length === 0) return { source: "model", ...unasked, answers: kept };
     const characters = charactersOf(unheld);
     const reservation = await this.deps.spend.reserve({ organizationId, characters });
     if (reservation.kind !== "reserved") {
-      return { source: reservation.kind, sentCharacters: 0, answers: kept };
+      return { source: reservation.kind, ...unasked, answers: kept };
     }
-    const reading = await this.#read({ ...scope, texts: unheld });
-    // A call that threw reports no cost, so it keeps what it reserved.
-    if (reading.kind !== "threw") {
-      await this.deps.spend.settle({ reservation, costNanoUsd: reading.costNanoUsd });
+    const reading = await this.#read({ organizationId, ...scope, texts: unheld });
+    const sent = { sentCharacters: characters, callDurationsMs: callsOf(reading) };
+    // A failed call says nothing of its cost, so it keeps what it reserved.
+    if (reading.kind === "read" || reading.unsent) {
+      await this.deps.spend.settle({ reservation, costNanoUsd: costOf(sent.callDurationsMs) });
     }
     if (reading.kind !== "read" || reading.findings.length !== unheld.length) {
-      return { source: "failed", sentCharacters: characters, answers: kept };
+      return { source: "failed", ...sent, answers: kept };
     }
     const { findings } = reading;
     const fresh = new Map(
-      unheld.map((stretch, index) => [stretch, findings[index] ?? []] as const),
+      unheld.flatMap((stretch, index) => {
+        const found = findings[index];
+        return found ? [[stretch, found] as const] : [];
+      }),
     );
     void this.deps.answers.keep({ scope, answers: fresh });
-    const answers = new Map([...kept, ...fresh]);
-    return { source: "model", sentCharacters: characters, answers };
+    return { source: "model", ...sent, answers: new Map([...kept, ...fresh]) };
   }
 
-  async #read(
-    input: WindowAnswerScope & { texts: readonly string[] },
-  ): Promise<StretchReading | Readonly<{ kind: "threw" }>> {
+  async #read(input: StretchRequest): Promise<StretchReading> {
     try {
       return await this.deps.reader.read(input);
     } catch {
-      return { kind: "threw" };
+      return { kind: "failed" };
     }
   }
 }
@@ -188,6 +190,17 @@ function namesIn(answers: WindowAnswers): ReadonlySet<string> {
     }
   }
   return names;
+}
+
+function callsOf(reading: StretchReading): readonly number[] {
+  return reading.callDurationsMs ?? [];
+}
+
+function costOf(callDurationsMs: readonly number[]): number {
+  return callDurationsMs.reduce(
+    (total, durationMs) => total + piiRedactionCostNanoUsd({ durationMs }),
+    0,
+  );
 }
 
 function charactersOf(texts: readonly string[]): number {

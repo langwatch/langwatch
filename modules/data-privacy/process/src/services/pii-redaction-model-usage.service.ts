@@ -16,7 +16,10 @@ import type {
   PiiRedactionModelFallbackReason,
 } from "./pii-analysis-metrics-otel.service.ts";
 import type { PiiEvaluationModelUsage } from "./pii-evaluation-model.service.ts";
-import type { PiiRedactionModelRoutingService } from "./pii-redaction-model-routing.service.ts";
+import type {
+  PiiRedactionModelRoutingService,
+  TraceUse,
+} from "./pii-redaction-model-routing.service.ts";
 
 /** A routing read that failed, so the batch took the safe path. */
 type RoutingWarning = { projectId: string; reason: string };
@@ -157,14 +160,16 @@ export class PiiRedactionModelUsageService {
     projectId,
     texts,
     characters,
+    use = "traces",
   }: {
     projectId: string;
     texts: number;
     characters: number;
+    use?: TraceUse;
   }): Promise<
     Readonly<{ kind: "model"; organizationId: string; priced: boolean }> | { kind: "presidio" }
   > {
-    const routing = await this.routing.routingOf({ projectId });
+    const routing = await this.routing.routingOf({ projectId, use });
     if (routing.kind === "model" || routing.kind === "presidio") return routing;
     const { organizationId } = routing;
     const call = usageCallOf({ organizationId, projectId, texts, characters });

@@ -6,6 +6,7 @@
 import { redactionMarkerRanges } from "@langwatch/redaction";
 
 import type { PresidioFinding } from "./pii-analysis.rules.ts";
+import { readEscapedLetters } from "./pii-escaped-letters.rules.ts";
 import { lowerCaseWordsOf } from "./pii-likely-names.rules.ts";
 import {
   findNames,
@@ -25,9 +26,6 @@ const INITIALS = /^(?:\p{Lu}\.)+$/u;
 /** A name in letters without a case matches inside other words, so a short one is left. */
 const MIN_UNCASED_LETTERS = 3;
 
-/** How a letter outside ASCII is written in JSON, and in JSON inside JSON. */
-const ESCAPES = ["\\u", "\\\\u"] as const;
-
 type TextFindings = Readonly<{ text: string; findings: readonly PresidioFinding[] }>;
 
 /** Each text's findings and the batch's `names` in it; `names` are as the model found them. */
@@ -39,11 +37,13 @@ export function withNamesAcrossTexts({
   names: ReadonlySet<string>;
 }): PresidioFinding[][] {
   if (names.size === 0) return texts.map(({ findings }) => [...findings]);
-  const views = texts.map(({ text }) => readableViewOf(text));
-  const searched = searchedAcrossTexts({ names, views });
+  const views = texts.map(({ text }) => readEscapedLetters(readableViewOf(text)));
+  const searched = searchedAcrossTexts({ names, views: views.map((view) => view.text) });
   return texts.map(({ text, findings }, index) => {
     const taken = [...redactionMarkerRanges(text), ...findings.filter(isName)];
-    const added = findNames({ text: views[index] ?? text, names: searched })
+    const view = views[index];
+    const added = (view ? findNames({ text: view.text, names: searched }) : [])
+      .map((match) => view?.sourceOf(match) ?? match)
       .filter((match) => !taken.some((range) => covers({ range, match })))
       .map(({ start, end }) => ({
         entity_type: NAME_ENTITY,
@@ -63,7 +63,7 @@ function covers({ range, match }: { range: TextRange; match: TextRange }): boole
   return range.start <= match.start && range.end >= match.end;
 }
 
-/** What the names are searched as in the texts, escaped letters included. */
+/** What the names are searched as in the texts. */
 function searchedAcrossTexts({
   names,
   views,
@@ -76,8 +76,7 @@ function searchedAcrossTexts({
     const lower = word.toLowerCase();
     return ORDINARY_NAME_WORDS.has(lower) || written.has(lower);
   };
-  const forms = [...names].flatMap((name) => spreadFormsOf({ name, isOrdinary }));
-  return new Set(forms.flatMap(writtenFormsOf));
+  return new Set([...names].flatMap((name) => spreadFormsOf({ name, isOrdinary })));
 }
 
 /** The whole name where two words or initials make it one, and each word that is only a name. */
@@ -96,19 +95,4 @@ function spreadFormsOf({
   const initials = trimmed.split(/\s+/).filter((word) => INITIALS.test(word));
   const isWhole = words.length > 0 && words.length + initials.length > 1;
   return [...(isWhole ? [trimmed] : []), ...words.filter((word) => !isOrdinary(word))];
-}
-
-/** The name as it is, and with its letters outside ASCII as JSON may escape them. */
-function writtenFormsOf(name: string): string[] {
-  if (!/[\u0080-\uffff]/.test(name)) return [name];
-  const written = (escape: string, code: (hex: string) => string) =>
-    name.replace(
-      /[\u0080-\uffff]/g,
-      (letter) => escape + code(letter.charCodeAt(0).toString(16).padStart(4, "0")),
-    );
-  const escaped = ESCAPES.flatMap((escape) => [
-    written(escape, (hex) => hex),
-    written(escape, (hex) => hex.toUpperCase()),
-  ]);
-  return [name, ...escaped];
 }
