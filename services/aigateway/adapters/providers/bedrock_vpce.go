@@ -277,8 +277,8 @@ func (r *BifrostRouter) buildConverseInput(
 	dropped := paramsDroppedFrom(dispatchCtx)
 	stampParamsDropped(ctx, dropped)
 
-	policy := converseCacheFor(model, bedrockModelID(model, cred))
-	system, messages, err := mapBedrockMessages(bfReq.Input, policy)
+	traits := converseModelFor(model, bedrockModelID(model, cred))
+	system, messages, err := mapBedrockMessages(ctx, bfReq.Input, traits)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -295,7 +295,7 @@ func (r *BifrostRouter) buildConverseInput(
 		Messages:                     messages,
 		System:                       system,
 		InferenceConfig:              mapBedrockInferenceConfig(bfReq.Params),
-		ToolConfig:                   mapBedrockToolConfig(bfReq.Params, policy),
+		ToolConfig:                   mapBedrockToolConfig(bfReq.Params, traits.cache),
 		AdditionalModelRequestFields: additional,
 	}
 	return input, dropped, nil
@@ -521,36 +521,62 @@ func responseFormatJSONSchema(rf *interface{}) (map[string]interface{}, bool) {
 // right after them joins that message too. System and developer messages are
 // hoisted to the system prompt wherever they appear, and a message with no
 // content is dropped, which can leave two same-side messages adjacent; they
-// merge the same way.
-func mapBedrockMessages(in []bfschemas.ChatMessage, policy converseCache) ([]brtypes.SystemContentBlock, []brtypes.Message, error) {
-	var system []brtypes.SystemContentBlock
-	var messages []brtypes.Message
-
+// merge the same way. Images lifted out of tool results follow the last result
+// of their turn, before anything the user says next.
+func mapBedrockMessages(ctx context.Context, in []bfschemas.ChatMessage, model converseModel) ([]brtypes.SystemContentBlock, []brtypes.Message, error) {
+	conversation := &converseConversation{model: model, attached: newAttachments(ctx, model.toolMedia)}
 	for _, m := range in {
-		if m.Role == bfschemas.ChatMessageRoleSystem || m.Role == bfschemas.ChatMessageRoleDeveloper {
-			system = append(system, systemContentBlocks(m, policy)...)
-			continue
-		}
-		role, content, err := converseTurn(m, policy)
-		if err != nil {
+		if err := conversation.add(m); err != nil {
 			return nil, nil, err
 		}
-		messages = appendConverseTurn(messages, role, content)
 	}
-
-	return system, messages, nil
+	conversation.flushLifted()
+	textForDocuments(conversation.messages)
+	return conversation.system, conversation.messages, nil
 }
 
-// converseTurn maps one non-system message to the Converse side it lands on
-// and the content blocks it carries there.
-func converseTurn(m bfschemas.ChatMessage, policy converseCache) (brtypes.ConversationRole, []brtypes.ContentBlock, error) {
+// converseConversation is the request under construction. lifted holds the
+// attachments that wait for the last tool result of their turn.
+type converseConversation struct {
+	model    converseModel
+	attached *attachments
+	system   []brtypes.SystemContentBlock
+	messages []brtypes.Message
+	lifted   []brtypes.ContentBlock
+}
+
+func (c *converseConversation) add(m bfschemas.ChatMessage) error {
 	switch m.Role {
+	case bfschemas.ChatMessageRoleSystem, bfschemas.ChatMessageRoleDeveloper:
+		c.system = append(c.system, systemContentBlocks(c.attached.asText(m), c.model.cache)...)
+		return nil
 	case bfschemas.ChatMessageRoleTool:
-		return brtypes.ConversationRoleUser, toolResultBlocks(m, policy), nil
+		result, lifted := toolResultBlocks(m, c.attached, c.model.cache)
+		c.messages = appendConverseTurn(c.messages, brtypes.ConversationRoleUser, result)
+		c.lifted = append(c.lifted, lifted...)
+		return nil
+	default:
+		c.flushLifted()
+		role, content, err := c.turn(m)
+		c.messages = appendConverseTurn(c.messages, role, content)
+		return err
+	}
+}
+
+func (c *converseConversation) flushLifted() {
+	c.messages = appendConverseTurn(c.messages, brtypes.ConversationRoleUser, c.lifted)
+	c.lifted = nil
+}
+
+// turn maps one user or assistant message to the Converse side it lands on
+// and the content blocks it carries there.
+func (c *converseConversation) turn(m bfschemas.ChatMessage) (brtypes.ConversationRole, []brtypes.ContentBlock, error) {
+	switch m.Role {
 	case bfschemas.ChatMessageRoleUser:
-		return brtypes.ConversationRoleUser, textContentBlocks(m, policy), nil
+		content, err := userContentBlocks(m, c.attached, c.model.cache)
+		return brtypes.ConversationRoleUser, content, err
 	case bfschemas.ChatMessageRoleAssistant:
-		return brtypes.ConversationRoleAssistant, assistantContentBlocks(m, policy), nil
+		return brtypes.ConversationRoleAssistant, assistantContentBlocks(c.attached.asText(m), c.model.cache), nil
 	default:
 		return "", nil, fmt.Errorf("unsupported chat message role %q", m.Role)
 	}
@@ -589,43 +615,6 @@ func assistantContentBlocks(m bfschemas.ChatMessage, policy converseCache) []brt
 			use.Name = tc.Function.Name
 		}
 		blocks = append(blocks, &brtypes.ContentBlockMemberToolUse{Value: use})
-	}
-	return blocks
-}
-
-// toolResultBlocks maps a tool-role message into a Bedrock ToolResult content
-// block. The tool call id is read from the embedded ChatToolMessage and the
-// result text from the message content; a marked result is followed by a
-// cache point.
-func toolResultBlocks(m bfschemas.ChatMessage, policy converseCache) []brtypes.ContentBlock {
-	var toolUseID string
-	if m.ChatToolMessage != nil && m.ToolCallID != nil {
-		toolUseID = *m.ToolCallID
-	}
-	var resultContent []brtypes.ToolResultContentBlock
-	var point *brtypes.CachePointBlock
-	for _, part := range messageTextParts(m) {
-		resultContent = append(resultContent, &brtypes.ToolResultContentBlockMemberText{Value: part.text})
-		if marked := bedrockCachePoint(part.cache, policy); marked != nil {
-			point = marked
-		}
-	}
-	if len(resultContent) == 0 && toolUseID == "" {
-		return nil
-	}
-	if len(resultContent) == 0 {
-		resultContent = []brtypes.ToolResultContentBlock{&brtypes.ToolResultContentBlockMemberText{Value: ""}}
-	}
-	blocks := []brtypes.ContentBlock{
-		&brtypes.ContentBlockMemberToolResult{
-			Value: brtypes.ToolResultBlock{
-				ToolUseId: aws.String(toolUseID),
-				Content:   resultContent,
-			},
-		},
-	}
-	if point != nil {
-		blocks = append(blocks, &brtypes.ContentBlockMemberCachePoint{Value: *point})
 	}
 	return blocks
 }

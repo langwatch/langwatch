@@ -198,7 +198,8 @@ jobs:
         # The two topic_clustering files are named for the same reason: the step
         # above ignores `evaluators/topic_clustering/tests/`, and these two stub
         # the provider. They pin concurrent embedding batches, the rate-limit,
-        # auth and fallback paths, and topic names surviving an unpriced model.
+        # auth and fallback paths, topic names surviving an unpriced model, and
+        # a request's own endpoints getting only the request's own key.
         working-directory: services/langevals
         run: |
           uv run pytest -x -v \
@@ -207,6 +208,7 @@ jobs:
             evaluators/ragas/tests/test_token_usage.py \
             evaluators/topic_clustering/tests/test_embedding_batches.py \
             evaluators/topic_clustering/tests/test_unpriced_naming_model.py \
+            evaluators/topic_clustering/tests/test_request_endpoint_credentials.py \
             tests/deterministic/ \
             langevals_core/tests/
 

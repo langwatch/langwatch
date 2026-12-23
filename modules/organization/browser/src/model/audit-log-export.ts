@@ -8,7 +8,8 @@ import type { WireOf } from "@langwatch/api/web";
 import type { EnrichedAuditLog as StoredEnrichedAuditLog } from "@langwatch/organization-contract";
 import { type Instant, toDate, readableDate } from "@langwatch/time";
 
-import { auditActor } from "./audit-log-rows.ts";
+import { auditProjectsCsvCell } from "./audit-log-projects.ts";
+import { AUDIT_DETAILS_HIDDEN, auditActor } from "./audit-log-rows.ts";
 
 /** An audit row as the browser receives it: its instant is an ISO string. */
 type EnrichedAuditLog = WireOf<StoredEnrichedAuditLog>;
@@ -71,7 +72,7 @@ export function auditLogCsvRow(log: EnrichedAuditLog): string[] {
     log.action,
     log.targetKind ?? "",
     log.targetId ?? "",
-    log.project?.name ?? log.projectId ?? "",
+    log.project?.name ?? log.projectId ?? auditProjectsCsvCell(log.projects ?? []),
     log.ipAddress ?? "",
     log.userAgent ?? "",
     log.error ?? "",
@@ -85,14 +86,23 @@ export function auditLogCsvRow(log: EnrichedAuditLog): string[] {
   ];
 }
 
-/** The whole report, as the CSV writer takes it. */
+/**
+ * The whole report, as the CSV writer takes it. A last column says why cells are blank, and is
+ * there only when some row has its details hidden.
+ */
 export function auditLogCsvTable(logs: readonly EnrichedAuditLog[]): {
   fields: string[];
   data: string[][];
 } {
+  if (!logs.some((log) => log.detailsHidden)) {
+    return { fields: [...AUDIT_LOG_CSV_FIELDS], data: logs.map(auditLogCsvRow) };
+  }
   return {
-    fields: [...AUDIT_LOG_CSV_FIELDS],
-    data: logs.map(auditLogCsvRow),
+    fields: [...AUDIT_LOG_CSV_FIELDS, "Details Hidden"],
+    data: logs.map((log) => [
+      ...auditLogCsvRow(log),
+      log.detailsHidden ? AUDIT_DETAILS_HIDDEN : "",
+    ]),
   };
 }
 

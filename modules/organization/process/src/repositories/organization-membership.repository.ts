@@ -102,6 +102,8 @@ export interface AuditLogFilters {
    * page deep-link pattern; pairs with `targetKind` for type safety.
    */
   targetId?: string;
+  /** Rows that record a look into this owner's personal project, however many each covers. */
+  lookedInto?: Readonly<{ projectId: string; ownerUserId: string }>;
 }
 
 /** Enriched audit log entry: the contract's row, which both twins produce. */

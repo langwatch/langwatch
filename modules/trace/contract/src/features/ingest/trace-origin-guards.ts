@@ -13,6 +13,15 @@ const OLD_TRACE_THRESHOLD_MS = 60 * 60 * 1000;
 export const MAX_TRACE_AGE_MS = 24 * 60 * 60 * 1000;
 
 /**
+ * The longest a trace may take to arrive and still be judged by online evaluations, and how far
+ * before an arrival their micro-batch reads. Spec: online-evaluation-late-traces.feature
+ */
+export const LATE_TRACE_LIMIT_MS = 3 * 24 * 60 * 60 * 1000;
+
+/** The longest a trace event may wait in our queues and still start an online evaluation. */
+export const EVALUATION_QUEUE_ALLOWANCE_MS = 24 * 60 * 60 * 1000;
+
+/**
  * Trace-processing events that represent genuine new message content and
  * so should (re-)run on-message subscribers. `origin_resolved` is here too,
  * so deferred-origin traces still dispatch once their origin lands.
@@ -24,9 +33,32 @@ export function isTraceOlderThanMaxAge(input: {
   trace: { occurredAt: number; storageAnchorMs?: number | undefined };
   now: number;
 }): boolean {
-  const { occurredAt, storageAnchorMs } = input.trace;
+  return isTraceOlderThan({ trace: input.trace, at: input.now, ageMs: MAX_TRACE_AGE_MS });
+}
+
+/**
+ * True when a trace is too old for a result settled now to fire an alert: past the limit online
+ * evaluations wait for a late trace, plus the time its evaluation may spend in our queues.
+ */
+export function isTraceTooOldForEvaluationAlert(input: {
+  trace: { occurredAt: number; storageAnchorMs?: number | undefined };
+  now: number;
+}): boolean {
+  const ageMs = LATE_TRACE_LIMIT_MS + EVALUATION_QUEUE_ALLOWANCE_MS;
+  return isTraceOlderThan({ trace: input.trace, at: input.now, ageMs });
+}
+
+function isTraceOlderThan({
+  trace: { occurredAt, storageAnchorMs },
+  at,
+  ageMs,
+}: {
+  trace: { occurredAt: number; storageAnchorMs?: number | undefined };
+  at: number;
+  ageMs: number;
+}): boolean {
   const startedAt = occurredAt > 0 ? occurredAt : (storageAnchorMs ?? 0);
-  return startedAt > 0 && startedAt < input.now - MAX_TRACE_AGE_MS;
+  return startedAt > 0 && startedAt < at - ageMs;
 }
 
 /** The trace event a guard judges: when it happened and, when known, when it was written. */
@@ -45,32 +77,88 @@ export function withResolvedOrigin(
   return { ...foldState, attributes: { ...foldState.attributes, "langwatch.origin": origin } };
 }
 
-/** Pure guard check, shared by trace's origin-guarded subscribers and automation's
- *  trace trigger match (ADR-052) so all stay in sync. Returns true when
- *  the subscriber's user-provided body should run. */
+/** Pure guard check for automation's trace trigger match (ADR-052). Returns true when the
+ *  trace's triggers should be matched. */
 export function passesTraceOriginGuards(
   event: TraceOriginGuardEvent,
   foldState: TraceSummaryData,
 ): boolean {
   const now = nowEpochMs();
-  // 1. Skip stale events (a replay redelivers old events). Judged by when the event was written:
-  //    a late origin resolution is dated at its trace's start (ADR-087) but written just now.
-  if ((event.createdAt ?? event.occurredAt) < now - OLD_TRACE_THRESHOLD_MS) return false;
+  if (!isFreshMessageEvent({ event, now, freshnessMs: OLD_TRACE_THRESHOLD_MS })) return false;
 
-  // 2. Only genuine message events re-run side-effecting subscribers. A daily
-  //    topic-clustering pass re-emits topic_assigned for thousands of
-  //    historical traces; without this it would re-run every monitor/alert
-  //    over the whole backlog (2026-05-27 read-amp incident).
-  if (!MESSAGE_EVENT_TYPES.has(event.type)) return false;
-
-  // 3. Never re-run for a trace whose first span is older than the cutoff,
-  //    even on a genuine new span. Checks the TRACE START
-  //    (foldState.occurredAt), not event.occurredAt — a re-emitted or late
-  //    event is fresh, but the trace itself is days old.
+  // Never re-run for a trace whose first span is older than the cutoff,
+  // even on a genuine new span. Checks the TRACE START
+  // (foldState.occurredAt), not event.occurredAt — a re-emitted or late
+  // event is fresh, but the trace itself is days old.
   if (isTraceOlderThanMaxAge({ trace: foldState, now })) {
     return false;
   }
 
+  return hasJudgeableContent(foldState);
+}
+
+/**
+ * The online evaluation trigger's guard: a message event written within the queue allowance, on
+ * a trace that arrived within {@link LATE_TRACE_LIMIT_MS} of its start.
+ */
+export function passesEvaluationTriggerGuards({
+  event,
+  foldState,
+  now,
+}: {
+  event: TraceOriginGuardEvent;
+  foldState: TraceSummaryData;
+  now: number;
+}): boolean {
+  if (!isFreshMessageEvent({ event, now, freshnessMs: EVALUATION_QUEUE_ALLOWANCE_MS })) {
+    return false;
+  }
+  const arrivedAt = arrivedAtOf({ event, foldState });
+  if (isTraceOlderThan({ trace: foldState, at: arrivedAt, ageMs: LATE_TRACE_LIMIT_MS })) {
+    return false;
+  }
+  return hasJudgeableContent(foldState);
+}
+
+/**
+ * A span event is dated when it arrived. An origin resolution is dated at its trace's start
+ * (ADR-087) and written minutes later, so its trace is dated by the earlier of its summary's
+ * first write and its latest event. Neither is ever before the trace arrived.
+ */
+function arrivedAtOf({
+  event,
+  foldState,
+}: {
+  event: TraceOriginGuardEvent;
+  foldState: TraceSummaryData;
+}): number {
+  const writtenAt = event.createdAt ?? event.occurredAt;
+  if (event.type !== ORIGIN_RESOLVED_EVENT_TYPE) return Math.min(event.occurredAt, writtenAt);
+  const known = [foldState.createdAt, foldState.LastEventOccurredAt].filter((at) => at > 0);
+  return Math.min(writtenAt, ...known);
+}
+
+function isFreshMessageEvent({
+  event,
+  now,
+  freshnessMs,
+}: {
+  event: TraceOriginGuardEvent;
+  now: number;
+  freshnessMs: number;
+}): boolean {
+  // Skip old events delivered again. Judged by when the event was written: a late origin
+  // resolution is dated at its trace's start (ADR-087) but written just now.
+  if ((event.createdAt ?? event.occurredAt) < now - freshnessMs) return false;
+
+  // Only genuine message events re-run side-effecting subscribers. A daily topic-clustering
+  // pass re-emits topic_assigned for thousands of historical traces; without this it would
+  // re-run every monitor/alert over the whole backlog (2026-05-27 read-amp incident).
+  return MESSAGE_EVENT_TYPES.has(event.type);
+}
+
+/** Whether the trace has a resolved origin, and an output when a guardrail blocked it. */
+function hasJudgeableContent(foldState: TraceSummaryData): boolean {
   if (foldState.blockedByGuardrail && !foldState.computedOutput) return false;
 
   const attrs = foldState.attributes ?? {};

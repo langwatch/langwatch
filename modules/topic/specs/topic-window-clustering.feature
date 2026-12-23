@@ -134,6 +134,17 @@ Feature: Topic clustering groups one batch window's texts into named topics
     Then its cost is the priced naming calls plus the embedded tokens at the embeddings model's input rate
 
   @unit
+  Scenario: Every model call of a window names the online evaluation it is made for
+    When a window is clustered
+    Then each embedding and naming call carries the evaluation's id and name, so its spend is charged to it
+
+  @unit
+  Scenario: Embeddings a provider reports no usage for are counted from their text
+    Given an embeddings model whose answer carries no token count, as Gemini's does
+    When texts are embedded
+    Then about four bytes of text count as one token, in the cost and on the spend ledger
+
+  @unit
   Scenario: Embedding spend names the provider row only when that row lists the model
     Given two rows of one provider, and only the second lists the embeddings model
     When the embeddings are metered

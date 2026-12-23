@@ -330,8 +330,8 @@ describe("<DefaultModelOverrideDrawer/>", () => {
         renderDrawer();
 
         const box = within(listboxFor("default"));
-        expect(box.getByText("gpt-4o-mini")).toBeInTheDocument();
-        expect(box.getByText("gpt-4o")).toBeInTheDocument();
+        expect(box.getByText("gpt-6-luna")).toBeInTheDocument();
+        expect(box.getByText("gpt-6-sol")).toBeInTheDocument();
         expect(box.getByText(DISPLAY_NAME)).toBeInTheDocument();
       });
 
@@ -340,8 +340,8 @@ describe("<DefaultModelOverrideDrawer/>", () => {
         renderDrawer();
 
         const box = within(listboxFor("default"));
-        expect(box.getByText("gpt-4o-mini")).toBeInTheDocument();
-        expect(box.getByText("gpt-4o")).toBeInTheDocument();
+        expect(box.getByText("gpt-6-luna")).toBeInTheDocument();
+        expect(box.getByText("gpt-6-sol")).toBeInTheDocument();
         expect(box.getByText("Latest")).toBeInTheDocument();
         const { subtitle } = modelPickerOption({
           displayNames: undefined,

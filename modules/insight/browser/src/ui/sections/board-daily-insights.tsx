@@ -15,7 +15,12 @@ import { type ReactNode, useState } from "react";
 
 import { useBoardDailyInsights } from "../../behavior/use-board-daily-insights.ts";
 import { useInsightInbox } from "../../behavior/use-insight-inbox.ts";
-import { lastRunWords, OFF_REASON_WORDS, scheduleWords } from "../../model/daily-run.ts";
+import {
+  lastRunWords,
+  lostRunWords,
+  OFF_REASON_WORDS,
+  scheduleWords,
+} from "../../model/daily-run.ts";
 import { useInsightHost } from "../../model/insight-host.ts";
 import { DailyInsightsDialog } from "./daily-insights-dialog.tsx";
 
@@ -52,6 +57,7 @@ function DailyInsightsControl({
           isEmpty={widgetCount === 0}
           settings={settings}
           lastRun={setting.lastRun}
+          lostRun={setting.lostRun ?? null}
           runInFlight={setting.runInFlight}
           turnedOff={isOn ? undefined : turnedOff}
           insightsHref={daily.insightsHref}
@@ -99,6 +105,7 @@ function DailyInsightsDropdown({
   isEmpty,
   settings,
   lastRun,
+  lostRun,
   runInFlight,
   turnedOff,
   insightsHref,
@@ -115,6 +122,8 @@ function DailyInsightsDropdown({
   isEmpty: boolean;
   settings: InsightRunSettings;
   lastRun: InsightDailyRunSetting["lastRun"];
+  /** A run newer than the last one that never finished: its line takes the last run's place. */
+  lostRun: { startedAt: number } | null;
   runInFlight: InsightDailyRunSetting["runInFlight"];
   /** Why the system turned the run off; undefined while it is on. */
   turnedOff: string | undefined;
@@ -200,7 +209,9 @@ function DailyInsightsDropdown({
           </Text>
           {/* A run that filed nothing says so, and why. */}
           <Text textStyle="caption" color="fg.muted">
-            {lastRunWords({ lastRun, now, timezone: settings.timezone })}
+            {lostRun === null
+              ? lastRunWords({ lastRun, now, timezone: settings.timezone })
+              : lostRunWords({ lostRun, now, timezone: settings.timezone })}
           </Text>
           {runInFlight !== null && (
             <Text textStyle="caption" color="fg.muted">

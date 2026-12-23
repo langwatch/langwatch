@@ -404,10 +404,54 @@ func dispatchFailure(ctx context.Context, err error, reason string) herr.E {
 	return herr.New(ctx, nlpgodomain.ErrGatewayUnavailable, herr.M{"reason": reason}, err)
 }
 
+// wroteProviderRefusal answers a failed dispatch the provider itself refused
+// (a rejected key, an unknown model, a rate limit) with its status and words,
+// and reports whether it did: as gateway_unavailable the caller would retry
+// it and never learn the cause.
+func wroteProviderRefusal(ctx context.Context, w http.ResponseWriter, err error) bool {
+	var upstream *domain.UpstreamError
+	if !errors.As(err, &upstream) || upstream.StatusCode < http.StatusBadRequest {
+		return false
+	}
+	clog.Get(ctx).Info("provider_refused",
+		zap.String("fault", "provider"),
+		zap.Int("status", upstream.StatusCode),
+		zap.String("provider", upstream.Provider))
+	for name, value := range upstream.Headers {
+		w.Header().Set(name, value)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(upstream.StatusCode)
+	_, _ = w.Write(upstreamErrorBody(upstream))
+	return true
+}
+
+// upstreamErrorBody is the provider's own error body, or its message in the
+// envelope both OpenAI and Anthropic clients read.
+func upstreamErrorBody(upstream *domain.UpstreamError) []byte {
+	if len(upstream.Body) > 0 && json.Valid(upstream.Body) {
+		return upstream.Body
+	}
+	detail := map[string]string{"type": "provider_error", "message": upstream.Message}
+	if upstream.ErrorType != "" {
+		detail["type"] = upstream.ErrorType
+	}
+	if upstream.ErrorCode != "" {
+		detail["code"] = upstream.ErrorCode
+	}
+	body, err := json.Marshal(map[string]any{"type": "error", "error": detail})
+	if err != nil {
+		return []byte(`{"type":"error","error":{"type":"provider_error"}}`)
+	}
+	return body
+}
+
 func handleSync(ctx context.Context, w http.ResponseWriter, proxy PlaygroundProxy, req playgroundProxyRequest) {
 	resp, err := proxy.Dispatch(ctx, req)
 	if err != nil {
-		writeHandlerError(ctx, w, dispatchFailure(ctx, err, "dispatcher_error"))
+		if !wroteProviderRefusal(ctx, w, err) {
+			writeHandlerError(ctx, w, dispatchFailure(ctx, err, "dispatcher_error"))
+		}
 		return
 	}
 	// A typed route answers in its own OpenAI or Anthropic shape, never with a
@@ -450,7 +494,9 @@ func handleSync(ctx context.Context, w http.ResponseWriter, proxy PlaygroundProx
 func handleStream(ctx context.Context, w http.ResponseWriter, proxy PlaygroundProxy, req playgroundProxyRequest) {
 	iter, err := proxy.DispatchStream(ctx, req)
 	if err != nil {
-		writeHandlerError(ctx, w, dispatchFailure(ctx, err, "dispatcher_stream_error"))
+		if !wroteProviderRefusal(ctx, w, err) {
+			writeHandlerError(ctx, w, dispatchFailure(ctx, err, "dispatcher_stream_error"))
+		}
 		return
 	}
 	defer func() { _ = iter.Close() }()

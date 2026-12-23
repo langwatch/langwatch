@@ -53,6 +53,13 @@ Feature: Drag-to-resize chart cards on a finer grid
       already does
 
   @integration
+  Scenario: A dragged card hides the cards it passes over
+    Given a chart card on the dashboard grid
+    When it is drawn
+    Then its background is fully opaque, so a neighbour's text never shows
+      through it while it is dragged
+
+  @integration
   Scenario: A resized card keeps its new size after the page reloads
     Given a member has resized a card to a size with no equivalent among the
       four old presets

@@ -15,6 +15,8 @@ import { CONNECT_PATH } from "../agent-connect.ws.ts";
 /** The caller stands in for the door's answer: the door itself is packages/api's to test. */
 type GatewayOptions = SessionCoreOptions & {
   caller?: AgentConnectCaller;
+  /** What the door answers when asked again; unset, the access never ends. */
+  findRefusal?: () => Promise<Error | null>;
   pingIntervalMs?: number;
   pongWaitMs?: number;
 };
@@ -47,6 +49,7 @@ export class ConnectGatewayFixture {
       handle: (connections: ConnectedAgentConnectionService, socket, context) => {
         connections.accept(socket, {
           admitted: { ...context, caller: options.caller ?? DEFAULT_CALLER },
+          findRefusal: options.findRefusal ?? (async () => null),
         });
         return Promise.resolve();
       },

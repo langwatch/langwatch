@@ -136,6 +136,25 @@ describe("Feature: A LangWatchQL statement is parsed after each pause in typing"
     expect(result.current.accepted).toEqual({ words: SAVED });
   });
 
+  /** @scenario "An issue in a statement that starts with blank lines points at the shown text" */
+  it("moves the issue past the leading blank line and indent", () => {
+    const double = describer();
+    double.answers.set(SAVED, accept(SAVED));
+    double.answers.set("SELECT", {
+      valid: false,
+      issues: [{ code: "syntax", message: "No FROM.", at: { line: 1, column: 3 } }],
+    });
+    const { result } = renderParse({ initialStatement: SAVED, describe: double });
+
+    act(() => result.current.writeStatement("\n  SELECT"));
+    pause();
+
+    expect(result.current.check).toMatchObject({
+      status: "invalid",
+      issues: [{ code: "syntax", at: { line: 2, column: 5 } }],
+    });
+  });
+
   /** @scenario "A describe that fails offers a retry" */
   it("says the check failed and asks describe again on retry", () => {
     const double = describer();

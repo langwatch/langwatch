@@ -24,6 +24,7 @@ export {
   histogram,
   observableGauge,
   resetMetricsForTests,
+  type CounterDefinition,
   type CounterHandle,
   type GaugeHandle,
   type GaugeObserver,

@@ -25,6 +25,7 @@ export const evaluatorFailureCauseSchema = z.enum([
   "evaluator_model_disabled",
   "evaluator_model_retired",
   "evaluator_out_of_credit",
+  "evaluator_free_evals_used_up",
   "evaluator_rate_limited",
   "evaluator_input_too_large",
   "evaluator_missing_field",
@@ -135,6 +136,13 @@ const CAUSE_RULES: readonly CauseRule[] = [
     hint: "This trace has nothing the evaluator can read.",
   },
   {
+    // LangWatch's own judge: a free organization's Instant Evals allowance is spent (ADR-174).
+    cause: "evaluator_free_evals_used_up",
+    kind: "evaluator_error",
+    pattern: "instant_eval_free_budget_exhausted|free instant evals budget is used up",
+    hint: "Your free Instant Evals budget is used up. Upgrade your plan under Settings, Plan & billing to keep judging.",
+  },
+  {
     cause: "evaluator_out_of_credit",
     kind: "evaluator_error",
     pattern:
@@ -145,28 +153,29 @@ const CAUSE_RULES: readonly CauseRule[] = [
     cause: "evaluator_model_disabled",
     kind: "evaluator_error",
     pattern:
-      "provider \\S+ is not (?:configured|enabled)|is configured but disabled|no model configured|not in the models list|model provider is disabled|not enabled for this project",
+      "provider \\S+ is not (?:configured|enabled)|is configured but disabled|no model configured|not in the models list|model provider is disabled|not enabled for this project|no provider on this key serves",
     hint: "The evaluator's model or its provider is not enabled for this project. Enable it in Settings > Model Providers, or pick another model for the evaluator.",
   },
   {
     cause: "evaluator_model_retired",
     kind: "evaluator_error",
     pattern:
-      "deprecated|does not exist|model_not_found|end of its life|decommissioned|no longer (?:available|supported)|notfounderror|model[^.]{0,60} not found",
+      "deprecated|does not exist|model_not_found|end of its life|decommissioned|no longer (?:available|supported)|notfounderror|model[^.]{0,60} not found|model identifier is invalid|invalid model\\b|(?:^|error: )model: \\S+$",
     hint: "The evaluator's model is retired or no longer exists at the provider. Pick a current model in the evaluator's settings.",
   },
   {
     cause: "evaluator_credential_invalid",
     kind: "evaluator_credential_invalid",
     pattern:
-      "invalid api key|incorrect api key|api key (?:not found|not set|is missing|missing|expired|is not valid|not valid|invalid)|api_key_invalid|no api key|missing api key|invalid[_ ]?(?:x-)?api[_ -]?key|unauthori[sz]ed|authentication|permission denied|access denied|invalid subscription key|credentials? (?:not found|missing|invalid|expired)|could not load credentials|\\b401\\b|\\b403\\b",
+      "invalid api key|incorrect api key|api key (?:not found|not set|is missing|missing|expired|is not valid|not valid|invalid)|api_key_invalid|no api key|missing api key|invalid[_ ]?(?:x-)?api[_ -]?key|unauthori[sz]ed|authentication|permission denied|access denied|invalid subscription key|credentials? (?:not found|missing|invalid|expired)|could not load credentials|security token included in the request is invalid|signature we calculated does not match|not authorized to perform|access is denied|\\b401\\b|\\b403\\b",
     hint: "The evaluator's model provider rejected its credentials. Check the provider's API key in Settings > Model Providers.",
   },
   {
     cause: "evaluator_content_filtered",
     kind: "evaluator_content_filtered",
-    pattern: "content filter|content_filter|content management policy",
-    hint: "The evaluator's model provider refused the content with its content filter.",
+    pattern:
+      "content filter|content_filter|content management policy|flagged as potentially violating",
+    hint: "The evaluator's model provider refused the content with its content filter. Pick another model, or map a different field.",
   },
   {
     cause: "evaluator_rate_limited",
@@ -287,6 +296,22 @@ export function plainErrorLineOf(details: string | null | undefined): string {
     : `${plain.slice(0, PLAIN_LINE_MAX_LENGTH - 3)}...`;
 }
 
+/** What a text naming its provider goes on with: a cause's hint, or the judge's own line. */
+const NAMED_PROVIDER = new RegExp(
+  `^([^:\\n]{2,40}: )(?:${[...CAUSE_RULES.map(({ hint }) => escapedForPattern(hint)), "The judge model ", "Instant Evals could not judge "].join("|")})`,
+);
+
+/** An evaluator's error text with the model provider that caused it named first, "" names none. */
+export function providerErrorTextOf({
+  provider,
+  text,
+}: {
+  provider: string;
+  text: string;
+}): string {
+  return provider ? `${provider}: ${text}` : text;
+}
+
 /** The named failure an evaluator's error message reads as, with its message made safe. */
 export function evaluatorFailureOf(details: string | null | undefined): EvaluatorFailure {
   const message = redactSecretFragments(details?.trim() ?? "");
@@ -309,14 +334,19 @@ export function evaluatorFailureOf(details: string | null | undefined): Evaluato
  * line of the evaluator's own message. Never the raw exception; applying it twice changes nothing.
  */
 export function evaluatorErrorTextOf(details: string | null | undefined): string {
-  const { cause, hint } = evaluatorFailureOf(details);
+  const { cause, hint: plainHint, message } = evaluatorFailureOf(details);
+  const provider = NAMED_PROVIDER.exec(message)?.[1] ?? "";
+  const hint = `${provider}${plainHint}`;
   const reference = REFERENCE_SUFFIX.exec(details?.trim() ?? "")?.[0];
   if (cause !== "evaluator_error") {
     const refusal =
       cause === "evaluator_no_verdict" ? SCHEMA_REFUSAL.exec(details ?? "")?.[0] : undefined;
     return [hint, refusal, reference].filter(Boolean).join(" ");
   }
-  const line = plainErrorLineOf(details);
+  // The provider's name comes on top of the length a line may have, so it never cuts the end.
+  const line = provider
+    ? `${provider}${plainErrorLineOf(message.slice(provider.length))}`
+    : plainErrorLineOf(details);
   // The extracted line can name a cause the raw text hid (an escaped newline inside JSON).
   const lineFailure = evaluatorFailureOf(line);
   if (lineFailure.cause !== "evaluator_error") return lineFailure.hint;

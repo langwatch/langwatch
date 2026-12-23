@@ -39,6 +39,14 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     And the 3 windows before them do not run
 
   @unit
+  Scenario: Moving the hour of a batch evaluation reads no trace twice
+    Given a daily evaluation whose last window ended at 06:00
+    And a member then moved its hour to 18:00
+    When the clock ticks after 18:00
+    Then the next window runs from 06:00 to 18:00
+    And a schedule that names how many days a window reads keeps that whole length
+
+  @unit
   Scenario: A window that already ran is not run again
     Given the window that ended at 00:00 today ran
     When the clock ticks again before the next slot
@@ -159,7 +167,6 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     Given the evaluation's last judged item spent its daily cap
     When the next window asks the cap before its first page
     Then the evaluation is recorded as capped for the day, as a capped judge call records it
-    And a probe refused only by calls still in flight records nothing
 
   @unit
   Scenario: The daily cap does not stop a window of a query-engine evaluation
@@ -283,9 +290,9 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
 
   @unit
   Scenario: Each judged, capped, skipped or failed batch item counts toward its window
-    When the items of a window are judged, skipped for the daily cap, skipped for another reason, or fail
+    When the items of a window are judged, skipped for the daily cap or a budget, skipped for another reason, or fail
     Then the window's counts, read from the runs that carry the window, are judged, capped, skipped and failed
-    And a daily cap skip is told apart by its reason code daily_cap_reached, not by its text
+    And a daily cap or budget skip is told apart by its reason code, daily_cap_reached or budget_exceeded, not by its text
     And only a run that ended with an error counts as failed
     And an item skipped before its judge call, such as for missing safety credentials, counts as skipped
 
