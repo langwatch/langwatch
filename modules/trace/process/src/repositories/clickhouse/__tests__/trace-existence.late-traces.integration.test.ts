@@ -173,6 +173,13 @@ describe.skipIf(!testClickHouseConfigured())("late traces (real ClickHouse)", ()
       spans: [parent, { startedAt: now - 2 * DAY_MS, storedAt: now - 2 * DAY_MS }],
       summaryAt: now - HOUR_MS / 2,
     });
+    const onTime = spanOf({ storedAgoMs: 4 * DAY_MS, lateMs: 0 });
+    const older = { startedAt: now - 8 * DAY_MS, storedAt: onTime.storedAt + HOUR_MS };
+    await store({
+      spans: [older, onTime],
+      summaryAt: onTime.storedAt,
+      summaryUpdatedAt: older.storedAt,
+    });
 
     expect(
       await repo.countLateTraces({ projectId: project, since: [WEEK_AGO], until: now }),

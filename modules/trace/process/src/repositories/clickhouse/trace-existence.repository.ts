@@ -357,7 +357,7 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
   }
 
   /**
-   * Summaries updated since then name the candidates; the first write of all their spans decides.
+   * Summaries updated since then name the candidates; their first stored span decides.
    * A summary's own dates cannot: a log may set them (ADR-087) and a rebuild sets them again. A
    * write time includes our queue delay, so a trace just inside the limit can count as late.
    */
@@ -371,7 +371,10 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
           arrayJoin(arrayFilter(since -> ArrivedMs >= since, {since:Array(Int64)})) AS SinceMs,
           count() AS Total
         FROM (
-          SELECT TraceId, toUnixTimestamp64Milli(min(CreatedAt)) AS ArrivedMs
+          SELECT
+            TraceId,
+            toUnixTimestamp64Milli(min(CreatedAt)) AS ArrivedMs,
+            toUnixTimestamp64Milli(argMin(StartTime, (CreatedAt, StartTime))) AS StartedMs
           FROM stored_spans
           WHERE TenantId = {tenantId:String}
             AND TraceId IN (
@@ -389,7 +392,7 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
           GROUP BY TraceId
           HAVING ArrivedMs >= {earliest:Int64}
             AND ArrivedMs < {until:Int64}
-            AND ArrivedMs - toUnixTimestamp64Milli(min(StartTime)) > {limitMs:Int64}
+            AND ArrivedMs - StartedMs > {limitMs:Int64}
         )
         GROUP BY SinceMs`,
       query_params: {
