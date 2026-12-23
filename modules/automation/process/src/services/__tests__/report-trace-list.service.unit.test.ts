@@ -51,7 +51,13 @@ async function reportRows({
     totalHits: 2,
     nextCursor: null,
   }));
-  const hideRestrictedContent = vi.fn(contentRestriction({ restricted, hiddenMetadata }));
+  const hide = contentRestriction({ restricted, hiddenMetadata });
+  const askedToHide = vi.fn();
+  // vi.fn drops the method's type parameter, so the calls are recorded beside it.
+  const hideRestrictedContent: TraceApi["hideRestrictedContent"] = (input) => {
+    askedToHide(input);
+    return hide(input);
+  };
   const service = ReportTraceListService.create({
     traces: { readTraceList, translateTraceFilter: () => null, hideRestrictedContent },
     authz: { authorizeInternal: async () => PROOF },
@@ -65,7 +71,7 @@ async function reportRows({
     to: 1000,
     limit: 5,
   });
-  return { rows, hideRestrictedContent };
+  return { rows, askedToHide };
 }
 
 describe("given a scheduled report with a trace query", () => {
@@ -112,16 +118,14 @@ describe("given a scheduled report with a trace query", () => {
     /** @scenario "A scheduled report lists the same traces without restricted text" */
     it("lists the same traces with the text redacted", async () => {
       const open = await reportRows({ restricted: false });
-      const { rows, hideRestrictedContent } = await reportRows({ restricted: true });
+      const { rows, askedToHide } = await reportRows({ restricted: true });
 
       expect(open.rows.map(({ input }) => input)).toEqual([
         "question of trace-1",
         "question of trace-2",
       ]);
       expect(rows).toEqual(open.rows.map((row) => ({ ...row, input: REDACTED, output: REDACTED })));
-      expect(hideRestrictedContent).toHaveBeenCalledWith(
-        expect.objectContaining({ projectId: PROJECT_ID }),
-      );
+      expect(askedToHide).toHaveBeenCalledWith(expect.objectContaining({ projectId: PROJECT_ID }));
     });
   });
 
