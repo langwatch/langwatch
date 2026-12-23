@@ -98,6 +98,13 @@ Feature: The ClickHouse client sends reads as the app reader and everything else
     And it is routed by the statement's route tenant and declares the statement's tenant set
 
   @unit
+  Scenario: A built reader statement in a process with no reader credential sends no tenant setting
+    Given a client holding only the system identity
+    When it reads a statement the typed builder built for a tenant set
+    Then it is sent on the system identity without the "SQL_langwatch_tenant_ids" setting
+    And a server that declares only the "custom_" prefix accepts it
+
+  @unit
   Scenario: A built statement whose tenant setting is not its tenant set is refused
     Given a client holding the app reader and the system identity
     When a built reader statement carries no tenant setting, or one other than its tenant set
@@ -146,8 +153,16 @@ Feature: The ClickHouse client sends reads as the app reader and everything else
     Given a client holding the app reader and a shadow sampler over the enforcing reader
     When a reader read is sampled
     Then "SELECT count()" over the same statement is sent on the enforcing reader with its params and tenant setting
-    And when that count differs from the rows returned, the divergence is reported with the table
+    And when the count is below the rows returned, the divergence is reported as hidden rows with the table
+    And when it is above them, it is reported apart, as rows written between the two reads
     But when the counts agree nothing is reported
+
+  @unit
+  Scenario: A sampled aggregate read is counted as not comparable, never as agreeing
+    Given a client holding the app reader and a shadow sampler over the enforcing reader
+    When a sampled reader read carries an aggregate function or a GROUP BY
+    Then nothing is re-run, because a row count cannot show the rows its answer was computed from
+    And it is reported as not comparable with the table, and "clickhouse_shadow_not_comparable_total" counts it
 
   @unit
   Scenario: The shadow sampler is off by default and never touches the read it samples
@@ -282,6 +297,21 @@ Feature: The ClickHouse client sends reads as the app reader and everything else
     Then each server it cannot provision is named with the variable that would let it
     And no reader login on a shared server is replaced by another organisation's
 
+  @unit @integration
+  Scenario: Two databases on one server keep the first database's reader grants
+    Given the shared route and an organisation's route naming another database on the same server
+    When "pnpm task upgrade lwql-provision" runs
+    Then the reader is provisioned for the first database only, which keeps every grant it held
+    And the organisation's route is named by its "CLICKHOUSE_URL__<label>__<orgId>" as a conflict
+    And its reader reads there are refused for want of a grant
+
+  @unit
+  Scenario: Each server the upgrade leaves unprovisioned is logged with what happens to it
+    Given a server missing its reader, its writer, a readable switch, or matching another route
+    When "pnpm task upgrade lwql-provision" runs
+    Then each is logged with its reason and the variable to set
+    And a server missing only its writer is logged with its reader provisioned and its inserts refused
+
   @unit
   Scenario: A routed server the reader cannot be provisioned on fails the upgrade by name
     Given a routed server on a cluster without replicated access storage
@@ -304,6 +334,7 @@ Feature: The ClickHouse client sends reads as the app reader and everything else
     When the upgrade plans its walk
     Then that server is named with the switch's variable
     And no reader is created or replaced there
+    And the upgrade's run fails naming that server
 
   @unit
   Scenario: The rendered access config carries the app reader beside LangWatchQL

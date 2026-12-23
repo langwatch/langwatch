@@ -58,6 +58,13 @@ Feature: The worker answers whether LangWatchQL's access model is provisioned; t
     Then the stored answer still decides it, without a probe
 
   @unit
+  Scenario: An answer the gate stores from its own probe stands for five minutes, as on main
+    Given a routed organisation whose private server the gate's own probe found not provisioned
+    When its server is provisioned and a LangWatchQL query runs five minutes later
+    Then the gate probes afresh and the query is answered
+    And only the answer a worker's check stores stands for three check intervals
+
+  @unit
   Scenario: A process that names no LangWatchQL server, or holds no identity to probe with, stores nothing
     Given a process whose config names no server to hold the access model, or names one without the system credential
     When the answer is refreshed

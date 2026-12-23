@@ -218,5 +218,26 @@ describe("given the stores open over the reader's variables", () => {
       });
       expect(error).toBeInstanceOf(HandledError);
     });
+
+    /** @scenario "A reader-only process refuses inserts, commands and skip-check statements by name" */
+    it("refuses a skip-check read with the operation and table in meta, never as a write", async () => {
+      const error = await withClickHouse(
+        { CLICKHOUSE_READER_URL: "http://reader.invalid:8123" },
+        (members) =>
+          refusalOf(() =>
+            members.read("clickhouse").query({
+              ...ORG_READ,
+              // The refusal under test: a statement only the system identity may send.
+              SKIP_TENANT_CHECK: true,
+            }),
+          ),
+      );
+
+      expect(error).toMatchObject({
+        code: "clickhouse_system_identity_absent",
+        meta: { operation: "read", table: ORG_READ.table },
+      });
+      expect((error as Error).message).not.toMatch(/write/i);
+    });
   });
 });

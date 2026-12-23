@@ -26,6 +26,7 @@ import {
 import { RoutedLangWatchQLExecutorRepository } from "../../repositories/clickhouse/clickhouse.langwatch-ql-routed-executor.repository.ts";
 import {
   LWQL_ACCESS_MODEL_ANSWER_TTL_MS,
+  LWQL_REFRESHED_ANSWER_TTL_MS,
   type LangWatchQLAccessModelAnswer,
   type LangWatchQLAccessModelAnswerRepository,
 } from "../../repositories/langwatch-ql-access-model-answer.repository.ts";
@@ -260,7 +261,9 @@ function serviceOver({
     placement: gate,
   });
   const ready =
-    stored === null ? Promise.resolve() : answers.recordAnswer({ origin, answer: stored });
+    stored === null
+      ? Promise.resolve()
+      : answers.recordAnswer({ origin, answer: stored, ttlMs: LWQL_ACCESS_MODEL_ANSWER_TTL_MS });
   const run = async (project: { id: string; lwqlKey: string }) => {
     await ready;
     return codeOf(
@@ -656,9 +659,28 @@ describe("LangWatchQLPlacementGateService", () => {
 
       expect(probes()).toBe(1);
 
-      now += LWQL_ACCESS_MODEL_ANSWER_TTL_MS;
+      now += LWQL_REFRESHED_ANSWER_TTL_MS;
       expect(await run(SHARED)).toBe("answered");
       expect(probes()).toBe(2);
+    });
+  });
+
+  describe("given a routed organisation whose private server the gate found not provisioned", () => {
+    /** @scenario "An answer the gate stores from its own probe stands for five minutes, as on main" */
+    it("probes afresh five minutes later and answers once the server is provisioned", async () => {
+      let now = 1_000_000;
+      let privateAnswer: LangWatchQLAccessModelAnswer = "not_provisioned";
+      const { run, privateProbes } = serviceOver({
+        privateAnswer: () => Promise.resolve(privateAnswer),
+        answers: MemoryLangWatchQLAccessModelAnswerRepository.create({ now: () => now }),
+      });
+
+      expect(await run(ROUTED)).toBe("lwql_not_provisioned");
+      privateAnswer = "provisioned";
+      now += 5 * 60_000;
+
+      expect(await run(ROUTED)).toBe("answered");
+      expect(privateProbes()).toBe(2);
     });
   });
 

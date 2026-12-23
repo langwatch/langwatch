@@ -5,9 +5,11 @@ import {
 import { HandledError } from "@langwatch/handled-error";
 import { createLogger } from "@langwatch/observability";
 
-import type {
-  LangWatchQLAccessModelAnswer,
-  LangWatchQLAccessModelAnswerRepository,
+import {
+  LWQL_ACCESS_MODEL_ANSWER_TTL_MS,
+  LWQL_REFRESHED_ANSWER_TTL_MS,
+  type LangWatchQLAccessModelAnswer,
+  type LangWatchQLAccessModelAnswerRepository,
 } from "../repositories/langwatch-ql-access-model-answer.repository.ts";
 import type { LwqlKeyMapConflictRepository } from "../repositories/langwatch-ql-key-map-conflict.repository.ts";
 import type {
@@ -203,6 +205,7 @@ export class LangWatchQLPlacementGateService {
     await answers.recordAnswer({
       origin: target.origin,
       answer: owner === "none" ? "not_provisioned" : "provisioned",
+      ttlMs: LWQL_REFRESHED_ANSWER_TTL_MS,
     });
   }
 
@@ -238,7 +241,8 @@ export class LangWatchQLPlacementGateService {
     const answer = await this.#decide({ projectIds, read: probe });
     await this.#decide({
       projectIds,
-      read: () => this.deps.answers.recordAnswer({ origin, answer }),
+      read: () =>
+        this.deps.answers.recordAnswer({ origin, answer, ttlMs: LWQL_ACCESS_MODEL_ANSWER_TTL_MS }),
     });
     return answer;
   }

@@ -103,7 +103,7 @@ describe("planAppReaderWalk() with the writer", () => {
     expect(routed?.readerPassword).toBe("one");
     expect(routed && appWriterInputOf(routed)).toEqual({});
     expect(walk.unprovisioned).toEqual([
-      { target: "org_1", variable: "CLICKHOUSE_WRITER_URL__eu__org_1" },
+      { target: "org_1", variable: "CLICKHOUSE_WRITER_URL__eu__org_1", reason: "writer-missing" },
     ]);
   });
 
@@ -115,7 +115,9 @@ describe("planAppReaderWalk() with the writer", () => {
 
     expect(walk).toEqual({
       targets: [],
-      unprovisioned: [{ target: "shared", variable: "CLICKHOUSE_READER_URL" }],
+      unprovisioned: [
+        { target: "shared", variable: "CLICKHOUSE_READER_URL", reason: "reader-missing" },
+      ],
     });
   });
 });

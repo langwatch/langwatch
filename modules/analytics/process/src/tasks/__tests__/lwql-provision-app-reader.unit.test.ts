@@ -36,6 +36,10 @@ const SHARED_READER = "http://langwatch_app_reader:r%40der@shared.invalid:8123/l
 const ENFORCING_READER = "http://langwatch_app_reader_enforcing:enf@shared.invalid:8123/langwatch";
 const ONE_ADMIN = "http://default:one-admin@one.invalid:8123/tenantdb";
 const ONE_READER = "http://langwatch_app_reader:one@one.invalid:8123/tenantdb";
+const SHARED_WRITER = "http://langwatch_app_writer:wr@shared.invalid:8123/langwatch";
+/** Another database on the shared server, behind another admin login. */
+const ORG_DB_ADMIN = "http://org_admin:org-admin@shared.invalid:8123/orgdb";
+const ORG_DB_READER = "http://langwatch_app_reader:r%40der@shared.invalid:8123/orgdb";
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 
@@ -91,7 +95,7 @@ describe("planAppReaderWalk", () => {
       });
 
       expect(walk.unprovisioned).toEqual([
-        { target: "org_3", variable: "CLICKHOUSE_URL__acme__org_3" },
+        { target: "org_3", variable: "CLICKHOUSE_URL__acme__org_3", reason: "reader-missing" },
       ]);
     });
   });
@@ -110,7 +114,7 @@ describe("planAppReaderWalk", () => {
 
       expect(walk.targets.map((target) => target.target)).toEqual(["org_1"]);
       expect(walk.unprovisioned).toEqual([
-        { target: "org_2", variable: "CLICKHOUSE_READER_URL__beta__org_2" },
+        { target: "org_2", variable: "CLICKHOUSE_READER_URL__beta__org_2", reason: "conflict" },
       ]);
     });
   });
@@ -130,8 +134,12 @@ describe("planAppReaderWalk", () => {
 
       expect(walk.targets).toEqual([]);
       expect(walk.unprovisioned).toEqual([
-        { target: "shared", variable: "CLICKHOUSE_TENANCY_ENFORCE" },
-        { target: "org_1", variable: "CLICKHOUSE_TENANCY_ENFORCE__acme__org_1" },
+        { target: "shared", variable: "CLICKHOUSE_TENANCY_ENFORCE", reason: "switch-unreadable" },
+        {
+          target: "org_1",
+          variable: "CLICKHOUSE_TENANCY_ENFORCE__acme__org_1",
+          reason: "switch-unreadable",
+        },
       ]);
     });
   });
@@ -153,7 +161,29 @@ describe("planAppReaderWalk", () => {
         ["org_1", false],
       ]);
       expect(walk.unprovisioned).toEqual([
-        { target: "org_2", variable: "CLICKHOUSE_TENANCY_ENFORCE__beta__org_2" },
+        {
+          target: "org_2",
+          variable: "CLICKHOUSE_TENANCY_ENFORCE__beta__org_2",
+          reason: "conflict",
+        },
+      ]);
+    });
+  });
+  describe("given the shared server and an organisation's route to another database on that server", () => {
+    /** @scenario "Two databases on one server keep the first database's reader grants" */
+    it("provisions the shared database and names the route's system variable as a conflict", () => {
+      const walk = planAppReaderWalk({
+        source: {
+          CLICKHOUSE_URL: SHARED_ADMIN,
+          CLICKHOUSE_READER_URL: SHARED_READER,
+          CLICKHOUSE_URL__acme__org_1: ORG_DB_ADMIN,
+          CLICKHOUSE_READER_URL__acme__org_1: ORG_DB_READER,
+        },
+      });
+
+      expect(walk.targets.map((target) => target.target)).toEqual(["shared"]);
+      expect(walk.unprovisioned).toEqual([
+        { target: "org_1", variable: "CLICKHOUSE_URL__acme__org_1", reason: "conflict" },
       ]);
     });
   });
@@ -301,7 +331,64 @@ describe("convergeAppReaders", () => {
       expect(logCalls).toContainEqual(
         expect.objectContaining({
           level: "warn",
-          fields: { target: "org_2", variable: "CLICKHOUSE_READER_URL__acme__org_2" },
+          fields: {
+            target: "org_2",
+            variable: "CLICKHOUSE_READER_URL__acme__org_2",
+            reason: "reader-missing",
+          },
+        }),
+      );
+    });
+  });
+
+  describe("given two routes to different databases on one server", () => {
+    /** @scenario "Two databases on one server keep the first database's reader grants" */
+    it("runs the reader's statements for the first database only", async () => {
+      const { open, commands } = fakeServers();
+
+      const failed = await convergeAppReaders({
+        source: {
+          CLICKHOUSE_URL: SHARED_ADMIN,
+          CLICKHOUSE_READER_URL: SHARED_READER,
+          LWQL_ACCESS_MODEL_MODE: "sql",
+          CLICKHOUSE_URL__acme__org_1: ORG_DB_ADMIN,
+          CLICKHOUSE_READER_URL__acme__org_1: ORG_DB_READER,
+        },
+        open,
+      });
+
+      expect(failed).toEqual([]);
+      expect(commands.has(ORG_DB_ADMIN)).toBe(false);
+      expect((commands.get(SHARED_ADMIN) ?? []).join("\n")).not.toContain("orgdb.");
+    });
+  });
+
+  describe("given a route without the writer's credential while the process holds a writer", () => {
+    /** @scenario "Each server the upgrade leaves unprovisioned is logged with what happens to it" */
+    it("provisions the reader there and logs the writer as missing, not the reader", async () => {
+      const { open, commands } = fakeServers();
+
+      await convergeAppReaders({
+        source: {
+          CLICKHOUSE_URL: SHARED_ADMIN,
+          CLICKHOUSE_READER_URL: SHARED_READER,
+          CLICKHOUSE_WRITER_URL: SHARED_WRITER,
+          LWQL_ACCESS_MODEL_MODE: "sql",
+          CLICKHOUSE_URL__acme__org_1: ONE_ADMIN,
+          CLICKHOUSE_READER_URL__acme__org_1: ONE_READER,
+        },
+        open,
+      });
+
+      expect(commands.get(ONE_ADMIN)?.length).toBeGreaterThan(0);
+      expect(logCalls).toContainEqual(
+        expect.objectContaining({
+          level: "warn",
+          fields: {
+            target: "org_1",
+            variable: "CLICKHOUSE_WRITER_URL__acme__org_1",
+            reason: "writer-missing",
+          },
         }),
       );
     });
@@ -349,6 +436,28 @@ describe("LwqlProvisionTask and the app reader", () => {
         }),
       );
 
+      expect(opened).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the upgrade's reconciler runs it with an enforce switch it cannot read", () => {
+    /** @scenario "An enforce switch the upgrade cannot read is named, and its server is not provisioned" */
+    it("fails the run naming the server", async () => {
+      const opened = vi.spyOn(ClickHouseLangWatchQLProvisioningRepository, "open");
+
+      await expect(
+        run(
+          LwqlProvisionTask.create({
+            database,
+            source: {
+              CLICKHOUSE_URL: SHARED_ADMIN,
+              CLICKHOUSE_READER_URL: SHARED_READER,
+              CLICKHOUSE_TENANCY_ENFORCE: "yes",
+            },
+            failOnError: true,
+          }),
+        ),
+      ).rejects.toThrow("app reader provisioning failed on: shared");
       expect(opened).not.toHaveBeenCalled();
     });
   });

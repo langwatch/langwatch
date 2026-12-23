@@ -231,9 +231,11 @@ class ClickHouseSystemIdentityAbsentError extends HandledError {
     readonly operation: IdentityOperation,
     readonly table: string | undefined,
   ) {
-    super("clickhouse_system_identity_absent", "This process cannot write analytics data", {
+    super("clickhouse_system_identity_absent", "This process cannot run this analytics statement", {
       httpStatus: 500,
       fault: "platform",
+      // Read by the operator in the logged error: which statement was refused, and where.
+      meta: { operation, ...(table === undefined ? {} : { table }) },
       ...remediation("clickhouse_system_identity_absent"),
     });
     this.name = "ClickHouseSystemIdentityAbsentError";
@@ -254,7 +256,8 @@ export class SystemIdentityAbsentRefusal extends SystemIdentityAbsentErrorFactor
 
 /**
  * ADR-272 Rollout 3: sampled reader reads re-run on the enforcing identity, counted by table when
- * the policy would hide rows. A private organisation is never sampled: its refusal is no failure.
+ * the policy would hide rows; a count above the rows and an aggregate read are counted apart. A
+ * private organisation is never sampled: its refusal is no failure.
  */
 function shadowSamplerOf({
   driver,
@@ -265,20 +268,34 @@ function shadowSamplerOf({
 }): ShadowSampler {
   const diverged = counter({
     name: "clickhouse_shadow_divergence_total",
-    description: "Sampled ClickHouse reads whose enforced count differs from the rows returned",
+    description: "Sampled ClickHouse reads whose enforced count is below the rows returned",
   });
   const failed = counter({
     name: "clickhouse_shadow_rerun_failed_total",
     description: "Sampled ClickHouse reads whose enforcing re-run failed",
   });
+  const grown = counter({
+    name: "clickhouse_shadow_grown_total",
+    description: "Sampled ClickHouse reads whose enforced count exceeds the rows returned",
+  });
+  const notComparable = counter({
+    name: "clickhouse_shadow_not_comparable_total",
+    description: "Sampled ClickHouse aggregate reads, which a row count cannot compare",
+  });
   const logger = createLogger("langwatch:clickhouse:shadow");
   return new ShadowSampler({
     driver,
     rate,
-    onDivergence: ({ table, returned, enforced }) => {
+    onDivergence: ({ table, returned, enforced, direction }) => {
+      if (direction === "grown") {
+        grown.inc({ table });
+        logger.info({ table, returned, enforced }, "rows were written between the two reads");
+        return;
+      }
       diverged.inc({ table });
       logger.warn({ table, returned, enforced }, "the reader's policy would hide rows");
     },
+    onNotComparable: ({ table }) => notComparable.inc({ table }),
     onFailure: ({ table, error }) => {
       if (HandledError.isHandled(error) && error.code === "private_dataplane_unavailable") return;
       failed.inc({ table });

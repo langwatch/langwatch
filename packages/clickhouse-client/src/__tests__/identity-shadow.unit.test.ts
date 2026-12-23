@@ -38,6 +38,7 @@ const TENANT_READ: QueryRequest = {
 function sampled({ rate, enforcing }: { rate: number; enforcing: QueryDriver }) {
   const divergences: ShadowDivergence[] = [];
   const failures: { table: string; error: unknown }[] = [];
+  const notComparable: { table: string }[] = [];
   const settled: Promise<void>[] = [];
   const sampler = new ShadowSampler({
     driver: enforcing,
@@ -45,6 +46,7 @@ function sampled({ rate, enforcing }: { rate: number; enforcing: QueryDriver }) 
     random: () => 0.5,
     onDivergence: (divergence) => divergences.push(divergence),
     onFailure: (failure) => failures.push(failure),
+    onNotComparable: (read) => notComparable.push(read),
   });
   const observe = sampler.observe.bind(sampler);
   sampler.observe = (input) => {
@@ -60,7 +62,14 @@ function sampled({ rate, enforcing }: { rate: number; enforcing: QueryDriver }) 
     tenantGuard: new TenantGuard(),
     shadowSampler: sampler,
   });
-  return { client, system, divergences, failures, settle: () => Promise.all(settled) };
+  return {
+    client,
+    system,
+    divergences,
+    failures,
+    notComparable,
+    settle: () => Promise.all(settled),
+  };
 }
 
 describe("given a shadow sampler over the enforcing reader", () => {
@@ -83,7 +92,45 @@ describe("given a shadow sampler over the enforcing reader", () => {
           settings: { [TENANT_IDS_SETTING]: "project_a" },
         }),
       ]);
-      expect(divergences).toEqual([{ table: "trace_summaries", returned: 3, enforced: 1 }]);
+      expect(divergences).toEqual([
+        { table: "trace_summaries", returned: 3, enforced: 1, direction: "hidden" },
+      ]);
+    });
+  });
+
+  describe("when the enforced count exceeds the rows returned", () => {
+    /** @scenario "A sampled reader read is re-run as a count under the enforcing identity" */
+    it("reports it apart from hidden rows, as rows written between the two reads", async () => {
+      const enforcing = answering(async () => [{ enforced: 5 }]);
+      const { client, divergences, settle } = sampled({ rate: 1, enforcing });
+
+      await client.query(TENANT_READ);
+      await settle();
+
+      expect(divergences).toEqual([
+        { table: "trace_summaries", returned: 3, enforced: 5, direction: "grown" },
+      ]);
+    });
+  });
+
+  describe("when the sampled read aggregates", () => {
+    /** @scenario "A sampled aggregate read is counted as not comparable, never as agreeing" */
+    it.each([
+      ["a total", "SELECT count() AS n FROM trace_summaries WHERE TenantId = {tenantId:String}"],
+      [
+        "a grouped read",
+        "SELECT TraceId FROM trace_summaries WHERE TenantId = {tenantId:String} GROUP BY TraceId",
+      ],
+    ])("re-runs nothing for %s and reports it as not comparable", async (_, sql) => {
+      const enforcing = answering(async () => [{ enforced: 3 }]);
+      const { client, divergences, notComparable, settle } = sampled({ rate: 1, enforcing });
+
+      await client.query({ ...TENANT_READ, sql });
+      await settle();
+
+      expect(enforcing.sent).toEqual([]);
+      expect(divergences).toEqual([]);
+      expect(notComparable).toEqual([{ table: "trace_summaries" }]);
     });
   });
 

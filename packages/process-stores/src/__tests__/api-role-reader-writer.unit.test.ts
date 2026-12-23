@@ -197,6 +197,8 @@ const storesConfig: StoresConfig = {
 /** The tenant directory reads Postgres lazily; every statement here names its organisation. */
 const DATABASE = { DATABASE_URL: "postgresql://langwatch@database.invalid:5432/langwatch" };
 const SECRET = "s3cret-value";
+/** Never opened: the password file is read only beside the shared system URL. */
+const PASSWORD_FILE = "/run/secrets/clickhouse-system-password-path";
 
 /** One fake ClickHouse answering every user; it records who sent what, never a password. */
 let server: Server;
@@ -241,7 +243,11 @@ beforeEach(() => {
 const urlAs = (user: string) => `http://${user}:${SECRET}@${base}`;
 
 async function withStores<T>(
-  options: { role: "api" | "worker" | "tasks"; environment: Record<string, string> },
+  options: {
+    role: "api" | "worker" | "tasks";
+    environment: Record<string, string>;
+    passwordFile?: string;
+  },
   use: (members: Awaited<ReturnType<typeof openStores>>["members"]) => Promise<T>,
 ): Promise<T> {
   const resolver = SecretsResolver.over(
@@ -250,7 +256,7 @@ async function withStores<T>(
   const { members } = await openStores({
     name: "api-credentials-test",
     role: options.role,
-    config: storesConfig,
+    config: { ...storesConfig, clickhousePasswordFile: options.passwordFile },
     secrets: resolver.scopeTo(storesOwner.name, Object.values(storesOwner.secrets)),
     pipelines:
       options.role === "worker"
@@ -335,16 +341,21 @@ describe("given an api given the system credential beside the reader and the wri
             CLICKHOUSE_URL__eu__org_1: urlAs("system_eu"),
             CLICKHOUSE_URL__broken__org_2: "not a url",
           },
+          passwordFile: PASSWORD_FILE,
         },
         () => Promise.resolve(),
       );
 
       const [warning] = credentialWarnings();
       expect(warning?.fields).toEqual({
-        variables: ["CLICKHOUSE_URL__eu__org_1", "CLICKHOUSE_URL__broken__org_2"],
+        variables: [
+          "CLICKHOUSE_PASSWORD_FILE",
+          "CLICKHOUSE_URL__eu__org_1",
+          "CLICKHOUSE_URL__broken__org_2",
+        ],
       });
       const logged = JSON.stringify(warnings);
-      for (const leaked of [SECRET, "system_eu", base, "not a url"]) {
+      for (const leaked of [SECRET, "system_eu", base, "not a url", PASSWORD_FILE]) {
         expect(logged).not.toContain(leaked);
       }
     });

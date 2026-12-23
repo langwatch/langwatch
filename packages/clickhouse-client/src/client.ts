@@ -847,8 +847,8 @@ export class ClickHouseQueryClient {
 
   /**
    * The identity a statement leaves on (ADR-272). A raw tenant read goes as the reader with the
-   * tenant set computed here; a built one keeps its own. With no reader, a raw read keeps the one
-   * credential and sends no setting, as before the reader.
+   * tenant set computed here; a built one keeps its own. With no reader, a raw or built read keeps
+   * the one credential and sends no setting, as before the reader.
    */
   private sendingOf({
     operation,
@@ -873,9 +873,11 @@ export class ClickHouseQueryClient {
     }
     if (origin === "built") {
       refuseBuiltTenantSettingMismatch({ request });
+      if (this.readerDriver !== undefined) return { driver: this.readerDriver, request };
+      const { [TENANT_IDS_SETTING]: _sentOnlyToTheReader, ...settings } = request.settings ?? {};
       return {
-        driver: this.readerDriver ?? this.systemFor({ operation, table: request.table }),
-        request,
+        driver: this.systemFor({ operation, table: request.table }),
+        request: { ...request, settings },
       };
     }
     const tenants = tenantSettingOf({ request });
@@ -977,7 +979,6 @@ function settingsWithinExpiry({
   return { ...settings, max_execution_time: limit };
 }
 
-/** The last check before a statement leaves: an unexpanded marker never reaches the server. */
 /** Every table a metadata statement's text names is on the allow-list, whoever built it. */
 function refuseMetadataOutsideAllowList({ sql }: { sql: string }): void {
   const allowed: ReadonlySet<string> = new Set(SERVER_METADATA_TABLES);
@@ -1003,6 +1004,7 @@ export class MetadataTableRefusedError extends Error {
 
 const METADATA_TABLE_REFERENCE = /\b(?:FROM|JOIN)\s+`?([\w.]+)`?/gi;
 
+/** The last check before a statement leaves: an unexpanded marker never reaches the server. */
 function refuseUnexpandedIdBound({ request }: { request: QueryRequest }): void {
   if (hasIdBound(request)) throw new StatementScopeError({ kind: "unexpanded-id-bound" });
 }

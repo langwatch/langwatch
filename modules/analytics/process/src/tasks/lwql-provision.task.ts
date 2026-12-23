@@ -1107,9 +1107,13 @@ export interface AppReaderTarget {
   readonly mode: LwqlAccessModelMode;
 }
 
+/** Why a server is left out, so the log says what really happens there. */
+type UnprovisionedReason = "reader-missing" | "writer-missing" | "switch-unreadable" | "conflict";
+
 interface UnprovisionedAppReader {
   readonly target: string;
   readonly variable: string;
+  readonly reason: UnprovisionedReason;
 }
 
 export interface AppReaderWalk {
@@ -1121,6 +1125,8 @@ export interface AppReaderWalk {
 interface AppReaderCandidate {
   readonly target: AppReaderTarget;
   readonly variable: string;
+  /** The admin URL's variable, which names the server and the database. */
+  readonly serverVariable: string;
   readonly enforceVariable: string;
   readonly writerVariable: string;
 }
@@ -1211,7 +1217,7 @@ function writerOf({
   const writerPassword = passwordOf(url);
   return writerPassword
     ? { writerPassword, unprovisioned: [] }
-    : { unprovisioned: [{ target, variable }] };
+    : { unprovisioned: [{ target, variable, reason: "writer-missing" }] };
 }
 
 function sharedReader({ source }: { source: Readonly<Record<string, string | undefined>> }): {
@@ -1221,20 +1227,35 @@ function sharedReader({ source }: { source: Readonly<Record<string, string | und
   if (!source.CLICKHOUSE_READER_URL) {
     // The writer is provisioned beside the reader, never alone (ADR-272 Decided 12, 14).
     const unprovisioned = source.CLICKHOUSE_WRITER_URL
-      ? [{ target: SHARED_APP_READER_TARGET, variable: "CLICKHOUSE_READER_URL" }]
+      ? [
+          {
+            target: SHARED_APP_READER_TARGET,
+            variable: "CLICKHOUSE_READER_URL",
+            reason: "reader-missing" as const,
+          },
+        ]
       : [];
     return { candidates: [], unprovisioned };
   }
   const readerPassword = passwordOf(source.CLICKHOUSE_READER_URL);
   if (!source.CLICKHOUSE_URL || !readerPassword) {
     const variable = source.CLICKHOUSE_URL ? "CLICKHOUSE_READER_URL" : "CLICKHOUSE_URL";
-    return { candidates: [], unprovisioned: [{ target: SHARED_APP_READER_TARGET, variable }] };
+    return {
+      candidates: [],
+      unprovisioned: [{ target: SHARED_APP_READER_TARGET, variable, reason: "reader-missing" }],
+    };
   }
   const tenancySwitch = tenancySwitchOf(source[TENANCY_ENFORCE_VARIABLE]);
   if (tenancySwitch === "unreadable") {
     return {
       candidates: [],
-      unprovisioned: [{ target: SHARED_APP_READER_TARGET, variable: TENANCY_ENFORCE_VARIABLE }],
+      unprovisioned: [
+        {
+          target: SHARED_APP_READER_TARGET,
+          variable: TENANCY_ENFORCE_VARIABLE,
+          reason: "switch-unreadable",
+        },
+      ],
     };
   }
   const enforcingPassword = passwordOf(source.CLICKHOUSE_ENFORCING_READER_URL);
@@ -1255,7 +1276,15 @@ function sharedReader({ source }: { source: Readonly<Record<string, string | und
   };
   const variable = "CLICKHOUSE_READER_URL";
   return {
-    candidates: [{ target, variable, enforceVariable: TENANCY_ENFORCE_VARIABLE, writerVariable }],
+    candidates: [
+      {
+        target,
+        variable,
+        serverVariable: "CLICKHOUSE_URL",
+        enforceVariable: TENANCY_ENFORCE_VARIABLE,
+        writerVariable,
+      },
+    ],
     unprovisioned: writer.unprovisioned,
   };
 }
@@ -1280,13 +1309,23 @@ function routedReaders({
     const variable = variableOf({ prefix: READER_ROUTE_PREFIX, organizationId, label });
     const readerPassword = passwordOf(reader.get(organizationId)?.url);
     const unreadable = enforce.unreadable.get(organizationId);
-    if (!readerPassword) unprovisioned.push({ target: organizationId, variable });
-    else if (unreadable) unprovisioned.push({ target: organizationId, variable: unreadable });
-    else {
+    if (!readerPassword) {
+      unprovisioned.push({ target: organizationId, variable, reason: "reader-missing" });
+    } else if (unreadable) {
+      unprovisioned.push({
+        target: organizationId,
+        variable: unreadable,
+        reason: "switch-unreadable",
+      });
+    } else {
       const writerVariable = variableOf({ prefix: WRITER_ROUTE_PREFIX, organizationId, label });
       const writerPassword = passwordOf(writer.get(organizationId)?.url);
       if (writerHeld && !writerPassword) {
-        unprovisioned.push({ target: organizationId, variable: writerVariable });
+        unprovisioned.push({
+          target: organizationId,
+          variable: writerVariable,
+          reason: "writer-missing",
+        });
       }
       const target: AppReaderTarget = {
         target: organizationId,
@@ -1301,30 +1340,65 @@ function routedReaders({
         organizationId,
         label,
       });
-      candidates.push({ target, variable, enforceVariable, writerVariable });
+      const serverVariable = variableOf({ prefix: SYSTEM_ROUTE_PREFIX, organizationId, label });
+      candidates.push({ target, variable, serverVariable, enforceVariable, writerVariable });
     }
   }
   for (const [organizationId, { label }] of new Map([...writer, ...reader])) {
     if (system.has(organizationId)) continue;
     const variable = variableOf({ prefix: SYSTEM_ROUTE_PREFIX, organizationId, label });
-    unprovisioned.push({ target: organizationId, variable });
+    unprovisioned.push({ target: organizationId, variable, reason: "reader-missing" });
   }
   return { candidates, unprovisioned };
 }
 
-/** One server holds one reader and one profile: a second password or switch would replace them. */
+/** The server an admin URL reaches (protocol, host and port) and the database it names. */
+function serverOf(adminUrl: string): { server: string; database: string } {
+  try {
+    const url = new URL(adminUrl);
+    return { server: `${url.protocol}//${url.host}`, database: url.pathname.replace(/^\//, "") };
+  } catch {
+    return { server: adminUrl, database: "" };
+  }
+}
+
+/** The variables on which a second route differs from the one holding its server's reader. */
+function differingVariables({
+  held,
+  candidate,
+}: {
+  held: AppReaderTarget;
+  candidate: AppReaderCandidate;
+}): string[] {
+  const { target } = candidate;
+  return [
+    [
+      serverOf(held.adminUrl).database !== serverOf(target.adminUrl).database,
+      candidate.serverVariable,
+    ] as const,
+    [held.readerPassword !== target.readerPassword, candidate.variable] as const,
+    [held.enforce !== target.enforce, candidate.enforceVariable] as const,
+    [held.writerPassword !== target.writerPassword, candidate.writerVariable] as const,
+  ].flatMap(([differs, variable]) => (differs ? [variable] : []));
+}
+
+/**
+ * One server holds one reader and one profile, and its grant replaces every earlier one: a
+ * second database, password or switch on that server would take the first one's away.
+ */
 function onePerServer(candidates: readonly AppReaderCandidate[]): AppReaderWalk {
   const targets: AppReaderTarget[] = [];
   const unprovisioned: UnprovisionedAppReader[] = [];
-  for (const { target, variable, enforceVariable, writerVariable } of candidates) {
-    const held = targets.find((other) => other.adminUrl === target.adminUrl);
-    if (!held) targets.push(target);
-    else if (held.readerPassword !== target.readerPassword) {
-      unprovisioned.push({ target: target.target, variable });
-    } else if (held.enforce !== target.enforce) {
-      unprovisioned.push({ target: target.target, variable: enforceVariable });
-    } else if (held.writerPassword !== target.writerPassword) {
-      unprovisioned.push({ target: target.target, variable: writerVariable });
+  for (const candidate of candidates) {
+    const { server } = serverOf(candidate.target.adminUrl);
+    const held = targets.find((other) => serverOf(other.adminUrl).server === server);
+    if (!held) {
+      targets.push(candidate.target);
+      continue;
+    }
+    const [variable] = differingVariables({ held, candidate });
+    if (variable !== undefined) {
+      unprovisioned.push({ target: candidate.target.target, variable, reason: "conflict" });
     }
   }
   return { targets, unprovisioned };
@@ -1332,7 +1406,7 @@ function onePerServer(candidates: readonly AppReaderCandidate[]): AppReaderWalk 
 
 /**
  * Every server the router knows, as goose walks them: the shared one and each private route,
- * once per admin URL, the writer beside each reader. A process holding neither a reader nor a
+ * once per server, the writer beside each reader. A process holding neither a reader nor a
  * writer walks none, so its upgrade is unchanged.
  */
 export function planAppReaderWalk({
@@ -1438,10 +1512,30 @@ async function convergeAppReaderTarget({
   );
 }
 
+const UNPROVISIONED_MESSAGES: Record<Exclude<UnprovisionedReason, "switch-unreadable">, string> = {
+  "reader-missing":
+    "app reader not provisioned on this server; its reader reads are refused by name until the variable is set and the upgrade runs again",
+  "writer-missing":
+    "app writer not provisioned on this server; its reader is provisioned and reads work, but the api's inserts there are refused by name until the variable is set and the upgrade runs again",
+  conflict:
+    "app reader on this server already belongs to another route, which differs in the named variable; this route is not provisioned, so its reader reads fail or follow the other route's reader until the variable matches",
+};
+
+function logUnprovisioned(entry: UnprovisionedAppReader): void {
+  if (entry.reason === "switch-unreadable") {
+    logger.error(
+      entry,
+      "enforce switch is neither true nor false; nothing is provisioned on this server, a reader provisioned earlier keeps its old switch, and the upgrade fails until the variable is fixed",
+    );
+    return;
+  }
+  logger.warn(entry, UNPROVISIONED_MESSAGES[entry.reason]);
+}
+
 /**
  * Provisions the app reader on every server the walk finds and never throws; returns the servers
- * it failed on. A server it cannot reach by configuration is named with the variable to set: the
- * client refuses that organisation's reader reads by the same name (clickhouse-identities.ts).
+ * it failed on, an unreadable enforce switch included. A server it cannot reach by configuration
+ * is named with the variable to set and why (clickhouse-identities.ts refuses by the same name).
  */
 export async function convergeAppReaders({
   source,
@@ -1451,13 +1545,11 @@ export async function convergeAppReaders({
   open?: (url: string) => LangWatchQLProvisioningRepository;
 }): Promise<readonly string[]> {
   const walk = planAppReaderWalk({ source });
-  for (const { target, variable } of walk.unprovisioned) {
-    logger.warn(
-      { target, variable },
-      "app reader not provisioned on this server; its reader reads are refused by name until the variable is set and the upgrade runs again",
-    );
-  }
   const failed: string[] = [];
+  for (const { target, variable, reason } of walk.unprovisioned) {
+    if (reason === "switch-unreadable") failed.push(target);
+    logUnprovisioned({ target, variable, reason });
+  }
   for (const target of walk.targets) {
     try {
       await convergeAppReaderTarget({ target, source, open });

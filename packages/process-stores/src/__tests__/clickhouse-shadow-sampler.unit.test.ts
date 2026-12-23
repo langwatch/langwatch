@@ -125,6 +125,38 @@ describe("given the stores' ClickHouse member with a reader credential", () => {
     });
   });
 
+  describe("when a sampled read aggregates", () => {
+    /** @scenario "A sampled aggregate read is counted as not comparable, never as agreeing" */
+    it("re-runs nothing and counts it as not comparable by table", async () => {
+      const member = buildClickHouse({
+        config: {
+          url: system.url,
+          readerUrl: reader.url,
+          enforcingReaderUrl: enforcing.url,
+          shadowSampleRate: 1,
+        },
+        directory: { organizationForTenant: () => Promise.resolve("org_shared") },
+      });
+      try {
+        await member.value.query({
+          ...READ,
+          sql: "SELECT count() AS n FROM trace_summaries WHERE TenantId = {tenantId:String}",
+        });
+        await vi.waitFor(() =>
+          expect(metrics.recorded).toContainEqual({
+            instrument: "clickhouse_shadow_not_comparable_total",
+            value: 1,
+            attributes: { table: "trace_summaries" },
+          }),
+        );
+      } finally {
+        await member.close?.();
+      }
+
+      expect(enforcing.received).toEqual([]);
+    });
+  });
+
   describe("when the sample rate is 0", () => {
     /** @scenario "The shadow sampler is off unless a rate and the enforcing reader are configured" */
     it("sends nothing to the enforcing reader", async () => {

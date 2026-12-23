@@ -25,6 +25,7 @@ import type { TraceApi } from "@langwatch/trace-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AnalyticsSessionsRepository } from "../../repositories/analytics-sessions.repository.ts";
+import { LWQL_ACCESS_MODEL_ANSWER_TTL_MS } from "../../repositories/langwatch-ql-access-model-answer.repository.ts";
 import type { ClickHouseAdminStatements } from "../../repositories/langwatch-ql-provisioning.repository.ts";
 import { MemoryAnalyticsRepositories } from "../../repositories/memory/memory.analytics.repositories.ts";
 import { MemoryLangWatchQLPlacementRepository } from "../../repositories/memory/memory.langwatch-ql-placement.repository.ts";
@@ -122,11 +123,16 @@ async function appOver({
     Promise.reject(new Error("a tenant's routed client was asked for")),
   );
   const memory = MemoryAnalyticsRepositories.create();
-  await memory.lwqlAccessModelAnswer.recordAnswer({ origin: TARGET_ORIGIN, answer: "provisioned" });
+  await memory.lwqlAccessModelAnswer.recordAnswer({
+    origin: TARGET_ORIGIN,
+    answer: "provisioned",
+    ttlMs: LWQL_ACCESS_MODEL_ANSWER_TTL_MS,
+  });
   if (routedAnswer) {
     await memory.lwqlAccessModelAnswer.recordAnswer({
       origin: `private:${ROUTED_ORIGIN}:${ROUTED}:postgres`,
       answer: routedAnswer,
+      ttlMs: LWQL_ACCESS_MODEL_ANSWER_TTL_MS,
     });
   }
   const app = await AnalyticsModule.create({

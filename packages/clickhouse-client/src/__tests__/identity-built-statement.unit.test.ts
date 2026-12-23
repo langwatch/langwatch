@@ -100,6 +100,19 @@ describe("ClickHouseQueryClient.read() of a built statement", () => {
       expect(reader.sent[0]?.settings?.[TENANT_IDS_SETTING]).toBe("project_a,project_b");
     });
 
+    /** @scenario "A built reader statement in a process with no reader credential sends no tenant setting" */
+    it("sends it on the one credential without the tenant setting when no reader is held", async () => {
+      const system = recordingDriver();
+      const client = new ClickHouseQueryClient({ driver: system, tenantGuard: new TenantGuard() });
+      const statement = setRead();
+
+      await client.read({ statement, table: "trace_summaries" });
+
+      expect(system.sent).toHaveLength(1);
+      expect(system.sent[0]).toMatchObject({ sql: statement.sql, tenantIds: statement.tenantIds });
+      expect(system.sent[0]?.settings).not.toHaveProperty(TENANT_IDS_SETTING);
+    });
+
     /** @scenario "A built statement whose tenant setting is not its tenant set is refused" */
     it.each([
       ["a wider tenant setting", "project_a,project_b,project_c"],
