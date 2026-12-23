@@ -34,8 +34,8 @@ class PostApiEvaluationsByEvaluatorBySubpathEvaluateBody:
             the evaluator's settings. Anything omitted falls back to the saved evaluator or monitor, then to the evaluator's
             own defaults.
         as_guardrail (bool | None | Unset): Evaluate as a guardrail: a skipped or failed evaluation answers `passed`
-            rather than an error, so a caller can gate on one field. The /api/guardrails path sets this for you. Default:
-            False.
+            rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`. The
+            /api/guardrails path sets this for you. Default: False.
     """
 
     data: PostApiEvaluationsByEvaluatorBySubpathEvaluateBodyData
