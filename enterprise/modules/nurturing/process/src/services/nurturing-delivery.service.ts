@@ -13,7 +13,6 @@ import type { PostHogChannel } from "../channels/posthog.channel.ts";
 import type { NurturingClaimRepository } from "../repositories/nurturing-claim.repository.ts";
 import type { NurturingErasedUserRepository } from "../repositories/nurturing-erased-user.repository.ts";
 import type { NurturingOrganizationMemberRepository } from "../repositories/nurturing-organization-member.repository.ts";
-import { fire as fireActivity } from "../rules/nurturing-activity-tracking-service.rules.ts";
 import { isClaimedSignal } from "../rules/nurturing-claimed-calls.rules.ts";
 import { selfHostedTraits, unixSecondsOf } from "../rules/nurturing-customer-io-timestamp.rules.ts";
 import { pickCustomerIoDebounce } from "../rules/nurturing-delivery-debounce.rules.ts";
@@ -362,9 +361,6 @@ export class NurturingDeliveryService {
           ...signal,
           callsFor: (traces) => fireSsoAutoAdded({ signal, traces }),
         });
-      case "session_started":
-      case "session_renewed":
-        return this.sendCustomerIoCalls(fireActivity(signal));
       case "integration_method_chosen":
         return this.sendCustomerIoCalls(
           fireIntegrationMethod({
