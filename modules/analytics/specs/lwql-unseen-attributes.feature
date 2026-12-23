@@ -28,6 +28,7 @@ Feature: Missing attribute keys that empty a stored statement
   Scenario: A key whose absence empties nothing is not answered
     Given a statement that only excludes a key, falls back from it, or shows it beside another output
     Or one that reads it in an OR, a NOT, a HAVING, a join, a CTE or a UNION
+    Or one whose condition on the key some parameter value can meet or switch off
     When the unseen attributes are asked for
     Then none is answered, though no row carries the key
 

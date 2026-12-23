@@ -497,9 +497,11 @@ board that may read more than the run's own project, by its Data from or its hom
 the check files only what is wrong with a query's own text, since its queries run in the run's
 project and that project's data says nothing of the board's. A
 query that could call a judge model, or that takes a value with no default, is not run. One
-with parameters runs with their defaults, which the widget's code may never pass, so it too
-files only what is wrong with its own text. The check runs one query at a time and reads for
-at most a minute. It counts against its own limit of 30 queries a minute for each project
+with parameters runs with their defaults, which the widget's code may never pass. So a failure
+that a value can cause, one raised as the query runs, files nothing for it, and its empty
+result counts only when a missing attribute empties that same query; otherwise its widget gets
+no card for being empty. The check runs one query at a time and reads for at most a minute.
+It counts against its own limit of 30 queries a minute for each project
 (`rateBudget: "insight_board_check"`), apart from the one Langy and members share, and stops
 at the first refusal for it. Each card has a key that starts with
 `board-check:`, which no key of Langy's can. A problem is not filed while its card is open,

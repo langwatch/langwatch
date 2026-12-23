@@ -430,6 +430,23 @@ describe("given a query that fails with its parameters' default values", () => {
   });
 
   /** @scenario "A query that fails with a default value is no broken widget" */
+  it.each([
+    [
+      "not-allowed",
+      new Refusal("lwql_not_permitted", "refused", {
+        httpStatus: 400,
+        meta: { violations: [{ code: "FUNCTION_NOT_ALLOWED" }] },
+      }),
+    ],
+    ["name-taken", refusal("lwql_view_shadowed")],
+  ])("still files what no value can cause: %s", async (reason, failure) => {
+    const { check, filed } = harness({ failures: { "SELECT one": failure } });
+
+    expect(await check({ widgets: [widget("one", [withDefault])] })).toBe(1);
+    expect(filed).toMatchObject([{ findingKey: `board-check:widget:one:${reason}` }]);
+  });
+
+  /** @scenario "A query that fails with a default value is no broken widget" */
   it("still files a query with no parameters that failed as it ran", async () => {
     const { check, filed } = harness({ failures: BROKEN_ONE });
 
@@ -468,6 +485,42 @@ describe("given a widget whose every query came back empty, on a project with tr
 
     expect(filed).toHaveLength(1);
     expect(filed[0]?.body).toContain('the attributes "user.plan" and "user.team",');
+  });
+
+  describe("when a query ran on its parameters' default values", () => {
+    const onDefault = (sql: string) => ({
+      sql,
+      parameters: [{ name: "user", type: "string" as const, default: "" }],
+    });
+
+    /** @scenario "A query that is empty with a default value does not prove its widget empty" */
+    it.each([
+      ["first", [onDefault("SELECT more"), { sql: "SELECT one" }]],
+      ["last", [{ sql: "SELECT one" }, onDefault("SELECT more")]],
+    ])("files nothing when only its default explains it, asked %s", async (_at, queries) => {
+      const { check, ran, filed } = harness({ unseen: UNSEEN_ONE });
+
+      expect(await check({ widgets: [widget("one", queries)] })).toBe(0);
+      expect(ran).toHaveLength(2);
+      expect(filed).toEqual([]);
+    });
+
+    /** @scenario "A query that is empty with a default value does not prove its widget empty" */
+    it("still files when a missing attribute empties that query itself", async () => {
+      const { check, filed } = harness({ unseen: UNSEEN_ONE });
+
+      expect(await check({ widgets: [widget("one", [onDefault("SELECT one")])] })).toBe(1);
+      expect(filed).toMatchObject([{ findingKey: "board-check:widget:one:missing-attribute" }]);
+    });
+
+    /** @scenario "A query that is empty with a default value does not prove its widget empty" */
+    it("still files beside an empty query with no parameters", async () => {
+      const { check, filed } = harness({ unseen: UNSEEN_ONE });
+      const queries = [onDefault("SELECT one"), { sql: "SELECT more" }];
+
+      expect(await check({ widgets: [widget("one", queries)] })).toBe(1);
+      expect(filed).toHaveLength(1);
+    });
   });
 
   /** @scenario "An empty widget alone gets no card" */

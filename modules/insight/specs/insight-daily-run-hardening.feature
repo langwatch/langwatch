@@ -131,8 +131,15 @@ Feature: The daily insights run before a wider rollout
       Given a widget query with a parameter, which the check runs with its default value
       When it fails as it runs
       Then no card is filed for it, since the widget may always pass another value
-      And one whose own text is wrong, such as an unknown column, still gets its card
+      And one that fails for a reason no value can cause, such as an unknown column or a forbidden function, still gets its card
       And a query with no parameters that fails as it runs still gets its card
+
+    @unit
+    Scenario: A query that is empty with a default value does not prove its widget empty
+      Given a widget whose every query came back empty, one of them run with a parameter's default value
+      When no missing attribute is enough by itself to empty that one
+      Then no card is filed for the widget, whatever its other queries lack
+      And when a missing attribute empties that one whatever value is passed, the widget still gets its card
 
     @unit
     Scenario: The check takes nothing from the limit Langy and members share

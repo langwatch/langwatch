@@ -239,6 +239,41 @@ describe("LangWatchQLUnseenAttributesService", () => {
     });
   });
 
+  describe("when a parameter's value decides a condition on a key no row carries", () => {
+    /** @scenario "A key whose absence empties nothing is not answered" */
+    it.each([
+      ["{x:String} = Attributes['gone']"],
+      ["Attributes['gone'] != {x:String}"],
+      ["Attributes['gone'] LIKE {x:String}"],
+      ["Attributes['gone'] IN ('x', {x:String})"],
+      ["{x:String} = '' OR Attributes['gone'] = {x:String}"],
+      ["{x:String} = '' OR Attributes['gone'] = 'x'"],
+      ["ContainsErrorStatus AND ({x:String} = '' OR Attributes['gone'] = 'x')"],
+      ["NOT ({x:String} != '' AND Attributes['gone'] = 'x')"],
+      ["if({x:String} = '', 1, Attributes['gone'] = 'x')"],
+      ["multiIf({x:String} = '', 1, Attributes['gone'] = 'x', 1, 0)"],
+    ])("answers nothing, and reads nothing, for %s", async (condition) => {
+      const { asked, unseenIn } = project();
+
+      for (const sql of [
+        `SELECT count() FROM traces WHERE ${condition}`,
+        `SELECT countIf(${condition}) FROM traces`,
+      ]) {
+        await expect(unseenIn(sql)).resolves.toEqual([]);
+      }
+      expect(asked).toEqual([]);
+    });
+
+    /** @scenario "A key a filter requires is unseen when no recent row carries it" */
+    it("still answers a key required beside a condition on a parameter", async () => {
+      await expect(
+        project().unseenIn(
+          "SELECT count() FROM traces WHERE UserId = {user:String} AND Attributes['gone'] = 'x'",
+        ),
+      ).resolves.toEqual(["gone"]);
+    });
+  });
+
   describe("when what is shown is built on a key no row carries", () => {
     /** @scenario "A key behind all a statement shows is unseen when no recent row carries it" */
     it.each([

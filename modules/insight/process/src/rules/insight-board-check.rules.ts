@@ -65,8 +65,10 @@ export type BoardCheckCard = Readonly<{
 /**
  * `isFromStatementAlone`: no stored value and no project's settings can raise it, so it is as
  * true of the project a board reads as of the one the check ran the query in.
+ * `mayBeFromValue`: a parameter's value can raise it, so another value may not.
  */
-type QueryFault = WidgetFault & Readonly<{ isFromStatementAlone: boolean }>;
+type QueryFault = WidgetFault &
+  Readonly<{ isFromStatementAlone: boolean; mayBeFromValue?: boolean }>;
 
 /**
  * The failures that are the query's own, so it fails for everyone until someone changes it.
@@ -86,6 +88,7 @@ const FAULTS: Readonly<Record<string, QueryFault>> = {
   lwql_invalid_query: {
     reason: "rejected",
     isFromStatementAlone: false,
+    mayBeFromValue: true,
     words: "Its query fails when it runs.",
   },
   lwql_not_permitted: {
@@ -129,7 +132,12 @@ function oneLine({ text, max }: { text: string; max: number }): string {
 
 /** A failure read: the query's own, with what is wrong, or something else's. */
 type QueryFailure =
-  | Readonly<{ isBroken: true; isFromStatementAlone: boolean; fault: WidgetFault }>
+  | Readonly<{
+      isBroken: true;
+      isFromStatementAlone: boolean;
+      mayBeFromValue: boolean;
+      fault: WidgetFault;
+    }>
   | Readonly<{ isBroken: false }>;
 
 const NOT_THE_QUERY: QueryFailure = { isBroken: false };
@@ -159,14 +167,14 @@ export function readQueryFailure(error: unknown): QueryFailure {
   }
   const known = Object.hasOwn(FAULTS, code) ? FAULTS[code] : undefined;
   if (!known) return NOT_THE_QUERY;
-  const { isFromStatementAlone, ...fault } = known;
+  const { isFromStatementAlone, mayBeFromValue = false, ...fault } = known;
   const field = code === "lwql_unknown_identifier" ? meta?.identifier : undefined;
   if (typeof field !== "string" || field.trim() === "") {
-    return { isBroken: true, isFromStatementAlone, fault };
+    return { isBroken: true, isFromStatementAlone, mayBeFromValue, fault };
   }
   const name = oneLine({ text: field, max: MAX_FIELD_NAME_LENGTH });
   const words = `Its query asks for a field named "${name}", which does not exist.`;
-  return { isBroken: true, isFromStatementAlone, fault: { ...fault, words } };
+  return { isBroken: true, isFromStatementAlone, mayBeFromValue, fault: { ...fault, words } };
 }
 
 /** The fault of an empty widget that reads attributes no trace has had; `keys` is never empty. */

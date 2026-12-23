@@ -119,6 +119,11 @@ function namesAnotherProject({
   );
 }
 
+/** Whether the check runs a query on default values, which the widget's code may never pass. */
+function runsOnDefaults({ parameters }: RunWidgetQuery): boolean {
+  return parameters !== undefined && parameters.length > 0;
+}
+
 export class InsightBoardCheckService {
   private constructor(private readonly members: InsightBoardCheckMembers) {}
 
@@ -270,10 +275,13 @@ export class InsightBoardCheckService {
     });
     const unseen = new Set<string>();
     try {
-      for (const { sql } of queries) {
+      for (const query of queries) {
+        const { sql } = query;
         const keys = await deadline.within(
           this.members.analytics.findLangWatchQLUnseenAttributes({ projectId, sql, since }),
         );
+        // Only its default may have emptied it: with another value it may show data.
+        if (keys.length === 0 && runsOnDefaults(query)) return "fine";
         for (const key of keys) unseen.add(key);
       }
     } catch (error) {
@@ -323,12 +331,11 @@ export class InsightBoardCheckService {
       return isEmptyResult(result) ? "empty" : "answered";
     } catch (error) {
       const failure = readQueryFailure(error);
-      // It ran in the run's project, with default values the widget's own code may never pass:
-      // on a board that reads elsewhere, or with such a value, only the text proves anything.
-      const hasDefaults = Object.keys(defaults.params).length > 0;
-      const isRunProof = gate.readsOwnProjectOnly && !hasDefaults;
-      if (failure.isBroken && (isRunProof || failure.isFromStatementAlone)) {
-        return failure.fault;
+      if (failure.isBroken) {
+        // It ran in the run's project: of a board that reads elsewhere only the text is proof.
+        const holdsForBoard = gate.readsOwnProjectOnly || failure.isFromStatementAlone;
+        const isDefaultsDoing = failure.mayBeFromValue && runsOnDefaults(query);
+        if (holdsForBoard && !isDefaultsDoing) return failure.fault;
       }
       const { projectId, runId } = run;
       logger.warn({ error, projectId, runId, widgetId }, "could not check a widget's query");
