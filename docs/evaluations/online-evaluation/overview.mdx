@@ -64,6 +64,8 @@ If the spend cannot be read, the last amount read decides. If it was never read,
 
 An evaluation with an expensive judge and a lot of traffic can go further over than one with a cheap judge.
 
+The cap counts each judge call at the cost the evaluation shows for it: your own price for the model from **Settings > Model Costs** when one matches and the call runs on your own provider credentials, otherwise LangWatch's price list. A judge model with no price in either counts as nothing, so the cap cannot stop it. The editor says so under the cap; add a [custom model cost](/integration/python/tutorials/tracking-llm-costs#custom-model-costs) for the model to have it counted.
+
 Organization, team and project [budgets](/ai-gateway/budgets#online-evaluations) that block stop online evaluations the same way, with the reason `budget_exceeded`. [Guardrails](/evaluations/guardrails/overview) are charged to budgets and are never stopped by a cap or a budget. Built-in checks that call no model, such as a format or exact match check, have no cost and are never stopped either.
 
 When the evaluator is a workflow, the cap counts the calls of its LLM nodes. Calls made by the evaluator nodes and nested workflows inside it count toward budgets, not toward the cap.

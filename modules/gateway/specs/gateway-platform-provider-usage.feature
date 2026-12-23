@@ -111,3 +111,10 @@ Feature: Platform calls on stored provider credentials land on the spend ledger
     Then the provider tokens land on the ledger as instant_eval_decision_model spend
     And the Instant Evals customer price stays zero
     And a ledger refusal is logged and keeps the verdict, and a write that throws is handed to the worker to retry (modules/instant-eval-judge/specs/instant-eval-judge-own-model-spend.feature)
+
+  @unit @regression
+  Scenario: A platform call carrying the project's own price is written at that price
+    Given a platform call whose usage carries the project's price for its model
+    When it lands on the ledger
+    Then its row costs that price under the rate version it names, not the catalogue's
+    And a call with no project price is still rated from the catalogue

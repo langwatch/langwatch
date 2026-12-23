@@ -22,10 +22,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { createModelProviderTestProjects } from "../../app/__tests__/model-provider.fixture.ts";
+import { MemoryModelProviderSpendChannel } from "../../channels/memory/memory.model-provider-spend.channel.ts";
 import { askedToolInstruction } from "../../rules/judge-verdict-wire.rules.ts";
 import { AiCallFailureService } from "../ai-call-failure.service.ts";
 import { ModelProviderExecutionHandleService } from "../model-provider-execution-handle.service.ts";
 import { ModelProviderJudgeStructuredService } from "../model-provider-judge-structured.service.ts";
+import { ModelProviderPlatformSpendHandOffService } from "../model-provider-platform-spend-hand-off.service.ts";
+import { ModelProviderUsageMeteringService } from "../model-provider-usage-metering.service.ts";
 
 const MULTIMODAL_MODEL = "gemini/gemini-2.5-flash";
 const TEXT_ONLY_MODEL = "deepseek/deepseek-chat";
@@ -93,6 +96,8 @@ function harness({
       handle: provider,
       model: input.model ?? model,
       dialect: "chat",
+      // The customer's own account: the handle hands back the rules it was given.
+      projectRates: input.projectRates ?? [],
     }));
   const { logger, lines } = createTestLogger();
   const service = ModelProviderJudgeStructuredService.create({
@@ -955,5 +960,84 @@ describe("ModelProviderJudgeStructuredService prompt caching", () => {
     expect(answer.costUsd).toBeCloseTo(expected, 10);
     const shortWrite = rate?.cacheCreationCostPerToken ?? 0;
     expect(fiveMinutes.costUsd).toBeCloseTo(expected - 1_000 * (hourWrite - shortWrite), 10);
+  });
+});
+
+describe("given the project's own cost rule for a judge model the catalogue does not list (10986)", () => {
+  const ownRule: ModelCost = {
+    id: "cost_acme",
+    organizationId: "organization_1",
+    scopeType: "PROJECT",
+    scopeId: "project_1",
+    model: UNPRICED_MODEL,
+    regex: "^acme/in-house-judge$",
+    inputCostPerToken: 3.5e-6,
+    outputCostPerToken: 1e-5,
+    cacheReadCostPerToken: 1e-6,
+    cacheCreationCostPerToken: null,
+    cacheCreation1hCostPerToken: null,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+  };
+
+  /** The judge over a handle metered to a memory ledger; `isOwnAccount` is the handle's answer. */
+  function meteredJudge({ isOwnAccount }: { isOwnAccount: boolean }) {
+    const ledger = MemoryModelProviderSpendChannel.create();
+    const metering = ModelProviderUsageMeteringService.create({
+      spend: ledger,
+      handOff: ModelProviderPlatformSpendHandOffService.create(),
+    });
+    const execution = ModelProviderExecutionHandleService.create({
+      modelProviders: createApiFixture<ModelProviderApi>(),
+      projects: createApiFixture<ProjectApi>(),
+      executionProxyBaseUrl: "https://nlp.example.test/go/proxy/v1",
+    });
+    vi.spyOn(execution, "resolveWithModel").mockImplementation(async (input) => {
+      const projectRates = isOwnAccount ? (input.projectRates ?? []) : [];
+      const provider = answering(JSON.stringify({ reasoning: "Polite.", verdict: true }));
+      return {
+        handle: metering.metered(provider, {
+          projectId: input.projectId,
+          model: UNPRICED_MODEL,
+          modelProviderId: "mp_acme",
+          featureKey: input.featureKey ?? "",
+          projectRates,
+        }),
+        model: UNPRICED_MODEL,
+        dialect: "chat",
+        projectRates,
+      };
+    });
+    const service = ModelProviderJudgeStructuredService.create({
+      execution,
+      aiCallFailures: AiCallFailureService.create(),
+      costRules: createApiFixture<ModelProviderApi>({ listCosts: async () => [ownRule] }),
+    });
+    return { judge: service.judge.bind(service), ledger };
+  }
+
+  /** @scenario A judge call priced by the project's own cost rule is charged to the ledger at that price */
+  it("charges the spend row the run's cost, to the nano-dollar", async () => {
+    const { judge, ledger } = meteredJudge({ isOwnAccount: true });
+
+    const answer = await judge({ ...request, model: UNPRICED_MODEL });
+
+    // 1,000 x 3.5e-6 + 200 x 1e-6 + 80 x 1e-5 = 0.0045 USD.
+    expect(answer.costUsd).toBeCloseTo(0.0045, 12);
+    expect(ledger.recorded).toHaveLength(1);
+    expect(ledger.recorded[0]?.projectPrice).toEqual({
+      costNanoUsd: Math.round((answer.costUsd ?? 0) * 1_000_000_000),
+      rateVersion: "project-cost-rule",
+    });
+  });
+
+  /** @scenario A judge call on a provider LangWatch supplies keeps the catalogue price */
+  it("prices neither the run nor the row by the rule when the provider is LangWatch's", async () => {
+    const { judge, ledger } = meteredJudge({ isOwnAccount: false });
+
+    const answer = await judge({ ...request, model: UNPRICED_MODEL });
+
+    expect(answer.costUsd).toBeNull();
+    expect(ledger.recorded[0]?.projectPrice).toBeUndefined();
   });
 });

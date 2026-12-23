@@ -48,3 +48,11 @@ Feature: A platform call's provider usage reaches the spend ledger even when the
     When the provider answers
     Then the call's answer reaches the caller unchanged, after waiting on the hand-off at most 5 seconds
     And the usage is logged as not written to the ledger, with every figure it carried
+
+  @unit @regression
+  Scenario: A platform call priced by the project's own cost rule carries that price to the ledger
+    Given a platform call on the project's own provider account with the project's cost rules
+    When the provider answers a chat or an embeddings call for a model a project rule matches
+    Then the usage carries the rule's price with the rate version project-cost-rule
+    When no project rule matches the model
+    Then the usage carries no price and the gateway rates it from the catalogue
