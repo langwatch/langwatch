@@ -7,7 +7,12 @@ import {
   type OutdatedModelPin,
 } from "@langwatch/model-provider-contract";
 
-import { findUnpricedModels, pricedUnits } from "./catalog-price-audit.rules.ts";
+import {
+  findUnpricedModels,
+  hasUsableRate,
+  pricedUnits,
+  type UnitChange,
+} from "./catalog-price-audit.rules.ts";
 
 /** One vendor sets these prices, so a big move is as likely a source error as a real change. */
 const HELD_PROVIDERS: ReadonlySet<string> = new Set(["openai", "anthropic", "gemini"]);
@@ -18,21 +23,18 @@ const OPEN_WEIGHT_MODELS: readonly RegExp[] = [/^openai\/gpt-oss/, /^gemini\/gem
 /** A price moves big when it more than doubles or more than halves. */
 const BIG_MOVE_FACTOR = 2;
 
-/** Rows a report section lists before it only counts, so the report fits a pull request body. */
-const MAX_ROWS_PER_SECTION = 40;
-
 type PricingTier = NonNullable<LLMModelPricing["tiers"]>[number];
 
 /** One price field of one model. */
-type PriceField = {
+export type PriceField = {
   modelId: string;
   field: string;
   /** Set for a rate that only applies to prompts above this many tokens. */
   promptTokensAbove?: number;
 };
 
-/** A rate a model that already had a price did not have before this run. */
-export type NewRate = PriceField & { rate: number };
+/** One rate of one model that this run added or took away. */
+export type ModelRate = PriceField & { rate: number };
 
 /** One price field of one model, before and after this run. */
 export type PriceChange = PriceField & {
@@ -52,7 +54,11 @@ export type CatalogUpdate = {
   /** Models the catalog had without a price, a router among them, that got one. */
   nowPriced: string[];
   /** Rates that models with a price gained; taken as they come. */
-  newRates: NewRate[];
+  newRates: ModelRate[];
+  /** Models whose source moved to another billing unit: the old pricing stays, a person decides. */
+  unitChanges: UnitChange[];
+  /** Long prompt rates taken away because litellm, which decides them, no longer has the tier. */
+  droppedTierRates: ModelRate[];
   /** Fields the source dropped or zeroed: the old price stays. */
   kept: PriceChange[];
   /** Big moves not taken: the old price stays. */
@@ -65,6 +71,9 @@ export type CatalogUpdate = {
 
 type PriceChanges = Pick<CatalogUpdate, "kept" | "held" | "moved">;
 
+type SettledPricing = PriceChanges &
+  Pick<CatalogUpdate, "unitChanges" | "droppedTierRates"> & { pricing: LLMModelPricing };
+
 /**
  * The catalog to write: the generated one, minus new models without a price, in the order the
  * previous catalog has. No model that stays loses a price or takes a suspicious move.
@@ -73,32 +82,45 @@ export function settleCatalog({
   previous,
   generated,
   overlay,
+  tiersFromLitellm = new Set(),
 }: {
   previous: Record<string, LLMModelEntry>;
   generated: Record<string, LLMModelEntry>;
   overlay: Record<string, LLMModelEntry>;
+  /** Models whose long prompt tiers litellm decided in this run: a tier it lacks is gone. */
+  tiersFromLitellm?: ReadonlySet<string>;
 }): { models: Record<string, LLMModelEntry>; update: CatalogUpdate } {
   const isNew = (id: string) => !Object.hasOwn(previous, id);
-  const unpriced = new Set(findUnpricedModels(generated).filter(isNew));
+  const hasPrice = (entry: LLMModelEntry | undefined) => hasUsableRate(entry?.pricing);
+  const unpriced = new Set(
+    findUnpricedModels(generated).filter((id) => isNew(id) && !hasPrice(generated[id])),
+  );
   const added = Object.keys(generated)
     .filter((id) => isNew(id) && !unpriced.has(id))
     .toSorted();
 
   const models: Record<string, LLMModelEntry> = {};
   const changes: PriceChanges = { kept: [], held: [], moved: [] };
-  const newRates: NewRate[] = [];
+  const newRates: ModelRate[] = [];
+  const unitChanges: UnitChange[] = [];
+  const droppedTierRates: ModelRate[] = [];
   for (const [modelId, before] of Object.entries(previous)) {
     const after = generated[modelId];
     if (!after) continue;
-    const settled = settlePricing({ entry: after, previous: before.pricing });
+    const settled = settlePricing({
+      entry: after,
+      previous: before.pricing,
+      isTierSetFinal: tiersFromLitellm.has(modelId),
+    });
     models[modelId] = inOrderOf(before, { ...after, pricing: settled.pricing });
     changes.kept.push(...settled.kept);
     changes.held.push(...settled.held);
     changes.moved.push(...settled.moved);
+    unitChanges.push(...settled.unitChanges);
+    droppedTierRates.push(...settled.droppedTierRates);
     newRates.push(...newRatesOf({ modelId, previous: before.pricing, pricing: settled.pricing }));
   }
   for (const id of added) models[id] = generated[id]!;
-  const hasPrice = (entry: LLMModelEntry | undefined) => pricedUnits(entry?.pricing).length > 0;
 
   const merged = { ...models, ...overlay };
   const rates = catalogCostRatesOf(merged);
@@ -117,6 +139,8 @@ export function settleCatalog({
         (id) => !hasPrice(previous[id]) && hasPrice(models[id]),
       ),
       newRates,
+      unitChanges,
+      droppedTierRates,
       ...changes,
       outdatedPins: findOutdatedModelPins({ models: merged }),
     },
@@ -144,26 +168,31 @@ function holdsBigMoves({ id, provider }: LLMModelEntry): boolean {
 function settlePricing({
   entry,
   previous,
+  isTierSetFinal,
 }: {
   entry: LLMModelEntry;
   previous: LLMModelPricing;
-}): PriceChanges & { pricing: LLMModelPricing } {
+  /** The tiers in `entry` are the whole set, so one that is missing was removed on purpose. */
+  isTierSetFinal: boolean;
+}): SettledPricing {
   const changes: PriceChanges = { kept: [], held: [], moved: [] };
   const settle = <Rates extends object>(before: Rates, after: Partial<Rates>, above?: number) =>
     settleRates({ entry, before, after, promptTokensAbove: above, changes });
 
   const { tiers: tiersBefore = [], ...ratesBefore } = previous;
   const { tiers: tiersAfter = [], ...ratesAfter } = entry.pricing;
-  const tiers: PricingTier[] = tiersBefore.map((tier) => {
-    const above = tier.promptTokensAbove;
-    const after = tiersAfter.find((candidate) => candidate.promptTokensAbove === above);
-    return settle(tier, after ?? { promptTokensAbove: above }, above);
-  });
-  tiers.push(
-    ...tiersAfter.filter(
-      (tier) => !tiersBefore.some((before) => before.promptTokensAbove === tier.promptTokensAbove),
-    ),
-  );
+  const isIn = (tiers: PricingTier[], { promptTokensAbove }: PricingTier) =>
+    tiers.some((candidate) => candidate.promptTokensAbove === promptTokensAbove);
+  const dropped = isTierSetFinal ? tiersBefore.filter((tier) => !isIn(tiersAfter, tier)) : [];
+  const tiers: PricingTier[] = tiersBefore
+    .filter((tier) => !dropped.includes(tier))
+    .map((tier) => {
+      const above = tier.promptTokensAbove;
+      const after = tiersAfter.find((candidate) => candidate.promptTokensAbove === above);
+      return settle(tier, after ?? { promptTokensAbove: above }, above);
+    })
+    .concat(tiersAfter.filter((tier) => !isIn(tiersBefore, tier)))
+    .toSorted((left, right) => left.promptTokensAbove - right.promptTokensAbove);
   const pricing: LLMModelPricing = {
     ...settle(ratesBefore, ratesAfter),
     ...(tiers.length > 0 ? { tiers } : {}),
@@ -174,12 +203,51 @@ function settlePricing({
   if (pricedUnits(pricing).length > 1 && pricedUnits(entry.pricing).length === 1) {
     return {
       pricing: previous,
-      kept: changes.kept,
-      held: [...changes.held, ...changes.moved],
+      kept: [],
+      held: [],
       moved: [],
+      droppedTierRates: [],
+      unitChanges: [{ modelId: entry.id, previous, upstream: entry.pricing }],
     };
   }
-  return { pricing, ...changes, kept: changes.kept.map((change) => markOdd(change, pricing)) };
+  return {
+    pricing,
+    ...changes,
+    kept: changes.kept.map((change) => markOdd(change, pricing)),
+    unitChanges: [],
+    droppedTierRates: dropped.flatMap((tier) => tierRatesOf({ modelId: entry.id, tier })),
+  };
+}
+
+/** Every rate above zero in a pricing, long prompt tiers last. */
+export function ratesOf({
+  modelId,
+  pricing,
+}: {
+  modelId: string;
+  pricing: LLMModelPricing;
+}): ModelRate[] {
+  const { tiers = [], ...rates } = pricing;
+  return [
+    ...positiveRatesOf(rates).map(([field, rate]) => ({ modelId, field, rate })),
+    ...tiers.flatMap((tier) => tierRatesOf({ modelId, tier })),
+  ];
+}
+
+function tierRatesOf({ modelId, tier }: { modelId: string; tier: PricingTier }): ModelRate[] {
+  const { promptTokensAbove, ...rates } = tier;
+  return positiveRatesOf(rates).map(([field, rate]) => ({
+    modelId,
+    field,
+    promptTokensAbove,
+    rate,
+  }));
+}
+
+function positiveRatesOf(rates: object): [field: string, rate: number][] {
+  return Object.entries(rates).filter(
+    (entry): entry is [string, number] => typeof entry[1] === "number" && entry[1] > 0,
+  );
 }
 
 /** The rates in the settled pricing that a model with a price had no rate for, tiers included. */
@@ -191,26 +259,15 @@ function newRatesOf({
   modelId: string;
   previous: LLMModelPricing;
   pricing: LLMModelPricing;
-}): NewRate[] {
-  if (pricedUnits(previous).length === 0) return [];
-  const gained = (before: object, after: object, above?: number): NewRate[] => {
-    const known: Record<string, unknown> = { ...before };
-    return Object.entries(after).flatMap(([field, rate]) =>
-      field === "promptTokensAbove" || known[field] || typeof rate !== "number" || rate <= 0
-        ? []
-        : [{ modelId, field, ...(above === undefined ? {} : { promptTokensAbove: above }), rate }],
-    );
-  };
-
-  const { tiers = [], ...rates } = pricing;
-  return [
-    ...gained(previous, rates),
-    ...tiers.flatMap((tier) => {
-      const above = tier.promptTokensAbove;
-      const before = previous.tiers?.find((candidate) => candidate.promptTokensAbove === above);
-      return gained(before ?? {}, tier, above);
-    }),
-  ];
+}): ModelRate[] {
+  if (!hasUsableRate(previous)) return [];
+  return ratesOf({ modelId, pricing }).filter(({ field, promptTokensAbove }) => {
+    const before: Record<string, unknown> =
+      promptTokensAbove === undefined
+        ? { ...previous }
+        : { ...previous.tiers?.find((tier) => tier.promptTokensAbove === promptTokensAbove) };
+    return !before[field];
+  });
 }
 
 /** A cache read costs less than fresh input, so a kept one above the input price looks stale. */
@@ -287,110 +344,4 @@ function inOrderOf<Value>(reference: unknown, value: Value): Value {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** Markdown for the weekly sync pull request body: counts first, then one section per kind. */
-export function renderCatalogUpdateMarkdown(update: CatalogUpdate): string {
-  const kept = rowsByModel(update.kept, ({ field, previous }) => priceOf(field, previous));
-  const held = rowsByModel(update.held, moveOf);
-  const newRates = rowsByModel(update.newRates, ({ field, rate }) => priceOf(field, rate));
-  const moved = rowsByModel(update.moved, moveOf);
-  const odd = rowsByModel(
-    update.kept.filter((change) => change.aboveInputPrice !== undefined),
-    ({ field, previous, aboveInputPrice = 0 }) =>
-      `${priceOf(field, previous)} is above input ${priceOf(field, aboveInputPrice)}`,
-  );
-
-  return [
-    "## Catalog update",
-    "",
-    `Added ${update.added.length}, removed ${update.removed.length}, left out ${update.leftOut.length}. Models with a price kept: ${kept.length}, held: ${held.length}, moved a lot: ${moved.length}. Token prices are per million tokens.`,
-    ...section({
-      title: "Left out: new, but no usable price",
-      rows: update.leftOut.map(({ modelId, pricedAs }) =>
-        pricedAs
-          ? `\`${modelId}\`: until it has a price, its calls are priced as \`${pricedAs}\``
-          : `\`${modelId}\`: until it has a price, its calls have no cost`,
-      ),
-    }),
-    ...section({
-      title: "Now has a price",
-      note: "If one of these is on a list of known unpriced models, its line there can go.",
-      rows: update.nowPriced.map((modelId) => `\`${modelId}\``),
-    }),
-    ...section({ title: "New rates on models that already had a price", rows: newRates }),
-    ...section({ title: "Kept: the source stopped sending this price", rows: kept }),
-    ...section({
-      title: "Odd: a kept cache read price above the input price",
-      note: "The old price stays. Check the vendor's price page and correct it in `model-catalog.json`.",
-      rows: odd,
-    }),
-    ...section({
-      title: "Held at the old price: more than doubled or halved",
-      note: "If the vendor's price page confirms a move, set the new price in `model-catalog.json`.",
-      rows: held,
-    }),
-    ...section({
-      title: "Outdated pins: a person must move these",
-      note: "The sync never moves a pin. Some wait on purpose: read the comment on `MODEL_PINS` in `model-tiers.ts` before you change one there.",
-      rows: update.outdatedPins.map((pin) => {
-        const state =
-          pin.status === "behind" ? `\`${pin.newest}\` is newer` : "missing from the catalog";
-        return `\`${pin.pinned}\` (${pin.provider} ${pin.variant}): ${state}`;
-      }),
-    }),
-    ...section({ title: "Big moves that went through", rows: moved }),
-    ...section({
-      title: "Removed",
-      rows: update.removed.map(({ modelId, isInOverlay }) =>
-        isInOverlay ? `\`${modelId}\`: the overlay still prices it` : `\`${modelId}\``,
-      ),
-    }),
-  ].join("\n");
-}
-
-function section({ title, note, rows }: { title: string; note?: string; rows: string[] }) {
-  if (rows.length === 0) return [];
-  const hidden = rows.length - MAX_ROWS_PER_SECTION;
-  return [
-    "",
-    `### ${title} (${rows.length})`,
-    "",
-    ...(note ? [note, ""] : []),
-    ...rows.slice(0, MAX_ROWS_PER_SECTION).map((row) => `- ${row}`),
-    ...(hidden > 0 ? [`- and ${hidden} more, listed in the job log`] : []),
-  ];
-}
-
-/** One row per model, its price fields side by side. */
-function rowsByModel<Change extends PriceField>(
-  changes: Change[],
-  describe: (change: Change) => string,
-): string[] {
-  const modelIds = [...new Set(changes.map((change) => change.modelId))];
-  return modelIds.map((modelId) => {
-    const prices = changes
-      .filter((change) => change.modelId === modelId)
-      .map((change) => `${labelOf(change)} ${describe(change)}`);
-    return `\`${modelId}\`: ${prices.join(", ")}`;
-  });
-}
-
-const moveOf = ({ field, previous, upstream = 0 }: PriceChange): string =>
-  `${priceOf(field, previous)} → ${priceOf(field, upstream)}`;
-
-/** `inputCacheReadPerToken` as "input cache read". */
-function labelOf({ field, promptTokensAbove }: PriceField): string {
-  const label = field
-    .replace(/(Cost)?Per[A-Z][a-z]+$/, "")
-    .replace(/([A-Z]|\d+h)/g, " $1")
-    .toLowerCase();
-  return promptTokensAbove === undefined ? label : `${label} above ${promptTokensAbove} tokens`;
-}
-
-function priceOf(field: string, rate: number): string {
-  const unit = /Per([A-Z][a-z]+)$/.exec(field)?.[1]?.toLowerCase();
-  const isPerToken = unit === "token";
-  const dollars = Number((isPerToken ? rate * 1_000_000 : rate).toPrecision(4));
-  return isPerToken ? `$${dollars}` : `$${dollars} per ${unit}`;
 }

@@ -61,6 +61,13 @@ Feature: The model catalogue keeps the prices traces depend on
       And the report names it as left out
 
     @unit
+    Scenario: A new model with only a web search or long prompt rate is added
+      Given a source lists a new model whose tokens cost zero, with a price per web search or above a prompt size
+      When the sync settles the catalogue
+      Then the model is in the catalogue with that rate and the price check passes
+      And the audit still lists it, because its ordinary tokens cost nothing
+
+    @unit
     Scenario: The report names the shorter sibling a left out model is priced as
       Given a new model without a price whose id starts with the id of a priced model
       When the sync settles the catalogue
@@ -117,10 +124,23 @@ Feature: The model catalogue keeps the prices traces depend on
       Then the rate is kept and the report names it as kept
 
     @unit
+    Scenario: A long prompt tier litellm removed does not come back
+      Given a catalogue model whose rates litellm decides, with a higher rate above a prompt size
+      When litellm prices the model in this run without that rate
+      Then the rate is taken away and the report names it
+
+    @unit
+    Scenario: A long prompt tier stays when litellm could not be read
+      Given a catalogue model whose rates litellm decides, with a higher rate above a prompt size
+      When litellm cannot be read in this run and no other source sends that rate
+      Then the rate is kept and the report names it as kept
+
+    @unit
     Scenario: Keeping an old price never prices a model in two units
       Given a catalogue model priced per second
       When the source starts pricing it per token instead
-      Then the model keeps its old per second price only, and the report says so
+      Then the model keeps its old per second price only
+      And the report has one section for it, with the old and the new price and their units
 
   Rule: A big price move at OpenAI, Anthropic or Gemini waits for a person
 
@@ -171,13 +191,34 @@ Feature: The model catalogue keeps the prices traces depend on
       When the sync runs again on the same input at a later time
       Then the file is byte for byte the same
 
-  Rule: Only a wrong billing unit stops the weekly update
+  Rule: What is audited and reported is what is written
+
+    @unit
+    Scenario: The settled catalogue is the one that is audited and written
+      Given a run where a source drops a known price and lists a new model without one
+      When the run settles what it writes
+      Then the catalogue to write has the kept price and leaves out the new model
+      And the audit saw that same catalogue
+
+    @unit
+    Scenario: A report that cannot be written stops the run before the catalogue is written
+      Given a run whose report file cannot be written
+      When the sync runs
+      Then the run fails and the catalogue on disk is unchanged
+
+  Rule: Only a wrong or changed billing unit stops the weekly update
 
     @unit
     Scenario: A missing price and overlay drift are reported without blocking
       Given an audit with a missing price and an overlay price that drifted
       When the blocking findings are worked out
       Then there are none, and the report still lists both
+
+    @unit
+    Scenario: A changed billing unit always stops the weekly update
+      Given a model whose source moved to another billing unit, with no second source to compare with
+      When the blocking findings are worked out
+      Then the model is a blocking finding until a person acts
 
     @unit
     Scenario: A price in the wrong unit still blocks

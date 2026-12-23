@@ -197,6 +197,7 @@ describe("blockingFindings", () => {
         source: "litellm",
       },
     ],
+    unitChanges: [],
     multiUnit: [],
     drift: [
       {
@@ -243,6 +244,29 @@ describe("blockingFindings", () => {
     ]);
   });
 
+  /** @scenario "A changed billing unit always stops the weekly update" */
+  it("blocks on a unit change without a second source, also when the baseline lists the model", () => {
+    const id = "elevenlabs/scribe_v2";
+    const previous = { inputCostPerToken: 0, outputCostPerToken: 0, inputCostPerSecond: 1e-4 };
+    const audit = auditCatalog({
+      overlay: {},
+      generated: { [id]: model(id, previous) },
+      upstream: {},
+      unitChanges: [
+        { modelId: id, previous, upstream: { inputCostPerToken: 1e-6, outputCostPerToken: 0 } },
+      ],
+    });
+    const blocking = blockingFindings(audit, { unitMismatch: { [id]: "accepted" } });
+
+    expect(blocking).toEqual([
+      "unit change: elevenlabs/scribe_v2 keeps its price per second, the source now bills per token",
+    ]);
+    // The scheduled job reads these words as "a person is needed".
+    expect(renderAuditMarkdown(audit, blocking)).toContain(
+      "**1 new finding(s) need a decision before this merges.**",
+    );
+  });
+
   /** @scenario "A missing price and overlay drift are reported without blocking" */
   it("reports a missing price and overlay drift without blocking on them", () => {
     const reportOnly = { ...report, unitMismatch: [] };
@@ -266,6 +290,7 @@ describe("renderAuditMarkdown", () => {
   const empty = {
     unpriced: [],
     unitMismatch: [],
+    unitChanges: [],
     multiUnit: [],
     drift: [],
     crossSource: [],
@@ -384,6 +409,7 @@ describe("withoutAcceptedFindings", () => {
     const report = {
       unpriced: [],
       unitMismatch: [],
+      unitChanges: [],
       multiUnit: [],
       drift: [],
       crossSource: [
@@ -406,6 +432,7 @@ describe("withoutAcceptedFindings", () => {
     const report = {
       unpriced: ["gemini/lyria-3-pro-preview", "openai/brand-new"],
       unitMismatch: [],
+      unitChanges: [],
       multiUnit: [],
       drift: ["inputCostPerToken", "outputCostPerToken"].map((field) => ({
         modelId: "openai/gpt-realtime-2",

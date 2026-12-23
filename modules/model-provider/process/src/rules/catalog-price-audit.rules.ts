@@ -44,6 +44,17 @@ export function pricedUnits(pricing: LLMModelPricing | undefined): string[] {
   return units;
 }
 
+/**
+ * Whether any call to the model can cost something, a rate per web search or for long prompts
+ * among them. The audit is stricter: it still lists a model whose ordinary tokens cost nothing.
+ */
+export function hasUsableRate(pricing: LLMModelPricing | undefined): boolean {
+  const hasTierRate = (pricing?.tiers ?? []).some(({ promptTokensAbove: _above, ...rates }) =>
+    Object.values(rates).some((rate) => (rate ?? 0) > 0),
+  );
+  return hasAnyRate(pricing) || (pricing?.webSearchCostPerQuery ?? 0) > 0 || hasTierRate;
+}
+
 function hasAnyRate(pricing: LLMModelPricing | undefined): boolean {
   return pricedUnits(pricing).length > 0;
 }
@@ -56,7 +67,7 @@ function isRouterPricing(pricing: LLMModelPricing | undefined): boolean {
   return (pricing?.inputCostPerToken ?? 0) < 0 && (pricing?.outputCostPerToken ?? 0) < 0;
 }
 
-/** Catalog entries that would price every request at zero. */
+/** Catalog entries that would price an ordinary request at zero. */
 export function findUnpricedModels(models: Record<string, LLMModelEntry>): string[] {
   return Object.keys(models)
     .filter((id) => {
@@ -87,6 +98,13 @@ type UnitMismatch = {
   source: string;
 };
 
+/** A model whose source now bills another unit. The catalog keeps `previous`, not `upstream`. */
+export type UnitChange = {
+  modelId: string;
+  previous: LLMModelPricing;
+  upstream: LLMModelPricing;
+};
+
 type PriceDisagreement = {
   modelId: string;
   origin: "overlay" | "generated";
@@ -101,6 +119,8 @@ type PriceDisagreement = {
 export type AuditReport = {
   unpriced: string[];
   unitMismatch: UnitMismatch[];
+  /** Always blocking, also when no second source has a rate to compare with. */
+  unitChanges: UnitChange[];
   /** Entries priced in two or more units. Always blocking: no baseline accepts them. */
   multiUnit: { modelId: string; units: string[] }[];
   /** Hand-written overlay rates that disagree with upstream. */
@@ -208,12 +228,15 @@ export function auditCatalog({
   generated,
   upstream,
   unrepresentable = [],
+  unitChanges = [],
 }: {
   overlay: Record<string, LLMModelEntry>;
   generated: Record<string, LLMModelEntry>;
   /** Catalog-shaped upstream pricing by model id, per source name. */
   upstream: Record<string, Record<string, LLMModelPricing>>;
   unrepresentable?: { id: string; fields: string[] }[];
+  /** Unit changes the settled `generated` catalog did not take. */
+  unitChanges?: UnitChange[];
 }): AuditReport {
   const unitMismatch: UnitMismatch[] = [];
   const drift: PriceDisagreement[] = [];
@@ -249,6 +272,7 @@ export function auditCatalog({
   return {
     unpriced: findUnpricedModels({ ...overlay, ...generated }),
     unitMismatch,
+    unitChanges,
     multiUnit: findMultiUnitModels({ ...generated, ...overlay }),
     drift,
     crossSource,
@@ -282,12 +306,15 @@ export function withoutAcceptedFindings(report: AuditReport, baseline: AuditBase
 }
 
 /**
- * Findings that stop the weekly update: a price in the wrong unit, or in two units, is off by a
- * large factor on every call. Missing prices, overlay drift and cross-source disagreements are
- * reported only, so they never keep the other price updates from landing.
+ * Findings that stop the weekly update: a price in the wrong or a changed unit, or in two units,
+ * is off by a large factor on every call. Missing prices, overlay drift and cross-source
+ * disagreements are reported only, so they never keep the other price updates from landing.
  */
 export function blockingFindings(report: AuditReport, baseline: AuditBaseline): string[] {
-  const blocking: string[] = [];
+  const blocking = report.unitChanges.map(
+    ({ modelId, previous, upstream }) =>
+      `unit change: ${modelId} keeps its price per ${pricedUnits(previous).join("+")}, the source now bills per ${pricedUnits(upstream).join("+")}`,
+  );
 
   for (const m of report.unitMismatch) {
     if (!baseline.unitMismatch?.[m.modelId]) {
@@ -325,6 +352,7 @@ export function renderAuditMarkdown(report: AuditReport, blocking: string[]): st
   const nothing =
     report.unpriced.length === 0 &&
     report.unitMismatch.length === 0 &&
+    report.unitChanges.length === 0 &&
     report.multiUnit.length === 0 &&
     report.drift.length === 0 &&
     report.crossSource.length === 0 &&
@@ -348,7 +376,7 @@ export function renderAuditMarkdown(report: AuditReport, blocking: string[]): st
       "",
       `### No price (${report.unpriced.length})`,
       "",
-      "These bill every request at zero dollars and the spend row still settles.",
+      "These bill ordinary tokens at zero dollars and the spend row still settles.",
       "",
       ...report.unpriced.map((id) => `- \`${id}\``),
     );
