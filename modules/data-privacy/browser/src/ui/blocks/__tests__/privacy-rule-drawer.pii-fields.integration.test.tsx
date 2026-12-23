@@ -214,6 +214,14 @@ describe("PrivacyRuleDrawer deep detection fields", () => {
       });
     });
 
+    it("says the patterns are looked for in all text when no field is listed", () => {
+      renderDrawer(vi.fn(), { ...rule, config: { pii: { level: "strict", readAround } } });
+
+      expect(screen.getByTestId("pii-fields-note").textContent).toBe(
+        "With no fields, deep detection looks for the patterns below in all text.",
+      );
+    });
+
     /** @scenario "A rule without patterns shows none in the drawer" */
     it("shows nothing for a rule without patterns", () => {
       renderDrawer(vi.fn(), strictRuleWith([]));

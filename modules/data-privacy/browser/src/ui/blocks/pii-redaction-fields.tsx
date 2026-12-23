@@ -188,6 +188,7 @@ export function PiiRedactionFields({
         <PiiModelScopeFields
           form={form}
           level={form.piiChoice === "custom" ? "custom" : "strict"}
+          readsAroundPatterns={form.piiChoice === "strict" && form.piiReadAround?.mode === "redact"}
           onChange={onChange}
         />
       )}
