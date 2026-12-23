@@ -1,7 +1,27 @@
 import type { PrivateEndpointBindingWire } from "@langwatch/model-provider-contract";
 
+import { providerDefaultBaseUrls } from "./model-provider-probe-targets.rules.ts";
+
 /** The key the proxied call shows nlpgo, which reads the real one from `x-litellm-api_key`. */
 export const ENGINE_PROXY_API_KEY = "langwatch-engine-proxy";
+
+/**
+ * Where langevals' litellm is pointed when a row saves no base URL, for a provider whose own host
+ * differs from litellm's default (litellm sends Mistral to the global api.mistral.ai).
+ */
+const langevalsDefaultBaseUrls: Readonly<Record<string, string | undefined>> = {
+  mistral: providerDefaultBaseUrls.mistral,
+};
+
+/** The parameters, with the provider's default base URL (by model prefix) if they name none. */
+export function withLangevalsDefaultBaseUrl(
+  parameters: Readonly<Record<string, string>>,
+): Record<string, string> {
+  const provider = parameters.model?.split("/")[0] ?? "";
+  const defaultBaseUrl = langevalsDefaultBaseUrls[provider];
+  if (parameters.api_base || !defaultBaseUrl) return { ...parameters };
+  return { ...parameters, api_base: defaultBaseUrl };
+}
 
 function normalizedHost(host: string): string {
   return host.toLowerCase().replace(/\.$/, "");
