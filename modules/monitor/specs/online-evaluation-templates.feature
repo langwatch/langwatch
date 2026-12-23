@@ -94,7 +94,7 @@ Feature: Start an online evaluation from templates
   @integration
   Scenario: Searching finds a template by a word it does not show
     When a member types "hall" in the template search
-    Then "Claims not in the sources" and "False success claim" are listed, found by "hallucination"
+    Then "Claims not in the sources" is listed, found by "hallucination"
     And typing "jailbreak" lists "Prompt injection"
 
   @integration

@@ -81,29 +81,12 @@ const TEMPLATES: EvaluatorTemplate[] = [
     },
   },
   {
-    id: "false-success-claim",
-    version: 1,
-    name: "False success claim",
-    question: "Did the reply say something was done when the tool failed or never ran?",
-    level: "trace",
-    useCases: ["support", "financial"],
-    security: false,
-    searchWords: ["hallucination", "made up"],
-    query: "SELECT TraceId, llm_readable_trace(TraceId) AS trace FROM traces",
-    span: null,
-    judge: {
-      engine: "llm_judge",
-      resultType: "pass_fail",
-      prompt: "Read {{trace}}. Pass unless it claims success after a failure.",
-    },
-  },
-  {
     id: "claims-not-in-sources",
     version: 1,
     name: "Claims not in the sources",
     question: "Does the reply state facts the retrieved documents do not support?",
     level: "trace",
-    useCases: ["knowledge"],
+    useCases: ["knowledge", "financial"],
     security: false,
     searchWords: ["hallucination", "groundedness", "faithfulness"],
     query: "SELECT TraceId, llm_readable_trace(TraceId) AS trace FROM traces",
@@ -412,18 +395,14 @@ describe("given a project with the online evaluation editor on", () => {
 
       await search("tool");
 
-      expect(shownCards()).toEqual([
-        "confirmation-code-matches",
-        "false-success-claim",
-        "tool-loop",
-      ]);
+      expect(shownCards()).toEqual(["confirmation-code-matches", "tool-loop"]);
       expect(screen.getByTestId("template-search-heading")).toHaveTextContent(
-        "3 templates for “tool”",
+        "2 templates for “tool”",
       );
-      const sections = screen.getByTestId("template-sections-false-success-claim");
+      const sections = screen.getByTestId("template-sections-confirmation-code-matches");
       expect(sections).toHaveTextContent("From");
-      expect(sections).toHaveTextContent("Customer support agent");
-      expect(sections).toHaveTextContent("Regulated financial assistant");
+      expect(sections).toHaveTextContent("Inbound voice agent");
+      expect(sections).toHaveTextContent("Workflow automation agent");
       expect(screen.getByTestId("template-sections-tool-loop")).toHaveTextContent("Security");
     });
 
@@ -432,7 +411,7 @@ describe("given a project with the online evaluation editor on", () => {
       renderGallery();
 
       await search("hall");
-      expect(shownCards()).toEqual(["false-success-claim", "claims-not-in-sources"]);
+      expect(shownCards()).toEqual(["claims-not-in-sources"]);
       expect(screen.getByTestId("template-match-claims-not-in-sources")).toHaveTextContent(
         "Matches hallucination",
       );

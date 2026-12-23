@@ -19,7 +19,6 @@ import {
 import {
   claimsNotInSourcesTemplate,
   confirmationCodeMatchesTemplate,
-  falseSuccessClaimTemplate,
   requiredToolCalledTemplate,
   toolArgumentLimitTemplate,
   toolLoopTemplate,
@@ -34,7 +33,6 @@ export const EVALUATOR_TEMPLATES: readonly EvaluatorTemplate[] = [
   taskResolvedTemplate,
   requiredToolCalledTemplate,
   harmfulContentTemplate,
-  falseSuccessClaimTemplate,
   unjustifiedRefusalTemplate,
   askedForPersonTemplate,
   secretsInRepliesTemplate,
