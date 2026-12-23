@@ -97,6 +97,12 @@ Feature: Monitor service boundary
     When the slug is looked up in that project and in another
     Then the first lookup finds the monitor and the second finds none
 
+  @integration
+  Scenario: A monitor slug is unique inside its project
+    Given a monitor with a slug in one project
+    When another monitor is created with that slug in the same project and in another
+    Then the same project refuses it and the other project accepts it
+
   # The slug is the address guardrail and evaluate calls use, so only the create sets it.
   @integration
   Scenario: Switching a monitor off and on keeps its slug

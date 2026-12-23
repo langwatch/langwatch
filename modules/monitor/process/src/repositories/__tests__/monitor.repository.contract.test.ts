@@ -134,6 +134,7 @@ function contractCases(backend: Backend): void {
       ).rejects.toBeInstanceOf(Error);
     });
 
+    /** @scenario "A monitor slug is unique inside its project" */
     it("refuses a second monitor with a slug already taken in that project", async () => {
       const { slug } = await backend.repository().create(creation({ name: "First" }));
 
