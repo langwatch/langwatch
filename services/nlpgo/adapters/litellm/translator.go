@@ -93,7 +93,7 @@ func FromLiteLLMParams(provider string, params map[string]any) (InlineCredential
 			Provider: "gemini",
 			Gemini:   pickStrings(params, "api_key", "project_id", "region", "api_base"),
 		}, nil
-	case "xai", "groq", "cerebras", "deepseek", "doubleword":
+	case "xai", "groq", "cerebras", "mistral", "deepseek", "doubleword":
 		return InlineCredentials{
 			Provider: provider,
 			Generic:  pickStrings(params, "api_key", "api_base"),

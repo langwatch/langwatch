@@ -18,8 +18,9 @@ LangWatch models are models LangWatch runs for you, named `langwatch/...`. You n
 
 | Model                       | What it does                                                               | Call it on                                                                        |
 | --------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `langwatch/instant-preview` | Answers yes or no, category and, on System One, score questions, quickly.  | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions) |
-| `langwatch/evals-preview`   | Answers the same questions with a large language model, at a higher price. | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions) |
+| `langwatch/instant-preview` | Answers yes or no, category and, on System One, score questions, quickly.  | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions), [Chat completions](/ai-gateway/api/chat-completions), [Responses](/ai-gateway/api/responses) |
+| `langwatch/evals-preview`   | Answers the same questions with a large language model, at a higher price. | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions), [Chat completions](/ai-gateway/api/chat-completions), [Responses](/ai-gateway/api/responses) |
+| `langwatch/judge-preview`   | Judges a conversation with a large language model, and answers in your JSON schema. | [Chat completions](/ai-gateway/api/chat-completions), [Responses](/ai-gateway/api/responses) |
 | `langwatch/pii-redaction-1` | Finds and redacts personal data in a text.                                 | [PII detect and redact](/ai-gateway/api/pii)                                      |
 
 ## Get a key
@@ -57,13 +58,99 @@ The answer holds a verdict for each question the model answered, and what the ca
 }
 ```
 
+## From any OpenAI client
+
+Instant, Evals and Judge also answer `POST /v1/chat/completions` and `POST /v1/responses`, so an OpenAI SDK pointed at the gateway can call them. Each call must ask for a JSON schema (`response_format` on chat, `text.format` on Responses), and the answer is JSON in that schema:
+
+```python
+import os
+
+from openai import OpenAI
+
+client = OpenAI(base_url="https://gateway.langwatch.ai/v1", api_key=os.environ["LANGWATCH_API_KEY"])
+answer = client.chat.completions.create(
+    model="langwatch/evals-preview",
+    messages=[
+        {"role": "system", "content": "Did the agent resolve the issue?"},
+        {"role": "user", "content": "My parcel never arrived."},
+        {"role": "assistant", "content": "I have sent a new one, it arrives Friday."},
+    ],
+    response_format={
+        "type": "json_schema",
+        "json_schema": {
+            "name": "verdict",
+            "schema": {
+                "type": "object",
+                "properties": {"resolved": {"type": "boolean"}},
+                "required": ["resolved"],
+            },
+        },
+    },
+)
+```
+
+System and developer messages are the instructions; every other message is the conversation being judged. A schema one decision can answer, such as a yes or no or a choice, is answered by a decision; on Evals and Judge an unsure decision can be passed to an LLM. Any other schema is written by an LLM on Evals and Judge; Instant refuses it with `400 schema_needs_llm`. The `x-langwatch-route` header says which answered: `decision` or `llm`.
+
+The answer is checked against your schema before it is sent, with two limits: a `pattern` is passed to the model but not checked, and `format` is not checked. A schema with `patternProperties` is refused with `400 schema_unusable`. Check those constraints yourself if you rely on them.
+
+A call without a JSON schema answers `400 json_schema_required`; streaming and `Idempotency-Key` are refused with `400 operation_unsupported`. A refused call is not charged.
+
+### JSON schema limits
+
+Your schema is checked on LangWatch's servers, so it has size limits. A schema over one is refused with `400 json_schema_too_large` before anything is charged, and `message` names the limit:
+
+| Limit | Most allowed |
+| ----- | ------------ |
+| Values: every object, array, string, number, true, false and null in the schema counts once; property names do not. A `$ref` counts as a copy of what it points to. | 500 |
+| Nesting: each object or array inside another is one level, so a property inside `properties` is two. | 128 levels |
+| Size of the schema as JSON | 64 KiB |
+
+A schema that refers to itself, has a `$ref` that is not a plain pointer to a part of the schema (such as `#/$defs/name`: each part made of ASCII letters, digits, `_`, `.` and `-`, or the `~0` and `~1` escapes, and never just `.` or `..`) or whose target does not exist, uses `$dynamicRef` or `$recursiveRef`, or sets `$id` below its top level is refused with `400 json_schema_unsupported`.
+
 To see which models your key can call, and their prices, send `GET /v1/models` with the same key. See [Models](/ai-gateway/api/models#langwatch-models).
+
+## From the LangWatch SDK
+
+The OpenAI SDK covers chat. For the rest, the LangWatch SDKs have a small `models` helper that uses the same `LANGWATCH_API_KEY`:
+
+<CodeGroup>
+
+```python Python
+import langwatch
+
+langwatch.models.list()  # each model with its pricing
+langwatch.models.decide(
+    "langwatch/instant-preview",
+    "Where is my order? It was due on Monday.",
+    [{"type": "predicate", "name": "is_urgent", "instructions": "The customer is waiting on a late order."}],
+)
+langwatch.models.pii.detect("Write to ada@example.com")  # entities with type, start and end
+langwatch.models.pii.redact("Write to ada@example.com")  # {"text": "Write to <EMAIL_ADDRESS>", ...}
+```
+
+```typescript TypeScript
+import { LangWatch } from "langwatch";
+
+const langwatch = new LangWatch();
+await langwatch.models.list();
+await langwatch.models.decide({
+  model: "langwatch/instant-preview",
+  state: "Where is my order? It was due on Monday.",
+  questions: [{ type: "predicate", name: "is_urgent", instructions: "The customer is waiting on a late order." }],
+});
+await langwatch.models.pii.detect({ text: "Write to ada@example.com" });
+await langwatch.models.pii.redact({ text: "Write to ada@example.com" });
+```
+
+</CodeGroup>
+
+The helper calls `LANGWATCH_GATEWAY_URL` when it is set. Without it, the helper calls `https://gateway.langwatch.ai` when your endpoint is LangWatch Cloud and `http://localhost:5563` for a local endpoint on `localhost` or `127.0.0.1` with no path, such as `http://localhost:5560`; on a self-hosted install it refuses rather than send your key elsewhere, so set `LANGWATCH_GATEWAY_URL` to your gateway's URL. A refused call raises an error with the gateway's `code` (for example `credits_exhausted`) and `status`. A charged call is never retried by the helper.
 
 ## Prices and credits
 
 Each call is charged once, to the project that owns the key. Prices are on [Models](/ai-gateway/api/models#langwatch-models); an Evals call is charged what it cost to answer, and its listed price is the average. Every answer says what it cost in `usage.cost_usd`. A call refused before the model runs is not charged.
 
-On LangWatch Cloud, [prepaid credits](/pricing/prepaid-credits) pay for these calls first. On a monthly usage plan, what credits do not cover goes on your monthly bill. Any other organization needs credits: without them a System One or Decisions call answers `402 credits_required`, or `402 credits_exhausted` once they run out, and a PII call answers `402 pii_credits_required`. The project's [budgets](/ai-gateway/budgets) also apply: a spent blocking budget, or a used-up free LangWatch models allowance, answers `402 budget_exceeded`.
+On LangWatch Cloud, [prepaid credits](/pricing/prepaid-credits) pay for these calls first. On a monthly usage plan, what credits do not cover goes on your monthly bill. Any other organization needs credits: without them a System One, Decisions, chat completions or Responses call answers `402 credits_required`, or `402 credits_exhausted` once they run out, and a PII call answers `402 pii_credits_required`. The project's [budgets](/ai-gateway/budgets) also apply: a spent blocking budget, or a used-up free LangWatch models allowance, answers `402 budget_exceeded`.
 
 ## When a call fails
 

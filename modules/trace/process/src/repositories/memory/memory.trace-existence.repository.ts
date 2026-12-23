@@ -1,5 +1,7 @@
 import type {
+  LateTraceCountInput,
   TraceCost,
+  TraceHeadline,
   TracePresence,
   TraceStartTime,
   TraceUsageCount,
@@ -98,6 +100,30 @@ export class MemoryTraceExistenceRepository extends TraceExistenceRepository {
     });
   }
 
+  /** The root span's name, and first start to last end, as the summary fold reads them. */
+  async findTraceHeadlines(input: {
+    projectId: string;
+    traceIds: readonly string[];
+  }): Promise<TraceHeadline[]> {
+    const rows = this.#removals.rows.filter((row) => row.tenantId === input.projectId);
+    const removed = new Set(
+      [...latestRemovalRows(rows).entries()]
+        .filter(([, row]) => removalStateOf(row).state !== "visible")
+        .map(([traceId]) => traceId),
+    );
+    const spans = this.#store
+      .findByTenants({ tenantIds: [input.projectId] })
+      .filter((span) => input.traceIds.includes(span.traceId) && !removed.has(span.traceId));
+    return input.traceIds.flatMap((traceId) => {
+      const own = spans.filter((span) => span.traceId === traceId);
+      if (own.length === 0) return [];
+      const root = own.find((span) => span.parentSpanId === null);
+      const start = Math.min(...own.map((span) => span.startTimeUnixMs));
+      const end = Math.max(...own.map((span) => span.endTimeUnixMs));
+      return [{ traceId, name: root?.name || null, durationMs: end - start }];
+    });
+  }
+
   async findTraceStartTimes(input: {
     projectId: string;
     traceIds: readonly string[];
@@ -113,6 +139,11 @@ export class MemoryTraceExistenceRepository extends TraceExistenceRepository {
       if (startedAt < input.occurredAt.from || startedAt > input.occurredAt.to) return [];
       return [{ traceId, startedAt }];
     });
+  }
+
+  /** The memory store keeps no write time for a span, so no trace of it is known to be late. */
+  async countLateTraces({ since }: LateTraceCountInput): Promise<number[]> {
+    return since.map(() => 0);
   }
 
   async countUsage({

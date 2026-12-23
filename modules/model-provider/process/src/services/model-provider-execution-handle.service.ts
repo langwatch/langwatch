@@ -7,6 +7,7 @@ import {
   type ModelProviderApi,
   ModelProviderUnavailableError,
   type PrivateEndpointsHeaders,
+  type SpendOnlineEvaluation,
 } from "@langwatch/model-provider-contract";
 import type { EmbeddingModel, LanguageModel } from "ai";
 
@@ -23,6 +24,7 @@ import {
   type LegacyModelProviderExecution,
   prepareLitellmParams,
 } from "../rules/legacy-model-provider.rules.ts";
+import { ChatCacheUsageService } from "./chat-cache-usage.service.ts";
 import type { ModelCostProject } from "./model-provider-project-scope.service.ts";
 import type { ModelProviderUsageMeteringService } from "./model-provider-usage-metering.service.ts";
 
@@ -50,6 +52,10 @@ type ModelProviderExecutionHandleInput = {
   privateEndpointsHeaders?: PrivateEndpointsHeaders;
   /** Claude on Anthropic or Bedrock takes the Messages route, which carries cache breakpoints. */
   preferMessagesDialect?: boolean;
+  /** The online evaluation the call is made for, which its spend row names (ADR-275). */
+  onlineEvaluation?: SpendOnlineEvaluation | undefined;
+  /** A JSON answer carries its schema to the provider. */
+  sendsJsonSchema?: boolean;
 };
 
 /**
@@ -291,9 +297,10 @@ export class ModelProviderExecutionHandleService {
       input.preferMessagesDialect && speaksAnthropicMessages(model_)
         ? "anthropic_messages"
         : "chat";
-    const handle = handleForParameters({
+    const sent = handleForParameters({
       providerKey,
       dialect,
+      sendsJsonSchema: input.sendsJsonSchema,
       model: model_,
       parameters: litellmParams,
       executionProxyBaseUrl: input.executionProxyBaseUrl,
@@ -302,12 +309,17 @@ export class ModelProviderExecutionHandleService {
         input.privateEndpointsHeaders ??
         (await input.privateEndpoints?.headersForProject({ projectId })),
     });
+    const handle = dialect === "chat" ? ChatCacheUsageService.create().withCacheWrites(sent) : sent;
     const metered = input.metering
       ? input.metering.metered(handle, {
           projectId,
           model: model_,
-          modelProviderId: modelProvider.id,
+          // An empty id leaves the spend ledger to name the row execution picked.
+          modelProviderId: rowNamesModel({ row: modelProvider, model: model_ })
+            ? modelProvider.id
+            : "",
           featureKey,
+          onlineEvaluation: input.onlineEvaluation,
         })
       : handle;
     return { handle: metered, model: model_, dialect };
@@ -326,6 +338,10 @@ export class ModelProviderExecutionHandleService {
   resolveWithModel(
     input: ModelProviderExecutionHandleInput,
   ): Promise<{ handle: LanguageModel; model: string; dialect: ExecutionDialect }> {
-    return ModelProviderExecutionHandleService.prepareVercelAIModel({ ...this.options, ...input });
+    return ModelProviderExecutionHandleService.prepareVercelAIModel({
+      ...this.options,
+      ...input,
+      sendsJsonSchema: true,
+    });
   }
 }
