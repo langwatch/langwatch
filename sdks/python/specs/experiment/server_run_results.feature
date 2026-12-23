@@ -51,4 +51,4 @@ Feature: Server-side experiment run returns per-row results
   Scenario: A dataset field named target does not impersonate a target id
     Given two dataset entries whose input has a target field but no targetId
     When I build the results DataFrame
-    Then the target column is absent and the rows keep their plain platform indexes
+    Then the target column keeps its input value and the rows keep their plain platform indexes

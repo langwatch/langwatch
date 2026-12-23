@@ -97,7 +97,7 @@ class TestBuildDfFromPlatform:
 
         df = Experiment._build_df_from_platform(data)
 
-        assert "target" not in df.columns
+        assert df["target"].tolist() == ["input-a", "input-b"]
         assert df.index.tolist() == [0, 1]
         assert df["q"].tolist() == ["a", "b"]
         assert df["score"].tolist() == [0.5, 0.75]

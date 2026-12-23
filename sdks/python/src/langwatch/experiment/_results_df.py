@@ -108,8 +108,6 @@ def build_results_df(
         target_id = entry.get("targetId")
         if target_id:
             row["target"] = target_id
-        else:
-            row.pop("target", None)
         rows.append(row)
 
     columns: Optional[Dict[str, str]] = None
@@ -138,11 +136,12 @@ def build_results_df(
         if passed is not None:
             df.loc[mask, f"{name}_passed"] = passed
 
-    # Set up proper indexing
-    if "target" in df.columns and len(df["target"].unique()) > 1:
+    # Set up proper indexing. Only the run's own target ids group rows: a dataset field
+    # merely named "target" is data, not a target the run was made against.
+    target_ids = {key[2] for key in keys if key[2]}
+    if len(target_ids) > 1 and "index" in df.columns:
         # Multi-target: use (target, index) MultiIndex for natural grouping
-        if "index" in df.columns:
-            df = df.set_index(["target", "index"]).sort_index()
+        df = df.set_index(["target", "index"]).sort_index()
     elif "index" in df.columns:
         df = df.set_index("index")
 
