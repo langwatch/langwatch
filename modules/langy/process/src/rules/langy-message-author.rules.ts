@@ -36,9 +36,7 @@ export function langyMessageAuthorIds({
 }
 
 /** Who a person's message names: a member's face, or an account gone (an unknown author). */
-export type LangyMessageAuthor =
-  | { kind: "member"; member: LangyTeamMemberDto }
-  | { kind: "accountGone" };
+type LangyMessageAuthor = { kind: "member"; member: LangyTeamMemberDto } | { kind: "accountGone" };
 
 /**
  * The author above a person's message in a team conversation. A living account with no name is
