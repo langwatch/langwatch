@@ -111,7 +111,8 @@ export class EvaluationDraftBacktestService {
     }));
     const rows = await this.judgeAll({
       projectId,
-      datasetId,
+      // The dataset's own id: the input may name it by its slug.
+      datasetId: page.id,
       draft,
       userId: by.id,
       signal,

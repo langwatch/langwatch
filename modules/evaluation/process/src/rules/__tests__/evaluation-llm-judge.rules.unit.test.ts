@@ -435,6 +435,32 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     });
   });
 
+  describe("given a system message reading a variable that is not the output", () => {
+    /** @scenario "A variable the system message reads is counted in the budget" */
+    it("cuts the output to what the filled system message leaves", () => {
+      const policy = `POLICY ${"rule ".repeat(400)}`;
+      const output = `OPENING ${"filler ".repeat(400)}ENDING`;
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: {
+          messages: [
+            { role: "system", content: "Judge by this policy: {{policy}}" },
+            { role: "user", content: "Is this allowed? {{output}}" },
+          ],
+          max_tokens: 1_000,
+        },
+      });
+      const request = askOf(
+        llmJudgeRequestOf({ resultType: "pass_fail", settings, data: { output, policy } }),
+      );
+      const sent = JSON.stringify(request.messages) + request.system;
+
+      expect(request.system).toContain(policy.trim());
+      expect(estimateTokensFromBytes(sent)).toBeLessThanOrEqual(1_000);
+      expect(request.note).toMatch(/tokens were omitted .* maximum of 1000 tokens/);
+    });
+  });
+
   describe("given many contexts over their share of the budget", () => {
     /** @scenario Contexts over the budget keep whole contexts from both ends with a marker */
     it("keeps whole contexts from the start and the end and marks the ones left out", () => {

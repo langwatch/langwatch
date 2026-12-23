@@ -127,6 +127,7 @@ function harness({
   canSeeCosts = true,
   deadlineMs,
   currentVersion = 1,
+  evaluatorCreatedAt = new Date(0),
   lastDay = Number.POSITIVE_INFINITY,
   neverAnswers,
 }: {
@@ -138,6 +139,8 @@ function harness({
   deadlineMs?: number;
   /** The evaluator version the saved evaluation runs now. */
   currentVersion?: number | null;
+  /** When the evaluator the saved evaluation runs now was created. */
+  evaluatorCreatedAt?: Date;
   /** How many of the traces a read of the last day alone finds. */
   lastDay?: number;
   /** A read before the judging that never comes back. */
@@ -226,7 +229,9 @@ function harness({
       findById: () =>
         neverAnswers === "monitor"
           ? pending()
-          : Promise.resolve({ evaluator: { version: currentVersion } } as never),
+          : Promise.resolve({
+              evaluator: { version: currentVersion, createdAt: evaluatorCreatedAt },
+            } as never),
     }),
     authz: createApiFixture<AuthzApi>({ authorizeInternal: async () => PROOF }),
     traces: protections,
@@ -404,12 +409,34 @@ describe("Feature: Backtest an unsaved online evaluation on past traces", () => 
     });
   });
 
+  describe("given an evaluation moved to another evaluator with the same version number", () => {
+    /** @scenario "A verdict of an evaluator the evaluation no longer uses is not compared" */
+    it("compares only the trace judged since that evaluator exists", async () => {
+      const { backtest } = harness({
+        traces: { "trace-a": { input: "a" }, "trace-b": { input: "b" } },
+        stored: [
+          storedRun({ traceId: "trace-a", passed: true, completedAt: NOW - 2 * DAY_MS }),
+          storedRun({ traceId: "trace-b", passed: true, completedAt: NOW }),
+        ],
+        evaluatorCreatedAt: new Date(NOW - DAY_MS),
+      });
+
+      const result = await backtest(inputOf());
+
+      expect(result.rows.map((row) => [row.traceId, row.agrees])).toEqual([
+        ["trace-a", null],
+        ["trace-b", true],
+      ]);
+    });
+  });
+
   describe("given stored runs of several evaluations and several runs on one trace", () => {
     /** @scenario "Only the saved evaluation's latest finished verdict on a trace is compared" */
     it("keeps the saved evaluation's latest finished run on each trace", () => {
       const verdicts = storedVerdictsOf({
         monitorId: MONITOR_ID,
         version: 1,
+        since: 0,
         runs: [
           storedRun({ traceId: "t1", passed: false, completedAt: NOW - 2 * DAY_MS }),
           storedRun({ traceId: "t1", passed: true, completedAt: NOW - DAY_MS }),

@@ -112,15 +112,19 @@ function finishedAtOf(run: TraceEvaluationData): number {
 
 /**
  * The saved evaluation's latest finished verdict on each trace, by trace id. With `version`, only
- * the runs that evaluator version judged: an older version's verdict answers another prompt.
+ * the runs that evaluator version judged: an older version's verdict answers another prompt. A
+ * run finished before `since` was judged by an evaluator this one replaced.
  */
 export function storedVerdictsOf({
   runs,
   monitorId,
   version,
+  since,
 }: {
   runs: readonly TraceEvaluationData[];
   monitorId: string;
+  /** When its evaluator was created, epoch milliseconds; 0 when it has none. */
+  since: number;
   /** The evaluator version it runs now; null when its evaluator keeps none, and any run counts. */
   version: number | null;
 }): Map<string, OnlineEvaluationStoredVerdict> {
@@ -130,6 +134,7 @@ export function storedVerdictsOf({
       continue;
     }
     if (version !== null && run.evaluatorVersion !== version) continue;
+    if (finishedAtOf(run) < since) continue;
     const kept = latest.get(run.traceId);
     if (kept === undefined || finishedAtOf(run) > finishedAtOf(kept)) latest.set(run.traceId, run);
   }

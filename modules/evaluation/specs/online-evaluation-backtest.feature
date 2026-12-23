@@ -173,6 +173,12 @@ Feature: Backtest an unsaved online evaluation on past traces or a dataset
     And an evaluation whose evaluator keeps no versions compares every stored verdict
 
   @unit
+  Scenario: A verdict of an evaluator the evaluation no longer uses is not compared
+    Given a saved evaluation moved to another evaluator with the same version number
+    When its backtest reads a trace judged before that evaluator was created
+    Then the trace shows its verdict without comparing
+
+  @unit
   Scenario: A new evaluation, or a trace never judged, shows the verdicts without comparing
     When the member backtests the draft on past traces without a saved evaluation
     Then every row's stored verdict and agreement are empty

@@ -39,6 +39,7 @@ type SavedEvaluation = Readonly<{
   authorization: Authorization;
   monitorId: string;
   version: number | null;
+  since: number;
 }>;
 
 /**
@@ -117,13 +118,13 @@ export class EvaluationTraceBacktestService {
     traceIds: readonly string[];
   }): Promise<Map<string, OnlineEvaluationStoredVerdict>> {
     if (saved === undefined || traceIds.length === 0) return new Map();
-    const { authorization, monitorId, version } = saved;
+    const { authorization, monitorId, version, since } = saved;
     const runs = await this.deps.runs.findTraceEvaluations({
       authorization,
       traceIds,
       withoutInputs: true,
     });
-    return storedVerdictsOf({ runs, monitorId, version });
+    return storedVerdictsOf({ runs, monitorId, version, since });
   }
 
   /** The saved evaluation with the version it runs now; undefined for a new or deleted one. */
@@ -138,7 +139,12 @@ export class EvaluationTraceBacktestService {
     const monitor = await this.deps.monitors.findById({ id: monitorId, projectId });
     if (monitor === undefined) return undefined;
     const authorization = await this.ownProof({ projectId });
-    return { authorization, monitorId, version: monitor.evaluator?.version ?? null };
+    return {
+      authorization,
+      monitorId,
+      version: monitor.evaluator?.version ?? null,
+      since: monitor.evaluator?.createdAt.getTime() ?? 0,
+    };
   }
 
   private ownProof({ projectId }: { projectId: string }): Promise<Authorization> {

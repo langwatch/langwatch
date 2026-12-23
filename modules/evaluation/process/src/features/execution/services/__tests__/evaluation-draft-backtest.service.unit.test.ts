@@ -197,9 +197,9 @@ describe("Feature: Backtest an unsaved online evaluation on a dataset", () => {
   });
 
   /** @scenario "Each priced call writes a test cost row naming the dataset row" */
-  it("writes an EVALUATION_TEST cost row with the dataset and row id", async () => {
+  it("writes an EVALUATION_TEST cost row with the row id and the id of a dataset named by slug", async () => {
     const { service, costs } = harness();
-    await service.backtest({ input: inputOf(), by: USER });
+    await service.backtest({ input: inputOf({ datasetId: "refund-qa" }), by: USER });
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(costs).toEqual([

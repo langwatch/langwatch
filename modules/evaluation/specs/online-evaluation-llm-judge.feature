@@ -185,6 +185,12 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Then the output is sent whole
 
   @unit
+  Scenario: A variable the system message reads is counted in the budget
+    Given a judge written as messages whose system message reads {{policy}}
+    When it judges a trace whose policy and output together pass its max tokens
+    Then the output is cut to what the filled system message leaves, with a note
+
+  @unit
   Scenario: A system message holding the trace's own text marks no cached prefix
     Given a judge written as messages with a stable variable
     When its system message reads {{output}}

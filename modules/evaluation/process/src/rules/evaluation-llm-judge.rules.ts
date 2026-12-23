@@ -552,10 +552,13 @@ export function llmJudgeRequestOf({
   const blank: LlmJudgeContent = { input: "", output: "", contexts: [] };
   const blankValues = { ...placeholderValuesOf({ data: perTrace, content: blank }), ...pointers };
   const unfilled = unfilledTurnsOf({ resultType, settings, values: blankValues });
+  const systemTurn = settings.messages
+    ? messagesSystemOf({ resultType, settings, values: blankValues })
+    : system;
   const fitted = llmJudgeFittedContentOf({
     content,
     budget,
-    reservedTexts: [system, stableText, unfilled],
+    reservedTexts: [systemTurn, stableText, unfilled],
     usesOf: (key) => usesIn({ template, key }),
   });
   if (fitted.kind === "skip") return fitted;

@@ -276,7 +276,7 @@ export function draftSampleOf({
   limit: number;
   includes: readonly string[];
 }): string[] {
-  const sample = ids.slice(0, limit);
-  const left = [...new Set(includes)].filter((id) => !sample.includes(id));
-  return [...left, ...sample].slice(0, limit);
+  const chosen = new Set([...new Set([...includes, ...ids])].slice(0, limit));
+  const matched = new Set(ids);
+  return [...[...chosen].filter((id) => !matched.has(id)), ...ids.filter((id) => chosen.has(id))];
 }
