@@ -16,6 +16,7 @@ import { Clock, Shield } from "lucide-react";
 
 import type { CostEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
 import { promptCacheShareText } from "../../model/online-evaluation-price.ts";
+import { DailyCapHelp } from "../elements/daily-cap-help.tsx";
 
 const COUNT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const USD = new Intl.NumberFormat("en-US", {
@@ -95,12 +96,14 @@ function noteOf(estimate: CostEstimate): string {
   }
 }
 
-/** The daily spend cap the strip ends on: typed as text, checked on save (ADR-241). */
+/** The daily spend cap the strip ends on: typed as text, checked on save (ADR-275). */
 export type DailyCapField = Readonly<{
   value: string;
   onChange: (value: string) => void;
   /** Why the typed cap cannot be saved, shown under it. */
   error?: string | undefined;
+  /** The evaluator is a workflow, whose inner evaluators the cap does not count. */
+  isWorkflow?: boolean | undefined;
 }>;
 
 function DailyCap({ cap }: { cap: DailyCapField }) {
@@ -111,6 +114,7 @@ function DailyCap({ cap }: { cap: DailyCapField }) {
         <Field.Label textStyle="xs" fontWeight="normal" marginBottom={0} whiteSpace="nowrap">
           Daily cap
         </Field.Label>
+        <DailyCapHelp isWorkflow={cap.isWorkflow} />
         <InputGroup startElement="$" width="96px">
           <Input
             size="sm"

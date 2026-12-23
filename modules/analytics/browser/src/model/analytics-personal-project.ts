@@ -2,6 +2,9 @@
 export type AnalyticsScopeGraph = readonly {
   /** The organization's id; absent from a narrowed test graph. */
   id?: string;
+  /** Its address name and its name; absent from a narrowed test graph. */
+  slug?: string;
+  name?: string;
   teams: readonly {
     isPersonal: boolean;
     /** The member whose personal team this is, else null; absent from a narrowed test graph. */

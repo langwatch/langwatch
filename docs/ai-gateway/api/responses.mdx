@@ -16,6 +16,10 @@ The body is an OpenAI [Responses](https://platform.openai.com/docs/api-reference
 
 Codex CLI and opencode send this shape; see [OpenAI Codex](/coding-agents/openai-codex).
 
+## LangWatch models
+
+`langwatch/instant-preview`, `langwatch/evals-preview` and `langwatch/judge-preview` answer here with a LangWatch API key; for `langwatch/pii-redaction-1`, use [PII detect and redact](/ai-gateway/api/pii). The call must ask for a `json_schema` (`text.format`), and streaming is not supported. See [LangWatch models](/ai-gateway/langwatch-models) for the models, prices and errors.
+
 ## Request
 
 ```bash
@@ -50,6 +54,7 @@ curl https://gateway.langwatch.ai/v1/responses \
 |---|---|
 | OpenAI, Azure OpenAI | Forwards the body as written. The answer is the provider's own bytes. |
 | A codex model (`openai_codex/` prefix, your ChatGPT subscription) | Builds the request from a fixed parameter table and streams from the codex backend. A non-streaming call is assembled from that stream into one completed response. |
+| Mistral (`mistral/` prefix) | Translates the body to a chat completion and the answer back to a response, streaming or not. `instructions` become the first system message and a `developer` turn becomes `system`. A named `tool_choice` keeps only that tool, and an `auto`, `none` or `required` choice is sent as that mode, in string or object form. `previous_response_id`, `conversation`, `background: true`, `max_tool_calls`, a stored `prompt`, `item_reference` inputs, hosted tools, a hosted or `allowed_tools` `tool_choice` and a named `tool_choice` that matches no tool are refused with `unsupported_parameter`. |
 
 A codex credential serves `/v1/responses` and, translated, `/v1/messages`. It does not serve `/v1/chat/completions`.
 
