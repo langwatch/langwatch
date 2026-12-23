@@ -52,7 +52,7 @@ export function creditPurchaseViewOf({
   };
 }
 
-/** The Credits box as an API key reads it (ADR-250 v11): no card, purchases or payment link. */
+/** The Credits box as an API key reads it (ADR-250 d. 19): no card, purchases or payment link. */
 export function creditsApiReadOf({ summary }: { summary: CreditsSummary }): CreditsApiRead {
   const { autoTopUp } = summary;
   return {

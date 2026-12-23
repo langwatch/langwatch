@@ -158,7 +158,7 @@ export function creditAmountCentsOf({ amountUsd }: { amountUsd: number }): numbe
 }
 
 /**
- * What an API key reads at GET /api/credits (ADR-250 v11): the Credits box without the card,
+ * What an API key reads at GET /api/credits (ADR-250 d. 19): the Credits box without the card,
  * the purchases or any payment link. Read with organization:view at the organisation.
  */
 const creditsApiReadSchemaDefinition = creditsSummarySchemaDefinition

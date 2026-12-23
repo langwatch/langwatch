@@ -1,6 +1,6 @@
 /**
  * @vitest-environment node
- * GET /api/credits (ADR-250 v11): an API key reads its organisation's credits with
+ * GET /api/credits (ADR-250 d. 19): an API key reads its organisation's credits with
  * organization:view at the organisation, never the card, purchases or links.
  */
 import { canonicalErrorResponse, createRestRuntime } from "@langwatch/api/rest";
