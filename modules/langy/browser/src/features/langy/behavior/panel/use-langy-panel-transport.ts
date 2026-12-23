@@ -246,31 +246,34 @@ type TurnIds = { conversationId: string; turnId: string };
 /** Whether a send is the first send a page left: another create since is that chat's own. */
 function isLeftFirstSend({
   store,
-  isFirstSend,
+  firstSendId,
 }: {
   store: LangyStoreState;
-  isFirstSend: boolean;
+  firstSendId: number | null;
 }): boolean {
-  return isFirstSend && isFirstSendLeft(store);
+  if (firstSendId === null || !isFirstSendLeft(store)) return false;
+  return store.awaitingFirstSend?.id === firstSendId;
 }
 
 /**
  * Where a send's ids are taken. "elsewhere" is another scope, or a chat a page's own chat has
- * replaced: its turn runs there, without this panel (ADR-232, decision 10).
+ * replaced: its turn runs there, without this panel (ADR-232, decision 10). A "replaced first
+ * send" is one whose record a later new chat's first send took over, before a page left that.
  */
 function idsDestination({
   store,
   inScope,
   sentTo,
-  isFirstSend,
+  firstSendId,
 }: {
   store: LangyStoreState;
   inScope: boolean;
   sentTo: string | null;
-  isFirstSend: boolean;
-}): "open chat" | "left first send" | "elsewhere" {
+  firstSendId: number | null;
+}): "open chat" | "left first send" | "replaced first send" | "elsewhere" {
   if (!inScope) return "elsewhere";
-  if (isLeftFirstSend({ store, isFirstSend })) return "left first send";
+  if (isLeftFirstSend({ store, firstSendId })) return "left first send";
+  if (firstSendId !== null && isFirstSendLeft(store)) return "replaced first send";
   if (isFirstSendLeft(store) && sentTo !== store.activeConversationId) return "elsewhere";
   return "open chat";
 }
@@ -326,7 +329,7 @@ function opensInOpenChat({
   strand,
 }: {
   ids: TurnIds;
-  sent: { scope: LangyScope | null; from: string; to: string | null; isFirstSend: boolean };
+  sent: { scope: LangyScope | null; from: string; to: string | null; firstSendId: number | null };
   lastSentTextRef: RefObject<string | null>;
   strand: () => void;
 }): boolean {
@@ -340,12 +343,14 @@ function opensInOpenChat({
     store,
     inScope,
     sentTo: sent.to,
-    isFirstSend: sent.isFirstSend,
+    firstSendId: sent.firstSendId,
   });
   if (destination === "left first send") {
     landLeftFirstSend({ ids, lastSentTextRef });
     return false;
   }
+  // Nothing of it is on screen: stranding, or dropping the held words, would hit the page's send.
+  if (destination === "replaced first send") return false;
   if (destination === "elsewhere") {
     // Its turn runs where it was sent, so the words are not handed back as a draft here.
     lastSentTextRef.current = null;
@@ -443,14 +448,14 @@ export function useLangyPanelTransport({
             text: lastSentTextRef.current,
           });
         },
-        onIds: ({ conversationId, turnId, projectId: sentFrom, sentTo, isFirstSend }) => {
+        onIds: ({ conversationId, turnId, projectId: sentFrom, sentTo, firstSendId }) => {
           // The conversation exists either way, so a kickoff still learns which one it made.
           const named = kickoffNamedRef.current;
           kickoffNamedRef.current = null;
           named?.(conversationId);
           const opens = opensInOpenChat({
             ids: { conversationId, turnId },
-            sent: { scope: sentScopeRef.current, from: sentFrom, to: sentTo, isFirstSend },
+            sent: { scope: sentScopeRef.current, from: sentFrom, to: sentTo, firstSendId },
             lastSentTextRef,
             strand: () => sendStrandedRef.current?.(),
           });
@@ -468,8 +473,8 @@ export function useLangyPanelTransport({
           uiActionSeenRef.current = new Set();
           return true;
         },
-        onSendFailed: ({ isFirstSend }) => {
-          if (!isLeftFirstSend({ store: useLangyStore.getState(), isFirstSend })) return false;
+        onSendFailed: ({ firstSendId }) => {
+          if (!isLeftFirstSend({ store: useLangyStore.getState(), firstSendId })) return false;
           handBackLeftFirstSend({ lastSentTextRef });
           return true;
         },

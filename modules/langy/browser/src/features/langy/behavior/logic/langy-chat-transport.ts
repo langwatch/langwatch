@@ -78,9 +78,10 @@ export interface LangyChatTransportDeps {
   getContext: () => LangyTurnRequestContext;
   /**
    * A send is starting: the panel notes where it leaves from, for `onIds` to check against.
-   * `true` marks a new chat's first send, handed back to `onIds` and `onSendFailed`.
+   * A new chat's first send answers its id (null for any other), handed back to `onIds` and
+   * `onSendFailed`.
    */
-  onSendStart: () => boolean;
+  onSendStart: () => number | null;
   /**
    * Adopt the conversation + turn the server started in `projectId` for a send to `sentTo` (null:
    * a create). Answering `false` means the panel moved somewhere else while the send was in
@@ -91,13 +92,13 @@ export interface LangyChatTransportDeps {
     turnId: string;
     projectId: string;
     sentTo: string | null;
-    isFirstSend: boolean;
+    firstSendId: number | null;
   }) => boolean;
   /**
    * The send to `conversationId` (null: a create) failed before its ids; `true` means the panel
    * took the failure, so none shows.
    */
-  onSendFailed?: (sent: { conversationId: string | null; isFirstSend: boolean }) => boolean;
+  onSendFailed?: (sent: { conversationId: string | null; firstSendId: number | null }) => boolean;
   /** Push a status/progress/milestone signal (drives StreamingStatusLine via the store). */
   onSignal: (signal: LangyTurnSignalEntry) => void;
   /**
@@ -149,14 +150,14 @@ export function createLangyChatTransport(deps: LangyChatTransportDeps): ChatTran
   const regenerations = new Map<string, number>();
   return {
     async sendMessages(options) {
-      const isFirstSend = deps.onSendStart();
+      const firstSendId = deps.onSendStart();
       const ctx = deps.getContext();
       const idempotencyKey = turnIdempotencyKey({ options, regenerations });
       let ids: StartTurnResponse;
       try {
         ids = await startTurn({ client: deps.client, ctx, options, idempotencyKey });
       } catch (error) {
-        const sent = { conversationId: ctx.conversationId, isFirstSend };
+        const sent = { conversationId: ctx.conversationId, firstSendId };
         if (deps.onSendFailed?.(sent)) return emptyTurnStream();
         throw error;
       }
@@ -166,7 +167,7 @@ export function createLangyChatTransport(deps: LangyChatTransportDeps): ChatTran
         turnId,
         projectId: ctx.projectId,
         sentTo: ctx.conversationId,
-        isFirstSend,
+        firstSendId,
       });
       if (!adopted) return emptyTurnStream();
 

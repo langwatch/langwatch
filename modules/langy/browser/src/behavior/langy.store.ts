@@ -466,9 +466,12 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
   awaitingFirstSend: LangyAwaitingFirstSend | null;
   /**
    * A send starts; one from a new chat is kept with the visibility it asks for and its words.
-   * Returns whether it is that first send: while a left one waits, a new chat's send is not.
+   * Returns that first send's id, or null: while a left one waits, a new chat's send is not one.
    */
-  recordSend: (args: { visibility?: LangyConversationVisibility; text?: string | null }) => boolean;
+  recordSend: (args: {
+    visibility?: LangyConversationVisibility;
+    text?: string | null;
+  }) => number | null;
   /** The first send's ids arrived after a page left it: noted as sent, never opened here. */
   noteLeftFirstSend: (args: { conversationId: string; turnId: string }) => void;
   /** A left first send's turn whose Stop was pressed before its ids arrived, still to stop. */
@@ -488,6 +491,8 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
 
 /** A new chat's first send whose ids have not arrived. */
 type LangyAwaitingFirstSend = Readonly<{
+  /** Which send this is: a later new chat's first send replaces the record, not its ids. */
+  id: number;
   visibility: LangyConversationVisibility | undefined;
   /** Its words, handed back if it fails after a page left it; another chat may send meanwhile. */
   text: string | null;
@@ -495,6 +500,8 @@ type LangyAwaitingFirstSend = Readonly<{
   leftForPage: boolean;
   /** Stop was pressed for it; kept here too, as the chat on screen may reset its turn phase. */
   stopPending: boolean;
+  /** The page's chat has sent its own message since, so its phase and Stop are that send's. */
+  pageChatSent: boolean;
 }>;
 
 /** A left first send's turn still to stop; `failed` once its Stop was sent and did not land. */
@@ -581,7 +588,7 @@ function firstSendLeft(state: LangyState): LangyAwaitingFirstSend | null {
     waiting && {
       ...waiting,
       leftForPage: true,
-      stopPending: waiting.stopPending || state.stopPending,
+      stopPending: waiting.stopPending || (!waiting.pageChatSent && state.stopPending),
     }
   );
 }
@@ -628,6 +635,9 @@ function isFirstSendStarting(state: LangyState): boolean {
   return state.activeConversationId === null && !isFirstSendLeft(state);
 }
 
+// Module-wide, so a send outliving a scope reset never shares an id with a later one.
+let lastFirstSendId = 0;
+
 /** A send starts: one from a new chat is kept, with the visibility it asks for and its words. */
 function sendRecorded({
   state,
@@ -639,14 +649,31 @@ function sendRecorded({
   text: string | null;
 }): Pick<LangyState, "awaitingFirstSend"> {
   if (!isFirstSendStarting(state)) {
-    return { awaitingFirstSend: keptWhenLeft({ waiting: state.awaitingFirstSend }) };
+    const waiting = keptWhenLeft({ waiting: state.awaitingFirstSend });
+    const fromPageChat = waiting !== null && state.activeConversationId === null;
+    return { awaitingFirstSend: fromPageChat ? { ...waiting, pageChatSent: true } : waiting };
   }
-  return { awaitingFirstSend: { visibility, text, leftForPage: false, stopPending: false } };
+  lastFirstSendId += 1;
+  return {
+    awaitingFirstSend: {
+      id: lastFirstSendId,
+      visibility,
+      text,
+      leftForPage: false,
+      stopPending: false,
+      pageChatSent: false,
+    },
+  };
+}
+
+/** Whether the chat on screen runs on the left send's phase: the page's chat, until it sends. */
+function runsOnLeftSendPhase(s: LangyState): boolean {
+  return s.activeConversationId === null && s.awaitingFirstSend?.pageChatSent !== true;
 }
 
 /** Only the page's chat ran on the left send's phase; another chat's running turn is its own. */
 function leftFirstSendAbandoned(s: LangyState): Partial<LangyState> {
-  return { ...(s.activeConversationId === null ? sendAbandoned(s) : {}), awaitingFirstSend: null };
+  return { ...(runsOnLeftSendPhase(s) ? sendAbandoned(s) : {}), awaitingFirstSend: null };
 }
 
 /** The left first send's conversation is this tab's: unconfirmed, with what it was sent as. */
@@ -660,8 +687,7 @@ function withFirstSendLeft({
   turnId: string;
 }): Partial<LangyState> {
   const visibility = state.awaitingFirstSend?.visibility;
-  // Only the page's chat ran on this send's phase; another chat's turn is its own.
-  const onPageChat = state.activeConversationId === null;
+  const onPageChat = runsOnLeftSendPhase(state);
   const stopIt = state.awaitingFirstSend?.stopPending === true || (onPageChat && state.stopPending);
   return {
     ...(onPageChat ? reduceAbandonSend(state) : {}),
@@ -817,6 +843,22 @@ function withSkillChip(
   };
 }
 
+function withSkillTarget({
+  state,
+  skillId,
+  targetChipId,
+}: {
+  state: LangyState;
+  skillId: string;
+  targetChipId: string | null;
+}): Pick<LangyState, "skillChips"> {
+  return {
+    skillChips: state.skillChips.map((chip) =>
+      chip.id === skillId ? { ...chip, targetChipId } : chip,
+    ),
+  };
+}
+
 function withProposalApplyingCleared(state: LangyState, id: string): Partial<LangyState> {
   if (!state.applyingProposalIds.has(id)) return state;
   const next = new Set(state.applyingProposalIds);
@@ -910,10 +952,11 @@ function withConversationConfirmed(s: LangyState, id: string): Partial<LangyStat
   return { unconfirmedConversations: rest, startedVisibility: startedRest };
 }
 
-/** A Stop on the page's chat is for the first send it left, so it is kept with that send. */
+/** A Stop on the page's chat is for the first send it left, until that chat sends its own. */
 function leftSendStopped(s: LangyState): Pick<LangyState, "awaitingFirstSend"> {
   const waiting = s.awaitingFirstSend;
-  const onLeftSend = s.activeConversationId === null && s.activeTurnId === null;
+  const onLeftSend =
+    s.activeConversationId === null && s.activeTurnId === null && !waiting?.pageChatSent;
   if (!waiting || !isFirstSendLeft(s) || s.turnPhase !== "active" || !onLeftSend) {
     return { awaitingFirstSend: waiting };
   }
@@ -1192,7 +1235,7 @@ export const useLangyStore = defineSlice<LangyState>({
     recordSend: ({ visibility, text = null }) => {
       const isFirstSend = isFirstSendStarting(get());
       set((s) => sendRecorded({ state: s, visibility, text }));
-      return isFirstSend;
+      return isFirstSend ? (get().awaitingFirstSend?.id ?? null) : null;
     },
     noteLeftFirstSend: ({ conversationId, turnId }) =>
       set((s) => withFirstSendLeft({ state: s, conversationId, turnId })),
@@ -1310,11 +1353,7 @@ export const useLangyStore = defineSlice<LangyState>({
         skillChips: state.skillChips.filter((chip) => chip.id !== id),
       })),
     setSkillTarget: (skillId, targetChipId) =>
-      set((state) => ({
-        skillChips: state.skillChips.map((chip) =>
-          chip.id === skillId ? { ...chip, targetChipId } : chip,
-        ),
-      })),
+      set((state) => withSkillTarget({ state, skillId, targetChipId })),
     clearSkillChips: () => set({ skillChips: [] }),
 
     appliedOutcomes: {},

@@ -358,6 +358,45 @@ Feature: Team and private Langy conversations
       And nothing from the page goes to the team conversation
 
     @integration
+    Scenario: A Stop pressed while the page's question sends stops that question, its id first
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them
+      And they have opened another conversation and sent a message there, and a page then asked
+      And the page's question is sending in its own private chat, still waiting for its id
+      When they press Stop, and the question's id arrives before the first message's
+      Then the question's turn is stopped, and only that turn
+      And the team conversation's turn runs on, noted as theirs
+
+    @integration
+    Scenario: A Stop pressed while the page's question sends stops that question, the first message's id first
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them
+      And they have opened another conversation and sent a message there, and a page then asked
+      And the page's question is sending in its own private chat, still waiting for its id
+      When they press Stop, and the first message's id arrives before the question's
+      Then the question's turn is stopped once its id arrives, and only that turn
+      And the team conversation's turn runs on, noted as theirs
+
+    @integration
+    Scenario: A first message failing while the page's question sends leaves that question sending
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them
+      And they have opened another conversation and sent a message there, and a page then asked
+      And the page's question is sending in its own private chat, still waiting for its id
+      When the first message fails to send
+      Then the page's chat still shows its question sending, with its Stop
+      And once the question's id arrives, its answer runs in the page's private chat
+
+    @integration
+    Scenario: A second new chat's first message is not taken for the first one when a page asks
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have started a new private chat and sent its first message, still waiting for its id
+      When a page asks a question, and the team message's id then arrives before the private one's
+      Then the private conversation is noted as theirs and private, not opened
+      And the team conversation is not noted as private
+      And the panel stays on the page's new private chat, where the question is asked
+
+    @integration
     Scenario: A failed Stop for the left first send leaves the open chat's Stop alone
       Given a team member's first message in a new team conversation is still waiting for its id
       And a page has written a draft for them and they pressed Stop on the page's chat

@@ -309,6 +309,7 @@ const PAGE_QUESTION = "Why did costs double?";
 const FOLLOW_UP = "And what about last week?";
 const TYPED = "half a thought of my own";
 const QUEUED = "and the agents in the support project too";
+const PRIVATE_FIRST = "a private question of my own";
 const KICKOFF_BRIEF = "Guided onboarding kickoff. Path: llmops";
 const ASKED_FROM = "dashboard:board-costs";
 const COSTS_CONTEXT = {
@@ -620,10 +621,16 @@ async function stopOnPageChat({ user }: { user: ReturnType<typeof userEvent.setu
 
 /**
  * A page draft leaves the first send; they send in the idle other chat; a page then asks, and the
- * other chat's ids land. Returns the first send's release.
+ * other chat's ids land. Returns what answers the first send (its release, unless named).
  */
-async function sendInOtherChatThenPageAsks({ user }: { user: ReturnType<typeof userEvent.setup> }) {
-  const release = await sendOwnFirstMessageAndHold({ user });
+async function sendInOtherChatThenPageAsks({
+  user,
+  holdFirstCreate = holdNextCreate,
+}: {
+  user: ReturnType<typeof userEvent.setup>;
+  holdFirstCreate?: () => () => void;
+}) {
+  const release = await sendOwnFirstMessageAndHold({ user, holdFirstCreate });
   seedPageDraft(createLangyAsk());
   await openIdleOtherChat({ user });
   const releaseOtherSend = holdNextContinue();
@@ -644,6 +651,29 @@ async function pageQuestionGoesOut() {
     expect(useLangyStore.getState().activeConversationId).toBe(pageAsk!.conversationId),
   );
   return pageAsk!;
+}
+
+/**
+ * The page's question goes out in its own chat and Stop is pressed while it waits for its ids,
+ * the first send's ids still held too. Returns both releases and the question's turn.
+ */
+async function stopWhilePageQuestionSends({ user }: { user: ReturnType<typeof userEvent.setup> }) {
+  const releaseFirstSend = await sendInOtherChatThenPageAsks({ user });
+  const releaseQuestion = holdNextCreate();
+  await finishTurn();
+  await waitFor(() => expect(requestsCarrying(PAGE_QUESTION)).toHaveLength(1));
+  const questionTurnId = `turn-${requestsCarrying(PAGE_QUESTION)[0]!.conversationId}`;
+  await user.click(await screen.findByRole("button", { name: "Stop" }));
+  expect(server.stops).toEqual([]);
+  return { releaseFirstSend, releaseQuestion, questionTurnId };
+}
+
+/** One stop, for the page question's turn; the team turn runs on, noted as theirs. */
+async function expectOnlyTheQuestionStopped(questionTurnId: string) {
+  await waitFor(() => expect(server.stops).toHaveLength(1));
+  await waitFor(expectNoStopLeftToSend);
+  expect(server.stops).toEqual([expect.objectContaining({ turnId: questionTurnId })]);
+  expect(useLangyStore.getState().unconfirmedConversations[TEAM_CHAT]).toBe(true);
 }
 
 function renderPanel() {
@@ -679,9 +709,15 @@ async function openNewTeamChat() {
 }
 
 /** A new team chat whose first message, the person's own, is sent and waits for its id. */
-async function sendOwnFirstMessageAndHold({ user }: { user: ReturnType<typeof userEvent.setup> }) {
+async function sendOwnFirstMessageAndHold({
+  user,
+  holdFirstCreate = holdNextCreate,
+}: {
+  user: ReturnType<typeof userEvent.setup>;
+  holdFirstCreate?: () => () => void;
+}) {
   await openNewTeamChat();
-  const release = holdNextCreate();
+  const release = holdFirstCreate();
   await typeAndSend({ user, text: OWN });
   await waitFor(() => expect(server.log).toHaveLength(1));
   expect((await screen.findAllByText(OWN)).length).toBeGreaterThan(0);
@@ -1142,6 +1178,105 @@ describe("given a team member's first message in a new team chat is still sendin
           input: expect.objectContaining({ visibility: "private" }),
         }),
       ]);
+    });
+  });
+
+  describe("when they press Stop while the page's question sends, and its id lands first", () => {
+    /** @scenario "A Stop pressed while the page's question sends stops that question, its id first" */
+    it("stops only the question's turn; the team chat's turn runs on", async () => {
+      const user = userEvent.setup();
+      const { releaseFirstSend, releaseQuestion, questionTurnId } =
+        await stopWhilePageQuestionSends({ user });
+
+      await act(async () => releaseQuestion());
+      await waitFor(() => expect(stopsOf(questionTurnId)).toHaveLength(1));
+      await act(async () => releaseFirstSend());
+
+      await expectOnlyTheQuestionStopped(questionTurnId);
+    });
+  });
+
+  describe("when they press Stop while the page's question sends, and the first message's id lands first", () => {
+    /** @scenario "A Stop pressed while the page's question sends stops that question, the first message's id first" */
+    it("stops only the question's turn once its id lands; the team chat's turn runs on", async () => {
+      const user = userEvent.setup();
+      const { releaseFirstSend, releaseQuestion, questionTurnId } =
+        await stopWhilePageQuestionSends({ user });
+
+      await act(async () => releaseFirstSend());
+      await waitFor(() =>
+        expect(useLangyStore.getState().unconfirmedConversations[TEAM_CHAT]).toBe(true),
+      );
+      await act(async () => releaseQuestion());
+
+      await expectOnlyTheQuestionStopped(questionTurnId);
+    });
+  });
+
+  describe("when the first message fails while the page's question sends", () => {
+    /** @scenario "A first message failing while the page's question sends leaves that question sending" */
+    it("keeps the question sending with its Stop; its answer runs once its id lands", async () => {
+      const user = userEvent.setup();
+      const failFirstSend = await sendInOtherChatThenPageAsks({
+        user,
+        holdFirstCreate: failNextCreate,
+      });
+      const releaseQuestion = holdNextCreate();
+      await finishTurn();
+      await waitFor(() => expect(requestsCarrying(PAGE_QUESTION)).toHaveLength(1));
+      const questionChat = requestsCarrying(PAGE_QUESTION)[0]!.conversationId;
+      const questionOnScreen = () => JSON.stringify(engine.readMessages()).includes(PAGE_QUESTION);
+      expect(await screen.findByRole("button", { name: "Stop" })).toBeInTheDocument();
+
+      await act(async () => failFirstSend());
+      await waitFor(() => expect(useLangyStore.getState().awaitingFirstSend).toBeNull());
+
+      // The failed send never ran on the page's chat, so the question's phase is its own.
+      expect(useLangyStore.getState().turnPhase).toBe("active");
+      expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+      expect(questionOnScreen()).toBe(true);
+
+      await act(async () => releaseQuestion());
+      await waitFor(() => expect(useLangyStore.getState().activeConversationId).toBe(questionChat));
+      expect(useLangyStore.getState().activeTurnId).toBe(`turn-${questionChat}`);
+      expect(useLangyStore.getState().turnPhase).toBe("active");
+      expect(questionOnScreen()).toBe(true);
+    });
+  });
+
+  describe("when they start a new private chat and send there before the first id, then a page asks", () => {
+    /** @scenario "A second new chat's first message is not taken for the first one when a page asks" */
+    it("notes the private chat without opening it and asks in the page's own chat", async () => {
+      const user = userEvent.setup();
+      const releaseTeamSend = await sendOwnFirstMessageAndHold({ user });
+      // New chat stops this tab's stream, which useChat ends as ready.
+      chatStop.mockImplementation(() => engine.set("ready"));
+      await user.click(screen.getByRole("button", { name: "New chat" }));
+      await user.click(await screen.findByRole("menuitem", { name: /Private conversation/ }));
+      await waitFor(() => expect(engine.read()).toBe("ready"));
+      const releasePrivateSend = holdNextCreate();
+      await typeAndSend({ user, text: PRIVATE_FIRST });
+      await waitFor(() => expect(requestsCarrying(PRIVATE_FIRST)).toHaveLength(1));
+      const privateChat = requestsCarrying(PRIVATE_FIRST)[0]!.conversationId;
+      act(() => createLangyAsk().ask({ question: PAGE_QUESTION, askedFrom: ASKED_FROM }));
+
+      await act(async () => releaseTeamSend());
+      await act(async () => releasePrivateSend());
+      await waitFor(() =>
+        expect(useLangyStore.getState().unconfirmedConversations[privateChat]).toBe(true),
+      );
+
+      expect(useLangyStore.getState().activeConversationId).toBeNull();
+      expect(useLangyStore.getState().startedVisibility[privateChat]).toBe("private");
+      expect(useLangyStore.getState().startedVisibility[TEAM_CHAT]).not.toBe("private");
+      expect(useLangyStore.getState().awaitingFirstSend).toBeNull();
+      const pageAsk = await pageQuestionGoesOut();
+      expect(pageAsk).toMatchObject({
+        path: "createConversation",
+        input: { visibility: "private" },
+      });
+      expect([TEAM_CHAT, privateChat]).not.toContain(pageAsk.conversationId);
+      expect(useLangyStore.getState().activeConversationId).toBe(pageAsk.conversationId);
     });
   });
 
