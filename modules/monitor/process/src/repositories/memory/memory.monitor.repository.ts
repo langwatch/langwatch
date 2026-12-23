@@ -191,6 +191,12 @@ export class MemoryMonitorRepository implements MonitorRepository {
     return row ? this.#withEvaluator(row) : undefined;
   }
 
+  async findByExperiment(input: { projectId: string; experimentId: string }): Promise<Monitor[]> {
+    return this.#rows
+      .filter((row) => row.projectId === input.projectId && row.experimentId === input.experimentId)
+      .map((row) => this.#asMonitor(row));
+  }
+
   async findBySlug(input: { projectId: string; slug: string }): Promise<MonitorWithEvaluator[]> {
     return this.#rows
       .filter((row) => row.projectId === input.projectId && row.slug === input.slug)
@@ -315,6 +321,19 @@ export class MemoryMonitorRepository implements MonitorRepository {
     return true;
   }
 
+  async clearCapped(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    until: Instant;
+  }): Promise<boolean> {
+    const row = this.#find(input);
+    if (row?.updatedAt.getTime() !== input.revision.epochMilliseconds) return false;
+    if (row.cappedUntil?.getTime() !== input.until.epochMilliseconds) return false;
+    row.cappedUntil = null;
+    return true;
+  }
+
   async recordMove(input: {
     id: string;
     projectId: string;
@@ -435,6 +454,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       id: string;
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
+      read?: MonitorRead;
     },
   ): Promise<Monitor> {
     const configuration = {
@@ -452,6 +472,14 @@ export class MemoryMonitorRepository implements MonitorRepository {
     const existing = this.#rows.find(
       (row) => row.projectId === input.projectId && row.experimentId === input.experimentId,
     );
+
+    if (input.read) {
+      this.#requireAsRead({
+        id: existing?.id ?? input.experimentId,
+        projectId: input.projectId,
+        read: input.read,
+      });
+    }
 
     if (existing) {
       Object.assign(existing, configuration, { updatedAt: toDate(nowInstant()) });

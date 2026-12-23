@@ -59,6 +59,7 @@ export class MemoryInsightRepository implements InsightRepository {
       seenAt: reader?.seenAt ?? null,
       archivedAt: reader?.archivedAt ?? null,
       keptAt: reader?.keptAt ?? null,
+      postponedUntil: reader?.postponedUntil ?? null,
     };
   }
 }

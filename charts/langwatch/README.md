@@ -354,14 +354,13 @@ from `LWQL_POSTGRES_READER_PASSWORD`. This requires the `DATABASE_URL` role
 to be allowed to `CREATE`/`ALTER ROLE`; if it isn't, the app logs the failure
 and LangWatchQL stays refused (fail-closed) rather than crashing the pod.
 Chart-managed PostgreSQL grants this by default. An external PostgreSQL
-needs the `DATABASE_URL` user to hold that grant regardless of whether
+needs the `DATABASE_URL` user to have the `CREATEROLE` attribute even when
 `lwql_ro` already exists: the app re-converges the role (password, settings,
-grants) with `ALTER ROLE` on every boot, so pre-creating `lwql_ro` does not
-remove the requirement. Pre-creating it with the same shape the app
-converges (`postgresReaderRoleStatements` in
-`modules/analytics/process/src/services/langwatch-ql-postgres-mapping.service.ts`)
-only helps if you cannot grant `CREATE ROLE` at all — the `DATABASE_URL`
-user still needs `ALTER ROLE` on `lwql_ro` for the app to converge it:
+grants) with `ALTER ROLE` on every boot. On PostgreSQL 16 or later, if another
+user created `lwql_ro`, that user or a superuser must also run
+`GRANT "lwql_ro" TO "<database-url-user>" WITH ADMIN OPTION`. The app converges
+the role to this shape (`postgresReaderRoleStatements` in
+`modules/analytics/process/src/services/langwatch-ql-postgres-mapping.service.ts`):
 
 ```sql
 CREATE ROLE "lwql_ro" LOGIN;

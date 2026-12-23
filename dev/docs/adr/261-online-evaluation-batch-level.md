@@ -72,7 +72,7 @@ level, customer copy says traces or conversations, never "runs".
    what it matched and sent so far; it is not retried, and the next window runs on its own slot.
    Each tick also records as failed the windows of the listed evaluations still running after an
    hour, whether or not a new window is due.
-6. **The cap.** Before each page the command asks the daily cap (ADR-241) whether the evaluation
+6. **The cap.** The daily cap named here is now one of the budgets [ADR-275](275-online-evaluation-spend-is-checked-and-charged-on-the-gateway-ledger.md) asks; the rest stands. Before each page the command asks the daily cap (ADR-241) whether the evaluation
    has budget left today. When it has none, the paging stops and the window is recorded as capped,
    with the items sent and matched; the probe that finds the day spent records the capped fact as a
    refused judge call does. A query engine calls no judge, so its windows skip the probe. A sent

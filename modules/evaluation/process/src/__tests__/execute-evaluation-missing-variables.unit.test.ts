@@ -17,6 +17,7 @@ import {
   prepare,
   queryMonitor,
 } from "./support/evaluation-query-match.fixtures.ts";
+import { budgetHarness, dailyCapSpent } from "./support/online-evaluation-budget.fixtures.ts";
 
 const QUESTION = { text: "CapturedInput AS question", alias: "question", appFunction: null };
 const INPUT = { text: "CapturedInput AS input", alias: "input", appFunction: null };
@@ -69,17 +70,18 @@ describe("a judge that reads a variable its query does not select", () => {
     ["LLM judge", llmJudge("Does {{output}} answer {{question}}?")],
     ["decision model", decisionJudge("Does {{output}} answer {{question}}?")],
   ])(
-    "records the %s's run as an error, with no judge and no cap hold",
+    "records the %s's run as an error, with no judge and no budget check",
     async (_name, evaluator) => {
-      const hold = vi.fn();
+      const { budgets } = budgetHarness({ answer: dailyCapSpent() });
+      const check = vi.spyOn(budgets, "check");
       const { deps, events } = await prepare({
         ...matchedRun({ evaluator }),
-        dailyCap: { hold, settle: vi.fn(), release: vi.fn() },
+        budgets,
       });
 
       expect(events).toEqual(OUTPUT_MISSING);
       expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
-      expect(hold).not.toHaveBeenCalled();
+      expect(check).not.toHaveBeenCalled();
     },
   );
 

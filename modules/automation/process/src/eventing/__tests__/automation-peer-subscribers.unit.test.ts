@@ -747,9 +747,13 @@ describe("AutomationEvaluationSubscriberService", () => {
       >[0]["result"];
       run?: Partial<EvaluationRunData>;
       queryFlagOn?: boolean;
+      traceStartedAt?: number;
     }) {
       const { reactions, sent } = service({
         triggers: [onFailures],
+        ...(input.traceStartedAt === undefined
+          ? {}
+          : { found: summary({ occurredAt: input.traceStartedAt }) }),
         runTraceId: "trace-1",
         run: input.run,
         queryFlagOn: input.queryFlagOn ?? true,
@@ -772,6 +776,19 @@ describe("AutomationEvaluationSubscriberService", () => {
           settle({
             result: { passed: false, origin: "online" },
             run: { evaluatorId: "monitor_1" },
+          }),
+        ).resolves.toEqual(["on-failures:trace-1"]);
+      });
+    });
+
+    describe("when an online result fails on a trace that arrived almost three days late", () => {
+      /** @scenario "A result on a trace too old for online evaluations fires no alert" */
+      it("records one match for its trace", async () => {
+        await expect(
+          settle({
+            result: { passed: false, origin: "online" },
+            run: { evaluatorId: "monitor_1" },
+            traceStartedAt: NOW - 71 * 60 * 60 * 1000,
           }),
         ).resolves.toEqual(["on-failures:trace-1"]);
       });

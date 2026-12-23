@@ -1666,6 +1666,13 @@
             ]
           },
           {
+            "group": "Credits",
+            "pages": [
+              "api-reference/credits/overview",
+              "api-reference/credits/read-the-organisation-s-credits"
+            ]
+          },
+          {
             "group": "Projects",
             "pages": [
               "api-reference/projects/overview",

@@ -72,7 +72,7 @@ export type MonitorQueryColumns = Readonly<{
   dailyCapUsd?: number | null;
   matchPlan?: MonitorMatchPlan | null;
   threadIdleTimeout?: number | null;
-  /** Null clears the capped mark: a changed cap decides from the next run (ADR-241). */
+  /** Null clears the capped mark: a changed cap or check decides from the next run (ADR-275). */
   cappedUntil?: null;
 }>;
 
@@ -209,7 +209,7 @@ export class MonitorQueryService {
       !recheck &&
       !(await this.replansOnLevelChange({ projectId, state, existing }))
     ) {
-      return {};
+      return clearedMark({ write, existing });
     }
     const unknown = (input.unreadable ?? []).filter((field) => write[field] === undefined);
     if (unknown.length > 0)
@@ -217,14 +217,10 @@ export class MonitorQueryService {
 
     const planned = await this.plan({ projectId, state, isDeterministic });
     if ("issues" in planned) throw new MonitorQueryInvalidError(planned.issues);
-    const capChanged =
-      existing !== undefined &&
-      touched.includes("dailyCapUsd") &&
-      state.dailyCapUsd !== (existing.dailyCapUsd ?? null);
     return {
       ...writtenColumns({ touched, state, write }),
       matchPlan: planned.matchPlan,
-      ...(capChanged ? { cappedUntil: null } : {}),
+      ...clearedMark({ write, existing }),
     };
   }
 
@@ -397,6 +393,24 @@ type MonitorQueryExisting = Pick<Monitor, "level" | MonitorQueryStateField> &
       | "threadIdleTimeout"
     >
   >;
+
+/**
+ * A write that changes the cap or what judges ends the mark: the new check may call no model, so
+ * no run of it would. One that is still over a limit is marked again by its next stopped run.
+ */
+function clearedMark({
+  write,
+  existing,
+}: {
+  write: MonitorWriteQueryFields;
+  existing: MonitorQueryExisting | undefined;
+}): Pick<MonitorQueryColumns, "cappedUntil"> {
+  if (!existing) return {};
+  const isChanged = (["dailyCapUsd", "evaluatorId", "checkType"] as const).some(
+    (field) => write[field] !== undefined && write[field] !== (existing[field] ?? null),
+  );
+  return isChanged ? { cappedUntil: null } : {};
+}
 
 /**
  * Only the fields the write names, so one it leaves out stays as stored. A write that

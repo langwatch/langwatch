@@ -1,11 +1,18 @@
 /**
- * What a board's daily run carries, as one sentence with its three choices in place: the
- * hour it starts around, the time zone that hour is in, and the most it files. A board's
- * settings set a run with this one group.
+ * What a board's daily run carries: one sentence with its three choices in place (the hour it
+ * starts around, the hour's time zone and the most it files), then the person's notes on how
+ * it writes. A board's settings set a run with this one group.
  */
 
-import { Box, NativeSelect, Text } from "@langwatch/design-system/primitives";
-import type { InsightRunSettings } from "@langwatch/insight-contract";
+import {
+  Box,
+  Field,
+  HStack,
+  NativeSelect,
+  Text,
+  Textarea,
+} from "@langwatch/design-system/primitives";
+import { INSIGHT_RUN_INSTRUCTIONS_MAX, type InsightRunSettings } from "@langwatch/insight-contract";
 import type { ReactNode } from "react";
 
 import {
@@ -84,7 +91,44 @@ export function DailyRunSettings({
       <Text marginTop={1} textStyle="caption" color="fg.muted">
         On a quiet day Langy files nothing, and the board says so.
       </Text>
+      <WritingNotes
+        value={value.instructions ?? ""}
+        onChange={(instructions) => onChange({ ...value, instructions })}
+      />
     </Box>
+  );
+}
+
+/** The person's notes on how Langy writes, counted against the cap as they type. */
+function WritingNotes({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const isFull = value.length >= INSIGHT_RUN_INSTRUCTIONS_MAX;
+  return (
+    <Field.Root marginTop={4} gap={1}>
+      <Field.Label textStyle="bodySm" fontWeight="medium">
+        Writing notes
+      </Field.Label>
+      <Textarea
+        size="sm"
+        rows={3}
+        resize="vertical"
+        maxLength={INSIGHT_RUN_INSTRUCTIONS_MAX}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      <HStack width="full" gap={3} align="baseline" justify="space-between">
+        <Field.HelperText marginTop={0} textStyle="caption" color="fg.muted">
+          How should Langy write these? For example: shorter, plainer, in Dutch.
+        </Field.HelperText>
+        <Text
+          flexShrink={0}
+          textStyle="caption"
+          color={isFull ? "fg.warning" : "fg.subtle"}
+          fontVariantNumeric="tabular-nums"
+        >
+          {`${value.length} / ${INSIGHT_RUN_INSTRUCTIONS_MAX}`}
+        </Text>
+      </HStack>
+    </Field.Root>
   );
 }
 

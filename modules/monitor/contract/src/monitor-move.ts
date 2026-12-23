@@ -247,6 +247,11 @@ function isQueryOnlyPrecondition(condition: unknown): boolean {
   );
 }
 
+/** Whether stored preconditions hold the query-only mark, so the old path judges nothing. */
+export function holdsQueryOnlyPrecondition(preconditions: unknown): boolean {
+  return Array.isArray(preconditions) && preconditions.some(isQueryOnlyPrecondition);
+}
+
 /** The preconditions a reader or the query path sees: without the query-only mark. */
 export function withoutQueryOnlyPrecondition<T>(preconditions: T): T {
   if (!Array.isArray(preconditions)) return preconditions;
