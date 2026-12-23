@@ -58,6 +58,10 @@ type MessageRowShared = {
   hasMessagesError: boolean;
   /** An error the caller found in the messages as a whole, drawn on each. */
   hasError: boolean;
+  /** What the caller calls the messages; each textarea is named after it, its role and place. */
+  label: string | undefined;
+  /** The id of the caller's own error line. */
+  describedBy: string | undefined;
   getMessageError: (index: number, key: "role" | "content") => { message?: string } | undefined;
   onCreateVariable: (variable: Variable) => void;
   /** Callback when a variable mapping should be set */
@@ -133,6 +137,8 @@ function MessageContent({
           borderless={shared.borderless}
           fillHeight={fillHeight}
           role={role}
+          aria-label={shared.label && `${shared.label}, ${role} message ${idx + 1}`}
+          aria-describedby={shared.describedBy}
         />
       )}
     />
@@ -394,10 +400,16 @@ export function PromptMessagesField({
   onSetVariableMapping,
   fixedMode,
   hasError = false,
+  label,
+  describedBy,
 }: {
   messageFields: MessageFieldArray;
   /** Whether the caller, which shows the reason, found an error in the messages. */
   hasError?: boolean;
+  /** Names the message textareas where the caller draws the field's label. */
+  label?: string | undefined;
+  /** The id of the line saying what is wrong with the messages. */
+  describedBy?: string | undefined;
   /** A mode the caller switches; the field then draws no heading, the caller does. */
   fixedMode?: PromptEditingMode;
   /** Available variables with their types */
@@ -423,6 +435,8 @@ export function PromptMessagesField({
     availableSources,
     ...errors,
     hasError,
+    label,
+    describedBy,
     onCreateVariable,
     onSetVariableMapping,
     borderless,

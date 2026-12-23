@@ -58,12 +58,14 @@ function LentMessagesEditor({
   messages,
   variables,
   testId,
+  label,
   describedBy,
   hasError,
 }: {
   messages: PromptTextareaMessages;
   variables: readonly string[];
   testId: string | undefined;
+  label: string | undefined;
   describedBy: string | undefined;
   hasError: boolean;
 }) {
@@ -94,13 +96,15 @@ function LentMessagesEditor({
   const known = variables.map((identifier) => ({ identifier, type: "str" as const }));
   return (
     <FormProvider {...form}>
-      <Box width="full" data-testid={testId} aria-describedby={describedBy}>
+      <Box width="full" data-testid={testId}>
         <PromptMessagesField
           messageFields={messageFields}
           availableFields={known}
           otherNodesFields={{}}
           fixedMode="messages"
           hasError={hasError}
+          label={label}
+          describedBy={describedBy}
         />
       </Box>
     </FormProvider>
@@ -130,6 +134,7 @@ export function LentPromptTextarea({ messages, ...props }: PromptTextareaProps) 
           messages={messages}
           variables={props.variables}
           testId={props["data-testid"]}
+          label={props["aria-label"]}
           describedBy={props["aria-describedby"]}
           hasError={props.hasError ?? false}
         />

@@ -26,6 +26,8 @@ function Owner({ onSent }: { onSent: (messages: readonly PromptTextareaMessage[]
         onChange={vi.fn()}
         variables={["output"]}
         hasError
+        aria-label="Prompt"
+        aria-describedby="prompt-error"
         messages={{
           mode: "messages",
           onModeChange: vi.fn(),
@@ -53,6 +55,18 @@ describe("LentPromptTextarea in messages mode", () => {
     fireEvent.change(added, { target: { value: "Is this rude?" } });
     await waitFor(() =>
       expect(onSent).toHaveBeenLastCalledWith([SYSTEM, { role: "user", content: "Is this rude?" }]),
+    );
+  });
+
+  it("names each message after the field, its role and its place, and points at the error", async () => {
+    renderWithDesignSystem(<Owner onSent={vi.fn()} />);
+    fireEvent.click(screen.getByText("Add from outside"));
+
+    const added = await screen.findByRole("textbox", { name: "Prompt, user message 2" });
+    expect(added).toHaveValue(ADDED.content);
+    expect(added).toHaveAttribute("aria-describedby", "prompt-error");
+    expect(screen.getByRole("textbox", { name: "Prompt, system message 1" })).toHaveValue(
+      SYSTEM.content,
     );
   });
 
