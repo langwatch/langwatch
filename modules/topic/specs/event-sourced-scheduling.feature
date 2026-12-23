@@ -21,6 +21,24 @@ Feature: Event-sourced topic clustering scheduling
     And the run outcome is recorded on the project's durable state
     And the next wake is scheduled at the project's next daily slot
 
+  @unit
+  Scenario: A project whose organization nobody stands in clusters nothing
+    Given the only member of the project's organization is suspended
+    When a clustering page is dispatched, the first of a run or a continuation
+    Then no page runs and no run outcome is recorded
+
+  @unit
+  Scenario: A clustering page waits when the organization's standing cannot be read
+    Given the standing of the project's organization cannot be read
+    When a clustering page is dispatched
+    Then no page runs and the outbox retries it
+
+  @integration
+  Scenario: The daily clustering resumes once the organization stands again
+    Given a daily run was passed over while nobody in the organization stood
+    When somebody stands again and the next daily wake comes due
+    Then the clustering runs from the schedule the project already had
+
   Scenario: Each project keeps a stable daily slot spread across the fleet
     Given two projects with clustering processes
     Then their daily slots differ according to their project identity

@@ -320,6 +320,8 @@ export interface TopicClusteringDispatchDeps {
   metrics: TopicClusteringMetrics;
   maxAttempts?: number;
   clock?: () => number;
+  /** A project whose organisation nobody stands in runs no page and records nothing (ADR-209). */
+  mayRunScheduledWork: (input: { projectId: string }) => Promise<boolean>;
   /** A project whose topics come from its topic evaluation runs no page and records nothing. */
   readsFromEvaluation?: (input: { projectId: string }) => Promise<boolean>;
 }
@@ -479,6 +481,14 @@ export function createTopicClusteringRunHandler(
       page: payload.page,
       attempt: intentContext.attempt,
     };
+
+    if (!(await deps.mayRunScheduledWork({ projectId: context.projectId }))) {
+      logger.info(
+        context,
+        "Skipped a clustering page: nobody in the project's organisation stands",
+      );
+      return;
+    }
 
     if (await deps.readsFromEvaluation?.({ projectId: context.projectId })) {
       logger.info(

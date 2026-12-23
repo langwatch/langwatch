@@ -38,6 +38,7 @@ const definition = buildProcessDefinition(
         incrementPageTotal: () => undefined,
         observePageDuration: () => undefined,
       },
+      mayRunScheduledWork: () => Promise.reject(new Error("unused in evolve tests")),
     }),
   }).config,
 ) as ProcessDefinition<TopicClusteringProcessState>;

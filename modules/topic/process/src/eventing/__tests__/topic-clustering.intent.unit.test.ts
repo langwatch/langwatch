@@ -55,17 +55,58 @@ function makeDeps(overrides: {
   classifyError?: TopicClusteringDispatchDeps["classifyError"];
   metrics?: ReturnType<typeof makeMetrics>;
   clock?: () => number;
+  mayRunScheduledWork?: TopicClusteringDispatchDeps["mayRunScheduledWork"];
 }): TopicClusteringDispatchDeps {
   return {
     runPort: { runClusteringPage: overrides.runClusteringPage },
     commands: overrides.commands,
     classifyError: overrides.classifyError ?? classifyAsInternal,
     metrics: overrides.metrics ?? makeMetrics(),
+    mayRunScheduledWork: overrides.mayRunScheduledWork ?? (async () => true),
     ...(overrides.clock ? { clock: overrides.clock } : {}),
   };
 }
 
 describe("createTopicClusteringRunHandler", () => {
+  describe("when nobody in the project's organization stands", () => {
+    /** @scenario "A project whose organization nobody stands in clusters nothing" */
+    it.each([
+      ["first page", {}],
+      ["continuation page", { page: 2, searchAfter: [9_999, "trace-x"] as [number, string] }],
+    ])("runs no %s and records nothing", async (_page, overrides) => {
+      const commands = makeCommands();
+      const runClusteringPage = vi.fn();
+      const mayRunScheduledWork = vi.fn(async () => false);
+      const run = createTopicClusteringRunHandler(
+        makeDeps({ runClusteringPage, commands, mayRunScheduledWork }),
+      );
+
+      await run(makePayload(overrides), makeContext());
+
+      expect(mayRunScheduledWork).toHaveBeenCalledWith({ projectId: "project-1" });
+      expect(runClusteringPage).not.toHaveBeenCalled();
+      expect(commands.recordClusteringRunStarted).not.toHaveBeenCalled();
+      expect(commands.recordClusteringRunCompleted).not.toHaveBeenCalled();
+      expect(commands.recordClusteringRunFailed).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A clustering page waits when the organization's standing cannot be read" */
+    it("runs no page and fails the dispatch when the standing cannot be read", async () => {
+      const unreadable = new Error("standing unreadable");
+      const runClusteringPage = vi.fn();
+      const run = createTopicClusteringRunHandler(
+        makeDeps({
+          runClusteringPage,
+          commands: makeCommands(),
+          mayRunScheduledWork: () => Promise.reject(unreadable),
+        }),
+      );
+
+      await expect(run(makePayload(), makeContext())).rejects.toBe(unreadable);
+      expect(runClusteringPage).not.toHaveBeenCalled();
+    });
+  });
+
   describe("when a page begins", () => {
     it("announces the run before doing the work", async () => {
       const commands = makeCommands();
