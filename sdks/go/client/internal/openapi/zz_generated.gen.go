@@ -35313,6 +35313,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OrganizationDelete            GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "organization:delete"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OrganizationManage            GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "organization:manage"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OrganizationView              GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "organization:view"
+	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1PersonalProjectsView          GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "personalProjects:view"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1PlaygroundCreate              GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "playground:create"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1PlaygroundDelete              GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "playground:delete"
 	GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1PlaygroundManage              GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1 = "playground:manage"
@@ -35559,6 +35560,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1) Valid()
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OrganizationManage:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1OrganizationView:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1PersonalProjectsView:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyExamplesRequiresGates1PlaygroundCreate:
 		return true
@@ -35817,6 +35820,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OrganizationDelete            GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "organization:delete"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OrganizationManage            GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "organization:manage"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OrganizationView              GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "organization:view"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1PersonalProjectsView          GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "personalProjects:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1PlaygroundCreate              GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "playground:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1PlaygroundDelete              GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "playground:delete"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1PlaygroundManage              GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1 = "playground:manage"
@@ -36063,6 +36067,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1) V
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OrganizationManage:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1OrganizationView:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1PersonalProjectsView:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaAppFunctionsGates1PlaygroundCreate:
 		return true
@@ -36321,6 +36327,7 @@ const (
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OrganizationDelete            GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "organization:delete"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OrganizationManage            GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "organization:manage"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OrganizationView              GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "organization:view"
+	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1PersonalProjectsView          GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "personalProjects:view"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1PlaygroundCreate              GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "playground:create"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1PlaygroundDelete              GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "playground:delete"
 	GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1PlaygroundManage              GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1 = "playground:manage"
@@ -36567,6 +36574,8 @@ func (e GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1) V
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OrganizationManage:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1OrganizationView:
+		return true
+	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1PersonalProjectsView:
 		return true
 	case GetApiV1QueryReference200JSONResponseBodyLwqlSchemaViewsColumnsGates1PlaygroundCreate:
 		return true
@@ -36945,6 +36954,7 @@ const (
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OrganizationDelete            GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "organization:delete"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OrganizationManage            GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "organization:manage"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OrganizationView              GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "organization:view"
+	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1PersonalProjectsView          GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "personalProjects:view"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1PlaygroundCreate              GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "playground:create"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1PlaygroundDelete              GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "playground:delete"
 	GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1PlaygroundManage              GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1 = "playground:manage"
@@ -37191,6 +37201,8 @@ func (e GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1) Valid() bool {
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OrganizationManage:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1OrganizationView:
+		return true
+	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1PersonalProjectsView:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyAppFunctionsGates1PlaygroundCreate:
 		return true
@@ -37449,6 +37461,7 @@ const (
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OrganizationDelete            GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "organization:delete"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OrganizationManage            GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "organization:manage"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OrganizationView              GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "organization:view"
+	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1PersonalProjectsView          GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "personalProjects:view"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1PlaygroundCreate              GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "playground:create"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1PlaygroundDelete              GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "playground:delete"
 	GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1PlaygroundManage              GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1 = "playground:manage"
@@ -37695,6 +37708,8 @@ func (e GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1) Valid() bool {
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OrganizationManage:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1OrganizationView:
+		return true
+	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1PersonalProjectsView:
 		return true
 	case GetApiV1QuerySchema200JSONResponseBodyViewsColumnsGates1PlaygroundCreate:
 		return true
@@ -41031,6 +41046,7 @@ const (
 	ConfirmStoredObjectUpload200JSONResponseBodyAudienceOpsReadView           ConfirmStoredObjectUpload200JSONResponseBodyAudience = "opsRead:view"
 	ConfirmStoredObjectUpload200JSONResponseBodyAudienceOpsView               ConfirmStoredObjectUpload200JSONResponseBodyAudience = "ops:view"
 	ConfirmStoredObjectUpload200JSONResponseBodyAudienceOrganizationView      ConfirmStoredObjectUpload200JSONResponseBodyAudience = "organization:view"
+	ConfirmStoredObjectUpload200JSONResponseBodyAudiencePersonalProjectsView  ConfirmStoredObjectUpload200JSONResponseBodyAudience = "personalProjects:view"
 	ConfirmStoredObjectUpload200JSONResponseBodyAudiencePlaygroundView        ConfirmStoredObjectUpload200JSONResponseBodyAudience = "playground:view"
 	ConfirmStoredObjectUpload200JSONResponseBodyAudienceProjectView           ConfirmStoredObjectUpload200JSONResponseBodyAudience = "project:view"
 	ConfirmStoredObjectUpload200JSONResponseBodyAudiencePromptsView           ConfirmStoredObjectUpload200JSONResponseBodyAudience = "prompts:view"
@@ -41106,6 +41122,8 @@ func (e ConfirmStoredObjectUpload200JSONResponseBodyAudience) Valid() bool {
 		return true
 	case ConfirmStoredObjectUpload200JSONResponseBodyAudienceOrganizationView:
 		return true
+	case ConfirmStoredObjectUpload200JSONResponseBodyAudiencePersonalProjectsView:
+		return true
 	case ConfirmStoredObjectUpload200JSONResponseBodyAudiencePlaygroundView:
 		return true
 	case ConfirmStoredObjectUpload200JSONResponseBodyAudienceProjectView:
@@ -41169,6 +41187,7 @@ const (
 	GetStoredObjectParamsAudienceOpsReadView           GetStoredObjectParamsAudience = "opsRead:view"
 	GetStoredObjectParamsAudienceOpsView               GetStoredObjectParamsAudience = "ops:view"
 	GetStoredObjectParamsAudienceOrganizationView      GetStoredObjectParamsAudience = "organization:view"
+	GetStoredObjectParamsAudiencePersonalProjectsView  GetStoredObjectParamsAudience = "personalProjects:view"
 	GetStoredObjectParamsAudiencePlaygroundView        GetStoredObjectParamsAudience = "playground:view"
 	GetStoredObjectParamsAudienceProjectView           GetStoredObjectParamsAudience = "project:view"
 	GetStoredObjectParamsAudiencePromptsView           GetStoredObjectParamsAudience = "prompts:view"
@@ -41244,6 +41263,8 @@ func (e GetStoredObjectParamsAudience) Valid() bool {
 		return true
 	case GetStoredObjectParamsAudienceOrganizationView:
 		return true
+	case GetStoredObjectParamsAudiencePersonalProjectsView:
+		return true
 	case GetStoredObjectParamsAudiencePlaygroundView:
 		return true
 	case GetStoredObjectParamsAudienceProjectView:
@@ -41307,6 +41328,7 @@ const (
 	GetStoredObject200JSONResponseBodyCapabilityAudienceOpsReadView           GetStoredObject200JSONResponseBodyCapabilityAudience = "opsRead:view"
 	GetStoredObject200JSONResponseBodyCapabilityAudienceOpsView               GetStoredObject200JSONResponseBodyCapabilityAudience = "ops:view"
 	GetStoredObject200JSONResponseBodyCapabilityAudienceOrganizationView      GetStoredObject200JSONResponseBodyCapabilityAudience = "organization:view"
+	GetStoredObject200JSONResponseBodyCapabilityAudiencePersonalProjectsView  GetStoredObject200JSONResponseBodyCapabilityAudience = "personalProjects:view"
 	GetStoredObject200JSONResponseBodyCapabilityAudiencePlaygroundView        GetStoredObject200JSONResponseBodyCapabilityAudience = "playground:view"
 	GetStoredObject200JSONResponseBodyCapabilityAudienceProjectView           GetStoredObject200JSONResponseBodyCapabilityAudience = "project:view"
 	GetStoredObject200JSONResponseBodyCapabilityAudiencePromptsView           GetStoredObject200JSONResponseBodyCapabilityAudience = "prompts:view"
@@ -41381,6 +41403,8 @@ func (e GetStoredObject200JSONResponseBodyCapabilityAudience) Valid() bool {
 	case GetStoredObject200JSONResponseBodyCapabilityAudienceOpsView:
 		return true
 	case GetStoredObject200JSONResponseBodyCapabilityAudienceOrganizationView:
+		return true
+	case GetStoredObject200JSONResponseBodyCapabilityAudiencePersonalProjectsView:
 		return true
 	case GetStoredObject200JSONResponseBodyCapabilityAudiencePlaygroundView:
 		return true
@@ -41463,6 +41487,7 @@ const (
 	OpsReadView           GetStoredObject200JSONResponseBodyMetadataAudiences = "opsRead:view"
 	OpsView               GetStoredObject200JSONResponseBodyMetadataAudiences = "ops:view"
 	OrganizationView      GetStoredObject200JSONResponseBodyMetadataAudiences = "organization:view"
+	PersonalProjectsView  GetStoredObject200JSONResponseBodyMetadataAudiences = "personalProjects:view"
 	PlaygroundView        GetStoredObject200JSONResponseBodyMetadataAudiences = "playground:view"
 	ProjectView           GetStoredObject200JSONResponseBodyMetadataAudiences = "project:view"
 	PromptsView           GetStoredObject200JSONResponseBodyMetadataAudiences = "prompts:view"
@@ -41537,6 +41562,8 @@ func (e GetStoredObject200JSONResponseBodyMetadataAudiences) Valid() bool {
 	case OpsView:
 		return true
 	case OrganizationView:
+		return true
+	case PersonalProjectsView:
 		return true
 	case PlaygroundView:
 		return true

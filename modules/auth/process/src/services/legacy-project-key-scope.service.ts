@@ -11,6 +11,7 @@ import {
   type LegacyProjectKeyUseDecision,
 } from "@langwatch/api-key-contract";
 import type { AuthzPermission } from "@langwatch/authorization";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   legacyProjectKeyHasFullAccess,
   legacyProjectKeyScopeEnforced,
@@ -32,37 +33,58 @@ type LegacyKeyAsk = Readonly<{
   routeScopes?: readonly string[];
 }>;
 
+type LegacyKeyAuthz = Pick<AuthzApi, "findClosedPersonalProjects">;
+
 /**
  * A legacy key holds ingestion, a route naming a scope flag that lists its project, and all on
- * full access. Anything else is allowed and logged, or refused on an enforced project
- * (spec: modules/auth/specs/legacy-project-key-scope.feature).
+ * full access. Anything else is allowed and logged, or refused on an enforced project. In a closed
+ * personal project it holds ingestion alone (modules/auth/specs/legacy-project-key-scope.feature).
  */
 export class LegacyProjectKeyScopeService {
   static create(peers: {
+    authz: LegacyKeyAuthz;
     featureFlags: Pick<FeatureFlagApi, "isEnabled">;
     logger?: Pick<Logger, "info" | "warn">;
     now?: () => number;
   }): LegacyProjectKeyScopeService {
-    return new LegacyProjectKeyScopeService(
-      peers.featureFlags,
-      peers.logger ?? createLogger(LEGACY_PROJECT_KEY_LOGGER_NAME),
-      peers.now ?? Date.now,
-    );
+    return new LegacyProjectKeyScopeService({
+      authz: peers.authz,
+      featureFlags: peers.featureFlags,
+      logger: peers.logger ?? createLogger(LEGACY_PROJECT_KEY_LOGGER_NAME),
+      now: peers.now ?? Date.now,
+    });
   }
 
   /** One line per project, route and permission per window: the census needs presence. */
   private readonly window = createWarnThrottle(LEGACY_PROJECT_KEY_LOG_WINDOW_MS);
 
-  private constructor(
-    private readonly featureFlags: Pick<FeatureFlagApi, "isEnabled">,
-    private readonly logger: Pick<Logger, "info" | "warn">,
-    private readonly now: () => number,
-  ) {}
+  private readonly authz: LegacyKeyAuthz;
+  private readonly featureFlags: Pick<FeatureFlagApi, "isEnabled">;
+  private readonly logger: Pick<Logger, "info" | "warn">;
+  private readonly now: () => number;
 
-  /** Reads only the scope flags the route names, then full access, then enforcement. */
+  private constructor(deps: {
+    authz: LegacyKeyAuthz;
+    featureFlags: Pick<FeatureFlagApi, "isEnabled">;
+    logger: Pick<Logger, "info" | "warn">;
+    now: () => number;
+  }) {
+    this.authz = deps.authz;
+    this.featureFlags = deps.featureFlags;
+    this.logger = deps.logger;
+    this.now = deps.now;
+  }
+
+  /** A closed personal project answers first; then only the scope flags the route names are read,
+   *  full access, and enforcement. */
   async holds(input: LegacyKeyAsk): Promise<boolean> {
     const { project, permission, routeScopes = [] } = input;
     if (permission !== null && INGESTION_PERMISSIONS.includes(permission)) return true;
+
+    if (await this.#isClosed(project)) {
+      this.#record(input, { outsideScope: true, enforced: true });
+      return false;
+    }
 
     for (const scope of routeScopes) {
       const flag = legacyProjectKeyScopeFlagSchema.parse(scope);
@@ -90,6 +112,17 @@ export class LegacyProjectKeyScopeService {
     if (!(await this.holds({ ...input, permission: null }))) {
       throw new LegacyProjectKeyIngestionOnlyError();
     }
+  }
+
+  /** The key names nobody, so it is never an owner's or an overseer's: a personal project is closed
+   *  to it. */
+  async #isClosed(project: LegacyKeyProject): Promise<boolean> {
+    const closed = await this.authz.findClosedPersonalProjects({
+      organizationId: project.organizationId,
+      projectIds: [project.id],
+      asker: { type: "anonymous" },
+    });
+    return closed.size > 0;
   }
 
   #record(ask: LegacyKeyAsk, decision: LegacyProjectKeyUseDecision): void {

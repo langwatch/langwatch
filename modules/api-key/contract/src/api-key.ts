@@ -39,6 +39,7 @@ const apiKeySchemaDefinition = z
     description: z.string().nullable(),
     organizationId: z.string().min(1),
     userId: z.string().nullable(),
+    /** Who made it, or whoever else last rotated it: they were given its secret. */
     createdByUserId: z.string().nullable(),
     createdByDeviceLabel: z.string().nullable(),
     /**
@@ -165,7 +166,8 @@ const rotateApiKeyInputSchemaDefinition = z
   .object({
     id: z.string().min(1),
     organizationId: z.string().min(1),
-    callerUserId: z.string().min(1).nullable(),
+    /** Always a person: whoever rotates is given the new secret, and the key records it. */
+    callerUserId: z.string().min(1),
     callerIsAdmin: z.boolean(),
   })
   .strict();

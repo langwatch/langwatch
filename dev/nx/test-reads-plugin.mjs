@@ -26,6 +26,7 @@ export const reads = {
     "docs/governance/kill-switch.mdx",
     "docs/ai-governance/ingestion-sources/index.mdx",
     "docs/features/braids.mdx",
+    "docs/ai-gateway/langwatch-models.mdx",
   ],
   "@langwatch/agent-process": [
     "modules/agent/**/*",
@@ -189,6 +190,7 @@ export const reads = {
     "modules/analytics/process/src/rules/lwql-stock-widget-ids.generated.json",
   ],
   "@langwatch/dashboard-process": ["docs/features/dashboards.mdx"],
+  "@langwatch/project-process": ["docs/coding-agents/privacy.mdx"],
   "@langwatch/webhook-verify": ["specs/webhooks/signature-vectors.json"],
   "@langwatch/oxlint-rules": [
     ".oxlintrc.jsonc",

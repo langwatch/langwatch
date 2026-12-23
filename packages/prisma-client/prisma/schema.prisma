@@ -1207,6 +1207,17 @@ model SeatRequest {
   @@index([userId])
 }
 
+/// An admin asked for overseer access to the organization's personal projects (modules/organization/
+/// specs/overseer-access-request.feature). One row per organization; it never turns access on.
+model OverseerAccessRequest {
+  organizationId    String    @id
+  requestedByUserId String
+  reason            String?
+  requestedAt       DateTime
+  /// When LangWatch staff were told; null while they were not.
+  staffNotifiedAt   DateTime?
+}
+
 /// Held by the one seat-taking write running on an organization (seat-requests.feature). A
 /// row past expiresAt is free to take; a holder deletes its own row when its write is done.
 model OrganizationSeatLease {
@@ -3091,6 +3102,9 @@ model Trigger {
   // and resuming must clear both. Today the only value is "runaway_volume".
   pausedReason         String?
   pausedAt             DateTime?                 @db.Timestamptz(3)
+  // Who last created or changed it: a user, or `svc_<project>` for a key with no user (ADR-272).
+  // A plain id, no relation. NULL = saved before this column; the audit log is asked instead.
+  savedById            String?
   message              String?
   deleted              Boolean                   @default(false)
   alertType            AlertType?
@@ -3971,17 +3985,19 @@ model LangyPullRequest {
 
 /// Rebuildable operational message fact. One source event produces one row.
 model LangyMessageProjection {
-  id             String @id @default(nanoid())
+  id             String  @id @default(nanoid())
   projectId      String
-  ConversationId String @map("conversationId")
-  MessageId      String @map("messageId")
-  Role           String @map("role")
-  Parts          Json   @map("parts")
-  SourceEventId  String @map("sourceEventId")
-  OccurredAt     Float  @map("occurredAt")
-  AcceptedAt     Float  @map("acceptedAt")
-  CreatedAt      Float  @map("createdAt")
-  UpdatedAt      Float  @map("updatedAt")
+  ConversationId String  @map("conversationId")
+  MessageId      String  @map("messageId")
+  Role           String  @map("role")
+  Parts          Json    @map("parts")
+  /// Who sent the message; null for an answer, an import, or a row from before it was kept.
+  UserId         String? @map("userId")
+  SourceEventId  String  @map("sourceEventId")
+  OccurredAt     Float   @map("occurredAt")
+  AcceptedAt     Float   @map("acceptedAt")
+  CreatedAt      Float   @map("createdAt")
+  UpdatedAt      Float   @map("updatedAt")
 
   @@unique([projectId, ConversationId, MessageId])
   @@unique([projectId, SourceEventId])
@@ -5556,7 +5572,7 @@ model ApiKey {
   permissionMode  String        @default("all") // "all" | "readonly" | "restricted"
   userId          String?
   user            User?         @relation(fields: [userId], references: [id], onDelete: Restrict)
-  createdByUserId String? // null = self-created; set when admin creates for another user
+  createdByUserId String? // who made the key, or who else last rotated it; null on older keys
   organizationId  String
   organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   roleBindings    RoleBinding[]

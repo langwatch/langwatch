@@ -436,6 +436,15 @@ export const FEATURE_FLAGS = [
       "Lets a project API key start and continue Langy turns over the public REST surface (spec: specs/langy/langy-api-key-turns.feature). Strictly narrower than release_langy_enabled and ANDed with it: this flag opens a new way in for an actor who already has Langy, and never grants Langy itself. Off = the REST surface 404s and only the browser can start a turn, which is the rollback position — turning it off cannot break the in-product assistant. Internal flag store only, so the /ops/feature-flags toggle is the one lever.",
   },
   {
+    key: "personal_projects_overseer",
+    scope: "SYSTEM",
+    defaultValue: false,
+    whenUnreadable: "off",
+    family: "Personal projects",
+    description:
+      "Overseer access to members' personal projects, per organization by a targeting rule. Off by default. On, the organization's admins are overseers and may look inside; the owner alone changes what is inside. Read by the personal project rule.",
+  },
+  {
     key: "release_langy_team_enabled",
     scope: "SYSTEM",
     defaultValue: true,

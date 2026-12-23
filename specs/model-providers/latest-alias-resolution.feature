@@ -1,9 +1,13 @@
 Feature: Latest-alias model resolution
 
   A role default can be stored as a virtual alias, "latest" or
-  "latest-mini", instead of a pinned model id. The alias resolves to the
-  newest model of a provider's tier at read time, so an organization's
-  default follows new model releases without anyone rewriting config.
+  "latest-mini", instead of a concrete model id. The alias resolves at read
+  time to the model we pinned for that provider's tier, so an organization's
+  default follows the releases we adopt without anyone rewriting config.
+
+  A person moves a pin by editing one line of code. The weekly catalog sync
+  never does. Where no pin applies, the newest model of the tier is picked
+  by the ranking the rules below describe.
 
   "latest" means the provider's main tier: the newest general-purpose
   model of the line they position for everyday serious work, not the
@@ -132,19 +136,52 @@ Feature: Latest-alias model resolution
       When the DeepSeek tiers are ranked
       Then none of them ranks
 
-  Rule: The recommendation tracks the committed catalog
+  Rule: Only a person moves an alias or a recommendation
 
-    The catalog is synced weekly. The recommendation is derived from it,
-    never typed, so a sync that lands a newer main-tier model moves the
-    recommendation on its own, and a pick that is not the newest main-tier
-    model fails the pin.
+    The catalog is synced weekly. Each provider's main and fast model is
+    pinned in code, which the sync does not write, so a new release changes
+    nothing until someone edits the pin. The ranking still names the newest
+    release, to report a pin that fell behind and to stand in for a pinned
+    model that is gone.
 
     @unit
-    Scenario: The recommendation is the newest main-tier model of each provider
+    Scenario: The recommendation is the pinned main-tier model of each provider
       Given the committed catalog
       When the recommendation is read for OpenAI, Anthropic, Gemini and DeepSeek
-      Then it is GPT-5.6 Terra, Claude Opus 5, Gemini 3.8 Flash and DeepSeek V4 Pro
+      Then it is GPT-6.1 Terra, Claude Opus 5.5, Gemini 3.8 Flash and DeepSeek V4 Pro
       And each is a chat model the catalog carries
+
+    @unit
+    Scenario: A newer flagship in the catalog moves no automatic pick
+      Given a catalog sync that adds a newer main-tier and fast-tier model for each pinned provider
+      When the aliases, recommendations, leading tier suggestions and fallback models are read
+      Then each is the same model as before the sync
+
+    @unit
+    Scenario: A pin behind the newest release is reported
+      Given a catalog sync that adds a newer main-tier and fast-tier model for each pinned provider
+      When the outdated pins are listed
+      Then each pin is listed with the newer model of its tier
+      And a pin that is the newest model of its tier is not listed
+
+    @unit
+    Scenario: A pin the catalog no longer carries is reported as missing
+      Given a catalog that does not carry the pinned Claude Opus model
+      When the outdated pins are listed
+      Then the Anthropic main pin is listed as missing
+      And no other Opus model is named as the newest
+
+    @unit
+    Scenario: A pinned model missing from the catalog gives way to the ranking
+      Given a catalog that does not carry the pinned Claude models
+      When the Anthropic aliases are resolved
+      Then each resolves to the newest model of its tier the catalog carries
+
+    @unit
+    Scenario: A pinned model its provider shut down gives way to the ranking
+      Given the provider shut down the pinned Gemini Flash model
+      When "latest" is resolved and a fallback model is picked for Gemini
+      Then each is the newest Flash model still offered
 
     @unit
     Scenario: The recommendation is never the top tier, a serving mode or a batch lane
@@ -162,34 +199,39 @@ Feature: Latest-alias model resolution
     Scenario: Latest-mini resolves to the fast tier of each provider
       Given the committed catalog
       When "latest-mini" is resolved for OpenAI, Anthropic and Gemini
-      Then it is GPT-5.6 Luna, Claude Sonnet 5 and Gemini 3.5 Flash Lite
+      Then it is GPT-6 Luna, Claude Sonnet 5.5 and Gemini 3.5 Flash Lite
 
-  Rule: A release can be held back from automatic picks
+  Rule: A release newer than the pin is only used when someone picks it
 
     Some organizations with zero data retention may not call Claude Opus
-    5.6 and get a 400. An alias must not move them onto it, so Opus 5.6 is
-    held, and Sonnet 5.6 with it so both move together. The hold lives in
-    code, which the weekly catalog sync does not write.
+    5.6 and get a 400. An alias must not move them onto it, so both Claude
+    pins stay on 5.5. An account's own model list can lack the pinned model,
+    and the fallback then takes the newest model that is not past the pin.
 
     @unit
-    Scenario: Automatic picks stay on Claude 5.5 while Claude 5.6 is held
+    Scenario: Automatic picks stay on Claude 5.5 while the catalog carries Claude 5.6
       Given the catalog carries Claude Opus 5.6 and Claude Sonnet 5.6
       When the Anthropic aliases, recommendation, tier suggestions and fallback model are read
       Then "latest" and every main-tier pick is Claude Opus 5.5
       And "latest-mini" and the fast-tier pick is Claude Sonnet 5.5
 
     @unit
-    Scenario: A held release can still be picked by name
+    Scenario: A release newer than the pin can still be picked by name
       Given the catalog carries Claude Opus 5.6 and Claude Sonnet 5.6
       When the Anthropic model picker options are listed
       Then both 5.6 models are offered
 
     @unit
-    Scenario: A catalog sync does not undo the hold
-      Given a refreshed catalog that lists Claude 5.6 again, with dated, fast and batch variants
-      When the Anthropic aliases and the fallback model are read
-      Then "latest" is Claude Opus 5.5 and "latest-mini" is Claude Sonnet 5.5
-      And the fallback model is Claude Opus 5.5
+    Scenario: The fallback model does not go past a pin the account does not offer
+      Given an Anthropic model list with Claude Opus 5.6 and older models, without Claude Opus 5.5
+      When the fallback model is picked
+      Then it is the newest model that is not newer than its pin
+
+    @unit
+    Scenario: Claude on Bedrock is not held to the Anthropic pin
+      Given a Bedrock model list with Claude Opus 5.5 and Claude Opus 5.6
+      When the fallback model is picked
+      Then it is Claude Opus 5.6
 
   Rule: Every read-time boundary hands a provider the concrete model
 
@@ -221,9 +263,8 @@ Feature: Latest-alias model resolution
 
     A surface that has no configured default to read, or reads it before
     the cascade answers, falls back to one platform constant. That
-    constant is read through the same tier grammar as "openai/latest", so
-    a fresh install never shows GPT-5.5 in one place and GPT-5.6 Terra in
-    another.
+    constant is what "openai/latest" resolves to, so a fresh install never
+    shows one model in one place and another model in the next.
 
     @unit
     Scenario: The platform fallback model equals what OpenAI latest resolves to
