@@ -76,6 +76,7 @@ describe("CreditReleaseService", () => {
       });
 
       await expect(release.isReleased({ organizationId: ORG })).resolves.toBe(false);
+      await expect(release.readRelease({ organizationId: ORG })).resolves.toBe("unknown");
     });
   });
 });

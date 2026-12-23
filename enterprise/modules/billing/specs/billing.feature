@@ -132,14 +132,14 @@ Feature: Enterprise billing compatibility
 
   @unit
   Scenario: An unread bill is unknown, never taken as able to pay
-    Given the subscription, its PII price or the credit balance cannot be read
+    Given the subscription, its PII price, the credit balance or the release of credits cannot be read
     When data-privacy asks whether PII use can be charged
     Then billing answers unknown
 
   @unit
   Scenario: Operators hear once a day that an acceptance could not be charged
     Given an admin accepted the PII price on a plan that cannot be charged for it
-    When data-privacy reports it, more than once in a day
+    When data-privacy reports it more than once in a day, also at the same moment
     Then the plan-limit Slack channel gets one notice that day
     And a notice that was not sent is tried again, and nothing is thrown
 

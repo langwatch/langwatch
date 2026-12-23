@@ -455,6 +455,27 @@ describe("given the PII evaluator on the PII model", () => {
       const usage = await run.usage();
       expect(usage).toMatchObject([{ use: "guardrail", outcome: "price_not_accepted" }]);
     });
+
+    /** @scenario "A check with no payer stays skipped on text that was already redacted" */
+    it("keeps the skip where the augmenter would re-fail an already redacted text", async () => {
+      const run = await executionOver({
+        freeListed: true,
+        augment: () => ({ status: "processed", score: 1, passed: false }),
+      });
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: { input: "hi [PERSON_1]" } },
+        settings: {},
+      });
+
+      expect(result).toEqual({
+        status: "skipped",
+        details: PII_CHECK_REFUSAL_TEXTS.price_not_accepted,
+      });
+      expect(run.augmented).toEqual([]);
+    });
   });
 
   describe("when data-privacy refuses the check for the organization's plan", () => {

@@ -10,6 +10,9 @@ import type { ReleaseFlagsChannel } from "../channels/release-flags.channel.ts";
 
 const logger = createLogger("langwatch:billing:creditRelease");
 
+/** `unknown`: a flag could not be read. */
+export type CreditRelease = "released" | "not_released" | "unknown";
+
 /**
  * The one read that buying and the Credits box share: released while `release_strict_credits`
  * or `release_model_credits` is on, so nobody is refused for credits they cannot buy (ADR-250,
@@ -22,7 +25,12 @@ export class CreditReleaseService {
     return new CreditReleaseService(deps);
   }
 
-  async isReleased({ organizationId }: { organizationId: string }): Promise<boolean> {
+  async isReleased(input: { organizationId: string }): Promise<boolean> {
+    return (await this.readRelease(input)) === "released";
+  }
+
+  /** The same read, for a caller that must tell an unread flag from one that is off. */
+  async readRelease({ organizationId }: { organizationId: string }): Promise<CreditRelease> {
     const target = { kind: "organization", organizationId } as const;
     try {
       const released = await Promise.all(
@@ -30,10 +38,10 @@ export class CreditReleaseService {
           this.deps.flags.isEnabled(flag, target),
         ),
       );
-      return released.some(Boolean);
+      return released.some(Boolean) ? "released" : "not_released";
     } catch (error) {
       logger.error({ error, organizationId }, "release flag read failed; credits unavailable");
-      return false;
+      return "unknown";
     }
   }
 

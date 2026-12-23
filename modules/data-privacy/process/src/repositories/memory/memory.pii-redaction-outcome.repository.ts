@@ -66,10 +66,11 @@ export class MemoryPiiRedactionOutcomeRepository extends PiiRedactionOutcomeRepo
     for (const row of inRange({ rows: [...this.usage.values()], range })) {
       if (row.organizationId !== organizationId || row.outcome !== "ok") continue;
       const known = days.get(row.day);
+      const forTraces = row.use === "trace_masking";
       days.set(row.day, {
         day: row.day,
-        characters: (known?.characters ?? 0) + (row.use === "trace_masking" ? row.characters : 0),
-        freeCharacters: (known?.freeCharacters ?? 0) + row.freeCharacters,
+        characters: (known?.characters ?? 0) + (forTraces ? row.characters : 0),
+        freeCharacters: (known?.freeCharacters ?? 0) + (forTraces ? row.freeCharacters : 0),
         freeCostNanoUsd: (known?.freeCostNanoUsd ?? 0) + row.freeCostNanoUsd,
       });
     }

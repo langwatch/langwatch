@@ -290,7 +290,8 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
     Scenario: What free calls cost is summed per organization and month
       Given free and priced model calls of two organizations
       When one organization's days are read
-      Then they hold its free calls' cost and characters alone
+      Then they hold its free calls' cost alone
+      And the characters are those of its traces, without evaluators, guardrails or API calls
       And staff usage reports show the same batches as before
 
     @integration

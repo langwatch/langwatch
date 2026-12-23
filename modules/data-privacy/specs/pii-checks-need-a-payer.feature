@@ -58,6 +58,7 @@ Feature: PII evaluators, guardrails and API calls run for organizations that pay
       Given an organization with release_pii_checks_need_payer on
       When it runs a PII check with no accepted price, or with one no bill can charge
       Then the check does not run and says which of the two is missing
+      And a /v1/pii call answers 402 pii_checks_not_paid, counted under the same reason
       And with an accepted price that can be charged it runs
 
     @integration

@@ -217,6 +217,17 @@ describe("the resource-limit alert", () => {
     });
 
     /** @scenario "Operators hear once a day that an acceptance could not be charged" */
+    it("sends one notice for two refusals at the same moment", async () => {
+      const { alerts, notChargeable } = alertsFor();
+
+      await Promise.all([
+        alerts.notifyPiiNotChargeable(refused),
+        alerts.notifyPiiNotChargeable(refused),
+      ]);
+      expect(notChargeable).toHaveLength(1);
+    });
+
+    /** @scenario "Operators hear once a day that an acceptance could not be charged" */
     it("tries again after a notice that was not sent, without throwing", async () => {
       const failure = new Error("slack refused");
       const failing = alertsFor({ sendNotChargeable: () => Promise.reject(failure) });

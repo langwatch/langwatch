@@ -132,7 +132,7 @@ import { CreditBalanceService } from "../services/credit-balance.service.ts";
 import { CreditCheckoutService } from "../services/credit-checkout.service.ts";
 import { CreditPaymentFailedNoticeService } from "../services/credit-payment-failed-notice.service.ts";
 import { CreditPurchaseWebhookService } from "../services/credit-purchase-webhook.service.ts";
-import { CreditReleaseService } from "../services/credit-release.service.ts";
+import { type CreditRelease, CreditReleaseService } from "../services/credit-release.service.ts";
 import { CreditsRanOutNoticeService } from "../services/credits-ran-out-notice.service.ts";
 import { CurrencyService } from "../services/currency.service.ts";
 import { CustomerService } from "../services/customer.service.ts";
@@ -270,9 +270,12 @@ type SubscriptionComposition = Readonly<{
  * Credits box share, bound through billing's channels; absent, nothing is released.
  */
 type CreditsReleased = (input: { organizationId: string }) => Promise<boolean>;
+type ReadCreditRelease = (input: { organizationId: string }) => Promise<CreditRelease>;
 type CreditsComposition = Readonly<{
   publicBaseUrl: string;
   released?: CreditsReleased;
+  /** The same release, telling an unread flag from one that is off. */
+  readRelease?: ReadCreditRelease;
   /** The one email when credits run out; absent, nobody is told. */
   ranOut?: Readonly<{
     emails: CreditsRanOutEmailChannel;
@@ -287,6 +290,7 @@ type CreditsComposition = Readonly<{
   }>;
 }>;
 const NOT_RELEASED: CreditsReleased = async () => false;
+const READ_NOT_RELEASED: ReadCreditRelease = async () => "not_released";
 
 type SubscriptionDoor = Readonly<{
   customers: CustomerService;
@@ -432,6 +436,7 @@ export class BillingModule
       credits: {
         publicBaseUrl: setup.config.publicBaseUrl ?? DEFAULT_PUBLIC_BASE_URL,
         released: (input) => creditRelease.isReleased(input),
+        readRelease: (input) => creditRelease.readRelease(input),
         ranOut: {
           emails: channels.creditsRanOutEmail,
           billingMembers: setup.dependencies.authorization,
@@ -665,6 +670,7 @@ export class BillingModule
       pricing,
       creditBalance,
       creditsReleased: credits?.released ?? NOT_RELEASED,
+      readCreditRelease: credits?.readRelease ?? READ_NOT_RELEASED,
       opsFacts: composeOpsFacts({ isSaas, repositories, pricing, stripe }),
       livePlans: LivePlanSlotService.create({ subscriptions: repositories.subscriptions }),
       reporting: BillingModule.#composeReporting({
@@ -1337,6 +1343,7 @@ export class BillingModule
   readonly #opsFacts: BillingOpsFactsService;
   readonly #creditBalance: CreditBalanceService;
   readonly #creditsReleased: CreditsReleased;
+  readonly #readCreditRelease: ReadCreditRelease;
   readonly #operatorAlerts: OperatorAlerts | undefined;
   readonly #autoTopUp: CreditAutoTopUpService | undefined;
   #autoTopUpChecks: EventingCommandSender<CheckAutoTopUpCommandData> | undefined;
@@ -1346,6 +1353,7 @@ export class BillingModule
     opsFacts,
     creditBalance,
     creditsReleased,
+    readCreditRelease,
     operatorAlerts,
     paymentRecovery,
     overPlan,
@@ -1368,6 +1376,7 @@ export class BillingModule
     creditBalance: CreditBalanceService;
     /** The release flag read buying shares; the box is available only where it answers true. */
     creditsReleased: CreditsReleased;
+    readCreditRelease: ReadCreditRelease;
     operatorAlerts: OperatorAlerts | undefined;
     /** Auto top-up (ADR-253); absent off LangWatch Cloud, without Stripe or its flag binding. */
     autoTopUp: CreditAutoTopUpService | undefined;
@@ -1404,6 +1413,7 @@ export class BillingModule
     this.#opsFacts = opsFacts;
     this.#creditBalance = creditBalance;
     this.#creditsReleased = creditsReleased;
+    this.#readCreditRelease = readCreditRelease;
     this.#operatorAlerts = operatorAlerts;
     this.#autoTopUp = autoTopUp;
   }
@@ -1452,8 +1462,8 @@ export class BillingModule
   }
 
   async getPiiChargeability(input: { organizationId: string }): Promise<PiiChargeability> {
-    const creditsCount = await this.#creditsReleased(input).catch(() => false);
-    return this.#creditBalance.getPiiChargeability({ ...input, creditsCount });
+    const creditRelease = await this.#readCreditRelease(input);
+    return this.#creditBalance.getPiiChargeability({ ...input, creditRelease });
   }
 
   noticePiiNotChargeable(input: { organizationId: string }): Promise<void> {

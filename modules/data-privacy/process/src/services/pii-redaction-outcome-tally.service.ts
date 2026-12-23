@@ -106,17 +106,19 @@ export class PiiRedactionOutcomeTallyService {
   /** What one unpriced answered call cost LangWatch; its batch is counted by `record`. */
   recordFreeCall({
     organizationId,
+    use,
     characters,
     costNanoUsd,
   }: {
     organizationId: string;
+    use: PiiRedactionUse;
     characters: number;
     costNanoUsd: number;
   }): void {
     this.#add({
       ...NO_FIGURES,
       organizationId,
-      use: "trace_masking",
+      use,
       outcome: "ok",
       freeCharacters: characters,
       freeCostNanoUsd: costNanoUsd,

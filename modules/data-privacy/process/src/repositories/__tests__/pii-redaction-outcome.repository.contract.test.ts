@@ -148,7 +148,7 @@ function contractCases(backend: Backend): void {
   describe("given free and priced model calls of two organizations", () => {
     describe("when one organization's days are read", () => {
       /** @scenario "What free calls cost is summed per organization and month" */
-      it("sums its unpriced calls per day, whatever used the model, and reports as before", async () => {
+      it("sums what its unpriced calls cost, counts trace characters alone, and reports as before", async () => {
         const repository = backend.repository();
         const [acme, globex] = [backend.organization("acme"), backend.organization("globex")];
         const answered = {
@@ -177,7 +177,7 @@ function contractCases(backend: Backend): void {
           until: day(13),
         });
         expect(days).toEqual([
-          { day: day(10), characters: 900, freeCharacters: 2_050, freeCostNanoUsd: 14_000_000_005 },
+          { day: day(10), characters: 900, freeCharacters: 2_000, freeCostNanoUsd: 14_000_000_005 },
           { day: day(12), characters: 0, freeCharacters: 3, freeCostNanoUsd: 2 },
         ]);
         const usage = await repository.findUsage({ since: day(10), until: day(13) });

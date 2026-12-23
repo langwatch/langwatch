@@ -52,6 +52,7 @@ import {
 import { billingMonthWindowMs } from "../rules/instant-eval-meter.rules.ts";
 import { isLinePayableAt, type PriceLine } from "../rules/price-line.rules.ts";
 import { usageBilledOf } from "../rules/usage-billed.rules.ts";
+import type { CreditRelease } from "./credit-release.service.ts";
 
 const logger = createLogger("langwatch:billing:credits");
 
@@ -146,21 +147,23 @@ export class CreditBalanceService {
   }
 
   /**
-   * Whether PII model use can be charged now: usable credits where `creditsCount`, or a bill that
-   * carries the PII price. Unlike `getCreditPayer`, an unread price line is never taken as there.
+   * Whether PII model use can be charged now: usable credits where they are released, or a bill
+   * that carries the PII price. Anything unread is never taken as there, or as missing.
    */
   async getPiiChargeability({
     organizationId,
-    creditsCount,
+    creditRelease,
   }: {
     organizationId: string;
     /** Credits pay Strict only where they are released. */
-    creditsCount: boolean;
+    creditRelease: CreditRelease;
   }): Promise<PiiChargeability> {
     try {
-      const { balanceNanoUsd } = creditsCount
-        ? await this.getBalance({ organizationId })
-        : { balanceNanoUsd: 0 };
+      const unreleased = creditRelease === "unknown" ? null : 0;
+      const { balanceNanoUsd } =
+        creditRelease === "released"
+          ? await this.getBalance({ organizationId })
+          : { balanceNanoUsd: unreleased };
       if (balanceNanoUsd !== null && balanceNanoUsd > 0) return "chargeable";
       if (await this.#billCarriesPii({ organizationId })) return "chargeable";
       return balanceNanoUsd === null ? "unknown" : "not_chargeable";

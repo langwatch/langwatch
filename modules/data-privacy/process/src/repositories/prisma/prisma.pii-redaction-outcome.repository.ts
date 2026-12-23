@@ -155,7 +155,8 @@ export class PrismaPiiRedactionOutcomeRepository extends PiiRedactionOutcomeRepo
       SELECT "day",
         COALESCE(SUM("characters") FILTER (WHERE "use" = 'trace_masking'), 0)::bigint
           AS "characters",
-        SUM("freeCharacters")::bigint AS "freeCharacters",
+        COALESCE(SUM("freeCharacters") FILTER (WHERE "use" = 'trace_masking'), 0)::bigint
+          AS "freeCharacters",
         SUM("freeCostNanoUsd")::bigint AS "freeCostNanoUsd"
       FROM "PiiRedactionDailyUsage"
       WHERE "organizationId" = ${organizationId}

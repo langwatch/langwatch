@@ -63,6 +63,12 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And staff see it counted as a guardrail
 
     @unit
+    Scenario: A check with no payer stays skipped on text that was already redacted
+      Given an organization whose traces LangWatch pays for and nothing else
+      When its PII check reads a text that holds a redaction marker
+      Then the evaluation is still skipped with the reason, not failed for the marker
+
+    @unit
     Scenario: The picker says how to turn the PII evaluator on
       Given an organization with no payer for PII checks
       When the evaluator picker lists the PII evaluator

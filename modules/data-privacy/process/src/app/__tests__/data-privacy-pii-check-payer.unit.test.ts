@@ -146,18 +146,24 @@ describe("given an organization LangWatch does not pay for", () => {
     });
 
     /** @scenario "With the release flag a check needs an accepted price that can be charged" */
-    it("refuses the API call of an accepted price no bill can charge with 402", async () => {
+    it.each([
+      { name: "no accepted price", accepted: false, reason: "price_not_accepted" },
+      { name: "no bill for it", accepted: true, reason: "not_chargeable" },
+    ])("refuses the API call with $name with 402, and counts it", async ({ accepted, reason }) => {
       const org = await dataPrivacyOverMemory({
         flags,
-        accepted: true,
+        accepted,
         chargeability: async () => "not_chargeable",
       });
 
       await expect(org.app.redactPii({ ...CALL, requestKey: "1" })).rejects.toMatchObject({
         code: "pii_checks_not_paid",
         httpStatus: 402,
-        meta: { reason: "not_chargeable" },
+        meta: { reason },
       });
+      await expect(countsOf(org)).resolves.toEqual([
+        { use: "gateway", outcome: reason, batches: 1, characters: 40 },
+      ]);
     });
 
     /** @scenario "With the release flag a check needs an accepted price that can be charged" */

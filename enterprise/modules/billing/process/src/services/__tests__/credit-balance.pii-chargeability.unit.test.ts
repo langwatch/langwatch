@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 
+import type { CreditRelease } from "../credit-release.service.ts";
 import {
   creditsWorld,
   DAY_MS,
@@ -17,8 +18,8 @@ import {
 const NOW_MS = Date.UTC(2026, 11, 23);
 
 type World = ReturnType<typeof creditsWorld>;
-const read = ({ world, creditsCount }: { world: World; creditsCount: boolean }) =>
-  world.credits.getPiiChargeability({ organizationId: ORG, creditsCount });
+const read = ({ world, creditRelease }: { world: World; creditRelease: CreditRelease }) =>
+  world.credits.getPiiChargeability({ organizationId: ORG, creditRelease });
 
 describe("whether PII can be charged", () => {
   describe("when the subscription carries the PII price", () => {
@@ -26,8 +27,8 @@ describe("whether PII can be charged", () => {
     it("answers chargeable, with or without credits released", async () => {
       const world = creditsWorld({ nowMs: NOW_MS, lookup: USAGE_BILLED });
 
-      await expect(read({ world, creditsCount: false })).resolves.toBe("chargeable");
-      await expect(read({ world, creditsCount: true })).resolves.toBe("chargeable");
+      await expect(read({ world, creditRelease: "not_released" })).resolves.toBe("chargeable");
+      await expect(read({ world, creditRelease: "released" })).resolves.toBe("chargeable");
     });
   });
 
@@ -37,8 +38,8 @@ describe("whether PII can be charged", () => {
       const world = creditsWorld({ nowMs: NOW_MS, lookup: NOT_USAGE_BILLED });
       await world.buy({ usd: 5, atMs: NOW_MS - DAY_MS });
 
-      await expect(read({ world, creditsCount: true })).resolves.toBe("chargeable");
-      await expect(read({ world, creditsCount: false })).resolves.toBe("not_chargeable");
+      await expect(read({ world, creditRelease: "released" })).resolves.toBe("chargeable");
+      await expect(read({ world, creditRelease: "not_released" })).resolves.toBe("not_chargeable");
     });
   });
 
@@ -51,7 +52,7 @@ describe("whether PII can be charged", () => {
       const world = creditsWorld({ nowMs: NOW_MS, lookup });
       world.state.piiLine = { carried: false };
 
-      await expect(read({ world, creditsCount: true })).resolves.toBe("not_chargeable");
+      await expect(read({ world, creditRelease: "released" })).resolves.toBe("not_chargeable");
     });
   });
 
@@ -63,9 +64,16 @@ describe("whether PII can be charged", () => {
         const world = creditsWorld({ nowMs: NOW_MS, lookup: USAGE_BILLED });
         world.state[failure] = true;
 
-        await expect(read({ world, creditsCount: false })).resolves.toBe("unknown");
+        await expect(read({ world, creditRelease: "not_released" })).resolves.toBe("unknown");
       },
     );
+
+    /** @scenario "An unread bill is unknown, never taken as able to pay" */
+    it("answers unknown when it cannot tell whether credits are released", async () => {
+      const world = creditsWorld({ nowMs: NOW_MS, lookup: NOT_USAGE_BILLED });
+
+      await expect(read({ world, creditRelease: "unknown" })).resolves.toBe("unknown");
+    });
 
     /** @scenario "An unread bill is unknown, never taken as able to pay" */
     it("answers unknown when the balance is unread and no bill carries the price", async () => {
@@ -73,7 +81,7 @@ describe("whether PII can be charged", () => {
       await world.buy({ usd: 5, atMs: NOW_MS - DAY_MS });
       world.state.ledgerFails = true;
 
-      await expect(read({ world, creditsCount: true })).resolves.toBe("unknown");
+      await expect(read({ world, creditRelease: "released" })).resolves.toBe("unknown");
     });
   });
 });

@@ -5,6 +5,7 @@
  */
 import {
   type PiiCallInput,
+  type PiiCheckRefusal,
   type PiiDetection,
   type PiiEntity,
   PiiChecksNotPaidError,
@@ -146,6 +147,43 @@ export class PiiGatewayCallService {
     return this.deps.checkPayers.coverOf({ organizationId, use: "gateway" });
   }
 
+  /**
+   * Refuses a call no payer stands behind, counted by its reason. One whose released credits ran
+   * out is told to buy more; every other answers what a refused evaluator says.
+   */
+  async #refuseUncovered({
+    input,
+    reason,
+  }: {
+    input: PiiCallInput;
+    reason: PiiCheckRefusal;
+  }): Promise<never> {
+    this.#tally({ input, outcome: reason });
+    if (reason === "not_chargeable") {
+      await this.#refuseUnpaid({ organizationId: input.organizationId });
+    }
+    throw new PiiChecksNotPaidError({ reason });
+  }
+
+  /** The answer's text and entities; one that cannot be read is counted as an error. */
+  #readAnswer<Text>({
+    input,
+    answer,
+    readText,
+  }: {
+    input: PiiCallInput;
+    answer: ModelAnswer;
+    readText: (answer: ModelAnswer) => Text;
+  }): { text: Text; entities: PiiEntity[] } {
+    try {
+      const text = readText(answer);
+      return { text, entities: entitiesOf({ findings: answer.findings ?? [], text: input.text }) };
+    } catch (error) {
+      this.#tally({ input, outcome: "error" });
+      throw error;
+    }
+  }
+
   /** Counts one call for staff to read per day (counts only), a refused one by its reason. */
   #tally({ input, outcome }: { input: PiiCallInput; outcome: string }): void {
     const line = { texts: 1, characters: input.text.length };
@@ -167,9 +205,9 @@ export class PiiGatewayCallService {
   }): Promise<AnsweredCall<Text>> {
     const { organizationId, projectId } = input;
     const cover = await this.#coverOf({ organizationId });
-    if (cover.kind === "traces_only") {
-      this.#tally({ input, outcome: "price_not_accepted" });
-      throw new PiiChecksNotPaidError({ reason: "price_not_accepted" });
+    if (cover.kind === "traces_only" || cover.kind === "unpaid") {
+      const reason = cover.kind === "unpaid" ? cover.reason : "price_not_accepted";
+      return this.#refuseUncovered({ input, reason });
     }
     if (!(await this.deps.acceptance.isAccepted({ organizationId }))) {
       throw new PiiPriceNotAcceptedError();
@@ -184,16 +222,11 @@ export class PiiGatewayCallService {
     }
     const free = cover.kind === "langwatch";
     if (!free) await this.#refuseUnpaid({ organizationId });
-    if (cover.kind === "unpaid") {
-      this.#tally({ input, outcome: cover.reason });
-      throw new PiiChecksNotPaidError({ reason: cover.reason });
-    }
 
     const startedAt = this.deps.now();
     const answer = await this.#answer({ input, projectId });
     const durationMs = this.deps.now() - startedAt;
-    const text = readText(answer);
-    const entities = entitiesOf({ findings: answer.findings ?? [], text: input.text });
+    const { text, entities } = this.#readAnswer({ input, answer, readText });
     this.#tally({ input, outcome: "ok" });
 
     const { billed, mayLand } = await this.deps.spend.record({
@@ -203,6 +236,7 @@ export class PiiGatewayCallService {
       recordKey: `${RECORD_KEY_PREFIX}${input.requestKey}`,
       callDurationsMs: [durationMs],
       priced: !free,
+      use: "gateway",
     });
     const characters = input.text.length;
     // A fact refused for good is not charged, so the call answers zero; one that may still land,

@@ -2,6 +2,7 @@
  * Prices one answered PII redaction model call and records it as a priced fact (ADR-201).
  * Spec: modules/data-privacy/specs/pii-redaction-billing.feature
  */
+import type { PiiRedactionUse } from "@langwatch/data-privacy-contract";
 import type { PiiRedactionSpendPricedEventData } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import { isQueueStagingClosed, isTenantBacklogFull } from "@langwatch/group-queue";
 import { createLogger } from "@langwatch/observability";
@@ -80,10 +81,13 @@ type PiiRedactionAnsweredCall = Readonly<{
    * batch was routed, so no flag read after the call answered can change its price.
    */
   priced: boolean;
+  /** What the call was for; a trace's redaction when absent. */
+  use?: PiiRedactionUse | undefined;
 }>;
 
 type FreeCallRecorder = (call: {
   organizationId: string;
+  use: PiiRedactionUse;
   characters: number;
   costNanoUsd: number;
 }) => void;
@@ -158,7 +162,8 @@ export class PiiRedactionSpendService {
 
     if (!call.priced) {
       const { organizationId, characters, costNanoUsd } = fact;
-      this.deps.recordFreeCall?.({ organizationId, characters, costNanoUsd });
+      const use = call.use ?? "trace_masking";
+      this.deps.recordFreeCall?.({ organizationId, use, characters, costNanoUsd });
     }
 
     const attempts = { mayLand: false };
@@ -203,7 +208,8 @@ export class PiiRedactionSpendService {
       free: true,
       occurredAt: this.deps.now(),
     });
-    this.deps.recordFreeCall?.({ organizationId, characters: 0, costNanoUsd });
+    const use = call.use ?? "trace_masking";
+    this.deps.recordFreeCall?.({ organizationId, use, characters: 0, costNanoUsd });
   }
 
   /**

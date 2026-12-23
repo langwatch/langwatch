@@ -33,6 +33,9 @@ export class ResourceLimitAlertService {
     return new ResourceLimitAlertService(dependencies);
   }
 
+  /** Organizations whose not chargeable notice is being sent, so two refusals send one. */
+  readonly #noticing = new Set<string>();
+
   private constructor(private readonly dependencies: ResourceLimitAlertDependencies) {}
 
   async notifyResourceLimitReached({
@@ -82,9 +85,18 @@ export class ResourceLimitAlertService {
   }
 
   /** Operators hear an admin accepted the PII price with no bill to charge; never throws. */
-  async notifyPiiNotChargeable({ organizationId }: { organizationId: string }): Promise<void> {
-    const { isSaas, cooldown, plans, notices, errors } = this.dependencies;
-    if (!isSaas) return;
+  async notifyPiiNotChargeable(input: { organizationId: string }): Promise<void> {
+    if (!this.dependencies.isSaas || this.#noticing.has(input.organizationId)) return;
+    this.#noticing.add(input.organizationId);
+    try {
+      await this.#sendPiiNotChargeable(input);
+    } finally {
+      this.#noticing.delete(input.organizationId);
+    }
+  }
+
+  async #sendPiiNotChargeable({ organizationId }: { organizationId: string }): Promise<void> {
+    const { cooldown, plans, notices, errors } = this.dependencies;
     const cooldownKey = `${organizationId}:pii_not_chargeable`;
     if (await cooldown.find(cooldownKey)) return;
     await cooldown.set(cooldownKey, true);

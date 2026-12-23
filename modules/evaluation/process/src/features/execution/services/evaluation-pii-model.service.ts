@@ -30,7 +30,10 @@ export class EvaluationPiiModelService {
 
   private constructor(private readonly deps: EvaluationPiiModelDeps) {}
 
-  /** The check's result, augmented as every built-in evaluator's is. */
+  /**
+   * The check's result, augmented as every built-in evaluator's is. One with no payer stays the
+   * skip it is: augmenting could turn it into a failure that blocks a guardrail's traffic.
+   */
   async run({
     projectId,
     data,
@@ -49,7 +52,7 @@ export class EvaluationPiiModelService {
     guardrail: boolean;
     droppedCategories: readonly string[];
   }): Promise<SingleEvaluationResult> {
-    const result = await this.#check({
+    const { result, refused } = await this.#check({
       projectId,
       data,
       settings,
@@ -57,6 +60,7 @@ export class EvaluationPiiModelService {
       signal,
       guardrail,
     });
+    if (refused) return result;
     return this.deps.evaluators.augmentResult({
       evaluatorType: PII_DETECTION_EVALUATOR,
       mappedData: data,
@@ -81,9 +85,9 @@ export class EvaluationPiiModelService {
     signal: AbortSignal | undefined;
     /** The check runs as a guardrail: staff count it apart from evaluators. */
     guardrail: boolean;
-  }): Promise<SingleEvaluationResult> {
+  }): Promise<{ result: SingleEvaluationResult; refused: boolean }> {
     const text = piiEvaluationTextOf(data);
-    if (!text) return PII_EVALUATION_EMPTY_RESULT;
+    if (!text) return { result: PII_EVALUATION_EMPTY_RESULT, refused: false };
     const { entities, minThreshold } = piiEvaluationSettingsOf(settings);
     const startedAt = performance.now();
     const answer = await this.deps.privacy.evaluatePiiOnModel({
@@ -101,6 +105,6 @@ export class EvaluationPiiModelService {
       status: result.status,
       durationMs: performance.now() - startedAt,
     });
-    return result;
+    return { result, refused: answer.kind === "not_paid" };
   }
 }

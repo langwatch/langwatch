@@ -53,15 +53,15 @@ export function financedRouteOf<Use extends FinancedUse>({
     : "not_financed";
 }
 
-/** One organization's use of the model for its traces on one UTC day. */
+/** One organization's use of the model on one UTC day. */
 export type PiiModelDay = Readonly<{
   /** The day's start, epoch ms. */
   day: number;
   /** Trace characters the model was sent and answered, priced or not. */
   characters: number;
-  /** Characters of unpriced calls as they would be billed, texts held back included. */
+  /** Trace characters of unpriced calls as they would be billed, texts held back included. */
   freeCharacters: number;
-  /** What the unpriced calls cost LangWatch, in nano-USD. */
+  /** What the unpriced calls cost LangWatch, whatever they were for, in nano-USD. */
   freeCostNanoUsd: number;
 }>;
 
