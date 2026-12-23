@@ -5,9 +5,11 @@
  */
 import type {
   OnlineEvaluationStoredVerdict,
+  OnlineEvaluationTestInput,
   OnlineEvaluationTestTrace,
   TraceEvaluationData,
 } from "@langwatch/evaluation-contract";
+import { isJudgeEngine } from "@langwatch/evaluator-contract";
 
 const YES = new Set(["true", "yes", "pass", "passed", "1"]);
 const NO = new Set(["false", "no", "fail", "failed", "0"]);
@@ -48,6 +50,24 @@ export function expectedTextOf(value: unknown): string {
   return (typeof value === "string" ? value : JSON.stringify(value)).trim();
 }
 
+/** Whether a draft's answers are categories, which may be named "true" or "false". */
+export function isCategoryDraft({
+  engine,
+  evaluatorType,
+}: Pick<OnlineEvaluationTestInput["draft"], "engine" | "evaluatorType">): boolean {
+  if (engine && isJudgeEngine(engine)) return engine.resultType === "category";
+  return evaluatorType === "langevals/llm_category";
+}
+
+/** A label that names an answer; a pass or fail judge's own true or false does not. */
+function namesAnAnswer({ label, isCategory }: { label: string; isCategory: boolean }): boolean {
+  return isCategory || !["true", "false"].includes(foldedNameOf(label));
+}
+
+function foldedNameOf(label: string): string {
+  return label.trim().toLowerCase();
+}
+
 function agreementOf(matches: boolean): BacktestAgreement {
   return matches ? "agrees" : "differs";
 }
@@ -60,14 +80,17 @@ function agreementOf(matches: boolean): BacktestAgreement {
 export function backtestAgreementOf({
   trace,
   expected,
+  isCategory,
 }: {
   trace: Pick<OnlineEvaluationTestTrace, "status" | "passed" | "score" | "label">;
   expected: string;
+  isCategory: boolean;
 }): BacktestAgreement {
   if (expected === "" || trace.status !== "processed") return "not_compared";
   const want = expected.toLowerCase();
-  const label = trace.label?.trim().toLowerCase() ?? null;
-  if (label !== null && label !== "true" && label !== "false") return agreementOf(label === want);
+  if (trace.label !== null && namesAnAnswer({ label: trace.label, isCategory })) {
+    return agreementOf(foldedNameOf(trace.label) === want);
+  }
   if (trace.passed !== null) {
     if (YES.has(want)) return agreementOf(trace.passed);
     if (NO.has(want)) return agreementOf(!trace.passed);
@@ -87,19 +110,26 @@ function finishedAtOf(run: TraceEvaluationData): number {
   return completedAt ?? startedAt ?? scheduledAt ?? 0;
 }
 
-/** The saved evaluation's latest finished verdict on each trace, by trace id. */
+/**
+ * The saved evaluation's latest finished verdict on each trace, by trace id. With `version`, only
+ * the runs that evaluator version judged: an older version's verdict answers another prompt.
+ */
 export function storedVerdictsOf({
   runs,
   monitorId,
+  version,
 }: {
   runs: readonly TraceEvaluationData[];
   monitorId: string;
+  /** The evaluator version it runs now; null when its evaluator keeps none, and any run counts. */
+  version: number | null;
 }): Map<string, OnlineEvaluationStoredVerdict> {
   const latest = new Map<string, TraceEvaluationData>();
   for (const run of runs) {
     if (run.evaluatorId !== monitorId || run.traceId === null || !FINISHED.has(run.status)) {
       continue;
     }
+    if (version !== null && run.evaluatorVersion !== version) continue;
     const kept = latest.get(run.traceId);
     if (kept === undefined || finishedAtOf(run) > finishedAtOf(kept)) latest.set(run.traceId, run);
   }
@@ -116,10 +146,6 @@ export function storedVerdictsOf({
   );
 }
 
-function isNamedLabel(label: string | null): label is string {
-  return label !== null && label !== "true" && label !== "false";
-}
-
 /**
  * Whether a draft verdict matches the stored one: by name when both named an answer, ignoring
  * case, else pass or fail, else score. Not compared unless both were processed.
@@ -127,15 +153,19 @@ function isNamedLabel(label: string | null): label is string {
 export function storedAgreementOf({
   trace,
   previous,
+  isCategory,
 }: {
   trace: Pick<OnlineEvaluationTestTrace, "status" | "passed" | "score" | "label">;
   previous: OnlineEvaluationStoredVerdict | null;
+  isCategory: boolean;
 }): BacktestAgreement {
   if (previous === null || trace.status !== "processed" || previous.status !== "processed") {
     return "not_compared";
   }
-  if (isNamedLabel(trace.label) && isNamedLabel(previous.label)) {
-    return agreementOf(trace.label.trim().toLowerCase() === previous.label.trim().toLowerCase());
+  const { label } = trace;
+  const { label: stored } = previous;
+  if (label !== null && stored !== null && namesAnAnswer({ label, isCategory })) {
+    return agreementOf(foldedNameOf(label) === foldedNameOf(stored));
   }
   if (trace.passed !== null && previous.passed !== null) {
     return agreementOf(trace.passed === previous.passed);

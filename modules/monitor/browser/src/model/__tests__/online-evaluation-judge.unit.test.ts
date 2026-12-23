@@ -21,6 +21,7 @@ import {
   withLevelPrompt,
   withResultType,
   type JudgeDraft,
+  withMessages,
 } from "../online-evaluation-judge.ts";
 
 const LLM: JudgeDraft = { ...DEFAULT_JUDGE, engine: "llm_judge" };
@@ -342,5 +343,20 @@ describe("given a draft to save", () => {
     const write = judgeWriteOf({ judge: withResultType(LLM, "score"), variables: VARIABLES });
     expect(write.failOn).toBeNull();
     expect(write.settings).toMatchObject({ min: 1, max: 5 });
+  });
+});
+
+describe("given a judge written as messages", () => {
+  /** @scenario "The single prompt follows the system message as it is edited" */
+  it("keeps the prompt on the edited system message", () => {
+    const judge = withMessages({
+      judge: { ...LLM, promptMode: "messages", prompt: "Old question?" },
+      messages: [
+        { role: "system", content: "New question?" },
+        { role: "user", content: "{{output}}" },
+      ],
+    });
+    expect(judge.prompt).toBe("New question?");
+    expect(withMessages({ judge, messages: [] }).prompt).toBe("New question?");
   });
 });

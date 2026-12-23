@@ -1,19 +1,10 @@
-import {
-  Button,
-  HStack,
-  IconButton,
-  Input,
-  Text,
-  VStack,
-  Wrap,
-} from "@langwatch/design-system/primitives";
 /**
  * A judge's answers and which of them count as a fail (failOn, ADR-238). A category judge lists
- * its own answers, proposed from the prompt. A score judge has none (score-range.tsx). Skipping
- * is no answer, so a line under them says when it happens.
+ * its own answers, proposed from the prompt. A score judge has none (score-range.tsx).
  */
+import { Button, IconButton, Input, Text, VStack, Wrap } from "@langwatch/design-system/primitives";
 import { proposeJudgeAnswers } from "@langwatch/evaluator-contract";
-import { Plus, Sparkles, X } from "lucide-react";
+import { Plus, Sparkles } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -23,56 +14,55 @@ import {
   withFailOnToggled,
   type JudgeDraft,
 } from "../../model/online-evaluation-judge.ts";
+import { AnswerChip } from "../elements/answer-chip.tsx";
 import { FieldGroup } from "../elements/field-group.tsx";
 
-function AnswerToggle({
-  answer,
-  isFail,
-  onToggle,
-  onRemove,
-}: {
-  answer: string;
-  isFail: boolean;
-  onToggle: () => void;
-  onRemove?: (() => void) | undefined;
-}) {
+/** A pass or fail judge answers true or false; the form reads them as the result type does. */
+const PASS_FAIL_WORDS: Readonly<Record<string, string>> = { true: "Pass", false: "Fail" };
+
+/** A category judge's new answer, typed at the end of the ones it has. */
+function NewAnswer({ onAdd }: { onAdd: (name: string) => void }) {
+  const [draft, setDraft] = useState("");
+  const add = () => {
+    const name = draft.trim();
+    if (!name) return;
+    onAdd(name);
+    setDraft("");
+  };
   return (
-    <HStack
-      gap={0}
-      height="24px"
-      borderRadius="full"
-      bg={isFail ? "red.subtle" : "green.subtle"}
-      color={isFail ? "red.fg" : "green.fg"}
-      data-testid={`answer-${answer}`}
-    >
-      <Button
-        size="sm"
-        variant="plain"
-        height="24px"
+    <>
+      <Input
+        height="22px"
+        width="124px"
         paddingX={2.5}
-        paddingY={1}
+        borderRadius="full"
+        borderStyle="dashed"
         textStyle="xs"
-        color="inherit"
-        fontWeight="medium"
-        aria-pressed={isFail}
-        aria-label={`${answer}: ${isFail ? "counts as a fail" : "does not count as a fail"}`}
-        onClick={onToggle}
-      >
-        {answer}
-      </Button>
-      {onRemove && (
+        placeholder="Add an answer"
+        aria-label="New answer"
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            add();
+          }
+        }}
+      />
+      {draft.trim() !== "" && (
         <IconButton
-          size="2xs"
-          variant="plain"
-          color="inherit"
-          marginLeft={-2}
-          aria-label={`Remove ${answer}`}
-          onClick={onRemove}
+          variant="ghost"
+          width="22px"
+          minWidth="22px"
+          height="22px"
+          borderRadius="full"
+          aria-label="Add"
+          onClick={add}
         >
-          <X size={12} />
+          <Plus size={13} />
         </IconButton>
       )}
-    </HStack>
+    </>
   );
 }
 
@@ -85,83 +75,48 @@ export function JudgeAnswers({
   onChange: (judge: JudgeDraft) => void;
   error?: string | undefined;
 }) {
-  const [draft, setDraft] = useState("");
   if (judge.resultType === "score") return null;
   const answers = answersOf(judge);
   const isCategory = judge.resultType === "category";
-  const addAnswer = () => {
-    const name = draft.trim();
-    if (!name) return;
-    onChange(withCategories(judge, [...answers, name]));
-    setDraft("");
-  };
   const proposed = isCategory ? proposeJudgeAnswers({ prompt: judgePromptText(judge) }) : [];
   const canPropose = proposed.length > 0 && proposed.join("\n") !== answers.join("\n");
+  const without = (answer: string) => answers.filter((name) => name !== answer);
 
   return (
     <FieldGroup label="Result" error={error}>
-      <VStack align="stretch" gap={2} width="full">
-        <Wrap gap={1.5} alignItems="center" data-testid="judge-answers">
+      <VStack align="start" gap={1.5} width="full">
+        <Wrap gap={1.5} minHeight="28px" alignItems="center" data-testid="judge-answers">
           {answers.map((answer) => (
-            <AnswerToggle
+            <AnswerChip
               key={answer}
-              answer={answer}
-              isFail={judge.failOn.includes(answer)}
+              label={isCategory ? answer : (PASS_FAIL_WORDS[answer] ?? answer)}
+              tone={judge.failOn.includes(answer) ? "fail" : "pass"}
+              testId={`answer-${answer}`}
               onToggle={() => onChange(withFailOnToggled(judge, answer))}
               onRemove={
-                isCategory
-                  ? () =>
-                      onChange(
-                        withCategories(
-                          judge,
-                          answers.filter((name) => name !== answer),
-                        ),
-                      )
-                  : undefined
+                isCategory ? () => onChange(withCategories(judge, without(answer))) : undefined
               }
             />
           ))}
-          {isCategory && answers.length === 0 && (
-            <Text textStyle="sm" color="fg.muted">
-              No answers yet.
-            </Text>
+          {isCategory && (
+            <NewAnswer onAdd={(name) => onChange(withCategories(judge, [...answers, name]))} />
           )}
         </Wrap>
-        {isCategory && (
-          <HStack gap={2}>
-            <Input
-              size="sm"
-              maxWidth="220px"
-              placeholder="Add an answer"
-              aria-label="New answer"
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  addAnswer();
-                }
-              }}
-            />
-            <Button size="sm" variant="outline" onClick={addAnswer} disabled={!draft.trim()}>
-              <Plus size={14} /> Add
-            </Button>
-            {canPropose && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => onChange(withCategories(judge, proposed))}
-                data-testid="propose-answers"
-              >
-                <Sparkles size={14} /> Use the answers in the prompt: {proposed.join(", ")}
-              </Button>
-            )}
-          </HStack>
+        {canPropose && (
+          <Button
+            size="2xs"
+            variant="ghost"
+            color="fg.muted"
+            marginLeft={-1.5}
+            onClick={() => onChange(withCategories(judge, proposed))}
+            data-testid="propose-answers"
+          >
+            <Sparkles size={12} />
+            <Text as="span" truncate>
+              Use the answers in the prompt: {proposed.join(", ")}
+            </Text>
+          </Button>
         )}
-        <Text textStyle="xs" color="fg.subtle" data-testid="answers-skip-note">
-          A trace with nothing to judge, such as an empty one, is skipped: it counts as neither a
-          pass nor a fail.
-        </Text>
       </VStack>
     </FieldGroup>
   );

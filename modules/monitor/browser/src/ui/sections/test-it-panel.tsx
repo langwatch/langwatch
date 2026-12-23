@@ -27,16 +27,19 @@ import type {
 } from "@langwatch/evaluation-contract";
 import { LangyAskToken } from "@langwatch/langy-client";
 import { TraceListRowToken } from "@langwatch/trace-client";
-import { ChevronDown, ChevronRight, Play, Sparkles } from "lucide-react";
+import { ChevronDown, ChevronRight, ExternalLink, Play, Sparkles } from "lucide-react";
 import { useState } from "react";
 
 import type { RowRun, TestRun } from "../../behavior/use-online-evaluation-test.ts";
+import { useMonitorHost } from "../../model/monitor-host.ts";
 import {
+  filterTextsOf,
   langyFeedbackQuestionOf,
-  matchingSnippetOf,
   readableVariableOf,
   skipWordsOf,
   testRowLinesOf,
+  testRowReadingOf,
+  TURN_ROLE_WORDS,
 } from "../../model/online-evaluation-test-row.ts";
 import { BacktestPane, type BacktestPaneProps } from "./backtest-pane.tsx";
 
@@ -127,8 +130,6 @@ function isBooleanLabel(label: string | null): boolean {
 
 const TONE_PALETTE = { good: "green", bad: "red", neutral: "gray" } as const;
 
-const ROLE_WORDS = { user: "User", assistant: "Assistant", system: "System", error: "Error" };
-
 /** One variable as a person reads it: a transcript's messages, a JSON tree, or its text. */
 function ReadableValue({ value }: { value: unknown }) {
   const readable = readableVariableOf(value);
@@ -151,7 +152,7 @@ function ReadableValue({ value }: { value: unknown }) {
             fontWeight="semibold"
             color={turn.role === "error" ? "fg.error" : "fg.muted"}
           >
-            {ROLE_WORDS[turn.role]}
+            {TURN_ROLE_WORDS[turn.role]}
           </Text>
           <Text textStyle="sm" whiteSpace="pre-wrap" wordBreak="break-word">
             {turn.text}
@@ -162,11 +163,44 @@ function ReadableValue({ value }: { value: unknown }) {
   );
 }
 
+/** Opens the trace, or at conversation level the conversation, over the editor. */
+function OpenTraceLink({
+  traceId,
+  conversationId,
+}: {
+  traceId: string;
+  conversationId: string | undefined;
+}) {
+  const host = useMonitorHost();
+  const isConversation = conversationId !== undefined;
+  return (
+    <Button
+      variant="plain"
+      size="2xs"
+      height="auto"
+      padding={0}
+      color="fg.link"
+      onClick={() =>
+        host.openOverlay({
+          drawer: "traceV2Details",
+          params: { traceId, ...(isConversation ? { mode: "conversation" } : {}) },
+        })
+      }
+      data-testid={`test-open-${traceId}`}
+    >
+      <ExternalLink size={11} /> {isConversation ? "Open conversation" : "Open trace"}{" "}
+      {conversationId ?? traceId}
+    </Button>
+  );
+}
+
 function TraceDetail({
   trace,
+  conversationId,
   canViewCost,
 }: {
   trace: OnlineEvaluationTestTrace;
+  conversationId: string | undefined;
   canViewCost: boolean;
 }) {
   return (
@@ -205,12 +239,25 @@ function TraceDetail({
           </VStack>
         ))}
       </VStack>
-      <Text textStyle="2xs" color="fg.subtle">
-        Trace {trace.traceId}
-        {canViewCost && trace.costUsd !== null ? ` · ${USD.format(trace.costUsd)}` : ""}
-      </Text>
+      <HStack gap={2} textStyle="2xs" color="fg.subtle" flexWrap="wrap">
+        <OpenTraceLink traceId={trace.traceId} conversationId={conversationId} />
+        {canViewCost && trace.costUsd !== null && <span>{USD.format(trace.costUsd)}</span>}
+      </HStack>
     </VStack>
   );
+}
+
+/** The judged answers the member disagreed with, by trace id; a later answer is not one of them. */
+type Disagreed = ReadonlyMap<string, OnlineEvaluationTestTrace>;
+
+function isDisagreedWith({
+  disagreed,
+  judged,
+}: {
+  disagreed: Disagreed;
+  judged: OnlineEvaluationTestTrace | undefined;
+}): boolean {
+  return judged !== undefined && disagreed.get(judged.traceId) === judged;
 }
 
 /** One listed trace: what it was run on, and its verdict once judged. */
@@ -350,14 +397,16 @@ function TraceRows({
   disagreed,
   onToggleDisagree,
   onRunOne,
+  filterTexts,
 }: {
+  filterTexts: readonly string[];
   traces: readonly ListedTrace[];
   reading: VerdictReading;
   canViewCost: boolean;
   canRun: boolean;
   isRunningAll: boolean;
-  disagreed: ReadonlySet<string>;
-  onToggleDisagree: (traceId: string) => void;
+  disagreed: Disagreed;
+  onToggleDisagree: (judged: OnlineEvaluationTestTrace) => void;
   onRunOne: (row: ListedRow) => void;
 }) {
   const [openId, setOpenId] = useState<string | undefined>(undefined);
@@ -374,7 +423,6 @@ function TraceRows({
       {traces.map((trace) => {
         const isOpen = openId === trace.traceId && !!trace.judged;
         const fails = !!trace.judged && verdictOf({ trace: trace.judged, reading }).tone === "bad";
-        const snippet = matchingSnippetOf(trace.variables);
         const end = (
           <RowEnd
             trace={trace}
@@ -382,9 +430,9 @@ function TraceRows({
             canRun={canRun}
             isRunningAll={isRunningAll}
             isOpen={isOpen}
-            isDisagreed={disagreed.has(trace.traceId)}
+            isDisagreed={isDisagreedWith({ disagreed, judged: trace.judged })}
             onToggleOpen={() => setOpenId(isOpen ? undefined : trace.traceId)}
-            onToggleDisagree={() => onToggleDisagree(trace.traceId)}
+            onToggleDisagree={() => trace.judged && onToggleDisagree(trace.judged)}
             onRun={() =>
               onRunOne({
                 traceId: trace.traceId,
@@ -408,10 +456,8 @@ function TraceRows({
                 of={TraceListRowToken}
                 props={{
                   traceId: trace.traceId,
-                  ...(trace.conversationId === undefined
-                    ? {}
-                    : { title: testRowLinesOf(trace).title }),
-                  ...(snippet === undefined ? {} : { snippet }),
+                  ...testRowReadingOf({ ...trace, filterTexts }),
+                  opens: trace.conversationId === undefined ? "trace" : "conversation",
                   trailing: end,
                 }}
                 fallback={
@@ -423,7 +469,11 @@ function TraceRows({
               />
             </Box>
             {isOpen && trace.judged && (
-              <TraceDetail trace={trace.judged} canViewCost={canViewCost} />
+              <TraceDetail
+                trace={trace.judged}
+                conversationId={trace.conversationId}
+                canViewCost={canViewCost}
+              />
             )}
           </Box>
         );
@@ -472,23 +522,21 @@ function Placeholder({ testId }: { testId: string }) {
 /** The member's disagreements, sent to Langy with a note on what the judge should have said. */
 function LangyFeedback({
   prompt,
-  traces,
+  verdicts,
   reading,
-  disagreed,
 }: {
   prompt: string;
-  traces: readonly ListedTrace[];
+  /** The answers the member disagreed with, at least one. */
+  verdicts: readonly OnlineEvaluationTestTrace[];
   reading: VerdictReading;
-  disagreed: ReadonlySet<string>;
 }) {
   const loadLangy = useLentOperations(LangyAskToken);
   const [note, setNote] = useState("");
-  const disagreements = traces.flatMap((trace) =>
-    trace.judged && disagreed.has(trace.traceId)
-      ? [{ traceId: trace.traceId, verdict: verdictOf({ trace: trace.judged, reading }).text }]
-      : [],
-  );
-  if (disagreements.length === 0 || loadLangy === undefined) return null;
+  const disagreements = verdicts.map((trace) => ({
+    traceId: trace.traceId,
+    verdict: verdictOf({ trace, reading }).text,
+  }));
+  if (loadLangy === undefined) return null;
   const ask = async () => {
     const langy = await loadLangy();
     langy.ask({
@@ -533,14 +581,20 @@ function LangyFeedback({
   );
 }
 
-function toggled({ set, value }: { set: ReadonlySet<string>; value: string }): Set<string> {
-  const next = new Set(set);
-  if (next.has(value)) next.delete(value);
-  else next.add(value);
+function toggled({
+  disagreed,
+  judged,
+}: {
+  disagreed: Disagreed;
+  judged: OnlineEvaluationTestTrace;
+}): Disagreed {
+  const next = new Map(disagreed);
+  if (isDisagreedWith({ disagreed, judged })) next.delete(judged.traceId);
+  else next.set(judged.traceId, judged);
   return next;
 }
 
-/** The window the panel reads, the fails and cost so far, and the Test button. */
+/** The window the panel reads, the fails and cost so far, and the Test it button. */
 function TestToolbar({
   windowLine,
   summary,
@@ -574,7 +628,7 @@ function TestToolbar({
           disabled={isBlocked}
           data-testid="run-test"
         >
-          <Play size={12} /> Test
+          <Play size={12} /> Test it
         </Button>
       </HStack>
     </HStack>
@@ -592,8 +646,9 @@ function YourTraces({
   canViewCost,
   windowLine,
   prompt,
+  statement = "",
 }: TestItPanelProps) {
-  const [disagreed, setDisagreed] = useState<ReadonlySet<string>>(new Set());
+  const [disagreed, setDisagreed] = useState<Disagreed>(new Map());
   const result = run.status === "done" ? run.result : undefined;
   const traces = listedTraces({ result, listed, rows });
   const judged = traces.flatMap((trace) => (trace.judged ? [trace.judged] : []));
@@ -603,8 +658,9 @@ function YourTraces({
     ? result.traces.length === 0
     : run.status !== "running" && listed.status === "ready" && listed.traces.length === 0;
   const totalCost = result ? result.totalCostUsd : rowsCostOf(judged);
-  const toggleDisagree = (traceId: string) =>
-    setDisagreed((current) => toggled({ set: current, value: traceId }));
+  const toggleDisagree = (one: OnlineEvaluationTestTrace) =>
+    setDisagreed((current) => toggled({ disagreed: current, judged: one }));
+  const disagreements = judged.filter((one) => isDisagreedWith({ disagreed, judged: one }));
   return (
     <VStack align="stretch" gap={2.5}>
       <TestToolbar
@@ -673,6 +729,7 @@ function YourTraces({
           disagreed={disagreed}
           onToggleDisagree={toggleDisagree}
           onRunOne={onRunOne}
+          filterTexts={filterTextsOf(statement)}
         />
       )}
       {result?.hasMore && (
@@ -685,8 +742,8 @@ function YourTraces({
           A call still running when the test stopped may add to this cost.
         </Text>
       )}
-      {prompt !== undefined && (
-        <LangyFeedback prompt={prompt} traces={traces} reading={reading} disagreed={disagreed} />
+      {prompt !== undefined && disagreements.length > 0 && (
+        <LangyFeedback prompt={prompt} verdicts={disagreements} reading={reading} />
       )}
     </VStack>
   );
@@ -722,6 +779,8 @@ type TestItPanelProps = Readonly<{
   onRun: () => void;
   onRunOne: (row: ListedRow) => void;
   reading: VerdictReading;
+  /** The query, whose filter texts a conversation row looks for in its messages. */
+  statement?: string | undefined;
   /** The judge's prompt, which Langy reads when the member disagrees with a verdict. */
   prompt?: string | undefined;
   /** What the Backtest tab runs; the tab mounts its pane only once it is opened. */

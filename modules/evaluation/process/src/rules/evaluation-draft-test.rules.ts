@@ -226,6 +226,14 @@ export function draftBatchScheduleOf(schedule: unknown): MonitorSchedule {
   return parsed.success ? parsed.data : DRAFT_BATCH_SCHEDULE;
 }
 
+const NEWEST_READ_FIRST_MS = 24 * 60 * 60 * 1000;
+
+/** Where a newest-first read starts: the window's last day, then the whole window. */
+export function newestReadStartsOf({ fromMs, toMs }: DraftReadBounds["shown"]): number[] {
+  const lastDay = toMs - NEWEST_READ_FIRST_MS;
+  return lastDay > fromMs ? [lastDay, fromMs] : [fromMs];
+}
+
 /** A batch draft reads the latest closed window of its schedule, bound as the period parameters. */
 export function draftBatchReadOf({
   schedule,

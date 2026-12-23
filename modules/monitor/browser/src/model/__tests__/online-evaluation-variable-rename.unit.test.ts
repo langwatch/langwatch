@@ -32,6 +32,30 @@ describe("online evaluation variable rename", () => {
   });
 
   /** @scenario "A rename reaches only the variable's own references" */
+  it("keeps longer strings, comments and spaced attributes, and renames f-string fields", () => {
+    const code = [
+      "# the output to check",
+      'note = "no output here"',
+      "'''",
+      "output",
+      "'''",
+      "record . output",
+      "f\"{output} of {{output}}, {output['output']:>{output}} output\"",
+    ].join("\n");
+    expect(codeWithRename({ code, rename: RENAME })).toBe(
+      [
+        "# the output to check",
+        'note = "no output here"',
+        "'''",
+        "output",
+        "'''",
+        "record . output",
+        "f\"{answer} of {{output}}, {answer['output']:>{answer}} output\"",
+      ].join("\n"),
+    );
+  });
+
+  /** @scenario "A rename reaches only the variable's own references" */
   it("reads only one name changed in place as a rename", () => {
     expect(variableRenameOf({ before: ["input", "output"], after: ["input", "answer"] })).toEqual(
       RENAME,

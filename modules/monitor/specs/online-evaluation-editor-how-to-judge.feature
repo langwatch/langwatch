@@ -33,7 +33,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given the editor is shown where checks that run every minute are not available
     When the editor opens
     Then Deterministic is dimmed and cannot be picked
-    And hovering its tile says Deterministic needs checks that run every minute
+    And hovering its tile, or moving keyboard focus to it, says Deterministic needs checks that run every minute
 
   @integration
   Scenario: Specialised model opens the form for ready-made evaluators
@@ -139,8 +139,8 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: An LLM judge passes or fails and fails on false by default
     When the member picks LLM judge
-    Then the result type is "Pass or fail" with the answers true and false
-    And false is marked as a fail
+    Then the result type is "Pass or fail" with the answers Pass and Fail
+    And Fail is marked as a fail
 
   @integration
   Scenario: Marking answers sets what counts as a fail
@@ -150,11 +150,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then both count as a fail and resolved does not
 
   @integration
-  Scenario: The answers read as coloured chips with a line on when a trace is skipped
+  Scenario: The answers read as coloured chips
     Given an LLM judge with the result type "Pass or fail"
-    Then the answer that counts as a fail is a red chip and the other a green one
-    And no Skip chip sits among the answers, as if it were one to pick
-    And a line under them says a trace with nothing to judge is skipped and counts as neither
+    Then the answers read Pass and Fail, as the result type does, not true and false
+    And the answer that counts as a fail is a red chip and the other a green one
+    And no Skip chip sits among the answers, and no line under them explains skipping
+    And why a trace was skipped shows on its own skipped verdict in Test it
 
   @integration
   Scenario: The model shows what it costs per 1,000 judged traces
@@ -210,6 +211,18 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the member switches it to Messages
     Then the prompt is the system message, edited in the messages editor the Prompts page uses
     And the member can add user and assistant messages that read the query's variables
+
+  @unit
+  Scenario: The single prompt follows the system message as it is edited
+    Given an LLM judge in messages mode
+    When the member edits the system message and then picks Decision model
+    Then the decision model's question is the edited system message
+
+  @unit
+  Scenario: A version that only moves a message to another role shows in the prompt's changes
+    Given two versions of an LLM judge whose messages have the same text in other roles
+    When the model changed between them too
+    Then the changes list the model and the prompt
 
   @integration
   Scenario: An LLM judge written as messages saves them and opens with them
@@ -268,6 +281,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When output is renamed to answer
     Then the prompt reads {{ answer | upcase }} and keeps {{output_text}}
     And the code reads answer and keeps the string "output"
+    And the word output in a comment, a longer string or an attribute is kept, but a field of an f-string is renamed
     And adding, removing or reordering variables is not read as a rename
 
   @integration
@@ -287,7 +301,6 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given the query selects question and answer
     When the member picks Code
     Then the code's __call__ takes question and answer
-    And the hint names question and answer without template braces
     And saving writes them as the code evaluator's inputs
 
   @integration
@@ -416,7 +429,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: Test runs every listed trace side by side
     Given Test it lists the matching traces
-    When the member presses Test
+    When the member presses Test it
     Then the list stays and every row shows that it is running
     And each verdict shows on its own row as its trace answers
 
@@ -424,7 +437,28 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: Test it lists traces as the Trace Explorer draws them
     Given Test it lists the matching traces
     Then each row is drawn by the trace list row of the Trace Explorer, with its input and output
-    And a row whose judge reads a variable other than input and output shows that text as its snippet
+    And a trace row carries no text of its own beside them
+
+  @integration
+  Scenario: An opened Test it row opens its trace or its conversation
+    Given Test it judged a trace, and at conversation level a conversation
+    When the member opens the row and presses the link with its id
+    Then the trace opens over the editor
+    And a conversation opens on its conversation view
+
+  @integration
+  Scenario: A decision model is picked from the picker the other models use
+    Given the project has a decision model and the hosted one is released
+    When the member picks Decision model
+    Then the picker names the model in full with its provider's logo and price
+    And its list says in a line what each model is
+
+  @integration
+  Scenario: A variable the prompt never names is marked on its own row
+    Given an LLM judge whose prompt reads {{output}} only
+    When the member opens Variables
+    Then the row of {{input}} says "Not in the prompt" and the row of {{output}} does not
+    And nothing under the prompt says so
 
   @integration
   Scenario: A skipped row says why on hover
@@ -438,6 +472,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the member presses Disagree on it and writes what the judge should have said
     And presses Ask Langy
     Then Langy is asked with the prompt, the disagreed verdict and the note
+
+  @integration
+  Scenario: A disagreement does not carry over to a new verdict
+    Given the member disagreed with a trace's verdict and wrote a note
+    When the trace is judged again
+    Then the new verdict is not marked as disagreed and the note is gone
 
   @integration
   Scenario: Backtest runs the unsaved judge on a dataset and counts how often it agrees
@@ -454,6 +494,23 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then Run backtest is off and the pane asks for a dataset
     When the member picks a dataset whose columns do not match the variables
     Then the pane names the variables that still need a column
+
+  @integration
+  Scenario: Switching the backtest's source keeps the other source's run and picks
+    Given a finished backtest on past traces and a dataset with its columns picked
+    When the member switches to the other source and back
+    Then the run, the dataset and its columns are still there
+
+  @integration
+  Scenario: A variable's column can be cleared
+    Given a dataset with columns named after the query's variables
+    When the member picks no column for one variable
+    Then it stays without one and the pane asks for it
+
+  @unit
+  Scenario: A backtest's verdict named true or false reads as its answer
+    Given a category verdict labelled "true" with no pass or fail
+    Then its row reads "true", while a pass or fail verdict reads pass or fail
 
   @integration
   Scenario: Backtest says why a run failed and offers Retry
@@ -716,10 +773,9 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: The judge's prompt and answers say what to do in plain words
     When LLM judge is picked
-    Then the default prompt, which reads {{input}} and {{output}}, shows no hint under it
-    When the prompt stops reading {{input}}
-    Then the prompt hint says to put {{input}} where the judge should read it
-    And the answers say when a trace is skipped, with no line on clicking them
+    Then no line under the prompt or the answers explains how they work
+    And that holds when the prompt stops reading {{input}}
+    And a score judge's range and a Deterministic column have no line under them either
 
   @integration
   Scenario: Follow-up actions say they cannot be set up yet
@@ -761,10 +817,14 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And details naming no known reason read as they are
 
   @unit
-  Scenario: A conversation row's snippet drops the transcript's markdown frame
-    Given a conversation variable whose transcript opens with a heading and a list of totals
-    Then the row's snippet is the messages' text without the heading and totals
-    And a row whose variables are only input and output has no snippet
+  Scenario: A conversation row shows the message the query matched
+    Given a query over conversations that filters on the text "refund"
+    And a conversation whose second user message asks for a refund
+    Then its row shows that message under its role, from a little before the matched words
+    And the system prompt, the transcript's heading and its role marks never show
+    And a text the judge reads beside the conversation, such as a tool's output, shows under its name
+    But with neither, the row shows the last user message as its input
+    And a trace row adds nothing to its trace
 
   @unit
   Scenario: The default prompt puts each variable under its own label

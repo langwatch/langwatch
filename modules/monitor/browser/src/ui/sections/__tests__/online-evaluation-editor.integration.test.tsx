@@ -773,9 +773,8 @@ describe("given a new online evaluation", () => {
     };
     renderNew();
     await pickEngine("decision");
-    fireEvent.change(screen.getByLabelText("Decision model"), {
-      target: { value: "openai/decisions:gpt-6-luna" },
-    });
+    await user().click(screen.getByRole("combobox", { name: "Model" }));
+    await user().click(await screen.findByRole("option", { name: /GPT-6 Luna decisions/ }));
     const engine = screen.getByTestId("how-to-judge");
     expect(within(engine).queryByRole("button", { name: /Add question/ })).toBeNull();
     expect(within(engine).queryByRole("button", { name: /Add reason/ })).toBeNull();
@@ -971,9 +970,6 @@ describe("given a new online evaluation", () => {
     expect(((await screen.findByTestId("judge-code")) as HTMLTextAreaElement).value).toContain(
       "def __call__(self, question: str = None, answer: str = None)",
     );
-    const hint = screen.getByText(/takes the variables by name/);
-    expect(hint.textContent).toContain("What to evaluate passes question, answer.");
-    expect(hint.textContent).not.toContain("{{");
     await save();
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
     expect(wrote("evaluators.create")[0]).toMatchObject({
@@ -1003,16 +999,18 @@ describe("given a new online evaluation", () => {
   });
 
   /** @scenario "The judge's prompt and answers say what to do in plain words" */
-  it("says where the variables go in the prompt and when a trace is skipped", async () => {
+  it("shows no helper line under the prompt, the answers or the range", async () => {
     renderNew();
     await pickEngine("llm_judge");
     const engine = screen.getByTestId("how-to-judge");
-    expect(engine).not.toHaveTextContent("where the judge should read them");
     await setPrompt("Is {{output}} polite?");
-    expect(engine).toHaveTextContent("Put {{input}} in the prompt where the judge should read it.");
-    expect(engine).toHaveTextContent("A trace with nothing to judge");
-    expect(engine).not.toHaveTextContent("Click an answer");
-    expect(engine).not.toHaveTextContent("query's variables");
+    for (const words of ["where the judge should read", "nothing to judge", "Click an answer"]) {
+      expect(engine).not.toHaveTextContent(words);
+    }
+    await pickResultType("Score");
+    expect(engine).not.toHaveTextContent("never fails");
+    await pickEngine("query");
+    expect(engine).not.toHaveTextContent("true or 1 reads as Matched");
   });
 
   /** @scenario "The cost strip prices the engine How to judge picked" */
@@ -1079,22 +1077,54 @@ describe("given a priced model", () => {
     };
     renderNew();
     await pickEngine("decision");
+    await user().click(await screen.findByRole("combobox", { name: "Model" }));
+    await user().click(await screen.findByRole("option", { name: /LangWatch Instant/ }));
     expect(
       await screen.findByText("$0.40 per 1,000", undefined, { timeout: 3000 }),
     ).toBeInTheDocument();
   });
 
-  /** @scenario "The answers read as coloured chips with a line on when a trace is skipped" */
-  it("shows the failing answer in red, the passing one in green and a line on skipping", async () => {
+  /** @scenario "The answers read as coloured chips" */
+  /** @scenario "An LLM judge passes or fails and fails on false by default" */
+  it("reads Pass in green and Fail in red, with no line on skipping", async () => {
     renderNew();
     await pickEngine("llm_judge");
-    expect(screen.getByTestId("answer-false")).toHaveTextContent("false");
+    expect(screen.getByTestId("answer-true")).toHaveTextContent(/^Pass$/);
+    expect(screen.getByTestId("answer-false")).toHaveTextContent(/^Fail$/);
     expect(screen.queryByTestId("answer-skip")).toBeNull();
-    expect(screen.getByTestId("answers-skip-note")).toHaveTextContent(
-      "counts as neither a pass nor a fail",
-    );
+    expect(screen.getByTestId("how-to-judge")).not.toHaveTextContent("skipped");
     expect(answer("false")).toHaveAttribute("aria-pressed", "true");
     expect(answer("true")).toHaveAttribute("aria-pressed", "false");
+  });
+
+  /** @scenario "A decision model is picked from the picker the other models use" */
+  it("names the picked decision model in full, and says what each one is in the list", async () => {
+    store.decision = {
+      kind: "ready",
+      own: [{ value: "openai/decisions:gpt-6-luna", label: "GPT-6 Luna decisions" }],
+      hosted: true,
+    };
+    renderNew();
+    await pickEngine("decision");
+    const picker = await screen.findByRole("combobox", { name: "Model" });
+    await user().click(picker);
+    const hosted = await screen.findByRole("option", { name: /LangWatch Instant \(preview\)/ });
+    expect(within(hosted).getByTestId("model-option-subtitle")).not.toBeEmptyDOMElement();
+    await user().click(hosted);
+    expect(picker).toHaveTextContent("LangWatch Instant (preview)");
+    expect(picker.querySelector("svg, img")).not.toBeNull();
+  });
+
+  /** @scenario "A variable the prompt never names is marked on its own row" */
+  it("marks the variable the prompt does not name, on its row alone", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    await setPrompt("Is {{output}} polite?");
+    await user().click(screen.getByText("Variables", { selector: "span" }));
+    expect(await screen.findByTestId("variables-unread-input")).toHaveTextContent(
+      "Not in the prompt",
+    );
+    expect(screen.queryByTestId("variables-unread-output")).toBeNull();
   });
 });
 
@@ -1288,7 +1318,12 @@ describe("given Test it", () => {
     const rows = await screen.findByTestId("test-rows");
     expect(await within(rows).findByTestId("trace-list-row-trace_1")).toBeInTheDocument();
     expect(within(rows).getByTestId("trace-list-row-trace_2")).toBeInTheDocument();
-    expect(within(rows).queryByTestId("trace-list-snippet-trace_1")).toBeNull();
+    expect(within(rows).queryByTestId("trace-list-match-trace_1")).toBeNull();
+    expect(within(rows).getByTestId("trace-list-row-trace_1")).toHaveAttribute(
+      "data-opens",
+      "trace",
+    );
+    expect(screen.getByTestId("run-test")).toHaveTextContent("Test it");
     expect(within(rows).getByTestId("test-run-trace_1")).toBeInTheDocument();
     expect(within(rows).queryAllByTestId("test-verdict")).toHaveLength(0);
     expect(store.previewed.at(-1)).toMatchObject({ projectId: "proj-1", query: START, limit: 5 });
@@ -1522,6 +1557,10 @@ describe("given Save on a new evaluation", () => {
   it("says why Deterministic is off", async () => {
     renderNew();
     expect(screen.getByTestId("engine-query")).toBeDisabled();
+    const why =
+      "Deterministic needs checks that run every minute, which this project does not have.";
+    const tile = screen.getByRole("group", { name: `Deterministic. ${why}` });
+    expect(tile).toHaveAttribute("tabindex", "0");
     await user().hover(screen.getByTestId("engine-hint-query"));
     expect(
       await screen.findByText(
@@ -1886,9 +1925,9 @@ describe("given a saved online evaluation", () => {
     };
     renderNew({ grants: new Set(["evaluations:view", "evaluations:manage"]) });
     await pickEngine("decision");
-    const picker = await screen.findByLabelText("Decision model");
-    expect(picker).toHaveTextContent("GPT-6 Luna decisions");
-    expect(picker).not.toHaveTextContent("LangWatch Instant");
+    await user().click(await screen.findByRole("combobox", { name: "Model" }));
+    expect(await screen.findByRole("option", { name: /GPT-6 Luna decisions/ })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /LangWatch Instant/ })).toBeNull();
   });
 
   /** @scenario "Saving a How to judge change keeps the evaluator's own name" */

@@ -40,7 +40,9 @@
 4. **Keys, then page.** A `keys` pass asks for limit + 1 trace ids (the extra row says whether
    more matched); a `page` pass over those ids, hydrated with the statement's app-function calls,
    gives each trace its variables by the names the query selects. Keys are ordered by trace id,
-   so the traces are a spread of the window, not the newest. A statement may return several rows
+   so the traces are a spread of the window, not the newest. A backtest compares with stored
+   verdicts, so its pass names `newestSinceMs`: newest first by each trace's own time, over the
+   last day and then the whole window when the day held too few. A statement may return several rows
    for one trace (an `arrayJoin`); the test keeps distinct ids and reads on after the last key,
    for up to 3 pages, then answers with what it has and says more matched.
 5. **The online run path, minus reporting.** Each trace runs through

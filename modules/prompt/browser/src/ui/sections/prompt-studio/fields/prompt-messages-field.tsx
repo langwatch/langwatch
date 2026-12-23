@@ -56,6 +56,8 @@ type MessageRowShared = {
   availableSources?: AvailableSource[];
   messageErrors?: string;
   hasMessagesError: boolean;
+  /** An error the caller found in the messages as a whole, drawn on each. */
+  hasError: boolean;
   getMessageError: (index: number, key: "role" | "content") => { message?: string } | undefined;
   onCreateVariable: (variable: Variable) => void;
   /** Callback when a variable mapping should be set */
@@ -124,7 +126,7 @@ function MessageContent({
           availableSources={shared.availableSources}
           value={controllerField.value ?? ""}
           onChange={controllerField.onChange}
-          hasError={!!shared.getMessageError(idx, "content")}
+          hasError={shared.hasError || !!shared.getMessageError(idx, "content")}
           onCreateVariable={shared.onCreateVariable}
           onSetVariableMapping={shared.onSetVariableMapping}
           showAddContextButton
@@ -391,8 +393,11 @@ export function PromptMessagesField({
   availableSources,
   onSetVariableMapping,
   fixedMode,
+  hasError = false,
 }: {
   messageFields: MessageFieldArray;
+  /** Whether the caller, which shows the reason, found an error in the messages. */
+  hasError?: boolean;
   /** A mode the caller switches; the field then draws no heading, the caller does. */
   fixedMode?: PromptEditingMode;
   /** Available variables with their types */
@@ -417,6 +422,7 @@ export function PromptMessagesField({
     otherNodesFields,
     availableSources,
     ...errors,
+    hasError,
     onCreateVariable,
     onSetVariableMapping,
     borderless,

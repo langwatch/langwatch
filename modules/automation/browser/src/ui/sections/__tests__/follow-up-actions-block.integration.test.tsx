@@ -164,6 +164,16 @@ describe("FollowUpActionsBlock", () => {
       expect(within(settings).getByRole("button", { name: "Send a test" })).toBeEnabled();
     });
 
+    /** @scenario "Send a test says why it is off" */
+    it("describes a Send a test that cannot send with what the alert misses", async () => {
+      reads.slack = [];
+      renderBlock();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      const send = screen.getByRole("button", { name: "Send a test" });
+      expect(send).toBeDisabled();
+      expect(send).toHaveAccessibleDescription(/Add an email address\./);
+    });
+
     /** @scenario "Add to dataset picks a dataset" */
     it("offers the project's datasets once Add to dataset is ticked", async () => {
       renderBlock();
@@ -674,11 +684,14 @@ describe("FollowUpActionsBlock", () => {
 
   describe("given a batch-level evaluation", () => {
     /** @scenario "At batch level the alert offers the batch conditions and saves a batch alert" */
-    it("offers only the alert on the batch results and saves its batch rule", async () => {
+    it("sets up only the alert on the batch results and saves its batch rule", async () => {
       reads.slack = [];
       const { registered } = renderBlock({ monitorId: MONITOR, isBatch: true });
-      expect(screen.queryByRole("checkbox", { name: "Add to dataset" })).not.toBeInTheDocument();
-      expect(screen.queryByRole("checkbox", { name: "Add a label" })).not.toBeInTheDocument();
+      expect(screen.getByRole("checkbox", { name: "Add to dataset" })).toBeDisabled();
+      expect(screen.getByRole("checkbox", { name: "Add a label" })).toBeDisabled();
+      expect(screen.getByTestId("follow-up-batch-reason")).toHaveTextContent(
+        "they work at trace and conversation level",
+      );
       await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
       await userEvent.type(
         screen.getByRole("textbox", { name: "Email addresses" }),

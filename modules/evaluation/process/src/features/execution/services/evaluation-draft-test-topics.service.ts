@@ -25,14 +25,18 @@ import {
 } from "../../../rules/evaluation-topic-clustering.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
 import { recordDraftTestCost } from "./evaluation-draft-test-cost.service.ts";
+import { outOfTimeWhen } from "./evaluation-draft-test-deadline.service.ts";
 
 type TopicAnswer = NonNullable<NonNullable<ExecuteEvaluationCommandData["batch"]>["topic"]>;
 
-/** Each text's answer from one grouping, or the error every trace reads. */
-type Grouping =
-  | Readonly<{ kind: "answered"; answers: readonly TopicAnswer[] }>
-  | Readonly<{ kind: "error"; result: SingleEvaluationResult }>;
+/** Each text's answer from one grouping, or the error every trace reads, and what it cost. */
+type Grouping = Readonly<{ costUsd: number }> &
+  (
+    | Readonly<{ kind: "answered"; answers: readonly TopicAnswer[] }>
+    | Readonly<{ kind: "error"; result: SingleEvaluationResult }>
+  );
 
+/** Each trace's topic, and what the grouping cost; one that failed may have spent too. */
 export async function groupDraftTopics({
   topics,
   costs,
@@ -51,7 +55,7 @@ export async function groupDraftTopics({
   signal: AbortSignal;
   inputs: readonly DraftTestTraceInput[];
   tooLarge: ReadonlySet<string>;
-}): Promise<OnlineEvaluationTestTrace[]> {
+}): Promise<{ traces: OnlineEvaluationTestTrace[]; costUsd: number }> {
   const texts = inputs.map((input) =>
     tooLarge.has(input.traceId) ? "" : topicTextOf(input.variables),
   );
@@ -62,30 +66,26 @@ export async function groupDraftTopics({
     userId,
     signal,
     texts: texts.filter((text) => text.length > 0),
+    onSpent: (amount) =>
+      void recordDraftTestCost({
+        costs,
+        projectId,
+        draft,
+        userId,
+        traceId: withText[0]?.traceId ?? "",
+        result: { status: "processed", cost: { amount, currency: "USD" } },
+      }),
   });
-  if (grouping.kind === "answered" && withText[0]) {
-    const cost = grouping.answers.reduce(
-      (sum, answer) => sum + (answer.kind === "topic" ? (answer.costUsd ?? 0) : 0),
-      0,
-    );
-    void recordDraftTestCost({
-      costs,
-      projectId,
-      draft,
-      userId,
-      traceId: withText[0].traceId,
-      result: { status: "processed", cost: { amount: cost, currency: "USD" } },
-    });
-  }
   const byTrace = new Map(
     withText.map((input, index) => [
       input.traceId,
       grouping.kind === "answered" ? grouping.answers[index] : undefined,
     ]),
   );
-  return inputs.map((input) =>
+  const traces = inputs.map((input) =>
     draftTestTraceOf({ ...input, result: traceResultOf({ input, grouping, byTrace, tooLarge }) }),
   );
+  return { traces, costUsd: grouping.costUsd };
 }
 
 /** A trace's answer: too large to read, the grouping's error, or its topic. */
@@ -106,40 +106,71 @@ function traceResultOf({
   return topicResultOf({ topic, isConversation: input.conversationId !== undefined });
 }
 
-/** One grouping call over the texts; a failure or the deadline is every trace's error. */
+/**
+ * One grouping call over the texts; a failure or the deadline is every trace's error. A call still
+ * running at the deadline is told to stop, and what it spent is recorded when it settles.
+ */
 async function groupingOf({
   topics,
   projectId,
   userId,
   signal,
   texts,
+  onSpent,
 }: {
   topics: EvaluationTopics;
   projectId: string;
   userId: string;
   signal: AbortSignal;
   texts: readonly string[];
+  onSpent: (amount: number) => void;
 }): Promise<Grouping> {
-  if (texts.length === 0) return { kind: "answered", answers: [] };
-  let clustered: TopicWindowClusteringResult;
-  try {
-    clustered = await topics.clusterWindow({
-      projectId,
-      monitorId: `test:${userId}`,
-      seed: `test:${userId}`,
-      texts: [...texts],
-      isTest: true,
-      signal,
+  if (texts.length === 0) return { kind: "answered", answers: [], costUsd: 0 };
+  const run = Promise.resolve()
+    .then(() =>
+      topics.clusterWindow({
+        projectId,
+        monitorId: `test:${userId}`,
+        seed: `test:${userId}`,
+        texts: [...texts],
+        isTest: true,
+        signal,
+      }),
+    )
+    .then((clustered) => {
+      onSpent(clustered.costUsd ?? 0);
+      return groupingAnsweredBy({ clustered, texts });
+    })
+    .catch((error: unknown): Grouping => {
+      const result = signal.aborted ? TIMED_OUT : failureOf(error);
+      return { kind: "error", result, costUsd: 0 };
     });
-  } catch (error) {
-    return { kind: "error", result: signal.aborted ? TIMED_OUT : failureOf(error) };
+  const late = outOfTimeWhen(signal).then((result): Grouping => ({
+    kind: "error",
+    result,
+    costUsd: 0,
+  }));
+  return Promise.race([run, late]);
+}
+
+/** A settled grouping as each text's answer. */
+function groupingAnsweredBy({
+  clustered,
+  texts,
+}: {
+  clustered: TopicWindowClusteringResult;
+  texts: readonly string[];
+}): Grouping {
+  const spent = clustered.costUsd ?? 0;
+  if (clustered.kind === "failed") {
+    return { kind: "error", result: failureOf(clustered.error), costUsd: spent };
   }
-  if (clustered.kind === "failed") return { kind: "error", result: failureOf(clustered.error) };
   if (clustered.kind === "too_few_texts") {
     const { count, minimum } = clustered;
     return {
       kind: "answered",
       answers: texts.map(() => ({ kind: "too_few_texts", count, minimum })),
+      costUsd: spent,
     };
   }
   const costUsd = clustered.costUsd === null ? null : clustered.costUsd / texts.length;
@@ -150,6 +181,7 @@ async function groupingOf({
       name: clustered.assignments[index] ?? null,
       costUsd,
     })),
+    costUsd: spent,
   };
 }
 

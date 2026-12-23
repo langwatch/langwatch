@@ -152,6 +152,11 @@ function namedContentOf(prompt: string): Set<ContentKey> {
   return new Set(CONTENT_KEYS.filter((key) => names.has(key)));
 }
 
+/** How many times the template names a content field, each of which sends its text. */
+function usesIn({ template, key }: { template: string; key: ContentKey }): number {
+  return [...template.matchAll(PLACEHOLDER)].filter((match) => match[1] === key).length;
+}
+
 /** A variable the prompt names, other than input, output and contexts, that carries text. */
 function hasNamedVariableText({ prompt, data }: { prompt: string; data: Record<string, unknown> }) {
   return [...prompt.matchAll(PLACEHOLDER)].some(([, name]) => {
@@ -426,7 +431,7 @@ function stableContextTextOf(stable: readonly { name: string; text: string }[]):
 /**
  * The judge call for one run: the evaluator's own prompt as the system turn; the stable context
  * (ADR-249), then the content and the prompt filled with it, as the user turn. Content the prompt
- * names is sent and counted once; a stable variable is sent once, in the stable block.
+ * names is counted in each place it is named; a stable variable is sent once, in the stable block.
  */
 export function llmJudgeRequestOf({
   resultType,
@@ -495,6 +500,7 @@ export function llmJudgeRequestOf({
     content,
     budget,
     reservedTexts: [system, stableText, unfilled],
+    usesOf: (key) => usesIn({ template, key }),
   });
   if (fitted.kind === "skip") return fitted;
   const values = {

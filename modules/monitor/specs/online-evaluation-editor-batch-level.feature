@@ -106,10 +106,9 @@ Feature: Batch level in the online evaluation editor
     And no end rule is sent
 
   @integration
-  Scenario: At batch level the sample control and per-trace follow-up actions are hidden
+  Scenario: At batch level the sample control is hidden
     When the member picks Batch
     Then the sample control is not shown and every match in the batch is judged
-    And only Send alert is offered among the follow-up actions
 
   @integration
   Scenario: Test it at batch level sends the schedule

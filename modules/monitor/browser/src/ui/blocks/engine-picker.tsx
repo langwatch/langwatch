@@ -1,9 +1,8 @@
 /**
- * The engine row of How to judge: seven compact tiles, each with its engine's colour. Specialised
- * model opens the drawer that sets those evaluators up; Deterministic is dimmed where the
- * micro-batch does not run, Topic clustering away from batch level. Hovering a tile says why.
+ * The engine row of How to judge: seven compact tiles, each with its engine's colour. A tile that
+ * cannot be picked here is dimmed and says why on hover or focus; Specialised model opens a drawer.
  */
-import { Box, Button, SimpleGrid } from "@langwatch/design-system/primitives";
+import { Box, Button, Grid } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { Brain, Code, ScanFace, Shapes, Shield, Sigma, Zap, type LucideIcon } from "lucide-react";
 
@@ -26,6 +25,12 @@ const LOOKS: Readonly<Record<EngineKind, { icon: LucideIcon; fill: string; ink: 
   topics: { icon: Shapes, fill: "purple.muted", ink: "purple.fg" },
   specialised: { icon: Shield, fill: "yellow.muted", ink: "yellow.fg" },
 };
+
+/** Equal tiles, except where a label's longest word needs more ("Deterministic"). */
+const TILE_COLUMNS = {
+  base: "repeat(4, minmax(min-content, 1fr))",
+  md: "repeat(7, minmax(min-content, 1fr))",
+} as const;
 
 /** The rounded square an engine's icon sits in, in that engine's colour. */
 function EngineIcon({
@@ -76,8 +81,8 @@ export function EnginePicker({
   isMicrobatchEnabled?: boolean;
 }) {
   return (
-    <SimpleGrid
-      columns={{ base: 4, md: 7 }}
+    <Grid
+      templateColumns={TILE_COLUMNS}
       gap={1.5}
       as="fieldset"
       border="none"
@@ -101,10 +106,11 @@ export function EnginePicker({
             height="full"
             width="full"
             paddingX={1}
-            paddingTop="7px"
-            paddingBottom="6px"
+            minHeight="66px"
+            paddingY={1.5}
             flexDirection="column"
-            justifyContent="flex-start"
+            alignItems="center"
+            justifyContent="center"
             gap={1}
             whiteSpace="normal"
             borderRadius="md"
@@ -117,7 +123,6 @@ export function EnginePicker({
             fontWeight={isPicked ? "medium" : "normal"}
             textStyle="xs"
             lineHeight="14px"
-            hyphens="auto"
             textAlign="center"
             _hover={{ bg: "bg.subtle", color: "fg" }}
             _disabled={{
@@ -146,12 +151,20 @@ export function EnginePicker({
           );
         return (
           <Tooltip key={choice.kind} content={hint} showArrow>
-            <Box height="full" data-testid={`engine-hint-${choice.kind}`}>
+            <Box
+              height="full"
+              borderRadius="md"
+              data-testid={`engine-hint-${choice.kind}`}
+              // A disabled button takes no focus, so its wrapper does and says why it is off.
+              {...(isOffered
+                ? {}
+                : { tabIndex: 0, role: "group", "aria-label": `${choice.label}. ${hint}` })}
+            >
               {tile}
             </Box>
           </Tooltip>
         );
       })}
-    </SimpleGrid>
+    </Grid>
   );
 }

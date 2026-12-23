@@ -107,10 +107,14 @@ export type TraceListRowProps = {
   traceId: string;
   /** Approximate trace time (ms epoch), a partition-pruning hint for the row's read. */
   occurredAtMs?: number;
-  /** A name shown in place of the trace's own, such as the conversation the trace ends. */
-  title?: string;
-  /** The part of the trace the screen cares about, shown in place of its input and output. */
-  snippet?: string;
+  /** Quiet words before the row's age, such as how many turns the conversation has. */
+  note?: string;
+  /** Text shown as the input in place of the trace's own, such as the last user message. */
+  input?: string;
+  /** The part of the trace the screen matched, shown in place of its input and output. */
+  match?: { label: string; text: string };
+  /** The view of the trace the row's name opens; the trace itself when absent. */
+  opens?: "trace" | "conversation";
   /** What the screen puts at the row's end, such as a verdict or a Run button. */
   trailing?: ReactNode;
 };

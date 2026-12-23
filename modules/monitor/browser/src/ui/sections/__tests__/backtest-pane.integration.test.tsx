@@ -201,6 +201,36 @@ describe("given the Backtest tab", () => {
     );
   });
 
+  /** @scenario "A variable's column can be cleared" */
+  it("keeps a cleared column cleared and asks for it", async () => {
+    renderPane();
+    await pickDataset();
+    await user().selectOptions(screen.getByTestId("backtest-column-input"), "");
+
+    expect(screen.getByTestId("backtest-column-input")).toHaveValue("");
+    expect(screen.getByTestId("backtest-column-output")).toHaveValue("output");
+    expect(screen.getByTestId("backtest-waiting")).toHaveTextContent(
+      "Point {{input}} at a column.",
+    );
+    expect(screen.getByTestId("run-backtest")).toBeDisabled();
+  });
+
+  /** @scenario "Switching the backtest's source keeps the other source's run and picks" */
+  it("keeps each source's run and picks across a switch", async () => {
+    renderPane();
+    await user().click(screen.getByTestId("run-backtest"));
+    await screen.findByTestId("backtest-row-trace_2");
+    await pickDataset();
+    await user().selectOptions(screen.getByTestId("backtest-expected"), "label");
+
+    await user().click(screen.getByText("Past traces"));
+    expect(screen.getByTestId("backtest-row-trace_2")).toBeInTheDocument();
+    expect(store.traceSent).toHaveLength(1);
+    await user().click(screen.getByText("Dataset"));
+    expect(screen.getByTestId("backtest-dataset")).toHaveValue("dataset_1");
+    expect(screen.getByTestId("backtest-expected")).toHaveValue("label");
+  });
+
   /** @scenario "Backtest says why a run failed and offers Retry" */
   it("names a dataset that was not found and runs again on Retry", async () => {
     store.refusal = "online_evaluation_backtest_dataset_not_found";

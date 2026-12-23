@@ -223,11 +223,26 @@ Feature: Test an unsaved online evaluation on the project's own traces
     Then each trace is an error that says topic clustering has no embeddings model and where to choose one
 
   @unit
+  Scenario: A grouping that fails after spending still counts its cost
+    Given the grouping spends 0.004 USD and then fails
+    When the member tests a batch level topic clustering draft
+    Then each trace is an error and the test's total cost is 0.004 USD
+    And one EVALUATION_TEST cost row holds that cost
+
+  @unit
+  Scenario: A grouping still running at the deadline answers as out of time
+    Given the grouping takes longer than the test's deadline
+    When the member tests a batch level topic clustering draft
+    Then each trace answers as out of time at the deadline
+    And what the grouping spent is written once when it settles
+
+  @unit
   Scenario: A conversation-level draft is judged on recent conversations its query matches
     Given conversations of the last 7 days, two of which the query over conversations matches
     When the member tests a conversation-level draft
     Then the query is described at conversation level
     And each matched conversation is judged once, keyed by its latest trace, with its variables
+    And one whose latest trace is a minute old is judged too, as a test applies no end rule
 
   @unit
   Scenario: A conversation-level draft reads its page by the matched conversations

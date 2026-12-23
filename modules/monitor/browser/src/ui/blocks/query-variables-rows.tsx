@@ -142,7 +142,10 @@ function VariableRow({
   disabled,
   onRemove,
   level,
+  isUnread,
 }: {
+  /** The judge's prompt never names it, so the judge never sees it. */
+  isUnread: boolean;
   variable: QueryVariable;
   disabled: boolean;
   onRemove: () => void;
@@ -188,6 +191,18 @@ function VariableRow({
         ) : (
           <Text textStyle="xs" fontFamily="mono" truncate title={variable.expression}>
             {variable.expression}
+          </Text>
+        )}
+        {isUnread && (
+          <Text
+            textStyle="xs"
+            color="fg.warning"
+            whiteSpace="nowrap"
+            flexShrink={0}
+            marginStart="auto"
+            data-testid={`variables-unread-${variable.name}`}
+          >
+            Not in the prompt
           </Text>
         )}
       </HStack>
@@ -346,8 +361,11 @@ export function QueryVariablesRows({
   isQueryShown,
   onQueryShownChange,
   upstreamNames = [],
+  unreadNames = [],
   levelSettings = TRACE_LEVEL,
 }: {
+  /** The variables the judge's prompt never names. */
+  unreadNames?: readonly string[] | undefined;
   parts: QueryParts;
   isEditable: boolean;
   onChange: (parts: QueryParts) => void;
@@ -416,6 +434,7 @@ export function QueryVariablesRows({
                 variable={variable}
                 disabled={disabled}
                 level={level}
+                isUnread={unreadNames.includes(variable.name)}
                 onRemove={() => onChange(withoutVariable({ parts, index }))}
               />
             ))}

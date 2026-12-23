@@ -334,7 +334,7 @@ export type OnlineEvaluationTraceBacktestInput = z.input<
   typeof onlineEvaluationTraceBacktestInputSchema
 >;
 
-/** The verdict the saved evaluation stored for a trace, at its latest run. */
+/** The verdict the saved evaluation's current version stored for a trace, at its latest run. */
 const onlineEvaluationStoredVerdictSchema = z.object({
   status: verdictShape.status,
   passed: verdictShape.passed,
@@ -346,7 +346,7 @@ export type OnlineEvaluationStoredVerdict = z.infer<typeof onlineEvaluationStore
 /** One past trace the draft ran on, and the saved evaluation's verdict on it, if any. */
 const onlineEvaluationTraceBacktestRowSchema = z.object({
   ...onlineEvaluationTestTraceSchema.shape,
-  /** Null when the evaluation is new or never judged this trace. */
+  /** Null when the evaluation is new or its current version never judged this trace. */
   previous: onlineEvaluationStoredVerdictSchema.nullable(),
   /** Whether the draft's verdict matches the stored one; null when either has no verdict. */
   agrees: z.boolean().nullable(),

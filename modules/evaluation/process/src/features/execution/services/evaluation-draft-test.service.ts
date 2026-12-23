@@ -29,6 +29,7 @@ import {
   draftTestTraceOf,
   type DraftTestTraceInput,
   draftTraceIdsOf,
+  newestReadStartsOf,
   draftVariablesOf,
   OUT_OF_TIME,
   TIMED_OUT,
@@ -208,7 +209,7 @@ export class EvaluationDraftTestService {
     if (matched.traces.length === 0) {
       return { window, traces: [], hasMore, totalCostUsd: 0, hasLateCosts: false };
     }
-    const judged = isTopics
+    const grouped = isTopics
       ? await groupDraftTopics({
           topics: this.deps.topics,
           costs: this.deps.costs,
@@ -219,18 +220,22 @@ export class EvaluationDraftTestService {
           inputs: matched.traces,
           tooLarge: matched.tooLarge,
         })
-      : await this.judgeAll({
-          projectId,
-          draft,
-          userId: by.id,
-          signal,
-          inputs: matched.traces,
-          tooLarge: matched.tooLarge,
-        });
+      : undefined;
+    const judged =
+      grouped?.traces ??
+      (await this.judgeAll({
+        projectId,
+        draft,
+        userId: by.id,
+        signal,
+        inputs: matched.traces,
+        tooLarge: matched.tooLarge,
+      }));
     // Run on one listed row, a topic draft still groups the window and answers for that row.
     const wanted = isTopics && traceIds !== undefined ? new Set(traceIds) : undefined;
     const traces = wanted ? judged.filter((trace) => wanted.has(trace.traceId)) : judged;
-    const totalCostUsd = judged.reduce((sum, trace) => sum + (trace.costUsd ?? 0), 0);
+    const totalCostUsd =
+      grouped?.costUsd ?? judged.reduce((sum, trace) => sum + (trace.costUsd ?? 0), 0);
     const hasLateCosts = traces.some((trace) => trace.details === TIMED_OUT.details);
     return { window, traces, hasMore, totalCostUsd, hasLateCosts };
   }
@@ -276,12 +281,13 @@ export class EvaluationDraftTestService {
     const matched =
       wanted === undefined
         ? await bounded(
-            this.matchedTraceIds({
+            this.pickedTraceIds({
               read,
               sql,
               want: limit + 1,
               signal,
               byConversation: draftReadsByConversation({ level, query }),
+              isNewestFirst: windowMs !== undefined,
             }),
           )
         : { ids: [...new Set(wanted)], more: false, conversations: new Map<string, string>() };
@@ -333,6 +339,14 @@ export class EvaluationDraftTestService {
     return { window, traces, hasMore, tooLarge };
   }
 
+  /** The traces a run reads: a backtest's are the newest, a test's any the query matched. */
+  private pickedTraceIds({
+    isNewestFirst,
+    ...pick
+  }: Parameters<EvaluationDraftTestService["matchedTraceIds"]>[0] & { isNewestFirst: boolean }) {
+    return isNewestFirst ? this.newestTraceIds(pick) : this.matchedTraceIds(pick);
+  }
+
   /**
    * Up to `want` distinct matched traces. Keys come in trace order, so when the statement repeats
    * a trace's row the read goes on after the last key, for a few pages; `more` if rows were left.
@@ -382,6 +396,48 @@ export class EvaluationDraftTestService {
       after = pageIds.at(-1);
     }
     return { ids, more: true, conversations };
+  }
+
+  /**
+   * The newest `want` matched traces, a backtest's read: the last day first, then the whole window
+   * when it held too few, so a busy project never orders its whole window.
+   */
+  private async newestTraceIds({
+    read,
+    sql,
+    want,
+    signal,
+    byConversation,
+  }: {
+    read: DraftRead;
+    sql: string;
+    want: number;
+    signal: AbortSignal;
+    byConversation: boolean;
+  }): Promise<{ ids: string[]; more: boolean; conversations: Map<string, string> }> {
+    let rows: readonly Record<string, unknown>[] = [];
+    for (const newestSinceMs of newestReadStartsOf(read.shown)) {
+      signal.throwIfAborted();
+      await this.deps.analytics.assertLangWatchQLWithinBounds({
+        projectId: read.caller.project.id,
+      });
+      signal.throwIfAborted();
+      const keys = await this.deps.analytics.executeLangWatchQLPass({
+        ...this.passCaller(read),
+        sql,
+        pass: {
+          kind: "keys",
+          keyColumns: byConversation ? [DRAFT_CONVERSATION_KEY] : [],
+          limit: want,
+          newestSinceMs,
+        },
+        ...read.bound,
+      });
+      rows = keys.rows;
+      if (rows.length >= want) break;
+    }
+    const conversations = new Map(draftConversationsOf(rows));
+    return { ids: draftTraceIdsOf(rows), more: false, conversations };
   }
 
   /** Describes the draft and refuses one that cannot be tested, before any trace is read. */

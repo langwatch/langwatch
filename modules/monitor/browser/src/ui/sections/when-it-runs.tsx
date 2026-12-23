@@ -22,9 +22,6 @@ const RUN_MODES = [
 /** What a result can set off, drawn disabled while no module lends the row. */
 const FOLLOW_UPS = ["Send alert", "Add to dataset", "Add a label"];
 
-/** At batch level only the alert applies. */
-const BATCH_FOLLOW_UPS = ["Send alert"];
-
 function percentText(sample: number): string {
   return Number.isNaN(sample) ? "" : String(Number((sample * 100).toFixed(2)));
 }
@@ -90,14 +87,14 @@ function SampleControl({
   );
 }
 
-function FollowUpActions({ isBatch }: { isBatch: boolean }) {
+function FollowUpActions() {
   return (
     <EditorRow
       label="Follow-up"
       testId="follow-up-actions"
       helper="These cannot be set up here yet."
     >
-      {(isBatch ? BATCH_FOLLOW_UPS : FOLLOW_UPS).map((action) => (
+      {FOLLOW_UPS.map((action) => (
         <HStack
           key={action}
           gap={2}
@@ -180,7 +177,7 @@ export function WhenItRunsSection({
             {followUps}
           </EditorRow>
         ) : (
-          <FollowUpActions isBatch={batchItems !== undefined} />
+          <FollowUpActions />
         )}
       </VStack>
     </EditorSection>

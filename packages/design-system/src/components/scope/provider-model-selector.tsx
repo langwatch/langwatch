@@ -118,8 +118,10 @@ function SelectedValueText({
   selectedIcon,
   selectedLabel,
   size,
+  detail,
 }: {
   labelFor: (modelId: string) => string;
+  detail?: string | undefined;
   isUnknown: boolean;
   isModelId: boolean;
   model: string;
@@ -139,6 +141,19 @@ function SelectedValueText({
       >
         {selectedLabel ?? labelFor(model)}
       </Box>
+      {detail && (
+        <Box
+          as="span"
+          textStyle="xs"
+          color="fg.subtle"
+          minWidth={0}
+          flexShrink={4}
+          truncate
+          data-testid="provider-model-selector-detail"
+        >
+          {detail}
+        </Box>
+      )}
     </HStack>
   );
 }
@@ -270,6 +285,8 @@ export function ProviderModelSelector({
   labelFor = (modelId) => modelId,
   placeholder,
   footer,
+  detail,
+  ariaDescribedBy,
 }: {
   model: string;
   /** The options as a query result; the caller fetches, this only draws. */
@@ -293,6 +310,10 @@ export function ProviderModelSelector({
   placeholder?: string;
   /** Pinned under the rows inside the dropdown, such as a "Configure available models" link. */
   footer?: React.ReactNode;
+  /** Quiet text after the chosen model's name, such as what it costs on this surface. */
+  detail?: string | undefined;
+  /** The id of the text describing the trigger, such as an error. */
+  ariaDescribedBy?: string | undefined;
 }) {
   const [modelSearch, setModelSearch] = useState("");
 
@@ -365,6 +386,7 @@ export function ProviderModelSelector({
         selectedIcon={selectedIcon}
         selectedLabel={selectedItem?.label}
         size={size}
+        detail={detail}
       />
     );
   }
@@ -405,6 +427,7 @@ export function ProviderModelSelector({
       >
         <Select.Trigger
           className="fix-hidden-inputs"
+          aria-describedby={ariaDescribedBy}
           width={TRIGGER_WIDTHS[size]}
           background="bg.panel"
           padding={0}

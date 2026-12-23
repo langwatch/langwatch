@@ -289,6 +289,18 @@ export function withPromptMode({
   return { ...judge, promptMode: mode, messages };
 }
 
+/** The judge with its messages edited; the prompt follows the system message, as a switch does. */
+export function withMessages({
+  judge,
+  messages,
+}: {
+  judge: JudgeDraft;
+  messages: readonly JudgeMessage[];
+}): JudgeDraft {
+  const system = messages.find((message) => message.role === "system");
+  return { ...judge, messages, prompt: system ? system.content : judge.prompt };
+}
+
 /** An LLM judge saved with messages opens in messages mode; a decision model never does. */
 function messagesModeOf({
   isDecision,
@@ -324,6 +336,22 @@ export function answersOf(judge: JudgeDraft): string[] {
     resultType: judge.resultType,
     settings: { categories: judge.categories },
   });
+}
+
+/**
+ * The query's variables a prompt judge is given and never reads; empty for the engines that take
+ * no prompt.
+ */
+export function unreadVariablesOf({
+  judge,
+  variables,
+}: {
+  judge: JudgeDraft;
+  variables: readonly string[];
+}): string[] {
+  if (judge.engine !== "llm_judge" && judge.engine !== "decision") return [];
+  const read = promptVariablesOf(judgePromptText(judge));
+  return variables.filter((name) => !read.includes(name));
 }
 
 /** The `{{name}}` references in a prompt, each once, in order; dotted names stay whole. */

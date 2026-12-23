@@ -2,6 +2,7 @@ import type { DatasetApi } from "@langwatch/dataset-contract";
 import {
   OnlineEvaluationBacktestColumnMissingError,
   OnlineEvaluationBacktestDatasetNotFoundError,
+  OnlineEvaluationBacktestTopicsUnsupportedError,
   OnlineEvaluationTestUnavailableError,
   onlineEvaluationBacktestInputSchema,
   type OnlineEvaluationBacktestInput,
@@ -17,6 +18,7 @@ import {
   backtestTallyOf,
   backtestVariablesOf,
   expectedTextOf,
+  isCategoryDraft,
 } from "../../../rules/evaluation-backtest.rules.ts";
 import { callFreeDraftResultOf } from "../../../rules/evaluation-call-free.rules.ts";
 import { evaluatorDataOfVariables } from "../../../rules/evaluation-dispatch.rules.ts";
@@ -27,6 +29,7 @@ import {
   OUT_OF_TIME,
   TIMED_OUT,
 } from "../../../rules/evaluation-draft-test.rules.ts";
+import { isTopicClusteringEngine } from "../../../rules/evaluation-topic-clustering.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
 import { recordDraftTestCost } from "./evaluation-draft-test-cost.service.ts";
 import { beforeDeadline, outOfTimeWhen } from "./evaluation-draft-test-deadline.service.ts";
@@ -83,6 +86,13 @@ export class EvaluationDraftBacktestService {
     if (!(await bounded(this.deps.flag.isOn(projectId)))) {
       throw new OnlineEvaluationTestUnavailableError();
     }
+    if (isTopicClusteringEngine(draft.engine)) {
+      throw new OnlineEvaluationBacktestTopicsUnsupportedError();
+    }
+    // Read before any call is paid for, so a failed read costs nothing.
+    const protections = await bounded(
+      this.deps.traces.resolveViewerProtections({ projectId, userId: by.id }),
+    );
     const page = await bounded(
       this.deps.datasets.findDatasetPage({ projectId, slugOrId: datasetId, page: 1, limit }),
     );
@@ -107,10 +117,6 @@ export class EvaluationDraftBacktestService {
       signal,
       inputs,
     });
-    const protections = await this.deps.traces.resolveViewerProtections({
-      projectId,
-      userId: by.id,
-    });
     const canSeeCosts = protections.canSeeCosts === true;
     return {
       rows: canSeeCosts ? rows : rows.map((row) => ({ ...row, costUsd: null })),
@@ -134,6 +140,7 @@ export class EvaluationDraftBacktestService {
     inputs: readonly BacktestRowInput[];
   }): Promise<OnlineEvaluationBacktestRow[]> {
     const rows: OnlineEvaluationBacktestRow[] = [];
+    const isCategory = isCategoryDraft(run.draft);
     for (let start = 0; start < inputs.length; start += DRAFT_TEST_CONCURRENCY) {
       const batch = inputs.slice(start, start + DRAFT_TEST_CONCURRENCY);
       const judged = await Promise.all(
@@ -150,7 +157,7 @@ export class EvaluationDraftBacktestService {
             variables,
             result,
           });
-          const agreement = backtestAgreementOf({ trace: verdict, expected });
+          const agreement = backtestAgreementOf({ trace: verdict, expected, isCategory });
           return {
             rowId,
             ...verdict,

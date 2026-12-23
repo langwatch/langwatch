@@ -50,6 +50,7 @@ function harness({
   exists = true,
   flag = true,
   canSeeCosts = true,
+  protections = async () => ({ canSeeCosts }),
   run = async (): Promise<SingleEvaluationResult> => ({
     status: "processed",
     passed: true,
@@ -61,6 +62,7 @@ function harness({
   exists?: boolean;
   flag?: boolean;
   canSeeCosts?: boolean;
+  protections?: () => Promise<{ canSeeCosts: boolean }>;
   run?: (input: DraftRun) => Promise<SingleEvaluationResult>;
 } = {}) {
   const reads: DatasetPageInput[] = [];
@@ -106,7 +108,7 @@ function harness({
         return { id: entry.id };
       },
     },
-    traces: { resolveViewerProtections: async () => ({ canSeeCosts }) as never },
+    traces: { resolveViewerProtections: async () => (await protections()) as never },
   });
   return { service, reads, runs, costs };
 }
@@ -153,13 +155,16 @@ describe("Feature: Backtest an unsaved online evaluation on a dataset", () => {
   /** @scenario "Named answers are compared by name and scores by number" */
   it("compares a category by name, a score by number, and skips empty or errored rows", () => {
     const verdict = { status: "processed", passed: null, score: null, label: null } as const;
-    const of = (trace: Partial<typeof verdict> | object, expected: string) =>
-      backtestAgreementOf({ trace: { ...verdict, ...trace }, expected });
+    const of = (trace: Partial<typeof verdict> | object, expected: string, isCategory = false) =>
+      backtestAgreementOf({ trace: { ...verdict, ...trace }, expected, isCategory });
     expect(of({ label: "Resolved" }, "resolved")).toBe("agrees");
     expect(of({ label: "escalated" }, "resolved")).toBe("differs");
     expect(of({ score: 0.5 }, "0.5")).toBe("agrees");
     expect(of({ passed: true }, "")).toBe("not_compared");
     expect(of({ status: "error" }, "yes")).toBe("not_compared");
+    expect(of({ label: "true" }, "true", true)).toBe("agrees");
+    expect(of({ label: "true", passed: false }, "true", true)).toBe("agrees");
+    expect(of({ label: "false", passed: false }, "no")).toBe("agrees");
   });
 
   /** @scenario "Without an expected column nothing is compared" */
@@ -238,6 +243,40 @@ describe("Feature: Backtest an unsaved online evaluation on a dataset", () => {
 
     expect(await codeOf(service.backtest({ input: inputOf(), by: USER }))).toBe(
       "online_evaluation_backtest_dataset_not_found",
+    );
+    expect(runs).toHaveLength(0);
+  });
+
+  /** @scenario "A topic clustering draft cannot be backtested on a dataset" */
+  it("refuses a topic clustering draft and reads no dataset", async () => {
+    const { service, reads, runs } = harness();
+    const input = inputOf({
+      draft: {
+        level: "batch",
+        query: inputOf().draft.query,
+        evaluatorType: "langwatch/topic_clustering",
+        settings: {},
+        engine: { kind: "specialised", evaluatorType: "langwatch/topic_clustering" },
+      },
+    });
+
+    expect(await codeOf(service.backtest({ input, by: USER }))).toBe(
+      "online_evaluation_backtest_topics_unsupported",
+    );
+    expect(reads).toHaveLength(0);
+    expect(runs).toHaveLength(0);
+  });
+
+  /** @scenario "Nothing is paid for when the member's permissions cannot be read" */
+  it("runs nothing when reading what the member may see fails", async () => {
+    const { service, runs } = harness({
+      protections: async () => {
+        throw new Error("no protections");
+      },
+    });
+
+    await expect(service.backtest({ input: inputOf(), by: USER })).rejects.toThrow(
+      "no protections",
     );
     expect(runs).toHaveLength(0);
   });

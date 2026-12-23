@@ -27,7 +27,7 @@ import {
 } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import { DRAFT_TEST_WINDOW_MS } from "../../../../rules/evaluation-draft-test.rules.ts";
@@ -858,6 +858,18 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       ]);
     });
 
+    /** @scenario "A conversation-level draft is judged on recent conversations its query matches" */
+    it("reads up to now, so a conversation still going on is judged", async () => {
+      const { service } = harness({ traces: conversations });
+
+      const { window } = await service.test({
+        input: inputOf({ level: "conversation", query: CONVERSATION_QUERY }),
+        by: USER,
+      });
+
+      expect(Date.parse(window.to)).toBe(NOW);
+    });
+
     /** @scenario "A conversation-level draft reads its page by the matched conversations" */
     it("reads the keys with their conversation and pages by those conversations", async () => {
       const { service, keyPasses, pages } = harness({ traces: conversations });
@@ -1043,6 +1055,52 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(result.traces[0]).toMatchObject({ status: "error" });
       expect(result.traces[0]?.details).toMatch(/^Topic clustering has no embeddings model/);
       expect(costs).toEqual([]);
+    });
+
+    /** @scenario "A grouping that fails after spending still counts its cost" */
+    it("counts what a failed grouping spent in the total and in one cost row", async () => {
+      const { service, topics, costs } = harness({ traces: windowOf(12) });
+      topics.answerWith(async () => ({
+        kind: "failed",
+        costUsd: 0.004,
+        error: new Error("the names could not be written"),
+      }));
+
+      const result = await service.test({ input: inputOf(TOPICS_DRAFT), by: USER });
+
+      expect(result.traces.map((trace) => trace.status)).toEqual(Array(12).fill("error"));
+      expect(result.totalCostUsd).toBeCloseTo(0.004);
+      expect(costs.map((cost) => cost.amount)).toEqual([0.004]);
+    });
+
+    /** @scenario "A grouping still running at the deadline answers as out of time" */
+    it("answers at the deadline and writes the late spend once", async () => {
+      const { service, topics, costs } = harness({ traces: windowOf(12), deadlineMs: 60 });
+      let settle: () => void = () => undefined;
+      topics.answerWith(
+        ({ texts }) =>
+          new Promise((resolve) => {
+            settle = () =>
+              resolve({
+                kind: "clustered",
+                mode: "first",
+                assignments: texts.map(() => "Refunds"),
+                topics: ["Refunds"],
+                costUsd: 0.01,
+                embeddingsModel: "memory",
+              });
+          }),
+      );
+
+      const result = await service.test({ input: inputOf(TOPICS_DRAFT), by: USER });
+
+      expect(result.traces[0]?.details).toBe(
+        "The test ran out of time while this trace was being judged.",
+      );
+      expect(result.hasLateCosts).toBe(true);
+      expect(costs).toEqual([]);
+      settle();
+      await vi.waitFor(() => expect(costs.map((cost) => cost.amount)).toEqual([0.01]));
     });
   });
 });

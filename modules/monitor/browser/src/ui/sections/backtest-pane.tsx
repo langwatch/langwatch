@@ -37,6 +37,7 @@ import type { StartInput } from "../../behavior/use-online-evaluation-test.ts";
 import {
   agreementLineOf,
   BACKTEST_WINDOW_DAYS,
+  type BacktestColumns,
   backtestFailureWordsOf,
   backtestRowTitleOf,
   backtestVerdictWordsOf,
@@ -45,11 +46,16 @@ import {
   type BacktestWindowDays,
   backtestWindowOf,
   changedFromWordsOf,
+  columnOf,
   columnsForDataset,
   traceAgreementLineOf,
   verdictTallyLineOf,
 } from "../../model/online-evaluation-backtest.ts";
-import { testRowLinesOf } from "../../model/online-evaluation-test-row.ts";
+import {
+  filterTextsOf,
+  testRowLinesOf,
+  testRowReadingOf,
+} from "../../model/online-evaluation-test-row.ts";
 
 const SOURCES = [
   { value: "traces", label: "Past traces" },
@@ -157,7 +163,7 @@ function ColumnMapping({
             <ArrowRight size={14} aria-hidden />
             <ColumnSelect
               label={`Column for ${variable}`}
-              value={columns[variable] ?? ""}
+              value={columnOf({ columns, variable }) ?? ""}
               columns={dataset.columns}
               emptyOption="Pick a column"
               onChange={(column) => onPick(variable, column)}
@@ -306,18 +312,42 @@ function RunResult({
   );
 }
 
+/** The dataset source's run and picks, held by the pane so the other source does not lose them. */
+function useDatasetSource({ projectId }: { projectId: string }) {
+  const backtest = useOnlineEvaluationBacktest({ projectId });
+  const [datasetId, setDatasetId] = useState("");
+  const [picked, setPicked] = useState<BacktestColumns>({});
+  const [expectedColumn, setExpectedColumn] = useState("");
+  /** Another dataset has other columns, so a cleared variable gets its suggestion again. */
+  const pickDataset = (id: string) => {
+    setDatasetId(id);
+    setPicked((current) =>
+      Object.fromEntries(Object.entries(current).filter(([, column]) => column !== "")),
+    );
+  };
+  const pickColumn = (variable: string, column: string) =>
+    setPicked((current) => ({ ...current, [variable]: column }));
+  return {
+    backtest,
+    datasetId,
+    pickDataset,
+    picked,
+    pickColumn,
+    expectedColumn,
+    setExpectedColumn,
+  };
+}
+
 function DatasetBacktest({
   projectId,
   draft,
   variables,
   blockedReason,
   canViewCost,
-}: BacktestPaneProps) {
+  source,
+}: BacktestPaneProps & { source: ReturnType<typeof useDatasetSource> }) {
   const listed = useBacktestDatasets({ projectId });
-  const backtest = useOnlineEvaluationBacktest({ projectId });
-  const [datasetId, setDatasetId] = useState("");
-  const [picked, setPicked] = useState<Readonly<Record<string, string>>>({});
-  const [expectedColumn, setExpectedColumn] = useState("");
+  const { backtest, datasetId, picked, expectedColumn } = source;
   const dataset = listed.datasets.find((one) => one.id === datasetId);
   const columns = dataset ? columnsForDataset({ variables, columns: dataset.columns, picked }) : {};
   const expected = dataset?.columns.includes(expectedColumn) ? expectedColumn : "";
@@ -356,7 +386,7 @@ function DatasetBacktest({
         <NativeSelect.Field
           aria-label="Dataset"
           value={datasetId}
-          onChange={(event) => setDatasetId(event.target.value)}
+          onChange={(event) => source.pickDataset(event.target.value)}
           data-testid="backtest-dataset"
         >
           <option value="">Pick a dataset</option>
@@ -374,8 +404,8 @@ function DatasetBacktest({
           variables={variables}
           columns={columns}
           expectedColumn={expected}
-          onPick={(variable, column) => setPicked({ ...columns, [variable]: column })}
-          onPickExpected={setExpectedColumn}
+          onPick={source.pickColumn}
+          onPickExpected={source.setExpectedColumn}
         />
       )}
       <HStack justify="space-between" gap={2} minHeight="32px">
@@ -431,7 +461,13 @@ function TraceVerdict({ row }: { row: OnlineEvaluationTraceBacktestRow }) {
 }
 
 /** Each past trace as the trace's own row, the verdict at its end; the variables without it. */
-function TraceBacktestRows({ rows }: { rows: readonly OnlineEvaluationTraceBacktestRow[] }) {
+function TraceBacktestRows({
+  rows,
+  filterTexts,
+}: {
+  rows: readonly OnlineEvaluationTraceBacktestRow[];
+  filterTexts: readonly string[];
+}) {
   return (
     <VStack
       align="stretch"
@@ -459,7 +495,8 @@ function TraceBacktestRows({ rows }: { rows: readonly OnlineEvaluationTraceBackt
               of={TraceListRowToken}
               props={{
                 traceId: row.traceId,
-                ...(row.conversationId === undefined ? {} : { title: lines.title }),
+                ...testRowReadingOf({ ...row, filterTexts }),
+                opens: row.conversationId === undefined ? "trace" : "conversation",
                 trailing: end,
               }}
               fallback={
@@ -490,7 +527,9 @@ function TraceRunResult({
   windowDays,
   canViewCost,
   onRetry,
+  filterTexts,
 }: {
+  filterTexts: readonly string[];
   run: TraceBacktestRun;
   windowDays: BacktestWindowDays;
   canViewCost: boolean;
@@ -534,7 +573,7 @@ function TraceRunResult({
   ].filter((note) => note !== "");
   return (
     <VStack align="stretch" gap={2}>
-      <TraceBacktestRows rows={result.rows} />
+      <TraceBacktestRows rows={result.rows} filterTexts={filterTexts} />
       {notes.length > 0 && (
         <Text textStyle="xs" color="fg.muted" data-testid="backtest-notes">
           {notes.join(" ")}
@@ -549,15 +588,21 @@ const WINDOW_OPTIONS = BACKTEST_WINDOW_DAYS.map((days) => ({
   label: `Last ${days} days`,
 }));
 
+/** The past traces source's run and window, held by the pane as the dataset's are. */
+function useTracesSource({ projectId }: { projectId: string }) {
+  const backtest = useOnlineEvaluationTraceBacktest({ projectId });
+  const [windowDays, setWindowDays] = useState<BacktestWindowDays>(BACKTEST_WINDOW_DAYS[0]);
+  return { backtest, windowDays, setWindowDays };
+}
+
 function TracesBacktest({
-  projectId,
   draft,
   blockedReason,
   canViewCost,
   monitorId,
-}: BacktestPaneProps) {
-  const backtest = useOnlineEvaluationTraceBacktest({ projectId });
-  const [windowDays, setWindowDays] = useState<BacktestWindowDays>(BACKTEST_WINDOW_DAYS[0]);
+  source,
+}: BacktestPaneProps & { source: ReturnType<typeof useTracesSource> }) {
+  const { backtest, windowDays, setWindowDays } = source;
   const request = { draft, windowDays, monitorId };
   const run = backtest.runFor(request);
   const start = () => void backtest.start(request);
@@ -615,13 +660,21 @@ function TracesBacktest({
           </Text>
         )}
       </VStack>
-      <TraceRunResult run={run} windowDays={windowDays} canViewCost={canViewCost} onRetry={start} />
+      <TraceRunResult
+        run={run}
+        windowDays={windowDays}
+        canViewCost={canViewCost}
+        onRetry={start}
+        filterTexts={filterTextsOf(draft.statement)}
+      />
     </VStack>
   );
 }
 
 export function BacktestPane(props: BacktestPaneProps) {
   const [source, setSource] = useState<BacktestSource>("traces");
+  const traces = useTracesSource(props);
+  const dataset = useDatasetSource(props);
   return (
     <VStack align="stretch" gap={3} data-testid="backtest">
       <SegmentedControl
@@ -631,7 +684,11 @@ export function BacktestPane(props: BacktestPaneProps) {
         value={source}
         onValueChange={({ value }) => setSource(value === "dataset" ? "dataset" : "traces")}
       />
-      {source === "traces" ? <TracesBacktest {...props} /> : <DatasetBacktest {...props} />}
+      {source === "traces" ? (
+        <TracesBacktest {...props} source={traces} />
+      ) : (
+        <DatasetBacktest {...props} source={dataset} />
+      )}
     </VStack>
   );
 }

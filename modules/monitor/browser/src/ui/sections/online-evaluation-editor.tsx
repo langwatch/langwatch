@@ -51,6 +51,7 @@ import {
   estimateEngineOf,
   judgePromptText,
   sentenceReadingOf,
+  unreadVariablesOf,
 } from "../../model/online-evaluation-judge.ts";
 import { pricePerThousand } from "../../model/online-evaluation-price.ts";
 import type { TemplateStart } from "../../model/online-evaluation-templates.ts";
@@ -495,6 +496,7 @@ export function OnlineEvaluationEditor({
                 what={what}
                 reading={sentenceReadingOf(form.judge)}
                 endRuleIssues={form.issues.endRule}
+                unreadNames={unreadVariablesOf({ judge: form.judge, variables: form.variables })}
               />
               <SectionRule />
               <HowToJudgeSection
@@ -545,6 +547,7 @@ export function OnlineEvaluationEditor({
               blockedReason={test.blockedReason}
               reading={readingOf(form.judge)}
               prompt={judgePromptText(form.judge)}
+              statement={what.statement}
               onRun={test.onRun}
               onRunOne={test.onRunOne}
               backtest={{

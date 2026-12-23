@@ -27,6 +27,7 @@ const store = vi.hoisted(() => ({
   writes: [] as { procedure: string; input: Record<string, unknown> }[],
   saved: undefined as unknown,
   preview: undefined as unknown,
+  tested: undefined as unknown,
 }));
 
 /** The selections between SELECT and FROM, split on the commas outside parentheses. */
@@ -151,7 +152,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             availableEvaluators: { useQuery: () => answered(undefined) },
             listOnlineEvaluationSummaries: { useQuery: () => answered(undefined) },
             estimateOnlineEvaluationCost: { useQuery: () => answered(undefined) },
-            testOnlineEvaluation: mutation("evaluations.testOnlineEvaluation", () => ({})),
+            testOnlineEvaluation: mutation(
+              "evaluations.testOnlineEvaluation",
+              () => store.tested ?? {},
+            ),
             previewOnlineEvaluationTest: {
               useQuery: (input: Record<string, unknown>, options: { enabled: boolean }) => {
                 if (options.enabled) store.writes.push({ procedure: "preview", input });
@@ -415,32 +419,71 @@ describe("given a new online evaluation", () => {
     expect(screen.queryByText(/Save the evaluation to judge ended conversations/)).toBeNull();
   });
 
-  /** @scenario "A Test it row at conversation level is named by its conversation and turns" */
-  it("names a listed conversation by its id and turns, not its transcript", async () => {
-    const transcript = "# Conversation `qa-run4`\n\n- **Turns:** 3\n\n## Turn 1\n**User:** hi";
-    store.preview = {
-      window: { from: "2026-12-11T00:00:00.000Z", to: "2026-12-18T00:00:00.000Z" },
-      hasMore: false,
-      traces: [
-        {
-          traceId: "d4e5f60718293a4b5c6d7e8f7f3a91c2",
-          conversationId: "qa-run4",
-          variables: { conversation: transcript },
-        },
-      ],
-    };
-    try {
+  describe("when Test it lists a conversation of 3 turns", () => {
+    const TRACE_ID = "d4e5f60718293a4b5c6d7e8f7f3a91c2";
+    const transcript =
+      "# Conversation `qa-run4`\n\n- **Turns:** 3\n\n## Turn 1\n**User:** hi\n**Assistant:** hello";
+    beforeEach(() => {
+      store.preview = {
+        window: { from: "2026-12-11T00:00:00.000Z", to: "2026-12-18T00:00:00.000Z" },
+        hasMore: false,
+        traces: [
+          {
+            traceId: TRACE_ID,
+            conversationId: "qa-run4",
+            variables: { conversation: transcript },
+          },
+        ],
+      };
+      return () => {
+        store.preview = undefined;
+        store.tested = undefined;
+      };
+    });
+
+    /** @scenario "A Test it row at conversation level reads its turns and last user message" */
+    it("shows its turns and last user message on the trace row", async () => {
       renderNew();
       await pause();
       await pickLevel("Conversation");
       await pause();
-      const row = await screen.findByTestId("test-trace-d4e5f60718293a4b5c6d7e8f7f3a91c2");
-      expect(row).toHaveTextContent("Conversation qa-run4 · 3 turns");
-      expect(row).toHaveTextContent("**User:** hi");
-      expect(row).not.toHaveTextContent("**Turns:**");
-    } finally {
-      store.preview = undefined;
-    }
+      const row = await screen.findByTestId(`trace-list-row-${TRACE_ID}`);
+      expect(row).toHaveTextContent("3 turns");
+      expect(row).toHaveAttribute("data-opens", "conversation");
+      expect(screen.getByTestId(`trace-list-input-${TRACE_ID}`)).toHaveTextContent(/^hi$/);
+      expect(row).not.toHaveTextContent("**");
+    });
+
+    /** @scenario "Test it judges a listed conversation that has not ended yet" */
+    it("judges the listed conversation without sending the end rule", async () => {
+      store.saved = savedMonitor();
+      store.tested = {
+        window: { from: "2026-12-11T00:00:00.000Z", to: "2026-12-18T00:00:00.000Z" },
+        hasMore: false,
+        hasLateCosts: false,
+        totalCostUsd: 0,
+        traces: [
+          {
+            traceId: TRACE_ID,
+            conversationId: "qa-run4",
+            variables: { conversation: transcript },
+            status: "processed",
+            passed: true,
+            score: null,
+            label: null,
+            details: null,
+            costUsd: 0,
+          },
+        ],
+      };
+      renderEdit();
+      await pause();
+      await user().click(screen.getByTestId("run-test"));
+      expect(await screen.findByTestId("test-verdict")).toHaveTextContent("pass");
+      const [sent] = wrote("evaluations.testOnlineEvaluation");
+      expect(sent).toMatchObject({ traceIds: [TRACE_ID], conversationIds: ["qa-run4"] });
+      expect(JSON.stringify(sent)).not.toContain("endRule");
+    });
   });
 });
 

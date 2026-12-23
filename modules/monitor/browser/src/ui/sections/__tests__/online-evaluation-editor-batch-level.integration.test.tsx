@@ -383,8 +383,8 @@ describe("given a new online evaluation", () => {
     });
   });
 
-  /** @scenario "At batch level the sample control and per-trace follow-up actions are hidden" */
-  it("hides the sample and offers only Send alert", async () => {
+  /** @scenario "At batch level the sample control is hidden" */
+  it("hides the sample", async () => {
     renderNew();
     expect(screen.getByLabelText("Share of matches judged, slider")).toBeInTheDocument();
     await pickBatch();
@@ -393,10 +393,6 @@ describe("given a new online evaluation", () => {
     expect(screen.getByTestId("batch-runs-on")).toHaveTextContent(
       "Every match in the batch, up to 10,000 traces.",
     );
-    const followUps = screen.getByTestId("follow-up-actions");
-    expect(within(followUps).getAllByText("Send alert").length).toBeGreaterThan(0);
-    expect(within(followUps).queryAllByText("Add to dataset")).toEqual([]);
-    expect(within(followUps).queryAllByText("Add a label")).toEqual([]);
   });
 
   /** @scenario "The editor shows the batch limit before saving" */

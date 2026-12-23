@@ -386,6 +386,32 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     });
   });
 
+  describe("given messages naming {{output}} twice and an output that fits once, not twice", () => {
+    /** @scenario "Content the prompt names twice is counted twice" */
+    it("cuts each copy so both fit the budget, and notes what was left out", () => {
+      const output = `OPENING ${"filler ".repeat(400)}ENDING`;
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: {
+          messages: [
+            { role: "user", content: "Is this rude? {{output}}" },
+            { role: "user", content: "Answer for {{output}} only." },
+          ],
+          max_tokens: 1_000,
+        },
+      });
+      const request = askOf(
+        llmJudgeRequestOf({ resultType: "pass_fail", settings, data: { output } }),
+      );
+      const sent = JSON.stringify(request.messages) + request.system;
+
+      expect(estimateTokensFromBytes(output)).toBeLessThan(1_000);
+      expect(estimateTokensFromBytes(sent)).toBeLessThanOrEqual(1_000);
+      expect(sent.match(/OPENING/g)).toHaveLength(2);
+      expect(request.note).toMatch(/tokens were omitted .* maximum of 1000 tokens/);
+    });
+  });
+
   describe("given many contexts over their share of the budget", () => {
     /** @scenario Contexts over the budget keep whole contexts from both ends with a marker */
     it("keeps whole contexts from the start and the end and marks the ones left out", () => {

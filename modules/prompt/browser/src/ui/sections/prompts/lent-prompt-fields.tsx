@@ -13,7 +13,7 @@ import type {
   VariablesSectionProps,
 } from "@langwatch/prompt-client";
 import { type PromptConfigFormValues } from "@langwatch/prompt-contract";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { FormProvider, useFieldArray, useForm, useWatch } from "react-hook-form";
 
 import { useModelSelectionOptions } from "../../../features/model-selection/behavior/use-model-selection-options.ts";
@@ -59,11 +59,13 @@ function LentMessagesEditor({
   variables,
   testId,
   describedBy,
+  hasError,
 }: {
   messages: PromptTextareaMessages;
   variables: readonly string[];
   testId: string | undefined;
   describedBy: string | undefined;
+  hasError: boolean;
 }) {
   const form = useForm<PromptConfigFormValues>({
     defaultValues: { version: { configData: { messages: [...messages.value], inputs: [] } } },
@@ -74,6 +76,8 @@ function LentMessagesEditor({
   });
   const watched = useWatch({ control: form.control, name: "version.configData.messages" });
   const incoming = signatureOf(messages.value);
+  // What the form held when last read: until it changes, the member edited nothing to send.
+  const lastHeld = useRef(incoming);
   useEffect(() => {
     const held = form.getValues("version.configData.messages") ?? [];
     if (signatureOf(held) !== incoming) messageFields.replace([...messages.value]);
@@ -82,7 +86,10 @@ function LentMessagesEditor({
     const next = (watched ?? []).flatMap(({ role, content }) =>
       ROLES.includes(role) ? [{ role, content: content ?? "" } as PromptTextareaMessage] : [],
     );
-    if (signatureOf(next) !== incoming) messages.onChange(next);
+    const held = signatureOf(next);
+    if (held === lastHeld.current) return;
+    lastHeld.current = held;
+    if (held !== incoming) messages.onChange(next);
   }, [watched, incoming, messages]);
   const known = variables.map((identifier) => ({ identifier, type: "str" as const }));
   return (
@@ -93,6 +100,7 @@ function LentMessagesEditor({
           availableFields={known}
           otherNodesFields={{}}
           fixedMode="messages"
+          hasError={hasError}
         />
       </Box>
     </FormProvider>
@@ -123,6 +131,7 @@ export function LentPromptTextarea({ messages, ...props }: PromptTextareaProps) 
           variables={props.variables}
           testId={props["data-testid"]}
           describedBy={props["aria-describedby"]}
+          hasError={props.hasError ?? false}
         />
       ) : (
         <LentPromptOnly {...props} />

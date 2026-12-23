@@ -69,7 +69,10 @@ export function WhatToEvaluateSection({
   what,
   reading,
   endRuleIssues,
+  unreadNames,
 }: {
+  /** The variables the judge's prompt never names, marked on their rows. */
+  unreadNames?: readonly string[];
   what: WhatToEvaluate;
   /** How the plain-words sentence ends for the engine picked. */
   reading?: SentenceReading;
@@ -129,6 +132,7 @@ export function WhatToEvaluateSection({
               isQueryShown={isQueryShown}
               onQueryShownChange={setIsQueryShown}
               upstreamNames={upstreamNames}
+              unreadNames={unreadNames}
               levelSettings={levelSettings}
             />
             {isQueryShown && (

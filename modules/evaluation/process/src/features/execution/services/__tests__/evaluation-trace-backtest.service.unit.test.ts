@@ -87,12 +87,14 @@ function storedRun({
   status = "processed",
   evaluatorId = MONITOR_ID,
   completedAt = NOW - DAY_MS,
+  evaluatorVersion = 1,
 }: {
   traceId: string;
   passed?: boolean | null;
   status?: TraceEvaluationData["status"];
   evaluatorId?: string;
   completedAt?: number;
+  evaluatorVersion?: number | null;
 }): TraceEvaluationData {
   return {
     evaluationId: `${evaluatorId}-${traceId}-${completedAt}`,
@@ -107,6 +109,7 @@ function storedRun({
     label: null,
     details: null,
     error: null,
+    evaluatorVersion,
     timestamps: { scheduledAt: completedAt, startedAt: completedAt, completedAt },
   };
 }
@@ -123,6 +126,8 @@ function harness({
   }),
   canSeeCosts = true,
   deadlineMs,
+  currentVersion = 1,
+  lastDay = Number.POSITIVE_INFINITY,
 }: {
   traces?: Record<string, Record<string, unknown>>;
   stored?: TraceEvaluationData[];
@@ -130,6 +135,10 @@ function harness({
   run?: (input: DraftRun) => Promise<SingleEvaluationResult>;
   canSeeCosts?: boolean;
   deadlineMs?: number;
+  /** The evaluator version the saved evaluation runs now. */
+  currentVersion?: number | null;
+  /** How many of the traces a read of the last day alone finds. */
+  lastDay?: number;
 } = {}) {
   const keyPasses: LangWatchQLPassInput[] = [];
   const pages: LangWatchQLTextHydrationInput[] = [];
@@ -159,11 +168,12 @@ function harness({
     assertLangWatchQLWithinBounds: async () => undefined,
     executeLangWatchQLPass: async (input) => {
       keyPasses.push(input);
-      const limit = input.pass.kind === "keys" ? input.pass.limit : 0;
+      const { limit, newestSinceMs = 0 } = input.pass.kind === "keys" ? input.pass : { limit: 0 };
+      const found = newestSinceMs === NOW - DAY_MS ? Math.min(limit, lastDay) : limit;
       return {
         columns: [{ name: "TraceId", type: "String" }],
         rows: Object.keys(traces)
-          .slice(0, limit)
+          .slice(0, found)
           .map((TraceId) => ({ TraceId })),
       } as never;
     },
@@ -207,6 +217,9 @@ function harness({
         return stored.filter((one) => one.traceId !== null && traceIds.includes(one.traceId));
       },
     },
+    monitors: createApiFixture<MonitorApi>({
+      findById: async () => ({ evaluator: { version: currentVersion } }) as never,
+    }),
     authz: createApiFixture<AuthzApi>({ authorizeInternal: async () => PROOF }),
     traces: protections,
   });
@@ -251,6 +264,28 @@ describe("Feature: Backtest an unsaved online evaluation on past traces", () => 
         ["trace-b", { input: "order?" }],
       ]);
       expect(result.window.from).toBe("2026-11-22T12:00:00Z");
+    });
+
+    /** @scenario "A backtest on past traces picks the newest matches, trying the last day first" */
+    it("asks for the newest of the last day, then of the whole window", async () => {
+      const { backtest, keyPasses, runs } = harness({ traces: tracesOf(10), lastDay: 4 });
+
+      await backtest(inputOf({ limit: 5 }));
+
+      expect(keyPasses.map(({ pass }) => pass)).toEqual([
+        { kind: "keys", keyColumns: [], limit: 6, newestSinceMs: NOW - DAY_MS },
+        { kind: "keys", keyColumns: [], limit: 6, newestSinceMs: NOW - 30 * DAY_MS },
+      ]);
+      expect(runs).toHaveLength(5);
+    });
+
+    /** @scenario "A backtest on past traces picks the newest matches, trying the last day first" */
+    it("reads once when the last day holds enough", async () => {
+      const { backtest, keyPasses } = harness({ traces: tracesOf(10) });
+
+      await backtest(inputOf({ limit: 5 }));
+
+      expect(keyPasses).toHaveLength(1);
     });
 
     /** @scenario "A batch draft's backtest reads the picked window as one period" */
@@ -331,11 +366,42 @@ describe("Feature: Backtest an unsaved online evaluation on past traces", () => 
     });
   });
 
+  describe("given version 2 judged one trace and version 3 the other", () => {
+    const traces = { "trace-a": { input: "a" }, "trace-b": { input: "b" } };
+    const stored = [
+      storedRun({ traceId: "trace-a", passed: false, evaluatorVersion: 2 }),
+      storedRun({ traceId: "trace-b", passed: true, evaluatorVersion: 3 }),
+    ];
+
+    /** @scenario "A verdict an older version stored is not compared" */
+    it("compares only the trace the version running now judged", async () => {
+      const { backtest } = harness({ traces, stored, currentVersion: 3 });
+
+      const result = await backtest(inputOf());
+
+      expect(result.rows.map((row) => [row.traceId, row.previous?.passed, row.agrees])).toEqual([
+        ["trace-a", undefined, null],
+        ["trace-b", true, true],
+      ]);
+      expect(result.agreement).toEqual({ matched: 1, compared: 1 });
+    });
+
+    /** @scenario "A verdict an older version stored is not compared" */
+    it("compares every stored verdict when the evaluator keeps no versions", async () => {
+      const { backtest } = harness({ traces, stored, currentVersion: null });
+
+      const result = await backtest(inputOf());
+
+      expect(result.agreement).toEqual({ matched: 1, compared: 2 });
+    });
+  });
+
   describe("given stored runs of several evaluations and several runs on one trace", () => {
     /** @scenario "Only the saved evaluation's latest finished verdict on a trace is compared" */
     it("keeps the saved evaluation's latest finished run on each trace", () => {
       const verdicts = storedVerdictsOf({
         monitorId: MONITOR_ID,
+        version: 1,
         runs: [
           storedRun({ traceId: "t1", passed: false, completedAt: NOW - 2 * DAY_MS }),
           storedRun({ traceId: "t1", passed: true, completedAt: NOW - DAY_MS }),
@@ -352,17 +418,33 @@ describe("Feature: Backtest an unsaved online evaluation on past traces", () => 
       const processed = { status: "processed" as const, passed: true, score: null, label: null };
       const skipped = { ...processed, status: "skipped" as const, passed: null };
 
-      expect(storedAgreementOf({ trace: processed, previous: skipped })).toBe("not_compared");
+      expect(storedAgreementOf({ trace: processed, previous: skipped, isCategory: false })).toBe(
+        "not_compared",
+      );
       expect(
-        storedAgreementOf({ trace: { ...processed, status: "error" }, previous: processed }),
+        storedAgreementOf({
+          trace: { ...processed, status: "error" },
+          previous: processed,
+          isCategory: false,
+        }),
       ).toBe("not_compared");
-      expect(storedAgreementOf({ trace: processed, previous: processed })).toBe("agrees");
+      expect(storedAgreementOf({ trace: processed, previous: processed, isCategory: false })).toBe(
+        "agrees",
+      );
       expect(
         storedAgreementOf({
           trace: { ...processed, passed: null, label: "Refund" },
           previous: { ...processed, passed: null, label: "refund" },
+          isCategory: true,
         }),
       ).toBe("agrees");
+      expect(
+        storedAgreementOf({
+          trace: { ...processed, passed: null, label: "true" },
+          previous: { ...processed, passed: null, label: "false" },
+          isCategory: true,
+        }),
+      ).toBe("differs");
     });
   });
 

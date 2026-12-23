@@ -29,6 +29,17 @@ export type BacktestSource = "traces" | "dataset";
 /** Each variable's column by variable name; an unpicked variable has no entry. */
 export type BacktestColumns = Readonly<Record<string, string>>;
 
+/** A variable's column, read as the record's own entry: a variable may be named "constructor". */
+export function columnOf({
+  columns,
+  variable,
+}: {
+  columns: BacktestColumns;
+  variable: string;
+}): string | undefined {
+  return Object.hasOwn(columns, variable) ? columns[variable] : undefined;
+}
+
 /** A column per variable named like it, ignoring case, so a matching dataset needs no picks. */
 export function suggestedColumnsOf({
   variables,
@@ -45,7 +56,10 @@ export function suggestedColumnsOf({
   );
 }
 
-/** The columns kept from earlier picks that the dataset still has, else the suggestion. */
+/**
+ * The columns kept from earlier picks that the dataset still has, else the suggestion. A variable
+ * picked as "" was cleared, so it has no column and no suggestion.
+ */
 export function columnsForDataset({
   variables,
   columns,
@@ -58,8 +72,10 @@ export function columnsForDataset({
   const suggested = suggestedColumnsOf({ variables, columns });
   return Object.fromEntries(
     variables.flatMap((variable) => {
-      const column = picked[variable];
-      const kept = column !== undefined && columns.includes(column) ? column : suggested[variable];
+      const column = columnOf({ columns: picked, variable });
+      if (column === "") return [];
+      const isKept = column !== undefined && columns.includes(column);
+      const kept = isKept ? column : columnOf({ columns: suggested, variable });
       return kept === undefined ? [] : [[variable, kept]];
     }),
   );
@@ -77,16 +93,22 @@ export function backtestWaitingWordsOf({
 }): string {
   if (datasetId === "") return "Pick a dataset to run the judge on.";
   if (variables.length === 0) return "Add a variable in What to evaluate first.";
-  const unpicked = variables.filter((variable) => columns[variable] === undefined);
+  const unpicked = variables.filter((variable) => columnOf({ columns, variable }) === undefined);
   if (unpicked.length === 0) return "";
   return `Point ${unpicked.map((variable) => `{{${variable}}}`).join(", ")} at a column.`;
 }
 
-/** A verdict as the pane shows it: the answer, pass or fail, the score, or why none. */
+/**
+ * A verdict as the pane shows it: the answer, pass or fail, the score, or why none. A pass or
+ * fail judge labels its verdict true or false; with neither verdict nor score it is the answer.
+ */
 export function backtestVerdictWordsOf(row: OnlineEvaluationStoredVerdict): string {
   if (row.status === "error") return "error";
   if (row.status === "skipped") return "skipped";
-  if (row.label !== null && row.label !== "true" && row.label !== "false") return row.label;
+  const isOwnAnswer = row.passed === null && row.score === null;
+  if (row.label !== null && (isOwnAnswer || !["true", "false"].includes(row.label))) {
+    return row.label;
+  }
   if (row.passed !== null) return row.passed ? "pass" : "fail";
   if (row.score !== null) return String(row.score);
   return "no result";
@@ -163,7 +185,7 @@ export function backtestFailureWordsOf(error: unknown): string {
     return "The dataset no longer has one of the picked columns. Pick them again.";
   }
   if (message === "online_evaluation_backtest_topics_unsupported") {
-    return "Topic clustering finds topics over a whole window, so it has no verdict per past trace.";
+    return "Topic clustering finds topics over a whole window, so it has no verdict for a single trace or row.";
   }
   if (message === "validation_error") {
     return "The query cannot be run as it is. Fix it in What to evaluate.";

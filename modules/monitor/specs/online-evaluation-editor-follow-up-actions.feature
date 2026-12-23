@@ -212,6 +212,11 @@ Feature: Follow-up actions in the online evaluation editor
       Then the alert is saved under the name it was given
 
     @integration
+    Scenario: Send a test says why it is off
+      Given an alert to an email address that is not filled in yet
+      Then Send a test is off and the reason reads "Add an email address."
+
+    @integration
     Scenario: Send a test from a saved alert repeats its stored webhook settings
       Given a saved webhook alert that sends PUT with a kept header and a body
       When the member sends a test
@@ -279,7 +284,7 @@ Feature: Follow-up actions in the online evaluation editor
       When the block reads it
       Then it is shown undrawn, so a save does not round it to 90%
 
-  Rule: At batch level the block offers only an alert on the batch results (ADR-263)
+  Rule: At batch level only an alert on the batch results can be set up (ADR-263)
 
     @unit
     Scenario: A batch alert writes its statement and a rule that fires once per window
@@ -294,7 +299,8 @@ Feature: Follow-up actions in the online evaluation editor
     Scenario: At batch level the alert offers the batch conditions and saves a batch alert
       Given a batch-level evaluation with no follow-up actions
       When the member ticks Send alert
-      Then only Send alert is offered, with When set to the pass rate under 90%
+      Then Send alert opens with When set to the pass rate under 90%
+      And Add to dataset and Add a label show switched off, with a line saying which levels they work at
       And the conditions are the pass rate, the average score, fewer judged than a line, and an early stop
       And saving the evaluation saves one alert named "<evaluation>: batch alert" with its batch rule
 

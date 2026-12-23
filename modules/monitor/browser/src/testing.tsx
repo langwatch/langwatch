@@ -170,13 +170,14 @@ function CodeBlockEditorDouble({ code, onChange, inputs = [] }: CodeBlockEditorP
   );
 }
 
-/** Trace's list row as its id, snippet and trailing slot, so a test reads what it was handed. */
-function TraceListRowDouble({ traceId, title, snippet, trailing }: TraceListRowProps) {
+/** Trace's list row as its id, texts and trailing slot, so a test reads what it was handed. */
+function TraceListRowDouble({ traceId, note, input, match, opens, trailing }: TraceListRowProps) {
   return (
-    <div data-testid={`trace-list-row-${traceId}`}>
-      <span>{title ?? `trace row ${traceId}`}</span>
-      {snippet !== undefined && (
-        <span data-testid={`trace-list-snippet-${traceId}`}>{snippet}</span>
+    <div data-testid={`trace-list-row-${traceId}`} data-opens={opens}>
+      <span>{`trace row ${traceId} ${note ?? ""}`}</span>
+      {input !== undefined && <span data-testid={`trace-list-input-${traceId}`}>{input}</span>}
+      {match !== undefined && (
+        <span data-testid={`trace-list-match-${traceId}`}>{`${match.label}: ${match.text}`}</span>
       )}
       {trailing}
     </div>

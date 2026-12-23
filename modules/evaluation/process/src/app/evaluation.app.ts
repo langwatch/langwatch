@@ -782,6 +782,7 @@ export class EvaluationModule implements EvaluationApiContract {
           traceBacktests: EvaluationTraceBacktestService.create({
             tests: draftTests,
             runs: repositories.runs,
+            monitors: dependencies.monitors,
             authz: dependencies.authz,
             traces: dependencies.traces,
           }),

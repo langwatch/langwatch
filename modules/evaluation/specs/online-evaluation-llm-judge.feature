@@ -172,6 +172,13 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     And the output stays out of the system turn
 
   @unit
+  Scenario: Content the prompt names twice is counted twice
+    Given a judge whose messages read {{output}} in two turns and a trace with a long output
+    When both copies together are over its max tokens
+    Then each copy is cut so the two fit the budget
+    And the run's details say what was left out
+
+  @unit
   Scenario: Contexts over the budget keep whole contexts from both ends with a marker
     Given ten contexts over their share of the judge's budget
     When they are fitted

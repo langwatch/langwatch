@@ -10,11 +10,11 @@ import {
   Button,
   Field,
   HStack,
-  NativeSelect,
   Skeleton,
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
+import { ProviderModelSelector } from "@langwatch/design-system/provider-model-selector";
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import type { EvaluatorJudgeResultType } from "@langwatch/evaluator-contract";
 import { ModelSelectorToken } from "@langwatch/model-provider-client";
@@ -29,14 +29,14 @@ import {
   usePiiModelUnavailability,
   usePiiRedaction,
 } from "../../behavior/use-pii-redaction.ts";
+import { decisionModelRowsOf } from "../../model/decision-models.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { withQueryColumnFor } from "../../model/online-evaluation-deterministic.ts";
 import {
   codeForVariables,
   isMessagesJudge,
   isStarterCode,
-  judgePromptText,
-  promptVariablesOf,
+  withMessages,
   withPromptMode,
   withResultType,
   type JudgeDraft,
@@ -65,35 +65,6 @@ const RESULT_TYPES = [
 function issueOf(issues: readonly JudgeIssue[], field: JudgeIssue["field"]): string | undefined {
   const found = issues.filter((issue) => issue.field === field).map((issue) => issue.message);
   return found.length > 0 ? found.join(" ") : undefined;
-}
-
-/** The variables What to evaluate sends: in template braces for a prompt, bare for code. */
-function VariablesHint({
-  variables,
-  lead,
-  tail,
-  nameOf,
-}: {
-  variables: readonly string[];
-  lead: string;
-  tail: string;
-  nameOf: (name: string) => string;
-}) {
-  if (variables.length === 0) {
-    return <>Nothing reaches the judge yet. Add a variable in What to evaluate.</>;
-  }
-  return (
-    <>
-      {lead}{" "}
-      {variables.map((name, index) => (
-        <Text as="span" key={name} fontFamily="mono">
-          {index > 0 ? ", " : ""}
-          {nameOf(name)}
-        </Text>
-      ))}
-      {tail}
-    </>
-  );
 }
 
 function DecisionModelField({
@@ -134,31 +105,17 @@ function DecisionModelField({
       )}
       {models.status === "ready" && models.models.length > 0 && (
         <HStack gap={2} flexWrap="wrap">
-          <NativeSelect.Root size="sm" flex="1" minWidth="160px" maxWidth="220px">
-            <NativeSelect.Field
-              aria-label="Decision model"
-              aria-describedby={error ? errorId : undefined}
-              value={judge.decisionModel}
-              onChange={(event) => onChange({ ...judge, decisionModel: event.target.value })}
-            >
-              <option value="">Pick a decision model</option>
-              {models.models.map((model) => (
-                <option key={model.value} value={model.value}>
-                  {model.label}
-                </option>
-              ))}
-              {judge.decisionModel &&
-                !models.models.some((model) => model.value === judge.decisionModel) && (
-                  <option value={judge.decisionModel}>{judge.decisionModel}</option>
-                )}
-            </NativeSelect.Field>
-            <NativeSelect.Indicator />
-          </NativeSelect.Root>
-          {price && (
-            <Text textStyle="xs" color="fg.subtle" whiteSpace="nowrap">
-              {price}
-            </Text>
-          )}
+          <Box flex="1 1 240px" minWidth="200px" maxWidth="320px">
+            <ProviderModelSelector
+              model={judge.decisionModel}
+              query={{ data: decisionModelRowsOf(models.models), isLoading: false }}
+              onChange={(decisionModel) => onChange({ ...judge, decisionModel })}
+              size="sm"
+              placeholder="Pick a decision model"
+              detail={price}
+              ariaDescribedBy={error ? errorId : undefined}
+            />
+          </Box>
           {resultType}
         </HStack>
       )}
@@ -184,8 +141,6 @@ function JudgeBody({
 }) {
   const promptError = issueOf(issues, "prompt");
   const promptErrorId = useId();
-  const read = promptVariablesOf(judgePromptText(judge));
-  const unread = variables.filter((name) => !read.includes(name));
   const resultType = (
     <SegmentedControl
       size="xs"
@@ -252,26 +207,14 @@ function JudgeBody({
               mode: isMessagesJudge(judge) ? "messages" : "prompt",
               onModeChange: (mode: JudgePromptMode) => onChange(withPromptMode({ judge, mode })),
               value: judge.messages,
-              onChange: (messages: readonly JudgeMessage[]) => onChange({ ...judge, messages }),
+              onChange: (messages: readonly JudgeMessage[]) =>
+                onChange(withMessages({ judge, messages })),
               ...(judge.engine === "decision" ? { unavailable: DECISION_TAKES_ONE_PROMPT } : {}),
             },
           }}
           fallback={<Skeleton height="96px" borderRadius="xl" />}
         />
-        {promptError ? (
-          <Field.ErrorText id={promptErrorId}>{promptError}</Field.ErrorText>
-        ) : (
-          unread.length > 0 && (
-            <Field.HelperText>
-              <VariablesHint
-                variables={unread}
-                lead="Put"
-                tail={` in the prompt where the judge should read ${unread.length === 1 ? "it" : "them"}.`}
-                nameOf={(name) => `{{${name}}}`}
-              />
-            </Field.HelperText>
-          )
-        )}
+        {promptError && <Field.ErrorText id={promptErrorId}>{promptError}</Field.ErrorText>}
       </RowField>
 
       <JudgeAnswers judge={judge} onChange={onChange} error={issueOf(issues, "answers")} />
@@ -332,20 +275,7 @@ function CodeBody({
             fallback={<Skeleton height="160px" borderRadius="md" />}
           />
         </Box>
-        {error ? (
-          <Field.ErrorText id={errorId}>{error}</Field.ErrorText>
-        ) : (
-          <Field.HelperText>
-            The code's __call__ takes the variables by name and returns any of passed, score, label
-            and details.{" "}
-            <VariablesHint
-              variables={variables}
-              lead="What to evaluate passes"
-              tail="."
-              nameOf={(name) => name}
-            />
-          </Field.HelperText>
-        )}
+        {error && <Field.ErrorText id={errorId}>{error}</Field.ErrorText>}
       </RowField>
       {!isInStep && variables.length > 0 && (
         <Alert.Root status="info" size="sm" data-testid="code-inputs-differ">

@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  filterTextsOf,
   langyFeedbackQuestionOf,
-  matchingSnippetOf,
   readableVariableOf,
   skipWordsOf,
   testRowLinesOf,
+  testRowReadingOf,
 } from "../online-evaluation-test-row.ts";
 
 describe("skipWordsOf", () => {
@@ -24,25 +25,64 @@ describe("skipWordsOf", () => {
   });
 });
 
-describe("matchingSnippetOf", () => {
-  /** @scenario "A conversation row's snippet drops the transcript's markdown frame" */
-  it("keeps the messages' text and drops the heading and totals", () => {
-    const conversation = [
-      "# Conversation c-1",
-      "- **Turns:** 2",
-      "- **Cost:** $0.01",
-      "---",
-      "user: where is my order?",
-      "assistant: it ships tomorrow",
-    ].join("\n");
-    expect(matchingSnippetOf({ conversation })).toBe(
-      "user: where is my order? assistant: it ships tomorrow",
+describe("testRowReadingOf", () => {
+  const conversation = [
+    "# Conversation `c-1`",
+    "- **Turns:** 2",
+    "## System",
+    "You help with a refund or an order.",
+    "## Turn 1 · 2026-12-01T10:00:00Z · gpt · 1.2s",
+    "**User:** Where is my order 4471? I need it before Friday, it is a present for my sister and I would like a refund if it is late.",
+    "**Assistant:** It ships tomorrow.",
+    "## Turn 2 · 2026-12-01T10:05:00Z · gpt · 1.0s",
+    "**User:** Thanks, that works.",
+    "**Assistant:** Enjoy.",
+  ].join("\n");
+  const ofConversation = (statement: string, more: Record<string, unknown> = {}) =>
+    testRowReadingOf({
+      conversationId: "c-1",
+      variables: { ConversationId: "c-1", conversation, ...more },
+      filterTexts: filterTextsOf(statement),
+    });
+
+  /** @scenario "A conversation row shows the message the query matched" */
+  it("shows the message a filter's text is in, from a little before it", () => {
+    const { match, note } = ofConversation(
+      "SELECT TraceId FROM conversations WHERE Input ILIKE '%REFUND%' AND TraceCount > 1",
     );
+    expect(note).toBe("2 turns");
+    expect(match?.label).toBe("User");
+    expect(match?.text).toMatch(/^….*refund if it is late\.$/);
+    expect(match?.text).not.toContain("Where is my order");
   });
 
-  /** @scenario "A conversation row's snippet drops the transcript's markdown frame" */
-  it("has no snippet when the variables are only input and output", () => {
-    expect(matchingSnippetOf({ input: "hi", output: "hello" })).toBeUndefined();
+  /** @scenario "A conversation row shows the message the query matched" */
+  it("never matches the system prompt", () => {
+    const { match } = ofConversation("SELECT TraceId FROM conversations WHERE Input = 'You help'");
+    expect(match).toBeUndefined();
+  });
+
+  /** @scenario "A conversation row shows the message the query matched" */
+  it("shows a text the judge reads beside the conversation under its name", () => {
+    expect(ofConversation("SELECT 1", { order: "4471 shipped" }).match).toEqual({
+      label: "order",
+      text: "4471 shipped",
+    });
+  });
+
+  /** @scenario "A conversation row shows the message the query matched" */
+  it("shows the last user message as the input when nothing specific matched", () => {
+    expect(ofConversation("SELECT TraceId FROM conversations")).toEqual({
+      note: "2 turns",
+      input: "Thanks, that works.",
+    });
+  });
+
+  /** @scenario "A conversation row shows the message the query matched" */
+  it("adds nothing to a trace row", () => {
+    expect(
+      testRowReadingOf({ variables: { input: "hi", order: "4471" }, filterTexts: ["hi"] }),
+    ).toEqual({});
   });
 });
 
@@ -168,7 +208,7 @@ describe("testRowLinesOf", () => {
     const transcript =
       "# Conversation `qa-run4`\n\n- **Turns:** 3\n- **Started:** 2026-12-18\n\n## Turn 1";
 
-    /** @scenario "A Test it row at conversation level is named by its conversation and turns" */
+    /** @scenario "A Test it row at conversation level reads its turns and last user message" */
     it("names the conversation and its turns, not the transcript's markdown", () => {
       expect(
         testRowLinesOf({
@@ -179,7 +219,7 @@ describe("testRowLinesOf", () => {
       ).toEqual({ title: "Conversation qa-run4 · 3 turns", subtitle: "trace 7f3a91c2" });
     });
 
-    /** @scenario "A Test it row at conversation level is named by its conversation and turns" */
+    /** @scenario "A Test it row at conversation level reads its turns and last user message" */
     it("leaves the turns out when no transcript states them, and keeps other values", () => {
       expect(
         testRowLinesOf({

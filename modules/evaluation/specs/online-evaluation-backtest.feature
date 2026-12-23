@@ -8,7 +8,8 @@ Feature: Backtest an unsaved online evaluation on past traces or a dataset
   most 50). It reads the latest traces (conversations, at conversation level, by their latest
   trace) the draft's query matched in that window through the same reads, run path, deadline and
   concurrency a test takes. Given the saved evaluation being edited, each verdict is set beside
-  the latest verdict that evaluation stored for the same trace. The route asks
+  the latest verdict the version it runs now stored for the same trace: an older version's
+  verdict answers another prompt, so it is left out. The route asks
   `evaluations:manage` and `traces:view`.
 
   `evaluations.backtestOnlineEvaluation` takes the same draft a test takes, a dataset, the column
@@ -42,6 +43,19 @@ Feature: Backtest an unsaved online evaluation on past traces or a dataset
     Then a category verdict agrees with an expected cell of the same name in any case
     And a score verdict agrees with an expected cell holding the same number
     And an expected cell that is empty, or a row that errored, is not compared
+    And categories named "true" and "false" are compared by name, whichever of them fails
+
+  @unit
+  Scenario: A topic clustering draft cannot be backtested on a dataset
+    When the member backtests a topic clustering draft on a dataset
+    Then the backtest is refused with online_evaluation_backtest_topics_unsupported
+    And the dataset is not read
+
+  @unit
+  Scenario: Nothing is paid for when the member's permissions cannot be read
+    Given reading what the member may see fails
+    When the member backtests the draft on a dataset or on past traces
+    Then the backtest fails before any evaluator runs
 
   @unit
   Scenario: Without an expected column nothing is compared
@@ -112,6 +126,21 @@ Feature: Backtest an unsaved online evaluation on past traces or a dataset
     And a backtest asking for more than 50 traces is refused before any read
 
   @unit
+  Scenario: A backtest on past traces picks the newest matches, trying the last day first
+    Given the last day holds fewer matched traces than the backtest asks for
+    When the member backtests the draft on past traces over 30 days
+    Then the newest matches are asked for over the last day, then over the 30 days
+    And a last day that holds enough is not followed by a second read
+
+  @integration
+  Scenario: The newest matched traces are picked by each trace's own time, not by its id
+    Given traces whose ids sort opposite to when they arrived
+    When a pass asks for the newest matches of a query that selects no time
+    Then it answers the traces that arrived last, the latest first, one row each
+    And a trace the query does not match is left out
+    And the conversation of each picked trace is read with it when asked for
+
+  @unit
   Scenario: A batch draft's backtest reads the picked window as one period
     Given a batch-level draft whose query reads the batch's period
     When the member backtests it on past traces over 30 days
@@ -135,6 +164,13 @@ Feature: Backtest an unsaved online evaluation on past traces or a dataset
     Given the saved evaluation judged a trace twice, and another evaluation judged it too
     Then the stored verdict is the saved evaluation's latest finished run
     And a stored verdict that was skipped or errored, or a draft row that errored, is not compared
+
+  @unit
+  Scenario: A verdict an older version stored is not compared
+    Given the saved evaluation runs version 3, and version 2 judged one of the traces
+    When the member backtests the draft on past traces naming that evaluation
+    Then the trace version 2 judged has no stored verdict and is not compared
+    And an evaluation whose evaluator keeps no versions compares every stored verdict
 
   @unit
   Scenario: A new evaluation, or a trace never judged, shows the verdicts without comparing

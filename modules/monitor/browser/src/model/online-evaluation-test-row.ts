@@ -112,27 +112,89 @@ export function skipWordsOf(details: string | null): string {
   return details?.trim() || "The judge returned no verdict for this trace.";
 }
 
-/** Markdown structure a conversation transcript carries around its messages. */
-const TRANSCRIPT_FRAME = /^(#{1,6}\s|-\s+\*\*[^*]+:\*\*|---$)/;
-
 /**
- * What the judge reads that the trace's own input and output do not show: the first text
- * variable other than input and output, its markdown frame dropped. Undefined when the
- * variables are the input and output, which the trace row already shows.
+ * The lines a conversation transcript adds around its messages: its heading, the totals under it,
+ * each turn's header and the rule between turns. A message's own headings and lists are kept.
  */
-export function matchingSnippetOf(
-  variables: Readonly<Record<string, unknown>>,
-): string | undefined {
-  for (const [name, value] of Object.entries(variables)) {
-    if (name === "input" || name === "output" || typeof value !== "string") continue;
-    const text = value
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line !== "" && !TRANSCRIPT_FRAME.test(line))
-      .join(" ");
-    if (text !== "") return text;
+const TRANSCRIPT_FRAME =
+  /^(?:# Conversation(?:\s|$)|## (?:Turn \d+(?:\s·|$)|System$)|- \*\*(?:Turns|Started|Last turn|Total cost|Total tokens):\*\*|---$)/;
+
+/** What a listed row shows of its trace, beyond the trace's own input and output. */
+export type TestRowReading = Readonly<{
+  note?: string;
+  input?: string;
+  match?: Readonly<{ label: string; text: string }>;
+}>;
+
+/** The text a filter compares with, such as refund in `Input ILIKE '%refund%'`. */
+export function filterTextsOf(statement: string): string[] {
+  const where = /\bWHERE\b([\s\S]*)$/i.exec(statement)?.[1] ?? "";
+  return [...where.matchAll(/'((?:[^'\\]|\\.|'')*)'/g)]
+    .map((match) => (match[1] ?? "").replace(/^%+|%+$/g, "").trim())
+    .filter((text) => text.length >= 3 && /\p{L}/u.test(text));
+}
+
+const EXCERPT_LEAD = 48;
+
+/** The text from a little before the words it was matched on. */
+function excerptAt({ text, index }: { text: string; index: number }): string {
+  const start = index <= EXCERPT_LEAD ? 0 : text.indexOf(" ", index - EXCERPT_LEAD) + 1;
+  return start === 0 || start > index ? text : `…${text.slice(start)}`;
+}
+
+/** The latest message holding one of the texts the query filters on. */
+function matchedTurnOf({
+  turns,
+  texts,
+}: {
+  turns: readonly ReadableTurn[];
+  texts: readonly string[];
+}): TestRowReading["match"] {
+  for (const turn of turns.toReversed()) {
+    if (turn.role === "system") continue;
+    const text = oneLine(turn.text);
+    const found = texts.map((one) => text.toLowerCase().indexOf(one.toLowerCase()));
+    const index = found.find((position) => position >= 0);
+    if (index !== undefined) {
+      return { label: TURN_ROLE_WORDS[turn.role], text: excerptAt({ text, index }) };
+    }
   }
   return undefined;
+}
+
+/** The first text the judge reads that is neither the conversation nor the input or output. */
+function otherTextOf(variables: Readonly<Record<string, unknown>>): TestRowReading["match"] {
+  for (const [name, value] of Object.entries(variables)) {
+    if (["input", "output", "ConversationId"].includes(name) || typeof value !== "string") continue;
+    const text = textOf(value);
+    if (text !== undefined && turnsOfTranscript(value).length === 0) return { label: name, text };
+  }
+  return undefined;
+}
+
+/**
+ * A trace row needs nothing more than its trace. A conversation row shows the message its filter
+ * matched, else a text the judge reads beside the conversation, else its last user message.
+ */
+export function testRowReadingOf({
+  conversationId,
+  variables,
+  filterTexts,
+}: {
+  conversationId?: string | undefined;
+  variables: Readonly<Record<string, unknown>>;
+  filterTexts: readonly string[];
+}): TestRowReading {
+  if (conversationId === undefined) return {};
+  const count = turnsOf(variables);
+  const note = count === undefined ? {} : { note: `${count} ${count === 1 ? "turn" : "turns"}` };
+  const turns = Object.values(variables).flatMap((value) =>
+    typeof value === "string" ? turnsOfTranscript(value) : [],
+  );
+  const match = matchedTurnOf({ turns, texts: filterTexts }) ?? otherTextOf(variables);
+  if (match !== undefined) return { ...note, match };
+  const asked = turns.findLast((turn) => turn.role === "user")?.text;
+  return { ...note, ...(asked === undefined ? {} : { input: asked }) };
 }
 
 /** One verdict the member disagreed with, as Langy is told about it. */
@@ -170,6 +232,13 @@ export type ReadableTurn = Readonly<{
   role: "user" | "assistant" | "system" | "error";
   text: string;
 }>;
+
+export const TURN_ROLE_WORDS: Readonly<Record<ReadableTurn["role"], string>> = {
+  user: "User",
+  assistant: "Assistant",
+  system: "System",
+  error: "Error",
+};
 
 /** A variable the judge read, in the shape an opened row shows it to a person. */
 export type ReadableVariable =

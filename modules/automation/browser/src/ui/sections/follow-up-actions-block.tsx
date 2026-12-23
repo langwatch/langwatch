@@ -8,7 +8,7 @@ import { Link } from "@langwatch/browser-host/link";
 import { Checkbox } from "@langwatch/design-system/checkbox";
 import { Alert, Button, HStack, Input, Skeleton, Text } from "@langwatch/design-system/primitives";
 import type { OnlineEvaluationFollowUpActionsProps } from "@langwatch/monitor-client";
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
 
 import { api } from "../../behavior/automation-api.ts";
 import {
@@ -116,7 +116,8 @@ function AlertSettings({
   slackConnections,
   onTest,
   isSending,
-  hasIssue,
+  issue,
+  shownIssueId,
   onDone,
   canEmail,
 }: {
@@ -125,10 +126,14 @@ function AlertSettings({
   slackConnections: readonly SlackDestination[];
   onTest: () => void;
   isSending: boolean;
-  hasIssue: boolean;
+  /** What the alert misses before it can send, or undefined when it is ready. */
+  issue: string | undefined;
+  /** The id of the block's own line for that issue, while it shows. */
+  shownIssueId: string | undefined;
   onDone: () => void;
   canEmail: boolean;
 }) {
+  const reasonId = useId();
   return (
     <FollowUpSettings label="Send alert" onDone={onDone}>
       <DeliveryFields
@@ -149,12 +154,18 @@ function AlertSettings({
         variant="plain"
         size="2xs"
         color="fg.info"
-        disabled={hasIssue}
+        disabled={issue !== undefined}
+        aria-describedby={issue === undefined ? undefined : (shownIssueId ?? reasonId)}
         loading={isSending}
         onClick={onTest}
       >
         Send a test
       </Button>
+      {issue !== undefined && shownIssueId === undefined && (
+        <Text id={reasonId} textStyle="xs" color="fg.muted" data-testid="send-test-reason">
+          {issue}
+        </Text>
+      )}
     </FollowUpSettings>
   );
 }
@@ -235,6 +246,39 @@ function LabelSettings({
   );
 }
 
+/** Whether an action needs one result, so is off here. One already stored can still be taken off. */
+function isOffAtBatchLevel({
+  kind,
+  state,
+  isBatch,
+}: {
+  kind: Kind;
+  state: FollowUpBlockState;
+  isBatch: boolean;
+}): boolean {
+  return isBatch && kind !== "alert" && !state[kind].on;
+}
+
+/** The state once an action is ticked or unticked; an alert starts from a channel it can use. */
+function tickedStateOf({
+  kind,
+  on,
+  state,
+  slackConnections,
+  canEmail,
+}: {
+  kind: Kind;
+  on: boolean;
+  state: FollowUpBlockState;
+  slackConnections: readonly SlackDestination[];
+  canEmail: boolean;
+}): FollowUpBlockState {
+  if (kind !== "alert") return { ...state, [kind]: { ...state[kind], on } };
+  const current = state.alert.delivery;
+  const delivery = on ? tickedAlertDelivery({ current, slackConnections, canEmail }) : current;
+  return { ...state, alert: { ...state.alert, on, delivery } };
+}
+
 function FollowUpChips({
   projectId,
   state,
@@ -264,7 +308,7 @@ function FollowUpChips({
   isBatch: boolean;
 }) {
   const [open, setOpen] = useState<Kind | undefined>(undefined);
-  const kinds = isBatch ? KINDS.filter((kind) => kind === "alert" || state[kind].on) : KINDS;
+  const isOffAtBatch = (kind: Kind) => isOffAtBatchLevel({ kind, state, isBatch });
   const test = useTestSend({ projectId });
   const alertSummary = `${deliverySummary({ draft: state.alert.delivery, slackConnections, datasets })} · ${followUpWhenWords(state.alert.when)}`;
   const datasetSummary = deliverySummary({
@@ -281,36 +325,37 @@ function FollowUpChips({
   // Shown while its settings are open, and for every ticked action once Save was pressed.
   const shownIssue = (kind: Kind) => (showIssues || open === kind ? issues[kind] : undefined);
   const tick = (kind: Kind, on: boolean) => {
-    if (kind === "alert") {
-      const current = state.alert.delivery;
-      const delivery = on ? tickedAlertDelivery({ current, slackConnections, canEmail }) : current;
-      setState({ ...state, alert: { ...state.alert, on, delivery } });
-    } else {
-      setState({ ...state, [kind]: { ...state[kind], on } });
-    }
+    setState(tickedStateOf({ kind, on, state, slackConnections, canEmail }));
     setOpen(on ? kind : undefined);
   };
   return (
     <>
-      {kinds.map((kind) => (
+      {KINDS.map((kind) => (
         <FollowUpActionChip
           key={kind}
           label={LABELS[kind]}
           checked={state[kind].on}
           summary={state[kind].on && open !== kind ? summaries[kind] : undefined}
           issueId={shownIssue(kind) ? issueIdOf(kind) : undefined}
-          disabled={!canEdit}
+          disabled={!canEdit || isOffAtBatch(kind)}
           onCheckedChange={(on) => tick(kind, on)}
           onOpen={canEdit ? () => setOpen(kind) : undefined}
         />
       ))}
+      {isBatch && KINDS.some(isOffAtBatch) && (
+        <Text flexBasis="100%" textStyle="xs" color="fg.muted" data-testid="follow-up-batch-reason">
+          Add to dataset and Add a label act on one result at a time, so they work at trace and
+          conversation level.
+        </Text>
+      )}
       {open === "alert" && state.alert.on && (
         <AlertSettings
           state={state}
           onChange={setState}
           slackConnections={slackConnections}
           isSending={test.isSending}
-          hasIssue={!!issues.alert}
+          issue={issues.alert}
+          shownIssueId={shownIssue("alert") ? issueIdOf("alert") : undefined}
           canEmail={canEmail}
           onTest={() =>
             test.send({
