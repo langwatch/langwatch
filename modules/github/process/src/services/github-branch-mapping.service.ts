@@ -136,7 +136,14 @@ export class GithubBranchMappingService {
         }
         throw error;
       });
-    if (!covering || !(await this.claim(scope, target.origin))) {
+    if (!covering) {
+      // A swept branch the connection no longer covers backs off; with no App, nothing is written.
+      if (target.origin === "sweep" && this.deps.appTokens.configured) {
+        await this.backOff(scope, target.origin);
+      }
+      return 0;
+    }
+    if (!(await this.claim(scope, target.origin))) {
       return 0;
     }
 
@@ -256,12 +263,14 @@ export class GithubBranchMappingService {
     error: unknown,
     origin: BranchMappingOrigin,
   ): Promise<void> {
+    // Any failure backs off, so a branch GitHub keeps failing is not re-asked on every sweep.
     if (!(error instanceof GithubRateLimitedError)) {
       logger.warn({ error, ...scope }, "branch pull-request mapping failed");
-
-      return;
     }
+    await this.backOff(scope, origin);
+  }
 
+  private async backOff(scope: BranchScope, origin: BranchMappingOrigin): Promise<void> {
     const now = Temporal.Instant.fromEpochMilliseconds(nowMs(this.deps));
     const existing = await this.deps.repository.findBranchCheck(scope);
     const attempts = (existing?.attempts ?? 0) + 1;

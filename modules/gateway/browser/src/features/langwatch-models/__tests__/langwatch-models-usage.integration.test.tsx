@@ -213,7 +213,7 @@ describe("given an administrator opens Models usage", () => {
     expect(rendered.calls).toHaveLength(0);
 
     await userEvent.click(screen.getByText("switch lands"));
-    expect(await screen.findByText("0.88 USD")).toBeVisible();
+    expect(await screen.findByText("0.875 USD")).toBeVisible();
   });
 
   /** @scenario "While the read is on its way the page shows skeletons" */

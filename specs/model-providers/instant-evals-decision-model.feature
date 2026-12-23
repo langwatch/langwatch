@@ -489,6 +489,7 @@ Feature: Instant Evals decision model column in Default models
     Given a self-hosted install whose answer is not in the license, switched off, not connected, or off for the operator
     When I edit the Instant Evals column
     Then a line under the row says why LangWatch Instant (preview) is not offered and where to turn it on
+    And for an install whose license lacks it the line asks for a license that includes it, not for an admin to activate it
     And no LangWatch Instant (preview) row is listed
     And where it is one switch away, or the answer is a word with us, no line is shown
 
@@ -499,6 +500,28 @@ Feature: Instant Evals decision model column in Default models
     And when my organization, or its admin, can switch Instant Evals on
     And not when the answer is a word with us or a self-hosted reason
     And while the answer is still loading it stays offered, so a released organization never sees it flicker
+
+  @integration
+  Scenario: The Instant Evals picker is wide enough to read LangWatch Instant (preview) whole
+    Given the Instant Evals column is set to LangWatch Instant (preview)
+    When I open the Default models drawer
+    Then the picker's trigger shows the whole name, not "LangWatch Instant (..."
+    # jsdom has no layout: the integration test guards the 340px container width only; the whole
+    # name is proven by the browser screenshot in the PR.
+
+  @integration
+  Scenario: A project with no model provider does not see the empty Default models table flash while the offer loads
+    Given my project has no model provider and no default model rule
+    When I open Settings, Model providers and the offer is still loading
+    Then the Default models table stays hidden until the answer arrives
+
+  @integration
+  Scenario: A project with no model provider still sees Default models where LangWatch Instant (preview) is offered
+    Given my project has no model provider and no default model rule
+    And LangWatch Instant (preview) is released for my organization or one switch away
+    When I open Settings, Model providers
+    Then the Default models table is shown, so I can see and change what runs Instant Evals
+    But where LangWatch Instant (preview) is not offered, the empty table stays hidden
 
   @unit
   Scenario: A decision model is described in a line a picker can show whole
