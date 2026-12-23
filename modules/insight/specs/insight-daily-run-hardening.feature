@@ -584,6 +584,12 @@ Feature: The daily insights run before a wider rollout
       When a later run on that board files or finds nothing new
       Then the notice is gone
 
+    @integration
+    Scenario: The Team feed hides the reader's failed run notices
+      Given a member's own feed shows a notice for a board's failed run
+      When they switch the Insights page to Team
+      Then the notice is gone
+
     @unit
     Scenario: Langy that cannot read the data files nothing and the run is failed, not quiet
       Given an answer that says the data could not be read and ends with no card

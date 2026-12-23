@@ -30,8 +30,8 @@ const HOUR_MS = 3_600_000;
 const NOW = nowInstant().epochMilliseconds;
 
 /**
- * Answers the inbox read and the reader's daily runs (`runs()`, none by default), and
- * acknowledges the reader's writes, keeping every call for the test.
+ * Answers the inbox read, an empty Team feed and the reader's daily runs (`runs()`, none by
+ * default), and acknowledges the reader's writes, keeping every call for the test.
  */
 function project({
   entries,
@@ -44,6 +44,7 @@ function project({
   const answer = (call: UiProcedureCall) => {
     calls.push(call);
     if (call.path === "insights.getAll") return Promise.resolve(entries);
+    if (call.path === "insights.getTeam") return Promise.resolve([]);
     if (call.path === "insights.getDailyRuns") return Promise.resolve(runs());
     if (call.path === "insights.markSeen") return Promise.resolve(null);
     if (call.path === "insights.keep") return Promise.resolve(null);
@@ -391,6 +392,23 @@ describe("given a board whose daily run timed out yesterday and filed nothing", 
         "Yesterday's daily run for Costs timed out. Nothing was filed; it runs again around 09:00 UTC.",
       ]);
       expect(screen.getByText("Langy writes your brief here")).toBeInTheDocument();
+    });
+  });
+
+  describe("when the member switches from Mine to Team", () => {
+    /** @scenario "The Team feed hides the reader's failed run notices" */
+    it("shows the notice on their own feed and not on the Team feed", async () => {
+      renderWithInsightHost({
+        element: <InsightsScreen />,
+        host: new StubInsightHost({ actionsEnabled: true }),
+        answer: project({ entries: [], runs: () => [runOf({})] }).answer,
+      });
+      expect(await screen.findByRole("list", NOTICES)).toBeVisible();
+
+      await userEvent.click(screen.getByRole("radio", { name: "Team" }));
+
+      expect(await screen.findByText(/No team insights yet/)).toBeVisible();
+      expect(screen.queryByRole("list", NOTICES)).not.toBeInTheDocument();
     });
   });
 
