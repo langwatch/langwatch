@@ -50665,6 +50665,94 @@
                                         "tools"
                                       ]
                                     }
+                                  },
+                                  "readAround": {
+                                    "type": "object",
+                                    "properties": {
+                                      "mode": {
+                                        "type": "string",
+                                        "enum": [
+                                          "redact",
+                                          "count"
+                                        ]
+                                      },
+                                      "patterns": {
+                                        "minItems": 1,
+                                        "maxItems": 20,
+                                        "type": "array",
+                                        "items": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "named": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "sign_off",
+                                                    "mail_header",
+                                                    "greeting",
+                                                    "contact_person",
+                                                    "initials",
+                                                    "full_name"
+                                                  ]
+                                                }
+                                              },
+                                              "required": [
+                                                "named"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "label": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 40
+                                                },
+                                                "pattern": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 1000
+                                                },
+                                                "ignoreCase": {
+                                                  "type": "boolean"
+                                                },
+                                                "unit": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "characters",
+                                                    "lines"
+                                                  ]
+                                                },
+                                                "before": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 1000
+                                                },
+                                                "after": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 1000
+                                                }
+                                              },
+                                              "required": [
+                                                "pattern",
+                                                "unit",
+                                                "before",
+                                                "after"
+                                              ],
+                                              "additionalProperties": false
+                                            }
+                                          ]
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "mode",
+                                      "patterns"
+                                    ],
+                                    "additionalProperties": false
                                   }
                                 },
                                 "required": [
@@ -51100,6 +51188,94 @@
                                   "tools"
                                 ]
                               }
+                            },
+                            "readAround": {
+                              "type": "object",
+                              "properties": {
+                                "mode": {
+                                  "type": "string",
+                                  "enum": [
+                                    "redact",
+                                    "count"
+                                  ]
+                                },
+                                "patterns": {
+                                  "minItems": 1,
+                                  "maxItems": 20,
+                                  "type": "array",
+                                  "items": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "named": {
+                                            "type": "string",
+                                            "enum": [
+                                              "sign_off",
+                                              "mail_header",
+                                              "greeting",
+                                              "contact_person",
+                                              "initials",
+                                              "full_name"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "named"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "label": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 40
+                                          },
+                                          "pattern": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 1000
+                                          },
+                                          "ignoreCase": {
+                                            "type": "boolean"
+                                          },
+                                          "unit": {
+                                            "type": "string",
+                                            "enum": [
+                                              "characters",
+                                              "lines"
+                                            ]
+                                          },
+                                          "before": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 1000
+                                          },
+                                          "after": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 1000
+                                          }
+                                        },
+                                        "required": [
+                                          "pattern",
+                                          "unit",
+                                          "before",
+                                          "after"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    ]
+                                  }
+                                }
+                              },
+                              "required": [
+                                "mode",
+                                "patterns"
+                              ],
+                              "additionalProperties": false
                             }
                           },
                           "required": [
@@ -51530,6 +51706,94 @@
                                 "tools"
                               ]
                             }
+                          },
+                          "readAround": {
+                            "type": "object",
+                            "properties": {
+                              "mode": {
+                                "type": "string",
+                                "enum": [
+                                  "redact",
+                                  "count"
+                                ]
+                              },
+                              "patterns": {
+                                "minItems": 1,
+                                "maxItems": 20,
+                                "type": "array",
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "named": {
+                                          "type": "string",
+                                          "enum": [
+                                            "sign_off",
+                                            "mail_header",
+                                            "greeting",
+                                            "contact_person",
+                                            "initials",
+                                            "full_name"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "named"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "label": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 40
+                                        },
+                                        "pattern": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 1000
+                                        },
+                                        "ignoreCase": {
+                                          "type": "boolean"
+                                        },
+                                        "unit": {
+                                          "type": "string",
+                                          "enum": [
+                                            "characters",
+                                            "lines"
+                                          ]
+                                        },
+                                        "before": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 1000
+                                        },
+                                        "after": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 1000
+                                        }
+                                      },
+                                      "required": [
+                                        "pattern",
+                                        "unit",
+                                        "before",
+                                        "after"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "mode",
+                              "patterns"
+                            ],
+                            "additionalProperties": false
                           }
                         },
                         "required": [
@@ -52023,6 +52287,94 @@
                               "tools"
                             ]
                           }
+                        },
+                        "readAround": {
+                          "type": "object",
+                          "properties": {
+                            "mode": {
+                              "type": "string",
+                              "enum": [
+                                "redact",
+                                "count"
+                              ]
+                            },
+                            "patterns": {
+                              "minItems": 1,
+                              "maxItems": 20,
+                              "type": "array",
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "named": {
+                                        "type": "string",
+                                        "enum": [
+                                          "sign_off",
+                                          "mail_header",
+                                          "greeting",
+                                          "contact_person",
+                                          "initials",
+                                          "full_name"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "named"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 40
+                                      },
+                                      "pattern": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 1000
+                                      },
+                                      "ignoreCase": {
+                                        "type": "boolean"
+                                      },
+                                      "unit": {
+                                        "type": "string",
+                                        "enum": [
+                                          "characters",
+                                          "lines"
+                                        ]
+                                      },
+                                      "before": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 1000
+                                      },
+                                      "after": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 1000
+                                      }
+                                    },
+                                    "required": [
+                                      "pattern",
+                                      "unit",
+                                      "before",
+                                      "after"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "mode",
+                            "patterns"
+                          ],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
