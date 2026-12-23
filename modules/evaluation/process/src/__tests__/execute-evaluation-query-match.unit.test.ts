@@ -62,7 +62,7 @@ describe("a trace-level monitor with a stored match plan", () => {
           value: [...APPLICATION_ORIGINS],
         }),
       ]);
-      const originOf = (index: number) => {
+      const originOf = (index: number): Record<string, string> => {
         if (index >= 10) return { [TRACE_ORIGIN_ATTRIBUTE]: "simulation" };
         return index < 3 ? {} : { [TRACE_ORIGIN_ATTRIBUTE]: "application" };
       };
