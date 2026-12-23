@@ -1,4 +1,5 @@
 import {
+  findPreconditionProblems,
   matchesPreconditions,
   PRECONDITION_RULES,
   preconditionsReadEvents,
@@ -36,6 +37,17 @@ export class EvaluationPreconditionService {
       !evaluator?.requiredFields.includes("contexts") ||
       input.spans.some((span) => span.type === "rag" && span.ragContextTexts.length > 0)
     );
+  }
+
+  /**
+   * The reason a run on this stored list is held and reported, naming its first element no run
+   * can apply; none when every element can. A held run is never a silent skip.
+   */
+  findHeldReasons(preconditions: unknown): string[] {
+    const [first, ...rest] = findPreconditionProblems(preconditions);
+    if (first === undefined) return [];
+    const more = rest.length > 0 ? ` The list has ${rest.length} more problem(s).` : "";
+    return [`${first.message}${more} Edit the online evaluation's preconditions to run it again.`];
   }
 
   needEvents(preconditions: unknown): boolean {

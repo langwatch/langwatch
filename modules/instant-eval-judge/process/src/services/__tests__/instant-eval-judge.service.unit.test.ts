@@ -1042,6 +1042,21 @@ describe("given an Instant Evals run's spend, for a project the judge has not le
     });
   });
 
+  describe("when its judgements reported output tokens", () => {
+    /** @scenario "A run's or a query's spend record keeps the output tokens its judgements reported" */
+    it("keeps them on the priced fact at the price the same run without them is charged", async () => {
+      const { service, recorded, seed } = harness();
+      await seed();
+
+      await service.recordSpend(record);
+      await service.recordSpend({ ...record, outputTokens: 300 });
+
+      const [without, withTokens] = recorded;
+      expect(withTokens).toEqual({ ...without, outputTokens: 300 });
+      expect(withTokens?.priceNanoUsd).toBe(without?.priceNanoUsd);
+    });
+  });
+
   describe("when it judged no tokens", () => {
     it("records nothing", async () => {
       const { service, recorded } = harness();

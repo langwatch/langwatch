@@ -11,7 +11,7 @@ type EvaluationEditorFlagDeps = Readonly<{
   projects: Pick<ProjectApi, "findOrganizationId">;
 }>;
 
-/** Whether a project runs its online evaluations on the editor's runtime (ADR-239, ADR-241). */
+/** Whether a project runs its online evaluations on the editor's runtime (ADR-239, ADR-275). */
 export class EvaluationEditorFlagService {
   static create(deps: EvaluationEditorFlagDeps): EvaluationEditorFlagService {
     return new EvaluationEditorFlagService(deps);

@@ -96,6 +96,7 @@
 /ai-gateway/providers/fallback-chains
 /ai-gateway/providers/gemini
 /ai-gateway/providers/groq
+/ai-gateway/providers/mistral
 /ai-gateway/providers/openai
 /ai-gateway/providers/openai-account
 /ai-gateway/providers/overview

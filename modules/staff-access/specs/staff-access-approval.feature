@@ -50,8 +50,8 @@ Feature: Ops agent access approval
     And Olivia is emailed that a request is waiting for her, with its approval URL
 
   @integration
-  Scenario: A sixth request in one hour is refused
-    Given the agent made five requests in the last hour
+  Scenario: A sixteenth request in one hour is refused
+    Given the agent made fifteen requests in the last hour
     When it asks again
     Then it is refused 429 with "staff_access_rate_limited"
 

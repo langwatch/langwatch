@@ -30,6 +30,10 @@ import type {
   GatewayBudgetScopeReachResult,
 } from "./features/budget/gateway.budget.ts";
 import type {
+  OnlineEvaluationBudgetCheck,
+  OnlineEvaluationBudgetCheckInput,
+} from "./features/budget/online-evaluation-budget.ts";
+import type {
   GatewayPrincipalDailySpend,
   GatewayPrincipalModelSpend,
   GatewayPrincipalSpendSummary,
@@ -812,6 +816,13 @@ export interface GatewayApi extends GatewayInternalProtocol {
   resolveApplicableBudgets(input: GatewayBudgetResolutionTarget): Promise<GatewayResolvedBudget[]>;
   /** Main's `GatewayBudgetService.check` (budget.service.ts:1241), read by the CLI. */
   checkBudget(input: GatewayBudgetCheckInput): Promise<GatewayBudgetCheckResult>;
+  /**
+   * Whether an online evaluation may call its judge: its daily cap and the project's, team's and
+   * organization's blocking budgets, against a ledger reading a few seconds old (ADR-275).
+   */
+  checkOnlineEvaluationBudget(
+    input: OnlineEvaluationBudgetCheckInput,
+  ): Promise<OnlineEvaluationBudgetCheck>;
   /** Main's ClickHouse budget `insertDebit` (budget.clickhouse.repository.ts:615). */
   insertSpendDebit(rows: readonly GatewayBudgetDebitRow[]): Promise<void>;
   /** Main's ingest `BUDGET_UPDATED` append (ingestionRoutes.ts:825). */

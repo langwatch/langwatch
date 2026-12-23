@@ -442,3 +442,20 @@ or every run (104 MB), growing with the project.
    which the private render reads from the same image that writes the grants. The blocking step
    `analytics:reprovision-lwql-evaluations-ids-twin` has the reconciler create it on upgrade. Until
    it exists, the pass reads the statement as written.
+
+## Amendment 2026-12-22: the twin is read inside a pass's time window
+
+A pass with a start time (ADR-244) reads each view as `(SELECT * FROM <view> WHERE <window>) AS
+<name>`. The 2026-11-24 rewrite looked for a plain table in FROM, so it left such a pass as
+written, and its page read merged the text of every trace the project had.
+
+1. **The rewrite looks inside the window.** When FROM is exactly that subquery (a plain `*`, one
+   plain table, a WHERE and nothing else), the twin replaces the table inside it. The window stays
+   above the twin, so a trace id outside it still returns nothing. Trace subqueries whose view is
+   inside a window are cut the same way. Any other FROM subquery is left as written.
+2. **Rows do not change.** The twin keeps every version of a trace or none, and the window applies
+   after the dedup, as before.
+3. **Measured on ClickHouse 26.8** (26,000 traces over 26 weeks, 16 KB of text each, 78 parts,
+   1 GB cap): a 10-trace page with a 7-day window failed at 973 MB as written, and takes 5.7 MB
+   through the twin. ClickHouse 26.9 moves the filter below `LIMIT 1 BY` by itself, so the two
+   cost the same there.
