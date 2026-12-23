@@ -17,6 +17,8 @@ export type BatchWindowRecord = BatchWindowKey &
     error: string | null;
     startedAtMs: number;
     finishedAtMs: number | null;
+    /** Up to when its late traces were judged; null when an older release recorded it. */
+    lateReadAtMs: number | null;
   }>;
 
 /** The most windows one read of an evaluation's recent windows returns. */
@@ -80,6 +82,13 @@ export interface EvaluationBatchWindowRepository {
     monitorId: string;
     afterMs: number;
   }): Promise<BatchWindowRecord[]>;
+  /** Records up to when the late traces of the evaluation's listed windows were judged. */
+  markLateRead(input: {
+    projectId: string;
+    monitorId: string;
+    periodEndsMs: readonly number[];
+    readAtMs: number;
+  }): Promise<void>;
   /** Adds items judged after the window finished to what it matched and sent. */
   addItems(input: BatchWindowKey & { count: number }): Promise<void>;
   /** The evaluation's windows, newest first. */

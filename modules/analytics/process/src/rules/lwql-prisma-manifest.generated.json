@@ -8730,6 +8730,15 @@
           "isList": false,
           "isOptional": true,
           "documentation": "When the batch clock recorded that the window's results settled (ADR-263)"
+        },
+        {
+          "name": "lateReadAt",
+          "columnName": "lateReadAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Its late traces are judged up to this time (ADR-261); null on an older release's window"
         }
       ]
     },

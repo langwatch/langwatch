@@ -254,6 +254,7 @@ export class EvaluationBatchRunService {
       sql,
       byConversation,
       latestEndMs,
+      nowMs: this.now(),
       admit: () => this.admitted({ callerOf, progress }),
       isSpent: async () => batchCallsAModel(monitor) && (await this.isStopped(monitor)),
       send: (item) => this.deps.dispatch(this.itemOf({ batch, ...item })),

@@ -226,11 +226,26 @@ Feature: Online evaluations judge traces that arrive late
       And its earlier status, times and settled mark stay as they were
 
     @unit
+    Scenario: Late traces kept out are judged by the next run that can
+      Given late traces that a spent cap, a failed read or a full read kept from the judge
+      When a later run of the evaluation is due and can judge them
+      Then they are judged in their window, however long ago the last complete run was
+      And a window judged up to three days past its end is not looked at again
+
+    @unit
+    Scenario: A window an older release recorded takes late traces for three days
+      Given a window without a record of when its late traces were judged
+      When the evaluation's next window is due
+      Then the window is looked at from its own start when it ended in the last three days
+      And an older one is not
+
+    @unit
     Scenario: The memory and Postgres batch window stores add late items alike
       Given three windows of an evaluation, the latest capped with 3 of 5 sent
       When the windows ending after a time are listed, and 2 items are added to the latest
       Then the windows after that time come back oldest first
       And the latest reads 7 matched and 5 sent, everything else as it was
+      And its late traces are read from its claim until a run marks how far it got
 
     @unit
     Scenario: A conversation is judged again only when its latest trace arrived late

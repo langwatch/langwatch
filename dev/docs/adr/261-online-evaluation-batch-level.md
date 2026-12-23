@@ -98,10 +98,12 @@ level, customer copy says traces or conversations, never "runs".
    day when the draft has none) and reads a few of its items, as at the other levels.
 10. **Flag.** Everything above reads `release_online_evaluations_editor`.
 11. **Late traces.** A window is read once, just after it closes, so a trace that reaches us later
-    was in no batch. When a window is due, and is claimed, the run first looks at the recorded
-    windows that end up to three days (`LATE_TRACE_LIMIT_MS`) before the latest one, and asks trace
-    for the traces stored since those windows were read (`TraceApi.findLateArrivals`, one read of
-    `trace_summaries`, at most 10,000 traces). Each is judged in the window it started in, unless
+    was in no batch. Each window stores up to when its late traces were judged (`lateReadAt`), its own
+    claim at first. When a window is due, and is claimed, the run first takes the recorded windows
+    not judged up to three days (`LATE_TRACE_LIMIT_MS`) past their end, and asks trace for the
+    traces stored since each one's mark (`TraceApi.findLateArrivals`, one read of
+    `trace_summaries`, at most 10,000 traces). Only a window it finished gets a new mark, so traces
+    a spent cap or a failed read kept out are judged by the next run that can, for up to 70 days. Each is judged in the window it started in, unless
     that window already has a run of it, and the window's matched and sent grow by it; its status,
     times and settled fact stay. Only the late traces are read again, never the whole window, so a
     capped window's unread items stay unread. A conversation is judged again only when its latest

@@ -10,8 +10,8 @@ import {
 } from "@langwatch/analytics-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { LateArrivalsInput, TraceApi } from "@langwatch/trace-contract";
-import { beforeEach, describe, expect, it } from "vitest";
+import type { LateArrival, LateArrivalsInput, TraceApi } from "@langwatch/trace-contract";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
@@ -40,6 +40,8 @@ const PROTECTIONS = {
 describe("a batch evaluation's late traces", () => {
   let windows: MemoryEvaluationBatchWindowRepository;
   let late: string[];
+  /** What the read answers, when not every late trace is in the last window. */
+  let arrivals: LateArrival[] | undefined;
   let alreadyJudged: string[];
   /** Each trace's conversation, and each conversation's latest trace. */
   let conversationsOf: Record<string, string>;
@@ -80,7 +82,7 @@ describe("a batch evaluation's late traces", () => {
         findLateArrivals: async (input) => {
           asked.push(input);
           if (failure) throw failure;
-          return late.map((traceId) => ({ traceId, windowEndMs: WINDOW_END }));
+          return arrivals ?? late.map((traceId) => ({ traceId, windowEndMs: WINDOW_END }));
         },
       }),
       results: {
@@ -95,6 +97,7 @@ describe("a batch evaluation's late traces", () => {
       sql: SQL,
       byConversation,
       latestEndMs: WINDOW_END,
+      nowMs: NOW,
       admit: async () => ({
         project: { id: PROJECT, lwqlKey: "batch-key" },
         protections: PROTECTIONS,
@@ -131,6 +134,7 @@ describe("a batch evaluation's late traces", () => {
   beforeEach(() => {
     windows = MemoryEvaluationBatchWindowRepository.create();
     late = ["trace-late"];
+    arrivals = undefined;
     alreadyJudged = [];
     conversationsOf = {};
     latestOf = {};
@@ -150,7 +154,7 @@ describe("a batch evaluation's late traces", () => {
       await judge();
 
       expect(sent).toEqual([{ traceId: "trace-late", periodEndMs: WINDOW_END }]);
-      expect(await recorded()).toEqual({ ...before, matched: 2, sent: 2 });
+      expect(await recorded()).toEqual({ ...before, matched: 2, sent: 2, lateReadAtMs: NOW });
     });
 
     /** @scenario "A late trace that its window already judged is not judged again" */
@@ -177,20 +181,91 @@ describe("a batch evaluation's late traces", () => {
   });
 
   describe("when windows ended over three days before the last one", () => {
-    it("looks only at the windows a trace that arrived since then may have started in", async () => {
-      for (const days of [5, 4, 3, 2, 1, 0]) await record({ endMs: WINDOW_END - days * DAY_MS });
+    const askedDays = () =>
+      asked.map(({ windows: read }) => read.map(({ endMs }) => (WINDOW_END - endMs) / DAY_MS));
+
+    /** @scenario "Late traces kept out are judged by the next run that can" */
+    it("looks at each window until it was judged up to three days past its end", async () => {
+      for (const days of [5, 4, 3]) await record({ endMs: WINDOW_END - days * DAY_MS });
+      await windows.markLateRead({
+        projectId: PROJECT,
+        monitorId: MONITOR,
+        periodEndsMs: [WINDOW_END - 4 * DAY_MS],
+        readAtMs: WINDOW_END - DAY_MS + MINUTE_MS,
+      });
+      late = [];
+
+      await judge();
+      await judge();
+
+      expect(askedDays()).toEqual([[5, 3]]);
+      expect(asked[0]?.windows.map(({ endMs, readAtMs }) => readAtMs - endMs)).toEqual([
+        MINUTE_MS,
+        MINUTE_MS,
+      ]);
+    });
+
+    /** @scenario "A window an older release recorded takes late traces for three days" */
+    it("looks at a window without a mark only within three days, from its own start", async () => {
+      for (const days of [3, 2, 0]) await record({ endMs: WINDOW_END - days * DAY_MS });
+      const find = windows.findEndingAfter.bind(windows);
+      vi.spyOn(windows, "findEndingAfter").mockImplementation(async (input) =>
+        (await find(input)).map((window) => ({ ...window, lateReadAtMs: null })),
+      );
 
       await judge();
 
-      expect(asked[0]?.windows.map(({ endMs }) => (WINDOW_END - endMs) / DAY_MS)).toEqual([
-        2, 1, 0,
+      expect(askedDays()).toEqual([[2, 0]]);
+      expect(asked[0]?.windows.map(({ endMs, readAtMs }) => readAtMs - endMs)).toEqual([
+        MINUTE_MS,
+        MINUTE_MS,
       ]);
-      const lastRead = WINDOW_END + MINUTE_MS;
-      expect(asked[0]?.windows.map(({ readAtMs }) => lastRead - readAtMs)).toEqual([
-        60 * MINUTE_MS,
-        60 * MINUTE_MS,
-        0,
-      ]);
+    });
+  });
+
+  describe("when a run could not judge the late traces", () => {
+    /** @scenario "Late traces kept out are judged by the next run that can" */
+    it.each(["spent", "failed"] as const)(
+      "the next run judges them after a %s one",
+      async (how) => {
+        await record();
+        const before = await recorded();
+        isSpent = how === "spent";
+        failure = how === "failed" ? new Error("trace_summaries unavailable") : undefined;
+        await judge();
+        expect(await recorded()).toEqual(before);
+
+        isSpent = false;
+        failure = undefined;
+        await judge();
+
+        expect(asked.at(-1)?.windows[0]?.readAtMs).toBe(before?.startedAtMs);
+        expect(sent.map(({ traceId }) => traceId)).toEqual(["trace-late"]);
+        expect((await recorded())?.lateReadAtMs).toBe(NOW);
+      },
+    );
+
+    /** @scenario "Late traces kept out are judged by the next run that can" */
+    it("goes on in the window where a full read stopped", async () => {
+      const first = WINDOW_END - DAY_MS;
+      await record({ endMs: first });
+      await record();
+      alreadyJudged = Array.from({ length: 9_999 }, (_, index) => `known-${index}`);
+      arrivals = [
+        { traceId: "trace-first", windowEndMs: first },
+        ...alreadyJudged.map((traceId) => ({ traceId, windowEndMs: WINDOW_END })),
+      ];
+
+      await judge();
+
+      const [second, earlier] = await windows.findRecent({
+        projectId: PROJECT,
+        monitorId: MONITOR,
+        limit: 2,
+      });
+      expect(sent).toEqual([{ traceId: "trace-first", periodEndMs: first }]);
+      expect(earlier?.lateReadAtMs).toBe(NOW);
+      expect(second?.lateReadAtMs).toBe(second?.startedAtMs);
     });
   });
 

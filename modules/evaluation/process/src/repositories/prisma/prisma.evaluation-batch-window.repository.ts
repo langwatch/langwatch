@@ -34,6 +34,7 @@ type BatchWindowRow = {
   error: string | null;
   startedAt: Date;
   finishedAt: Date | null;
+  lateReadAt: Date | null;
 };
 
 function recordOf(row: BatchWindowRow): BatchWindowRecord {
@@ -48,6 +49,7 @@ function recordOf(row: BatchWindowRow): BatchWindowRecord {
     error: row.error,
     startedAtMs: row.startedAt.getTime(),
     finishedAtMs: row.finishedAt?.getTime() ?? null,
+    lateReadAtMs: row.lateReadAt?.getTime() ?? null,
   };
 }
 
@@ -128,6 +130,7 @@ export class PrismaEvaluationBatchWindowRepository
           periodStart: new Date(periodStartMs),
           status: "running",
           startedAt: new Date(nowMs),
+          lateReadAt: new Date(nowMs),
         },
       });
       return true;
@@ -167,7 +170,7 @@ export class PrismaEvaluationBatchWindowRepository
       UPDATE "OnlineEvaluationBatchWindow"
       SET "status" = 'running', "periodStart" = ${new Date(periodStartMs)},
         "startedAt" = ${new Date(nowMs)}, "finishedAt" = NULL, "error" = NULL,
-        "matched" = 0, "sent" = 0, "reportedAt" = NULL
+        "matched" = 0, "sent" = 0, "reportedAt" = NULL, "lateReadAt" = ${new Date(nowMs)}
       WHERE "projectId" = ${key.projectId}
         AND "monitorId" = ${key.monitorId}
         AND "periodEnd" = ${new Date(key.periodEndMs)}
@@ -222,7 +225,7 @@ export class PrismaEvaluationBatchWindowRepository
     if (monitorIds.length === 0) return [];
     const rows = await this.database.$queryRaw<BatchWindowRow[]>`
       SELECT "projectId", "monitorId", "periodStart", "periodEnd", "status", "matched", "sent",
-        "error", "startedAt", "finishedAt"
+        "error", "startedAt", "finishedAt", "lateReadAt"
       FROM "OnlineEvaluationBatchWindow"
       WHERE "monitorId" = ANY(${[...monitorIds]}::text[])
         AND "finishedAt" >= ${new Date(finishedSinceMs)}
@@ -258,6 +261,24 @@ export class PrismaEvaluationBatchWindowRepository
       take: BATCH_WINDOWS_ENDING_LIMIT,
     });
     return rows.map(recordOf).toReversed();
+  }
+
+  async markLateRead({
+    projectId,
+    monitorId,
+    periodEndsMs,
+    readAtMs,
+  }: {
+    projectId: string;
+    monitorId: string;
+    periodEndsMs: readonly number[];
+    readAtMs: number;
+  }): Promise<void> {
+    if (periodEndsMs.length === 0) return;
+    await this.prisma.onlineEvaluationBatchWindow.updateMany({
+      where: { projectId, monitorId, periodEnd: { in: periodEndsMs.map((end) => new Date(end)) } },
+      data: { lateReadAt: new Date(readAtMs) },
+    });
   }
 
   async addItems({ count, ...key }: BatchWindowKey & { count: number }): Promise<void> {

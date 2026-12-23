@@ -15,7 +15,6 @@ import type { OnlineEvaluationResultsRepository } from "../../../repositories/on
 import {
   BATCH_KEYS_PER_PASS,
   BATCH_MAX_ITEMS,
-  BATCH_STALE_RUNNING_MS,
   batchRunsTopicClustering,
   batchTimeWindowOf,
   batchTraceConversationsQueryOf,
@@ -33,8 +32,11 @@ const logger = createLogger("langwatch:evaluation:batch-late-traces");
 /** A window read to its end or its limit; any other is running or stopped part way. */
 const READ_STATUSES: readonly BatchWindowStatus[] = ["judged", "capped", "limited"];
 
+/** How long a window waits for a run that can judge its late traces: a monthly one's next two. */
+const LATE_RETRY_MS = 70 * 24 * 60 * 60 * 1000;
+
 type EvaluationBatchLateTracesDeps = Readonly<{
-  windows: Pick<EvaluationBatchWindowRepository, "findEndingAfter" | "addItems">;
+  windows: Pick<EvaluationBatchWindowRepository, "findEndingAfter" | "addItems" | "markLateRead">;
   traces: Pick<TraceApi, "findLateArrivals">;
   results: Pick<OnlineEvaluationResultsRepository, "findBatchTraceIds">;
   analytics: Pick<
@@ -53,6 +55,7 @@ export type LateTracesInput = Readonly<{
   byConversation: boolean;
   /** The end of the latest window recorded before this run. */
   latestEndMs: number;
+  nowMs: number;
   /** The caller, within the project's per-minute LangWatchQL limit. */
   admit: () => Promise<LangWatchQLRunCaller>;
   /** Whether a spent daily cap or budget stops the evaluation. */
@@ -65,9 +68,41 @@ export type LateTracesInput = Readonly<{
 }>;
 
 /**
- * Judges the traces that arrived after their window ran, in that window. Each due run looks at
- * the windows that ended up to three days before the one before it: every window a trace that
- * arrived since then may have started in. ADR-261 §11.
+ * Each window with its late traces, as far as one read reached: a full read stops in its last
+ * window. The next run goes on there, unless the read held that one window alone.
+ */
+function windowsOf({
+  open,
+  arrivals,
+}: {
+  open: readonly BatchWindowRecord[];
+  arrivals: readonly LateArrival[];
+}): { window: BatchWindowRecord; late: string[]; isWhole: boolean }[] {
+  const isFull = arrivals.length >= BATCH_MAX_ITEMS;
+  const cutAt = isFull ? arrivals.at(-1)?.windowEndMs : undefined;
+  const isOneWindow = arrivals[0]?.windowEndMs === cutAt;
+  if (cutAt !== undefined && isOneWindow) {
+    const { projectId, monitorId } = open[0]!;
+    logger.warn(
+      { projectId, monitorId, periodEndMs: cutAt },
+      "A batch window has more late traces than one run reads; the rest are left",
+    );
+  }
+  return open
+    .filter(({ periodEndMs }) => cutAt === undefined || periodEndMs <= cutAt)
+    .map((window) => ({
+      window,
+      late: arrivals
+        .filter(({ windowEndMs }) => windowEndMs === window.periodEndMs)
+        .map(({ traceId }) => traceId),
+      isWhole: window.periodEndMs !== cutAt || isOneWindow,
+    }));
+}
+
+/**
+ * Judges the traces that arrived after their window ran, in that window. Each due run goes on from
+ * where the last one finished that window, so traces a spent cap or a failed read left out are
+ * judged by the next run that can. ADR-261 §11.
  * @see modules/evaluation/specs/online-evaluation-late-traces.feature
  */
 export class EvaluationBatchLateTracesService {
@@ -100,51 +135,48 @@ export class EvaluationBatchLateTracesService {
   }
 
   private async judgeWindows(input: LateTracesInput): Promise<void> {
-    const { monitor, latestEndMs } = input;
-    const recorded = await this.deps.windows.findEndingAfter({
-      projectId: monitor.projectId,
-      monitorId: monitor.id,
-      afterMs: latestEndMs - LATE_TRACE_LIMIT_MS,
-    });
-    const read = recorded.filter(({ status }) => READ_STATUSES.includes(status));
-    const open = read.filter(({ sent }) => sent < BATCH_MAX_ITEMS);
-    if (open.length === 0) return;
-    const arrivals = await this.arrivalsOf({ projectId: monitor.projectId, read, open });
-    for (const window of open) {
-      const late = arrivals
-        .filter(({ windowEndMs }) => windowEndMs === window.periodEndMs)
-        .slice(0, BATCH_MAX_ITEMS - window.sent);
-      if ((await this.judgeWindow({ input, window, late })) === "spent") return;
-    }
-  }
-
-  /**
-   * The traces stored after their window was read and since the last run, which looked for the
-   * ones before it. An hour of overlap covers a run that read several windows one after another.
-   */
-  private async arrivalsOf({
-    projectId,
-    read,
-    open,
-  }: {
-    projectId: string;
-    read: readonly BatchWindowRecord[];
-    open: readonly BatchWindowRecord[];
-  }): Promise<LateArrival[]> {
-    const lastRunMs = Math.max(...read.map(({ startedAtMs }) => startedAtMs));
+    const { projectId, id: monitorId } = input.monitor;
+    const open = await this.openWindows(input);
+    if (open.length === 0 || (await input.isSpent())) return;
     const arrivals = await this.deps.traces.findLateArrivals({
       projectId,
       windows: open.map((window) => ({
         startMs: window.periodStartMs,
         endMs: window.periodEndMs,
-        readAtMs: Math.max(window.startedAtMs, lastRunMs - BATCH_STALE_RUNNING_MS),
+        readAtMs: window.lateReadAtMs ?? window.startedAtMs,
       })),
       limit: BATCH_MAX_ITEMS,
     });
-    if (arrivals.length >= BATCH_MAX_ITEMS) {
-      logger.warn({ projectId }, "More late traces than a batch window judges; the rest are left");
+    const finished: number[] = [];
+    try {
+      for (const { window, late, isWhole } of windowsOf({ open, arrivals })) {
+        if ((await this.judgeWindow({ input, window, late })) === "spent") return;
+        if (isWhole) finished.push(window.periodEndMs);
+      }
+    } finally {
+      const readAtMs = input.nowMs;
+      const marked = { projectId, monitorId, periodEndsMs: finished, readAtMs };
+      await this.deps.windows.markLateRead(marked);
     }
-    return arrivals;
+  }
+
+  /**
+   * The windows that may still get a late trace: read to their end, with room, and not judged up
+   * to three days past it. A window of an older release counts only within those three days.
+   */
+  private async openWindows({
+    monitor,
+    latestEndMs,
+  }: LateTracesInput): Promise<BatchWindowRecord[]> {
+    const recorded = await this.deps.windows.findEndingAfter({
+      projectId: monitor.projectId,
+      monitorId: monitor.id,
+      afterMs: latestEndMs - LATE_RETRY_MS,
+    });
+    return recorded.filter(({ status, sent, lateReadAtMs, periodEndMs }) => {
+      if (!READ_STATUSES.includes(status) || sent >= BATCH_MAX_ITEMS) return false;
+      return (lateReadAtMs ?? latestEndMs) < periodEndMs + LATE_TRACE_LIMIT_MS;
+    });
   }
 
   private async judgeWindow({
@@ -154,12 +186,13 @@ export class EvaluationBatchLateTracesService {
   }: {
     input: LateTracesInput;
     window: BatchWindowRecord;
-    late: readonly LateArrival[];
+    late: readonly string[];
   }): Promise<"done" | "spent"> {
     const { monitor, byConversation } = input;
     const size = byConversation ? BATCH_KEYS_PER_PASS.conversations : BATCH_KEYS_PER_PASS.traces;
-    for (let from = 0; from < late.length; from += size) {
-      const traceIds = late.slice(from, from + size).map(({ traceId }) => traceId);
+    let room = BATCH_MAX_ITEMS - window.sent;
+    for (let from = 0; from < late.length && room > 0; from += size) {
+      const traceIds = late.slice(from, from + size);
       const judged = new Set(
         await this.deps.results.findBatchTraceIds({
           tenantId: monitor.projectId,
@@ -171,21 +204,23 @@ export class EvaluationBatchLateTracesService {
       const pending = traceIds.filter((id) => !judged.has(id));
       if (pending.length === 0) continue;
       if (await input.isSpent()) return "spent";
-      await this.judgePage({ input, window, traceIds: pending });
+      room -= await this.judgePage({ input, window, traceIds: pending, room });
     }
     return "done";
   }
 
-  /** Sends the page's matching rows, and adds the sent ones to the window's counts. */
+  /** Sends at most `room` of the page's matching rows, adds them to the window and counts them. */
   private async judgePage({
     input,
     window,
     traceIds,
+    room,
   }: {
     input: LateTracesInput;
     window: BatchWindowRecord;
     traceIds: readonly string[];
-  }): Promise<void> {
+    room: number;
+  }): Promise<number> {
     const { monitor, sql, byConversation, admit, send } = input;
     const { project, protections } = await admit();
     const passCaller = { project, protections, isInstantEvalsEnabled: false as const };
@@ -194,7 +229,7 @@ export class EvaluationBatchLateTracesService {
     const keys = byConversation
       ? await this.conversationKeysOf({ passCaller, traceIds, timeWindow })
       : traceIds.map((TraceId) => ({ TraceId }));
-    if (keys.length === 0) return;
+    if (keys.length === 0) return 0;
     const { rows, conversations } = await this.pages.read({
       admit,
       passCaller,
@@ -211,7 +246,7 @@ export class EvaluationBatchLateTracesService {
     });
     let count = 0;
     try {
-      for (const row of rows) {
+      for (const row of rows.slice(0, room)) {
         await send({ window: batchWindow, row, conversations });
         count += 1;
       }
@@ -221,6 +256,7 @@ export class EvaluationBatchLateTracesService {
         await this.deps.windows.addItems({ projectId, monitorId, periodEndMs, count });
       }
     }
+    return count;
   }
 
   /**

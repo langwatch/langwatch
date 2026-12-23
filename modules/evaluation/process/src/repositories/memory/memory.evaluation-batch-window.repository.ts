@@ -63,6 +63,7 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
       error: null,
       startedAtMs: nowMs,
       finishedAtMs: null,
+      lateReadAtMs: nowMs,
     });
     return true;
   }
@@ -104,6 +105,7 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
       error: null,
       startedAtMs: nowMs,
       finishedAtMs: null,
+      lateReadAtMs: nowMs,
     });
     return true;
   }
@@ -164,6 +166,24 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
       .filter((row) => row.periodEndMs > afterMs)
       .toSorted((left, right) => left.periodEndMs - right.periodEndMs)
       .slice(-BATCH_WINDOWS_ENDING_LIMIT);
+  }
+
+  async markLateRead({
+    projectId,
+    monitorId,
+    periodEndsMs,
+    readAtMs,
+  }: {
+    projectId: string;
+    monitorId: string;
+    periodEndsMs: readonly number[];
+    readAtMs: number;
+  }): Promise<void> {
+    for (const periodEndMs of periodEndsMs) {
+      const id = keyOf({ projectId, monitorId, periodEndMs });
+      const row = this.#rows.get(id);
+      if (row) this.#rows.set(id, { ...row, lateReadAtMs: readAtMs });
+    }
   }
 
   async addItems({ count, ...key }: BatchWindowKey & { count: number }): Promise<void> {
