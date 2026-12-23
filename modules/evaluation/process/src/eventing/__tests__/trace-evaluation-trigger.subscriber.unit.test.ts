@@ -905,6 +905,35 @@ describe("createTraceEvaluationTrigger — origin, cutoff and processing-cap dis
     });
   });
 
+  describe("when the origin of a trace that arrived just within the limit is settled after it", () => {
+    const LIMIT = 72 * 60 * 60 * 1000;
+    const MINUTE = 60 * 1000;
+
+    /** @scenario "A trace whose origin is settled after it passed the limit is still queued" */
+    it.each([
+      { arrived: "a minute within the limit", early: MINUTE, sent: 1 },
+      { arrived: "a minute past the limit", early: -MINUTE, sent: 0 },
+    ])("sends $sent when it arrived $arrived", async ({ early, sent }) => {
+      const now = Date.now();
+      const arrivedAt = now - 5 * MINUTE;
+      const startedAt = arrivedAt - LIMIT + early;
+      const { built, dispatch } = subscriber({});
+
+      built.folded.state = foldState({
+        attributes: { "langwatch.origin": "application" },
+        occurredAt: startedAt,
+        createdAt: arrivedAt,
+      });
+      await built.trigger({
+        tenantId: "tenant-1",
+        traceId: "trace-1",
+        event: { type: ORIGIN_RESOLVED_EVENT_TYPE, occurredAt: startedAt, createdAt: now },
+      });
+
+      expect(dispatch.sent).toHaveLength(sent);
+    });
+  });
+
   describe("when old trace events are delivered to the trigger again", () => {
     const HOUR = 60 * 60 * 1000;
     const TYPES = [SPAN_RECEIVED_EVENT_TYPE, ORIGIN_RESOLVED_EVENT_TYPE];

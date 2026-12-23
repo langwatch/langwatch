@@ -178,6 +178,15 @@ describe("OnlineEvaluationResultsBody late traces", () => {
   });
 
   /** @scenario "The Results tab says how many traces arrived too late to be judged" */
+  it("speaks of a single late trace in the singular", () => {
+    renderBody({ results: { ...resultsOf({ overrides: {} }), lateTraces: 1 } });
+
+    expect(screen.getByTestId("results-late-traces")).toHaveTextContent(
+      "1 trace in this project arrived more than 3 days after it ran, so it wasn't judged",
+    );
+  });
+
+  /** @scenario "The Results tab says how many traces arrived too late to be judged" */
   it.each([0, undefined])("says nothing for a count of %s", (lateTraces) => {
     renderBody({ results: { ...resultsOf({ overrides: {} }), lateTraces } });
 

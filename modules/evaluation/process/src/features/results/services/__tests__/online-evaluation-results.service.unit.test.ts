@@ -128,6 +128,7 @@ async function serviceOver({
     }),
     now: () => NOW,
     skipReasonsTimeoutMs: 100,
+    lateTracesTimeoutMs: 100,
   });
   const reads = {
     listSummaries: (input: OnlineEvaluationSummariesInput) => service.listSummaries(input, VIEWER),
@@ -481,14 +482,18 @@ describe("OnlineEvaluationResultsService", () => {
       expect(countLateTraces).not.toHaveBeenCalled();
     });
 
-    /** @scenario "Results are still read when the late traces cannot be counted" */
-    it("answers without the count when it cannot be read", async () => {
+    /**
+     * @scenario "Results are still read when the late traces cannot be counted"
+     * @scenario "Results do not wait for a slow count of late traces"
+     */
+    it.each([
+      { read: "fails", countLateTraces: () => Promise.reject(new Error("ClickHouse is down")) },
+      { read: "never answers", countLateTraces: () => new Promise<number[]>(() => undefined) },
+    ])("answers without the count when its read $read", async ({ countLateTraces }) => {
       const { service } = await serviceOver({
         monitors: [arriving({ id: "judge" })],
         runs: [],
-        countLateTraces: async () => {
-          throw new Error("ClickHouse took too long");
-        },
+        countLateTraces,
       });
 
       const list = await service.listSummaries({ projectId: PROJECT });

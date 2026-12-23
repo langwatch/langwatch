@@ -10,6 +10,7 @@ import { nanoid } from "nanoid";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { ClickHouseTraceExistenceRepository } from "../trace-existence.repository.ts";
+import { traceResolverFor } from "./support/authorized-clickhouse.support.ts";
 import {
   startMigratedTraceClickHouse,
   testClickHouseConfigured,
@@ -47,6 +48,7 @@ describe.skipIf(!testClickHouseConfigured())("late traces (real ClickHouse)", ()
     spans: [StoredSpan, ...StoredSpan[]];
     tenantId?: string;
     summaryAt?: number;
+    anchoredAt?: number;
   }) {
     const TenantId = input.tenantId ?? project;
     const TraceId = `trace-${nanoid()}`;
@@ -57,7 +59,8 @@ describe.skipIf(!testClickHouseConfigured())("late traces (real ClickHouse)", ()
         TenantId,
         TraceId,
         Version: "v1",
-        OccurredAt: clock(first.startedAt),
+        OccurredAt: clock(input.anchoredAt ?? first.startedAt),
+        EarliestSpanStartMs: input.anchoredAt === undefined ? 0 : first.startedAt,
         CreatedAt: clock(input.summaryAt ?? first.storedAt),
         UpdatedAt: clock(input.summaryAt ?? first.storedAt),
         TotalDurationMs: 100,
@@ -95,7 +98,8 @@ describe.skipIf(!testClickHouseConfigured())("late traces (real ClickHouse)", ()
 
   beforeAll(async () => {
     ch = await startMigratedTraceClickHouse();
-    repo = ClickHouseTraceExistenceRepository.create({ resolveClient: async () => ch });
+    // The production client, which refuses a statement whose reads are not bound to the tenant.
+    repo = ClickHouseTraceExistenceRepository.create({ resolveClient: traceResolverFor(ch) });
   }, 120_000);
 
   beforeEach(() => {
@@ -142,6 +146,18 @@ describe.skipIf(!testClickHouseConfigured())("late traces (real ClickHouse)", ()
       1, 2, 0, 2,
     ]);
     expect(await repo.countLateTraces({ projectId: project, since: [], until: now })).toEqual([]);
+  });
+
+  /** @scenario "A late trace whose logs arrived before its spans is counted" */
+  it("counts a trace whose summary a log dated at its arrival", async () => {
+    await store({
+      spans: [spanOf({ storedAgoMs: HOUR_MS, lateMs: 5 * DAY_MS })],
+      anchoredAt: now - HOUR_MS,
+    });
+
+    expect(
+      await repo.countLateTraces({ projectId: project, since: [WEEK_AGO], until: now }),
+    ).toEqual([1]);
   });
 
   /** @scenario "Traces whose summaries were rebuilt are not counted as late" */

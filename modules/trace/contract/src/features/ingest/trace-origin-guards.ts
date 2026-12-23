@@ -113,19 +113,27 @@ export function passesEvaluationTriggerGuards({
   if (!isFreshMessageEvent({ event, now, freshnessMs: EVALUATION_QUEUE_ALLOWANCE_MS })) {
     return false;
   }
-  const arrivedAt = arrivedAtOf(event);
+  const arrivedAt = arrivedAtOf({ event, foldState });
   if (isTraceOlderThan({ trace: foldState, at: arrivedAt, ageMs: LATE_TRACE_LIMIT_MS })) {
     return false;
   }
   return hasJudgeableContent(foldState);
 }
 
-/** A span event is dated when it arrived; an origin resolution at its trace's start (ADR-087). */
-function arrivedAtOf(event: TraceOriginGuardEvent): number {
+/**
+ * A span event is dated when it arrived. An origin resolution is dated at its trace's start
+ * (ADR-087) and written minutes later, so its trace arrived when its summary was first written.
+ */
+function arrivedAtOf({
+  event,
+  foldState,
+}: {
+  event: TraceOriginGuardEvent;
+  foldState: TraceSummaryData;
+}): number {
   const writtenAt = event.createdAt ?? event.occurredAt;
-  return event.type === ORIGIN_RESOLVED_EVENT_TYPE
-    ? writtenAt
-    : Math.min(event.occurredAt, writtenAt);
+  if (event.type !== ORIGIN_RESOLVED_EVENT_TYPE) return Math.min(event.occurredAt, writtenAt);
+  return foldState.createdAt > 0 ? Math.min(foldState.createdAt, writtenAt) : writtenAt;
 }
 
 function isFreshMessageEvent({
