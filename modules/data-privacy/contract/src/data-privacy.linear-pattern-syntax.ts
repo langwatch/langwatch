@@ -26,6 +26,8 @@ const MAX_NESTING = 50;
 
 const ESCAPE =
   /^\\(?:[pP]\{[\w=]{1,40}\}|u[\da-fA-F]{4}|x[\da-fA-F]{2}|c[a-zA-Z]|[dDsSwWtnrfv]|0(?!\d)|[^\w\s])/;
+/** Half of a character that takes two code units, as itself or as an escape. */
+const HALF_CHARACTER = /[\uD800-\uDFFF]|(?<!\\)(?:\\\\)*\\u[dD][89a-fA-F]/;
 const ASSERTION_ESCAPES: ReadonlyMap<string, AssertionType> = new Map([
   ["b", "word_edge"],
   ["B", "no_word_edge"],
@@ -203,7 +205,7 @@ function countsOf([written, from, comma, to]: RegExpExecArray): { least: number;
 
 /** @throws {LinearPatternError} for what is no pattern, or none a linear engine can run */
 export function parseLinearPattern(input: { source: string; ignoreCase: boolean }): PatternNode {
-  if (/[\uD800-\uDFFF]/.test(input.source)) {
+  if (HALF_CHARACTER.test(input.source)) {
     throw new LinearPatternError("Emoji and other rare characters are not supported");
   }
   return new SyntaxReader(input).read();

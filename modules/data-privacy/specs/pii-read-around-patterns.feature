@@ -142,6 +142,12 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
     Then the name is masked in both places
 
   @unit
+  Scenario: A whole name is found in the other texts however its words are spaced
+    Given a name whose words are both ordinary words
+    When another text of the batch writes it over several spaces, a line break or a no-break space
+    Then the whole name is masked there too
+
+  @unit
   Scenario: Markers of earlier redaction are never masked again
     Given a text that holds a marker
     When a name of the batch is a word of that marker
@@ -207,6 +213,12 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
     When personal data is looked for
     Then the model is not called
     And the likely names around the patterns are masked, never left as they were
+
+  @unit
+  Scenario: The stretches masked without the model are counted
+    Given a batch the day's limit keeps from the model, some of its stretches with a kept answer
+    When it is redacted
+    Then only the stretches without an answer count as fallen back
 
   @unit
   Scenario: The model is not asked while the day's spend cannot be read

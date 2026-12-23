@@ -222,6 +222,16 @@ describe("PrivacyRuleDrawer deep detection fields", () => {
       );
     });
 
+    it("says counting leaves what deep detection reads as it is", () => {
+      const counting = { ...readAround, mode: "count" as const };
+      const pii = { level: "strict" as const, fields: ["user_name"], readAround: counting };
+      renderDrawer(vi.fn(), { ...rule, config: { pii } });
+
+      expect(screen.getByTestId("pii-read-around").textContent).toContain(
+        "What deep detection reads stays the same.",
+      );
+    });
+
     /** @scenario "A rule without patterns shows none in the drawer" */
     it("shows nothing for a rule without patterns", () => {
       renderDrawer(vi.fn(), strictRuleWith([]));

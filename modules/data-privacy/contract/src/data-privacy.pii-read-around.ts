@@ -47,44 +47,57 @@ export function piiPatternProblemsOf(source: string): string[] {
 
 const namedPatternSchemaDefinition = z.object({ named: z.enum(PII_NAMED_PATTERNS) }).strict();
 
-const customPatternSchemaDefinition = z
+const customPatternFields = {
+  /** What the settings page calls it. */
+  label: z.string().trim().min(1).max(PII_READ_AROUND_LIMITS.labelCharacters).optional(),
+  pattern: z
+    .string()
+    .min(1)
+    .max(PII_READ_AROUND_LIMITS.patternCharacters)
+    .superRefine((source, ctx) => {
+      for (const message of piiPatternProblemsOf(source)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+      }
+    }),
+  /** Matches upper and lower case alike, as `(?i)` before the pattern does. */
+  ignoreCase: z.boolean().optional(),
+};
+
+function reachSchemaOf(unit: "characters" | "lines") {
+  const most = PII_READ_AROUND_LIMITS[unit];
+  return z.number().int().min(0).max(most, `At most ${most} ${unit} can be read on one side`);
+}
+
+/** A run of spaces and line breaks counts as one character. */
+const characterPatternSchemaDefinition = z
   .object({
-    /** What the settings page calls it. */
-    label: z.string().trim().min(1).max(PII_READ_AROUND_LIMITS.labelCharacters).optional(),
-    pattern: z
-      .string()
-      .min(1)
-      .max(PII_READ_AROUND_LIMITS.patternCharacters)
-      .superRefine((source, ctx) => {
-        for (const message of piiPatternProblemsOf(source)) {
-          ctx.addIssue({ code: z.ZodIssueCode.custom, message });
-        }
-      }),
-    /** Matches upper and lower case alike, as `(?i)` before the pattern does. */
-    ignoreCase: z.boolean().optional(),
-    unit: z.enum(["characters", "lines"]),
-    /** A run of spaces and line breaks counts as one character. */
-    before: z.number().int().min(0).max(PII_READ_AROUND_LIMITS.characters),
-    after: z.number().int().min(0).max(PII_READ_AROUND_LIMITS.characters),
+    ...customPatternFields,
+    unit: z.literal("characters"),
+    before: reachSchemaOf("characters"),
+    after: reachSchemaOf("characters"),
   })
-  .strict()
-  .superRefine(({ unit, before, after }, ctx) => {
-    if (unit === "characters") return;
-    for (const [path, lines] of Object.entries({ before, after })) {
-      if (lines <= PII_READ_AROUND_LIMITS.lines) continue;
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: `At most ${PII_READ_AROUND_LIMITS.lines} lines can be read on one side`,
-        path: [path],
-      });
-    }
-  });
+  .strict();
+
+const linePatternSchemaDefinition = z
+  .object({
+    ...customPatternFields,
+    unit: z.literal("lines"),
+    before: reachSchemaOf("lines"),
+    after: reachSchemaOf("lines"),
+  })
+  .strict();
 
 const piiReadAroundSchemaDefinition = z
   .object({
     mode: z.enum(PII_READ_AROUND_MODES),
     patterns: z
-      .array(z.union([namedPatternSchemaDefinition, customPatternSchemaDefinition]))
+      .array(
+        z.union([
+          namedPatternSchemaDefinition,
+          characterPatternSchemaDefinition,
+          linePatternSchemaDefinition,
+        ]),
+      )
       .min(1)
       .max(PII_READ_AROUND_LIMITS.patterns),
   })

@@ -6,7 +6,7 @@
 import { redactionMarkerRanges } from "@langwatch/redaction";
 
 import type { PresidioFinding } from "./pii-analysis.rules.ts";
-import { readEscapedLetters } from "./pii-escaped-letters.rules.ts";
+import { readLettersAndSpaces } from "./pii-escaped-letters.rules.ts";
 import { lowerCaseWordsOf } from "./pii-likely-names.rules.ts";
 import {
   findNames,
@@ -37,7 +37,7 @@ export function withNamesAcrossTexts({
   names: ReadonlySet<string>;
 }): PresidioFinding[][] {
   if (names.size === 0) return texts.map(({ findings }) => [...findings]);
-  const views = texts.map(({ text }) => readEscapedLetters(readableViewOf(text)));
+  const views = texts.map(({ text }) => readLettersAndSpaces(readableViewOf(text)));
   const searched = searchedAcrossTexts({ names, views: views.map((view) => view.text) });
   return texts.map(({ text, findings }, index) => {
     const taken = [...redactionMarkerRanges(text), ...findings.filter(isName)];
@@ -87,7 +87,7 @@ function spreadFormsOf({
   name: string;
   isOrdinary: (word: string) => boolean;
 }): string[] {
-  const trimmed = name.trim();
+  const trimmed = name.trim().replaceAll(/\s+/g, " ");
   if (isUncasedName(trimmed)) {
     return Array.from(trimmed).length >= MIN_UNCASED_LETTERS ? [trimmed] : [];
   }

@@ -136,6 +136,7 @@ describe("PiiReadAroundService", () => {
       sentCharacters: 0,
       billedCharacters: 0,
       callDurationsMs: [],
+      unanswered: [],
       findings: [[]],
     });
     expect(reader.read).not.toHaveBeenCalled();
@@ -197,9 +198,10 @@ describe("PiiReadAroundService", () => {
     await find();
     await isFree(PII_DAILY_LIMIT_NANO_USD - COST);
     const other = "Kind regards,\nLotte Zorgvliet";
-    const { source, findings, billedCharacters } = await find([LETTER, other]);
+    const { source, findings, billedCharacters, unanswered } = await find([LETTER, other]);
 
     expect(source).toBe("over_limit");
+    expect(unanswered).toEqual([other]);
     expect(reader.read).toHaveBeenCalledOnce();
     expect(billedCharacters).toBe(28);
     expect(maskedWords(LETTER, findings[0])).toContain("Mira Oldenkamp");

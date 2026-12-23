@@ -17,7 +17,7 @@ const NAMED_LABELS: Record<PiiNamedPattern, string> = {
 const MODE_NOTES: Record<PiiReadAround["mode"], string> = {
   redact:
     "Deep detection reads only the text around these patterns. A name that never appears near one stays visible.",
-  count: "We count what these patterns would match. Deep detection still reads all text.",
+  count: "We count what these patterns would match. What deep detection reads stays the same.",
 };
 
 /** The patterns deep detection reads around, read-only: LangWatch sets them, a save keeps them. */

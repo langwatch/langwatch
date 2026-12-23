@@ -1,12 +1,16 @@
 /**
- * A text with its escaped letters read, so a name is one word however often JSON escaped it, and
- * its ranges placed back. Spec: modules/data-privacy/specs/pii-read-around-patterns.feature
+ * A text with its escaped letters read, and where asked its runs of whitespace as one space, so a
+ * name is found however it was written, and its ranges placed back.
+ * Spec: modules/data-privacy/specs/pii-read-around-patterns.feature
  */
 import type { TextRange } from "./pii-name-rule.rules.ts";
 
 const ESCAPED_LETTER = /\\{1,8}u([\da-fA-F]{4})/g;
 
-/** A letter that was read: where it stands in the text read, and its escape in the source. */
+/** Whitespace that is not already one space, a no-break space's escape included; or a letter. */
+const LETTER_OR_RUN = /(?:\s|\\{1,8}u00[aA]0){2,}|[^\S ]|\\{1,8}u00[aA]0|\\{1,8}u([\da-fA-F]{4})/g;
+
+/** A character that was read: where it stands in the text read, and its place in the source. */
 type ReadLetter = TextRange & Readonly<{ at: number }>;
 
 export type LettersRead = Readonly<{
@@ -16,14 +20,24 @@ export type LettersRead = Readonly<{
 }>;
 
 export function readEscapedLetters(source: string): LettersRead {
+  return readAs({ source, written: ESCAPED_LETTER });
+}
+
+/** The escaped letters read and each run of whitespace as one space, as names are searched. */
+export function readLettersAndSpaces(source: string): LettersRead {
+  return readAs({ source, written: LETTER_OR_RUN });
+}
+
+/** Each match of `written` as one character: the letter its first group escapes, or a space. */
+function readAs({ source, written }: { source: string; written: RegExp }): LettersRead {
   const letters: ReadLetter[] = [];
   let text = "";
   let from = 0;
-  for (const match of source.matchAll(ESCAPED_LETTER)) {
+  for (const match of source.matchAll(written)) {
     const end = match.index + match[0].length;
     text += source.slice(from, match.index);
     letters.push({ at: text.length, start: match.index, end });
-    text += String.fromCharCode(Number.parseInt(match[1] ?? "", 16));
+    text += match[1] === undefined ? " " : String.fromCharCode(Number.parseInt(match[1], 16));
     from = end;
   }
   if (letters.length === 0) return { text: source, sourceOf: ({ start, end }) => ({ start, end }) };

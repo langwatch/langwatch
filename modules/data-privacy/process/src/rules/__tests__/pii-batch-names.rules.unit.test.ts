@@ -70,6 +70,19 @@ describe("withNamesAcrossTexts", () => {
     ).toEqual(["#", `{"to":"#"}`, `{"to":"#"}`, String.raw`"{\"to\":\"#\"}"`]);
   });
 
+  /** @scenario "A whole name is found in the other texts however its words are spaced" */
+  it.each([
+    ["spaces", "Hope   Bakker"],
+    ["a line break", "Hope\n  Bakker"],
+    ["an escaped line break", String.raw`Hope\n\tBakker`],
+    ["an escaped no-break space", String.raw`Hope Bakker`],
+  ])("finds a whole name of ordinary words over %s", (_, written) => {
+    const texts = [`We hope ${written} calls a bakker, Hope`];
+
+    expect(masked({ texts, names: ["Hope Bakker"] })).toEqual(["We hope # calls a bakker, Hope"]);
+    expect(masked({ texts, names: ["Hope\nBakker"] })).toEqual(["We hope # calls a bakker, Hope"]);
+  });
+
   /** @scenario "Markers of earlier redaction are never masked again" */
   it("leaves markers alone", () => {
     expect(masked({ texts: ["[LOCATION] met LOCATION"], names: ["LOCATION"] })).toEqual([

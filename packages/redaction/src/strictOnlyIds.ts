@@ -1,4 +1,4 @@
-import { hasContextWord } from "./essentialPii.ts";
+import { CONTEXT_WINDOW } from "./essentialPii.ts";
 
 /**
  * Patterns for the identifiers that only the strict analyzer found: Australian company and
@@ -38,13 +38,48 @@ export function medicareValid(raw: string): boolean {
   return isLength && digits[8] === weightedSum({ digits, weights: MEDICARE_WEIGHTS }) % 10;
 }
 
+/** Whether a word can end or start at `at`: at a sign, or at the capital in `passportNumber`. */
+function isWordEdge({ text, at }: { text: string; at: number }): boolean {
+  const before = text.charAt(at - 1);
+  const after = text.charAt(at);
+  if (!/\p{L}/u.test(before) || !/\p{L}/u.test(after)) return true;
+  return /\p{Ll}/u.test(before) && /\p{Lu}/u.test(after);
+}
+
+/** Whether one of the words, or its plural, stands near the range as a word of its own. */
+function isNamedNearby({
+  text,
+  range,
+  words,
+}: {
+  text: string;
+  range: { start: number; end: number };
+  words: readonly string[];
+}): boolean {
+  const near = [
+    { from: Math.max(0, range.start - CONTEXT_WINDOW), to: range.start },
+    { from: range.end, to: range.end + CONTEXT_WINDOW },
+  ];
+  const isWord = ({ start, end }: { start: number; end: number }) => {
+    if (!isWordEdge({ text, at: start })) return false;
+    if (isWordEdge({ text, at: end })) return true;
+    return /s/i.test(text.charAt(end)) && isWordEdge({ text, at: end + 1 });
+  };
+  return near.some(({ from, to }) =>
+    Array.from(text.slice(from, to).matchAll(new RegExp(words.join("|"), "gi"))).some(
+      ({ 0: word, index }) => isWord({ start: from + index, end: from + index + word.length }),
+    ),
+  );
+}
+
 /** The strict-only identifiers of a text: a valid number with a word near it that names it. */
 export function findStrictOnlyIds(text: string): { entity: string; start: number; end: number }[] {
   return STRICT_ONLY_ID_RECOGNIZERS.flatMap(({ entity, regex, validate, contextWords }) =>
     Array.from(text.matchAll(regex)).flatMap(({ 0: raw, index: start }) => {
       if (validate && !validate(raw)) return [];
-      const span = { start, end: start + raw.length };
-      return hasContextWord(text, span, contextWords) ? [{ entity, ...span }] : [];
+      const range = { start, end: start + raw.length };
+      const isNamed = isNamedNearby({ text, range, words: contextWords });
+      return isNamed ? [{ entity, ...range }] : [];
     }),
   );
 }

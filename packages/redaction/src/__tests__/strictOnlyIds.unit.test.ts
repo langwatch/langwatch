@@ -63,6 +63,24 @@ describe("findStrictOnlyIds", () => {
     ]);
   });
 
+  it.each([
+    "acn: 004 085 616",
+    `{"acn_number":"004 085 616"}`,
+    `{"acnNumber":"004 085 616"}`,
+    `{"companyACN":"004 085 616"}`,
+    "ACNs 004 085 616",
+    "004 085 616 is the ACN",
+  ])("reads the word in %j", (text) => {
+    expect(findStrictOnlyIds(text)).toHaveLength(1);
+  });
+
+  it.each(["Acne order 004 085 616", "ACNE order 004 085 616", "Macn 004 085 616"])(
+    "leaves the number near another word that holds it: %j",
+    (text) => {
+      expect(findStrictOnlyIds(text)).toEqual([]);
+    },
+  );
+
   it("leaves the number without that word, or with it far away", () => {
     expect(findStrictOnlyIds("Order 004 085 616")).toEqual([]);
     expect(findStrictOnlyIds(`ACN ${"-".repeat(60)} 004 085 616`)).toEqual([]);

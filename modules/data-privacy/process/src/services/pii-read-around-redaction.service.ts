@@ -98,7 +98,7 @@ export class PiiReadAroundRedactionService {
     items,
     projectId,
     routing: { organizationId, priced },
-    result: { source, billed, sentCharacters, callDurationsMs },
+    result: { source, billed, unanswered, sentCharacters, callDurationsMs },
     recordKey,
   }: {
     items: readonly ReadAroundItem[];
@@ -108,13 +108,17 @@ export class PiiReadAroundRedactionService {
     recordKey: string | undefined;
   }): Promise<void> {
     const texts = billed.flat();
-    const unsent = { organizationId, projectId, texts: texts.length };
+    const sizeOf = (stretches: readonly string[]) => ({
+      organizationId,
+      projectId,
+      texts: stretches.length,
+      characters: batchCharactersOf(stretches),
+    });
     if (source === "over_limit" || source === "unavailable") {
-      const characters = batchCharactersOf(texts);
-      this.deps.model.countUnsent({ ...unsent, characters, outcome: UNSENT_OUTCOMES[source] });
+      const outcome = UNSENT_OUTCOMES[source];
+      this.deps.model.countUnsent({ ...sizeOf(unanswered), outcome });
     } else if (source === "model" && sentCharacters === 0) {
-      const characters = batchCharactersOf(texts);
-      this.deps.model.countUnsent({ ...unsent, characters, outcome: "held" });
+      this.deps.model.countUnsent({ ...sizeOf(texts), outcome: "held" });
     }
     if (texts.length === 0) {
       if (callDurationsMs.length === 0) return;

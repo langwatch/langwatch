@@ -62,6 +62,8 @@ export type ReadAroundResult = Readonly<{
   callDurationsMs: readonly number[];
   /** Per text its stretches with an answer, repeats and kept answers included. */
   billed: readonly (readonly string[])[];
+  /** The stretches without an answer, repeats included, which the local rule masked. */
+  unanswered: readonly string[];
   findings: readonly (readonly PresidioFinding[])[];
 }>;
 
@@ -127,6 +129,7 @@ export class PiiReadAroundService {
       billed: around.map((stretches) =>
         stretches.sent.flatMap(({ text }) => (answers.has(text) ? [text] : [])),
       ),
+      unanswered: sent.filter((stretch) => stretch.length > 0 && !answers.has(stretch)),
       findings: withNamesAcrossTexts({ texts: found, names: namesIn(answers) }),
     };
   }
@@ -140,7 +143,9 @@ export class PiiReadAroundService {
     organizationId: string | undefined;
     scope: WindowAnswerScope;
     stretches: readonly string[];
-  }): Promise<Omit<ReadAroundResult, "billed" | "findings"> & { answers: WindowAnswers }> {
+  }): Promise<
+    Omit<ReadAroundResult, "billed" | "unanswered" | "findings"> & { answers: WindowAnswers }
+  > {
     const unasked = { sentCharacters: 0, callDurationsMs: [] };
     if (stretches.length === 0) return { source: "none", ...unasked, answers: new Map() };
     const kept = await this.deps.answers.recall({ scope, windows: stretches });

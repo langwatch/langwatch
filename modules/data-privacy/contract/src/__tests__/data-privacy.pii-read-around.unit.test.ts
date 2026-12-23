@@ -2,6 +2,7 @@
  * Spec: modules/data-privacy/specs/pii-read-around-patterns.feature
  */
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { LinearPatternError } from "../data-privacy.linear-pattern-syntax.ts";
 import { LinearPattern } from "../data-privacy.linear-pattern.ts";
@@ -51,10 +52,17 @@ describe("pii.readAround", () => {
     ["a?", "empty"],
     ["^", "empty"],
     ["a{1001}", "may not pass 1000"],
+    [String.raw`😀`, "rare characters"],
+    [String.raw`[😀]`, "rare characters"],
+    [String.raw`a\\\uDE00`, "rare characters"],
     ["(?:(?:a{1,99}b){1,99}c){1,99}", "large"],
   ])("refuses %s", (pattern, problem) => {
     expect(piiPatternProblemsOf(pattern).join(" ")).toContain(problem);
     expect(messagesOf([custom(pattern)]).join(" ")).toContain(problem);
+  });
+
+  it("takes an escaped backslash before what only looks like an escape", () => {
+    expect(piiPatternProblemsOf(String.raw`a\\uD83D`)).toEqual([]);
   });
 
   /** @scenario "Pattern count, length and reach are limited" */
@@ -64,11 +72,30 @@ describe("pii.readAround", () => {
     expect(messagesOf(Array.from({ length: patterns + 1 }, () => custom("a")))).not.toEqual([]);
     expect(messagesOf([custom("a".repeat(patternCharacters + 1))])).not.toEqual([]);
     expect(messagesOf([custom("a", { after: characters + 1 })])).not.toEqual([]);
-    expect(messagesOf([custom("a", { unit: "lines", after: 0, before: lines + 1 })])).not.toEqual(
-      [],
+    expect(messagesOf([custom("a", { unit: "lines", after: 0, before: lines + 1 })])).toContain(
+      "At most 20 lines can be read on one side",
     );
     expect(messagesOf([custom("a", { unit: "lines", after: 0, before: lines })])).toEqual([]);
     expect(messagesOf([])).not.toEqual([]);
+  });
+
+  /** @scenario "Pattern count, length and reach are limited" */
+  it("publishes the reach of each unit in its JSON schema", () => {
+    const published = z.toJSONSchema(piiReadAroundSchema, { io: "input" });
+
+    expect(published).toMatchObject({
+      properties: {
+        patterns: {
+          items: {
+            anyOf: [
+              {},
+              { properties: { unit: { const: "characters" }, before: { maximum: 1_000 } } },
+              { properties: { unit: { const: "lines" }, before: { maximum: 20 } } },
+            ],
+          },
+        },
+      },
+    });
   });
 });
 

@@ -16,7 +16,7 @@ import { scanNationalIds } from "./nationalIdScan.ts";
  */
 
 const MAX_SCAN_LENGTH = 250_000;
-const CONTEXT_WINDOW = 50;
+export const CONTEXT_WINDOW = 50;
 
 export { ESSENTIAL_PII_ENTITIES } from "./piiEntities.ts";
 
@@ -377,7 +377,7 @@ function insideIdentifierToken(text: string, span: Span): boolean {
   return HAS_LETTER.test(text.slice(start, end));
 }
 
-export function hasContextWord(
+function hasContextWord(
   text: string,
   span: Pick<Span, "start" | "end">,
   words: readonly string[],
