@@ -72,8 +72,12 @@ func buildMessagesResponsesRequest(
 		return nil, fmt.Errorf("empty messages request body")
 	}
 
+	body, err := withAcceptedCacheLifetimes(provider, model, req.Body)
+	if err != nil {
+		return nil, err
+	}
 	var anthReq bfanthropic.AnthropicMessageRequest
-	if err := sonic.Unmarshal(req.Body, &anthReq); err != nil {
+	if err := sonic.Unmarshal(body, &anthReq); err != nil {
 		return nil, fmt.Errorf("parse anthropic messages body: %w", err)
 	}
 	if len(anthReq.Messages) == 0 {
@@ -182,10 +186,6 @@ func (r *BifrostRouter) dispatchMessagesTranslated(
 		return r.dispatchMessagesTranslatedBedrockVPCE(ctx, bfCtx, bfReq, model, cred, endpoint)
 	}
 
-	if err := carryBedrockCacheTTL(bfCtx, bfReq, req.Body); err != nil {
-		return nil, anthropicUpstreamError(http.StatusBadRequest, err.Error())
-	}
-
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
 	resp, berr := r.bf.ResponsesRequest(bfCtx, bfReq)
 	if berr != nil {
@@ -269,10 +269,6 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 		return nil, epErr
 	} else if endpoint != "" {
 		return r.dispatchMessagesTranslatedBedrockVPCEStream(ctx, bfCtx, bfReq, req, model, cred, endpoint)
-	}
-
-	if err := carryBedrockCacheTTL(bfCtx, bfReq, req.Body); err != nil {
-		return nil, anthropicUpstreamError(http.StatusBadRequest, err.Error())
 	}
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)

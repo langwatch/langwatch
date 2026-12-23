@@ -244,18 +244,19 @@ Feature: Anthropic Messages translation: reaching non-Anthropic providers from a
     And later cache points without that ttl stay at the default lifetime
 
   @bdd @messages-translation @unit
-  Scenario: Requests without an hour-long breakpoint keep the vendored Converse conversion
-    Given the virtual key resolves to Bedrock or another translated provider
-    And a /v1/messages request has no cache_control with ttl 1h
-    When the gateway translates the request
-    Then no raw request body is set
-
-  @bdd @messages-translation @unit
   Scenario: A Bedrock model that refuses the hour-long lifetime keeps the default one
     Given the virtual key resolves to a Bedrock model other than Claude Opus, Sonnet or Haiku 4.5 and later
-    And a /v1/messages request carries cache_control with ttl 1h
+    And a /v1/messages request carries cache_control with ttl 1h or 5m
     When the gateway translates the request
     Then the cache points carry no ttl, so Bedrock does not refuse the request
+
+  @bdd @messages-translation @unit
+  Scenario: A chat request keeps an hour-long cache breakpoint only on Bedrock models that take it
+    Given the virtual key resolves to Bedrock
+    And a /v1/chat/completions request carries cache_control with ttl 1h
+    When the gateway translates the request to Converse
+    Then the cache point carries ttl 1h for Claude Opus, Sonnet and Haiku 4.5 and later
+    And it stays at the default lifetime for any other model
 
   @bdd @messages-translation @unit
   Scenario: Hour-long cache writes on the translated lane are counted apart

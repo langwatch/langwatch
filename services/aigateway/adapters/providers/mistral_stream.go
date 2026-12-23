@@ -25,7 +25,7 @@ import (
 )
 
 // Mistral's reasoning models stream delta.content as a list of thinking and
-// text parts before it turns to plain strings. Bifrost v1.5.17 types that
+// text parts before it turns to plain strings. Bifrost types that
 // field as a string and drops every such chunk, the first words of the reply
 // with it (#10880). This lane reads Mistral's stream itself, folds the lists
 // into content and reasoning, and hands Bifrost-shaped chunks to the iterator.

@@ -1354,6 +1354,8 @@ func usageFromRawJSON(body []byte, reqType domain.RequestType) domain.Usage {
 		TotalTokens:       int(usage.Get("total_tokens").Int()),
 		CacheReadTokens: firstInt(usage,
 			"input_tokens_details.cached_tokens", "prompt_tokens_details.cached_tokens"),
+		CacheCreationTokens: firstInt(usage,
+			"input_tokens_details.cache_write_tokens", "prompt_tokens_details.cache_write_tokens"),
 		ReasoningTokens: firstInt(usage,
 			"output_tokens_details.reasoning_tokens", "completion_tokens_details.reasoning_tokens"),
 	}
@@ -1595,7 +1597,7 @@ func (a *account) GetConfigForProvider(provider bfschemas.ModelProvider) (*bfsch
 		// unblocks outbound-delta diagnosis (headers, body) when a
 		// provider-side behavior (e.g. Anthropic cache) fires on direct
 		// curl but not through the gateway. Do NOT set in production.
-		// bifrost v1.5 typed ProxyConfig.URL as *EnvVar (value/env_var/from_env).
+		// bifrost v1.5 typed ProxyConfig.URL as a secret reference.
 		proxyURLEnv := envVar(proxyURL)
 		cfg.ProxyConfig = &bfschemas.ProxyConfig{
 			Type: bfschemas.HTTPProxy,
@@ -1624,10 +1626,10 @@ func (a *account) egressProxyConfig() *bfschemas.ProxyConfig {
 }
 
 // warnIgnoredAzureAPIVersion logs when a caller supplied an Azure api_version
-// override that bifrost v1.5 no longer forwards. logger may be nil.
+// override that bifrost no longer forwards. logger may be nil.
 func warnIgnoredAzureAPIVersion(cred domain.Credential, logger *zap.Logger) {
 	if v := cred.Extra["api_version"]; v != "" && logger != nil {
-		logger.Warn("azure api_version override is ignored: bifrost v1.5 sets api-version itself",
+		logger.Warn("azure api_version override is ignored: bifrost sets api-version itself",
 			zap.String("api_version", v))
 	}
 }
@@ -1665,7 +1667,7 @@ func credentialToBifrostKey(cred domain.Credential, provider bfschemas.ModelProv
 		warnIgnoredAzureAPIVersion(cred, logger)
 		// bifrost v1.5 moved model->deployment mapping off AzureKeyConfig onto
 		// Key.Aliases, resolved uniformly via Aliases.Resolve.
-		k.Aliases = bfschemas.KeyAliases(cred.DeploymentMap)
+		k.Aliases = keyAliases(cred.DeploymentMap)
 		k.AzureKeyConfig = &bfschemas.AzureKeyConfig{
 			Endpoint: envVar(endpoint),
 		}
@@ -1677,7 +1679,7 @@ func credentialToBifrostKey(cred domain.Credential, provider bfschemas.ModelProv
 		// gatewayproxy (/go/proxy) keeps the litellm aws_* names. Accept both
 		// so neither route lands here with empty credentials.
 		// bifrost v1.5 moved model->deployment mapping onto Key.Aliases (see Azure).
-		k.Aliases = bfschemas.KeyAliases(cred.DeploymentMap)
+		k.Aliases = keyAliases(cred.DeploymentMap)
 		cfg := &bfschemas.BedrockKeyConfig{
 			AccessKey: envVar(credExtra(cred, "access_key", "aws_access_key_id")),
 			SecretKey: envVar(credExtra(cred, "secret_key", "aws_secret_access_key")),
@@ -1727,8 +1729,19 @@ func credentialToBifrostKey(cred domain.Credential, provider bfschemas.ModelProv
 	return k
 }
 
-func envVar(v string) bfschemas.EnvVar {
-	return bfschemas.EnvVar{Val: v, FromEnv: false}
+// envVar carries a credential value as it is. It never goes through
+// NewSecretVar, which reads an "env." or "vault." prefix as a reference.
+func envVar(v string) bfschemas.SecretVar {
+	return bfschemas.SecretVar{Val: v}
+}
+
+// keyAliases carries the model to deployment map of a credential.
+func keyAliases(deployments map[string]string) bfschemas.KeyAliases {
+	aliases := make(bfschemas.KeyAliases, len(deployments))
+	for model, deployment := range deployments {
+		aliases[model] = bfschemas.AliasConfig{ModelID: deployment}
+	}
+	return aliases
 }
 
 // --- Provider mapping ---
@@ -2332,6 +2345,9 @@ func extractUsage(resp *bfschemas.BifrostChatResponse) domain.Usage {
 	if d := resp.Usage.PromptTokensDetails; d != nil {
 		u.CacheReadTokens = d.CachedReadTokens
 		u.CacheCreationTokens = d.CachedWriteTokens
+		if d.CachedWriteTokenDetails != nil {
+			u.CacheCreation1hTokens = d.CachedWriteTokenDetails.CachedWriteTokens1h
+		}
 		split.InputAudio = d.AudioTokens
 		split.InputText = d.TextTokens
 	}

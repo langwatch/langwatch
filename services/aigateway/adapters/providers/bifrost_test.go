@@ -763,7 +763,7 @@ func TestCredentialToBifrostKey_Azure_APIVersionOverrideWarnsAndIsDropped(t *tes
 		t.Fatalf("AzureKeyConfig.Endpoint = %q, want the api_base endpoint even with api_version set", got)
 	}
 
-	entries := logs.FilterMessage("azure api_version override is ignored: bifrost v1.5 sets api-version itself").All()
+	entries := logs.FilterMessage("azure api_version override is ignored: bifrost sets api-version itself").All()
 	if len(entries) != 1 {
 		t.Fatalf("want 1 warning about the dropped api_version override, got %d", len(entries))
 	}

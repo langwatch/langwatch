@@ -121,8 +121,8 @@ func codexFrameData(frame []byte) ([]byte, bool) {
 // parseCodexUsage reads token usage from a `response.completed` frame's data
 // payload. The codex backend reports usage the Responses-API way:
 // `response.usage.{input_tokens,output_tokens}`, with the prompt-cache hit
-// count nested in `input_tokens_details.cached_tokens`. Per the Responses
-// convention, input_tokens INCLUDES the cached prefix — matching the
+// and write counts nested in `input_tokens_details`. Per the Responses
+// convention, input_tokens INCLUDES both, matching the
 // domain.Usage contract (PromptTokens is the full prompt total; the trace
 // bridge derives the fresh remainder from the cache breakdown).
 func parseCodexUsage(frame []byte) (domain.Usage, bool) {
@@ -141,9 +141,10 @@ func parseCodexUsage(frame []byte) (domain.Usage, bool) {
 	in := int(usage.Get("input_tokens").Int())
 	out := int(usage.Get("output_tokens").Int())
 	return domain.Usage{
-		PromptTokens:     in,
-		CompletionTokens: out,
-		TotalTokens:      in + out,
-		CacheReadTokens:  int(usage.Get("input_tokens_details.cached_tokens").Int()),
+		PromptTokens:        in,
+		CompletionTokens:    out,
+		TotalTokens:         in + out,
+		CacheReadTokens:     int(usage.Get("input_tokens_details.cached_tokens").Int()),
+		CacheCreationTokens: int(usage.Get("input_tokens_details.cache_write_tokens").Int()),
 	}, true
 }

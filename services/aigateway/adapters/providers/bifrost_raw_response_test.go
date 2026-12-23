@@ -155,17 +155,17 @@ func TestUsageFromRawJSON_CoversTheThreeOpenAIShapes(t *testing.T) {
 	}{
 		{
 			name: "responses shape",
-			body: `{"usage":{"input_tokens":100,"input_tokens_details":{"cached_tokens":40},` +
+			body: `{"usage":{"input_tokens":100,"input_tokens_details":{"cached_tokens":40,"cache_write_tokens":25},` +
 				`"output_tokens":50,"output_tokens_details":{"reasoning_tokens":20},"total_tokens":150}}`,
 			want: domain.Usage{PromptTokens: 100, CompletionTokens: 50, TotalTokens: 150,
-				CacheReadTokens: 40, ReasoningTokens: 20},
+				CacheReadTokens: 40, CacheCreationTokens: 25, ReasoningTokens: 20},
 		},
 		{
 			name: "chat completions shape",
-			body: `{"usage":{"prompt_tokens":30,"prompt_tokens_details":{"cached_tokens":10},` +
+			body: `{"usage":{"prompt_tokens":30,"prompt_tokens_details":{"cached_tokens":10,"cache_write_tokens":15},` +
 				`"completion_tokens":7,"completion_tokens_details":{"reasoning_tokens":3},"total_tokens":37}}`,
 			want: domain.Usage{PromptTokens: 30, CompletionTokens: 7, TotalTokens: 37,
-				CacheReadTokens: 10, ReasoningTokens: 3},
+				CacheReadTokens: 10, CacheCreationTokens: 15, ReasoningTokens: 3},
 		},
 		{
 			name: "images shape splits image tokens out of the totals",
