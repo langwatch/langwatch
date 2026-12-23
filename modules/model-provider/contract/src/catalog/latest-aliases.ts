@@ -10,6 +10,7 @@ import {
   type ModelSortKey,
   type ModelVariant,
   deriveChatModelRank,
+  isHeldFromAutomaticPicks,
 } from "./model-tiers.ts";
 
 const REGISTRY = llmModels.models;
@@ -43,12 +44,12 @@ export function isLatestAlias(model: string): boolean {
   return ALIAS_PATTERN.test(model);
 }
 
-/** The newest catalog chat model of a provider's tier, or null if none ranks. */
+/** The newest catalog chat model of a provider's tier that is not held, or null if none ranks. */
 export function pickChatModel(provider: string, variant: ModelVariant): string | null {
   const candidates: (ModelSortKey & { id: string })[] = [];
   for (const model of Object.values(REGISTRY)) {
     if (model.provider !== provider || model.mode !== "chat") continue;
-    if (isShutDownModel(model.id)) continue;
+    if (isShutDownModel(model.id) || isHeldFromAutomaticPicks(model.id)) continue;
     const parsed = deriveChatModelRank({ id: model.id, provider, variant });
     if (parsed) candidates.push({ id: model.id, ...parsed });
   }
