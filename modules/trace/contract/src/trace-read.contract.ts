@@ -241,6 +241,39 @@ export const traceCostSchema: TraceCostSchema = traceCostSchemaDefinition;
 
 export type TraceCost = z.infer<typeof traceCostSchema>;
 
+/** Which arrivals a late trace count covers, epoch ms: one count per `since`, all to `until`. */
+export type LateTraceCountInput = Readonly<{
+  projectId: string;
+  since: readonly number[];
+  until: number;
+}>;
+
+/** The most trace ids one headline lookup names. */
+export const TRACE_HEADLINES_MAX_IDS = 50;
+
+const traceHeadlinesInputSchemaDefinition = z
+  .object({
+    projectId: z.string().min(1),
+    traceIds: z.array(z.string().min(1)).max(TRACE_HEADLINES_MAX_IDS),
+  })
+  .strict();
+export interface TraceHeadlinesInputSchema extends Named<
+  typeof traceHeadlinesInputSchemaDefinition
+> {}
+export const traceHeadlinesInputSchema: TraceHeadlinesInputSchema =
+  traceHeadlinesInputSchemaDefinition;
+export type TraceHeadlinesInput = z.infer<typeof traceHeadlinesInputSchema>;
+
+/** A trace's name and duration, never its content; name is null when the trace has none. */
+const traceHeadlineSchemaDefinition = z.object({
+  traceId: z.string(),
+  name: z.string().nullable(),
+  durationMs: z.number().nullable(),
+});
+export interface TraceHeadlineSchema extends Named<typeof traceHeadlineSchemaDefinition> {}
+export const traceHeadlineSchema: TraceHeadlineSchema = traceHeadlineSchemaDefinition;
+export type TraceHeadline = z.infer<typeof traceHeadlineSchema>;
+
 /** One agent in a trace: a `gen_ai.agent.name` or id, else the span's `service.name`. */
 const agentCallGraphNodeSchema = z.object({
   id: z.string(),

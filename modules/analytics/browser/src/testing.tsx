@@ -37,6 +37,8 @@ export type StubAnalyticsHostOptions = {
   /** A flag named here answers its value, `undefined` included; any other is off. */
   flags?: Readonly<Record<string, boolean | undefined>>;
   route?: AnalyticsRouteReading;
+  /** The path the reader is on; empty unless a test says otherwise. */
+  pathname?: string;
 };
 
 /** A member who reads and edits analytics; a test of a narrower role names its own grants. */
@@ -63,6 +65,8 @@ export class StubAnalyticsHost extends AnalyticsHostApi {
   readonly langyScreens: (AnalyticsLangyDraftAbout | null)[] = [];
   /** The new chats the screens had Langy start, in order. */
   readonly langyChats: AnalyticsLangyChatStart[] = [];
+  /** The organizations the screens switched to, and the address each opened there. */
+  readonly organizationSwitches: { organizationSlug: string; path: string }[] = [];
 
   constructor(private readonly options: StubAnalyticsHostOptions = {}) {
     super();
@@ -112,6 +116,10 @@ export class StubAnalyticsHost extends AnalyticsHostApi {
     return this.options.route ?? { params: {}, query: {} };
   }
 
+  pathname(): string {
+    return this.options.pathname ?? "";
+  }
+
   setQuery(next: Readonly<Record<string, string | undefined>>): void {
     this.queries.push(next);
   }
@@ -119,6 +127,10 @@ export class StubAnalyticsHost extends AnalyticsHostApi {
   navigate(to: string, options?: { replace?: boolean }): void {
     this.navigations.push(to);
     if (options?.replace) this.replacements.push(to);
+  }
+
+  switchOrganization(target: { organizationSlug: string; path: string }): void {
+    this.organizationSwitches.push(target);
   }
 
   openAutomationDrawer(request: AnalyticsAlertAuthoring): void {

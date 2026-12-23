@@ -19,6 +19,7 @@ import {
   BEFORE,
   NOW,
   PROJECT,
+  stoppedBeforeHistory,
 } from "./topic-move.fixture.ts";
 
 describe("TopicMoveBackfillService", () => {
@@ -206,11 +207,10 @@ describe("TopicMoveBackfillService", () => {
         assigned("trace_first_window", "topic_billing", 0),
         assigned("trace_later_window", "topic_billing", -1.5),
       ];
-      const h = harness({ traces, backfillFlag: "off" });
+      const h = harness({ traces });
 
-      await h.move();
+      await h.move(stoppedBeforeHistory());
       h.state.now = NOW + 3 * DAY;
-      h.state.backfillFlag = "on";
       const moved = await h.move();
 
       expect(moved.status).toBe("finalized");

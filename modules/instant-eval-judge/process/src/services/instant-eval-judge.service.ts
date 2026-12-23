@@ -133,8 +133,10 @@ export class InstantEvalJudgeService {
     costCeiling,
     requestKey,
     countsTowardBreaker,
+    onlineEvaluation,
   }: InstantEvalClassification & {
     requestKey?: string | undefined;
+    onlineEvaluation?: InstantEvalJudgeCall["onlineEvaluation"];
   }): Promise<InstantEvalJudgement> {
     const signalArgs = signal ? [signal] : [];
     if (decisionModel) {
@@ -151,6 +153,7 @@ export class InstantEvalJudgeService {
         providerUsage,
         startedAt,
         requestKey,
+        onlineEvaluation,
       });
       return judgement;
     }
@@ -184,11 +187,12 @@ export class InstantEvalJudgeService {
     billedAs,
     spendModel,
     virtualKeyId,
+    onlineEvaluation,
     ...call
   }: InstantEvalJudgeCall): Promise<InstantEvalJudgeAnswer> {
     const { projectId, decisionModel } = call;
     if (decisionModel) {
-      const judgement = await this.classifyOnce({ ...call, requestKey });
+      const judgement = await this.classifyOnce({ ...call, requestKey, onlineEvaluation });
       return { outcome: "judged", judgement, priceUsd: 0 };
     }
     const admission = await this.admit({
@@ -199,18 +203,16 @@ export class InstantEvalJudgeService {
     if (admission.outcome === "refused") return admission;
 
     const { organizationId, spentNanoUsd, posted } = admission;
+    const named = { requestKey, spendModel, virtualKeyId, onlineEvaluation };
     // An uncapped organization, or a paid model call (ADR-252), has no free budget to hold.
     if (spentNanoUsd === undefined) {
-      return this.judgeAdmitted({
-        spend: { organizationId, projectId, requestKey, spendModel, billedAs, virtualKeyId },
-        call,
-      });
+      return this.judgeAdmitted({ spend: { organizationId, projectId, billedAs, ...named }, call });
     }
     const capped = { organizationId, spentNanoUsd, posted };
     // Only a routed search call has a whole plan to hold; any other call holds as it sends.
     const isSearch = call.route?.job === "search";
     const planNanoUsd = isSearch ? this.deps.routedSearchCeilingNanoUsd?.(call) : undefined;
-    const held = { capped, requestKey, spendModel, virtualKeyId };
+    const held = { capped, named };
     const routed = await this.judgeHeld({ ...held, call, planNanoUsd });
     if (planNanoUsd === undefined || routed.outcome === "judged" || !this.deps.classifier) {
       return routed;
@@ -227,16 +229,16 @@ export class InstantEvalJudgeService {
    */
   private async judgeHeld({
     capped,
-    requestKey,
-    spendModel,
-    virtualKeyId,
+    named,
     call,
     planNanoUsd,
   }: {
     capped: Parameters<InstantEvalJudgeService["callHoldOf"]>[0];
-    requestKey: string | undefined;
-    spendModel: string | undefined;
-    virtualKeyId: string | undefined;
+    /** Who the call is charged to and under which id, beside its organization. */
+    named: Pick<
+      InstantEvalJudgeSpendTarget,
+      "requestKey" | "spendModel" | "virtualKeyId" | "onlineEvaluation"
+    >;
     call: InstantEvalClassification;
     planNanoUsd?: number | undefined;
   }): Promise<InstantEvalJudgeAnswer> {
@@ -246,9 +248,7 @@ export class InstantEvalJudgeService {
     const spend = {
       organizationId,
       projectId: call.projectId,
-      requestKey,
-      spendModel,
-      virtualKeyId,
+      ...named,
       holdId: hold.id,
       beforeRecord: (priceUsd: number) => hold.finish({ priceUsd }),
     };
@@ -348,7 +348,7 @@ export class InstantEvalJudgeService {
     } catch (error) {
       if (error instanceof InstantEvalJudgeStoppedError) {
         const { organizationId, projectId, spendModel, holdId, beforeRecord, billedAs } = spend;
-        const { virtualKeyId } = spend;
+        const { virtualKeyId, onlineEvaluation } = spend;
         const { inputTokens, outputTokens, costNanoUsd } = error;
         let priceUsd: number;
         try {
@@ -363,6 +363,7 @@ export class InstantEvalJudgeService {
             spendModel,
             billedAs,
             virtualKeyId,
+            onlineEvaluation,
           });
         } catch (recordError) {
           this.logger.error(
@@ -402,6 +403,7 @@ export class InstantEvalJudgeService {
     requests,
     billedAs,
     virtualKeyId,
+    onlineEvaluation,
   }: InstantEvalJudgeSpendTarget & {
     inputTokens: number;
     /** What the answer reported; kept on the fact, never priced here. */
@@ -433,6 +435,7 @@ export class InstantEvalJudgeService {
         ...fact,
         ...(billedAs ? { billedAs } : {}),
         ...(virtualKeyId ? { virtualKeyId } : {}),
+        ...(onlineEvaluation ? { onlineEvaluation } : {}),
       },
     });
     return priceUsd;
@@ -448,6 +451,7 @@ export class InstantEvalJudgeService {
     projectId,
     requestId,
     inputTokens,
+    outputTokens,
     costNanoUsd,
     routedInputTokens,
     requests,
@@ -461,6 +465,7 @@ export class InstantEvalJudgeService {
       projectId,
       requestId,
       inputTokens,
+      outputTokens,
       occurredAt,
       requests,
       runId,

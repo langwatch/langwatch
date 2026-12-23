@@ -39,6 +39,8 @@ export type MeteredCall = Readonly<{
   modelProviderId: string;
   /** What asked for the call, kept in the request id for reading the ledger. */
   featureKey: string;
+  /** The online evaluation the call is made for (ADR-275). */
+  onlineEvaluation?: GatewayProviderUsage["onlineEvaluation"];
 }>;
 
 export class ModelProviderUsageMeteringService {
@@ -171,6 +173,7 @@ export class ModelProviderUsageMeteringService {
       usage: quantities,
       durationMs: performance.now() - startedAt,
       occurredAt: nowInstant().epochMilliseconds,
+      ...(call.onlineEvaluation ? { onlineEvaluation: call.onlineEvaluation } : {}),
     };
     try {
       const { status } = await this.spend.recordProviderUsage(entry);
