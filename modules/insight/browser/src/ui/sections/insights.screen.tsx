@@ -1,8 +1,8 @@
 /**
- * The Insights inbox, one person's own. What they read is timeline-shaped, what they act on is
- * inbox-shaped: a few insights, judged good or bad, that drop to Stale once they stop being
- * true and to Archived once marked done. Nobody else reads them; Copy is how one is shared.
- * @see modules/insight/specs/insight-inbox.feature
+ * The Insights inbox: a few insights, judged good or bad, that drop to Stale once they stop being
+ * true and to Archived once marked done. Mine are the person's own, shared only by Copy; Team is
+ * the project's, read by every member, with each member's done and postponed their own.
+ * @see modules/insight/specs/insight-inbox.feature and insight-team-feed.feature
  */
 
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
@@ -26,43 +26,109 @@ import {
 import { Inbox } from "lucide-react";
 import { useState } from "react";
 
+import { AgentActionsMenu } from "../../behavior/lent-peers.tsx";
+import { useDailyRunNotices } from "../../behavior/use-daily-run-notices.ts";
 import { useInsightActions, useMarkShownSeen } from "../../behavior/use-insight-actions.ts";
 import { useInsightInbox } from "../../behavior/use-insight-inbox.ts";
+import { useInsightTeamReactions } from "../../behavior/use-insight-team-reactions.ts";
+import {
+  INSIGHT_AGENT_DOCS_URL,
+  insightAgentDirections,
+} from "../../model/insight-agent-directions.ts";
 import { useInsightHost } from "../../model/insight-host.ts";
+import { type InsightFeed, insightFeedOf } from "../../model/insight-team-feed.ts";
+import { DailyRunNotices } from "../blocks/daily-run-notices.tsx";
 import { type FolderCount, FolderRail } from "../blocks/folder-rail.tsx";
+import { InsightFeedSwitch } from "../blocks/insight-feed-switch.tsx";
 import { type InsightDensity, InsightRow } from "../blocks/insight-row.tsx";
 import { InsightBoardTrail } from "./insight-board-trail.tsx";
 import { InsightEvidence } from "./insight-evidence.tsx";
+import { InsightFeedCard } from "./insight-feed-card.tsx";
 
 const HINT = "Langy's brief: a few things worth acting on, kept fresh, never a feed.";
-const ONLY_YOU = "Only you see your insights.";
+const WHO_READS: Record<InsightFeed, string> = {
+  mine: "Only you see your insights.",
+  team: "Everyone on the project's team sees these insights. Done and postponed stay yours.",
+};
+const NO_TEAM_INSIGHTS = "No team insights yet. They come from this project's team schedule.";
 
 const EMPTY_FOLDER_COPY: Record<InsightFolder, string> = {
   inbox: "Inbox zero. Langy files only what deserves attention.",
+  postponed: "Nothing postponed. Postpone moves an insight here until the day you pick.",
   stale: "Nothing stale. Everything here is either fresh or done.",
   archived: "Nothing archived yet. Mark done moves insights here.",
 };
 
-function folderOf(value: string | undefined): InsightFolder {
-  return INSIGHT_FOLDERS.find((folder) => folder === value) ?? "inbox";
+/** Postponed is a folder only while actions are on; an old link to it opens the Inbox. */
+function folderOf({
+  value,
+  actionsOn,
+}: {
+  value: string | undefined;
+  actionsOn: boolean;
+}): InsightFolder {
+  const folder = INSIGHT_FOLDERS.find((candidate) => candidate === value) ?? "inbox";
+  return folder === "postponed" && !actionsOn ? "inbox" : folder;
+}
+
+/** Where this LangWatch answers, which is where an outside agent calls it too. */
+function apiEndpoint(): string {
+  return typeof window === "undefined" ? "" : window.location.origin;
 }
 
 export default function InsightsScreen() {
   const host = useInsightHost();
-  const reading = useInsightInbox();
-  const [folder, setFolder] = useState<InsightFolder>(() => folderOf(host.query().folder));
+  const notices = useDailyRunNotices();
+  const actionsOn = host.isActionsEnabled() === true;
+  // The address holds the feed and the folder, so a link here and the back button move both.
+  const asked = host.query();
+  const folder = folderOf({ value: asked.folder, actionsOn });
+  // A team insight is a feed card (ADR-006 decision 5), so the Team feed comes with the cards.
+  // A personal project has none, whatever the address asks for.
+  const hasTeamFeed = actionsOn && host.project()?.isPersonal !== true;
+  const feed: InsightFeed = hasTeamFeed ? insightFeedOf(asked.feed) : "mine";
+  const reading = useInsightInbox({ feed });
+  // Held by the page, not the folder view, which a feed change or a failed read remounts.
+  const shown = reading.error ? undefined : reading.inbox?.[folder];
+  useMarkShownSeen({
+    projectId: reading.project?.id ?? "",
+    insightIds: (shown ?? []).filter(isUnseen).map((entry) => entry.id),
+  });
   const [density, setDensity] = useState<InsightDensity>("expanded");
 
-  const selectFolder = (next: InsightFolder) => {
-    setFolder(next);
-    host.setQuery({ folder: next === "inbox" ? undefined : next });
-  };
+  const address = (next: { feed: InsightFeed; folder: InsightFolder }) =>
+    host.setQuery({
+      feed: next.feed === "team" ? "team" : undefined,
+      folder: next.folder === "inbox" ? undefined : next.folder,
+    });
+  const selectFolder = (next: InsightFolder) => address({ feed, folder: next });
+  const selectFeed = (next: InsightFeed) => address({ feed: next, folder });
 
   return (
     <>
       <PageLayout.Header>
         <PageLayout.Heading>Insights</PageLayout.Heading>
         <Spacer />
+        {actionsOn && reading.project && (
+          <AgentActionsMenu
+            triggerLabel="For your agent"
+            langy={null}
+            copy={{
+              prompt: insightAgentDirections({
+                endpoint: apiEndpoint(),
+                projectId: reading.project.id,
+              }),
+              label: "Copy directions for your agent",
+              hint: "Your agent reads your insights over the API or MCP, with your own API key.",
+              copiedTitle: "Directions copied. Paste them to your agent.",
+            }}
+            docs={{
+              href: INSIGHT_AGENT_DOCS_URL,
+              label: "Read the MCP docs",
+              hint: "Connect your agent to the LangWatch MCP server.",
+            }}
+          />
+        )}
         <SegmentedControl
           size="xs"
           aria-label="Density"
@@ -80,11 +146,20 @@ export default function InsightsScreen() {
             {HINT}
           </Text>
           <Text textStyle="caption" color="fg.subtle">
-            {ONLY_YOU}
+            {WHO_READS[feed]}
           </Text>
         </VStack>
+        {/* Over the list and the empty state alike: a run that failed filed nothing to list. */}
+        {/* They name the reader's own runs, so the Team feed goes without them. */}
+        {feed === "mine" && folder === "inbox" && <DailyRunNotices notices={notices} />}
+        {/* Outside the keyed body, so loading, day zero and a feed change never remount it. */}
+        {hasTeamFeed && reading.unavailable !== "aggregate" && (
+          <InsightFeedSwitch feed={feed} onSelect={selectFeed} />
+        )}
         <InboxBody
+          key={feed}
           reading={reading}
+          feed={feed}
           folder={folder}
           density={density}
           onSelectFolder={selectFolder}
@@ -96,11 +171,13 @@ export default function InsightsScreen() {
 
 function InboxBody({
   reading,
+  feed,
   folder,
   density,
   onSelectFolder,
 }: {
   reading: ReturnType<typeof useInsightInbox>;
+  feed: InsightFeed;
   folder: InsightFolder;
   density: InsightDensity;
   onSelectFolder: (folder: InsightFolder) => void;
@@ -108,6 +185,7 @@ function InboxBody({
   const host = useInsightHost();
   // Where Dashboards answers not-found, pointing at a board would dead-end.
   const dashboardsOpen = host.isDashboardsEnabled() === true;
+  const actionsOn = host.isActionsEnabled() === true;
   if (reading.error) {
     return (
       <VStack align="start" gap={2} paddingY={6}>
@@ -133,7 +211,10 @@ function InboxBody({
   if (!reading.inbox || !reading.project) return <InboxSkeleton />;
   const { inbox } = reading;
   const project = reading.project;
-  if (inbox.inbox.length + inbox.stale.length + inbox.archived.length === 0) {
+  const total =
+    inbox.inbox.length + inbox.postponed.length + inbox.stale.length + inbox.archived.length;
+  // Day zero is the reader's own; an empty Team feed keeps its folders and names its source.
+  if (total === 0 && feed === "mine") {
     return (
       <NoDataInfoBlock
         title="Langy writes your brief here"
@@ -162,8 +243,10 @@ function InboxBody({
       inbox={inbox}
       projectId={project.id}
       now={reading.now}
+      feed={feed}
       folder={folder}
       density={density}
+      actionsOn={actionsOn}
       onSelectFolder={onSelectFolder}
     />
   );
@@ -173,15 +256,20 @@ function FolderView({
   inbox,
   projectId,
   now,
+  feed,
   folder,
   density,
+  actionsOn,
   onSelectFolder,
 }: {
   inbox: InsightInbox;
   projectId: string;
   now: number;
+  feed: InsightFeed;
   folder: InsightFolder;
   density: InsightDensity;
+  /** `release_insight_actions`: feed cards and the Postponed folder; off, rows as before. */
+  actionsOn: boolean;
   onSelectFolder: (folder: InsightFolder) => void;
 }) {
   const host = useInsightHost();
@@ -191,21 +279,34 @@ function FolderView({
     () => new Set([...inbox.inbox, ...inbox.stale].filter(isUnseen).map((entry) => entry.id)),
   );
   const shown = inbox[folder];
-  useMarkShownSeen({ projectId, insightIds: shown.filter(isUnseen).map((entry) => entry.id) });
+  const actedCounts = useInsightTeamReactions({
+    projectId,
+    insightIds: shown.map((entry) => entry.id),
+    enabled: feed === "team",
+  });
+  const total =
+    inbox.inbox.length + inbox.postponed.length + inbox.stale.length + inbox.archived.length;
+  const emptyCopy = feed === "team" && total === 0 ? NO_TEAM_INSIGHTS : EMPTY_FOLDER_COPY[folder];
 
   const counts: Record<InsightFolder, FolderCount> = {
     inbox: { count: inbox.inbox.length, hot: inbox.unseen.length > 0 },
+    postponed: { count: inbox.postponed.length, hot: false },
     stale: { count: inbox.stale.length, hot: false },
     archived: { count: inbox.archived.length, hot: false },
   };
 
   return (
     <HStack align="flex-start" gap={6} width="full">
-      <FolderRail active={folder} counts={counts} onSelect={onSelectFolder} />
+      <FolderRail
+        active={folder}
+        counts={counts}
+        showPostponed={actionsOn}
+        onSelect={onSelectFolder}
+      />
       <Box flex={1} minWidth={0}>
         {shown.length === 0 ? (
           <Text paddingX={4} paddingY={14} textAlign="center" textStyle="bodySm" color="fg.subtle">
-            {EMPTY_FOLDER_COPY[folder]}
+            {emptyCopy}
           </Text>
         ) : (
           <VStack
@@ -217,30 +318,60 @@ function FolderView({
             borderColor="border"
             background="bg.panel"
           >
-            {shown.map((entry) => (
-              <InsightRow
-                key={entry.id}
-                entry={entry}
-                folder={folder}
-                density={density}
-                unread={unreadThisVisit.has(entry.id)}
-                now={now}
-                boardTrail={entry.board ? <InsightBoardTrail board={entry.board} /> : void 0}
-                evidence={<InsightEvidence entry={entry} />}
-                actions={{
-                  onDone: () => actions.markDone(entry.id),
-                  onKeep: () => actions.keep(entry.id),
-                  onRestore: () => actions.restore(entry.id),
-                  onChat: () =>
-                    host.askLangy({ draft: `Follow up on the insight "${entry.title}": ` }),
-                  onCopy: () => void actions.copy(entry),
-                  onNotUseful: () =>
-                    host.askLangy({
-                      draft: `The insight "${entry.title}" isn't useful because `,
-                    }),
-                }}
-              />
-            ))}
+            {shown.map((entry) => {
+              const shared = {
+                onDone: () => actions.markDone(entry.id),
+                onKeep: () => actions.keep(entry.id),
+                onRestore: () => actions.restore(entry.id),
+                onChat: () =>
+                  host.askLangy({ draft: `Follow up on the insight "${entry.title}": ` }),
+                onCopy: () => void actions.copy(entry),
+                onNotUseful: () =>
+                  host.askLangy({ draft: `The insight "${entry.title}" isn't useful because ` }),
+              };
+              return actionsOn ? (
+                <InsightFeedCard
+                  key={entry.id}
+                  projectId={projectId}
+                  entry={entry}
+                  folder={folder}
+                  density={density}
+                  unread={unreadThisVisit.has(entry.id)}
+                  now={now}
+                  evidence={<InsightEvidence entry={entry} />}
+                  actedCount={actedCounts.get(entry.id)}
+                  actions={{
+                    ...shared,
+                    onDismiss: (action) =>
+                      actions.dismiss({ insightId: entry.id, actionId: action.id }),
+                    onPostpone: (days) => actions.postpone({ insightId: entry.id, days }),
+                    onCopyDirections: () =>
+                      void actions.copyForAgent({
+                        what: "directions",
+                        text: insightAgentDirections({
+                          endpoint: apiEndpoint(),
+                          projectId,
+                          insightId: entry.id,
+                          audience: entry.audience,
+                        }),
+                      }),
+                    onCopyId: () => void actions.copyForAgent({ what: "id", text: entry.id }),
+                  }}
+                />
+              ) : (
+                <InsightRow
+                  key={entry.id}
+                  entry={entry}
+                  folder={folder}
+                  density={density}
+                  unread={unreadThisVisit.has(entry.id)}
+                  now={now}
+                  boardTrail={entry.board ? <InsightBoardTrail board={entry.board} /> : void 0}
+                  evidence={<InsightEvidence entry={entry} />}
+                  actions={shared}
+                />
+              );
+            })}
           </VStack>
         )}
       </Box>

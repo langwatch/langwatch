@@ -95,11 +95,19 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
 
   @unit
   Scenario: An OpenAI or Azure judge that cannot stop reasoning answers JSON of the verdict's schema
-    Given a judge model on OpenAI or Azure whose catalogue entry takes a reasoning effort but not effort none
+    Given a judge model on OpenAI, on Azure or named as OpenAI's on a custom endpoint, whose catalogue entry takes a reasoning effort but not effort none
     When the evaluation module asks for a verdict
     Then the call carries the verdict's JSON schema as its response format and no tool
     And the answer is the verdict parsed by the schema, with its usage and cost
     And an answer the schema rejects is refused as ai_call_failed, not retryable, and still names no value
+
+  @unit
+  Scenario: A judge whose deployment name hides a reasoning model still answers
+    Given a judge model on a deployment or alias the customer named, which the catalogue does not know
+    When the provider refuses the verdict tool because the model reasons
+    Then the call is sent once more with the verdict's JSON schema as its response format and no tool
+    And the verdict carries the usage and cost of the call that answered; the refused one used no tokens
+    And any other refusal is not asked again
 
   @unit
   Scenario: An answer that is cut short or filtered is not asked for again
@@ -122,17 +130,17 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
 
   @unit
   Scenario: A deterministic judge call on a Bedrock or Azure id reads the catalogue entry of the model it serves
-    Given a judge model named by a Bedrock inference profile or an Azure deployment of a catalogued model
+    Given a judge model named by a Bedrock inference profile, an Azure deployment or a custom endpoint after a catalogued model
     When a caller asks for a deterministic verdict
     Then the model call carries temperature 0 when that model's entry lists temperature
     And carries none when the entry does not list it
 
   @unit
   Scenario: An OpenAI or Azure judge on a reasoning model turns reasoning off for the verdict tool
-    Given a judge model on OpenAI or Azure whose catalogue entry says reasoning can be turned off
+    Given a judge model on OpenAI, on Azure or named as OpenAI's on a custom endpoint, whose catalogue entry says reasoning can be turned off
     When the evaluation module asks for a verdict
     Then the chat completions call carries reasoning effort none, since those models refuse function tools with any other effort
-    And a model without that reasoning entry, or one on Bedrock, carries no reasoning effort
+    And a model without that reasoning entry, one on Bedrock or a gpt-oss model, carries no reasoning effort
     And an OpenAI judge asking for prompt caching still sends its prompt cache key
 
   @unit

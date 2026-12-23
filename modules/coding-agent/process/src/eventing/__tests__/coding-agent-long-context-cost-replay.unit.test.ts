@@ -12,6 +12,7 @@ import {
   durableFoldStoreOf,
   type ProjectionStoreContext,
 } from "@langwatch/eventing";
+import { llmModels } from "@langwatch/model-provider-contract";
 import { memoryRedisDouble } from "@langwatch/test-harness/client-doubles/redis";
 import { describe, expect, it } from "vitest";
 
@@ -34,15 +35,18 @@ const context: ProjectionStoreContext = {
 };
 const replayContext: ProjectionStoreContext = { ...context, isReplay: true };
 
-/**
- * Long-context rates: 2,000 in x $0.5/M, 1,000 out x $2.5/M, 140,000 cache reads x $0.05/M
- * and 8,000 hour-long writes x $1/M.
- */
-const LONG_CONTEXT_COST_USD = 0.0185;
+const HAIKU = llmModels.models["anthropic/claude-haiku-5-5"]!.pricing;
+const LONG = HAIKU.tiers![0]!;
+/** 2,000 in, 1,000 out, 140,000 cache reads and 8,000 hour-long writes at long-context rates. */
+const LONG_CONTEXT_COST_USD =
+  2_000 * LONG.inputCostPerToken! +
+  1_000 * LONG.outputCostPerToken! +
+  140_000 * LONG.inputCacheReadPerToken! +
+  8_000 * LONG.inputCacheWrite1hPerToken!;
 /** What the flat base rates stored for the same call before tiers existed. */
 const FLAT_RATE_COST_USD = 0.0037;
-/** 1,000 in x $0.1/M + 100 out x $0.5/M: a short call stays at the base rates. */
-const SHORT_CALL_COST_USD = 0.00015;
+/** 1,000 in and 100 out: a short call stays at the base rates. */
+const SHORT_CALL_COST_USD = 1_000 * HAIKU.inputCostPerToken + 100 * HAIKU.outputCostPerToken;
 
 function haikuCall({
   spanId,

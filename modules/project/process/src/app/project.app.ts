@@ -29,6 +29,7 @@ import {
   type ProjectIdentity,
   type ProjectLegacyKey,
   type ProjectLegacyKeyStatus,
+  type ProjectPersonalPrivacy,
   type ProjectWithTeam,
   type PaginatedProjects,
   type TraceDestinationDecision,
@@ -54,6 +55,7 @@ import type { Instant } from "@langwatch/time";
 import type { ProjectRepositories } from "../repositories/project.repositories.ts";
 import type { ProjectRepository } from "../repositories/project.repository.ts";
 import { AggregateProjectService } from "../services/aggregate-project.service.ts";
+import { PersonalProjectPrivacyService } from "../services/personal-project-privacy.service.ts";
 import { PersonalProjectService } from "../services/personal-project.service.ts";
 import {
   ProjectCreatedNoticeService,
@@ -148,6 +150,7 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
   readonly #dataPrivacy: DataPrivacyApi;
   readonly #organizations: Pick<OrganizationApi, "isMember" | "getMember">;
   readonly #personalProjects: PersonalProjectService;
+  readonly #personalPrivacy: PersonalProjectPrivacyService;
   readonly #aggregates: AggregateProjectService;
   /** Governance's aggregate reads (M8487-RULE-OWNER); held as `auth.app.ts` holds its own. */
   readonly #aggregateReads: ProjectRepository;
@@ -199,6 +202,10 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     this.#personalProjects = personalProjects;
     this.#aggregates = aggregates;
     this.#aggregateReads = aggregateReads;
+    this.#personalPrivacy = PersonalProjectPrivacyService.create({
+      projects: aggregateReads,
+      authorization,
+    });
   }
 
   static create({
@@ -648,6 +655,15 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     by: Readonly<{ id: string }>;
   }): Promise<AggregateMemberCandidate[]> {
     return this.#aggregates.candidateMembers(input);
+  }
+
+  personalPrivacy(input: {
+    organizationId: string;
+    projectId?: string | undefined;
+    projectSlug?: string | undefined;
+    by: Readonly<{ id: string }>;
+  }): Promise<ProjectPersonalPrivacy> {
+    return this.#personalPrivacy.describe(input);
   }
 
   findAggregate(input: { aggregateProjectId: string }): Promise<StoredAggregateProject[]> {

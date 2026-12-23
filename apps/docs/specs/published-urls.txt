@@ -9,8 +9,11 @@
 /agent-testing/best-practices/running-and-ci
 /agent-testing/best-practices/test-data
 /agent-testing/best-practices/writing-scenarios
+/agent-testing/build-a-scenario-suite
+/agent-testing/check-the-world
 /agent-testing/compare-agents
 /agent-testing/connect-your-agent
+/agent-testing/designing-a-suite
 /agent-testing/environments
 /agent-testing/evaluators
 /agent-testing/linking-your-traces

@@ -9,6 +9,7 @@ import type { AutomationSettlementLedgerRepository } from "../../../repositories
 import type { AutomationSettlementTraceRepository } from "../../../repositories/automation-settlement-read.repository.ts";
 import type { AutomationClock } from "../../../repositories/automation.repositories.ts";
 import { isCustomerConfigurationRefusal } from "../../../rules/settlement-refusal.rules.ts";
+import type { AutomationHolds } from "../../../services/automation-owner-hold.service.ts";
 import type { AutomationProjectDirectory } from "../../../services/automation.service.ts";
 import type { TriggerMonitorGateService } from "../../../services/trigger-monitor-gate.service.ts";
 import type { AutomationPersistActionService } from "../../runaway/services/persist-action.service.ts";
@@ -23,6 +24,8 @@ const CLAIM_RETRY_DELAYS_MS = [200, 500];
 
 type PersistenceComposition = {
   automation: AutomationSettlementLedgerRepository;
+  /** Whether the automation waits for its personal project's owner (ADR-272). */
+  holds: Pick<AutomationHolds, "isHeld">;
   projects: AutomationProjectDirectory;
   traces: AutomationSettlementTraceRepository;
   confirmation: AutomationSettlementMatchConfirmation;
@@ -96,6 +99,7 @@ export class TriggerSettlementPersistenceService {
         retryable: false,
       });
     }
+    if (await this.composition.holds.isHeld(trigger)) return;
 
     const page: PersistPage = {
       projectId: input.projectId,

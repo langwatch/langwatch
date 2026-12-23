@@ -5,7 +5,7 @@ from typing import Optional
 import litellm
 from fastapi import HTTPException
 
-from langevals_topic_clustering.refusals import causes, is_missing_key
+from langevals_topic_clustering.refusals import causes, is_endpoint_refusal, is_missing_key
 
 
 def configured_model(litellm_params: dict, deployment_name: Optional[str]) -> str:
@@ -37,6 +37,14 @@ def customer_failure(error: Exception) -> Optional[HTTPException]:
             detail={
                 "code": "model_provider_key_missing",
                 "message": "The model provider has no API key configured.",
+            },
+        )
+    if is_endpoint_refusal(error):
+        return HTTPException(
+            status_code=422,
+            detail={
+                "code": "model_provider_endpoint_refused",
+                "message": "The model provider's endpoint is not allowed by this instance's outbound policy.",
             },
         )
     for cause in causes(error):

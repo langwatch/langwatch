@@ -14,7 +14,7 @@ import {
   VStack,
 } from "@langwatch/design-system/primitives";
 import type { ScopeTriadEntry } from "@langwatch/design-system/scope-chip-picker";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   type Control,
   type UseFormRegister,
@@ -25,6 +25,7 @@ import {
 
 import { authzApi } from "../../behavior/authz-api.ts";
 import { useAuthzHost } from "../../model/authz-host.ts";
+import { withheldResources } from "../../model/role-permissions.ts";
 import { RoleEffectPreview } from "../blocks/role-effect-preview.tsx";
 import { RolePermissionComposer } from "../blocks/role-permission-composer.tsx";
 
@@ -74,7 +75,12 @@ export function RoleDialog(props: RoleDialogProps) {
           : void 0
       }
     >
-      <RoleFormBody organizationId={props.organizationId} {...form} />
+      <RoleFormBody
+        open={props.open}
+        organizationId={props.organizationId}
+        editing={props.editing}
+        {...form}
+      />
     </Dialog>
   );
 }
@@ -178,7 +184,9 @@ function useRoleMutations({
 }
 
 function RoleFormBody({
+  open,
   organizationId,
+  editing,
   attempted,
   searchRef,
   control,
@@ -188,12 +196,26 @@ function RoleFormBody({
   setPreviewScope,
   setPermissions,
   submit,
-}: { organizationId: string } & ReturnType<typeof useRoleForm>) {
+}: Pick<RoleDialogProps, "open" | "organizationId" | "editing"> & ReturnType<typeof useRoleForm>) {
   const structure = useAuthzHost().organizationStructure();
+  // Withheld until the answer is in, and where it cannot be read: the server decides either way.
+  const viewing = authzApi.authz.arePersonalProjectsOpen.useQuery(
+    { organizationId },
+    { enabled: open },
+  );
+  const arePersonalProjectsOpen = viewing.data?.isOpen ?? false;
+  const withheld = useMemo(
+    () => withheldResources({ arePersonalProjectsOpen, stored: editing?.permissions ?? [] }),
+    [arePersonalProjectsOpen, editing],
+  );
 
   return (
     <form id={ROLE_FORM_ID} onSubmit={submit}>
-      <Grid templateColumns={{ base: "1fr", lg: "1.4fr 1fr" }} gap={8} alignItems="start">
+      <Grid
+        templateColumns={{ base: "minmax(0, 1fr)", lg: "1.4fr 1fr" }}
+        gap={8}
+        alignItems="start"
+      >
         <VStack align="stretch" gap={5}>
           <RoleIdentityFields register={register} control={control} />
 
@@ -216,6 +238,7 @@ function RoleFormBody({
             selected={permissions}
             onChange={setPermissions}
             searchRef={searchRef}
+            withheld={withheld}
           />
         </VStack>
 

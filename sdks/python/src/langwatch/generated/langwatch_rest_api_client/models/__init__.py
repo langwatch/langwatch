@@ -2739,6 +2739,58 @@ from .get_api_groups_response_200_data_item_bindings_item_scope_type import (
     GetApiGroupsResponse200DataItemBindingsItemScopeType,
 )
 from .get_api_groups_response_200_pagination import GetApiGroupsResponse200Pagination
+from .get_api_insights_by_id_reactions_response_200 import GetApiInsightsByIdReactionsResponse200
+from .get_api_insights_by_id_reactions_response_200_members_item import (
+    GetApiInsightsByIdReactionsResponse200MembersItem,
+)
+from .get_api_insights_by_id_reactions_response_200_members_item_action_kind_type_0 import (
+    GetApiInsightsByIdReactionsResponse200MembersItemActionKindType0,
+)
+from .get_api_insights_by_id_reactions_response_200_members_item_reaction_type_0 import (
+    GetApiInsightsByIdReactionsResponse200MembersItemReactionType0,
+)
+from .get_api_insights_by_id_response_200 import GetApiInsightsByIdResponse200
+from .get_api_insights_by_id_response_200_actions_item import GetApiInsightsByIdResponse200ActionsItem
+from .get_api_insights_by_id_response_200_audience import GetApiInsightsByIdResponse200Audience
+from .get_api_insights_by_id_response_200_board_type_0 import GetApiInsightsByIdResponse200BoardType0
+from .get_api_insights_by_id_response_200_board_type_0_widget_type_0 import (
+    GetApiInsightsByIdResponse200BoardType0WidgetType0,
+)
+from .get_api_insights_by_id_response_200_draft_type_0 import GetApiInsightsByIdResponse200DraftType0
+from .get_api_insights_by_id_response_200_filed_via import GetApiInsightsByIdResponse200FiledVia
+from .get_api_insights_by_id_response_200_replay_type_0 import GetApiInsightsByIdResponse200ReplayType0
+from .get_api_insights_by_id_response_200_replay_type_0_parameters import (
+    GetApiInsightsByIdResponse200ReplayType0Parameters,
+)
+from .get_api_insights_by_id_response_200_source_type_0 import GetApiInsightsByIdResponse200SourceType0
+from .get_api_insights_by_id_response_200_tone import GetApiInsightsByIdResponse200Tone
+from .get_api_insights_by_id_response_200_turn_source_type_0_type_0 import (
+    GetApiInsightsByIdResponse200TurnSourceType0Type0,
+)
+from .get_api_insights_by_id_response_200_turn_source_type_0_type_0_ref import (
+    GetApiInsightsByIdResponse200TurnSourceType0Type0Ref,
+)
+from .get_api_insights_response_200_item import GetApiInsightsResponse200Item
+from .get_api_insights_response_200_item_actions_item import GetApiInsightsResponse200ItemActionsItem
+from .get_api_insights_response_200_item_audience import GetApiInsightsResponse200ItemAudience
+from .get_api_insights_response_200_item_board_type_0 import GetApiInsightsResponse200ItemBoardType0
+from .get_api_insights_response_200_item_board_type_0_widget_type_0 import (
+    GetApiInsightsResponse200ItemBoardType0WidgetType0,
+)
+from .get_api_insights_response_200_item_draft_type_0 import GetApiInsightsResponse200ItemDraftType0
+from .get_api_insights_response_200_item_filed_via import GetApiInsightsResponse200ItemFiledVia
+from .get_api_insights_response_200_item_replay_type_0 import GetApiInsightsResponse200ItemReplayType0
+from .get_api_insights_response_200_item_replay_type_0_parameters import (
+    GetApiInsightsResponse200ItemReplayType0Parameters,
+)
+from .get_api_insights_response_200_item_source_type_0 import GetApiInsightsResponse200ItemSourceType0
+from .get_api_insights_response_200_item_tone import GetApiInsightsResponse200ItemTone
+from .get_api_insights_response_200_item_turn_source_type_0_type_0 import (
+    GetApiInsightsResponse200ItemTurnSourceType0Type0,
+)
+from .get_api_insights_response_200_item_turn_source_type_0_type_0_ref import (
+    GetApiInsightsResponse200ItemTurnSourceType0Type0Ref,
+)
 from .get_api_key_response_200 import GetApiKeyResponse200
 from .get_api_key_response_200_bindings_item import GetApiKeyResponse200BindingsItem
 from .get_api_key_response_200_bindings_item_role import GetApiKeyResponse200BindingsItemRole
@@ -3206,6 +3258,9 @@ from .get_api_simulation_runs_by_scenario_run_id_response_200 import GetApiSimul
 from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks import (
     GetApiSimulationRunsByScenarioRunIdResponse200Hooks,
 )
+from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks_calls_item import (
+    GetApiSimulationRunsByScenarioRunIdResponse200HooksCallsItem,
+)
 from .get_api_simulation_runs_by_scenario_run_id_response_200_hooks_setup import (
     GetApiSimulationRunsByScenarioRunIdResponse200HooksSetup,
 )
@@ -3264,6 +3319,9 @@ from .get_api_simulation_runs_by_scenario_run_id_response_404 import GetApiSimul
 from .get_api_simulation_runs_response_200 import GetApiSimulationRunsResponse200
 from .get_api_simulation_runs_response_200_runs_item import GetApiSimulationRunsResponse200RunsItem
 from .get_api_simulation_runs_response_200_runs_item_hooks import GetApiSimulationRunsResponse200RunsItemHooks
+from .get_api_simulation_runs_response_200_runs_item_hooks_calls_item import (
+    GetApiSimulationRunsResponse200RunsItemHooksCallsItem,
+)
 from .get_api_simulation_runs_response_200_runs_item_hooks_setup import (
     GetApiSimulationRunsResponse200RunsItemHooksSetup,
 )
@@ -9507,6 +9565,7 @@ from .post_api_scenario_events_body_type_7 import PostApiScenarioEventsBodyType7
 from .post_api_scenario_events_body_type_8 import PostApiScenarioEventsBodyType8
 from .post_api_scenario_events_body_type_9 import PostApiScenarioEventsBodyType9
 from .post_api_scenario_events_body_type_9_hooks import PostApiScenarioEventsBodyType9Hooks
+from .post_api_scenario_events_body_type_9_hooks_calls_item import PostApiScenarioEventsBodyType9HooksCallsItem
 from .post_api_scenario_events_body_type_9_hooks_setup import PostApiScenarioEventsBodyType9HooksSetup
 from .post_api_scenario_events_body_type_9_hooks_setup_returned import PostApiScenarioEventsBodyType9HooksSetupReturned
 from .post_api_scenario_events_body_type_9_hooks_setup_state import PostApiScenarioEventsBodyType9HooksSetupState
@@ -14006,6 +14065,36 @@ __all__ = (
     "GetApiGroupsResponse200DataItemBindingsItemRole",
     "GetApiGroupsResponse200DataItemBindingsItemScopeType",
     "GetApiGroupsResponse200Pagination",
+    "GetApiInsightsByIdReactionsResponse200",
+    "GetApiInsightsByIdReactionsResponse200MembersItem",
+    "GetApiInsightsByIdReactionsResponse200MembersItemActionKindType0",
+    "GetApiInsightsByIdReactionsResponse200MembersItemReactionType0",
+    "GetApiInsightsByIdResponse200",
+    "GetApiInsightsByIdResponse200ActionsItem",
+    "GetApiInsightsByIdResponse200Audience",
+    "GetApiInsightsByIdResponse200BoardType0",
+    "GetApiInsightsByIdResponse200BoardType0WidgetType0",
+    "GetApiInsightsByIdResponse200DraftType0",
+    "GetApiInsightsByIdResponse200FiledVia",
+    "GetApiInsightsByIdResponse200ReplayType0",
+    "GetApiInsightsByIdResponse200ReplayType0Parameters",
+    "GetApiInsightsByIdResponse200SourceType0",
+    "GetApiInsightsByIdResponse200Tone",
+    "GetApiInsightsByIdResponse200TurnSourceType0Type0",
+    "GetApiInsightsByIdResponse200TurnSourceType0Type0Ref",
+    "GetApiInsightsResponse200Item",
+    "GetApiInsightsResponse200ItemActionsItem",
+    "GetApiInsightsResponse200ItemAudience",
+    "GetApiInsightsResponse200ItemBoardType0",
+    "GetApiInsightsResponse200ItemBoardType0WidgetType0",
+    "GetApiInsightsResponse200ItemDraftType0",
+    "GetApiInsightsResponse200ItemFiledVia",
+    "GetApiInsightsResponse200ItemReplayType0",
+    "GetApiInsightsResponse200ItemReplayType0Parameters",
+    "GetApiInsightsResponse200ItemSourceType0",
+    "GetApiInsightsResponse200ItemTone",
+    "GetApiInsightsResponse200ItemTurnSourceType0Type0",
+    "GetApiInsightsResponse200ItemTurnSourceType0Type0Ref",
     "GetApiKeyResponse200",
     "GetApiKeyResponse200BindingsItem",
     "GetApiKeyResponse200BindingsItemRole",
@@ -14245,6 +14334,7 @@ __all__ = (
     "GetApiSimulationRunsBatchesListResponse200BatchesItem",
     "GetApiSimulationRunsByScenarioRunIdResponse200",
     "GetApiSimulationRunsByScenarioRunIdResponse200Hooks",
+    "GetApiSimulationRunsByScenarioRunIdResponse200HooksCallsItem",
     "GetApiSimulationRunsByScenarioRunIdResponse200HooksSetup",
     "GetApiSimulationRunsByScenarioRunIdResponse200HooksSetupReturned",
     "GetApiSimulationRunsByScenarioRunIdResponse200HooksSetupState",
@@ -14267,6 +14357,7 @@ __all__ = (
     "GetApiSimulationRunsResponse200",
     "GetApiSimulationRunsResponse200RunsItem",
     "GetApiSimulationRunsResponse200RunsItemHooks",
+    "GetApiSimulationRunsResponse200RunsItemHooksCallsItem",
     "GetApiSimulationRunsResponse200RunsItemHooksSetup",
     "GetApiSimulationRunsResponse200RunsItemHooksSetupReturned",
     "GetApiSimulationRunsResponse200RunsItemHooksSetupState",
@@ -17186,6 +17277,7 @@ __all__ = (
     "PostApiScenarioEventsBodyType8",
     "PostApiScenarioEventsBodyType9",
     "PostApiScenarioEventsBodyType9Hooks",
+    "PostApiScenarioEventsBodyType9HooksCallsItem",
     "PostApiScenarioEventsBodyType9HooksSetup",
     "PostApiScenarioEventsBodyType9HooksSetupReturned",
     "PostApiScenarioEventsBodyType9HooksSetupState",

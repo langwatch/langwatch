@@ -5,7 +5,9 @@
  */
 
 import { curatedBoardDefinitionById, templateWidgetId } from "@langwatch/analytics-catalogue";
+import type { DashboardWidgetQuery } from "@langwatch/analytics-contract/dashboard-widget-definition";
 import type { AuthzApi } from "@langwatch/authz-contract";
+import type { Board, DashboardHomeProduct } from "@langwatch/dashboard-contract";
 import { HandledError } from "@langwatch/handled-error";
 import type { InsightRunBoard, InsightRunSkipReason } from "@langwatch/insight-contract";
 import { isEmailUnconfigured, type NotificationService } from "@langwatch/notification-contract";
@@ -23,14 +25,22 @@ const LANGY_ASK_PERMISSION = "langy:create";
 
 type Viewer = Readonly<{ userId: string }>;
 
+/** A widget's stored query as a run needs it: the statement and what it is run with. */
+export type RunWidgetQuery = Readonly<
+  Pick<DashboardWidgetQuery, "sql" | "parameters" | "sources" | "projects">
+>;
+
 type RunBoardWidget = Readonly<{
   id: string;
   name: string;
-  definition: Readonly<{ queries: readonly { sql: string }[] }>;
+  definition: Readonly<{ queries: readonly RunWidgetQuery[] }>;
   dashboardId: string | null;
   gridColumn: number;
   gridRow: number;
 }>;
+
+/** What decides where a stored board's widgets read. */
+type BoardSource = Pick<Board, "homeProduct" | "dataFrom">;
 
 /**
  * The dashboard module's two reads a run makes. Each names the board and the person, so the
@@ -42,7 +52,7 @@ type RunBoardReader = {
     projectId: string;
     dashboardId: string;
     viewer: Viewer;
-  }): Promise<{ id: string; name: string }>;
+  }): Promise<Pick<Board, "id" | "name"> & BoardSource>;
   listDashboardWidgets(input: {
     projectId: string;
     dashboardId: string;
@@ -50,15 +60,25 @@ type RunBoardReader = {
   }): Promise<readonly RunBoardWidget[]>;
 };
 
-export type RunGateResult =
+type BoardRead =
   | Readonly<{
       ok: true;
       /** The board as it is now, its name as a pointer keeps it. */
       board: { id: string; name: string };
       /** The widgets on it, in reading order, each with its stored queries. Never empty. */
-      widgets: readonly { id: string; name: string; queries: readonly string[] }[];
+      widgets: readonly { id: string; name: string; queries: readonly RunWidgetQuery[] }[];
+      /** Whether the board reads the run's project alone; false whenever that is not certain. */
+      readsOwnProjectOnly: boolean;
     }>
   | Readonly<{ ok: false; reason: InsightRunSkipReason }>;
+
+export type RunGateResult =
+  | (Extract<BoardRead, { ok: true }> &
+      Readonly<{
+        /** Whether the project ever took a trace: one that never did is not set up yet. */
+        hasReceivedTraces: boolean;
+      }>)
+  | Extract<BoardRead, { ok: false }>;
 
 type InsightRunGateMembers = Readonly<{
   rollout: Pick<InsightRolloutService, "isEnabled">;
@@ -81,7 +101,7 @@ const BOARD_REFUSALS: Readonly<Record<string, InsightRunSkipReason>> = {
   custom_chart_playground_not_enabled: "board_unreadable",
 };
 
-function skipped(reason: InsightRunSkipReason): RunGateResult {
+function skipped(reason: InsightRunSkipReason): Extract<BoardRead, { ok: false }> {
   return { ok: false, reason };
 }
 
@@ -89,24 +109,51 @@ function inReadingOrder(a: RunBoardWidget, b: RunBoardWidget): number {
   return a.gridRow - b.gridRow || a.gridColumn - b.gridColumn || a.id.localeCompare(b.id);
 }
 
+/** The homes whose boards read the project they are open in until a Data from is picked. */
+const OWN_PROJECT_HOMES: readonly DashboardHomeProduct[] = ["llm-ops", "me"];
+
+/**
+ * Whether a stored board reads `projectId` alone, as its screen decides it: the Data from picked,
+ * else its home's default. Any source but that very project may read others.
+ * @see modules/analytics/browser/src/features/dashboards/model/board-data-from.ts
+ */
+function boardReadsOnly({
+  projectId,
+  board: { homeProduct, dataFrom },
+}: {
+  projectId: string;
+  board: BoardSource;
+}): boolean {
+  if (!dataFrom) return OWN_PROJECT_HOMES.includes(homeProduct);
+  return dataFrom.kind === "project" && dataFrom.projectId === projectId;
+}
+
 /** The board and its widgets in reading order, each with its queries; a bare board is skipped. */
 function readBoardWith({
   board,
   onBoard,
+  readsOwnProjectOnly,
 }: {
   board: { id: string; name: string };
   onBoard: readonly RunBoardWidget[];
-}): RunGateResult {
+  readsOwnProjectOnly: boolean;
+}): BoardRead {
   const widgets = onBoard.toSorted(inReadingOrder).map(({ id, name, definition }) => ({
     id,
     name: pointerName({ name, fallback: id }),
-    queries: definition.queries.map((query) => query.sql),
+    queries: definition.queries.map(({ sql, parameters, sources, projects }) => ({
+      sql,
+      parameters,
+      sources,
+      projects,
+    })),
   }));
   if (widgets.length === 0) return skipped("board_empty");
   return {
     ok: true,
     board: { id: board.id, name: pointerName({ name: board.name, fallback: board.id }) },
     widgets,
+    readsOwnProjectOnly,
   };
 }
 
@@ -114,7 +161,7 @@ function readBoardWith({
  * A From LangWatch board, read from the catalogue. One no longer offered is unreadable, not
  * deleted: a renamed or retired template turns the schedule off only after the skipped days.
  */
-function templateBoardOf({ templateId }: { templateId: string }): RunGateResult {
+function templateBoardOf({ templateId }: { templateId: string }): BoardRead {
   const curated = curatedBoardDefinitionById(templateId);
   if (!curated) return skipped("board_unreadable");
   const onBoard = curated.widgets.map(({ key, name, definition, layout }) => ({
@@ -125,7 +172,12 @@ function templateBoardOf({ templateId }: { templateId: string }): RunGateResult 
     gridColumn: layout.gridColumn,
     gridRow: layout.gridRow,
   }));
-  return readBoardWith({ board: { id: templateId, name: curated.name }, onBoard });
+  return readBoardWith({
+    board: { id: templateId, name: curated.name },
+    onBoard,
+    // A template has no Data from: its screen reads the project it is open in.
+    readsOwnProjectOnly: true,
+  });
 }
 
 export class InsightRunGateService {
@@ -144,13 +196,18 @@ export class InsightRunGateService {
     userId: string;
     board: InsightRunBoard;
   }): Promise<RunGateResult> {
+    const project = await this.members.projects.findById(projectId);
+    if (!project || project.archivedAt !== null || isAggregateProjectKind(project.kind)) {
+      return skipped("project_unavailable");
+    }
     const refusal = await this.refusalOf({ projectId, userId });
     if (refusal) return skipped(refusal);
     try {
-      if (board.kind === "template") {
-        return await this.readTemplateBoard({ projectId, templateId: board.id });
-      }
-      return await this.readBoard({ projectId, dashboardId: board.id, viewer: { userId } });
+      const read =
+        board.kind === "template"
+          ? await this.readTemplateBoard({ projectId, templateId: board.id })
+          : await this.readBoard({ projectId, dashboardId: board.id, viewer: { userId } });
+      return read.ok ? { ...read, hasReceivedTraces: project.firstMessage } : read;
     } catch (error) {
       const reason = BOARD_REFUSALS[HandledError.isHandled(error) ? error.code : ""];
       if (!reason) throw error;
@@ -158,7 +215,7 @@ export class InsightRunGateService {
     }
   }
 
-  /** Why this person gets no run in this project now; undefined when they may have one. */
+  /** Why this person gets no run in a project that takes them; undefined when they may have one. */
   private async refusalOf({
     projectId,
     userId,
@@ -166,11 +223,7 @@ export class InsightRunGateService {
     projectId: string;
     userId: string;
   }): Promise<InsightRunSkipReason | undefined> {
-    const { rollout, projects, users, authz } = this.members;
-    const project = await projects.findById(projectId);
-    if (!project || project.archivedAt !== null || isAggregateProjectKind(project.kind)) {
-      return "project_unavailable";
-    }
+    const { rollout, users, authz } = this.members;
     if (!(await rollout.isEnabled({ projectId }))) return "flag_off";
     const user = await users.findById({ id: userId });
     if (!user) return "user_missing";
@@ -205,7 +258,7 @@ export class InsightRunGateService {
   }: {
     projectId: string;
     templateId: string;
-  }): Promise<RunGateResult> {
+  }): Promise<BoardRead> {
     await this.members.dashboards.assertDashboardWidgetsEnabled({ projectId });
     return templateBoardOf({ templateId });
   }
@@ -218,7 +271,7 @@ export class InsightRunGateService {
     projectId: string;
     dashboardId: string;
     viewer: Viewer;
-  }): Promise<RunGateResult> {
+  }): Promise<BoardRead> {
     const { dashboards } = this.members;
     const stored = await dashboards.getBoard({ projectId, dashboardId, viewer });
     // Asked by board: the dashboard module then reads an Organization board's own project.
@@ -230,6 +283,7 @@ export class InsightRunGateService {
     return readBoardWith({
       board: stored,
       onBoard: onBoard.filter((widget) => widget.dashboardId === stored.id),
+      readsOwnProjectOnly: boardReadsOnly({ projectId, board: stored }),
     });
   }
 }

@@ -12,16 +12,29 @@ Feature: The daily insights run before a wider rollout
 
     @unit
     Scenario: A run on a project with no new traces asks Langy nothing
-      Given a member with analytics:view, a board with widgets and a project that took no trace since the run's window began
+      Given a member with analytics:view, a board with widgets that work and a project that never took a trace
       When the run is carried out
       Then it is recorded as nothing with the reason no_new_traces
       And Langy is never called and no insight is filed
-      And the project was asked once for its newest trace since the window's start, leaving out Langy's
+      And the project was asked once for its newest trace since the window's start, leaving out the insight runs' own
 
     # A run's own turn is traced into the project as Langy's; it is no reason to read the board again.
     @unit
-    Scenario: A project whose only new traces are Langy's own asks Langy nothing
-      Given a member with analytics:view, a board with widgets and a project whose only new traces are Langy's turns
+    Scenario: A project whose only new traces are the insight runs' own asks Langy nothing
+      Given a member with analytics:view, a board with widgets and a project whose only new traces are its insight runs' turns
+      When the run is carried out
+      Then it is recorded as nothing with the reason no_new_traces
+      And Langy is never called
+
+    @unit
+    Scenario: A person's own chat with Langy counts as new traces
+      Given a project whose only new traces are a person's chat with Langy
+      When the run is carried out
+      Then Langy is asked to read the board
+
+    @unit
+    Scenario: When the runs' conversations cannot be read, all of Langy's traces are left out
+      Given a project whose only new traces are Langy's, and a failure to tell which conversations runs started
       When the run is carried out
       Then it is recorded as nothing with the reason no_new_traces
       And Langy is never called
@@ -48,6 +61,183 @@ Feature: The daily insights run before a wider rollout
       And a run where Langy found nothing still reads "nothing new"
 
   # ADR-220: the scheduled half of the door's email check on Run now; read per run, never cached.
+  # No model call: the run reads the board's stored queries itself, before it looks for new traces.
+  Rule: A run says what is broken on the board before Langy is asked
+
+    @unit
+    Scenario: A widget whose query is broken gets a card that says why
+      Given a board with a widget whose query fails for everyone until it is changed
+      When the run is carried out
+      Then one card is filed on that widget, in plain words: what is wrong and what to do
+      And it is filed too on a day with no new traces
+
+    @unit
+    Scenario: A board problem's card is its person's, not the team's
+      Given a person's daily run on a board with a broken widget
+      When the run files a card for it
+      Then the card is in that person's own inbox
+      And it is not in the project's team feed
+
+    @unit
+    Scenario: Only a broken query is a broken widget
+      Given a widget whose query is refused by a limit, a timeout, an outage or a missing permission
+      When the run checks the board
+      Then no card is filed for it
+      And a query that answers no rows files no card either
+
+    @unit
+    Scenario: A query refused for what its person may not see is no broken widget
+      Given a query refused for a view, a field or a wildcard that its person may not see, or for no reason that can be read
+      When the run checks the board
+      Then no card is filed for it
+      And a query that also uses something no widget may use still gets its card
+
+    @unit
+    Scenario: A board's only widget that lacks its data gets a card
+      Given a board with one widget, on a project whose only new traces are a person's chat with Langy
+      And the widget asks for a column that does not exist, shows only a missing attribute, or requires one in its filter
+      When the run is carried out
+      Then one card is filed on that widget and the run is recorded as filed
+
+    @unit
+    Scenario: An empty widget that reads an attribute no trace has gets a card
+      Given a project with new traces, and a widget whose every query ran and came back empty
+      And an attribute that no trace has had in the last 30 days is enough by itself to empty a query
+      When the run checks the board
+      Then one card is filed on that widget: which attribute is missing, and what to do
+      And it names at most three attributes
+
+    @unit
+    Scenario: An empty widget alone gets no card
+      Given a widget whose every query came back empty, and no missing attribute that explains it
+      When the run checks the board
+      Then no card is filed for it
+
+    @unit
+    Scenario: An empty widget is not asked about when it proves nothing
+      Given an empty widget on a project with no new traces
+      Or one with a query that failed, was not run or answered data
+      Or one that reads another project
+      When the run checks the board
+      Then its attributes are never asked about
+
+    @unit
+    Scenario: What counts as an empty widget
+      Given a query that answers no rows, or only times, zeros and blanks
+      Then it came back empty
+      And one that answers any other value did not
+
+    @unit
+    Scenario: A query the check cannot or must not run is left alone
+      Given a widget query that could call a judge model, and one that takes a value with no default
+      When the run checks the board
+      Then neither is run
+
+    @unit
+    Scenario: A query that fails with a default value is no broken widget
+      Given a widget query with a parameter, which the check runs with its default value
+      When it fails as it runs
+      Then no card is filed for it, since the widget may always pass another value
+      And one that fails for a reason no value can cause, such as an unknown column or a forbidden function, still gets its card
+      And a query with no parameters that fails as it runs still gets its card
+
+    @unit
+    Scenario: A query that is empty with a default value does not prove its widget empty
+      Given a widget whose every query came back empty, one of them run with a parameter's default value
+      When no missing attribute is enough by itself to empty that one
+      Then no card is filed for the widget, whatever its other queries lack
+      And when a missing attribute empties that one whatever value is passed, the widget still gets its card
+
+    @unit
+    Scenario: The check takes nothing from the limit Langy and members share
+      Given a board whose queries the check runs, some of them naming other projects
+      When the run checks the board
+      Then every query counts against the check's own per-minute limit, for the projects it names too
+      And no project's limit for Langy and members is touched, nor the value alert sweep's
+      And the check still runs when those limits are spent
+
+    @unit
+    Scenario: The check stops at its own query limit
+      Given a board whose second query is refused by the check's per-minute limit
+      When the run checks the board
+      Then no further query is run, and what was found before is filed
+
+    @unit
+    Scenario: Many broken widgets get one card
+      Given a board with more than three broken widgets and no open card for them
+      When the run checks the board
+      Then one card for the board names them, in place of a card each
+
+    @unit
+    Scenario: A project that stopped sending traces gets one card for the board
+      Given a board with eight widgets on a project that took traces before and none in the window
+      When the run is carried out
+      Then one card says that the project has no new traces
+      And the run is recorded as filed, and Langy is never called
+      And a project that never took a trace gets no such card
+      And a board with a widget that names another project gets no such card
+
+    @unit
+    Scenario: A board that reads other data is not judged by the run's own project
+      Given a board whose Data from is not the run's own project, or a Gateway or Governance board with none picked
+      When the run checks the board
+      Then no card says that an attribute is missing or that the project has no new traces
+      And a query that fails gets a card only when its own text is what is wrong
+      And a board that reads the run's own project alone is checked in full
+
+    @unit
+    Scenario: A board problem is not filed again while its card is open
+      Given the person's card for a board problem is open
+      When a later run finds the same problem
+      Then it files nothing for it
+      And a card filed after a late run's slot counts as open too
+      And once that card is done or expired, the problem is filed again by a later run
+
+    @unit
+    Scenario: A repeat of the same run files the same card
+      Given a run that filed a card for a board problem and is carried out again
+      Then the card has the same id and is counted once
+      And it is not filed again, even when the person has marked it done
+
+    @unit
+    Scenario: A repeat that finds other widgets broken files no problem twice
+      Given a run that filed a card each for three broken widgets, or one card for four
+      When it is carried out again and finds four broken, or three
+      Then it files a card only for the widget no card names yet, or nothing
+      And each card is counted once
+
+    @unit
+    Scenario: A run that was handed on files no board problem
+      Given a run whose schedule was handed to a newer run, or whose owner cannot be read
+      When it finds a problem with the board
+      Then it files nothing
+
+    @unit
+    Scenario: A board check that fails or takes too long never fails the run
+      Given a board check that fails, or whose query does not answer in time
+      When the run is carried out
+      Then the run goes on as it would have without it
+
+    @unit
+    Scenario: The board check's cards are counted however the run ends
+      Given a run whose board check filed a card
+      Then a run that finds nothing else is recorded as filed
+      And a run that fails or is skipped keeps its outcome and its reason
+      And each counts the card
+
+    @unit
+    Scenario: Langy is not told of the board check's cards
+      Given the person has an open card the board check filed
+      When Langy is asked
+      Then the brief names neither that card nor what the check found
+      And a finding that names the card renews nothing
+
+    @unit
+    Scenario: A run that filed a board problem never says nothing was filed
+      Given a run that filed a board problem and then failed or was skipped
+      When the member reads how it ended, on the board or in the inbox
+      Then it says how many it filed
+
   Rule: An organisation nobody in has confirmed an address costs no model call
 
     @integration
@@ -333,3 +523,127 @@ Feature: The daily insights run before a wider rollout
       Given a member turned a board's daily run off
       When they open the board
       Then the header shows the quiet switch and no notice
+
+  # A run that files nothing because it failed must not read as a quiet day.
+  Rule: A run that failed says why, on the board and in the inbox
+
+    @unit
+    Scenario: A run's limits keep their order: its wait, its lease, Langy's turn ceiling
+      Given a daily run's limits
+      Then it waits 25 minutes for Langy's turn and holds its outbox lease for 35
+      And Langy's own turn ceiling, 4 hours, outlasts both
+      And a run with no outcome 80 minutes after it started is lost
+
+    @unit
+    Scenario: An operator can change how long a run waits, never past its lease
+      Given INSIGHT_DAILY_RUN_TURN_TIMEOUT_MS is unset, blank or not a positive number
+      Then a run waits 25 minutes for Langy's turn
+      When it names a wait in milliseconds
+      Then a run waits that long, and never longer than 30 minutes
+
+    @unit
+    Scenario: A run that times out says it timed out
+      Given a run whose turn outlasted its wait of 25 minutes
+      When the member opens the board's Daily insights
+      Then the last run line reads "Timed out" with the time, "after 25 min", and that nothing was filed and the next run tries again
+
+    @unit
+    Scenario: A failed run names its cause on the board
+      Given a run that failed as needs_input, turn_failed, turn_stopped, bad_output, rate_limited or error
+      When the member opens the board's Daily insights
+      Then the last run line names that cause in plain words
+      And it never reads "nothing new", which is kept for a run that read the board and found nothing
+
+    @integration
+    Scenario: A run that never finished says so on the board
+      Given a run that started longer ago than a run may take and recorded no outcome
+      When the member reads the board's daily run
+      Then the read names the run as lost, with its id and its start, and no run in flight
+      And the last run line reads "Started" with its time, "never finished", and that nothing was filed
+
+    @integration
+    Scenario: A failed run shows in the Insights inbox
+      Given a board whose daily run is on and whose last run timed out yesterday
+      When the member opens Insights
+      Then a quiet notice over the inbox reads "Yesterday's daily run for Costs timed out. Nothing was filed; it runs again around 09:00 UTC."
+      And a board whose daily run is off shows no notice
+
+    @integration
+    Scenario: A failed run's notice goes once a later run succeeds
+      Given the inbox shows a notice for a board's failed run
+      When a later run on that board files or finds nothing new
+      Then the notice is gone
+
+    @unit
+    Scenario: Langy that cannot read the data files nothing and the run is failed, not quiet
+      Given an answer that says the data could not be read and ends with no card
+      When the run checks the answer
+      Then it is refused as bad_output and the run is recorded as failed
+      And an empty card still reads as nothing to report
+
+    @unit
+    Scenario: An empty answer from a run whose every query failed is refused
+      Given a run whose every query failed, as a failed call or as a result that holds the error
+      And its answer is a card with no findings
+      When the run checks the answer
+      Then it is refused as bad_output
+
+    @unit
+    Scenario: A widget's definition read does not stand in for its numbers
+      Given a run that read a widget's definition and whose every query failed
+      And its answer is a card with no findings
+      When the run checks the answer
+      Then it is refused as bad_output
+
+    @unit
+    Scenario: A failed query followed by one that ran leaves a quiet day quiet
+      Given a run whose first query failed and whose next one returned rows
+      And its answer is a card with no findings
+      When the run checks the answer
+      Then it is taken with nothing to report
+
+    @unit
+    Scenario: A shell call that ran several queries read the day when one of them ran
+      Given a run whose one shell call ran several queries, of which one failed and one returned rows
+      And its answer is a card with no findings
+      When the run checks the answer
+      Then it is taken with nothing to report
+
+    @unit
+    Scenario: An analytics query counts as a query
+      Given a run whose LangWatchQL query failed and which then ran an analytics query
+      And its answer is a card with no findings
+      When the run checks the answer
+      Then it is taken with nothing to report when the analytics query returned numbers
+      And it is refused as bad_output when the analytics query failed too
+
+    @unit
+    Scenario: Failed queries do not refuse an answer that holds a finding
+      Given a run whose every query failed and whose card holds a finding
+      When the run checks the answer
+      Then the finding is taken as any other
+
+    @unit
+    Scenario: A run whose every query failed is recorded as failed, not as nothing
+      Given Langy's turn settles with a card of no findings after its every query failed
+      When the run is carried out
+      Then no insight is filed
+      And the run is recorded as failed with the reason bad_output
+
+    @unit
+    Scenario: A quiet day whose queries ran is recorded as nothing
+      Given Langy's turn settles with a card of no findings after a query that ran
+      When the run is carried out
+      Then the run is recorded as nothing
+
+    @integration
+    Scenario: Langy that cannot read the data reports a failure, not a quiet day
+      Given a day on which every langwatch query fails with the same error
+      When the daily run reads the board
+      Then the answer names the error and ends with no card
+
+    @integration
+    Scenario: A live run ends filed or with nothing new, never failed
+      Given a stack that is up with a member and a board
+      When the operator task requests one run
+      Then the run ends filed or with nothing new, and the test names the outcome and reason when it did not

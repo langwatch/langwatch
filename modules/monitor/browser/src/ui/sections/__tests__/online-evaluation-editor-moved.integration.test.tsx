@@ -127,6 +127,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           listDecisionModelsForProject: { useQuery: () => answered([]) },
         } as never,
         instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } } as never,
+        traces: { getFieldNames: { useQuery: () => answered(undefined) } } as never,
       },
       "monitorApi",
     ),

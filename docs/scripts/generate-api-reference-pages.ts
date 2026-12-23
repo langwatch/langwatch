@@ -96,6 +96,9 @@ const UNDOCUMENTED_CLI_AUTH =
 const UNDOCUMENTED_LANGY_CONVERSATIONS =
   "Not yet documented in the API reference: the Langy conversation routes have no reference pages yet.";
 
+const UNDOCUMENTED_INSIGHTS =
+  "Not yet documented in the API reference: the routes that read your own insights by personal API key are live behind the release_insight_actions flag and have no reference pages yet.";
+
 /**
  * Spec paths that deliberately get no reference page, each with the reason it
  * is excluded. Every other spec path has to be owned by an ENDPOINT_GROUPS
@@ -186,6 +189,9 @@ const SKIP_PATHS: Record<string, string> = {
   "/api/v1/auth/cli/virtual-key": UNDOCUMENTED_CLI_AUTH,
   "/api/v1/langy/conversations": UNDOCUMENTED_LANGY_CONVERSATIONS,
   "/api/v1/langy/conversations/{conversationId}/messages": UNDOCUMENTED_LANGY_CONVERSATIONS,
+  "/api/v1/insights": UNDOCUMENTED_INSIGHTS,
+  "/api/v1/insights/{insightId}": UNDOCUMENTED_INSIGHTS,
+  "/api/v1/insights/{insightId}/reactions": UNDOCUMENTED_INSIGHTS,
   "/api/v1/stored-objects/{storedObjectId}": UNDOCUMENTED_STORED_OBJECTS,
   "/api/v1/stored-objects/uploads": UNDOCUMENTED_STORED_OBJECTS,
   "/api/v1/stored-objects/uploads/{storedObjectId}/confirmation": UNDOCUMENTED_STORED_OBJECTS,

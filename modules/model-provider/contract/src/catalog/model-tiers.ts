@@ -5,6 +5,7 @@
  */
 
 import { normalizeBedrockModelId } from "../model-cost.ts";
+import { isShutDownModel } from "./model-shutdowns.ts";
 
 /** Newest-first sort key. `rank` breaks ties inside one generation. */
 export interface ModelSortKey {
@@ -106,6 +107,30 @@ const GRAMMARS: Record<string, ProviderTierGrammar> = {
   deepseek: DEEPSEEK,
 };
 
+/**
+ * What `<provider>/latest` (main, also our recommendation) and `latest-mini` (fast) mean. Only an
+ * edit here moves them. Claude waits on 5.5: Opus 5.6 gives some zero-retention accounts a 400.
+ * https://platform.claude.com/docs/en/manage-claude/api-and-data-retention
+ */
+export const MODEL_PINS: Readonly<Record<string, Readonly<Record<ModelVariant, string>>>> = {
+  openai: { main: "openai/gpt-6.1-terra", fast: "openai/gpt-6-luna" },
+  anthropic: { main: "anthropic/claude-opus-5-5", fast: "anthropic/claude-sonnet-5-5" },
+  gemini: { main: "gemini/gemini-3.8-flash", fast: "gemini/gemini-3.5-flash-lite" },
+  deepseek: { main: "deepseek/deepseek-v4-pro", fast: "deepseek/deepseek-v4.1-flash" },
+};
+
+/** The model a provider's tier is pinned to, or null without a pin or once it is shut down. */
+export function pickPinnedModel({
+  provider,
+  variant,
+}: {
+  provider: string;
+  variant: ModelVariant;
+}): string | null {
+  const pin = MODEL_PINS[provider]?.[variant];
+  return pin && !isShutDownModel(pin) ? pin : null;
+}
+
 /** The providers whose ids the ranking knows how to read. */
 export const TIERED_PROVIDERS = Object.keys(GRAMMARS);
 
@@ -144,17 +169,37 @@ function rankableModelId(model: string): string {
   return unwrapped.replace(/-\d{8}$/, "");
 }
 
+/** Whether a ranked model is newer than its tier's pin, so no automatic pick may land on it. */
+function isNewerThanPin({
+  provider,
+  variant,
+  key,
+}: {
+  provider: string;
+  variant: ModelVariant;
+  key: ModelSortKey;
+}): boolean {
+  const pin = pickPinnedModel({ provider, variant });
+  const pinKey = pin && deriveChatModelRank({ id: pin, provider, variant });
+  return pinKey ? compareModelSortKeys(key, pinKey) < 0 : false;
+}
+
 /**
- * The model a fallback should land on: the newest generation `models` holds, main tier before
- * fast within it, else the first. A provider's own list order says nothing about which is current.
+ * The model a fallback should land on: the newest generation `models` holds up to the pins, main
+ * tier before fast within it, else the first. A provider's own list order says nothing about
+ * which is current.
  */
 export function pickNewestChatModel({ models }: { models: readonly string[] }): string | null {
   const ranked = models.flatMap((model) => {
     const id = rankableModelId(model);
     const provider = id.split("/")[0] ?? id;
+    // Pins belong to the provider that serves the model: Claude on Bedrock has none.
+    const servedBy = model.split("/")[0] ?? model;
     for (const [variantOrder, variant] of VARIANTS_BEST_FIRST.entries()) {
       const key = deriveChatModelRank({ id, provider, variant });
-      if (key) return [{ model, variantOrder, key }];
+      if (key && !isNewerThanPin({ provider: servedBy, variant, key })) {
+        return [{ model, variantOrder, key }];
+      }
     }
     return [];
   });
