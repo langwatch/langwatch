@@ -6,8 +6,16 @@ import {
   isOwnDecisionModelId,
 } from "./catalog/decision-models.ts";
 import { isLatestAlias } from "./catalog/latest-aliases.ts";
-import { allLitellmModels, isChatSurfaceCatalogModel } from "./catalog/model-catalog.ts";
-import { isShutDownModel, modelShutdownOf } from "./catalog/model-shutdowns.ts";
+import {
+  allLitellmModels,
+  findModelById,
+  isChatSurfaceCatalogModel,
+} from "./catalog/model-catalog.ts";
+import {
+  isShutDownModel,
+  modelShutdownOf,
+  upcomingModelShutdownOf,
+} from "./catalog/model-shutdowns.ts";
 import type { ModelOption } from "./model-options.ts";
 import { buildCustomModelDisplayNames, modelDisplayLabel } from "./model-provider-display-names.ts";
 import {
@@ -68,6 +76,12 @@ const MONTHS = [
   "December",
 ] as const;
 
+/** "2027-01-14" as "14 January 2027". */
+function dateInWords(date: string): string {
+  const [year, month, day] = date.split("-").map(Number);
+  return `${day} ${MONTHS[(month ?? 1) - 1]} ${year}`;
+}
+
 /** Says its provider shut a saved model down, or `otherwise` while the model still answers. */
 export function shutdownReasonOr({
   modelId,
@@ -80,9 +94,57 @@ export function shutdownReasonOr({
   if (!shutdown.isShutDown) return otherwise;
   const provider = modelId.split("/")[0] ?? "";
   const name = findModelProviderDefinition(provider)?.name ?? provider;
-  const [year, month, day] = shutdown.date.split("-").map(Number);
-  return `${name} shut this model down on ${day} ${MONTHS[(month ?? 1) - 1]} ${year}. Pick a different model.`;
+  return `${name} shut this model down on ${dateInWords(shutdown.date)}. Pick a different model.`;
 }
+
+/** The model's catalogue name without the provider's, such as "GPT-4.1 Mini". */
+const catalogueNameOf = (modelId: string): string =>
+  findModelById(modelId)[0]?.name.replace(/^[^:]+: /, "") ?? modelId;
+
+/** What to say about a model that shuts down soon: a short mark, and the sentence behind it. */
+export type ModelShutdownNotice =
+  | { isDue: false }
+  | { isDue: true; mark: string; sentence: string };
+
+/** The notice a model carries in its last 30 days, naming it as the catalogue does. */
+export function modelShutdownNoticeOf({ modelId }: { modelId: string }): ModelShutdownNotice {
+  const upcoming = upcomingModelShutdownOf({ modelId });
+  if (!upcoming.isUpcoming) return { isDue: false };
+  const name = catalogueNameOf(modelId);
+  const date = dateInWords(upcoming.date);
+  return {
+    isDue: true,
+    mark: `Shuts down ${date}`,
+    sentence: `${name} shuts down on ${date}. Pick another model before then.`,
+  };
+}
+
+/** What a list says beside a row saved on a model that shut down, or will within 30 days. */
+export type SavedModelNotice =
+  | { isDue: false }
+  | { isDue: true; isShutDown: boolean; sentence: string };
+
+export function savedModelNoticeOf({ modelId }: { modelId: string }): SavedModelNotice {
+  const shutdown = modelShutdownOf({ modelId });
+  if (shutdown.isShutDown) {
+    const day = dateInWords(shutdown.date);
+    const sentence = `${catalogueNameOf(modelId)} shut down on ${day}. Pick another model.`;
+    return { isDue: true, isShutDown: true, sentence };
+  }
+  const notice = modelShutdownNoticeOf({ modelId });
+  return notice.isDue
+    ? { isDue: true, isShutDown: false, sentence: notice.sentence }
+    : { isDue: false };
+}
+
+/** Whether an admin added the model as a custom one, which no provider's shutdown touches. */
+export const isCustomModelOf = ({
+  modelId,
+  providers,
+}: {
+  modelId: string;
+  providers: readonly MaybeStoredModelProvider[];
+}): boolean => allCustomModelIds(mergeProviderRowsByKey(providers), "chat").has(modelId);
 
 /**
  * Why the project cannot run the chosen model, with the remedy that works: re-adding a provider

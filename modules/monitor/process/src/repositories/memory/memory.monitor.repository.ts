@@ -28,10 +28,12 @@ import {
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
+  type MonitorModelCount,
   type MonitorUsageCount,
   type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import { type Instant, nowInstant, toDate } from "@langwatch/time";
+import { z } from "zod";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
@@ -43,6 +45,8 @@ const NOT_AUTO_PAUSED = { autoPausedAt: null, autoPausedReason: null } as const;
 function clearedWhenSwitched(enabled: boolean | undefined) {
   return enabled === undefined ? {} : NOT_AUTO_PAUSED;
 }
+
+const ownModelSchema = z.object({ model: z.string() });
 
 /** A stored row: the monitor, plus the evaluator name a listing reads off it. */
 type StoredMonitor = Monitor & { evaluator: MonitorWithEvaluator["evaluator"] };
@@ -88,6 +92,17 @@ export class MemoryMonitorRepository implements MonitorRepository {
       monitors: made.filter((at) => since === undefined || at >= since).length,
       ...(made.length === 0 ? {} : { firstMonitorAt: Math.min(...made) }),
     };
+  }
+
+  async countByOwnModel({ models }: { models: readonly string[] }): Promise<MonitorModelCount[]> {
+    const counts = new Map<string, MonitorModelCount>();
+    for (const { projectId, parameters, evaluatorId } of this.#rows) {
+      const model = ownModelSchema.safeParse(parameters).data?.model;
+      if (evaluatorId !== null || model === undefined || !models.includes(model)) continue;
+      const key = `${model} ${projectId}`;
+      counts.set(key, { model, projectId, monitors: (counts.get(key)?.monitors ?? 0) + 1 });
+    }
+    return [...counts.values()];
   }
 
   async findAll(input: { projectId: string }): Promise<MonitorWithEvaluator[]> {

@@ -9,6 +9,7 @@ import {
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { WorkflowRowPrismaRepository } from "../prisma.workflow-row.repository.ts";
 import { PrismaWorkflowRepository } from "../prisma.workflow.repository.ts";
 
 class TestQueryGuard extends PrismaQueryGuard {
@@ -40,7 +41,11 @@ function repository() {
   return PrismaWorkflowRepository.create({ database: database() });
 }
 
-async function commitVersion(workflowId: string, results: { identifier: string; type: string }[]) {
+async function commitVersion(
+  workflowId: string,
+  results: { identifier: string; type: string }[],
+  model?: string,
+) {
   const version = await database().workflowVersion.create({
     data: {
       id: `version_${nanoid()}`,
@@ -69,6 +74,16 @@ async function commitVersion(workflowId: string, results: { identifier: string; 
             position: { x: 1, y: 0 },
             data: { name: "End", inputs: results },
           },
+          ...(model
+            ? [
+                {
+                  id: "llm",
+                  type: "signature",
+                  position: { x: 2, y: 0 },
+                  data: { parameters: [{ identifier: "llm", type: "llm", value: { model } }] },
+                },
+              ]
+            : []),
         ],
         edges: [
           {
@@ -167,5 +182,31 @@ describe.skipIf(!databaseUrl)("persisted workflow linkage", () => {
       0,
     );
     expect(await database().workflow.count({ where: { id, projectId } })).toBe(0);
+  });
+
+  /** @scenario "Saved models are counted across every project from what still runs" */
+  it("counts a model named by the latest or the published version, not an old one", async () => {
+    const model = `openai/${nanoid()}`;
+    const latest = await createWorkflow([]);
+    await commitVersion(latest, [], model);
+    const published = await createWorkflow([]);
+    const live = await commitVersion(published, [], model);
+    await commitVersion(published, []);
+    await database().workflow.update({
+      where: { id: published, projectId },
+      data: { publishedId: live.id },
+    });
+    const replaced = await createWorkflow([]);
+    await commitVersion(replaced, [], model);
+    await commitVersion(replaced, []);
+    const archived = await createWorkflow([]);
+    await commitVersion(archived, [], model);
+    await repository().archiveLinked({ projectId, workflowId: archived });
+
+    const rows = WorkflowRowPrismaRepository.create({ database: database() });
+
+    await expect(rows.countByModel({ models: [model] })).resolves.toEqual([
+      { model, projectId, workflows: 2 },
+    ]);
   });
 });

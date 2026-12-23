@@ -167,6 +167,13 @@ export type WorkflowEvaluationRequest = Readonly<{
   rowIndices?: number[] | undefined;
 }>;
 
+/** How many workflows of one project have a node on one model. */
+export type WorkflowModelCount = Readonly<{
+  model: string;
+  projectId: string;
+  workflows: number;
+}>;
+
 /**
  * What the install-wide usage report counts here (ADR-156, section 10): how
  * many workflows were made, since `since` where one is given, and when the
@@ -427,6 +434,8 @@ export interface WorkflowApi {
   platformUrl(input: { projectSlug: string; path: string }): string;
   /** The usage report's figures (ADR-156, section 10). */
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<WorkflowUsageCount>;
+  /** Workflows whose latest, current or published version has a node on one of the models. */
+  countByModel(input: { models: readonly string[] }): Promise<WorkflowModelCount[]>;
 
   // -- suspension (ADR-209) ---------------------------------------------------
 

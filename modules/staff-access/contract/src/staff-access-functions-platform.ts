@@ -339,6 +339,38 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
         .strict(),
     ),
   }),
+  "models.shutdown_usage": entry({
+    title: "What is saved on a model its provider has shut down or is about to",
+    scope: "platform",
+    answers:
+      "How many evaluators, prompts, workflows and default model configs across the platform " +
+      "name a model already shut down or shut down within `withinDays` (30 by default), per " +
+      "model with its date, projects and organizations. Models nothing is saved on are left out.",
+    input: z
+      .object({ withinDays: z.number().int().min(0).max(365).optional(), ...pageInput })
+      .strict(),
+    output: staffAccessPageSchema(
+      z
+        .object({
+          model: z.string(),
+          /** The provider's shutdown day, UTC, as YYYY-MM-DD. */
+          shutdownDate: z.string(),
+          isShutDown: z.boolean(),
+          evaluators: z.number().int(),
+          /** Online evaluations with settings of their own instead of a saved evaluator. */
+          monitorsWithoutEvaluator: z.number().int(),
+          /** Prompts whose latest or a tagged version names the model. */
+          prompts: z.number().int(),
+          /** Workflows whose latest, current or published version names the model. */
+          workflows: z.number().int(),
+          defaultConfigs: z.number().int(),
+          /** Projects with any of these but default configs, which an organization owns. */
+          projects: z.number().int(),
+          organizations: z.number().int(),
+        })
+        .strict(),
+    ),
+  }),
   "pii.redaction_fallbacks": entry({
     title: "Strict PII redaction fallbacks to Presidio per day and reason, beside model batches",
     scope: "platform",

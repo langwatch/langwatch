@@ -68,6 +68,27 @@ Feature: Model pickers offer only ids a call can name
     And the reason says when OpenAI shut it down
     And nothing changes the saved model
 
+  # A model that shuts down within 30 days still answers, so nothing is refused. The
+  # pickers and the evaluation list say the day, from the same dates.
+
+  @unit
+  Scenario: A model is announced from 30 days before its shutdown date
+    Given OpenAI shuts GPT-4.1 mini down on 14 January 2027
+    When the notice for it is read 31 days before, 30 days before and on the day itself
+    Then nothing is said 31 days before
+    And 30 days before it reads "GPT-4.1 Mini shuts down on 14 January 2027. Pick another model before then."
+    And on the day itself it reads as shut down
+
+  @integration
+  Scenario: A picker says which day a model shuts down
+    Given it is 23 December 2026
+    When a model picker saved on GPT-4.1 mini is shown
+    Then the line under it says "GPT-4.1 Mini shuts down on 14 January 2027. Pick another model before then."
+    And its row in the list says "Shuts down 14 January 2027"
+    And a compact picker, or a prompt that shows GPT-4.1 mini, marks it and says so on hover
+    And a model with no shutdown date says nothing
+    And a GPT-4.1 mini an admin added as a custom model says nothing
+
   @integration
   Scenario: A default model that was shut down is marked in the Default models table
     Given the organization's Default model is GPT-5 on OpenAI

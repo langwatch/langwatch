@@ -45,6 +45,36 @@ function contractCases(backend: Backend): void {
       ...overrides,
     });
 
+  describe("when staff count the evaluators saved on a model", () => {
+    /** @scenario "Saved models are counted across every project from what still runs" */
+    it("counts the active ones per project, and no archived one", async () => {
+      const repository = backend.repository();
+      const model = `openai/${randomUUID()}`;
+      const onModel = (suffix: string, projectId = backend.projectId()) =>
+        create({
+          id: backend.id(suffix),
+          projectId,
+          name: suffix,
+          config: { evaluatorType: "langevals/llm_boolean", settings: { model } },
+        });
+      await onModel("kept");
+      await onModel("elsewhere", backend.otherProjectId());
+      await create({ id: backend.id("no-model") });
+      const archived = await onModel("archived");
+      await repository.archive({ id: archived.id, projectId: backend.projectId() });
+
+      const counts = await repository.countByModel({ models: [model] });
+
+      expect(counts).toHaveLength(2);
+      expect(counts).toEqual(
+        expect.arrayContaining([
+          { model, projectId: backend.projectId(), evaluators: 1 },
+          { model, projectId: backend.otherProjectId(), evaluators: 1 },
+        ]),
+      );
+    });
+  });
+
   describe("when the project holds no evaluator", () => {
     /** @scenario "The memory and Postgres evaluator repositories answer alike" */
     it("answers absence with undefined rather than a refusal", async () => {

@@ -440,3 +440,20 @@ export interface MonitorRunnableCheckInputSchema extends Named<
 export const monitorRunnableCheckInputSchema: MonitorRunnableCheckInputSchema =
   monitorRunnableCheckInputSchemaDefinition;
 export type MonitorRunnableCheckInput = z.infer<typeof monitorRunnableCheckInputSchema>;
+
+const monitorSavedModelSchema = z.object({ model: z.string() });
+const monitorEvaluatorConfigSchema = z.object({ settings: monitorSavedModelSchema });
+
+/** The part of a monitor that says which model it is saved on, stored or as an API answers it. */
+export type MonitorModelSettings = {
+  evaluator?: { config?: unknown } | null | undefined;
+  parameters?: unknown;
+};
+
+/** The model a monitor is saved on: its saved evaluator's, else its own. Empty when none is. */
+export function savedModelOfMonitor({ evaluator, parameters }: MonitorModelSettings): string {
+  const settings = evaluator
+    ? monitorEvaluatorConfigSchema.safeParse(evaluator.config).data?.settings
+    : monitorSavedModelSchema.safeParse(parameters).data;
+  return settings?.model ?? "";
+}

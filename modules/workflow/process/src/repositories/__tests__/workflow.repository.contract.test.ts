@@ -167,4 +167,41 @@ describe.each(backends)("given the $name workflow backend", (backend) => {
       expect(copies.map((copy) => copy.id)).toEqual(["workflow_2"]);
     });
   });
+
+  describe("when staff count the workflows saved on a model", () => {
+    it("reads the model of an llm parameter in the latest version", async () => {
+      const repositories = backend.create();
+      await withWorkflow(repositories);
+      const node: WorkflowDsl["nodes"][number] = {
+        id: "llm",
+        type: "signature",
+        position: { x: 0, y: 0 },
+        data: {
+          name: "Answer",
+          parameters: [{ identifier: "llm", type: "llm", value: { model: "openai/gpt-6-luna" } }],
+        },
+      };
+      await repositories.workflows.createVersion({
+        id: "version_1",
+        workflowId: "workflow_1",
+        projectId,
+        parentId: null,
+        version: "1.0",
+        autoSaved: false,
+        commitMessage: "first",
+        dsl: { ...dslFor("1.0"), nodes: [node] },
+      });
+      await repositories.workflows.setVersionPointers({
+        id: "workflow_1",
+        projectId,
+        currentVersionId: "version_1",
+      });
+
+      await expect(
+        repositories.workflowRows.countByModel({
+          models: ["openai/gpt-6-luna", "openai/gpt-5.4"],
+        }),
+      ).resolves.toEqual([{ model: "openai/gpt-6-luna", projectId, workflows: 1 }]);
+    });
+  });
 });

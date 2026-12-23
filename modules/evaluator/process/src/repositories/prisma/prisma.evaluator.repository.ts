@@ -12,6 +12,7 @@ import {
   type EvaluatorConfig,
   type EvaluatorCopy,
   type EvaluatorEngine,
+  type EvaluatorModelCount,
   type EvaluatorWriteAuthor,
 } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
@@ -22,6 +23,7 @@ import { fromDate, nowInstant, toDate, type Instant } from "@langwatch/time";
 import { z } from "zod";
 
 import { compareEvaluatorsForList } from "../../rules/evaluator-list-order.rules.ts";
+import { countEvaluatorsByModel } from "../../rules/evaluator-model-count.rules.ts";
 import { generateEvaluatorSlug } from "../../rules/evaluator-slug.rules.ts";
 import { evaluatorVersionChanged, readDiffers } from "../../rules/evaluator-version.rules.ts";
 import type {
@@ -295,6 +297,20 @@ export class PrismaEvaluatorRepository
         }),
       )
       .toSorted(compareEvaluatorsForList);
+  }
+
+  async countByModel({ models }: { models: readonly string[] }): Promise<EvaluatorModelCount[]> {
+    if (models.length === 0) return [];
+    const rows = await this.prisma.evaluator.findMany({
+      where: {
+        archivedAt: null,
+        OR: models.map((model) => ({
+          config: { path: ["settings", "model"], equals: model },
+        })),
+      },
+      select: { projectId: true, config: true },
+    });
+    return countEvaluatorsByModel({ rows, models });
   }
 
   async findCopies(input: { evaluatorId: string }): Promise<EvaluatorCopy[]> {

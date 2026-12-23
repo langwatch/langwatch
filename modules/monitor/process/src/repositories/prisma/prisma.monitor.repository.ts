@@ -18,6 +18,7 @@ import {
   MonitorNotFoundError,
   type MonitorEndRule,
   type MonitorMatchPlan,
+  type MonitorModelCount,
   type MonitorUsageCount,
   monitorEndRuleSchema,
   monitorEndsOnArrival,
@@ -185,6 +186,20 @@ export class PrismaMonitorRepository
     });
 
     return rows.map(mapMonitorWithEvaluator).toSorted(compareMonitorsForList);
+  }
+
+  countByOwnModel({ models }: { models: readonly string[] }): Promise<MonitorModelCount[]> {
+    return this.database.$queryRaw<MonitorModelCount[]>`
+      SELECT "parameters"->>'model' AS "model", "projectId", COUNT(*)::int AS "monitors"
+      FROM "Monitor"
+      WHERE "evaluatorId" IS NULL
+        AND "parameters"->>'model' = ANY(${[...models]})
+      GROUP BY 1, 2
+      ${skipTenantCheck({
+        // Staff count every project's saved use of a model its provider shuts down (ADR-202)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
   }
 
   /** Reads raw pages until `limit` schedules are readable: a skipped one never ends paging. */

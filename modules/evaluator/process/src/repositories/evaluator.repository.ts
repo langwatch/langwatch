@@ -3,6 +3,7 @@ import type {
   EvaluatorConfig,
   EvaluatorCopy,
   EvaluatorEngine,
+  EvaluatorModelCount,
   EvaluatorTemplateRef,
   EvaluatorUpdateInput,
   EvaluatorVersionAuthorKind,
@@ -133,6 +134,8 @@ export interface EvaluatorRepository {
     projectIds: string[];
     excludingSlugs?: readonly string[];
   }): Promise<number>;
+  /** Active evaluators whose settings name one of the models, per model and project. */
+  countByModel(input: { models: readonly string[] }): Promise<EvaluatorModelCount[]>;
   findCopies(input: { evaluatorId: string }): Promise<EvaluatorCopy[]>;
   create(input: PersistEvaluatorInput): Promise<Evaluator>;
   /**

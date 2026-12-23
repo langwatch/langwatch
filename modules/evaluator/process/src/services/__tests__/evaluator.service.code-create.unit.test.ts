@@ -32,6 +32,7 @@ function unusedRepository(): EvaluatorRepository {
     findByIdOrSlug: notUsedHere,
     findAll: notUsedHere,
     countActiveByProjects: notUsedHere,
+    countByModel: notUsedHere,
     findCopies: notUsedHere,
     create: notUsedHere,
     update: notUsedHere,

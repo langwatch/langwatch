@@ -213,6 +213,21 @@ function contractCases(backend: Backend): void {
     });
   });
 
+  describe("when staff count the monitors holding a model of their own", () => {
+    /** @scenario "Saved models are counted across every project from what still runs" */
+    it("leaves out a monitor whose saved evaluator holds the model", async () => {
+      const repository = backend.repository();
+      const model = `openai/${randomUUID()}`;
+      const { evaluatorId: _saved, ...withoutEvaluator } = creation();
+      await repository.create({ ...withoutEvaluator, parameters: { model } });
+      await repository.create({ ...creation(), parameters: { model } });
+
+      await expect(repository.countByOwnModel({ models: [model] })).resolves.toEqual([
+        { model, projectId: backend.projectId(), monitors: 1 },
+      ]);
+    });
+  });
+
   describe("when the usage report counts monitors", () => {
     it("counts the named projects only, and dates the first", async () => {
       const projectIds = [backend.projectId()];

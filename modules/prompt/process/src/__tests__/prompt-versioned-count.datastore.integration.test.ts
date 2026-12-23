@@ -1,6 +1,7 @@
 /**
  * @vitest-environment node
  * @see modules/prompt/specs/prompt-versioned-count.feature
+ * @see modules/staff-access/specs/staff-access-functions-platform.feature
  */
 import { createLogger } from "@langwatch/observability";
 import {
@@ -16,6 +17,8 @@ import { PrismaLlmConfigRepository } from "../repositories/prisma/prisma.prompt.
 const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 const namespace = `pvc-${nanoid(8)}`;
 
+type AddedVersion = { version?: number; model?: string };
+
 describe.skipIf(!DB_URL)("given a project's prompts", () => {
   const prisma = PrismaConnectionService.create({
     guard: PrismaTenancyGuardService.create(),
@@ -26,13 +29,13 @@ describe.skipIf(!DB_URL)("given a project's prompts", () => {
   const repository = PrismaLlmConfigRepository.create({ prisma });
   const ids = { organizationId: "", teamId: "", projectId: "" };
 
-  function addVersion(configId: string) {
+  function addVersion(configId: string, { version = 1, model }: AddedVersion = {}) {
     return prisma.llmPromptConfigVersion.create({
       data: {
         configId,
         projectId: ids.projectId,
-        version: 1,
-        configData: {},
+        version,
+        configData: model ? { model } : {},
         schemaVersion: "1.0",
       },
     });
@@ -63,6 +66,8 @@ describe.skipIf(!DB_URL)("given a project's prompts", () => {
   });
 
   afterAll(async () => {
+    await prisma.promptTagAssignment.deleteMany({ where: { projectId: ids.projectId } });
+    await prisma.promptTag.deleteMany({ where: { organizationId: ids.organizationId } });
     await prisma.llmPromptConfigVersion.deleteMany({ where: { projectId: ids.projectId } });
     await prisma.llmPromptConfig.deleteMany({ where: { projectId: ids.projectId } });
     await prisma.project.deleteMany({ where: { id: ids.projectId } });
@@ -86,5 +91,38 @@ describe.skipIf(!DB_URL)("given a project's prompts", () => {
     await addVersion(unversioned.id);
 
     await expect(repository.countVersioned({ projectId: ids.projectId })).resolves.toBe(1);
+  });
+
+  /** @scenario "Saved models are counted across every project from what still runs" */
+  it("counts a model held by the latest or a tagged version of a live prompt", async () => {
+    const model = `openai/${nanoid()}`;
+    const base = { projectId: ids.projectId, organizationId: ids.organizationId };
+    const prompt = (name: string, deletedAt: Date | null = null) =>
+      prisma.llmPromptConfig.create({ data: { ...base, name, deletedAt } });
+    const latest = await prompt("latest");
+    await addVersion(latest.id, { model });
+    const tagged = await prompt("tagged");
+    const served = await addVersion(tagged.id, { model });
+    await addVersion(tagged.id, { version: 2, model: "openai/gpt-5.4" });
+    const tag = await prisma.promptTag.create({
+      data: { organizationId: ids.organizationId, name: "production" },
+    });
+    await prisma.promptTagAssignment.create({
+      data: {
+        configId: tagged.id,
+        versionId: served.id,
+        tagId: tag.id,
+        projectId: ids.projectId,
+      },
+    });
+    const replaced = await prompt("replaced");
+    await addVersion(replaced.id, { model });
+    await addVersion(replaced.id, { version: 2, model: "openai/gpt-5.4" });
+    const deleted = await prompt("deleted on it", new Date());
+    await addVersion(deleted.id, { model });
+
+    await expect(repository.countByModel({ models: [model] })).resolves.toEqual([
+      { model, projectId: ids.projectId, prompts: 2 },
+    ]);
   });
 });

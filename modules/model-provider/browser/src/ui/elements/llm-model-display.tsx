@@ -15,6 +15,7 @@ import { AlertTriangle } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useModelSelectionOptions } from "./model-selector.tsx";
+import { ModelShutdownMark } from "./model-shutdown-mark.tsx";
 
 export interface LLMModelDisplayProps extends StackProps {
   model: string;
@@ -126,6 +127,9 @@ export function LLMModelDisplay({
             {unavailableModelMark({ model })}
           </Text>
         </HStack>
+      )}
+      {!isUnavailable && !isDisabled && !modelOption?.isCustom && (
+        <ModelShutdownMark model={model} />
       )}
     </HStack>
   );

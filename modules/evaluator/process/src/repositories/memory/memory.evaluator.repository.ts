@@ -8,12 +8,14 @@ import {
   type EvaluatorConfig,
   type EvaluatorCopy,
   type EvaluatorEngine,
+  type EvaluatorModelCount,
   type EvaluatorWriteAuthor,
 } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import { fromDate, nowInstant, toDate, type Instant } from "@langwatch/time";
 
 import { compareEvaluatorsForList } from "../../rules/evaluator-list-order.rules.ts";
+import { countEvaluatorsByModel } from "../../rules/evaluator-model-count.rules.ts";
 import { generateEvaluatorSlug } from "../../rules/evaluator-slug.rules.ts";
 import { evaluatorVersionChanged, readDiffers } from "../../rules/evaluator-version.rules.ts";
 import type {
@@ -106,6 +108,10 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
       .filter((row) => row.projectId === input.projectId)
       .toSorted(compareEvaluatorsForList)
       .map((row) => this.#withCopyCount(row));
+  }
+
+  async countByModel({ models }: { models: readonly string[] }): Promise<EvaluatorModelCount[]> {
+    return countEvaluatorsByModel({ rows: this.#live(), models });
   }
 
   async findCopies(input: { evaluatorId: string }): Promise<EvaluatorCopy[]> {

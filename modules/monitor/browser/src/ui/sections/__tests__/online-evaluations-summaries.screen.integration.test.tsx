@@ -4,6 +4,7 @@
  * Tests the online evaluations list while the editor is on: each row's last seven days, runs,
  * cost a day, cap and status, and the way to its Results tab.
  * @see modules/monitor/specs/online-evaluation-results-screens.feature
+ * @see modules/monitor/specs/monitor-model-shutdown-notice.feature
  */
 
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -113,6 +114,11 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         },
       },
       experiments: { getAllByProjectId: { useQuery: () => ({ data: [] }) } },
+      modelProvider: {
+        listAllForProjectForFrontend: {
+          useQuery: () => ({ data: [{ provider: "openai", enabled: true, customModels: null }] }),
+        },
+      },
     },
   };
 });
@@ -245,6 +251,24 @@ describe("given the online evaluations editor is on", () => {
       expect(within(row).getByTestId("monitor-created-mon_judge")).toHaveTextContent(
         /^3 Dec 2026$/,
       );
+    });
+
+    /** @scenario "An evaluation whose model shuts down within 30 days says so" */
+    it("says under its name that its model shuts down soon", () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-10T10:00:00Z") });
+      const settings = { model: "openai/gpt-5.4-nano", prompt: "Is it polite?" };
+      const config = { evaluatorType: "langevals/llm_boolean", settings };
+      state.monitors = [
+        monitor({ evaluator: { id: "evaluator_model", type: "evaluator", config } }),
+        monitor({ id: "mon_plain", name: "Plain" }),
+      ];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      vi.useRealTimers();
+
+      expect(within(rowOf("mon_judge")).getByTestId("monitor-model-notice")).toHaveTextContent(
+        "GPT-5.4 Nano shuts down on 1 April 2027. Pick another model before then.",
+      );
+      expect(within(rowOf("mon_plain")).queryByTestId("monitor-model-notice")).toBeNull();
     });
 
     /** @scenario Each row names the model its evaluator calls beside the cost a day */
