@@ -915,6 +915,8 @@ export interface OrganizationApi {
   listGroupsForMember(
     input: ListMemberOrganizationGroupsInput,
   ): Promise<OrganizationGroupSummary[]>;
+  /** Only the ids of a member's groups: one membership read, no access grants. */
+  listGroupIdsForMember(input: ListMemberOrganizationGroupsInput): Promise<string[]>;
   createGroup(
     input: Omit<CreateOrganizationGroupInput, "actor" | "caller">,
     by: OrganizationCaller,

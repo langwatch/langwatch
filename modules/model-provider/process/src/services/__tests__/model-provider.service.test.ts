@@ -539,6 +539,9 @@ class Organizations {
   listGroups() {
     return this.notUsed();
   }
+  listGroupIdsForMember() {
+    return this.notUsed();
+  }
   listGroupsForMember() {
     return this.notUsed();
   }

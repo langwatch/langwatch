@@ -962,6 +962,14 @@ getGroup(input: GetOrganizationGroupInput): Promise<OrganizationGroupDetails>;
 listGroupsForMember(input: ListMemberOrganizationGroupsInput): Promise<OrganizationGroupSummary[]>;
 ```
 
+#### `listGroupIdsForMember`
+
+Only the ids of a member's groups: one membership read, no access grants.
+
+```typescript
+listGroupIdsForMember(input: ListMemberOrganizationGroupsInput): Promise<string[]>;
+```
+
 #### `createGroup`
 
 ```typescript
