@@ -124,7 +124,7 @@ Feature: A typed ClickHouse read builder renders the tenant predicate and the te
 
   @unit
   Scenario: The latest version is elected inside the same fence
-    Given a read over a table declaring a version column
+    Given a read over a table declaring a version column and a time column declared stable
     When it asks for the latest version
     Then it renders the key-and-version election under the fence's latest-version form
     And the election repeats the read's key and time filters and nothing else
@@ -536,7 +536,7 @@ Feature: A typed ClickHouse read builder renders the tenant predicate and the te
 
   @unit
   Scenario: The latest-version election repeats the read's id bounds on any column of its table
-    Given a latest-version read bounded by an id on a column outside the sort key
+    Given a latest-version read bounded by an id on a column outside the sort key, over a table whose time column is declared stable
     When it is built
     Then the election repeats the id bound, alone of an AND's terms, naming the outer bound's parameter
     And a plain filter on a column outside the sort key stays out of the election
@@ -555,7 +555,7 @@ Feature: A typed ClickHouse read builder renders the tenant predicate and the te
 
   @unit
   Scenario: A latest-version read repeats the conditions on the columns it declares stable per key
-    Given a latest-version read filtering a column that never changes between a key's versions
+    Given a latest-version read filtering a column that never changes between a key's versions, over a table whose time column is declared stable
     When the read names that column in the election's repeat list
     Then the election repeats each term reading only that column, the keys or the time column, sharing its parameters
     And terms on undeclared columns stay out of the election, and a read declaring none elects as before
@@ -563,7 +563,7 @@ Feature: A typed ClickHouse read builder renders the tenant predicate and the te
 
   @unit
   Scenario: A where condition marked outside the election filters the elected rows only
-    Given a latest-version read paged by a cursor on its key and time columns
+    Given a latest-version read paged by a cursor on its key and time columns, the time column declared stable
     When the cursor condition is marked inElection false
     Then the outer WHERE carries the cursor and the election elects over every version of the key
     And an unmarked cursor is repeated inside the election, as before
