@@ -221,6 +221,8 @@ export class NurturingEmailVerifiedSyncService {
     failure: SendFailure;
   }): EmailVerifiedSyncAlarmError {
     this.dependencies.failures.inc({ outcome: reason });
+    // Do not reword "the email verified sync stopped": a Grafana log alert matches it
+    // (langwatch-saas, infrastructure/grafana/alerts.json).
     this.dependencies.logger.error(
       { reason, status: failure.status },
       "the email verified sync stopped: Customer.io rejected its key or refused many in a row",

@@ -340,7 +340,7 @@ describe("the email verified sync", () => {
         {
           level: "error",
           payload: { reason: "key_rejected", status },
-          message: expect.any(String),
+          message: expect.stringContaining("the email verified sync stopped"),
         },
       ]);
       expect(failures).toEqual([{ outcome: "key_rejected" }]);
@@ -366,7 +366,7 @@ describe("the email verified sync", () => {
         {
           level: "error",
           payload: { reason: "refusals_in_a_row", status: 400 },
-          message: expect.any(String),
+          message: expect.stringContaining("the email verified sync stopped"),
         },
       ]);
       expect(failures.at(-1)).toEqual({ outcome: "refusals_in_a_row" });
