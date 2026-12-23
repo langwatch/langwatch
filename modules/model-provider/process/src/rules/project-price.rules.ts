@@ -3,7 +3,11 @@
  * rule matches: the run's own price for the same quantities, so a cap and the screen agree.
  * Spec: modules/model-provider/specs/model-provider-platform-spend.feature
  */
-import { type GatewayProviderUsage, NANO_USD_PER_USD } from "@langwatch/gateway-contract";
+import {
+  type GatewayProviderUsage,
+  NANO_USD_PER_USD,
+  PROJECT_COST_RULE_RATE_VERSION,
+} from "@langwatch/gateway-contract";
 import {
   findMatchingModelCost,
   getStaticModelCostRates,
@@ -12,9 +16,6 @@ import {
 
 import { judgeCostOf } from "./judge-structured.rules.ts";
 import type { ChatCallQuantities } from "./vercel-provider-usage.rules.ts";
-
-/** The rate version a row priced by the project's own cost rule carries. */
-export const PROJECT_COST_RULE_RATE_VERSION = "project-cost-rule";
 
 /** The project's price for one call; none when no project rule matches the model. */
 export function projectPriceOf({

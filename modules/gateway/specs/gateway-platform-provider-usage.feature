@@ -118,3 +118,16 @@ Feature: Platform calls on stored provider credentials land on the spend ledger
     When it lands on the ledger
     Then its row costs that price under the rate version it names, not the catalogue's
     And a call with no project price is still rated from the catalogue
+
+  @unit @regression
+  Scenario Outline: A Connect contract budget is debited at the list price whatever the project's own price
+    Given a call on the customer's own provider account priced by the project's rule at <project price>
+    And the organization has a Connect contract budget and an organization budget of its own
+    When the call is debited
+    Then the contract budget is debited at the list price, as it was before project prices
+    And the organization's own budget and the online evaluation's day are debited at <project price>
+
+    Examples:
+      | project price            |
+      | 0 USD                    |
+      | ten times the list price |

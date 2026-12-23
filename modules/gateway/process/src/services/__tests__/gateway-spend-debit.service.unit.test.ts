@@ -3,10 +3,13 @@
  * ledger and which BUDGET_UPDATED change events reach the feed, rather than
  * ClickHouse or Postgres.
  */
-import type {
-  GatewayBudgetResolutionTarget,
-  GatewayBudgetScopeType,
-  GatewayResolvedBudget,
+import { CONTRACT_BUDGET_EXTERNAL_ID } from "@langwatch/enterprise-connect-contract";
+import {
+  type GatewayBudgetResolutionTarget,
+  type GatewayBudgetScopeType,
+  type GatewayResolvedBudget,
+  PROJECT_COST_RULE_RATE_VERSION,
+  rateSpendNanoUsd,
 } from "@langwatch/gateway-contract";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
@@ -33,11 +36,13 @@ function resolved({
   onBreach = "WARN",
   scopeType = "PROJECT",
   providerKey = null,
+  externalId = null,
 }: {
   id: string;
   onBreach?: "BLOCK" | "WARN";
   scopeType?: GatewayBudgetScopeType;
   providerKey?: string | null;
+  externalId?: string | null;
 }): GatewayResolvedBudget {
   return {
     budget: {
@@ -52,7 +57,7 @@ function resolved({
       limitUsd: { toString: () => "50", toFixed: () => "50.00" },
       onBreach,
       timezone: null,
-      externalId: null,
+      externalId,
       metadata: null,
       spentUsd: { toString: () => "0", toFixed: () => "0.00" },
       currentPeriodStartedAt: epoch,
@@ -480,4 +485,63 @@ describe("GatewaySpendDebitService", () => {
       expect(ledger.batches).toHaveLength(1);
     });
   });
+});
+
+describe("given a call priced by the project's own cost rule (10986)", () => {
+  const MODEL = "openai/gpt-5-mini";
+  const USAGE = {
+    input_tokens: 200_000,
+    output_tokens: 20_000,
+    cache_read_input_tokens: 0,
+    cache_creation_input_tokens: 0,
+    reasoning_tokens: 0,
+  };
+
+  function debitedAt(projectNanoUsd: number) {
+    const { debits, ledger } = harness({
+      budgets: [
+        resolved({
+          id: "b-contract",
+          scopeType: "ORGANIZATION",
+          onBreach: "BLOCK",
+          externalId: CONTRACT_BUDGET_EXTERNAL_ID,
+        }),
+        resolved({ id: "b-org", scopeType: "ORGANIZATION" }),
+      ],
+    });
+    const call = payload({
+      model: MODEL,
+      usage: USAGE,
+      online_evaluation_id: "monitor-1",
+      cost_nano_usd: projectNanoUsd,
+      rate_version: PROJECT_COST_RULE_RATE_VERSION,
+    });
+    return { debits, ledger, call };
+  }
+
+  const listNanoUsd = rateSpendNanoUsd({
+    model: MODEL,
+    usage: payload({ usage: USAGE }).usage!,
+    promptTokensForTier: 0,
+  }).costNanoUsd;
+
+  it.each([
+    ["a rule of 0 USD", 0],
+    ["a rule at ten times the list price", listNanoUsd * 10],
+  ])(
+    /** @scenario A Connect contract budget is debited at the list price whatever the project's own price */
+    "debits the contract budget at the list price under %s",
+    async (_rule, projectNanoUsd) => {
+      const { debits, ledger, call } = debitedAt(projectNanoUsd);
+
+      await debits.write(call);
+
+      expect(listNanoUsd).toBeGreaterThan(0);
+      const amountOf = (budgetId: string) =>
+        ledger.batches.flat().find((row) => row.budgetId === budgetId)?.amountNanoUsd;
+      expect(amountOf("b-contract")).toBe(listNanoUsd);
+      expect(amountOf("b-org")).toBe(projectNanoUsd);
+      expect(amountOf("online_evaluation:monitor-1")).toBe(projectNanoUsd);
+    },
+  );
 });

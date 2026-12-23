@@ -58,6 +58,9 @@ function pricesAnything(rule: ModelCostRate): boolean {
  */
 export const UNPRICED_RATE_VERSION_PREFIX = "unpriced:";
 
+/** The rate version of a row model-provider priced by the project's own cost rule (10986). */
+export const PROJECT_COST_RULE_RATE_VERSION = "project-cost-rule";
+
 export function isUnpricedRateVersion(rateVersion: string): boolean {
   return rateVersion.startsWith(UNPRICED_RATE_VERSION_PREFIX);
 }
