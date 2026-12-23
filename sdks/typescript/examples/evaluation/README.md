@@ -161,7 +161,7 @@ await evaluation.run(dataset, async ({ item, index }) => {
       return response;
     }),
 
-    evaluation.withTarget("claude-3", { model: "anthropic/claude-3" }, async () => {
+    evaluation.withTarget("claude-sonnet", { model: "anthropic/claude-sonnet-5-5" }, async () => {
       const response = await anthropic.messages(item.question);
       evaluation.log("quality", { score: 0.85 });
       return response;

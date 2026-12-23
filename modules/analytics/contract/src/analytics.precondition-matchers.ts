@@ -119,9 +119,9 @@ export const PRECONDITION_FIELD_MATCHERS: Record<
       data.customMetadata?.[resolved],
     ].filter((candidate): candidate is string => candidate != null);
 
-    // A lone value stays a plain string: `matches_regex` tests an array's JSON
-    // encoding alongside its elements, so a list would widen what an anchored
-    // pattern can hit.
+    // Several spellings come back as an array: the rules treat this field's
+    // array as alternatives of one value and test `matches_regex` on each,
+    // where every other list is tested only as its JSON text.
     const [first, ...rest] = [...new Set(candidates)];
     if (first === void 0) {
       return null;

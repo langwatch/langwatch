@@ -33,7 +33,7 @@ const orgProvider: OrgModelProvider = {
   provider: "anthropic",
   enabled: true,
   scopes: [{ scopeType: "ORGANIZATION", scopeId: ORG_ID }],
-  models: ["claude-sonnet-4-5"],
+  models: ["claude-sonnet-5-5"],
 };
 
 const projectProvider: OrgModelProvider = {
@@ -42,7 +42,7 @@ const projectProvider: OrgModelProvider = {
   provider: "openai",
   enabled: true,
   scopes: [{ scopeType: "PROJECT", scopeId: PROJECT_ID }],
-  models: ["gpt-5-mini"],
+  models: ["gpt-6-luna"],
 };
 
 const renderPreview = (providers: OrgModelProvider[]) =>

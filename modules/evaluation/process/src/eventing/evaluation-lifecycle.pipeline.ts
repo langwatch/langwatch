@@ -25,6 +25,7 @@ import {
   RecordEvaluationRanCommand,
   RecordMonitorErrorRateExceededCommand,
   RecordOnlineEvaluationCappedCommand,
+  RecordOnlineEvaluationResumedCommand,
   RecordTraceRowsErasedCommand,
   RecordTraceRowsEraseFailedCommand,
 } from "./evaluation-lifecycle.commands.ts";
@@ -33,6 +34,7 @@ import {
   evaluationLifecycleCompletedEventSchema,
   evaluationMonitorErrorRateExceededEventSchema,
   evaluationOnlineEvaluationCappedEventSchema,
+  evaluationOnlineEvaluationResumedEventSchema,
   evaluationRanEventSchema,
   evaluationTraceRowsErasedEventSchema,
   evaluationTraceRowsEraseFailedEventSchema,
@@ -42,6 +44,7 @@ import {
   type RecordEvaluationRanCommandData,
   type RecordMonitorErrorRateExceededCommandData,
   type RecordOnlineEvaluationCappedCommandData,
+  type RecordOnlineEvaluationResumedCommandData,
   type RecordTraceRowsErasedCommandData,
   type RecordTraceRowsEraseFailedCommandData,
 } from "./evaluation-lifecycle.events.ts";
@@ -59,6 +62,7 @@ export type EvaluationLifecyclePipeline = StaticPipelineDefinition<
       payload: RecordMonitorErrorRateExceededCommandData;
     }
   | { name: "recordOnlineEvaluationCapped"; payload: RecordOnlineEvaluationCappedCommandData }
+  | { name: "recordOnlineEvaluationResumed"; payload: RecordOnlineEvaluationResumedCommandData }
   | { name: "recordTraceRowsErased"; payload: RecordTraceRowsErasedCommandData }
   | { name: "recordTraceRowsEraseFailed"; payload: RecordTraceRowsEraseFailedCommandData }
   | { name: "recordBatchWindowSettled"; payload: RecordBatchWindowSettledCommandData }
@@ -85,6 +89,7 @@ export function buildEvaluationLifecyclePipeline(
       evaluationLifecycleCompletedEventSchema,
       evaluationMonitorErrorRateExceededEventSchema,
       evaluationOnlineEvaluationCappedEventSchema,
+      evaluationOnlineEvaluationResumedEventSchema,
       evaluationTraceRowsErasedEventSchema,
       evaluationTraceRowsEraseFailedEventSchema,
       evaluationBatchWindowSettledEventSchema,
@@ -93,6 +98,7 @@ export function buildEvaluationLifecyclePipeline(
     .withCommand("recordEvaluationLifecycleCompleted", RecordEvaluationLifecycleCompletedCommand)
     .withCommand("recordMonitorErrorRateExceeded", RecordMonitorErrorRateExceededCommand)
     .withCommand("recordOnlineEvaluationCapped", RecordOnlineEvaluationCappedCommand)
+    .withCommand("recordOnlineEvaluationResumed", RecordOnlineEvaluationResumedCommand)
     .withCommand("recordTraceRowsErased", RecordTraceRowsErasedCommand)
     .withCommand("recordTraceRowsEraseFailed", RecordTraceRowsEraseFailedCommand)
     .withCommand("recordBatchWindowSettled", RecordBatchWindowSettledCommand);

@@ -31,7 +31,6 @@ import {
   type EvaluatorDefinition,
   findEvaluatorDefinitions,
 } from "@langwatch/evaluator-contract";
-import { DEFAULT_MODEL } from "@langwatch/model-provider-contract";
 import { type CheckPreconditions, checkPreconditionsSchema } from "@langwatch/trace-contract";
 import { EvaluationExecutionMode } from "@langwatch/workflow-contract";
 import {
@@ -57,6 +56,7 @@ import { evaluatorApi } from "../../../behavior/evaluator-api.ts";
 import { EvaluatorTracesMapping } from "../../../behavior/lent-peers.tsx";
 import { useAvailableEvaluators } from "../../../behavior/use-available-evaluators.ts";
 import { useEvaluatorDefaultModels } from "../../../behavior/use-evaluator-default-models.ts";
+import { useNewJudgeFallbackModel } from "../../../behavior/use-new-judge-fallback-model.ts";
 import { DEFAULT_EMBEDDINGS_MODEL } from "../../../model/workflow/platform-defaults.ts";
 import { PreconditionsField } from "../../elements/checks/preconditions-field.tsx";
 import DynamicZodForm from "./dynamic-zod-form.tsx";
@@ -169,10 +169,11 @@ export default function CheckConfigForm({
   // There is no definition to render settings from, so the form falls back to
   // the picker and names the saved slug there.
   const isRetiredEvaluator = !!checkType && !!availableEvaluators && !evaluatorDefinition;
+  const fallback = useNewJudgeFallbackModel({ evaluatorType: checkType });
 
   // Defaults apply when the chosen evaluator changes, reading the rest as it is then.
   const onEvaluatorChosen = useEffectEvent(() => {
-    if (!availableEvaluators || !checkType) return;
+    if (!availableEvaluators || !checkType || fallback.isLoading) return;
     if (defaultValues?.settings && defaultValues.checkType === checkType) return;
     applyEvaluatorDefaults({
       form,
@@ -184,6 +185,7 @@ export default function CheckConfigForm({
         defaultModel: resolvedDefaultModel.data?.model ?? null,
         embeddingsModel: resolvedDefaultEmbeddings.data?.model ?? null,
       },
+      fallbackModel: fallback.fallbackModel,
     });
   });
 
@@ -195,6 +197,8 @@ export default function CheckConfigForm({
     defaultValues?.settings,
     resolvedDefaultModel.data?.model,
     resolvedDefaultEmbeddings.data?.model,
+    fallback.fallbackModel,
+    fallback.isLoading,
   ]);
 
   const runOn = <RunOnText sample={sample} hasPreconditions={preconditions?.length > 0} />;
@@ -230,6 +234,7 @@ export default function CheckConfigForm({
               isNameAlreadyInUse={isNameAlreadyInUse}
               nameValue={nameValue}
               slug={slug}
+              isSettingsLoading={fallback.isLoading}
             />
 
             <ExecutionCard
@@ -287,6 +292,7 @@ function EvaluatorSummaryCard({
   isNameAlreadyInUse,
   nameValue,
   slug,
+  isSettingsLoading,
 }: {
   form: CheckForm;
   evaluatorDefinition: EvaluatorDefinition;
@@ -294,6 +300,8 @@ function EvaluatorSummaryCard({
   isNameAlreadyInUse: boolean;
   nameValue: string;
   slug: string;
+  /** Held until the new judge's defaults are applied, so no edit is written over. */
+  isSettingsLoading: boolean;
 }) {
   const router = useRouter();
   const {
@@ -358,7 +366,7 @@ function EvaluatorSummaryCard({
             </Text>
           </VStack>
         </HorizontalFormControl>
-        {settingsLookup.found && (
+        {settingsLookup.found && !isSettingsLoading && (
           <DynamicZodForm
             schema={settingsLookup.schema}
             evaluatorType={checkType}
@@ -603,6 +611,7 @@ function applyEvaluatorDefaults({
   nameValue,
   evaluatorDefinition,
   resolvedModels,
+  fallbackModel,
 }: {
   form: CheckForm;
   availableEvaluators: Readonly<Record<string, EvaluatorDefinition>>;
@@ -610,6 +619,7 @@ function applyEvaluatorDefaults({
   nameValue: string;
   evaluatorDefinition: EvaluatorDefinition | undefined;
   resolvedModels: { defaultModel: string | null; embeddingsModel: string | null };
+  fallbackModel: string;
 }) {
   const defaultName = findEvaluatorDefinitions(checkType)[0]?.name;
   const allDefaultNames = Object.values(availableEvaluators).map((evaluator) =>
@@ -622,7 +632,7 @@ function applyEvaluatorDefaults({
   applyDefaultSettings({
     form,
     defaults: getEvaluatorDefaultSettings(evaluatorDefinition, resolvedModels, {
-      defaultModel: DEFAULT_MODEL,
+      defaultModel: fallbackModel,
       embeddingsModel: DEFAULT_EMBEDDINGS_MODEL,
     }),
     prefix: "settings",
