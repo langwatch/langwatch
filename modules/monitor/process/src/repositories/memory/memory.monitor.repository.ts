@@ -306,7 +306,6 @@ export class MemoryMonitorRepository implements MonitorRepository {
 
   async update(
     input: MonitorUpdateInput & {
-      slug: string;
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
       cappedUntil?: null;
@@ -323,7 +322,6 @@ export class MemoryMonitorRepository implements MonitorRepository {
       mappings: input.mappings,
       sample: input.sample,
       executionMode: input.executionMode,
-      slug: input.slug,
       updatedAt: toDate(nowInstant()),
       ...(input.enabled === undefined
         ? {}
@@ -384,7 +382,6 @@ export class MemoryMonitorRepository implements MonitorRepository {
     const configuration = {
       name: input.name,
       checkType: input.checkType,
-      slug: input.slug,
       preconditions: input.preconditions,
       parameters: input.parameters,
       mappings: input.mappings,
@@ -408,6 +405,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
 
     return this.#insert({
       ...configuration,
+      slug: input.slug,
       id: input.id,
       projectId: input.projectId,
       experimentId: input.experimentId,

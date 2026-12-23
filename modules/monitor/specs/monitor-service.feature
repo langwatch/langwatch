@@ -97,6 +97,32 @@ Feature: Monitor service boundary
     When the slug is looked up in that project and in another
     Then the first lookup finds the monitor and the second finds none
 
+  # The slug is the address guardrail and evaluate calls use, so only the create sets it.
+  @integration
+  Scenario: Switching a monitor off and on keeps its slug
+    Given a monitor with the slug its creation gave it
+    When an update disables it and another enables it again
+    Then the monitor keeps that slug
+
+  @integration
+  Scenario: Renaming a monitor keeps its slug
+    Given a monitor with the slug its creation gave it
+    When an update gives it another name
+    Then the monitor has the new name and the slug it had before
+
+  @integration
+  Scenario: Two monitors with the same name both stay editable
+    Given two monitors of one project that share a name
+    When each of them is updated
+    Then both updates are saved
+    And each monitor keeps its own slug
+
+  @integration
+  Scenario: Publishing an experiment again keeps its monitor's slug
+    Given an experiment already published as a monitor
+    When the experiment is published again under another name and slug
+    Then the monitor has the new name and the slug it had before
+
   @unit
   Scenario: Replicating a monitor creates a disabled target monitor
     Given a monitor in a source project
