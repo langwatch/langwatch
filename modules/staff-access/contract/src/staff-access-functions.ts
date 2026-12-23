@@ -223,26 +223,24 @@ export const STAFF_ACCESS_PRIVACY_FUNCTIONS = {
       "Whether a project's patterns are worth switching on: the characters around the matches of " +
       "each of the last days (30 at most), our expected cost and the customer's price, in " +
       "nano-USD. Counted while the rule is in count mode; a day without traces is left out.",
-    input: z.object({ projectId: projectIdInput, days: z.number().int().min(1).max(30) }).strict(),
-    output: z
-      .object({
-        days: z.array(
-          z
-            .object({
-              day: z.string(),
-              wholeCharacters: z.number(),
-              windows: z.number(),
-              characters: z.number(),
-              distinctCharacters: z.number(),
-              unsearchedCharacters: z.number(),
-              ourCostLowNanoUsd: nanoUsd,
-              ourCostHighNanoUsd: nanoUsd,
-              customerPriceNanoUsd: nanoUsd,
-            })
-            .strict(),
-        ),
-      })
+    input: z
+      .object({ projectId: projectIdInput, days: z.number().int().min(1).max(30), ...pageInput })
       .strict(),
+    output: staffAccessPageSchema(
+      z
+        .object({
+          day: z.string(),
+          wholeCharacters: z.number(),
+          windows: z.number(),
+          characters: z.number(),
+          distinctCharacters: z.number(),
+          unsearchedCharacters: z.number(),
+          ourCostLowNanoUsd: nanoUsd,
+          ourCostHighNanoUsd: nanoUsd,
+          customerPriceNanoUsd: nanoUsd,
+        })
+        .strict(),
+    ),
   }),
   "privacy.set_pii_model_kept_free": entry({
     title: "Keep the organization's PII model free whatever its admins change (changes settings)",

@@ -35,9 +35,7 @@ export class StaffAccessPrivacyFunctionService {
     this.reads = {
       "privacy.pii_model_scope": (call) => this.piiModelScope(call),
       "privacy.set_pii_model_scope": (call) => this.setPiiModelScope(call),
-      "privacy.pii_read_around_estimates": async ({ input, organizationId }) => ({
-        days: await this.deps.dataPrivacy.findPiiReadAroundEstimates({ organizationId, ...input }),
-      }),
+      "privacy.pii_read_around_estimates": (call) => this.piiReadAroundEstimates(call),
       "privacy.set_pii_model_kept_free": ({ input, organizationId }) =>
         this.deps.dataPrivacy.setPiiModelKeptFree({ organizationId, keptFree: input.keptFree }),
     };
@@ -84,6 +82,26 @@ export class StaffAccessPrivacyFunctionService {
       },
     });
     return { ...page, items: page.items.flatMap((projectId) => scopes.get(projectId) ?? []) };
+  }
+
+  private async piiReadAroundEstimates({
+    input,
+    organizationId,
+  }: {
+    input: StaffAccessFunctionInput<"privacy.pii_read_around_estimates">;
+    organizationId: string;
+  }): Promise<StaffAccessFunctionOutput<"privacy.pii_read_around_estimates">> {
+    const { projectId, days } = input;
+    return pageOf({
+      rows: await this.deps.dataPrivacy.findPiiReadAroundEstimates({
+        organizationId,
+        projectId,
+        days,
+      }),
+      keyOf: ({ day }) => day,
+      name: "privacy.pii_read_around_estimates",
+      ...pageInputOf(input),
+    });
   }
 
   private setPiiModelScope({

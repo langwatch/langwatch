@@ -45,6 +45,7 @@ Feature: The PII model scope ops functions
     Given a redeemed "org:metadata" session on ACME naming "privacy.pii_read_around_estimates"
     When the agent asks for the last 7 days of "acme-support"
     Then each counted day answers its characters, our expected cost and the customer's price, and no text
+    And the days come as a page, oldest first
     And a project of Globex is refused with "project_not_found"
 
   @integration

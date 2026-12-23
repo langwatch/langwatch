@@ -67,7 +67,10 @@ export function privacyPeer({
   return {
     findPiiReadAroundEstimates: async ({ days, ...project }) => {
       scopeOf(project);
-      return [{ ...ONE_DAY, windows: days }];
+      return [
+        { ...ONE_DAY, windows: days },
+        { ...ONE_DAY, day: "2026-12-21", windows: days },
+      ];
     },
     getPiiModelScope: async (input) => {
       state.reads.push({ ...input });

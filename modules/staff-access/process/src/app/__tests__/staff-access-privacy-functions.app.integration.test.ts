@@ -110,8 +110,19 @@ describe("the PII model scope ops functions", () => {
 
       const { output } = await call({ projectId: ACME_PROJECT, days: 7 });
       expect(output).toEqual({
-        days: [expect.objectContaining({ day: "2026-12-22", windows: 7, characters: 50_000 })],
+        items: ["2026-12-21", "2026-12-22"].map((day) =>
+          expect.objectContaining({ day, windows: 7, characters: 50_000 }),
+        ),
+        total: 2,
+        truncated: false,
+        nextCursor: null,
       });
+      const asked = { projectId: ACME_PROJECT, days: 7, limit: 1 };
+      const first = await call(asked);
+      expect(first.output).toMatchObject({ items: [{ day: "2026-12-21" }], truncated: true });
+      const { nextCursor: cursor } = first.output as { nextCursor: string };
+      const second = await call({ ...asked, cursor });
+      expect(second.output).toMatchObject({ items: [{ day: "2026-12-22" }], truncated: false });
       const other = call({ projectId: `${GLOBEX.id}_project`, days: 7 });
       await expect(codeOf(other)).resolves.toBe("project_not_found");
       await expect(codeOf(call({ projectId: ACME_PROJECT, days: 31 }))).resolves.toBe(
