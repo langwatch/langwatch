@@ -4,7 +4,7 @@
 
 import { type Span as OtelSpan, trace } from "@opentelemetry/api";
 import { SimpleSpanProcessor } from "@opentelemetry/sdk-trace";
-import { beforeAll, afterAll, afterEach, expect } from "vitest";
+import { beforeAll, afterAll, afterEach, expect, vi } from "vitest";
 
 import { LangWatch } from "../../../client-sdk";
 import { type GetTraceResponse } from "../../../client-sdk/services/traces/types";
@@ -29,6 +29,7 @@ export const E2E_CONFIG = {
   retryDelay: parseInt(process.env.E2E_RETRY_DELAY ?? "1000", 10),
   maxRetries: parseInt(process.env.E2E_MAX_RETRIES ?? "3", 10),
   pollTimeout: parseInt(process.env.E2E_POLL_TIMEOUT ?? "22000", 10),
+  metadataTimeout: parseInt(process.env.E2E_METADATA_TIMEOUT ?? "10000", 10),
   pollInterval: parseInt(process.env.E2E_POLL_INTERVAL ?? "2000", 10),
 } as const;
 
@@ -345,6 +346,27 @@ export async function expectTraceToBeIngested(
   }
 
   return { ...trace, spans: trace.spans! };
+}
+
+/** Waits for `key` on the trace's metadata, which can be written after its spans are readable. */
+export async function expectTraceMetadata({
+  client,
+  traceId,
+  key,
+}: {
+  client: LangWatch;
+  traceId: string;
+  key: string;
+}): Promise<Record<string, any>> {
+  return vi.waitFor(
+    async () => {
+      const trace = await client.traces.get(traceId, { includeSpans: true });
+      const metadata = (trace.metadata ?? {}) as Record<string, any>;
+      expect(Object.keys(metadata)).toContain(key);
+      return metadata;
+    },
+    { timeout: E2E_CONFIG.metadataTimeout, interval: 500 },
+  );
 }
 
 // =============================================================================
