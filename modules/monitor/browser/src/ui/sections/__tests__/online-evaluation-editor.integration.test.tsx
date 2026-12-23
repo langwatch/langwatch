@@ -2433,8 +2433,13 @@ describe("given a saved online evaluation", () => {
       store.versions = PRODUCTION;
       store.assignLabelFailures = 1;
       const { host } = renderEdit();
-      await user().click(within(screen.getByTestId("when-it-runs")).getByRole("combobox"));
+      await user().click(screen.getByTestId("open-history"));
+      await user().click(await screen.findByTestId("pin-version-open"));
+      await user().click(within(screen.getByTestId("pin-version")).getByRole("combobox"));
       await user().click(await screen.findByRole("option", { name: /production/ }));
+      const history = screen.getByTestId("version-history");
+      await user().click(within(history).getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(screen.queryByTestId("version-history")).toBeNull());
       await setPrompt("Is {{output}} polite and short?");
       await save();
       await screen.findByTestId("save-version-dialog");
