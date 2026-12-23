@@ -260,6 +260,17 @@ function isSaveBlocked({
   return hasIssues(formIssues) || isFollowUpBlocked === true;
 }
 
+/** What the saved evaluator would write, so an edit can tell whether the judge changed. */
+function savedWriteOf(origin: EditOrigin | undefined): ReturnType<typeof judgeWriteOf> | undefined {
+  if (!origin) return undefined;
+  return judgeWriteOf({
+    judge: origin.judge,
+    variables: codeInputsOf(origin.base),
+    base: origin.base,
+    evaluatorId: origin.evaluatorId,
+  });
+}
+
 export function useOnlineEvaluationForm({
   projectId,
   what,
@@ -336,14 +347,7 @@ export function useOnlineEvaluationForm({
     evaluatorId,
   });
   const reused = reusedEvaluatorOf(origin ? undefined : start);
-  const savedWrite = origin
-    ? judgeWriteOf({
-        judge: origin.judge,
-        variables: codeInputsOf(origin.base),
-        base: origin.base,
-        evaluatorId: origin.evaluatorId,
-      })
-    : undefined;
+  const savedWrite = savedWriteOf(origin);
   const isJudgeReadOnly = origin?.isJudgeReadOnly ?? false;
   const isJudgeChanged = !isJudgeReadOnly && (!savedWrite || !isSameJudge(write, savedWrite));
   const endRule = sentEndRuleOf(what);

@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`EvaluatorApi`)
 
-Peers call these through the token, declared at `../contract/src/evaluator.api.ts:96`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluator.api.ts:97`; nothing else in this package is public.
 
 #### `executeCode`
 
