@@ -11,7 +11,7 @@ A fallback chain is the ordered list of model providers a request may be sent to
 The chain for a request is built from three things:
 
 1. **The key's routing setting**: no fallback, fall back to all eligible providers, or a routing policy.
-2. **The requested model**: only providers that can serve the model stay in the chain. A request for `claude-sonnet-4-5` is never sent to an OpenAI credential.
+2. **The requested model**: only providers that can serve the model stay in the chain. A request for `claude-sonnet-5-5` is never sent to an OpenAI credential.
 3. **The key's provider access and budgets**: a provider the key is not allowed to use, or whose provider-scoped budget is exhausted, is removed.
 
 ## Routing settings on a key

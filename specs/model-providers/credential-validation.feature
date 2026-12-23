@@ -603,6 +603,15 @@ Feature: Credential Validation
     Then the next cheapest chat model is pinged
     And I am told the connection works when that one answers
 
+  # A few tries are allowed when a model is not found, so a run of retired models
+  # at the cheap end would use them all and fail a key that works.
+  @unit
+  Scenario: The connection test never pings a model its provider shut down
+    Given I have a configured chat provider whose cheapest chat models were shut down
+    When the models to ping are picked
+    Then none of them was shut down
+    And none of them is a batch-priced tier
+
   @unit
   Scenario: An account with no credit left is reported as out of credit
     Given I have a configured chat provider whose account has no credit

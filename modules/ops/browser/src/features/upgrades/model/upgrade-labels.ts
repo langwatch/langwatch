@@ -224,7 +224,7 @@ export function heldOrganizationCount(
   migrations: readonly {
     tenant: "organization" | "user";
     migratedIsSteady: boolean;
-    attention: readonly { tenantId: string; status: string }[];
+    attention: readonly { tenantId: string; status: string; heldReason?: string | undefined }[];
   }[],
 ): number {
   return new Set(
@@ -232,8 +232,15 @@ export function heldOrganizationCount(
       .filter((migration) => migration.tenant === "organization")
       .flatMap((migration) =>
         migration.attention
-          // A step whose `migrated` is its steady state keeps those tenants in step, not held.
-          .filter((row) => !(migration.migratedIsSteady && row.status === "migrated"))
+          // A steady step's bare `migrated` keeps the tenant in step; a held reason still holds.
+          .filter(
+            (row) =>
+              !(
+                migration.migratedIsSteady &&
+                row.status === "migrated" &&
+                row.heldReason === undefined
+              ),
+          )
           .map((row) => row.tenantId),
       ),
   ).size;

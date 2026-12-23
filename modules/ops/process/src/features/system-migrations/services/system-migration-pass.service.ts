@@ -33,6 +33,7 @@ import {
   mergeSummaries,
 } from "../../../rules/system-migration-pass-summary.rules.ts";
 import type { SystemMigrationStateReader } from "../../../rules/system-migration-support.rules.ts";
+import type { OldWritersState } from "../../../services/old-writers-gone.service.ts";
 import { RoutingTableOrganizationDataplaneService } from "../../../services/organization-dataplane.service.ts";
 import type { SystemMigrationLegacyMirrorService } from "./system-migration-legacy-mirror.service.ts";
 import { SystemMigrationPassCohortService } from "./system-migration-pass-cohort.service.ts";
@@ -66,6 +67,8 @@ type DeclaredTenantSteps = Readonly<{
   settle: Pick<TenantStepSettleService, "settle">;
   /** Whether every live process ships the step; a step needing old writers gone waits. */
   oldWritersGoneFor?: (input: { stepId: string }) => Promise<boolean>;
+  /** What such a step still waits for, which refuses an operator's targeted run. */
+  oldWritersStateFor?: (input: { stepId: string }) => Promise<OldWritersState>;
 }>;
 
 type SystemMigrationPassOptions = Readonly<{
@@ -160,7 +163,10 @@ export class SystemMigrationPassService {
         driven.push({ ids: bucket.migrations.map((migration) => migration.name), runner });
       }
     }
-    this.#pendingDeclaredSteps = await declared.settle.settle({ buckets: driven });
+    const settling = await declared.settle.settle({ buckets: driven });
+    // A step skipped for an older image has no tenant row to wake the hourly pass.
+    const waiting = declared.steps().filter((step) => !runnable.includes(step));
+    this.#pendingDeclaredSteps = [...settling, ...waiting.map(({ id }) => id)];
     return merged;
   }
 
@@ -200,6 +206,14 @@ export class SystemMigrationPassService {
       runnable.push(step);
     }
     return runnable;
+  }
+
+  /** Whether an older image may still be live beside a step that needs them gone. */
+  async oldWritersState({ migrationName }: { migrationName: string }): Promise<OldWritersState> {
+    const { declared } = this.options;
+    const step = declared.steps().find(({ id }) => id === migrationName);
+    if (!step?.needsOldWritersGone || !declared.oldWritersStateFor) return { status: "gone" };
+    return declared.oldWritersStateFor({ stepId: step.id });
   }
 
   /**
@@ -354,6 +368,7 @@ export class SystemMigrationPassService {
       },
       runPass: (input) => passes.runPass(input),
       runTargetedPass: (target) => passes.runTargetedPass(target),
+      oldWritersState: (step) => passes.oldWritersState(step),
       requestPass: (request) => passRequests.request(request),
       ...(rollbackFacts ? { recordRolledBack: (fact) => rollbackFacts.record(fact) } : {}),
       hasTenantAwaitingRedrive: () => passes.hasTenantAwaitingRedrive(),
@@ -378,8 +393,9 @@ function admitsUnenrolled({
 }
 
 /**
- * A parked or held tenant. A hold waiting on a person settles its step yet still wakes a pass:
- * once the person acts (proves the account, lifts a pin) only a pass moves the tenant.
+ * A parked tenant, or any `migrated` one: a hold on a person and a steady step's settled tenant
+ * settle their step yet still wake a pass, since only a pass moves them once the person acts or
+ * the condition clears. A steady step (identity:secret-heal) so costs one pass an hour.
  */
 async function couldStillMove({
   state,
@@ -392,7 +408,6 @@ async function couldStillMove({
   const waiting = await state.findRecordsByStatus({
     migrationName,
     statuses: ["migrated"],
-    heldReason: "person",
     limit: 1,
   });
   return waiting.length > 0;

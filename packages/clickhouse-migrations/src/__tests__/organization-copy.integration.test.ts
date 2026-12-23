@@ -19,6 +19,8 @@ import { startMigratedTestClickHouses } from "../testing/migrated-test-clickhous
 const enabled = Boolean(process.env.LANGWATCH_TEST_CLICKHOUSE_URL ?? process.env.CI);
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const TENANTS = ["org_1", "project_a", "project_b"];
+/** When the evaluation ran: a cancel row only collapses the row that has its exact OccurredAt. */
+const EVALUATED_AT_MS = Date.now();
 /**
  * Tables a delta copy to a live target cannot take: rollups projections write with no write-time
  * column, and a table whose rows cancel each other by Sign.
@@ -91,7 +93,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
   /** One revision of an evaluation, or its cancel row with sign -1. */
   const insertEvaluation = ({ revision, sign }: { revision: number; sign: 1 | -1 }) =>
     source.command({
-      query: `INSERT INTO trace_evaluation_analytics (TenantId, TraceId, EvaluationId, OccurredAt, UpdatedAt, TraceOccurredAt, Status, IsGuardrail, Sign, Revision) SELECT 'project_a', 't1', 'e1', at, at, at, ${revision === 1 ? "'scheduled'" : "'processed'"}, false, ${sign}, ${revision} FROM (SELECT toStartOfHour(now64(3)) AS at)`,
+      query: `INSERT INTO trace_evaluation_analytics (TenantId, TraceId, EvaluationId, OccurredAt, UpdatedAt, TraceOccurredAt, Status, IsGuardrail, Sign, Revision) SELECT 'project_a', 't1', 'e1', at, at, at, ${revision === 1 ? "'scheduled'" : "'processed'"}, false, ${sign}, ${revision} FROM (SELECT fromUnixTimestamp64Milli(${EVALUATED_AT_MS}) AS at)`,
     });
 
   /** Recent times: the tables' retention TTLs drop old rows as they are written. */

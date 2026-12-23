@@ -23,6 +23,13 @@ Feature: Reading a trace the way the drawer reads it
     And the first turn has no gap before it
 
   @unit
+  Scenario: A message list with a stray backslash still reads as its messages
+    Given a turn whose stored input is a message list with a backslash that escapes nothing
+    When the turns are parsed
+    Then the user text is the last user message
+    And no system or developer text is in it
+
+  @unit
   Scenario: The wall-clock gap between turns is measured from the previous turn's end
     Given a turn that started well after the previous turn finished
     When the turns are parsed
@@ -263,6 +270,13 @@ Feature: Reading a trace the way the drawer reads it
     When the thread is rendered as a conversation
     Then the first user message appears once
     And doubling the turns roughly doubles the transcript
+
+  @integration
+  Scenario: A stored thread whose turns had their media extracted renders the message text
+    Given a stored conversation whose first turn's input holds text beside an image moved to object storage
+    And whose second turn holds its messages only on its LLM span, also beside a moved image
+    When the conversation is read from storage and rendered as a transcript
+    Then each turn shows its user message and its reply
 
   @unit
   Scenario: A child span that repeats its parent's input and output is folded into the parent

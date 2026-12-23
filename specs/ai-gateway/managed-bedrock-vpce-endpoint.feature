@@ -126,6 +126,18 @@ Feature: Managed-Bedrock dispatch through a customer VPC endpoint
       When the Converse request is built
       Then the tool result carries one empty text block, since Converse requires its content
 
+    @unit
+    Scenario: An image in a user message reaches the model
+      Given a user message with text, an inline image and more text
+      When the Converse request is built
+      Then the image is sent as bytes between the two texts
+
+    @unit
+    Scenario: An image Converse cannot take is a bad request
+      Given a user message whose image has an unsupported type or a private address
+      When the Converse request is built
+      Then the request is refused as a bad request that says why
+
   Rule: A Bedrock refusal keeps its status
 
     # The Converse lane wrapped every Bedrock error in a 502 provider_error,

@@ -22,7 +22,7 @@ func main() {
 
 	// Flows, models and tools you run are now exported to LangWatch.
 	response, err := genkit.GenerateText(ctx, g,
-		ai.WithModelName("googleai/gemini-2.5-flash"),
+		ai.WithModelName("googleai/gemini-3.8-flash"),
 		ai.WithPrompt("Hello, Genkit!"),
 	)
 	if err != nil {

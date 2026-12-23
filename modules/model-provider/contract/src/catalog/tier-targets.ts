@@ -4,6 +4,7 @@ import { z } from "zod";
 import { findAliasTarget } from "./latest-aliases.ts";
 import { llmModels } from "./model-catalog.ts";
 import type { LLMModelEntry } from "./model-catalog.types.ts";
+import { isShutDownModel } from "./model-shutdowns.ts";
 
 export const MODEL_TIERS = ["complex", "reasoning", "fast"] as const;
 type ModelTier = (typeof MODEL_TIERS)[number];
@@ -111,7 +112,10 @@ export function suggestTierTargets({
   limit = DEFAULT_LIMIT,
 }: SuggestTierTargetsInput): TierTargetSuggestion[] {
   const catalog = Object.values(llmModels.models).filter(
-    (entry) => isChatModel(entry) && providerAllowed(entry, boundProviderTypes),
+    (entry) =>
+      isChatModel(entry) &&
+      !isShutDownModel(entry.id) &&
+      providerAllowed(entry, boundProviderTypes),
   );
   const byId = new Map(catalog.map((entry) => [entry.id, entry]));
   const aliases = tier === "fast" ? FAST_ALIASES : FLAGSHIP_ALIASES;

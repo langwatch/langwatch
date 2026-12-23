@@ -175,6 +175,19 @@ describe("heldOrganizationCount()", () => {
         ]),
       ).toBe(1);
     });
+
+    /** @scenario "A steady step's tenant held for queued work still needs attention" */
+    it("counts a migrated tenant that names a held reason", () => {
+      expect(
+        heldOrganizationCount([
+          {
+            tenant: "organization",
+            migratedIsSteady: true,
+            attention: [held("org-a"), { ...held("org-c"), heldReason: "pending" }],
+          },
+        ]),
+      ).toBe(1);
+    });
   });
 });
 

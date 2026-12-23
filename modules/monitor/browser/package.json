@@ -21,10 +21,13 @@
   },
   "dependencies": {
     "@langwatch/analytics-client": "workspace:*",
+    "@langwatch/analytics-contract": "workspace:*",
+    "@langwatch/analytics-filters": "workspace:*",
     "@langwatch/api": "workspace:*",
     "@langwatch/browser": "workspace:*",
     "@langwatch/browser-host": "workspace:*",
     "@langwatch/data-privacy-contract": "workspace:*",
+    "@langwatch/dataset-contract": "workspace:*",
     "@langwatch/design-system": "workspace:*",
     "@langwatch/error-views": "workspace:*",
     "@langwatch/evaluation-contract": "workspace:*",

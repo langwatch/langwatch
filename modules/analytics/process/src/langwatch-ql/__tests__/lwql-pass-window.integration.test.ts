@@ -1,8 +1,9 @@
 /**
  * A windowed keys pass read by a real ClickHouse as the restricted identity, over the shipped
  * migrations and views: a stored statement with no time bound answers only the traces at or
- * after the window's start (ADR-244).
+ * after the window's start (ADR-244), and a page pass reads them through the trace-ids twin.
  * @see modules/evaluation/specs/online-evaluation-test-it.feature
+ * @see specs/lwql/dedup-trace-ids.feature
  * @vitest-environment node
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -35,7 +36,7 @@ describe("given project A's traces from before and after noon", () => {
 
   beforeAll(async () => {
     harness = await startLangWatchQLClickHouse({ suite: "passwindow", facts: "migrated" });
-    const { names, factDatabase: facts, tenantA } = harness;
+    const { names, factDatabase: facts, tenantA, tenantB } = harness;
     const views = LWQL_VIEW_CATALOG.filter((view) => VIEWS.includes(view.name));
     await harness.applyAsAdmin(
       viewProvisioning.setupStatements({
@@ -49,14 +50,17 @@ describe("given project A's traces from before and after noon", () => {
     await harness.admin.insert({
       table: `${facts}.trace_summaries`,
       format: "JSONEachRow",
-      values: [BEFORE, AFTER, AFTER].map((at, index) => ({
-        ProjectionId: `${tenantA.tenantId}/pass-window-${index}`,
-        TenantId: tenantA.tenantId,
-        TraceId: `pass-window-${index}`,
-        Version: "1",
-        OccurredAt: at,
-        UpdatedAt: at,
-      })),
+      values: [tenantA, tenantB].flatMap(({ tenantId }) =>
+        [BEFORE, AFTER, AFTER].map((at, index) => ({
+          ProjectionId: `${tenantId}/pass-window-${index}`,
+          TenantId: tenantId,
+          TraceId: `pass-window-${index}`,
+          TraceName: tenantId,
+          Version: "1",
+          OccurredAt: at,
+          UpdatedAt: at,
+        })),
+      ),
     });
 
     service = LangWatchQLService.create({
@@ -94,6 +98,25 @@ describe("given project A's traces from before and after noon", () => {
       });
 
       expect(result.rows.map((row) => row.TraceId)).toEqual(["pass-window-1", "pass-window-2"]);
+    });
+
+    /** @scenario "A windowed pass returns the rows the read as written returns" */
+    it("answers a page with the caller's own traces from noon on, never another tenant's", async () => {
+      const { tenantA } = harness;
+
+      const result = await service.executePass({
+        project: { id: tenantA.tenantId, lwqlKey: tenantA.rawSecret },
+        protections: { catalogue: EVERY_CATALOGUE_PERMISSION },
+        sql: "SELECT TraceId, TraceName FROM traces",
+        pass: { kind: "page", traceIds: ["pass-window-0", "pass-window-1", "pass-window-2"] },
+        window: { fromMs: FROM_MS },
+        isInstantEvalsEnabled: false,
+      });
+
+      expect(result.rows).toEqual([
+        { TraceId: "pass-window-1", TraceName: tenantA.tenantId },
+        { TraceId: "pass-window-2", TraceName: tenantA.tenantId },
+      ]);
     });
   });
 });

@@ -8,6 +8,7 @@
 import { HandledError } from "@langwatch/handled-error";
 import {
   DECISION_MODELS,
+  isOfferedDecisionModel,
   findDecisionModel,
   INSTANT_EVAL_DECISION_FEATURE_KEY,
   isDecisionModelId,
@@ -117,7 +118,7 @@ export class ModelProviderDecisionModelService {
 
     const rows = new Map<string, ModelProvider | undefined>();
     for (const entry of DECISION_MODELS) {
-      if (!isOwnDecisionModelId(entry.id)) continue;
+      if (!isOwnDecisionModelId(entry.id) || !isOfferedDecisionModel(entry)) continue;
       if (!rows.has(entry.provider)) {
         const row = await this.options.findProviderForProject({
           projectId,
@@ -183,7 +184,7 @@ export class ModelProviderDecisionModelService {
 
     const rowFor = this.rowLookup();
     for (const entry of DECISION_MODELS) {
-      if (!isOwnDecisionModelId(entry.id)) continue;
+      if (!isOwnDecisionModelId(entry.id) || !isOfferedDecisionModel(entry)) continue;
       if (await this.runsFromEvery({ model: entry.id, scopes, rowFor })) {
         pickable.push(choiceOf(entry));
       }

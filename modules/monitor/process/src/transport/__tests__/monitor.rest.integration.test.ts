@@ -257,6 +257,25 @@ describe("the monitors REST family", () => {
     });
   });
 
+  describe("when a monitor is switched off and on again", () => {
+    /** @scenario "Switching a monitor off and on keeps its slug" */
+    it("answers with the slug its creation gave it", async () => {
+      const api = mountMonitorRest();
+      const created = await api.post("/api/monitors", create);
+      const { id, slug }: { id: string; slug: string } = await created.json();
+
+      const off = await api.patch(`/api/monitors/${id}`, { enabled: false });
+      const on = await api.patch(`/api/monitors/${id}`, { enabled: true });
+
+      await expect(off.json()).resolves.toMatchObject({ enabled: false, slug });
+      await expect(on.json()).resolves.toMatchObject({ enabled: true, slug });
+      await api.post(`/api/monitors/${id}/toggle`, { enabled: false });
+      await expect(
+        api.repository.findById({ id, projectId: TEST_PROJECT.id }),
+      ).resolves.toMatchObject({ enabled: false, slug });
+    });
+  });
+
   describe("when a legacy monitor carries no evaluator", () => {
     /** @scenario Updating other fields of a legacy monitor without an evaluator still works */
     it("renames it and answers with a null evaluatorId", async () => {

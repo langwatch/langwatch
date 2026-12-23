@@ -74,7 +74,7 @@ type Prompt struct {
 	// VersionID is the identifier of the underlying version row
 	// (prompt_version_...).
 	VersionID string `json:"versionId"`
-	// Model is the configured model identifier, e.g. "openai/gpt-5-mini".
+	// Model is the configured model identifier, e.g. "openai/gpt-6-luna".
 	Model string `json:"model"`
 	// Prompt is the system-prompt string (also typically present as the first
 	// system Message).

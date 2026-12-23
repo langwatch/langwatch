@@ -102,15 +102,15 @@ export function traceSystemInstructionsOf(spans: readonly Span[] | undefined): s
 export function judgeStableContextOf({
   variables,
   stableVariables = [],
-  spans,
+  instructions,
 }: {
   variables?: Readonly<Record<string, unknown>> | undefined;
   stableVariables?: readonly string[] | undefined;
-  spans?: readonly Span[] | undefined;
+  /** The trace's own system instructions; empty when it has none. */
+  instructions: string;
 }): { values: Record<string, unknown>; names: string[]; contextOnly: string[] } {
   const values = stableValuesOf({ variables, stableVariables });
   const names = [...stableVariables];
-  const instructions = traceSystemInstructionsOf(spans);
   const name = TRACE_SYSTEM_INSTRUCTIONS_VARIABLE;
   const repeated = Object.values(values).some((value) => value === instructions);
   if (!instructions || repeated) return { values, names, contextOnly: [] };

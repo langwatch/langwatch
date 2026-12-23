@@ -407,6 +407,27 @@ describe("ops.upgrade.listTenants", () => {
       expect(page.cursor).toBeNull();
     });
 
+    /** @scenario "A steady step's tenant held for queued work still needs attention" */
+    it("answers why a held tenant is held, and no reason for a settled one", async () => {
+      const { operator, repositories } = mount();
+      const row = { migrationName: "ops:steady", status: "migrated", report: null } as const;
+      await repositories.tenantStepState.upsertRecord({ ...row, tenantId: "org_settled" });
+      await repositories.tenantStepState.upsertRecord({
+        ...row,
+        tenantId: "org_held",
+        heldReason: "pending",
+      });
+
+      const { items } = await operator.listTenants({ step: "ops:steady" });
+
+      expect(new Map(items.map((item) => [item.tenantId, item.heldReason]))).toEqual(
+        new Map([
+          ["org_held", "pending"],
+          ["org_settled", undefined],
+        ]),
+      );
+    });
+
     /** @scenario "A non-operator asking for the tenant list is refused by the door" */
     it("refuses a user without ops:view", async () => {
       const { outsider } = await seeded();

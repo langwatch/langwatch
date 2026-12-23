@@ -28,6 +28,7 @@ import {
   usePiiModelUnavailability,
   usePiiRedaction,
 } from "../../behavior/use-pii-redaction.ts";
+import { unofferedDecisionModelLabelOf } from "../../model/decision-models.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { withQueryColumnFor } from "../../model/online-evaluation-deterministic.ts";
 import {
@@ -38,10 +39,12 @@ import {
   type JudgeEngineKind,
   type JudgeIssue,
 } from "../../model/online-evaluation-judge.ts";
+import type { OwnInputs } from "../../model/online-evaluation-own-inputs.ts";
 import { DecisionQuestions } from "../blocks/decision-asks.tsx";
 import { DecisionReasons } from "../blocks/decision-reasons.tsx";
 import { EnginePicker } from "../blocks/engine-picker.tsx";
 import { JudgeAnswers } from "../blocks/judge-answers.tsx";
+import { OwnInputsNote } from "../blocks/own-inputs-note.tsx";
 import { PiiJudgeBody } from "../blocks/pii-judge-body.tsx";
 import { QueryJudgeBody } from "../blocks/query-judge-body.tsx";
 import { ScoreRange } from "../blocks/score-range.tsx";
@@ -119,14 +122,14 @@ function DecisionModelField({
           </Button>
         </Alert.Root>
       )}
-      {models.status === "ready" && models.models.length === 0 && (
+      {models.status === "ready" && models.models.length === 0 && !judge.decisionModel && (
         <Text textStyle="sm" color="fg.muted" data-testid="no-decision-models">
           This project has no decision model yet. Set one up in Model providers.
         </Text>
       )}
-      {models.status === "ready" && models.models.length > 0 && (
+      {models.status === "ready" && (models.models.length > 0 || !!judge.decisionModel) && (
         <HStack gap={2} flexWrap="wrap">
-          <NativeSelect.Root size="sm" flex="1" minWidth="160px" maxWidth="220px">
+          <NativeSelect.Root size="sm" flex="1" minWidth="160px" maxWidth="320px">
             <NativeSelect.Field
               aria-label="Decision model"
               aria-describedby={error ? errorId : undefined}
@@ -141,7 +144,9 @@ function DecisionModelField({
               ))}
               {judge.decisionModel &&
                 !models.models.some((model) => model.value === judge.decisionModel) && (
-                  <option value={judge.decisionModel}>{judge.decisionModel}</option>
+                  <option value={judge.decisionModel}>
+                    {unofferedDecisionModelLabelOf(judge.decisionModel)}
+                  </option>
                 )}
             </NativeSelect.Field>
             <NativeSelect.Indicator />
@@ -419,12 +424,15 @@ export function HowToJudgeSection({
   issues,
   readOnlyReason,
   modelPrice,
+  ownInputs,
   isBatch = false,
 }: {
   projectId: string;
   judge: JudgeDraft;
   onChange: (judge: JudgeDraft) => void;
   variables: readonly string[];
+  /** What the judge reads while the query of a saved evaluation selects no variable. */
+  ownInputs?: OwnInputs | undefined;
   /** Whether the evaluation runs at batch level, where Topic clustering is offered. */
   isBatch?: boolean;
   /** Shown once Save was pressed. */
@@ -440,6 +448,7 @@ export function HowToJudgeSection({
   return (
     <EditorSection number={2} title="How to judge" testId="how-to-judge">
       <VStack align="stretch" gap={3}>
+        {ownInputs && <OwnInputsNote reads={ownInputs.reads} />}
         {readOnlyReason ? (
           <Alert.Root status="info" size="sm" data-testid="judge-read-only">
             <Alert.Indicator />

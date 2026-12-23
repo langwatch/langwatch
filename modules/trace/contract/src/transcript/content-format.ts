@@ -40,6 +40,18 @@ export function asPrettyJson(raw: string): string {
   }
 }
 
+const INVALID_ESCAPE = /\\(?:(["\\/bfnrt]|u[0-9a-fA-F]{4})|)/g;
+
+/**
+ * As `parseJSON`, also for a stored document whose only damage is a backslash that escapes
+ * nothing, as redaction once left before a marker (`\[EMAIL_ADDRESS]`): that backslash is dropped.
+ */
+export function parseStoredJSON(s: string): unknown {
+  return (
+    parseJSON(s) ?? parseJSON(s.replace(INVALID_ESCAPE, (escape, valid) => (valid ? escape : "")))
+  );
+}
+
 /** The JSON document this string holds, or null when it does not hold one. */
 export function parseJSON(s: string): unknown {
   const trimmed = s.trim();

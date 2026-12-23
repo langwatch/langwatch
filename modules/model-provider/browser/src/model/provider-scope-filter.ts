@@ -55,3 +55,33 @@ export function filterRowsByScope<T extends RowWithScopes>(
     (row.scopes ?? []).some((scope) => isScopeInFilter(scope, resolved, context.hierarchy)),
   );
 }
+
+/** A model an admin added by hand, with the scopes of the provider row that serves it. */
+export type ScopedCustomModel = {
+  model: string;
+  scopes: readonly { scopeType: string; scopeId: string }[];
+};
+
+/** Whether every scope of a default is reached by a provider row that serves this custom model. */
+export function isCustomModelInScopes({
+  model,
+  scopes,
+  customModels,
+  hierarchy,
+}: {
+  model: string;
+  scopes: readonly { type: string; id: string }[];
+  customModels: readonly ScopedCustomModel[];
+  hierarchy: ScopeHierarchy;
+}): boolean {
+  const servedAt = customModels.filter((row) => row.model === model).flatMap((row) => row.scopes);
+  return scopes.every((scope) => {
+    const teamId = hierarchy.projects?.find(({ id }) => id === scope.id)?.teamId;
+    return servedAt.some(
+      ({ scopeType, scopeId }) =>
+        scopeType === "ORGANIZATION" ||
+        (scopeType === scope.type && scopeId === scope.id) ||
+        (scopeType === "TEAM" && scope.type === "PROJECT" && scopeId === teamId),
+    );
+  });
+}

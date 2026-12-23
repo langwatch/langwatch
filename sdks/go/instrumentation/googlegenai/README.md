@@ -124,7 +124,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	resp, err := client.Models.GenerateContent(ctx, "gemini-2.5-flash", genai.Text("Hello!"), nil)
+	resp, err := client.Models.GenerateContent(ctx, "gemini-3.8-flash", genai.Text("Hello!"), nil)
 	if err != nil {
 		log.Fatal(err)
 	}

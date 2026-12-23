@@ -98,6 +98,7 @@ import { StaffAccessLeaseService } from "../services/staff-access-lease.service.
 import { StaffAccessNoticeService } from "../services/staff-access-notice.service.ts";
 import { StaffAccessObservabilityFunctionReadsService } from "../services/staff-access-observability-function-reads.service.ts";
 import { StaffAccessOnlineEvaluationConfigReadsService } from "../services/staff-access-online-evaluation-config-reads.service.ts";
+import { StaffAccessOnlineEvaluationMoveReadsService } from "../services/staff-access-online-evaluation-move-reads.service.ts";
 import { StaffAccessOpsReadService } from "../services/staff-access-ops-read.service.ts";
 import { StaffAccessPeopleFunctionReadsService } from "../services/staff-access-people-function-reads.service.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../services/staff-access-platform-function-reads.service.ts";
@@ -163,7 +164,10 @@ export class StaffAccessModule implements StaffAccessApiContract {
     automations: AutomationApi,
     /** Test weekly digests mailed to one member of the approved organization. */
     digest: DigestApi,
-    /** Who created an online evaluator, and whether it paused itself or was turned off. */
+    /**
+     * Who created an online evaluator, whether it paused itself or was turned off, and a dry
+     * run of the move to engines and queries.
+     */
     monitors: MonitorApi,
     /** Each project's retention days and its pending retention rewrites. */
     dataRetention: DataRetentionApi,
@@ -365,6 +369,9 @@ export class StaffAccessModule implements StaffAccessApiContract {
         topics: StaffAccessTopicFunctionReadsService.create({
           projects: dependencies.projects,
           topics: dependencies.topics,
+        }),
+        onlineEvaluationMove: StaffAccessOnlineEvaluationMoveReadsService.create({
+          monitors: dependencies.monitors,
         }),
         onlineEvaluations: StaffAccessOnlineEvaluationConfigReadsService.create({
           projects: dependencies.projects,

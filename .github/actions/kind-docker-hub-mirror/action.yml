@@ -1,0 +1,35 @@
+# Sends a Kind cluster's Docker Hub pulls through mirror.gcr.io. The nodes pull with their own
+# containerd, which does not read the runner's Docker mirror (docker-hub-mirror), and an anonymous
+# pull from a hosted runner's shared IP can fail with 429. Docker Hub stays the fallback.
+#
+# Usage, after the cluster exists and before the first install:
+#   - uses: ./.github/actions/kind-docker-hub-mirror
+#     with:
+#       cluster_name: lw-test
+name: kind-docker-hub-mirror
+description: Add mirror.gcr.io as the Docker Hub mirror of every node in a Kind cluster.
+inputs:
+  cluster_name:
+    description: Name of the Kind cluster.
+    required: true
+runs:
+  using: composite
+  steps:
+    # Kind nodes since v0.27 read this folder by default, on every pull, so nothing restarts.
+    - name: Pull Docker Hub images through mirror.gcr.io in the cluster
+      shell: bash
+      env:
+        CLUSTER_NAME: ${{ inputs.cluster_name }}
+      run: |
+        nodes=$(kind get nodes --name "$CLUSTER_NAME")
+        [ -n "$nodes" ] || { echo "::error::Kind cluster $CLUSTER_NAME has no nodes"; exit 1; }
+        for node in $nodes; do
+          docker exec "$node" containerd config dump | grep config_path || true
+          docker exec "$node" mkdir -p /etc/containerd/certs.d/docker.io
+          printf '%s\n' \
+            'server = "https://registry-1.docker.io"' \
+            '' \
+            '[host."https://mirror.gcr.io"]' \
+            '  capabilities = ["pull", "resolve"]' \
+            | docker exec -i "$node" tee /etc/containerd/certs.d/docker.io/hosts.toml
+        done

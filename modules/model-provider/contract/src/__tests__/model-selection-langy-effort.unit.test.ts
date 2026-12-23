@@ -10,10 +10,13 @@ import {
 import { allModelOptions } from "../model-options.ts";
 import { modelSelectionFrom } from "../model-selection.ts";
 
+/** OpenAI has shut GPT-5 Pro down, the one model that takes only high, so it is listed by hand. */
+const options = [...allModelOptions, "openai/gpt-5-pro"];
+
 const offered = (featureKey: string | undefined): string[] =>
   modelSelectionFrom({
     providers: [{ provider: "openai", enabled: true }],
-    options: allModelOptions,
+    options,
     mode: "chat",
     featureKey,
   }).selectOptions.map((option) => option.value);
@@ -21,11 +24,11 @@ const offered = (featureKey: string | undefined): string[] =>
 describe("given an OpenAI provider and a model that takes only a high reasoning effort", () => {
   describe("when Langy's model picker options are built", () => {
     /** @scenario A model that refuses Langy's reasoning effort is not offered to Langy */
-    it("drops GPT-5 Pro and keeps the pro and codex models that take medium", () => {
+    it("drops GPT-5 Pro and keeps the pro models that take medium", () => {
       const ids = offered(LANGY_CHAT_FEATURE_KEY);
 
       expect(ids).not.toContain("openai/gpt-5-pro");
-      for (const id of ["openai/gpt-5.2-pro", "openai/o3-pro", "openai/gpt-5.3-codex"]) {
+      for (const id of ["openai/gpt-5.2-pro", "openai/gpt-5.4-pro", "openai/gpt-5.5-pro"]) {
         expect(ids, id).toContain(id);
       }
     });

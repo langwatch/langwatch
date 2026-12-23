@@ -21,6 +21,8 @@ export type TenantStepStateQuery = {
   statuses: TenantMigrationStatus[];
   heldReason?: HeldReason | undefined;
   exceptHeldReason?: HeldReason | undefined;
+  /** Drops `migrated` rows that carry no held reason: a steady step's settled tenants. */
+  heldOnly?: boolean | undefined;
   limit: number;
   offset?: number;
 };
@@ -179,6 +181,7 @@ export class TenantStepStateRepository implements SystemMigrationStateRepository
     statuses,
     heldReason,
     exceptHeldReason,
+    heldOnly = false,
     limit,
     offset = 0,
   }: TenantStepStateQuery): Promise<TenantStepStateRow[]> {
@@ -193,6 +196,7 @@ export class TenantStepStateRepository implements SystemMigrationStateRepository
        WHERE ($1::text IS NULL OR "step_id" = $1) AND "status" = ANY($2::text[])
          AND ($5::text IS NULL OR "held_reason" = $5)
          AND ($6::text IS NULL OR "held_reason" IS DISTINCT FROM $6)
+         AND (NOT $7::boolean OR "status" <> 'migrated' OR "held_reason" IS NOT NULL)
        ORDER BY "updated_at" DESC, "step_id" ASC, "tenant_id" ASC
        LIMIT $3 OFFSET $4`,
       [
@@ -202,6 +206,7 @@ export class TenantStepStateRepository implements SystemMigrationStateRepository
         offset,
         heldReason ?? null,
         exceptHeldReason ?? null,
+        heldOnly,
       ],
     );
     return rows.map((row) => ({

@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import {
   evalResultsInputHash,
   evalResultsJudgeModelOf,
+  evalResultsMonitorCellKey,
   evalResultsQuestionHash,
   findEvalResultsCellKeys,
 } from "../eval-results-key.rules.ts";
@@ -137,5 +138,37 @@ describe("evalResultsJudgeModelOf", () => {
         "azure/decisions:gpt-6-luna",
       );
     });
+  });
+});
+
+describe("evalResultsMonitorCellKey", () => {
+  const base = {
+    traceId: "trace_1",
+    occurredAt: 1_700_000_000_000,
+    question: { id: "solved", kind: "boolean" as const, instructions: "Was it solved?" },
+  };
+
+  /** @scenario "A monitor's recall key changes when a variable its prompt names changes" */
+  it("hashes named variables, so a changed conversation is judged again", () => {
+    const first = evalResultsMonitorCellKey({
+      ...base,
+      inputs: { output: "ok", named: [{ name: "conversation", text: "user: hi" }] },
+    });
+    const changed = evalResultsMonitorCellKey({
+      ...base,
+      inputs: { output: "ok", named: [{ name: "conversation", text: "user: bye" }] },
+    });
+    const same = evalResultsMonitorCellKey({
+      ...base,
+      inputs: { output: "ok", named: [{ name: "conversation", text: "user: hi" }] },
+    });
+    expect(changed.inputHash).not.toBe(first.inputHash);
+    expect(same.inputHash).toBe(first.inputHash);
+  });
+
+  it("keeps the key of a judgment with no named variables as it was", () => {
+    const without = evalResultsMonitorCellKey({ ...base, inputs: { output: "ok" } });
+    const empty = evalResultsMonitorCellKey({ ...base, inputs: { output: "ok", named: [] } });
+    expect(empty.inputHash).toBe(without.inputHash);
   });
 });

@@ -11,3 +11,4 @@ export * from "./monitor-conversation-query.ts";
 export * from "./monitor-dependency.ts";
 export * from "./monitor-lifecycle.events.ts";
 export * from "./monitor-template.ts";
+export * from "./monitor-move.ts";

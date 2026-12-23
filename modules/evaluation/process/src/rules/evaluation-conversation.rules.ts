@@ -26,6 +26,7 @@ export const CONVERSATION_SKIP = {
   endQueued: "Queued for the one-minute micro-batch to check the ended conversation",
   arrivalWithoutEditor: "Conversation end checks read release_online_evaluations_editor",
   judged: "The conversation was already judged at this end",
+  queueFull: "The micro-batch queue is full, so this conversation end check is dropped",
   arrivalMoved:
     "The online evaluation no longer runs a conversation-level query, so a conversation check is dropped",
   oldQuery:

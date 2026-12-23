@@ -8,6 +8,7 @@ import {
   MigrationNotAvailableOnInstallationError,
   MigrationPassAlreadyRunningError,
   MigrationRunRequiresEnrollmentError,
+  MigrationWaitsForOlderReleaseError,
 } from "@langwatch/ops-contract";
 import { SystemMigrationRecordNotFoundError } from "@langwatch/system-migrations";
 import type { TenantMigrationStatus } from "@langwatch/system-migrations";
@@ -42,6 +43,10 @@ export class SystemMigrationRunService {
       organizationId,
       migrationName,
     });
+    const oldWriters = await this.deps.oldWritersState?.({ migrationName });
+    if (oldWriters?.status === "running") {
+      throw new MigrationWaitsForOlderReleaseError({ migrationName, until: oldWriters.until });
+    }
     await this.deps.audit({
       userId: actorUserId,
       organizationId,

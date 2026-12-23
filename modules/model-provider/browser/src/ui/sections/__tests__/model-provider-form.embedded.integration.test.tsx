@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  * @see specs/langy/langy-inline-model-setup.feature
  */
-import { getProviderModelOptions } from "@langwatch/model-provider-contract";
+import { getPickableProviderModelOptions } from "@langwatch/model-provider-contract";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -127,7 +127,7 @@ describe("the shared provider form embedded in Langy's model setup", () => {
     /** @scenario "The inline setup asks only for credentials and a default chat model" */
     it("saves at the organization and makes the picked model the default", async () => {
       const { onSaved } = renderEmbedded("openai");
-      const [model] = getProviderModelOptions("openai", "chat");
+      const [model] = getPickableProviderModelOptions("openai", "chat");
       if (!model) throw new Error("OpenAI has no chat models in the registry");
       const user = userEvent.setup();
 

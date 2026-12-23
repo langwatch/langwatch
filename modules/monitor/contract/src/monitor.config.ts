@@ -1,8 +1,9 @@
-import { Config, type ConfigOf, publicBaseUrl } from "@langwatch/config";
+import { Config, type ConfigOf, isSaas, publicBaseUrl } from "@langwatch/config";
 
-/** Monitor's settings: only the shared deployment origin its platform links are built on. */
+/** The shared deployment origin its platform links are built on, and whether this is Cloud. */
 export const monitorConfig = Config.define(() => ({
   publicBaseUrl,
+  isSaas,
 }));
 
 export type MonitorServerConfig = ConfigOf<typeof monitorConfig>;

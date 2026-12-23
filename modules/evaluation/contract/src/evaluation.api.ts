@@ -52,6 +52,8 @@ import type {
   OnlineEvaluationResults,
   OnlineEvaluationBatches,
   OnlineEvaluationBatchesInput,
+  OnlineEvaluationLatestResults,
+  OnlineEvaluationLatestResultsInput,
   OnlineEvaluationResultsInput,
   OnlineEvaluationSummaries,
   OnlineEvaluationSummariesInput,
@@ -140,6 +142,11 @@ export interface EvaluationApi {
     input: OnlineEvaluationResultsInput,
     by: Readonly<{ id: string }>,
   ): Promise<OnlineEvaluationResults>;
+  /** One online evaluation's newest results in a window, newest first (ADR-245). */
+  listOnlineEvaluationLatestResults(
+    input: OnlineEvaluationLatestResultsInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationLatestResults>;
   /** A batch-level online evaluation's windows, newest first, with N of M judged (ADR-261). */
   listOnlineEvaluationBatches(
     input: OnlineEvaluationBatchesInput,

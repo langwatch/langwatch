@@ -185,6 +185,8 @@ export function createMonitorTestApp(
     recoverySwitch?: FakeRecoverySwitch;
     replication?: FakeMonitorReplication;
     publicBaseUrl?: string;
+    /** Cloud, where the move holds a project until its editor flag is on; absent, self-hosted. */
+    isSaas?: boolean;
     projects?: ProjectApi;
     users?: UserApi;
     notifications?: NotificationService;
@@ -199,7 +201,10 @@ export function createMonitorTestApp(
 
   return MonitorModule.create({
     repositories: input.repositories ?? createMonitorTestRepositories(),
-    config: { publicBaseUrl: input.publicBaseUrl ?? "https://app.langwatch.test" },
+    config: {
+      publicBaseUrl: input.publicBaseUrl ?? "https://app.langwatch.test",
+      isSaas: input.isSaas ?? false,
+    },
     dependencies: {
       permissions:
         input.permissions ?? createApiFixture<AuthzApi>({ hasProjectPermission: async () => true }),
@@ -215,6 +220,11 @@ export function createMonitorTestApp(
         }),
       featureFlags: createApiFixture<FeatureFlagApi>({
         isEnabled: (flagKey) => recoverySwitch.isEnabled(flagKey),
+        resolveEnabledState: async (flagKey) =>
+          recoverySwitch.isEnabled(flagKey).then(
+            (on) => (on ? "on" : "off"),
+            () => "unreadable",
+          ),
       }),
       workflows: createApiFixture<WorkflowApi>({
         deleteUncommitted: (reference) => replication.deleteUncommitted(reference),

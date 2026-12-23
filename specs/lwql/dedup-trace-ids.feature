@@ -37,6 +37,35 @@ Feature: An Instant Evals pass reads only the traces it holds through a latest-i
     And a subquery over a view with a twin, such as evaluations, reads that twin
     And a subquery that groups, limits, joins or has no WHERE, or whose left side is not the outer trace, is left as written
 
+  @unit
+  Scenario: A windowed pass reads the trace-ids twin inside its window
+    Given a pass with a start time, which puts "(SELECT * FROM <view> WHERE ...) AS <name>" around each view it reads
+    When the pass composes a read the cut cannot change
+    Then the view inside the window is read through its twin, and the window stays as it was
+    And a trace subquery whose view is inside a window is cut the same way
+    And a FROM subquery that selects columns, groups, orders, limits, joins or nests another is left as written
+
+  @integration
+  Scenario: A windowed pass returns the rows the read as written returns
+    Given traces with several versions, some moved in or out of the window by the newest one, and another tenant's traces of the same ids
+    When a sample, a first key page, a later key page, a later span-keyed page and a page pass run with a start time
+    Then each returns exactly the rows, in the order and up to the limit, that the read as written returns
+    And only the calling tenant's newest versions at or after the start time come back
+
+  @integration
+  Scenario: A windowed evaluations page reads only its own traces' runs
+    Given a project with 360,000 evaluation runs
+    When a page pass of 500 traces reads one evaluator's runs with a start time
+    Then it answers the same rows as the read as written, through the evaluations twin
+    And it uses less memory than the read as written
+
+  @integration
+  Scenario: A windowed page pass over a long history stays under the memory cap
+    Given a project with 120,000 traces of 4 KB input each
+    When a page pass of 500 traces runs with a start time and reads their input, under a 200 MB cap
+    Then it answers exactly the page's traces from the start time on
+    And it uses under 100 MB and reads a small share of the project's traces
+
   @integration
   Scenario: Online evaluation conditions on spans and evaluations stay well under the memory cap
     Given a project with 120,000 traces, 8 spans and 3 evaluation runs each

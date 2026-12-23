@@ -21,7 +21,7 @@ import (
 const (
 	// ReviewEventFile starts the verdict on each submitted review.
 	ReviewEventFile = ".github/workflows/review-gate.yml"
-	// ReviewCheckFile posts the required "review" check from main.
+	// ReviewCheckFile posts the required "review" status from main.
 	ReviewCheckFile = ".github/workflows/review-check.yml"
 	// ReviewCheck is the check main's ruleset requires.
 	ReviewCheck = "review"
@@ -34,7 +34,7 @@ const (
 )
 
 // reviewCheckPermissions are all the verdict job may hold.
-var reviewCheckPermissions = map[string]string{"checks": "write", "contents": "read", "pull-requests": "read"}
+var reviewCheckPermissions = map[string]string{"checks": "write", "contents": "read", "pull-requests": "read", "statuses": "write"}
 
 var (
 	gitCheckout = regexp.MustCompile(`\b(git (checkout|clone|fetch|switch)|gh (pr|repo) (checkout|clone))\b`)
@@ -56,7 +56,7 @@ var reviewEventTypes = []string{"dismissed", "submitted"}
 
 // verdictPins are what the verdict script must contain: strict errors, the
 // head commit in its PR match and its post, and the bot.
-var verdictPins = []string{"set -euo pipefail", `--arg sha "$HEAD_SHA"`, `-f head_sha="$HEAD_SHA"`, `"$BOT"`}
+var verdictPins = []string{"set -euo pipefail", `--arg sha "$HEAD_SHA"`, `"repos/$REPO/statuses/$HEAD_SHA"`, `-f context=review`, `"$BOT"`}
 
 type reviewTriggers struct {
 	Name string               `yaml:"name"`
@@ -71,7 +71,7 @@ type reviewTrigger struct {
 
 // ReviewGate checks the two review workflows: review-gate.yml only echoes on
 // each submitted or dismissed review, and review-check.yml runs from main and
-// posts the "review" check from the head's verdict. Neither has a "review" job.
+// posts the "review" status from the head's verdict. Neither has a "review" job.
 // It does not scan other workflows, which could still forge the check.
 func ReviewGate(root string) ([]string, error) {
 	event, eventOn, problems, err := loadReviewWorkflow(root, ReviewEventFile)
@@ -221,7 +221,7 @@ func reviewCheckProblems(workflow *ciscan.Workflow, triggers reviewTriggers) []s
 	for _, name := range workflow.JobNames() {
 		permissions := workflow.EffectivePermissions(name)
 		if permissions.Shorthand != "" || !maps.Equal(permissions.Scopes, reviewCheckPermissions) {
-			problems = append(problems, fmt.Sprintf("%s: job %s's permissions must be exactly checks: write, contents: read, pull-requests: read", ReviewCheckFile, name))
+			problems = append(problems, fmt.Sprintf("%s: job %s's permissions must be exactly checks: write, contents: read, pull-requests: read, statuses: write", ReviewCheckFile, name))
 		}
 	}
 	if !slices.ContainsFunc(workflow.JobNames(), func(name string) bool { return decidesFromHead(workflow.Jobs[name]) }) {

@@ -84,6 +84,7 @@
     "@langwatch/monitor-process": "workspace:*",
     "@langwatch/secret-contract": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
+    "@langwatch/trace-process": "workspace:*",
     "@langwatch/user-contract": "workspace:*",
     "@opentelemetry/api": "catalog:",
     "@opentelemetry/sdk-trace": "catalog:",

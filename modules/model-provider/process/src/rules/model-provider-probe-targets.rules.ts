@@ -46,7 +46,7 @@ export const PROVIDER_AUTH_OVERRIDES: Partial<Record<string, AuthStrategy>> = {
 /**
  * The model a credential check asks Agent Platform to run.
  */
-export const AGENT_PLATFORM_PROBE_MODEL = "gemini-2.5-flash";
+export const AGENT_PLATFORM_PROBE_MODEL = "gemini-3.5-flash-lite";
 
 /** Agent Platform's own host; `gemini`'s `apiRoot` stays the Gemini API host. */
 export const AGENT_PLATFORM_API_ROOT = "https://aiplatform.googleapis.com";

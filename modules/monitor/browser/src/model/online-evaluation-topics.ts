@@ -95,14 +95,14 @@ export type TopicTiles = Readonly<{
  * windows that overlap never count a conversation twice (ADR-262).
  */
 export function topicTilesOf(topics: OnlineEvaluationTopics): TopicTiles {
-  const leading =
-    topics.topics.find((topic) => topic.name !== OTHER_TOPIC_LABEL) ?? topics.topics[0];
+  const named = topics.topics.filter((topic) => topic.name !== OTHER_TOPIC_LABEL);
+  const leading = named[0] ?? topics.topics[0];
   return {
     headline: leading
       ? {
-          label: "Most common topic",
-          value: leading.name,
-          hint: `${formatPercent(leading.share)} of ${topicItemsWordsOf(topics)}`,
+          label: "Topics",
+          value: named.length.toLocaleString("en-US"),
+          hint: `largest ${leading.name}, ${formatPercent(leading.share)} of ${topicItemsWordsOf(topics)}`,
         }
       : null,
     judged: topics.totalItems,

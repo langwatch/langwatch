@@ -118,7 +118,13 @@ export interface InstantEvalMonitorJudgment {
   /** The trace's start, epoch milliseconds: the row's partition and retention anchor. */
   readonly occurredAt: number;
   readonly question: InstantEvalQuestion;
-  readonly inputs: Readonly<{ input?: string; output?: string; contexts?: readonly string[] }>;
+  readonly inputs: Readonly<{
+    input?: string;
+    output?: string;
+    contexts?: readonly string[];
+    /** Other variables the judge's prompt names, such as `{{conversation}}`. */
+    named?: readonly Readonly<{ name: string; text: string }>[];
+  }>;
   readonly judgeModel: InstantEvalJudgeModel;
 }
 

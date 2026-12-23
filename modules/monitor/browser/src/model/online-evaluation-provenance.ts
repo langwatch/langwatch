@@ -16,14 +16,25 @@ export function createdWordsOf({
   createdAt: number | null;
   timeZone: string;
 }): string | null {
-  const on = createdAt === null ? null : format(createdAt, "d MMM yyyy", { timeZone });
+  const on = createdOnOf({ createdAt, timeZone });
   if (createdByName && on) return `Created by ${createdByName} on ${on}`;
   if (createdByName) return `Created by ${createdByName}`;
   return on ? `Created ${on}` : null;
 }
 
-/** "Last ran 2 hours ago"; null when it has not run in the window or the server did not say. */
-export function lastRunWordsOf({
+/** The day it was created, "3 Dec 2026", in the project's zone; null when unknown. */
+export function createdOnOf({
+  createdAt,
+  timeZone,
+}: {
+  createdAt: number | null;
+  timeZone: string;
+}): string | null {
+  return createdAt === null ? null : format(createdAt, "d MMM yyyy", { timeZone });
+}
+
+/** "2 hours ago"; null when it has not run in the window or the server did not say. */
+export function lastRunAgoOf({
   lastRunAt,
   now,
 }: {
@@ -31,5 +42,5 @@ export function lastRunWordsOf({
   now: number;
 }): string | null {
   if (lastRunAt === null || lastRunAt === undefined) return null;
-  return `Last ran ${formatDistanceStrict(lastRunAt, now, { addSuffix: true })}`;
+  return formatDistanceStrict(lastRunAt, now, { addSuffix: true });
 }

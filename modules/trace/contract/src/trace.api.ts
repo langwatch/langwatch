@@ -124,6 +124,8 @@ import type { CheckPreconditions } from "./trace-precondition.schemas.ts";
 import type {
   AgentCallGraph,
   TraceCost,
+  TraceHeadline,
+  TraceHeadlinesInput,
   TraceLegacyListInput,
   TraceSummaryListOptions,
   TraceSummaryListQuery,
@@ -571,6 +573,8 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     traceIds: readonly string[];
     occurredAt: { from: number; to: number };
   }): Promise<TraceCost[]>;
+  /** Each named trace's latest name and duration, at most 50 ids; unknown or removed ids absent. */
+  findTraceHeadlines(input: TraceHeadlinesInput): Promise<TraceHeadline[]>;
   loadTraces(input: {
     userId: string;
     projectId: string;

@@ -195,7 +195,7 @@ export function getEvaluatorDefaultSettings(
   definition: EvaluatorDefinition | CustomEvaluatorDefinition | undefined,
   resolved: { defaultModel?: string | null; embeddingsModel?: string | null } = {},
   fallback: { defaultModel: string; embeddingsModel: string } = {
-    defaultModel: "openai/gpt-5",
+    defaultModel: "openai/gpt-6-luna",
     embeddingsModel: "openai/text-embedding-3-small",
   },
 ): Record<string, unknown> {

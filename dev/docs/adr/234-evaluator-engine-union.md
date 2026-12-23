@@ -7,6 +7,9 @@
 **Amended by:** [ADR-247](./247-online-deterministic-engine.md), which gives `query` its fields, its
 mapping from `langwatch/query` and its alias (decisions 1, 3, 4 and 5 below).
 
+**Amended by:** [ADR-274](./274-online-evaluations-move-to-engines-and-queries.md), whose move step
+stores the engine whatever the editor flag says (rule 7 below).
+
 > One line: every evaluator version carries an **engine**, a union on `kind` (`llm_judge`, `decision`,
 > `agent`, `code`, `query`, `specialised`), stored in a new nullable `engine` column on `Evaluator` and
 > snapshotted on `EvaluatorVersion`. The legacy `config.evaluatorType` stays the public alias REST, the SDKs

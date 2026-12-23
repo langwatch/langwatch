@@ -1,6 +1,7 @@
 import {
   DECISION_MODELS,
   decisionModelPickerTitle,
+  isOfferedDecisionModel,
   isOwnDecisionModelId,
   LANGWATCH_DECISION_PREVIEWS,
   LANGWATCH_JUDGE_MODEL_ID,
@@ -142,9 +143,9 @@ export function ownDecisionModelPickerOptions(
   pickable: readonly { value: string }[],
 ): ModelPickerOption[] {
   const offered = new Set(pickable.map((model) => model.value));
-  const options = DECISION_MODELS.filter((entry) => isOwnDecisionModelId(entry.id)).map((entry) =>
-    ownModelOption({ entry, offered }),
-  );
+  const options = DECISION_MODELS.filter(
+    (entry) => isOwnDecisionModelId(entry.id) && isOfferedDecisionModel(entry),
+  ).map((entry) => ownModelOption({ entry, offered }));
   return [
     ...options.filter((option) => !option.disabled),
     ...options.filter((option) => option.disabled),

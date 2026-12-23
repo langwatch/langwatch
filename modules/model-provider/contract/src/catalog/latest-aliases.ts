@@ -4,6 +4,7 @@
  * only openai/anthropic/gemini are aliased.
  */
 import { llmModels } from "./model-catalog.ts";
+import { isShutDownModel } from "./model-shutdowns.ts";
 import {
   compareModelSortKeys,
   type ModelSortKey,
@@ -47,6 +48,7 @@ export function pickChatModel(provider: string, variant: ModelVariant): string |
   const candidates: (ModelSortKey & { id: string })[] = [];
   for (const model of Object.values(REGISTRY)) {
     if (model.provider !== provider || model.mode !== "chat") continue;
+    if (isShutDownModel(model.id)) continue;
     const parsed = deriveChatModelRank({ id: model.id, provider, variant });
     if (parsed) candidates.push({ id: model.id, ...parsed });
   }
@@ -118,4 +120,4 @@ export function allLatestAliases(): LatestAliasEntry[] {
  * The platform fallback model: what `openai/latest` resolves to, so a surface
  * falling back to it shows the model the Default Models settings call "Latest".
  */
-export const DEFAULT_MODEL = findAliasTarget("openai/latest")[0] ?? "openai/gpt-5";
+export const DEFAULT_MODEL = findAliasTarget("openai/latest")[0] ?? "openai/gpt-6-luna";

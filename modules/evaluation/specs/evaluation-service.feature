@@ -241,6 +241,12 @@ Feature: Evaluation service boundary
     Then the engine, settings and version number of that version come back, not the monitor row's
     And a monitor with no saved evaluator answers its own check type and settings
 
+  @integration
+  Scenario: A guardrail call by monitor slug still runs after the monitor is switched off and on
+    Given a guardrail call that names a monitor by the slug its creation gave it
+    When the monitor is disabled and enabled again
+    Then the same call still runs that monitor's evaluator
+
   @unit
   Scenario: An evaluate call by monitor slug still answers when the settings-recovery flag cannot be read
     Given a monitor that runs a saved evaluator

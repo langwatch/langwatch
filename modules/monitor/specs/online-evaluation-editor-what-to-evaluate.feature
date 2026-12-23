@@ -15,7 +15,7 @@ Feature: What to evaluate in the online evaluation editor
   Scenario: The online evaluations page opens the new editor
     When a member who manages evaluations opens the online evaluations page
     Then "New online evaluation" opens /<project>/online-evaluations/templates instead of the drawer
-    And "More evaluation types" opens the drawer, for the kinds the editor does not write yet
+    And the page offers no "More evaluation types" button that opens the old drawer
 
   @integration
   Scenario: With the editor on, an evaluation the editor writes in full opens in the editor
@@ -278,3 +278,59 @@ Feature: What to evaluate in the online evaluation editor
   Scenario: The prompt cache share reads as a whole percent
     Then a share of 0.624 reads "62% cached", a share under one percent reads "under 1% cached"
     And a share of 0 or an unknown share reads nothing
+
+  # An evaluation moved onto a query keeps its preconditions, which the runtime still applies after
+  # the query matches. The editor shows them as an "Only when" block, never hidden, and only edits
+  # or removes them: it never adds one.
+
+  @integration
+  Scenario: A moved evaluation shows its kept conditions under What to evaluate
+    Given a saved online evaluation whose query is "SELECT TraceId FROM traces" and whose preconditions hold "Input contains refund"
+    When the member opens it in the editor
+    Then an "Only when" block under What to evaluate shows the field "Input", the rule "contains" and the value "refund"
+    And a note says the conditions come from this evaluation's earlier setup
+
+  @integration
+  Scenario: Kept conditions the query does not answer to yet say so
+    Given a saved online evaluation that had its own query before the upgrade, with conditions stored beside it
+    When the member opens it in the editor
+    Then the "Only when" note says everything the query matches is judged, and that saving applies the conditions
+    And once a save has applied them, the note says a match is judged only when every one holds
+
+  @integration
+  Scenario: A new evaluation has no Only when block and saves no conditions
+    When the member saves a new evaluation written in the editor
+    Then the editor showed no "Only when" block
+    And the online evaluation is created with empty preconditions
+
+  @integration
+  Scenario: Editing a kept condition saves the edited condition
+    Given a saved online evaluation whose preconditions hold "Input contains refund"
+    When the member changes the rule to "does not contain" and the value to "chargeback" and saves
+    Then the update writes the precondition input not_contains "chargeback"
+
+  @integration
+  Scenario: Removing kept conditions saves without them
+    Given a saved online evaluation whose preconditions hold two conditions
+    When the member removes one condition and saves
+    Then the update writes only the other condition
+    And when the member removes the whole block and saves, the update writes empty preconditions
+
+  @integration
+  Scenario: A kept condition left without a value stops the save
+    Given a saved online evaluation whose preconditions hold "Input contains refund"
+    When the member clears the value and saves
+    Then nothing is written and the block says to fill in every condition or remove it
+
+  @integration
+  Scenario: A kept condition may match a single space
+    Given a saved online evaluation whose preconditions hold "Input contains" one space
+    When the member saves it
+    Then the update writes the condition back with its space
+    And a metadata condition whose key is one space is written back too, while an empty key stops the save
+
+  @integration
+  Scenario: A metadata condition keeps its key
+    Given a saved online evaluation whose preconditions hold "Metadata channel is web"
+    When the member opens it in the editor
+    Then the block shows the metadata key "channel" beside the field, and saving writes the key back

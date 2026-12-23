@@ -22,8 +22,10 @@ import {
   type GroupedModelOptions,
   findSelectedOptions,
   isServedOnlyAsBuiltIn,
+  isShutDownModel,
   modelSelectionFrom,
   type ModelOption,
+  unavailableModelMark,
   unavailableModelReason,
 } from "@langwatch/model-provider-contract";
 import {
@@ -95,15 +97,15 @@ export const useModelSelectionOptions = ({
 
 type SelectorSize = "sm" | "md" | "full";
 
-/** Missing provider reads as a refusal; an unknown model only as unresolved. */
+/** A model that cannot run reads as a refusal; an unknown model only as unresolved. */
 function selectedModelColor({
-  isProviderMissing,
+  isUnavailable,
   isUnknown,
 }: {
-  isProviderMissing: boolean;
+  isUnavailable: boolean;
   isUnknown: boolean;
 }): string | undefined {
-  if (isProviderMissing) return "red.fg";
+  if (isUnavailable) return "red.fg";
   if (isUnknown) return "fg.subtle";
 
   return undefined;
@@ -165,7 +167,7 @@ function highlightAfterSearch({
   return { changed: firstValue !== current, value: firstValue };
 }
 
-function UpdateNeededMark({ size }: { size: SelectorSize }) {
+function UnavailableMark({ mark, size }: { mark: string; size: SelectorSize }) {
   const isSmall = size === "sm";
 
   return (
@@ -177,19 +179,19 @@ function UpdateNeededMark({ size }: { size: SelectorSize }) {
         textTransform="uppercase"
         letterSpacing="wide"
       >
-        Update needed
+        {mark}
       </Text>
     </HStack>
   );
 }
 
 /**
- * Provider gone (deleted, or never configured at any reachable scope): the
- * value is still persisted on the form, but it has to change before the
- * feature can run. Same chip treatment ModelChip renders in the table.
+ * Provider gone (deleted, or never configured at any reachable scope), or the
+ * model shut down: the value is still persisted on the form, but it has to change
+ * before the feature can run. Same chip treatment ModelChip renders in the table.
  */
 function SelectedModelValue({
-  isProviderMissing,
+  isUnavailable,
   isUnknown,
   label,
   model,
@@ -198,7 +200,7 @@ function SelectedModelValue({
   detail,
   nameFont = "mono",
 }: {
-  isProviderMissing: boolean;
+  isUnavailable: boolean;
   isUnknown: boolean;
   label: string;
   model: string;
@@ -226,8 +228,8 @@ function SelectedModelValue({
         minWidth="3ch"
         lineClamp={1}
         wordBreak="break-all"
-        color={selectedModelColor({ isProviderMissing, isUnknown })}
-        textDecoration={isProviderMissing ? "line-through" : undefined}
+        color={selectedModelColor({ isUnavailable, isUnknown })}
+        textDecoration={isUnavailable ? "line-through" : undefined}
       >
         {label}
       </Box>
@@ -244,13 +246,13 @@ function SelectedModelValue({
           {detail}
         </Box>
       )}
-      {isProviderMissing && (
+      {isUnavailable && (
         <Tooltip
           content={unavailableModelReason({ model })}
           positioning={{ placement: "top" }}
           showArrow
         >
-          <UpdateNeededMark size={size} />
+          <UnavailableMark mark={unavailableModelMark({ model })} size={size} />
         </Tooltip>
       )}
     </HStack>
@@ -430,18 +432,20 @@ export function ModelSelector({
   // Provider gone (deleted, or never configured at any reachable scope): the value is still
   // persisted on the form but has to change before the evaluation can run. A built-in model is
   // LangWatch's own offer, so no provider row has to carry it; a decision model the picker no
-  // longer offers asks for an update even though its provider's group is there.
+  // longer offers, or a model its provider shut down, asks for a change even though the
+  // provider's group is there.
   const providerKey = model.split("/")[0] ?? "";
-  const isProviderMissing =
+  const isUnavailable =
     !!model &&
     !!providerKey &&
     !selectedItem?.isBuiltIn &&
     (isServedOnlyAsBuiltIn(model) ||
+      (isUnknown && isShutDownModel(model)) ||
       !groupedByProvider.some((group) => group.provider === providerKey));
 
   const selectValueText = (
     <SelectedModelValue
-      isProviderMissing={isProviderMissing}
+      isUnavailable={isUnavailable}
       isUnknown={isUnknown}
       label={selectedItem?.label ?? model}
       model={model}

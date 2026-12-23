@@ -14,6 +14,8 @@ import type {
   TenantStepStateRow,
 } from "@langwatch/upgrade/step/tenant-state";
 
+import type { OldWritersState } from "../services/old-writers-gone.service.ts";
+
 /** The identity and authz migrations ops held, now their owners' steps. Never edit (S6-COPY). */
 export const MOVED_TO_OWNERS = {
   "authz-engine": "authz:engine",
@@ -140,6 +142,8 @@ export type SystemMigrationsServiceDependencies = {
     organizationId: string;
     migrationName: string;
   }) => Promise<MigrationPassSummary>;
+  /** Whether an older release may still run beside a step that needs them gone. */
+  oldWritersState?: (args: { migrationName: string }) => Promise<OldWritersState>;
   /** Checks if report means WAITED vs held; only migration composition can distinguish. */
   waitingReports?: Record<string, (report: unknown) => boolean>;
   /** Records the rollback as ops' fact for the step's owner, after the pin (Alex, 2026-10-12). */

@@ -1,0 +1,71 @@
+/** The evaluator engine move over the memory twin, shared by its unit suites. */
+import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
+import type { EvaluatorConfig, EvaluatorEngine } from "@langwatch/evaluator-contract";
+import type { FeatureFlagApi, FeatureFlagState } from "@langwatch/feature-flag-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+
+import { MemoryEvaluatorRepository } from "../../repositories/memory/memory.evaluator.repository.ts";
+import { EvaluatorEngineMoveService } from "../evaluator-engine-move.service.ts";
+
+export const projectId = "project-1";
+export const organizationId = "organization-1";
+
+/** One move service over the memory twin, with the install answers a test may change. */
+export function setup({
+  isSaas = false,
+  flag = "off",
+  projectIds = [projectId],
+  piiAccess = { kind: "available" },
+}: {
+  isSaas?: boolean;
+  flag?: FeatureFlagState | ((projectId: string) => FeatureFlagState);
+  projectIds?: string[];
+  /** Whether a project may run the PII model, or a read that fails. */
+  piiAccess?: PiiEvaluationAccess | Error;
+} = {}) {
+  const repository = MemoryEvaluatorRepository.create();
+  const install: { piiAccess: PiiEvaluationAccess | Error } = { piiAccess };
+  const service = EvaluatorEngineMoveService.create({
+    repository,
+    privacy: createApiFixture<DataPrivacyApi>({
+      getPiiEvaluationAccess: async () => {
+        if (install.piiAccess instanceof Error) throw install.piiAccess;
+        return install.piiAccess;
+      },
+    }),
+    projects: createApiFixture<ProjectApi>({ listIdsByOrganization: async () => projectIds }),
+    flags: createApiFixture<FeatureFlagApi>({
+      resolveEnabledState: async (_flag, target) =>
+        typeof flag === "function" ? flag(target.kind === "project" ? target.projectId : "") : flag,
+    }),
+    isSaas,
+  });
+  const create = ({
+    id,
+    config,
+    type = "evaluator",
+    engine,
+    project = projectId,
+  }: {
+    id: string;
+    config: EvaluatorConfig;
+    type?: "evaluator" | "code" | "workflow";
+    engine?: EvaluatorEngine;
+    project?: string;
+  }) =>
+    repository.create({
+      id,
+      projectId: project,
+      name: id,
+      type,
+      config,
+      ...(engine ? { engine } : {}),
+    });
+  return { repository, service, create, install };
+}
+
+export const judge = (evaluatorType: string, model = "openai/gpt-6-luna") => ({
+  evaluatorType,
+  settings: { model, prompt: "Is it polite?" },
+});

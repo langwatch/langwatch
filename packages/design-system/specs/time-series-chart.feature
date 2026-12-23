@@ -58,3 +58,8 @@ Feature: Time series chart
     Then one dashed line tagged "v8, v9" is drawn at the fourth day
     And the description names both
 
+  @integration @regression
+  Scenario: The axis labels are small print beside the figures they label
+    Given a chart on a page whose body text is 14px
+    When it draws its axes
+    Then each axis label is 11px, not the page's body size

@@ -50,7 +50,9 @@
     "@langwatch/prisma-client": "workspace:*",
     "@langwatch/process": "workspace:*",
     "@langwatch/project-contract": "workspace:*",
+    "@langwatch/system-migrations": "workspace:*",
     "@langwatch/time": "workspace:*",
+    "@langwatch/upgrade": "workspace:*",
     "@langwatch/user-contract": "workspace:*",
     "@langwatch/workflow-contract": "workspace:*",
     "nanoid": "catalog:",
@@ -58,6 +60,7 @@
   },
   "devDependencies": {
     "@clickhouse/client": "catalog:",
+    "@langwatch/analytics-process": "workspace:*",
     "@langwatch/clickhouse-client": "workspace:*",
     "@langwatch/evaluator-process": "workspace:*",
     "@langwatch/process-stores": "workspace:*",

@@ -1,6 +1,12 @@
+import { Temporal } from "@langwatch/time";
 import { preRosterWriters } from "@langwatch/upgrade/serving-roster";
 
 import type { UpgradeLedgerRepository } from "../repositories/upgrade-ledger.repository.ts";
+
+/** `until` (ISO) ends a wait for a release that never announces itself; null: one is seen. */
+export type OldWritersState =
+  | Readonly<{ status: "gone" }>
+  | Readonly<{ status: "running"; until: string | null }>;
 
 type OldWritersLedger = Pick<UpgradeLedgerRepository, "findLiveRoster" | "findPreRosterHistory">;
 
@@ -29,9 +35,19 @@ export class OldWritersGoneService {
   }
 
   async isGoneFor({ stepId }: { stepId: string }): Promise<boolean> {
-    const history = await this.ledger.findPreRosterHistory();
-    if (preRosterWriters({ history, graceMs: this.graceMs }).present) return false;
+    return (await this.stateFor({ stepId })).status === "gone";
+  }
+
+  /** Gone once every live process ships the step, else until when the step waits. */
+  async stateFor({ stepId }: { stepId: string }): Promise<OldWritersState> {
     const roster = await this.ledger.findLiveRoster({ staleAfterMs: this.staleAfterMs });
-    return roster.every((process) => process.steps.includes(stepId));
+    if (roster.some((process) => !process.steps.includes(stepId))) {
+      return { status: "running", until: null };
+    }
+    const history = await this.ledger.findPreRosterHistory();
+    const verdict = preRosterWriters({ history, graceMs: this.graceMs });
+    if (!verdict.present) return { status: "gone" };
+    const until = Temporal.Instant.fromEpochMilliseconds(verdict.graceEndsAtMs).toString();
+    return { status: "running", until };
   }
 }

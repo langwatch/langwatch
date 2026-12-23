@@ -28,6 +28,28 @@ function breakpointOf(ttl: JudgePromptCacheTtl): ProviderOptions {
   return { anthropic: { cacheControl: { type: "ephemeral", ttl } } };
 }
 
+/** The same marker on OpenAI chat completions, whose cache lifetime is not the caller's choice. */
+const OPENAI_BREAKPOINT: ProviderOptions = {
+  openaiCompatible: { prompt_cache_breakpoint: { mode: "explicit" } },
+};
+
+/**
+ * Whether the call marks its stable block for OpenAI. The models that bill cache writes (GPT-5.6
+ * and later) never read a block back unmarked, unlike the older ones, which refuse the marker.
+ */
+function marksForOpenAi(cache: JudgePromptCache | undefined): boolean {
+  if (cache?.dialect !== "chat" || !cache.ttl || !cache.model.startsWith("openai/")) return false;
+  return pickServedModelMetadata(cache.model)?.pricing.inputCacheWritePerToken !== undefined;
+}
+
+/** The options a marked text part is sent with for this call's provider; none sends it unmarked. */
+function markerOf(cache: JudgePromptCache | undefined): { providerOptions?: ProviderOptions } {
+  if (cache?.dialect === "anthropic_messages") {
+    return cache.ttl ? { providerOptions: breakpointOf(cache.ttl) } : {};
+  }
+  return marksForOpenAi(cache) ? { providerOptions: OPENAI_BREAKPOINT } : {};
+}
+
 /** What one judge call's prompt-cache request needs to know about the call. */
 export type JudgePromptCache = Readonly<{
   dialect: ExecutionDialect;
@@ -43,16 +65,14 @@ export function judgeModelMessagesOf(
   messages: readonly JudgeMessage[],
   cache?: JudgePromptCache,
 ): ModelMessage[] {
-  const ttl = cache?.dialect === "anthropic_messages" ? cache.ttl : undefined;
+  const marker = markerOf(cache);
   return messages.map((message): ModelMessage => {
     if (message.role === "assistant") return { role: "assistant", content: message.content };
     return {
       role: "user",
       content: message.content.map((part) => {
         if (part.type === "text") {
-          const breakpoint =
-            ttl && part.cacheBreakpoint ? { providerOptions: breakpointOf(ttl) } : {};
-          return { type: "text", text: part.text, ...breakpoint };
+          return { type: "text", text: part.text, ...(part.cacheBreakpoint ? marker : {}) };
         }
         if (part.type === "image")
           return { type: "image", image: part.data, mediaType: part.mediaType };
@@ -95,7 +115,8 @@ function promptCacheKeyOptionsOf(cache?: JudgePromptCache): { providerOptions?: 
     cache.key.length <= PROMPT_CACHE_KEY_MAX
       ? cache.key
       : createHash("sha256").update(cache.key).digest("hex").slice(0, PROMPT_CACHE_KEY_MAX);
-  return { providerOptions: { [providerKey]: { prompt_cache_key: key } } };
+  const explicit = marksForOpenAi(cache) ? { prompt_cache_options: { mode: "explicit" } } : {};
+  return { providerOptions: { [providerKey]: { prompt_cache_key: key, ...explicit } } };
 }
 
 /**

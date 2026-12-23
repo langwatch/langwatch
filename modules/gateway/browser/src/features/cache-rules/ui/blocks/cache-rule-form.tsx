@@ -342,7 +342,7 @@ export function CacheRuleForm({ state, onChange, complaint }: FormProps) {
             <Input
               value={state.matchModel}
               onChange={(e) => set("matchModel", e.target.value)}
-              placeholder="e.g. gpt-6-luna or claude-3-5-sonnet-latest"
+              placeholder="e.g. gpt-6-luna or claude-sonnet-5-5"
             />
           </Field.Root>
           <HStack align="start" gap={2}>

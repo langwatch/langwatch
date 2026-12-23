@@ -35,7 +35,7 @@ func main() {
 		log.Fatalf("failed to create Gemini client: %v", err)
 	}
 
-	response, err := client.Models.GenerateContent(ctx, "gemini-2.5-flash", genai.Text("Hello, Gemini!"), nil)
+	response, err := client.Models.GenerateContent(ctx, "gemini-3.8-flash", genai.Text("Hello, Gemini!"), nil)
 	if err != nil {
 		log.Fatalf("GenerateContent failed: %v", err)
 	}

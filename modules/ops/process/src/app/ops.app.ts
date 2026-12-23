@@ -2707,6 +2707,14 @@ function ownQueueMetricsWriter({
   });
 }
 
+function oldWritersOf(ledger: OpsRepositories["upgradeLedger"]): OldWritersGoneService {
+  return OldWritersGoneService.create({
+    ledger,
+    staleAfterMs: SERVING_ROSTER_TIMING.staleAfterMs,
+    graceMs: SERVING_ROSTER_PRE_ROSTER_GRACE_MS,
+  });
+}
+
 /** Builds the {@link OpsAppInfrastructure} `OpsModule.create` composes over. */
 function buildOpsInfrastructure(input: {
   bugReportNotifier: BugReportNotifier;
@@ -2848,12 +2856,8 @@ function buildOpsInfrastructure(input: {
             state: repositories.tenantStepState,
             ledger: repositories.tenantStepLedger,
           }),
-          oldWritersGoneFor: ({ stepId }) =>
-            OldWritersGoneService.create({
-              ledger: repositories.upgradeLedger,
-              staleAfterMs: SERVING_ROSTER_TIMING.staleAfterMs,
-              graceMs: SERVING_ROSTER_PRE_ROSTER_GRACE_MS,
-            }).isGoneFor({ stepId }),
+          oldWritersGoneFor: (step) => oldWritersOf(repositories.upgradeLedger).isGoneFor(step),
+          oldWritersStateFor: (step) => oldWritersOf(repositories.upgradeLedger).stateFor(step),
         },
       }),
     bugReportNotifier: input.bugReportNotifier,

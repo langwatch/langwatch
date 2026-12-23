@@ -127,6 +127,11 @@ const onlineEvaluationDraftSchemaDefinition = z
     /** The engine the run is handed, as an online run hands the resolved version's (ADR-238). */
     engine: evaluatorEngineSchema.nullable().default(null),
     workflowId: z.string().nullable().optional(),
+    /**
+     * The saved evaluation's own mappings, null for its defaults: a query that selects no variable
+     * is judged on them, as its online runs are (ADR-274). Absent, such a query is refused.
+     */
+    mappings: evaluationRunMappingsSchema.optional(),
     /** The saved version a code evaluator runs; absent, its latest. */
     evaluatorVersion: z.number().int().positive().nullable().optional(),
     /** At batch level, the schedule whose latest closed window a test reads; absent, a day. */
@@ -173,6 +178,16 @@ const onlineEvaluationTestPreviewInputSchemaDefinition = z
     level: onlineEvaluationDraftSchemaDefinition.shape.level.default("trace"),
     query: onlineEvaluationDraftSchemaDefinition.shape.query,
     schedule: onlineEvaluationDraftSchemaDefinition.shape.schedule,
+    /** The draft's own mappings and evaluator, listed when the query selects no variable. */
+    mapped: z
+      .object({
+        evaluatorType: z.string().min(1),
+        mappings: evaluationRunMappingsSchema,
+        /** The judge's model and max_tokens, which size how much of a trace it reads. */
+        settings: z.record(z.string(), z.unknown()).optional(),
+      })
+      .strict()
+      .optional(),
     limit: z.number().int().min(1).max(ONLINE_EVALUATION_TEST_MAX_TRACES).default(5),
   })
   .strict();

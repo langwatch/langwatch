@@ -111,6 +111,18 @@ describe("AiCallFailureService", () => {
   });
 
   describe("when the failure is one a retry could fix", () => {
+    /** @scenario "A provider that answers a bare message keeps its words" */
+    it("reads a top level message, which the SDK reports as the status text", async () => {
+      const body = JSON.stringify({ message: "The provided model identifier is invalid." });
+
+      await expect(wrapped(providerAnswered(400, body))).resolves.toMatchObject({
+        originalErrorMessage: "The provided model identifier is invalid.",
+      });
+      await expect(wrapped(providerAnswered(400, "<html>"))).resolves.toMatchObject({
+        originalErrorMessage: "provider answered 400",
+      });
+    });
+
     /** @scenario "A provider failure a retry could fix stays retryable" */
     it.each([
       ["a 500", providerAnswered(500)],

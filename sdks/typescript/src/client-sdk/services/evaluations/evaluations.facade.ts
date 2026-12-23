@@ -37,6 +37,12 @@ function toEvaluationResult(responseData: EvaluateResponse): EvaluationResult {
   };
 }
 
+/**
+ * Guardrails whose failed request is recorded as not passed: their text was never checked.
+ * The evaluate API applies the same rule: evaluation-guardrail.rules.ts (ADR-213, v4).
+ */
+const FAIL_CLOSED_GUARDRAILS: ReadonlySet<string> = new Set(["presidio/pii_detection"]);
+
 function throwEvaluationFailure({
   error,
   slug,
@@ -55,9 +61,8 @@ function throwEvaluationFailure({
     details: error instanceof Error ? error.message : String(error),
   };
 
-  // For guardrails, default to passed=true on error to avoid blocking
   if (asGuardrail) {
-    errorResult.passed = true;
+    errorResult.passed = !FAIL_CLOSED_GUARDRAILS.has(slug);
   }
 
   langwatchSpan.setOutput({

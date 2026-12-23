@@ -386,3 +386,17 @@ export const ContentHeader: Story = {
     </ListTable>
   ),
 };
+
+/** Column names as written, for a list that is the page itself. */
+export const SentenceHeader: Story = {
+  render: () => (
+    <ListTable aria-label="Sentence headers" headerCase="sentence">
+      <ListTable.Header>
+        <ListTable.Row>
+          <ListTable.ColumnHeader>Online evaluation</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader>Last 7 days</ListTable.ColumnHeader>
+        </ListTable.Row>
+      </ListTable.Header>
+    </ListTable>
+  ),
+};

@@ -615,6 +615,10 @@
       "types": "./dist/components/states/suggestion-panel.d.ts",
       "default": "./src/components/states/suggestion-panel.tsx"
     },
+    "./model-pill": {
+      "types": "./dist/components/display/model-pill.d.ts",
+      "default": "./src/components/display/model-pill.tsx"
+    },
     "./provider-icons": {
       "types": "./dist/components/scope/provider-icons.d.ts",
       "default": "./src/components/scope/provider-icons.tsx"

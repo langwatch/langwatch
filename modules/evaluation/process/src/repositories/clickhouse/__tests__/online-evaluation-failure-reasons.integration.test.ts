@@ -188,7 +188,11 @@ function getResults(monitorId: string) {
       },
     }),
     traces: createApiFixture<TraceApi>({
-      resolveViewerProtections: async () => ({ canSeeCosts: true }),
+      resolveViewerProtections: async () => ({
+        canSeeCosts: true,
+        canSeeCapturedInput: true,
+        canSeeCapturedOutput: true,
+      }),
     }),
     editorFlag: EvaluationEditorFlagService.create({
       flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),

@@ -21,6 +21,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import yaml
 from dotenv import load_dotenv
 import langwatch
 from examples.test_utils.run_cli import run_cli
@@ -124,9 +125,10 @@ def main():
             ), f"Prompt handle should be {prompt_name}"
 
             print(f"   Model: {prompt.model}")  # from the prompt data itself
-            assert prompt.model.startswith(
-                "openai/gpt-5"
-            ), f"Prompt model should belong to the langwatch CLI's gpt-5 default family, got {prompt.model!r}"
+            saved_model = yaml.safe_load(prompt_file.read_text())["model"]
+            assert (
+                prompt.model == saved_model
+            ), f"Prompt model should be {saved_model!r}, got {prompt.model!r}"
 
             # 5. Test compile the prompt
             print("\n5️⃣ Test compile the prompt")

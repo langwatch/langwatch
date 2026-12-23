@@ -3,7 +3,10 @@ import { Dialog } from "@langwatch/design-system/dialog";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { Box, HStack, Input, Text, VStack } from "@langwatch/design-system/primitives";
 import { SmallLabel } from "@langwatch/design-system/small-label";
-import { getProviderModelOptions, type CustomModelEntry } from "@langwatch/model-provider-contract";
+import {
+  type CustomModelEntry,
+  getPickableProviderModelOptions,
+} from "@langwatch/model-provider-contract";
 import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
 
@@ -42,7 +45,7 @@ export function RegistryModelsModal({
     () =>
       providerModels
         ? optionsFor(providerModels, "chat")
-        : getProviderModelOptions(provider, "chat"),
+        : getPickableProviderModelOptions(provider, "chat"),
     [provider, providerModels],
   );
 
@@ -50,7 +53,7 @@ export function RegistryModelsModal({
     () =>
       providerModels
         ? optionsFor(providerModels, "embedding")
-        : getProviderModelOptions(provider, "embedding"),
+        : getPickableProviderModelOptions(provider, "embedding"),
     [provider, providerModels],
   );
 

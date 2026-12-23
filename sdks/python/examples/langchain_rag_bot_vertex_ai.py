@@ -60,7 +60,7 @@ async def on_chat_start():
 
     tools = [retriever_tool]
     model = ChatVertexAI(
-        model_name="gemini-1.5-flash-001",
+        model_name="gemini-3.8-flash",
         project=os.environ["VERTEXAI_PROJECT"],
         location=os.environ["VERTEXAI_LOCATION"],
         streaming=True,

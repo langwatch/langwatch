@@ -116,7 +116,7 @@ import scenario
 
 import support_app
 
-scenario.configure(default_model="openai/gpt-5-mini")
+scenario.configure(default_model="openai/gpt-6-luna")
 
 
 def create_refund_case(state):
@@ -225,9 +225,9 @@ it(
       description: "Anna, a gold customer, asks for a refund on her latest order.",
       agents: [
         supportAgent,
-        scenario.userSimulatorAgent({ model: openai("gpt-5-mini") }),
+        scenario.userSimulatorAgent({ model: openai("gpt-6-luna") }),
         scenario.judgeAgent({
-          model: openai("gpt-5-mini"),
+          model: openai("gpt-6-luna"),
           criteria: ["The agent quotes a refund of 49.90 for Anna's delivered order"],
         }),
       ],

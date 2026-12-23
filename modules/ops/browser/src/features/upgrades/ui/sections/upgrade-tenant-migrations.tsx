@@ -1,5 +1,4 @@
 import { Checkbox } from "@langwatch/design-system/checkbox";
-import { CodePreview } from "@langwatch/design-system/code-preview";
 import { FormattedDate } from "@langwatch/design-system/formatted-date";
 import { FormattedNumber } from "@langwatch/design-system/formatted-number";
 import { ListTable } from "@langwatch/design-system/list-table";
@@ -28,6 +27,10 @@ import { useOpsToaster, useShowErrorToast } from "../../../../behavior/ops-feedb
 import { useIsSharedInstall, useOpsPermission } from "../../../../behavior/ops-session.ts";
 import { ConfirmDialog } from "../../../../ui/elements/ops-confirm-dialog.tsx";
 import { migratedSplit } from "../../model/upgrade-labels.ts";
+import {
+  UpgradeTenantReportRow,
+  UpgradeTenantReportToggle,
+} from "../elements/upgrade-tenant-report.tsx";
 import { UpgradeTenantList } from "./upgrade-tenant-list.tsx";
 const STATUS_COLOR: Record<string, string> = {
   finalized: "green",
@@ -1007,30 +1010,15 @@ function AttentionRow({ record }: { record: MigrationListing["attention"][number
           <FormattedDate value={record.updatedAt} />
         </Table.Cell>
         <Table.Cell>
-          {record.report == null ? (
-            <Text textStyle="sm" color="fg.muted">
-              No report
-            </Text>
-          ) : (
-            <Button size="xs" variant="outline" onClick={() => setExpanded((value) => !value)}>
-              {expanded ? "Hide report" : "Show report"}
-            </Button>
-          )}
+          <UpgradeTenantReportToggle
+            report={record.report}
+            expanded={expanded}
+            onToggle={() => setExpanded((value) => !value)}
+          />
         </Table.Cell>
       </Table.Row>
       {expanded && record.report != null && (
-        <Table.Row>
-          <Table.Cell colSpan={4}>
-            <CodePreview
-              code={JSON.stringify(record.report, null, 2)}
-              language="json"
-              filename="Migration report"
-              compact
-              lineNumbers
-              maxHeight="320px"
-            />
-          </Table.Cell>
-        </Table.Row>
+        <UpgradeTenantReportRow report={record.report} colSpan={4} />
       )}
     </>
   );
