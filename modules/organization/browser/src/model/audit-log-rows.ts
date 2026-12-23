@@ -192,6 +192,18 @@ export function auditTargetLine({
   return targetId ? { kind: "id", id: targetId } : null;
 }
 
+/** What the page and the CSV say in place of the details of a closed personal project. */
+export const AUDIT_DETAILS_HIDDEN =
+  "This is a personal project. Its details, including any error, are shown only to its owner.";
+
+/** Whether the action failed: by its error, or by the mark a row whose error is hidden carries. */
+export function hasAuditActionFailed({
+  error,
+  hasFailed,
+}: Pick<EnrichedAuditLog, "error" | "hasFailed">): boolean {
+  return Boolean(error) || hasFailed === true;
+}
+
 type ActorFields = Pick<
   EnrichedAuditLog,
   "userId" | "user" | "actorUserId" | "actorUser" | "apiKeyId"
@@ -298,6 +310,7 @@ type RunFields = Pick<
   | "targetName"
   | "projectId"
   | "error"
+  | "hasFailed"
   | "source"
 > &
   Partial<Pick<EnrichedAuditLog, "projects">>;
@@ -316,6 +329,7 @@ function runKey(log: RunFields): string {
     log.projectId,
     log.projects?.map(({ id }) => id),
     log.error,
+    hasAuditActionFailed(log),
     log.source,
   ]);
 }

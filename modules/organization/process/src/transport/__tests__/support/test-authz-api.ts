@@ -221,6 +221,9 @@ export class TestAuthzApi implements AuthzApi {
   getScope = unsupported<AuthzApi["getScope"]>("getScope");
   checkScopeLineage = unsupported<AuthzApi["checkScopeLineage"]>("checkScopeLineage");
   explainDecision = unsupported<AuthzApi["explainDecision"]>("explainDecision");
+  findPersonalProjectSwitches = unsupported<AuthzApi["findPersonalProjectSwitches"]>(
+    "findPersonalProjectSwitches",
+  );
   getDecision = unsupported<AuthzApi["getDecision"]>("getDecision");
   getProjectAnyDecision = unsupported<AuthzApi["getProjectAnyDecision"]>("getProjectAnyDecision");
   hasPermission = unsupported<AuthzApi["hasPermission"]>("hasPermission");
@@ -228,6 +231,10 @@ export class TestAuthzApi implements AuthzApi {
   authorizeProjectPermission = unsupported<AuthzApi["authorizeProjectPermission"]>(
     "authorizeProjectPermission",
   );
+  authorizeContentPermission = unsupported<AuthzApi["authorizeContentPermission"]>(
+    "authorizeContentPermission",
+  );
+  passesOwnerOnlyRule = unsupported<AuthzApi["passesOwnerOnlyRule"]>("passesOwnerOnlyRule");
   hasApiKeyPermission = unsupported<AuthzApi["hasApiKeyPermission"]>("hasApiKeyPermission");
   getApiKeyProjectDecision = unsupported<AuthzApi["getApiKeyProjectDecision"]>(
     "getApiKeyProjectDecision",

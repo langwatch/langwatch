@@ -48,18 +48,15 @@ What you can't do:
 
 - Invite other people into your Personal Workspace. It's not shared by design.
 - Create additional projects under it. The project count is locked at 1.
-- See another user's Personal Workspace. The picker, the workspace switcher, the audit log filter, and the team list all strip other users' personal teams from non-admin viewers (see [Personal-workspace privacy](#personal-workspace-privacy)).
+- See another member's Personal Workspace, unless your organization has overseer access (see [Personal-workspace privacy](#personal-workspace-privacy)).
 
 ### Personal-workspace privacy
 
-By default, _other users' Personal Workspaces are invisible to you_, outside the admin-only surfaces listed at the end of this section. The privacy contract is enforced at four layers:
+What is inside your Personal Workspace, such as traces, prompts, datasets and evaluations, is private to you. [Privacy](/coding-agents/privacy#who-else-can-look-inside-your-personal-project) lists who else can look, and when a look is recorded. Being an administrator is enough only where LangWatch has turned on [overseer access](/platform/rbac#overseer-access) for your organization.
 
-1. **Picker procedures** (`team.getTeamsWithMembers`, `team.getTeamWithMembers`, `organization.getOrganizationWithMembersAndTheirTeams`) strip personal teams owned by other users from the result, AND null-redact other members' email addresses while preserving the caller's own email.
-2. **Workspace data** (`useWorkspaceData` hook) fail-closes on null `ownerUserId`, an orphaned personal team without a clear owner is hidden from everyone.
-3. **Audit log Project filter** dropdown disambiguates same-name personal workspaces with a parent-team suffix (`Personal Workspace · Alice's Workspace`, `Personal Workspace · Bob's Workspace`).
-4. **NOT_FOUND on existence probes**: `team.getTeamWithMembers` with another user's personal-team slug returns NOT_FOUND for non-admins so existence itself isn't observable.
+Other members are not told that your Personal Workspace exists. It is not in their pickers, their team list or their workspace switcher, and its address answers them as an address that does not exist.
 
-Org admins still see every Personal Workspace in admin-only surfaces (the audit log, the gateway/budgets list, the org members table), privacy is a non-admin restriction, not an admin one.
+Administrators can tell that it exists, for example from the audit log, the budgets list and the members table. They also see its spend and request counts, because those are billing data. None of that opens what is inside.
 
 ## Team
 
@@ -99,7 +96,7 @@ Click it to expand a tree:
 
 - **My Workspace** (top, your Personal scope, always visible to you).
 - One section per organization you belong to, showing the teams + projects in that org you can see. Section headers disambiguate when two orgs share a name (`Acme Inc.`, `Acme Inc. · acme-eu`).
-- Other users' Personal Workspaces are filtered out for non-admins (see [Personal-workspace privacy](#personal-workspace-privacy) above).
+- Other members' Personal Workspaces are not listed, for administrators either (see [Personal-workspace privacy](#personal-workspace-privacy) above).
 - Two same-named projects in the same scope get a parent-team suffix to keep them distinguishable.
 
 Changing the workspace updates the URL to the corresponding scope and the chrome continues to show the same switcher with the new selection, because the switcher is the chrome's persistent navigation.

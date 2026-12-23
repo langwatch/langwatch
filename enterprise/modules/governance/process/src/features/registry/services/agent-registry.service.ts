@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 import type {
+  AgentRegistryEvent,
   AgentStopMilestoneEvent,
   AgentStopView,
   AgentStopWebhookEventType,
@@ -11,10 +12,12 @@ import { nowInstant, type Instant, Temporal } from "@langwatch/time";
 import { eventMatches, type WebhookApi } from "@langwatch/webhook-contract";
 
 import type { AgentRegistryRepository } from "../../../repositories/agent-registry.repository.ts";
+import type { GovernancePersonalProjectsService } from "../../../services/governance-personal-projects.service.ts";
 import type {
   AgentRegistryAlertIntent,
   AgentRegistryDeliveryIntent,
 } from "../eventing/agent-registry-delivery.process.ts";
+import { withoutClosedDetails } from "../rules/registry-privacy.rules.ts";
 import {
   changedSince,
   planRegistryChanges,
@@ -58,6 +61,8 @@ type AgentRegistryDependencies = {
   sources: AgentRegistrySourcesService;
   organizations: Pick<OrganizationApi, "listAllIds" | "findAdministrators">;
   webhooks: Pick<WebhookApi, "getAll">;
+  /** Nobody in particular reads a webhook, so it carries no details of a closed personal project. */
+  personalProjects: Pick<GovernancePersonalProjectsService, "findClosedTo">;
   /** The registry is an Enterprise feature: an organisation without the plan is never reconciled. */
   entitlements: { hasEnterprisePlan: (organizationId: string) => Promise<boolean> };
   /** Present in the worker, where the delivery process runs; the api records no fan-out. */
@@ -224,7 +229,9 @@ export class AgentRegistryService {
     const endpoints = (await this.deps.webhooks.getAll({ organizationId })).filter(
       (endpoint) => endpoint.status === "ACTIVE",
     );
-    const intents = pending.flatMap((event) =>
+    const published =
+      endpoints.length > 0 ? await this.forWebhooks({ organizationId, events: pending }) : [];
+    const intents = published.flatMap((event) =>
       endpoints
         .filter((endpoint) => eventMatches(endpoint.enabledEvents, event.type))
         .map((endpoint) => ({
@@ -280,7 +287,7 @@ export class AgentRegistryService {
   }): Promise<AgentStopMilestoneEvent> {
     const outbox = this.deps.outbox();
     if (!outbox) throw new Error("A kill switch milestone is announced only where the outbox runs");
-    const event: AgentStopMilestoneEvent = {
+    const milestoneEvent: AgentStopMilestoneEvent = {
       id: eventId,
       type: milestone,
       organization_id: organizationId,
@@ -292,6 +299,10 @@ export class AgentRegistryService {
       agent: await this.deps.registry.getEntry({ organizationId, id: stop.agentId }),
       stop,
     };
+    const [event = milestoneEvent] = await this.forWebhooks({
+      organizationId,
+      events: [milestoneEvent],
+    });
     const endpoints = (await this.deps.webhooks.getAll({ organizationId })).filter(
       (endpoint) => endpoint.status === "ACTIVE" && eventMatches(endpoint.enabledEvents, milestone),
     );
@@ -307,6 +318,21 @@ export class AgentRegistryService {
       alerts: [],
     });
     return event;
+  }
+
+  private async forWebhooks<Event extends AgentRegistryEvent | AgentStopMilestoneEvent>({
+    organizationId,
+    events,
+  }: {
+    organizationId: string;
+    events: readonly Event[];
+  }): Promise<Event[]> {
+    const closed = await this.deps.personalProjects.findClosedTo({
+      organizationId,
+      projectIds: events.map(({ agent }) => agent.project_id),
+      reader: null,
+    });
+    return withoutClosedDetails({ events, closed });
   }
 
   /** Reconciles one organisation, logging a failure instead of throwing so the caller's loop goes on. */

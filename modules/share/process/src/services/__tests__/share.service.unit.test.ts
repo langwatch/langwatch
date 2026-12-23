@@ -65,7 +65,7 @@ describe("ShareService", () => {
   // here): the inferred property-function shape avoids that; the real
   // contract types are cast in only at the `.create()` call below.
   let dataRetention: { autoUnpin: Mock; autoPin: Mock; unpin: Mock };
-  let permissions: { getDecision: Mock };
+  let permissions: { getDecision: Mock; findClosedPersonalProjects: Mock };
   let projects: Pick<ProjectApi, "findTraceSharingConfig" | "findById">;
   let cache: ShareCacheRepository;
   let pictures: ReturnType<typeof createShareTestStoredObjects>;
@@ -93,6 +93,7 @@ describe("ShareService", () => {
     };
     permissions = {
       getDecision: vi.fn().mockResolvedValue({ permitted: false }),
+      findClosedPersonalProjects: vi.fn().mockResolvedValue(new Set()),
     };
     projects = {
       findTraceSharingConfig: vi.fn().mockResolvedValue({

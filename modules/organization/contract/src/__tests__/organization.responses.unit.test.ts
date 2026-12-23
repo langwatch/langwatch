@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { organizationAuditLogPageSchema } from "../organization-audit-log.responses.ts";
 import {
+  organizationAuditLogPageSchema,
   organizationInviteAcceptedSchema,
   organizationMemberDirectorySchema,
   organizationMemberRecordSchema,
@@ -94,6 +94,11 @@ describe("organizationAuditLogPageSchema", () => {
     };
 
     expect(organizationAuditLogPageSchema.validate(page)).toBe(true);
+    const hidden = { ...page.auditLogs[0], payload: null, args: null, detailsHidden: true };
+    const failed = { ...hidden, hasFailed: true };
+    expect(organizationAuditLogPageSchema.validate({ ...page, auditLogs: [hidden, failed] })).toBe(
+      true,
+    );
   });
 });
 

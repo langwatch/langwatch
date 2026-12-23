@@ -89,6 +89,7 @@ const peers: ApiDoorPeers = {
     hasProjectPermission: refuseEverything,
     getApiKeyProjectDecision: refuseEverything,
     listApiKeyBindings: refuseEverything,
+    findClosedPersonalProjects: async () => new Set(),
     getDecision: refuseEverything,
     getProjectAnyDecision: refuseEverything,
     checkScopeLineage: refuseEverything,

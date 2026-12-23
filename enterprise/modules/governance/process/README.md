@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The ingestion-template operations the governance REST family calls.
 
-Peers call these through the token, declared at `../contract/src/governance.api.ts:215`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/governance.api.ts:224`; nothing else in this package is public.
 
 #### `registerMcpTools`
 
@@ -441,7 +441,7 @@ governanceAgentsRequestListing(input: { organizationId: string; }): Promise<Agen
 #### `governanceAgentsList`
 
 ```typescript
-governanceAgentsList(input: { organizationId: string }): Promise<GovernanceAgentRow[]>;
+governanceAgentsList(input: { organizationId: string; reader: GovernanceReader; }): Promise<GovernanceAgentRow[]>;
 ```
 
 #### `governanceCostSummary`
@@ -729,7 +729,7 @@ cliBootstrap(input: { organizationId: string }, by: GovernanceCaller): Promise<C
 The organisation's agent registry, a page at a time (specs/agent-registry.feature).
 
 ```typescript
-listRegistryAgents(input: { organizationId: string; limit: number; cursor?: string; updatedSince?: string; status?: AgentRegistryStatus; posture?: AgentRegistryPosture; }): Promise<AgentRegistryPage>;
+listRegistryAgents(input: { organizationId: string; reader: GovernanceReader; limit: number; cursor?: string; updatedSince?: string; status?: AgentRegistryStatus; posture?: AgentRegistryPosture; }): Promise<AgentRegistryPage>;
 ```
 
 #### `getRegistryAgent`
@@ -737,7 +737,7 @@ listRegistryAgents(input: { organizationId: string; limit: number; cursor?: stri
 Throws `agent_registry_entry_not_found` for an id outside the organisation.
 
 ```typescript
-getRegistryAgent(input: { organizationId: string; id: string }): Promise<AgentRegistryEntry>;
+getRegistryAgent(input: { organizationId: string; reader: GovernanceReader; id: string; }): Promise<AgentRegistryEntry>;
 ```
 
 #### `listRegistryAgentVersions`
@@ -745,7 +745,7 @@ getRegistryAgent(input: { organizationId: string; id: string }): Promise<AgentRe
 One agent's changes after a sequence, oldest first; each carries the entry at its version.
 
 ```typescript
-listRegistryAgentVersions(input: { organizationId: string; id: string; cursor?: string; limit: number; }): Promise<AgentRegistryEventPage>;
+listRegistryAgentVersions(input: { organizationId: string; reader: GovernanceReader; id: string; cursor?: string; limit: number; }): Promise<AgentRegistryEventPage>;
 ```
 
 #### `listRegistryEvents`
@@ -753,19 +753,19 @@ listRegistryAgentVersions(input: { organizationId: string; id: string; cursor?: 
 The organisation's change feed after a sequence, in order.
 
 ```typescript
-listRegistryEvents(input: { organizationId: string; after?: string; limit: number; }): Promise<AgentRegistryEventPage>;
+listRegistryEvents(input: { organizationId: string; reader: GovernanceReader; after?: string; limit: number; }): Promise<AgentRegistryEventPage>;
 ```
 
 #### `getRegistryArdManifest`
 
 ```typescript
-getRegistryArdManifest(input: { organizationId: string }): Promise<ArdManifest>;
+getRegistryArdManifest(input: { organizationId: string; reader: GovernanceReader; }): Promise<ArdManifest>;
 ```
 
 #### `searchRegistryArd`
 
 ```typescript
-searchRegistryArd(input: { organizationId: string; request: ArdSearchRequest; }): Promise<ArdSearchResponse>;
+searchRegistryArd(input: { organizationId: string; reader: GovernanceReader; request: ArdSearchRequest; }): Promise<ArdSearchResponse>;
 ```
 
 #### `getRegistrySettings`
@@ -890,18 +890,18 @@ listOcsfEvents(input: OcsfExportWindow & { sourceType?: string; sourceId?: strin
 
 #### `listOcsfProjectTraces`
 
-The organisation's project traces as OCSF 1.9.0, one event per trace.
+The organisation's project traces as OCSF 1.9.0, one event per trace. Personal projects closed to the reader are left out, and naming one is refused as an unknown project is.
 
 ```typescript
-listOcsfProjectTraces(input: OcsfExportWindow & { projectId?: string }): Promise<OcsfEventsPage>;
+listOcsfProjectTraces(input: OcsfExportWindow & { reader: GovernanceReader; projectId?: string }): Promise<OcsfEventsPage>;
 ```
 
 #### `listOcsfAudit`
 
-The organisation's audit log as OCSF 1.9.0, oldest first.
+The organisation's audit log as OCSF 1.9.0, oldest first. A failure in a personal project closed to the reader says that it failed, without the error's text.
 
 ```typescript
-listOcsfAudit(input: OcsfExportWindow): Promise<OcsfEventsPage>;
+listOcsfAudit(input: OcsfExportWindow & { reader: GovernanceReader }): Promise<OcsfEventsPage>;
 ```
 
 #### `ingestOcsfEvents`
@@ -1108,7 +1108,7 @@ type Response = z.infer<typeof agentStopResponseSchema>; // ../contract/src/feat
 
 |             |                                           |
 | ----------- | ----------------------------------------- |
-| Declared at | `src/transport/agent-registry.rest.ts:40` |
+| Declared at | `src/transport/agent-registry.rest.ts:41` |
 | Base URL    | none: each route's path is its address    |
 | Addressing  | literal                                   |
 | Credential  | organization                              |
@@ -1117,7 +1117,7 @@ type Response = z.infer<typeof agentStopResponseSchema>; // ../contract/src/feat
 
 List the organisation's agent registry
 
-Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Declared at `src/transport/agent-registry.rest.ts:47`.
+Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Credential `organization`. Declared at `src/transport/agent-registry.rest.ts:48`.
 
 Answers at `/api/governance/registry/agents`, `/api/v1/governance/registry/agents`.
 
@@ -1137,7 +1137,7 @@ type Response = z.infer<typeof agentRegistryListResponseSchema>; // ../contract/
 
 Get one registry agent
 
-Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Declared at `src/transport/agent-registry.rest.ts:71`.
+Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Credential `organization`. Declared at `src/transport/agent-registry.rest.ts:74`.
 
 Answers at `/api/governance/registry/agents/:agentId`, `/api/v1/governance/registry/agents/:agentId`.
 
@@ -1153,7 +1153,7 @@ type Response = z.infer<typeof agentRegistryDetailResponseSchema>; // ../contrac
 
 List one registry agent's versions
 
-Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Declared at `src/transport/agent-registry.rest.ts:92`.
+Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Credential `organization`. Declared at `src/transport/agent-registry.rest.ts:100`.
 
 Answers at `/api/governance/registry/agents/:agentId/versions`, `/api/v1/governance/registry/agents/:agentId/versions`.
 
@@ -1171,7 +1171,7 @@ type Response = z.infer<typeof agentRegistryEventsResponseSchema>; // ../contrac
 
 Read the registry change feed
 
-Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Declared at `src/transport/agent-registry.rest.ts:119`.
+Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Credential `organization`. Declared at `src/transport/agent-registry.rest.ts:129`.
 
 Answers at `/api/governance/registry/events`, `/api/v1/governance/registry/events`.
 
@@ -1184,7 +1184,7 @@ type Response = z.infer<typeof agentRegistryEventsResponseSchema>; // ../contrac
 
 Get the registry's JSON Schemas
 
-Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Declared at `src/transport/agent-registry.rest.ts:140`.
+Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Declared at `src/transport/agent-registry.rest.ts:152`.
 
 Answers at `/api/governance/registry/schema`, `/api/v1/governance/registry/schema`.
 
@@ -1200,7 +1200,7 @@ interface Response {
 
 Get the registry as an ARD manifest
 
-Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Declared at `src/transport/agent-registry.rest.ts:154`.
+Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Credential `organization`. Declared at `src/transport/agent-registry.rest.ts:166`.
 
 Answers at `/api/governance/registry/ard.json`, `/api/v1/governance/registry/ard.json`.
 
@@ -1212,7 +1212,7 @@ type Response = z.infer<typeof ardManifestSchema>; // ../contract/src/features/r
 
 Search the registry (ARD search)
 
-Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Declared at `src/transport/agent-registry.rest.ts:168`.
+Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Credential `organization`. Declared at `src/transport/agent-registry.rest.ts:183`.
 
 Answers at `/api/governance/registry/ard/search`, `/api/v1/governance/registry/ard/search`.
 
@@ -1234,7 +1234,7 @@ type Response = z.infer<typeof ardSearchResponseSchema>; // ../contract/src/feat
 
 Get the registry settings
 
-Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Declared at `src/transport/agent-registry.rest.ts:187`.
+Permission `governance:view`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Declared at `src/transport/agent-registry.rest.ts:207`.
 
 Answers at `/api/governance/registry/settings`, `/api/v1/governance/registry/settings`.
 
@@ -1251,7 +1251,7 @@ interface Response {
 
 Save the registry settings
 
-Permission `ingestionSources:manage`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Declared at `src/transport/agent-registry.rest.ts:203`.
+Permission `ingestionSources:manage`. Entitlement `enterprise` (feature `AGENT_REGISTRY`). Declared at `src/transport/agent-registry.rest.ts:223`.
 
 Answers at `/api/governance/registry/settings`, `/api/v1/governance/registry/settings`.
 
@@ -1609,7 +1609,7 @@ type Response = z.infer<typeof meUsageResponseSchema>; // ../contract/src/featur
 
 |             |                                        |
 | ----------- | -------------------------------------- |
-| Declared at | `src/transport/ocsf-siem.rest.ts:40`   |
+| Declared at | `src/transport/ocsf-siem.rest.ts:41`   |
 | Base URL    | none: each route's path is its address |
 | Addressing  | literal                                |
 | Credential  | organization                           |
@@ -1618,7 +1618,7 @@ type Response = z.infer<typeof meUsageResponseSchema>; // ../contract/src/featur
 
 Export governance events as OCSF 1.9.0
 
-Permission `complianceExport:view`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:47`.
+Permission `complianceExport:view`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:48`.
 
 Answers at `/api/governance/ocsf/events`, `/api/v1/governance/ocsf/events`.
 
@@ -1645,7 +1645,7 @@ interface Response {
 
 Export project traces as OCSF 1.9.0
 
-Permission `complianceExport:view`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:71`.
+Permission `complianceExport:view`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Credential `organization`. Declared at `src/transport/ocsf-siem.rest.ts:72`.
 
 Answers at `/api/governance/ocsf/traces`, `/api/v1/governance/ocsf/traces`.
 
@@ -1665,7 +1665,7 @@ type Response = z.infer<typeof ocsfEventsPageSchema>; // ../contract/src/feature
 
 Export the audit log as OCSF 1.9.0
 
-Permission `complianceExport:view`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:94`.
+Permission `complianceExport:view`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Credential `organization`. Declared at `src/transport/ocsf-siem.rest.ts:97`.
 
 Answers at `/api/governance/ocsf/audit`, `/api/v1/governance/ocsf/audit`.
 
@@ -1684,7 +1684,7 @@ type Response = z.infer<typeof ocsfEventsPageSchema>; // ../contract/src/feature
 
 Push OCSF events in from another source
 
-Permission `governance:manage`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:116`.
+Permission `governance:manage`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:121`.
 
 Answers at `/api/governance/ocsf/ingest`, `/api/v1/governance/ocsf/ingest`.
 
@@ -1700,7 +1700,7 @@ interface Response {
 
 Add an AWS Security Lake source
 
-Permission `ingestionSources:manage`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:134`.
+Permission `ingestionSources:manage`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:139`.
 
 Answers at `/api/governance/security-lake/sources`, `/api/v1/governance/security-lake/sources`.
 
@@ -1724,12 +1724,12 @@ interface Response {
 
 Edit an AWS Security Lake source
 
-Permission `ingestionSources:manage`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:158`.
+Permission `ingestionSources:manage`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:163`.
 
 Answers at `/api/governance/security-lake/sources/:sourceId`, `/api/v1/governance/security-lake/sources/:sourceId`.
 
 ```typescript
-// Params: sourceParams, src/transport/ocsf-siem.rest.ts:33
+// Params: sourceParams, src/transport/ocsf-siem.rest.ts:34
 interface Params {
   sourceId: string;
 }
@@ -1741,12 +1741,12 @@ type Response = z.infer<typeof securityLakeSourceSchema>; // ../contract/src/fea
 
 Test a Security Lake source's connection
 
-Permission `ingestionSources:manage`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:179`.
+Permission `ingestionSources:manage`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:184`.
 
 Answers at `/api/governance/security-lake/sources/:sourceId/test`, `/api/v1/governance/security-lake/sources/:sourceId/test`.
 
 ```typescript
-type Params = z.infer<typeof sourceParams>; // src/transport/ocsf-siem.rest.ts:33
+type Params = z.infer<typeof sourceParams>; // src/transport/ocsf-siem.rest.ts:34
 type Body = z.infer<typeof securityLakeConnectionTestInputSchema>; // ../contract/src/features/ocsf/security-lake.ts:199
 // Response: securityLakeConnectionTestSchema, ../contract/src/features/ocsf/security-lake.ts:168
 interface Response {
@@ -1761,12 +1761,12 @@ interface Response {
 
 Read a Security Lake source
 
-Permission `ingestionSources:manage`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:204`.
+Permission `ingestionSources:manage`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:209`.
 
 Answers at `/api/governance/security-lake/sources/:sourceId`, `/api/v1/governance/security-lake/sources/:sourceId`.
 
 ```typescript
-type Params = z.infer<typeof sourceParams>; // src/transport/ocsf-siem.rest.ts:33
+type Params = z.infer<typeof sourceParams>; // src/transport/ocsf-siem.rest.ts:34
 type Response = z.infer<typeof securityLakeSourceSchema>; // ../contract/src/features/ocsf/security-lake.ts:154
 ```
 
@@ -1774,12 +1774,12 @@ type Response = z.infer<typeof securityLakeSourceSchema>; // ../contract/src/fea
 
 Read a Security Lake source's health
 
-Permission `ingestionSources:view`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:221`.
+Permission `ingestionSources:view`. Entitlement `enterprise` (feature `OCSF_EXPORT`). Declared at `src/transport/ocsf-siem.rest.ts:226`.
 
 Answers at `/api/governance/security-lake/sources/:sourceId/health`, `/api/v1/governance/security-lake/sources/:sourceId/health`.
 
 ```typescript
-type Params = z.infer<typeof sourceParams>; // src/transport/ocsf-siem.rest.ts:33
+type Params = z.infer<typeof sourceParams>; // src/transport/ocsf-siem.rest.ts:34
 type Response = z.infer<typeof securityLakeSourceHealthSchema>; // ../contract/src/features/ocsf/security-lake.ts:182
 ```
 
@@ -2222,7 +2222,7 @@ type Output = z.infer<typeof governanceWriteAcknowledgedSchema>; // ../contract/
 
 ### `governanceAgents`
 
-Contract `../contract/src/governance-agents.ts:96`, router `src/transport/governance-agents.trpc.ts:9`.
+Contract `../contract/src/governance-agents.ts:98`, router `src/transport/governance-agents.trpc.ts:9`.
 
 | Procedure                         | Kind     | Gate                           | Input               | Output                            |
 | --------------------------------- | -------- | ------------------------------ | ------------------- | --------------------------------- |
@@ -2236,11 +2236,11 @@ Contract `../contract/src/governance-agents.ts:96`, router `src/transport/govern
 interface Input {
   organizationId: string;
 }
-// Output: governanceAgentRowSchema.array() (inline, ../contract/src/governance-agents.ts:99)
+// Output: governanceAgentRowSchema.array() (inline, ../contract/src/governance-agents.ts:101)
 
 // governanceAgents.syncSources
 type Input = z.infer<typeof organizationScope>; // ../contract/src/governance-agents.ts:22
-// Output: agentSyncSourceListingSchema.array() (inline, ../contract/src/governance-agents.ts:103)
+// Output: agentSyncSourceListingSchema.array() (inline, ../contract/src/governance-agents.ts:105)
 
 // governanceAgents.requestListing
 type Input = z.infer<typeof organizationScope>; // ../contract/src/governance-agents.ts:22
@@ -3182,7 +3182,7 @@ Declared at `src/features/registry/eventing/agent-registry.pipeline.ts:92`.
 
 | Kind   | Leaf                              | Environment variable                  | Declared at                               |
 | ------ | --------------------------------- | ------------------------------------- | ----------------------------------------- |
-| secret | `–`                               | `GOVERNANCE_ERASURE_PSEUDONYM_SECRET` | `src/app/governance.app.ts:616`           |
+| secret | `–`                               | `GOVERNANCE_ERASURE_PSEUDONYM_SECRET` | `src/app/governance.app.ts:619`           |
 | config | `gatewayPublicUrl`                | `LW_GATEWAY_PUBLIC_URL`               | `../contract/src/governance.config.ts:41` |
 | config | `gatewayInternalUrl`              | `LW_GATEWAY_INTERNAL_URL`             | `../contract/src/governance.config.ts:42` |
 | config | `gatewayLegacyUrl`                | `LW_GATEWAY_BASE_URL`                 | `../contract/src/governance.config.ts:43` |

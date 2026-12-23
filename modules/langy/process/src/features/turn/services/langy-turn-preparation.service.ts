@@ -95,6 +95,7 @@ export class LangyTurnPreparationService {
     >;
     holdKey?: string;
     ciFollowUp?: Omit<NonNullable<StartConversationTurnInput["ciFollowUp"]>, "countTurn">;
+    startedByApiKeyId?: string;
     worker: NonNullable<LangyTurnServiceDependencies["worker"]>;
     accessStore: LangyTurnServiceDependencies["accessStore"];
     handoffStore: LangyTurnServiceDependencies["handoffStore"];
@@ -419,6 +420,7 @@ export class LangyTurnPreparationService {
                 parts: args.lastUserMessage.parts,
                 title,
                 ...(args.ciFollowUp ? { ciFollowUp: args.ciFollowUp } : {}),
+                ...(args.startedByApiKeyId ? { startedByApiKeyId: args.startedByApiKeyId } : {}),
               },
             }
           : {}),

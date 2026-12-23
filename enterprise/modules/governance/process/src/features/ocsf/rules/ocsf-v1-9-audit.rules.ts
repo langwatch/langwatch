@@ -22,13 +22,25 @@ function auditActivityId(action: string): number {
   return OTHER_ACTIVITY;
 }
 
+/** The projects a row is about: by its own column, or as its target. */
+export function auditedProjectIds({
+  projectId,
+  targetKind,
+  targetId,
+}: AuditLogExportEntry): string[] {
+  return [projectId, targetKind === "project" ? targetId : null].filter((id) => id !== null);
+}
+
 /** One audit log row as an API Activity event; who acted is the real actor when one is named. */
 export function auditEntryToOcsfEvent({
   entry,
   organizationId,
+  isErrorHidden = false,
 }: {
   entry: AuditLogExportEntry;
   organizationId: string;
+  /** Says that it failed without its error, for a reader who may not see inside the project. */
+  isErrorHidden?: boolean;
 }): OcsfEvent {
   const actor = entry.actorUserId ?? entry.userId ?? undefined;
   const failed = entry.error !== null && entry.error !== "";
@@ -42,7 +54,7 @@ export function auditEntryToOcsfEvent({
     organizationId,
     actor: { userUid: actor, subjectUserUid: entry.userId ?? undefined },
     failed,
-    ...(failed ? { message: entry.error ?? undefined } : {}),
+    ...(failed && !isErrorHidden ? { message: entry.error ?? undefined } : {}),
     ...(entry.targetId
       ? { resource: { uid: entry.targetId, type: entry.targetKind ?? undefined } }
       : {}),

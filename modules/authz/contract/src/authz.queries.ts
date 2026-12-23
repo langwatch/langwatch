@@ -92,6 +92,8 @@ const authzCheckByIdsInputSchemaDefinition = authzScopeIdsSchema.safeExtend({
   ceiling: z.boolean().optional(),
   /** The operator acting as the principal; null when nobody is, left out when not known. */
   impersonatorId: z.string().nullable().optional(),
+  /** As in `AuthzGetDecisionInput`: an open stream asks again, which records no look. */
+  recheck: z.boolean().optional(),
 });
 export interface AuthzCheckByIdsInputSchema extends Named<
   typeof authzCheckByIdsInputSchemaDefinition
@@ -121,6 +123,8 @@ const authzCanAnyByIdsInputSchemaDefinition = z
     projectId: z.string(),
     /** The operator acting as the principal; null when nobody is, left out when not known. */
     impersonatorId: z.string().nullable().optional(),
+    /** As in `AuthzGetDecisionInput`: an open stream asks again, which records no look. */
+    recheck: z.boolean().optional(),
   })
   .strict();
 export interface AuthzCanAnyByIdsInputSchema extends Named<

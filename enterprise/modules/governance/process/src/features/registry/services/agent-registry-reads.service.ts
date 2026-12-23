@@ -2,6 +2,7 @@
 import {
   AGENT_REGISTRY_ARD_ENTRY_LIMIT,
   type AgentRegistryEntry,
+  type AgentRegistryEvent,
   type AgentRegistryEventPage,
   type AgentRegistryPage,
   type AgentRegistryPosture,
@@ -9,6 +10,7 @@ import {
   type ArdManifest,
   type ArdSearchRequest,
   type ArdSearchResponse,
+  type GovernanceReader,
   GovernanceValidationError,
 } from "@langwatch/enterprise-governance-contract";
 import { Temporal, type Instant } from "@langwatch/time";
@@ -18,7 +20,9 @@ import type {
   AgentRegistryRepository,
   RegistryEntryPosition,
 } from "../../../repositories/agent-registry.repository.ts";
+import type { GovernancePersonalProjectsService } from "../../../services/governance-personal-projects.service.ts";
 import { ardManifestOf, ardPublisherOf, ardSearch } from "../rules/registry-ard.rules.ts";
+import { withoutAgentDetails, withoutClosedDetails } from "../rules/registry-privacy.rules.ts";
 import { registryTimestamp } from "../rules/registry-reconcile.rules.ts";
 
 const entryCursorSchema = z.object({ u: z.iso.datetime({ offset: true }), i: z.string().min(1) });
@@ -44,9 +48,13 @@ function decodeCursor(cursor: string): RegistryEntryPosition {
 
 type AgentRegistryReadsDependencies = {
   registry: AgentRegistryRepository;
+  personalProjects: Pick<GovernancePersonalProjectsService, "findClosedTo">;
   publicBaseUrl: string;
   now: () => Instant;
 };
+
+/** Every answer is for one reader: agents of personal projects closed to them carry no details. */
+type ReadBy = { organizationId: string; reader: GovernanceReader };
 
 /**
  * The registry as readers see it: paged entries, versions, the change feed, the ARD manifest and
@@ -61,13 +69,13 @@ export class AgentRegistryReadsService {
 
   async listEntries({
     organizationId,
+    reader,
     limit,
     cursor,
     updatedSince,
     status,
     posture,
-  }: {
-    organizationId: string;
+  }: ReadBy & {
     limit: number;
     cursor?: string;
     updatedSince?: string;
@@ -83,22 +91,28 @@ export class AgentRegistryReadsService {
       ...(posture ? { posture } : {}),
     });
     return {
-      data: entries,
+      data: await this.entriesFor({ organizationId, reader, entries }),
       next_cursor: hasMore && last ? encodeCursor(last) : null,
     };
   }
 
-  getEntry(input: { organizationId: string; id: string }): Promise<AgentRegistryEntry> {
-    return this.deps.registry.getEntry(input);
+  async getEntry({
+    organizationId,
+    reader,
+    id,
+  }: ReadBy & { id: string }): Promise<AgentRegistryEntry> {
+    const entry = await this.deps.registry.getEntry({ organizationId, id });
+    const [shown = entry] = await this.entriesFor({ organizationId, reader, entries: [entry] });
+    return shown;
   }
 
   async listVersions({
     organizationId,
+    reader,
     id,
     cursor,
     limit,
-  }: {
-    organizationId: string;
+  }: ReadBy & {
     id: string;
     cursor?: string;
     limit: number;
@@ -110,15 +124,18 @@ export class AgentRegistryReadsService {
       ...(cursor ? { after: BigInt(cursor) } : {}),
       limit,
     });
-    return { data: events, next_cursor: next === null ? null : next.toString() };
+    return {
+      data: await this.eventsFor({ organizationId, reader, events }),
+      next_cursor: next === null ? null : next.toString(),
+    };
   }
 
   async listEvents({
     organizationId,
+    reader,
     cursor,
     limit,
-  }: {
-    organizationId: string;
+  }: ReadBy & {
     cursor?: string;
     limit: number;
   }): Promise<AgentRegistryEventPage> {
@@ -127,10 +144,13 @@ export class AgentRegistryReadsService {
       ...(cursor ? { after: BigInt(cursor) } : {}),
       limit,
     });
-    return { data: events, next_cursor: next === null ? null : next.toString() };
+    return {
+      data: await this.eventsFor({ organizationId, reader, events }),
+      next_cursor: next === null ? null : next.toString(),
+    };
   }
 
-  async ardManifest({ organizationId }: { organizationId: string }): Promise<ArdManifest> {
+  async ardManifest({ organizationId, reader }: ReadBy): Promise<ArdManifest> {
     const entries = await this.deps.registry.findEntries({
       organizationId,
       status: "active",
@@ -142,24 +162,56 @@ export class AgentRegistryReadsService {
         .toSorted()
         .at(-1) ?? registryTimestamp(this.deps.now());
     return ardManifestOf({
-      entries,
+      entries: await this.entriesFor({ organizationId, reader, entries }),
       publisher: ardPublisherOf(this.deps.publicBaseUrl),
       organizationId,
       updatedAt,
     });
   }
 
+  /** Searches what the reader is shown, so a hidden detail matches nothing. */
   async ardSearch({
     organizationId,
+    reader,
     request,
-  }: {
-    organizationId: string;
+  }: ReadBy & {
     request: ArdSearchRequest;
   }): Promise<ArdSearchResponse> {
     return ardSearch({
-      manifest: await this.ardManifest({ organizationId }),
+      manifest: await this.ardManifest({ organizationId, reader }),
       request,
       source: `${this.deps.publicBaseUrl.replace(/\/+$/, "")}/api/governance/registry/ard.json`,
+    });
+  }
+
+  private async entriesFor({
+    entries,
+    ...by
+  }: ReadBy & { entries: AgentRegistryEntry[] }): Promise<AgentRegistryEntry[]> {
+    const closed = await this.closedTo({ ...by, agents: entries });
+    if (closed.size === 0) return entries;
+    return entries.map((entry) =>
+      entry.project_id !== null && closed.has(entry.project_id)
+        ? withoutAgentDetails(entry)
+        : entry,
+    );
+  }
+
+  private async eventsFor({
+    events,
+    ...by
+  }: ReadBy & { events: AgentRegistryEvent[] }): Promise<AgentRegistryEvent[]> {
+    const closed = await this.closedTo({ ...by, agents: events.map(({ agent }) => agent) });
+    return withoutClosedDetails({ events, closed });
+  }
+
+  private closedTo({
+    agents,
+    ...by
+  }: ReadBy & { agents: readonly AgentRegistryEntry[] }): Promise<ReadonlySet<string>> {
+    return this.deps.personalProjects.findClosedTo({
+      ...by,
+      projectIds: agents.map((agent) => agent.project_id),
     });
   }
 }

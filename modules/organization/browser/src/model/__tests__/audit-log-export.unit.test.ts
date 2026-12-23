@@ -21,6 +21,7 @@ import {
   CSV_JSON_CAP,
   truncateJsonForCsv,
 } from "../audit-log-export.ts";
+import { AUDIT_DETAILS_HIDDEN } from "../audit-log-rows.ts";
 
 function row(overrides: Partial<EnrichedAuditLog> = {}): EnrichedAuditLog {
   return {
@@ -204,6 +205,28 @@ describe("given a report and the day it was taken", () => {
       expect(table.fields).toEqual([...AUDIT_LOG_CSV_FIELDS]);
       expect(table.data).toHaveLength(2);
     });
+  });
+});
+
+describe("given a report holding a row whose details are hidden", () => {
+  /** @scenario "PP45b The page and the CSV say why details are missing" */
+  it("leaves the detail cells blank and says why in a last column", () => {
+    const hidden = row({ id: "audit-2", after: null, detailsHidden: true });
+    const table = auditLogCsvTable([row(), hidden]);
+    const cell = (index: number, field: string) => table.data[index]![table.fields.indexOf(field)];
+
+    expect(table.fields).toEqual([...AUDIT_LOG_CSV_FIELDS, "Details Hidden"]);
+    expect(table.data.map((cells) => cells.length)).toEqual([19, 19]);
+    expect(["Error", "Args", "Before", "After"].map((field) => cell(1, field))).toEqual([
+      "",
+      "",
+      "",
+      "",
+    ]);
+    expect([cell(0, "Details Hidden"), cell(1, "Details Hidden")]).toEqual([
+      "",
+      AUDIT_DETAILS_HIDDEN,
+    ]);
   });
 });
 

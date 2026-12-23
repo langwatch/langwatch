@@ -200,7 +200,8 @@ confirmUpload(input: { projectId; objectId }): Promise<StoredObjectReference>
     `POST /uploads/:storedObjectId/confirmation`. The confirmation route replaces
     `POST /:uploadToken/confirmation`, which never shipped on main.
   - All four declare `withPermission("project:update")`, the existing precedent at
-    `stored-object.rest.ts:27`.
+    `stored-object.rest.ts:27`. In a closed personal project each upload route asks
+    `project:view` as well (ADR-272).
 - **`storeFromBytes`** mints a KSUID, streams the bytes through `objectStorage.write`, and records the
   digest the write returns. It never hashes a buffer and never deduplicates, so `isDuplicate` is always
   `false`.
@@ -364,7 +365,8 @@ client's `sha256` and content-derived ids. Nothing else changed.
   are stored twice; that is accepted in exchange for ids that never depend on content. Trace media
   that repeats across spans is stored per write.
 - **Reads stay per purpose.** Trace media needs `traces:view`, scenario media `scenarios:view`, and
-  dataset attachments and imports `datasets:view`, as on main. Uploads need only `project:update`.
+  dataset attachments and imports `datasets:view`, as on main. Uploads need `project:update`,
+  and `project:view` as well where ADR-272 closes admins out.
 - **Azure caps a single upload at 5000 MiB.** There are no block uploads, so a dataset import on Azure
   larger than that is refused at create.
 - **Azure objects after a move to S3 stay unreadable** until the member carries a legacy Azure

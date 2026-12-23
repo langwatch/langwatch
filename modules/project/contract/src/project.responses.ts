@@ -167,3 +167,21 @@ export interface ProjectAggregateMemberCandidatesSchema extends Named<
 > {}
 export const projectAggregateMemberCandidatesSchema: ProjectAggregateMemberCandidatesSchema =
   projectAggregateMemberCandidatesSchemaDefinition;
+
+/** What a screen may say about personal projects (ADR-272). Wording only: every read asks authz. */
+const projectPersonalPrivacySchemaDefinition = z
+  .object({
+    /** Overseer access is off: admins do not see inside other people's personal projects. */
+    areAdminsClosedOut: z.boolean(),
+    /** The project asked about is a personal one closed to the reader, or an aggregate that leaves
+     *  out such projects. Told only to a reader whom a role or grant would otherwise let in, or
+     *  whose Governance pages name it; false for anyone else, and while overseer access is on. */
+    isClosed: z.boolean(),
+  })
+  .strict();
+export interface ProjectPersonalPrivacySchema extends Named<
+  typeof projectPersonalPrivacySchemaDefinition
+> {}
+export const projectPersonalPrivacySchema: ProjectPersonalPrivacySchema =
+  projectPersonalPrivacySchemaDefinition;
+export type ProjectPersonalPrivacy = z.infer<typeof projectPersonalPrivacySchema>;

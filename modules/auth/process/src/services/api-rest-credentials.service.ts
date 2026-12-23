@@ -86,6 +86,7 @@ export type ApiRestCredentialPeers = Readonly<{
     | "hasProjectPermission"
     | "listApiKeyBindings"
     | "getScope"
+    | "findClosedPersonalProjects"
   >;
   /** Reads the person and project behind a CLI access bearer; refuses one bound to none. */
   cliProjects: Readonly<{
@@ -127,6 +128,7 @@ export class ApiRestCredentialsService {
       Pick<ApiRestCredentialPeers, "legacyKeyLogger">,
   ) {
     this.legacyKeys = LegacyProjectKeyScopeService.create({
+      authz: peers.authz,
       featureFlags: peers.featureFlags,
       now: peers.now,
       ...(peers.legacyKeyLogger ? { logger: peers.legacyKeyLogger } : {}),

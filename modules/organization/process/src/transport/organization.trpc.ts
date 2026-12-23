@@ -331,6 +331,14 @@ export const organizationTrpcTransport: TrpcRouterDeclaration<
   .handle(({ app, input, actor }, person) =>
     app.readAuditLogs(input, callerOf(actor, person)).then(auditLogPageOnWire),
   )
+
+  // On every plan, and not `auditLog:view`: it shows an owner the looks into their own project.
+  .procedure("getPersonalProjectLooks")
+  .withMiddlewareContext(organizationSessionPersonContext)
+  .withPermission("organization:view")
+  .handle(({ app, input, actor }, person) =>
+    app.getPersonalProjectLooks(input, callerOf(actor, person)),
+  )
   .build();
 
 function memberUserOnWire(user: User): OrganizationMemberUser {

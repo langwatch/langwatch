@@ -6,6 +6,7 @@
  */
 import { LEGACY_PROJECT_KEY_SCOPE_FLAGS } from "@langwatch/api-key-contract";
 import type { AuthzPermission } from "@langwatch/authorization";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   LEGACY_PROJECT_KEY_SCOPE_ENFORCED_FLAG_KEY,
   pickFlagDefinition,
@@ -25,17 +26,24 @@ const ROUTE = "POST /api/prompts/:id";
 
 type Line = { level: "info" | "warn"; fields: Record<string, unknown>; message: string };
 
-/** `enabled` names the flags whose rule lists the project; `clock` is epoch milliseconds. */
+/** `enabled` names the flags whose rule lists the project; `clock` is epoch milliseconds, and
+ *  `closed` says the project is a personal one, closed to all but its owner. */
 function scope({
   enabled,
   clock = { now: 0 },
+  closed = false,
 }: {
   enabled: readonly string[];
   clock?: { now: number };
+  closed?: boolean;
 }) {
   const reads: Parameters<FeatureFlagApi["isEnabled"]>[] = [];
   const lines: Line[] = [];
   const service = LegacyProjectKeyScopeService.create({
+    authz: createApiFixture<AuthzApi>({
+      findClosedPersonalProjects: async ({ projectIds, asker }) =>
+        new Set(closed && asker.type === "organizationAdmins" ? projectIds : []),
+    }),
     featureFlags: createApiFixture<FeatureFlagApi>({
       isEnabled: async (...read) => {
         reads.push(read);
@@ -186,6 +194,27 @@ describe("given a legacy project key", () => {
         fields: { route: "GET /api/whoami", permission: null, enforced: false },
       });
     });
+  });
+});
+
+describe("given the legacy key of a closed personal project", () => {
+  /** @scenario "PP13 A closed personal project's legacy project key only sends" */
+  it.each(BEYOND_INGESTION)("refuses %s, logged as refused, and reads no flag", async (asked) => {
+    const { service, reads, lines } = scope({
+      enabled: [...LEGACY_PROJECT_KEY_SCOPE_FLAGS, FULL_ACCESS],
+      closed: true,
+    });
+    const ask = { project: PROJECT, route: ROUTE, routeScopes: [PROMPTS_READ] };
+
+    await expect(service.holds({ ...ask, permission: "traces:create" })).resolves.toBe(true);
+    await expect(service.holds({ ...ask, permission: asked })).resolves.toBe(false);
+    expect(reads).toEqual([]);
+    expect(lines).toEqual([
+      expect.objectContaining({
+        level: "warn",
+        fields: expect.objectContaining({ permission: asked, enforced: true }),
+      }),
+    ]);
   });
 });
 

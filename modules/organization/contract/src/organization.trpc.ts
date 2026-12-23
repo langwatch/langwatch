@@ -10,7 +10,6 @@ import { signUpDataSchema } from "@langwatch/onboarding-contract";
 import { PROJECT_CREATED_EVENT_TYPE } from "@langwatch/project-contract";
 import { z } from "zod";
 
-import { organizationAuditLogPageSchema } from "./organization-audit-log.responses.ts";
 import {
   INVITE_ACCEPTED_EVENT_TYPE,
   MEMBERS_INVITED_EVENT_TYPE,
@@ -21,6 +20,7 @@ import {
   ORGANIZATION_SIGNED_UP_EVENT_TYPE,
 } from "./organization-lifecycle.events.ts";
 import {
+  organizationAuditLogPageSchema,
   organizationCreatedSchema,
   organizationDirectoryCountsSchema,
   organizationMemberDirectorySchema,
@@ -48,6 +48,10 @@ import {
   organizationApiDirectorySeatSchema,
 } from "./organization.trpc-schemas.ts";
 import { docsPlaygroundPolicySchema, organizationIntentSchema } from "./organization.ts";
+import {
+  organizationApiPersonalProjectLooksInputSchema,
+  personalProjectLooksSchema,
+} from "./personal-workspace.ts";
 import { organizationApiScopeGraphInputSchema, scopeGraphSchema } from "./scope-graph.ts";
 import {
   changeMemberRoleWithSeatInputSchema,
@@ -224,4 +228,9 @@ export const organizationTrpc = defineTrpcContract("organization")
   .query("getAuditLogs")
   .withInput(organizationApiAuditLogsInputSchema)
   .withOutput(organizationAuditLogPageSchema)
+
+  /** Who looked inside the caller's own personal project (ADR-272). */
+  .query("getPersonalProjectLooks")
+  .withInput(organizationApiPersonalProjectLooksInputSchema)
+  .withOutput(personalProjectLooksSchema)
   .build();

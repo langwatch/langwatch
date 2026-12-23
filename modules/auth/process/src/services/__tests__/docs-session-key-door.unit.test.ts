@@ -115,6 +115,7 @@ const door = ApiRestCredentialsService.create({
     hasProjectPermission: () => Promise.reject(new Error("the door asks no person")),
     listApiKeyBindings: () => Promise.resolve([]),
     getScope: () => Promise.reject(new Error("the door reads no scope")),
+    findClosedPersonalProjects: async () => new Set(),
   } satisfies Pick<
     AuthzApi,
     | "getApiKeyProjectDecision"
@@ -122,6 +123,7 @@ const door = ApiRestCredentialsService.create({
     | "hasProjectPermission"
     | "listApiKeyBindings"
     | "getScope"
+    | "findClosedPersonalProjects"
   >,
   featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
   cliProjects: {

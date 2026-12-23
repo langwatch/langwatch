@@ -267,6 +267,18 @@ export function world({ sealed = [] }: { sealed?: readonly string[] } = {}) {
         if (row.ownerUserId === "olive") row.ownerUserId = null;
       }
     },
+    /** A suspension, or its end: the person's grants stay on record throughout. */
+    suspend: (userId: string, disabled = true) => {
+      const member = memory.memberships.get(memory.membershipKey(ORG, userId));
+      if (member) member.disabled = disabled;
+    },
+    takeRight: (userId: string) => {
+      for (const row of memory.grants) {
+        if (row.principalId === userId && row.roleKey === "custom:looker") {
+          row.revokedAt = nowInstant();
+        }
+      }
+    },
     turn: (state: State, organizationId = ORG) => {
       const target = { flag: PERSONAL_PROJECTS_OVERSEER_FLAG, organizationId } as const;
       if (state === "on") channels.flags.release(target);

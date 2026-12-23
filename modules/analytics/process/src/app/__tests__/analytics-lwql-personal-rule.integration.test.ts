@@ -312,7 +312,7 @@ async function acme(state: State) {
       })
       .then(
         ({ rows }) => projectsIn(rows),
-        (error: { code?: string }) => error.code ?? String(error),
+        (error: Error & { code?: string }) => error.code ?? error.message,
       );
   }
 

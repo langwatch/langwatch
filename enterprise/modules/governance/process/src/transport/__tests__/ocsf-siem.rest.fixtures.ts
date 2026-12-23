@@ -4,7 +4,11 @@
  */
 import type { AgentApi } from "@langwatch/agent-contract";
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
-import { canonicalErrorResponse, createRestRuntime } from "@langwatch/api/rest";
+import {
+  canonicalErrorResponse,
+  createRestRuntime,
+  recordOrganizationCredential,
+} from "@langwatch/api/rest";
 import type { AuditLogApi, AuditLogExportEntry } from "@langwatch/audit-log-contract";
 import type { AuthApi } from "@langwatch/auth-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
@@ -33,6 +37,10 @@ import type { WebhookApi } from "@langwatch/webhook-contract";
 import { GovernanceModule } from "../../app/governance.app.ts";
 import type { GovernanceOcsfEvent } from "../../repositories/governance.repositories.ts";
 import { MemoryGovernanceRepositories } from "../../repositories/memory/memory.governance.repositories.ts";
+import {
+  closedPersonalProjects,
+  type PersonalProjects,
+} from "../../services/__tests__/personal-projects.fixture.ts";
 import { ocsfSiemRest } from "../ocsf-siem.rest.ts";
 
 export const ORG = "org-1";
@@ -160,6 +168,8 @@ export async function buildApi({
   traceQueries = [],
   updatedThrough,
   audit = [],
+  personal,
+  closed,
 }: {
   grants?: string[];
   planType?: string;
@@ -169,6 +179,8 @@ export async function buildApi({
   /** The bound every traces read reports as covered, as a scroll pinned before `until` does. */
   updatedThrough?: number;
   audit?: AuditLogExportEntry[];
+  personal?: PersonalProjects;
+  closed?: boolean;
 } = {}) {
   const repositories = MemoryGovernanceRepositories.create();
   const app = await GovernanceModule.create({
@@ -190,7 +202,9 @@ export async function buildApi({
           ({ type: planType }) as Awaited<ReturnType<EntitlementApi["getActivePlan"]>>,
       }),
       organizations: createApiFixture<OrganizationApi>(),
-      permissions: createApiFixture<AuthzApi>(),
+      permissions: createApiFixture<AuthzApi>({
+        findClosedPersonalProjects: closedPersonalProjects({ personal, closed }),
+      }),
       scim: createApiFixture<ScimApi>(),
       featureFlags: createApiFixture<FeatureFlagApi>(),
       traces: createApiFixture<TraceApi>({
@@ -241,6 +255,12 @@ export async function buildApi({
           throw new TestCredentialError();
         }
         if (!grants.includes(permission)) throw new TestKeyPermissionError();
+        recordOrganizationCredential(request, {
+          type: "apiKey-org",
+          apiKeyId: request.headers.get("X-Test-Key") ?? "key-service",
+          userId: null,
+          organizationId: ORG,
+        });
         return { actor: null, scope: { tier: "organization", id: ORG } as const };
       },
     },
@@ -251,7 +271,9 @@ export async function buildApi({
     onError: canonicalErrorResponse,
   });
 
-  const get = (path: string) => hono.request(path, { headers: { Authorization: `Bearer ${KEY}` } });
+  /** `as` is the API key the door resolves; a key with no user unless a test names one. */
+  const get = (path: string, as = "key-service") =>
+    hono.request(path, { headers: { Authorization: `Bearer ${KEY}`, "X-Test-Key": as } });
   const post = (path: string, body: unknown) =>
     hono.request(path, {
       method: "POST",

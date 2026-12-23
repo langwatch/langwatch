@@ -43,6 +43,8 @@ export const authzGetDecisionInputSchema = z
     /** The operator acting as this user, null when nobody is. A door that authenticated the
      *  caller always says; left out, the asker does not know (ADR-272, decision 7). */
     impersonatorId: z.string().nullable().optional(),
+    /** An open stream asks its own question again: the same answer, and no new look (ADR-272). */
+    recheck: z.boolean().optional(),
   })
   .strict();
 export type AuthzGetDecisionInput = z.infer<typeof authzGetDecisionInputSchema>;
@@ -54,6 +56,7 @@ export const authzGetProjectAnyDecisionInputSchema = z
     permissions: z.array(authzPermissionSchema).readonly(),
     /** As in `AuthzGetDecisionInput`. */
     impersonatorId: z.string().nullable().optional(),
+    recheck: z.boolean().optional(),
   })
   .strict();
 export type AuthzGetProjectAnyDecisionInput = z.infer<typeof authzGetProjectAnyDecisionInputSchema>;

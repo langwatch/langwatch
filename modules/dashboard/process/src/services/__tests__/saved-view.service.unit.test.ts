@@ -2,6 +2,7 @@
  * A project's saved views, and who may touch them. Two rules carry weight here.
  */
 
+import { PermissionDeniedError } from "@langwatch/authorization";
 import {
   SavedViewNotFoundError,
   SavedViewReorderUnknownIdsError,
@@ -11,6 +12,13 @@ import { describe, expect, it } from "vitest";
 import type { DashboardService } from "../dashboard.service.ts";
 import { SavedViewService } from "../saved-view.service.ts";
 
+const refusal = () =>
+  new PermissionDeniedError({
+    permission: "traces:view",
+    scope: { type: "project", id: "project-olive" },
+    denialReason: "personal-project-private",
+  });
+
 type Call = { method: string } & Record<string, unknown>;
 
 function serviceWith(
@@ -18,6 +26,8 @@ function serviceWith(
     existing?: { id: string; name: string; order: number; userId?: string | null }[];
     count?: number;
     byId?: { id: string; userId: string | null } | null;
+    /** What the ask says once a personal project is closed, and nobody asks before that. */
+    refusesChanges?: boolean;
   } = {},
 ) {
   const calls: Call[] = [];
@@ -53,9 +63,20 @@ function serviceWith(
     updateOrder: async (input: Record<string, unknown>) => {
       calls.push({ method: "updateOrder", ...input });
     },
+    findLast: async () => null,
+    create: async (input: Record<string, unknown>) => {
+      calls.push({ method: "create", ...input });
+      return { id: "view-new" };
+    },
+  };
+  const authz = {
+    authorizeContentPermission: async (input: Record<string, unknown>) => {
+      calls.push({ method: "authorizeContentPermission", ...input });
+      if (options.refusesChanges) throw refusal();
+    },
   };
 
-  return { calls, service: SavedViewService.create({ repository: repository as never }) };
+  return { calls, service: SavedViewService.create({ repository: repository as never, authz }) };
 }
 
 const seeded = (names: string[]) =>
@@ -327,3 +348,67 @@ describe("SavedViewService.reorder", () => {
     });
   });
 });
+
+const WRITES = ["create", "delete", "update", "updateOrder"];
+
+/** Each way a view is changed, by Vera, on a view of this owner (null: the project shares it). */
+const changesTo = (owner: string | null) => {
+  const view = { id: "view-1", name: "A", order: 0, userId: owner };
+  const on = { projectId: "project-olive", userId: "vera" };
+  return {
+    world: { byId: view, existing: [view] },
+    changes: {
+      create: (service: SavedViewService) =>
+        service.createView({
+          projectId: on.projectId,
+          actorId: on.userId,
+          input: { name: "A", filters: {}, ...(owner === null ? {} : { userId: owner }) },
+        }),
+      delete: (service: SavedViewService) => service.delete({ ...on, viewId: view.id }),
+      rename: (service: SavedViewService) => service.rename({ ...on, viewId: view.id, name: "B" }),
+      reorder: (service: SavedViewService) => service.reorder({ ...on, viewIds: [view.id] }),
+    },
+  };
+};
+
+describe.each(["create", "delete", "rename", "reorder"] as const)(
+  "SavedViewService: %s asked for by someone who may only look",
+  (change) => {
+    /** @scenario "PP55 The right looks inside and changes nothing" */
+    it("changes no view the project shares", async () => {
+      const { world, changes } = changesTo(null);
+      const { service, calls } = serviceWith({ ...world, refusesChanges: true });
+
+      await expect(changes[change](service)).rejects.toBeInstanceOf(PermissionDeniedError);
+
+      expect(calls.filter(({ method }) => WRITES.includes(method))).toEqual([]);
+      expect(calls).toContainEqual({
+        method: "authorizeContentPermission",
+        principal: { type: "user", id: "vera" },
+        projectId: "project-olive",
+        permission: "traces:view",
+      });
+    });
+
+    /** @scenario "PP55 The right looks inside and changes nothing" */
+    it("keeps her own personal view hers to change", async () => {
+      const { world, changes } = changesTo("vera");
+      const { service, calls } = serviceWith({ ...world, refusesChanges: true });
+
+      await expect(changes[change](service)).resolves.toBeDefined();
+
+      expect(calls.filter(({ method }) => WRITES.includes(method))).toHaveLength(1);
+      expect(calls.some(({ method }) => method === "authorizeContentPermission")).toBe(false);
+    });
+
+    /** @scenario "PP55b With overseer access on, an admin changes these as in a shared project" */
+    it("changes a shared view where the ask refuses nobody", async () => {
+      const { world, changes } = changesTo(null);
+      const { service, calls } = serviceWith(world);
+
+      await expect(changes[change](service)).resolves.toBeDefined();
+
+      expect(calls.filter(({ method }) => WRITES.includes(method))).toHaveLength(1);
+    });
+  },
+);

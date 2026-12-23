@@ -61,6 +61,7 @@ import { AuthzBillingRoleService } from "../services/authz-billing-role.service.
 import { AuthzBraidReleaseService } from "../services/authz-braid-release.service.ts";
 import { AuthzBraidTargetsService } from "../services/authz-braid-targets.service.ts";
 import { AuthzBraidService } from "../services/authz-braid.service.ts";
+import { AuthzContentPermissionService } from "../services/authz-content-permission.service.ts";
 import { AuthzCutoverGateService } from "../services/authz-cutover-gate.service.ts";
 import { AuthzGrantIdentityService } from "../services/authz-grant-identity.service.ts";
 import {
@@ -70,6 +71,7 @@ import {
 import { AuthzGrantsService as AuthzGrantWriteService } from "../services/authz-grants.service.ts";
 import { AuthzMemberOffboardedNoticeService } from "../services/authz-member-offboarded-notice.service.ts";
 import { AuthzOrganizationPolicyService } from "../services/authz-organization-policy.service.ts";
+import { AuthzOwnerOnlyService } from "../services/authz-owner-only.service.ts";
 import { AuthzPersonalProjectLookService } from "../services/authz-personal-project-look.service.ts";
 import { AuthzPersonalProjectSwitchService } from "../services/authz-personal-project-switch.service.ts";
 import { AuthzPlatformOperatorsService } from "../services/authz-platform-operators.service.ts";
@@ -160,6 +162,8 @@ export class AuthzModule implements AuthzApi {
   static readonly config = authzServerConfig;
   static readonly publicConfig = authzBrowserConfig.project;
   #permissions: AuthzPermissions;
+  #contentPermissions: AuthzContentPermissionService;
+  #ownerOnly: AuthzOwnerOnlyService;
   /** Absent on an app built by {@link AuthzModule.fromServices}, which composes no grant reads. */
   #grantIdentity: AuthzGrantIdentityService | undefined;
   #grants: AuthzGrantsService;
@@ -198,6 +202,8 @@ export class AuthzModule implements AuthzApi {
   #billingRoles: AuthzBillingRoleService | undefined;
   /** Absent on an app built by {@link AuthzModule.fromServices}, which audits no aggregate read. */
   #aggregateReads: AuthzAggregateReadAuditService | undefined;
+  /** Absent on an app built by {@link AuthzModule.fromServices}, where only owners see inside. */
+  #personalProjectSwitches: AuthzPersonalProjectSwitchService | undefined;
   /** Absent on an app built by {@link AuthzModule.fromServices}, which composes no braid lock. */
   #braids: AuthzBraidService | undefined;
   /** Absent on an app built by {@link AuthzModule.fromServices}, which audits no braided read. */
@@ -228,6 +234,7 @@ export class AuthzModule implements AuthzApi {
       platformOperators?: AuthzPlatformOperatorsService;
       billingRoles?: AuthzBillingRoleService;
       aggregateReads?: AuthzAggregateReadAuditService;
+      personalProjectSwitches?: AuthzPersonalProjectSwitchService;
       braids?: AuthzBraidService;
       braidedReads?: AuthzBraidedReadAuditService;
       organizationPolicies?: AuthzOrganizationPolicyService;
@@ -244,6 +251,8 @@ export class AuthzModule implements AuthzApi {
     }> = {},
   ) {
     this.#permissions = permissions;
+    this.#contentPermissions = AuthzContentPermissionService.create({ permissions });
+    this.#ownerOnly = AuthzOwnerOnlyService.create({ permissions });
     this.#grants = grants;
     this.#pipeline = options.eventing?.pipeline;
     this.#dispatcher = options.eventing?.dispatcher;
@@ -257,6 +266,7 @@ export class AuthzModule implements AuthzApi {
     this.#platformOperators = options.platformOperators;
     this.#billingRoles = options.billingRoles;
     this.#aggregateReads = options.aggregateReads;
+    this.#personalProjectSwitches = options.personalProjectSwitches;
     this.#braids = options.braids;
     this.#braidedReads = options.braidedReads;
     this.#organizationPolicies = options.organizationPolicies;
@@ -457,6 +467,7 @@ export class AuthzModule implements AuthzApi {
       platformOperators,
       billingRoles,
       aggregateReads,
+      personalProjectSwitches: personalProjects,
       braids,
       braidedReads,
       organizationPolicies,
@@ -580,6 +591,11 @@ export class AuthzModule implements AuthzApi {
   getScope: AuthzApi["getScope"] = (a) => this.#permissions.getScope(a);
   checkScopeLineage: AuthzApi["checkScopeLineage"] = (a) => this.#permissions.checkScopeLineage(a);
   explainDecision: AuthzApi["explainDecision"] = (a) => this.#permissions.explainDecision(a);
+  findPersonalProjectSwitches: AuthzApi["findPersonalProjectSwitches"] = async (a) =>
+    (await this.#personalProjectSwitches?.findSwitches(a)) ?? {
+      isSealed: true,
+      isOpen: false,
+    };
   getDecision: AuthzApi["getDecision"] = (a) => this.#permissions.getDecision(a);
   getProjectAnyDecision: AuthzApi["getProjectAnyDecision"] = (a) =>
     this.#permissions.getProjectAnyDecision(a);
@@ -588,6 +604,9 @@ export class AuthzModule implements AuthzApi {
     this.#permissions.authorizePermission(a);
   authorizeProjectPermission: AuthzApi["authorizeProjectPermission"] = (a) =>
     this.#permissions.authorizeProjectPermission(a);
+  authorizeContentPermission: AuthzApi["authorizeContentPermission"] = (a) =>
+    this.#contentPermissions.authorize(a);
+  passesOwnerOnlyRule: AuthzApi["passesOwnerOnlyRule"] = (a) => this.#ownerOnly.passes(a);
   hasApiKeyPermission: AuthzApi["hasApiKeyPermission"] = (a) =>
     this.#permissions.hasApiKeyPermission(a);
   getApiKeyProjectDecision: AuthzApi["getApiKeyProjectDecision"] = (a) =>

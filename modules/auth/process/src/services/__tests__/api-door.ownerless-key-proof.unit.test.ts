@@ -96,6 +96,7 @@ function world({ authorize = refuseEverything }: Partial<Pick<AuthzApi, "authori
       hasProjectPermission: refuseEverything,
       getApiKeyProjectDecision: refuseEverything,
       listApiKeyBindings: refuseEverything,
+      findClosedPersonalProjects: async () => new Set(),
       getDecision: refuseEverything,
       getProjectAnyDecision: refuseEverything,
       checkScopeLineage: async () => ({ kind: "consistent" }),

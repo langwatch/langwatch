@@ -109,6 +109,57 @@ describe("the OCSF SIEM REST family", () => {
     });
   });
 
+  describe("given one of the projects is Olive's personal project", () => {
+    const TRACES = "/api/governance/ocsf/traces?until=2026-11-11T00:00:00Z";
+    const streamOf = ({ closed }: { closed: boolean }) =>
+      buildApi({
+        traces: { "project-a": [summary("t-a")], "project-b": [summary("t-b")] },
+        personal: { "project-b": ["key-olive"] },
+        closed,
+      });
+    async function readToEnd({ closed, as }: { closed: boolean; as: string }) {
+      const { get } = await streamOf({ closed });
+      const seen: string[] = [];
+      let page = (await (await get(TRACES, as)).json()) as Page;
+      seen.push(...uids(page));
+      while (page.has_more) {
+        page = (await (await get(`${TRACES}&cursor=${page.next_cursor}`, as)).json()) as Page;
+        seen.push(...uids(page));
+      }
+      return seen;
+    }
+
+    /** @scenario "PP10 The security feed of traces leaves closed personal projects out" */
+    it.each(["key-adam", "key-ada", "key-fay", "key-service"])(
+      "leaves its traces out for %s once closed",
+      async (as) => {
+        expect(await readToEnd({ closed: true, as })).toEqual(["trace:project-a:t-a"]);
+      },
+    );
+
+    /** @scenario "PP10 The security feed of traces leaves closed personal projects out" */
+    it("refuses a request that names it once closed, as it refuses an unknown project", async () => {
+      const { get } = await streamOf({ closed: true });
+
+      const named = await get(`${TRACES}&project_id=project-b`);
+      const unknown = await get(`${TRACES}&project_id=project-nowhere`);
+
+      expect(named.status).toBe(422);
+      expect(await named.json()).toMatchObject({ code: "validation_error" });
+      expect(unknown.status).toBe(named.status);
+    });
+
+    /** @scenario "PP10 The security feed of traces leaves closed personal projects out" */
+    /** @scenario "PP41c With overseer access on, the registry, its webhooks and the security feed are whole" */
+    it.each([
+      { closed: true, as: "key-olive" },
+      { closed: false, as: "key-adam" },
+      { closed: false, as: "key-service" },
+    ])("exports its traces to $as when closed is $closed", async (asked) => {
+      expect(await readToEnd(asked)).toEqual(["trace:project-a:t-a", "trace:project-b:t-b"]);
+    });
+  });
+
   describe("given a since or until before 1970", () => {
     /** @scenario A since or until before 1970 is a validation error on every stream */
     it("answers 422 validation_error on every stream", async () => {
@@ -259,6 +310,46 @@ describe("the OCSF SIEM REST family", () => {
       expect(uids(second)).toEqual(["audit:a-3"]);
       expect(second.has_more).toBe(false);
       expect(first.data[0]).toMatchObject({ activity_id: 3, actor: { user: { uid: "user-1" } } });
+    });
+  });
+
+  describe("given failed actions in Olive's personal project and in a shared one", () => {
+    const SENTENCE = "the heron lands at noon";
+    const failed = (id: string, projectId: string) => ({
+      ...auditEntry(id, "2026-11-10T10:00:00Z"),
+      projectId,
+      error: `could not save: ${SENTENCE}`,
+    });
+    async function readAudit({ closed, as }: { closed: boolean; as: string }) {
+      const { get } = await buildApi({
+        audit: [failed("a-hers", "project-b"), failed("a-shop", "project-a")],
+        personal: { "project-b": ["key-olive"] },
+        closed,
+      });
+      const page = (await (await get("/api/governance/ocsf/audit", as)).json()) as Page;
+      expect(uids(page)).toEqual(["audit:a-hers", "audit:a-shop"]);
+      return page.data;
+    }
+
+    /** @scenario "PP45f The security feed of the audit log leaves a private error out" */
+    it.each(["key-adam", "key-fay", "key-service"])(
+      "tells %s that hers failed, and not how, once closed",
+      async (as) => {
+        const [hers, shop] = await readAudit({ closed: true, as });
+
+        expect(hers).toMatchObject({ status_id: 2 });
+        expect(JSON.stringify(hers)).not.toContain(SENTENCE);
+        expect(JSON.stringify(shop)).toContain(SENTENCE);
+      },
+    );
+
+    /** @scenario "PP45f The security feed of the audit log leaves a private error out" */
+    it.each([
+      { closed: true, as: "key-olive" },
+      { closed: false, as: "key-adam" },
+      { closed: false, as: "key-service" },
+    ])("gives $as both errors when closed is $closed", async (asked) => {
+      for (const event of await readAudit(asked)) expect(JSON.stringify(event)).toContain(SENTENCE);
     });
   });
 

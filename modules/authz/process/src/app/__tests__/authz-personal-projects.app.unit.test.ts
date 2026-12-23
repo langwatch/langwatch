@@ -5,6 +5,7 @@
  * @see specs/ai-gateway/governance/personal-project-privacy.feature
  * @vitest-environment node
  */
+import { PermissionDeniedError } from "@langwatch/authorization";
 import type { AuthzPrincipalRef } from "@langwatch/authz-contract";
 import { describe, expect, it } from "vitest";
 
@@ -212,6 +213,155 @@ describe("given Olive's personal project", () => {
   });
 });
 
+describe("given a key whose person has the right", () => {
+  /** @scenario "PP07f A key of someone suspended keeps the right it will have again" */
+  it("reads nothing while she is suspended, and by her right once she is back", async () => {
+    const { authz, suspend } = worldIn("on");
+    expect(await seesOlives(authz, key("key-ada"))).toBe(true);
+
+    suspend("ada");
+    expect(await seesOlives(authz, key("key-ada"))).toBe(false);
+    suspend("ada", false);
+    expect(await seesOlives(authz, key("key-ada"))).toBe(true);
+  });
+
+  /** @scenario "PP07g A key whose person no longer has the right is rotated as any other" */
+  it.each<[State, boolean]>([
+    ["off", false],
+    ["on", true],
+  ])("reads what she may without the right once it is taken, while %s", async (state, sees) => {
+    const { authz, takeRight } = worldIn(state);
+    takeRight("ada");
+
+    expect(await seesOlives(authz, key("key-ada"))).toBe(sees);
+    expect(await seesOlives(authz, key("key-ada"))).toBe(await seesOlives(authz, key("key-adam")));
+  });
+});
+
+describe("given a change asked for behind a view permission", () => {
+  const mayChange = ({
+    authz,
+    principal,
+    projectId = OLIVES.projectId,
+    permission: asked = "prompts:view",
+  }: {
+    authz: AuthzModule;
+    principal: AuthzPrincipalRef | null;
+    projectId?: string;
+    permission?: "project:view" | "traces:view" | "prompts:view";
+  }) =>
+    authz.authorizeContentPermission({ principal, projectId, permission: asked }).then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof PermissionDeniedError) return false;
+        throw error;
+      },
+    );
+
+  /** @scenario "PP55 The right looks inside and changes nothing" */
+  /** @scenario "PP40 A route that touches what is inside asks for a view permission too" */
+  it("lets in Olive alone while off", async () => {
+    const { authz } = worldIn("off");
+
+    for (const principal of [user("olive"), key("key-olive")]) {
+      expect(await mayChange({ authz, principal })).toBe(true);
+    }
+    const others = [
+      ...["adam", "ada", "vera", "mia", "tess"].map(user),
+      ...["key-ada", "key-olive-by-adam", "key-service"].map(key),
+      null,
+    ];
+    for (const principal of others) expect(await mayChange({ authz, principal })).toBe(false);
+  });
+
+  /** @scenario "PP55 The right looks inside and changes nothing" */
+  it("asks nothing more of a grant while on, and never takes the right for one", async () => {
+    const { authz } = worldIn("on");
+
+    for (const principal of [
+      ...["olive", "adam", "ada", "mia", "tess"].map(user),
+      ...["key-ada", "key-olive-by-adam", "key-service"].map(key),
+      null,
+    ]) {
+      expect(await mayChange({ authz, principal }), principal?.id).toBe(true);
+    }
+    expect(await mayChange({ authz, principal: user("vera") })).toBe(false);
+  });
+
+  /** @scenario "PP55 The right looks inside and changes nothing" */
+  it("follows the direct grant while off on a project whose owner is not clear", async () => {
+    const { authz } = worldIn("off");
+    const { projectId } = OWNERLESS;
+
+    expect(await mayChange({ authz, principal: user("otto"), projectId })).toBe(true);
+    for (const who of ["adam", "ada", "vera"]) {
+      expect(await mayChange({ authz, principal: user(who), projectId })).toBe(false);
+    }
+  });
+
+  /** @scenario "PP40 A route that touches what is inside asks for a view permission too" */
+  it.each(STATES)("asks nothing in a shared project while %s", async (state) => {
+    const { authz } = worldIn(state);
+    const { projectId } = SHARED;
+
+    for (const principal of [user("ada"), user("mia"), user("vera"), key("key-vera"), null]) {
+      expect(await mayChange({ authz, principal, projectId })).toBe(true);
+    }
+  });
+});
+
+describe("given someone who runs Olive's project from outside", () => {
+  /** @scenario "PP57 An admin keeps the permissions that run a personal project" */
+  it.each(STATES)("keeps an admin what running it asks while %s", async (state) => {
+    const { authz } = worldIn(state);
+    const { projectId } = OLIVES;
+    const adam = user("adam");
+
+    for (const kept of ["project:update", "traces:delete"] as const) {
+      const { allowed } = await authz.checkByIds({ principal: adam, permission: kept, projectId });
+      expect(allowed, kept).toBe(true);
+    }
+    for (const kept of ["auditLog:view", "organization:manage"] as const) {
+      const scope = { type: "organization", id: ORG } as const;
+      expect(await authz.can({ principal: adam, permission: kept, scope }), kept).toBe(true);
+    }
+    const sending = { principal: key("key-service"), permission: "traces:create" } as const;
+    expect((await authz.checkByIds({ ...sending, projectId })).allowed).toBe(true);
+  });
+
+  const mayAutomate = async (authz: AuthzModule, principal: AuthzPrincipalRef) => {
+    const answers = [];
+    for (const asked of ["create", "update", "delete", "manage"] as const) {
+      const { allowed } = await authz.checkByIds({
+        principal,
+        permission: `triggers:${asked}`,
+        projectId: OLIVES.projectId,
+      });
+      answers.push(allowed);
+    }
+    return answers;
+  };
+  const all = (allowed: boolean) => [allowed, allowed, allowed, allowed];
+
+  /** @scenario "PP58 Only the owner sets up an automation in a closed personal project" */
+  it("lets nobody but her automate it while off", async () => {
+    const { authz } = worldIn("off");
+
+    expect(await mayAutomate(authz, user("olive"))).toEqual(all(true));
+    for (const other of [user("adam"), user("ada"), user("vera"), key("key-service")]) {
+      expect(await mayAutomate(authz, other), other.id).toEqual(all(false));
+    }
+  });
+
+  /** @scenario "PP58b With overseer access on, an admin sets up automations" */
+  it("lets an admin automate it while on, and nobody by the right alone", async () => {
+    const { authz } = worldIn("on");
+
+    expect(await mayAutomate(authz, user("adam"))).toEqual(all(true));
+    expect(await mayAutomate(authz, user("vera"))).toEqual(all(false));
+  });
+});
+
 describe("given a second organization, Birch, with an admin, a looker and a personal project", () => {
   const seesBirchs = async (authz: AuthzModule, userId: string) =>
     (await authz.checkByIds({ principal: user(userId), permission, projectId: BIRCHS.projectId }))
@@ -239,6 +389,77 @@ describe("given a second organization, Birch, with an admin, a looker and a pers
     expect(await seesOlives(authz, user("adam"))).toBe(false);
     expect(await seesBirchs(authz, "bruno")).toBe(true);
     expect(await seesBirchs(authz, "viv")).toBe(true);
+  });
+
+  /** @scenario "PP45e A row that only names the project in its details is held to the same" */
+  it("closes Birch's project to a page of Acme's, whatever Acme's own switch says", async () => {
+    const { authz, reads, turn } = world();
+    const closedOnAcmesPage = async (who: string) => [
+      ...(await authz.findClosedPersonalProjects({
+        organizationId: ORG,
+        projectIds: [OLIVES.projectId, SHARED.projectId, BIRCHS.projectId],
+        asker: user(who),
+      })),
+    ];
+
+    expect(await closedOnAcmesPage("olive")).toEqual([BIRCHS.projectId]);
+    expect(await closedOnAcmesPage("adam")).toEqual([OLIVES.projectId, BIRCHS.projectId]);
+
+    turn("on");
+    reads.length = 0;
+    for (const who of ["olive", "adam", "mia"]) {
+      expect(await closedOnAcmesPage(who)).toEqual([BIRCHS.projectId]);
+    }
+    expect(new Set(reads)).toEqual(new Set(["findPersonalProjects"]));
+  });
+
+  it("asks more only where overseer access is off", async () => {
+    const { authz, turn } = world();
+    turn("on");
+    const answersOf = async ({
+      organizationId,
+      place: { projectId, teamId },
+      asker,
+    }: {
+      organizationId: string;
+      place: { projectId: string; teamId: string };
+      asker: AuthzPrincipalRef;
+    }) => ({
+      mayChooseModels: await authz.passesOwnerOnlyRule({
+        asker,
+        scope: { type: "project", id: projectId },
+      }),
+      mayChooseTeamModels: await authz.passesOwnerOnlyRule({
+        asker,
+        scope: { type: "team", id: teamId },
+      }),
+      isLinkHonoured: !(
+        await authz.findClosedPersonalProjects({
+          organizationId,
+          projectIds: [projectId],
+          asker,
+        })
+      ).has(projectId),
+      runsWithoutAView: await authz
+        .authorizeContentPermission({ principal: asker, projectId, permission: "project:view" })
+        .then(() => true)
+        .catch((error: unknown) => {
+          if (error instanceof PermissionDeniedError) return false;
+          throw error;
+        }),
+    });
+    const inAcme = { organizationId: ORG, place: OLIVES };
+    const inBirch = { organizationId: BIRCH, place: BIRCHS };
+    const all = (answer: boolean) => ({
+      mayChooseModels: answer,
+      mayChooseTeamModels: answer,
+      isLinkHonoured: answer,
+      runsWithoutAView: answer,
+    });
+
+    expect(await answersOf({ ...inAcme, asker: user("adam") })).toEqual(all(true));
+    expect(await answersOf({ ...inBirch, asker: user("bruno") })).toEqual(all(false));
+    expect(await answersOf({ ...inBirch, asker: user("bea") })).toEqual(all(true));
   });
 });
 
@@ -332,6 +553,23 @@ describe("given an archived personal project", () => {
   });
 });
 
+describe("what the operators' switches say", () => {
+  it("is told for each state, and a sealed organization is never open", async () => {
+    const { authz, turn } = world();
+    const told = () => authz.findPersonalProjectSwitches({ organizationId: ORG });
+
+    expect(await told()).toEqual({ isSealed: false, isOpen: false });
+    turn("on");
+    expect(await told()).toEqual({ isSealed: false, isOpen: true });
+
+    const sealed = worldIn("on", { sealed: [ORG] }).authz;
+    expect(await sealed.findPersonalProjectSwitches({ organizationId: ORG })).toEqual({
+      isSealed: true,
+      isOpen: false,
+    });
+  });
+});
+
 describe("which personal projects are closed", () => {
   const closedAt = async ({
     state = "off",
@@ -414,6 +652,117 @@ describe("which personal projects are closed", () => {
       }
 
       expect(closed).toEqual(new Set(refused));
+    }
+  });
+});
+
+describe("what is closed with no permission named", () => {
+  const closedToAsker = async (authz: AuthzModule, asker: AuthzPrincipalRef) =>
+    authz.findClosedPersonalProjects({
+      organizationId: ORG,
+      projectIds: [OLIVES.projectId, OWNERLESS.projectId, DISPUTED.projectId],
+      asker,
+    });
+
+  it("is all but one's own, and what a direct grant opens with no clear owner", async () => {
+    const { authz } = worldIn("off");
+    const all = [OLIVES.projectId, OWNERLESS.projectId, DISPUTED.projectId];
+
+    expect(await closedToAsker(authz, user("olive"))).toEqual(new Set([OWNERLESS.projectId]));
+    expect(await closedToAsker(authz, user("otto"))).toEqual(new Set([OLIVES.projectId]));
+    expect(await closedToAsker(authz, key("key-olive"))).toEqual(new Set(all.slice(1)));
+    for (const other of [
+      ...["adam", "ada", "vera", "tess"].map(user),
+      ...["key-olive-by-adam", "key-adam", "key-ada", "key-service"].map(key),
+    ]) {
+      expect(await closedToAsker(authz, other), other.id).toEqual(new Set(all));
+    }
+  });
+});
+
+describe("what a route that runs a project asks besides", () => {
+  const ask = (
+    authz: AuthzModule,
+    principal: AuthzPrincipalRef | null,
+    { projectId }: { projectId: string },
+  ) =>
+    authz
+      .authorizeContentPermission({ principal, projectId, permission: "project:view" })
+      .then(() => "allowed")
+      .catch((error: unknown) => {
+        if (!(error instanceof PermissionDeniedError)) throw error;
+        return error.denialReason;
+      });
+
+  it("is nothing while overseer access is on, nor ever in a shared project", async () => {
+    for (const state of STATES) {
+      const { authz } = worldIn(state);
+      for (const place of state === "on" ? [SHARED, OLIVES, OWNERLESS] : [SHARED]) {
+        for (const principal of [user("dina"), user("tess"), key("key-vera"), null]) {
+          expect(await ask(authz, principal, place), state).toBe("allowed");
+        }
+      }
+    }
+  });
+
+  /** @scenario "PP56 Running a closed personal project never touches what is inside" */
+  it("answers in a closed personal project as the rule does", async () => {
+    const { authz } = worldIn("off");
+
+    expect(await ask(authz, user("olive"), OLIVES)).toBe("allowed");
+    expect(await ask(authz, key("key-olive"), OLIVES)).toBe("allowed");
+    for (const principal of [user("adam"), user("ada"), key("key-olive-by-adam"), null]) {
+      expect(await ask(authz, principal, OLIVES)).toBe("personal-project-private");
+    }
+    expect(await ask(authz, user("otto"), OWNERLESS)).toBe("allowed");
+    expect(await ask(authz, user("adam"), OWNERLESS)).toBe("personal-project-private");
+  });
+});
+
+describe("what is the owner's to do in a personal project", () => {
+  const passing = async ({
+    authz,
+    scope,
+  }: {
+    authz: AuthzModule;
+    scope: { type: "project" | "team"; id: string };
+  }) => {
+    const askers = [
+      ...["olive", "adam", "ada", "vera", "otto", "tess"].map(user),
+      ...["key-olive", "key-olive-by-adam", "key-ada", "key-service"].map(key),
+    ];
+    const names: string[] = [];
+    for (const asker of askers) {
+      if (await authz.passesOwnerOnlyRule({ asker, scope })) names.push(asker.id);
+    }
+    if (await authz.passesOwnerOnlyRule({ asker: null, scope })) names.push("old project key");
+    return { names, everybody: askers.length + 1 };
+  };
+  const at = ({ projectId, teamId }: { projectId: string; teamId: string }) =>
+    [
+      { type: "project", id: projectId },
+      { type: "team", id: teamId },
+    ] as const;
+
+  /** @scenario "PP47 Only the owner decides where her prompts go" */
+  it.each([
+    ["Olive's", OLIVES, ["olive", "key-olive"]],
+    ["one with no owner on record", OWNERLESS, ["otto"]],
+    ["one with two different owners", DISPUTED, ["olive", "otto"]],
+  ])("is, while off, in %s and its team, for whom the rule lets in", async (_whose, place, who) => {
+    const { authz } = worldIn("off");
+    for (const scope of at(place)) {
+      expect((await passing({ authz, scope })).names, scope.type).toEqual(who);
+    }
+  });
+
+  it("is anybody's while on, and always in a shared project", async () => {
+    for (const state of STATES) {
+      const { authz } = worldIn(state);
+      for (const scope of state === "on" ? [...at(SHARED), ...at(OLIVES)] : at(SHARED)) {
+        const { names, everybody } = await passing({ authz, scope });
+        expect(names, `${state} ${scope.id}`).toHaveLength(everybody);
+      }
     }
   });
 });

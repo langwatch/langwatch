@@ -173,6 +173,7 @@ export class AuthzPermissionGateService {
     permission,
     scope,
     impersonatorId,
+    recheck,
   }: AuthzGetDecisionInput): Promise<PermissionDecision> {
     const ids: ScopeIds = {};
     if (scope.tier === "project") {
@@ -191,6 +192,7 @@ export class AuthzPermissionGateService {
       principal: { type: "user", id: userId },
       permission,
       impersonatorId,
+      recheck,
       ...ids,
     });
 
@@ -206,12 +208,14 @@ export class AuthzPermissionGateService {
     projectId,
     permissions,
     impersonatorId,
+    recheck,
   }: AuthzGetProjectAnyDecisionInput): Promise<PermissionDecision> {
     const result = await this.deps.canAnyByIds({
       principal: { type: "user", id: userId },
       projectId,
       permissions,
       impersonatorId,
+      recheck,
     });
 
     return {

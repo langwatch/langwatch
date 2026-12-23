@@ -184,6 +184,15 @@ export interface GovernanceProjectCaller {
   readonly surface: GovernanceCallSurface;
 }
 
+/**
+ * Who reads an answer over the whole organisation, so what is inside a personal project is shown
+ * to its owner alone (ADR-272); null for nobody in particular.
+ */
+export type GovernanceReader =
+  | Readonly<{ type: "user"; id: string }>
+  | Readonly<{ type: "apiKey"; id: string }>
+  | null;
+
 /** What a template a member may pick is created from. */
 export type GovernanceTemplateDraft = Pick<
   CreateIngestionTemplateInput,
@@ -375,7 +384,10 @@ export interface GovernanceRestApi {
   governanceAgentsRequestListing(input: {
     organizationId: string;
   }): Promise<AgentListingRequestResult>;
-  governanceAgentsList(input: { organizationId: string }): Promise<GovernanceAgentRow[]>;
+  governanceAgentsList(input: {
+    organizationId: string;
+    reader: GovernanceReader;
+  }): Promise<GovernanceAgentRow[]>;
   governanceCostSummary(
     input: GovernanceCostWindowInput,
     by: EntitlementOperator,
@@ -516,6 +528,7 @@ export interface GovernanceRestApi {
   /** The organisation's agent registry, a page at a time (specs/agent-registry.feature). */
   listRegistryAgents(input: {
     organizationId: string;
+    reader: GovernanceReader;
     limit: number;
     cursor?: string;
     updatedSince?: string;
@@ -523,10 +536,15 @@ export interface GovernanceRestApi {
     posture?: AgentRegistryPosture;
   }): Promise<AgentRegistryPage>;
   /** Throws `agent_registry_entry_not_found` for an id outside the organisation. */
-  getRegistryAgent(input: { organizationId: string; id: string }): Promise<AgentRegistryEntry>;
+  getRegistryAgent(input: {
+    organizationId: string;
+    reader: GovernanceReader;
+    id: string;
+  }): Promise<AgentRegistryEntry>;
   /** One agent's changes after a sequence, oldest first; each carries the entry at its version. */
   listRegistryAgentVersions(input: {
     organizationId: string;
+    reader: GovernanceReader;
     id: string;
     cursor?: string;
     limit: number;
@@ -534,12 +552,17 @@ export interface GovernanceRestApi {
   /** The organisation's change feed after a sequence, in order. */
   listRegistryEvents(input: {
     organizationId: string;
+    reader: GovernanceReader;
     after?: string;
     limit: number;
   }): Promise<AgentRegistryEventPage>;
-  getRegistryArdManifest(input: { organizationId: string }): Promise<ArdManifest>;
+  getRegistryArdManifest(input: {
+    organizationId: string;
+    reader: GovernanceReader;
+  }): Promise<ArdManifest>;
   searchRegistryArd(input: {
     organizationId: string;
+    reader: GovernanceReader;
     request: ArdSearchRequest;
   }): Promise<ArdSearchResponse>;
   /** The organisation's dormancy window; 30 days until it saves one. */
@@ -638,10 +661,14 @@ export interface GovernanceRestApi {
   listOcsfEvents(
     input: OcsfExportWindow & { sourceType?: string; sourceId?: string },
   ): Promise<OcsfEventsPage>;
-  /** The organisation's project traces as OCSF 1.9.0, one event per trace. */
-  listOcsfProjectTraces(input: OcsfExportWindow & { projectId?: string }): Promise<OcsfEventsPage>;
-  /** The organisation's audit log as OCSF 1.9.0, oldest first. */
-  listOcsfAudit(input: OcsfExportWindow): Promise<OcsfEventsPage>;
+  /** The organisation's project traces as OCSF 1.9.0, one event per trace. Personal projects closed
+   *  to the reader are left out, and naming one is refused as an unknown project is. */
+  listOcsfProjectTraces(
+    input: OcsfExportWindow & { reader: GovernanceReader; projectId?: string },
+  ): Promise<OcsfEventsPage>;
+  /** The organisation's audit log as OCSF 1.9.0, oldest first. A failure in a personal project
+   *  closed to the reader says that it failed, without the error's text. */
+  listOcsfAudit(input: OcsfExportWindow & { reader: GovernanceReader }): Promise<OcsfEventsPage>;
   /** Stores OCSF events another source sent; one row per (source, metadata.uid). */
   ingestOcsfEvents(
     input: OcsfIngestRequest & { organizationId: string },

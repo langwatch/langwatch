@@ -13,6 +13,8 @@ import { planRegistryChanges } from "../../features/registry/rules/registry-reco
 import { MemoryAgentRegistryRepository } from "../../repositories/memory/memory.agent-registry.repository.ts";
 import { MemoryDiscoveredAgentRepository } from "../../repositories/memory/memory.discovered-agent.repository.ts";
 import { MemoryDiscoveredPeopleStore } from "../../repositories/memory/memory.discovered-people.store.ts";
+import { GovernancePersonalProjectsService } from "../governance-personal-projects.service.ts";
+import { closedPersonalProjects } from "./personal-projects.fixture.ts";
 
 const NOW = fromDate(new Date("2026-09-09T12:00:00.000Z"));
 const ORGANIZATION_ID = "org-1";
@@ -37,8 +39,11 @@ async function setup({
   projectIds,
   registry = MemoryAgentRegistryRepository.create(),
   registryPageSize,
+  isProjectClosed = false,
 }: {
   projectIds: string[];
+  /** `project-1` is a personal project of `user-7`, closed to everybody else. */
+  isProjectClosed?: boolean;
   registry?: MemoryAgentRegistryRepository;
   registryPageSize?: number;
 }) {
@@ -77,6 +82,12 @@ async function setup({
     }),
     discoveredAgents,
     registry,
+    personalProjects: GovernancePersonalProjectsService.create({
+      findClosedPersonalProjects: closedPersonalProjects({
+        personal: { "project-1": ["user-7"] },
+        closed: isProjectClosed,
+      }),
+    }),
     logger,
     registryPageSize,
   });
@@ -126,7 +137,11 @@ describe("GovernanceAgentsScreenService", () => {
     it("lists both, reading registered agents from the organization's live projects", async () => {
       const { service, asked } = await setup({ projectIds: ["project-1"] });
 
-      const rows = await service.listAgents({ organizationId: ORGANIZATION_ID, now: NOW });
+      const rows = await service.listAgents({
+        organizationId: ORGANIZATION_ID,
+        reader: null,
+        now: NOW,
+      });
 
       expect(asked).toEqual([{ projectIds: ["project-1"] }]);
       expect(rows[0]).toMatchObject({
@@ -145,7 +160,11 @@ describe("GovernanceAgentsScreenService", () => {
     it("asks the agent module for nothing", async () => {
       const { service, asked } = await setup({ projectIds: [] });
 
-      const rows = await service.listAgents({ organizationId: ORGANIZATION_ID, now: NOW });
+      const rows = await service.listAgents({
+        organizationId: ORGANIZATION_ID,
+        reader: null,
+        now: NOW,
+      });
 
       expect(asked).toEqual([]);
       expect(rows.map((row) => row.source)).toEqual(["databricks"]);
@@ -182,7 +201,11 @@ describe("GovernanceAgentsScreenService", () => {
         }),
       ]);
 
-      const rows = await service.listAgents({ organizationId: ORGANIZATION_ID, now: NOW });
+      const rows = await service.listAgents({
+        organizationId: ORGANIZATION_ID,
+        reader: null,
+        now: NOW,
+      });
 
       expect(rows.map((row) => [row.name, row.source, row.posture, row.platform])).toEqual([
         ["support-copilot", "custom", "governed", null],
@@ -211,7 +234,11 @@ describe("GovernanceAgentsScreenService", () => {
         ),
       );
 
-      const rows = await service.listAgents({ organizationId: ORGANIZATION_ID, now: NOW });
+      const rows = await service.listAgents({
+        organizationId: ORGANIZATION_ID,
+        reader: null,
+        now: NOW,
+      });
 
       expect(rows.filter((row) => row.source === "traffic").map((row) => row.name)).toEqual([
         "a",
@@ -220,6 +247,59 @@ describe("GovernanceAgentsScreenService", () => {
         "d",
         "e",
       ]);
+    });
+  });
+
+  describe("given a listed and a traced agent of a personal project, each with a model", () => {
+    const read = async ({
+      isProjectClosed,
+      reader,
+    }: {
+      isProjectClosed: boolean;
+      reader: string;
+    }) => {
+      const registry = MemoryAgentRegistryRepository.create();
+      const { service } = await setup({ projectIds: ["project-1"], registry, isProjectClosed });
+      const model = { provider: "openai", model: "gpt-5-mini", parameters: {} };
+      await holdInRegistry(registry, [
+        registryDraft({ sourceKey: "langwatch:agent-1", model }),
+        registryDraft({
+          sourceKey: "traffic:project-1:heron-watcher",
+          source: "traffic",
+          management: "observed",
+          name: "heron-watcher",
+          shadow: true,
+          model,
+        }),
+      ]);
+      const rows = await service.listAgents({
+        organizationId: ORGANIZATION_ID,
+        reader: { type: "user", id: reader },
+        now: NOW,
+      });
+      return rows
+        .filter((row) => row.source !== "databricks")
+        .map(({ name, owner, models, detailsHidden }) => ({ name, owner, models, detailsHidden }));
+    };
+
+    /** @scenario "PP09 The registry shows that a private agent exists, and not what it does" */
+    it("lists each by name and owner once closed, without its models", async () => {
+      expect(await read({ isProjectClosed: true, reader: "adam" })).toEqual([
+        { name: "support-copilot", owner: "Dana Okafor", models: [], detailsHidden: true },
+        { name: "heron-watcher", owner: null, models: [], detailsHidden: true },
+      ]);
+    });
+
+    /** @scenario "PP09 The registry shows that a private agent exists, and not what it does" */
+    /** @scenario "PP41c With overseer access on, the registry, its webhooks and the security feed are whole" */
+    it.each([
+      { isProjectClosed: true, reader: "user-7" },
+      { isProjectClosed: false, reader: "adam" },
+    ])("lists the models to $reader when closed is $isProjectClosed", async (asked) => {
+      const rows = await read(asked);
+
+      expect(rows.map(({ models }) => models)).toEqual([["gpt-5-mini"], ["gpt-5-mini"]]);
+      expect(rows.map(({ detailsHidden }) => detailsHidden)).toEqual([undefined, undefined]);
     });
   });
 });

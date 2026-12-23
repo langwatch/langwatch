@@ -107,6 +107,7 @@ describe.skipIf(!enabled)("the SIEM cursor over Security Lake events", () => {
           (kind === PROJECT_KIND.INTERNAL_GOVERNANCE ? { id: TENANT } : null) as never,
         findLiveNonGovernanceIdsByOrganization: async () => [],
       },
+      personalProjects: { findClosedTo: async () => new Set<string>() },
       traces: { listTraceSummaries: async () => ({ summaries: [] }) as never },
       auditLog: { findForOrganization: async () => [] as never },
       now: () => Date.now(),

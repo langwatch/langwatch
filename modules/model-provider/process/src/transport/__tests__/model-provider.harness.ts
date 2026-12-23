@@ -166,6 +166,7 @@ export function mountableModelProviderApp(options: {
     repositories,
     dependencies: {
       permissions: createApiFixture<AuthzApi>({
+        passesOwnerOnlyRule: async () => true,
         getDecision: async ({ permission, scope }) => ({
           permitted: permits(permission, scope),
           organizationRole: null,

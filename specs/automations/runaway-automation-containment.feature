@@ -237,6 +237,7 @@ Feature: Runaway automations are contained without punishing the customer
     # is not mailed about its limits either. The suppression list is read over
     # the network, and failing to read it must not swallow the one mail that
     # explains why an automation stopped producing records.
+    # The email carries no content, so in a personal project it goes to the admins too (ADR-272).
     @unit
     Scenario: An unsubscribed admin is not mailed about a limit
       Given an org admin who unsubscribed from this project's automations

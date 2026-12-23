@@ -192,6 +192,10 @@ export type EnrichedAuditLog = {
   apiKeyId: string | null;
   /** Set on staff access rows (ADR-202); the approving operator is `actorUser`. */
   staffAccess: AuditStaffAccess | null;
+  /** Set where the row is about a personal project closed to this reader: its details are blank. */
+  detailsHidden?: true | undefined;
+  /** Set beside `detailsHidden` where the action failed, since its error text is blank too. */
+  hasFailed?: true | undefined;
 };
 
 /** The door an audit row came through. */

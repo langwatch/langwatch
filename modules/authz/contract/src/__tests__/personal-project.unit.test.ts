@@ -10,12 +10,12 @@ import type { AuthzScopeRef, CollectedBinding, CollectedGrants, ResourceGrant } 
 import { AuthzEngine } from "../engine.ts";
 import {
   askerCountsAsAdmin,
+  PERSONAL_PROJECT_KEPT_PERMISSIONS,
   PERSONAL_PROJECT_VIEWER_PERMISSIONS,
   type PersonalProjectAccess,
   personalProjectAccess,
   type PersonalProjectSwitches,
 } from "../personal-project.ts";
-import { PERSONAL_PROJECT_KEPT_PERMISSIONS } from "../personal-workspace.ts";
 import {
   ADA,
   ada,
@@ -318,7 +318,7 @@ describe("the personal project rule", () => {
 
 describe("personalProjectAccess()", () => {
   const accessOf = ({
-    asker: { keyGrants: grants, ownerGrants = null, keyOrigin = null },
+    asker: { keyGrants: grants, ownerGrants, keyOrigin },
     switches = ON,
     ...rest
   }: {
@@ -329,7 +329,7 @@ describe("personalProjectAccess()", () => {
     personalProjectAccess({
       personalProject: { ownerUserId: OLIVE, ...switches },
       scope: projectScope,
-      asker: { grants, ownerGrants, keyOrigin },
+      asker: { grants, ownerGrants: ownerGrants ?? null, keyOrigin: keyOrigin ?? null },
       ...rest,
     });
   const adasKey = (bindings: CollectedBinding[]): Asker => ({

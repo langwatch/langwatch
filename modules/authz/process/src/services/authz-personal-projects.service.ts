@@ -1,9 +1,11 @@
 import {
   type ApiKeyOrigin,
   type AuthzAsker,
+  type AuthzDecision,
   type AuthzEngine,
   type AuthzFindClosedPersonalProjectsInput,
   type AuthzPersonalProjectLooksInput,
+  type AuthzPrincipalRef,
   type AuthzScopeRef,
   isKeptOnPersonalProject,
   PERSONAL_PROJECT_VIEWER_PERMISSIONS,
@@ -86,6 +88,50 @@ export class AuthzPersonalProjectsService {
     if (!isPersonal) return null;
     const switches = await this.options.switchesOf({ organizationId: scope.organizationId });
     return { ownerUserId, ...switches };
+  }
+
+  /** Whether a person or key is let into the personal project at a scope, with no permission named:
+   *  one let in by a direct grant alone must carry every view. */
+  async letsIn({
+    personalProject,
+    scope,
+    principal,
+  }: {
+    personalProject: PersonalProject;
+    scope: ListedScope;
+    principal: AuthzPrincipalRef;
+  }): Promise<boolean> {
+    const { organizationId } = scope;
+    const asker = await this.options.snapshots.collectWithOwnerCeiling({
+      principal,
+      organizationId,
+    });
+    return this.isLetIn({ personalProject, scope, asker, permission: undefined });
+  }
+
+  /** The engine's answer with the right to look left out: it shows, and changes nothing. Null where
+   *  overseer access is on and the asker does not come in by the right: the route's own permission
+   *  decides, as in a shared project. */
+  async decideChange({
+    personalProject,
+    scope,
+    principal,
+    permission,
+  }: {
+    personalProject: PersonalProject;
+    scope: ListedScope;
+    principal: AuthzPrincipalRef;
+    permission: string;
+  }): Promise<AuthzDecision | null> {
+    const { organizationId } = scope;
+    const asker = await this.options.snapshots.collectWithOwnerCeiling({
+      principal,
+      organizationId,
+    });
+    const decision = this.decide({ personalProject, scope, asker, permission });
+    if (!personalProject.isOpen) return decision;
+    if (decision.personalProjectLook?.because !== "right") return null;
+    return this.decide({ personalProject: null, scope, asker, permission });
   }
 
   /** The personal ones among many scopes, the shared ones settled in one read per kind. */
@@ -225,18 +271,33 @@ export class AuthzPersonalProjectsService {
     permission: string | undefined;
   }): boolean {
     const allows = (asked: string) =>
-      this.options.engine.decideWithCeiling({
-        keyGrants: asker.grants,
-        ownerGrants: asker.ownerGrants,
-        keyOrigin: asker.keyOrigin,
-        permission: asked,
-        scope,
-        personalProject,
-      }).allowed;
+      this.decide({ personalProject, scope, asker, permission: asked }).allowed;
     if (permission !== undefined) return allows(permission);
     const access = personalProjectAccess({ personalProject, scope, asker });
     if (access !== "direct-grant") return access !== "closed";
     return [...PERSONAL_PROJECT_VIEWER_PERMISSIONS].every(allows);
+  }
+
+  private decide({
+    personalProject,
+    scope,
+    asker,
+    permission,
+  }: {
+    /** Null to ask what the grants alone answer. */
+    personalProject: PersonalProject | null;
+    scope: AuthzScopeRef;
+    asker: AuthzAsker;
+    permission: string;
+  }): AuthzDecision {
+    return this.options.engine.decideWithCeiling({
+      keyGrants: asker.grants,
+      ownerGrants: asker.ownerGrants,
+      keyOrigin: asker.keyOrigin,
+      permission,
+      scope,
+      personalProject,
+    });
   }
 
   /**

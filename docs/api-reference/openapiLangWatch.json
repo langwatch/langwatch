@@ -9572,7 +9572,8 @@
             "project_api_key"
           ],
           "permissions": [
-            "project:update"
+            "project:update",
+            "project:view"
           ]
         },
         "parameters": [
@@ -10052,7 +10053,8 @@
             "project_api_key"
           ],
           "permissions": [
-            "project:update"
+            "project:update",
+            "project:view"
           ]
         },
         "parameters": [

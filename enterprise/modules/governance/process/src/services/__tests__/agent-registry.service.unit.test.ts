@@ -31,6 +31,8 @@ import {
 import { MemoryAgentRegistrySettingsRepository } from "../../repositories/memory/memory.agent-registry-settings.repository.ts";
 import { MemoryAgentRegistryRepository } from "../../repositories/memory/memory.agent-registry.repository.ts";
 import { MemoryGovernanceRepositories } from "../../repositories/memory/memory.governance.repositories.ts";
+import { GovernancePersonalProjectsService } from "../governance-personal-projects.service.ts";
+import { closedPersonalProjects } from "./personal-projects.fixture.ts";
 
 const ORG = "org-1";
 const NOW = Temporal.Instant.from("2026-11-13T09:00:00Z");
@@ -73,6 +75,38 @@ function endpoint(id: string, enabledEvents: string[]): WebhookEndpointView {
   };
 }
 
+/** What an entry says of an agent whose details are hidden. */
+const BLANK = {
+  description: null,
+  instructions: null,
+  model: null,
+  tools: [],
+  endpoints: [],
+  labels: {},
+};
+
+function stopOf(agentId: string, status: AgentStopView["status"]): AgentStopView {
+  return {
+    id: "agentstop-1",
+    agentId,
+    agentName: "Field agent",
+    status,
+    severity: "high",
+    approval: "required",
+    trigger: "user",
+    reason: "leaking prices",
+    requestedBy: { userId: "user-ops", apiKeyId: null },
+    decidedByUserId: null,
+    restoredByUserId: null,
+    targets: [],
+    requestedAt: "2026-11-12T00:00:00.000Z",
+    decidedAt: null,
+    quarantinedAt: null,
+    restoreRequestedAt: null,
+    restoredAt: null,
+  };
+}
+
 const OUTBOX_DOWN = new Error("outbox unavailable");
 const AGENT_STORE_DOWN = new Error("agent store unavailable");
 
@@ -99,6 +133,7 @@ function setup({
   enterpriseOrganizationIds = organizationIds,
   now = () => NOW,
   deliveryOutbox,
+  isProjectClosed = false,
 }: {
   agents?: Agent[];
   endpoints?: WebhookEndpointView[];
@@ -108,7 +143,15 @@ function setup({
   now?: () => Instant;
   /** Replaces the recording outbox; `null` stands for the api, where no outbox runs. */
   deliveryOutbox?: AgentRegistryDeliveryOutbox | null;
+  /** `project-1` is Olive's personal project, closed to everybody else. */
+  isProjectClosed?: boolean;
 } = {}) {
+  const personalProjects = GovernancePersonalProjectsService.create({
+    findClosedPersonalProjects: closedPersonalProjects({
+      personal: { "project-1": ["olive"] },
+      closed: isProjectClosed,
+    }),
+  });
   const state: {
     agents: Agent[];
     failAgents: boolean;
@@ -164,6 +207,7 @@ function setup({
     settings: MemoryAgentRegistrySettingsRepository.create(),
     traces: createApiFixture<TraceApi>({ findAgentsSeen: async () => traffic }),
     webhooks: createApiFixture<WebhookApi>({ getAll: async () => endpoints }),
+    personalProjects,
     entitlements: {
       hasEnterprisePlan: async (organizationId) => state.enterprise.has(organizationId),
     },
@@ -174,6 +218,7 @@ function setup({
   });
   const reads = AgentRegistryReadsService.create({
     registry,
+    personalProjects,
     publicBaseUrl: "https://app.langwatch.test",
     now,
   });
@@ -268,8 +313,9 @@ describe("AgentRegistryService", () => {
       const [entry] = await registry.findEntries({ organizationId: ORG, limit: 10 });
       const id = entry?.id ?? "";
 
-      const first = await reads.listVersions({ organizationId: ORG, id, limit: 2 });
+      const first = await reads.listVersions({ organizationId: ORG, reader: null, id, limit: 2 });
       const second = await reads.listVersions({
+        reader: null,
         organizationId: ORG,
         id,
         cursor: first.next_cursor ?? undefined,
@@ -414,7 +460,7 @@ describe("AgentRegistryService", () => {
       const cursor = Buffer.from(JSON.stringify({ u: "not-a-date", i: "x" })).toString("base64url");
 
       await expect(
-        reads.listEntries({ organizationId: ORG, limit: 10, cursor }),
+        reads.listEntries({ organizationId: ORG, reader: null, limit: 10, cursor }),
       ).rejects.toMatchObject({ code: "validation_error" });
     });
   });
@@ -514,28 +560,6 @@ describe("AgentRegistryService", () => {
   });
 
   describe("when a stop's milestones are announced", () => {
-    function stopOf(agentId: string, status: AgentStopView["status"]): AgentStopView {
-      return {
-        id: "agentstop-1",
-        agentId,
-        agentName: "Field agent",
-        status,
-        severity: "high",
-        approval: "required",
-        trigger: "user",
-        reason: "leaking prices",
-        requestedBy: { userId: "user-ops", apiKeyId: null },
-        decidedByUserId: null,
-        restoredByUserId: null,
-        targets: [],
-        requestedAt: "2026-11-12T00:00:00.000Z",
-        decidedAt: null,
-        quarantinedAt: null,
-        restoreRequestedAt: null,
-        restoredAt: null,
-      };
-    }
-
     /** When the milestone was reached, a minute before the announce runs at `NOW`. */
     const MILESTONE_AT = Date.parse("2026-11-11T23:59:00.000Z");
 
@@ -673,6 +697,63 @@ describe("AgentRegistryService", () => {
     });
   });
 
+  describe("when an agent of a personal project changes and is then stopped", () => {
+    const heronWatcher: Agent = {
+      ...connectedAgent("agent-1", "Heron watcher"),
+      ownerUserId: "olive",
+      type: "signature",
+      config: {
+        llm: { model: "openai/gpt-5-mini" },
+        messages: [{ role: "system", content: "Say when the heron lands at noon." }],
+        inputs: [{ identifier: "question", type: "str" }],
+      },
+    };
+
+    async function pushed(isProjectClosed: boolean) {
+      const { service, outbox, registry, state } = setup({ agents: [], isProjectClosed });
+      await service.reconcileOrganization({ organizationId: ORG });
+      state.agents = [heronWatcher];
+      await service.reconcileOrganization({ organizationId: ORG });
+      const [entry] = await registry.findEntries({ organizationId: ORG, limit: 1 });
+      if (!entry) throw new Error("no registry entry");
+      await service.announceStop({
+        organizationId: ORG,
+        eventId: "agentstop-1",
+        milestone: "governance.agent.quarantined",
+        occurredAt: NOW.epochMilliseconds,
+        stop: stopOf(entry.id, "quarantined"),
+      });
+      const feed = await registry.listEventsAfter({ organizationId: ORG, limit: 100 });
+      return { entry, bodies: outbox.intents.map(({ body }) => body), feed: feed.events };
+    }
+
+    /** @scenario "PP09c A webhook never carries the details of a closed personal project's agent" */
+    it("pushes its name, owner and status once closed, and nothing of what it does", async () => {
+      const { entry, bodies, feed } = await pushed(true);
+
+      expect(bodies).toHaveLength(2);
+      for (const body of bodies) {
+        expect(body.agent).toMatchObject({
+          name: "Heron watcher",
+          owner: { user_id: "olive" },
+          status: "active",
+          ...BLANK,
+        });
+        expect(JSON.stringify(body)).not.toContain("heron lands at noon");
+      }
+      // Stored whole: closing hides the details from readers, and is no change to the agent.
+      expect(entry.instructions).toContain("heron lands at noon");
+      expect(feed.map(({ type }) => type)).toEqual(["governance.agent.registered"]);
+    });
+
+    /** @scenario "PP41c With overseer access on, the registry, its webhooks and the security feed are whole" */
+    it("pushes the whole entry with overseer access on", async () => {
+      const { entry, bodies } = await pushed(false);
+
+      expect(bodies.map(({ agent }) => agent)).toEqual([entry, entry]);
+    });
+  });
+
   describe("when another release wrote an event of a type this release does not know", () => {
     /** Every event a reader pages through, one page at a time, as `sequence:type`. */
     async function readToEnd(
@@ -719,10 +800,10 @@ describe("AgentRegistryService", () => {
       await service.reconcileOrganization({ organizationId: ORG });
 
       const feed = await readToEnd((cursor) =>
-        reads.listEvents({ organizationId: ORG, limit: 1, cursor }),
+        reads.listEvents({ organizationId: ORG, reader: null, limit: 1, cursor }),
       );
       const versions = await readToEnd((cursor) =>
-        reads.listVersions({ organizationId: ORG, id: entry.id, limit: 1, cursor }),
+        reads.listVersions({ organizationId: ORG, reader: null, id: entry.id, limit: 1, cursor }),
       );
 
       expect(feed).toEqual(["1:governance.agent.registered", "3:governance.agent.registered"]);

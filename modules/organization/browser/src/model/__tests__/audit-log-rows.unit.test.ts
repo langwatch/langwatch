@@ -354,6 +354,8 @@ describe("given consecutive identical events", () => {
   it("never folds a failed attempt into a successful one", () => {
     const runs = groupAuditRuns([row("a"), row("b", { error: "FORBIDDEN" })]);
     expect(runs).toHaveLength(2);
+    const hidden = groupAuditRuns([row("a"), row("b", { hasFailed: true })]);
+    expect(hidden).toHaveLength(2);
   });
 
   /** @scenario A burst of identical events by one actor reads as one row */

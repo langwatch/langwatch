@@ -305,7 +305,7 @@ export async function viewerRightWorld(
       return bindings
         .filter((binding) => binding.customRoleId === ids.overseer)
         .map((binding) => binding.userId ?? binding.groupId ?? binding.apiKeyId)
-        .toSorted();
+        .toSorted((a, b) => String(a).localeCompare(String(b)));
     },
     mayLook: (userId: string) =>
       app

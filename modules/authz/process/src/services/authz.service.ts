@@ -178,7 +178,7 @@ export class AuthzService {
 
   private readonly gate: AuthzPermissionGateService;
 
-  private readonly personalProjects: AuthzPersonalProjectsService;
+  readonly personalProjects: AuthzPersonalProjectsService;
 
   private readonly collector: AuthzCollectorService;
   private readonly bindingReader: AuthzGrantReaderService;

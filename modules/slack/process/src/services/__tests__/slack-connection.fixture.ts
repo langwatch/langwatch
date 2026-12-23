@@ -1,4 +1,4 @@
-import type { AuthzPermission } from "@langwatch/authorization";
+import { type AuthzPermission, PermissionDeniedError } from "@langwatch/authorization";
 import type { OrganizationSettings } from "@langwatch/organization-contract";
 import type { ProjectIdentity } from "@langwatch/project-contract";
 import type { SlackApi } from "@langwatch/slack-contract";
@@ -15,6 +15,8 @@ export const PROJECT = "project_a";
 export const OTHER_PROJECT = "project_b";
 export const MANAGER = "user_manager";
 export const VIEWER = "user_viewer";
+/** An admin who sees inside a personal project by the right to look alone. */
+export const LOOKER = "user_looker";
 
 const projects: Record<string, ProjectIdentity> = {
   [PROJECT]: identity({ id: PROJECT, name: "Alpha" }),
@@ -53,12 +55,15 @@ function settings({ organizationId }: { organizationId: string }): OrganizationS
   };
 }
 
-/** The service over memory twins; MANAGER holds every permission, VIEWER none. */
+/** The service over memory twins; MANAGER holds every permission, VIEWER none. LOOKER holds them
+ *  too, and once admins are `closedOut` authz refuses the change itself. */
 export function composeSlack({
   connections,
   fingerprintKey = "test-key",
   previousFingerprintKey,
+  closedOut = false,
 }: {
+  closedOut?: boolean;
   connections?: SlackConnectionRepository;
   fingerprintKey?: string;
   previousFingerprintKey?: string;
@@ -76,7 +81,16 @@ export function composeSlack({
     organizations: { getSettings: (input) => Promise.resolve(settings(input)) },
     authorization: {
       hasPermission: ({ userId }: { userId: string; permission: AuthzPermission }) =>
-        Promise.resolve(userId === MANAGER),
+        Promise.resolve([MANAGER, LOOKER].includes(userId)),
+      authorizeContentPermission: async ({ principal, projectId, permission }) => {
+        const isLooker = principal?.type === "user" && principal.id === LOOKER;
+        if (!closedOut || !isLooker) return;
+        throw new PermissionDeniedError({
+          permission,
+          scope: { type: "project", id: projectId },
+          denialReason: "personal-project-private",
+        });
+      },
     },
     webApi,
     fingerprintKey,

@@ -34,7 +34,14 @@ function persistDismissed(workspaceLabel: string): void {
   }
 }
 
-export function AdminViewingAsBanner({ workspaceLabel }: { workspaceLabel: string }) {
+export function AdminViewingAsBanner({
+  workspaceLabel,
+  areAdminsClosedOut,
+}: {
+  workspaceLabel: string;
+  /** Then a permission lets the reader in, not being an admin, and the owner sees each look. */
+  areAdminsClosedOut: boolean;
+}) {
   // Full on first paint, one quiet line for 24h after a dismiss; never hidden
   // (the governance bar is "always visible signal, even if compressed").
   const [collapsed, setCollapsed] = useState(() => loadDismissed(workspaceLabel));
@@ -58,11 +65,17 @@ export function AdminViewingAsBanner({ workspaceLabel }: { workspaceLabel: strin
     </BannerAction>
   );
   const auditLog = <NavigationLink href="/settings/audit-log">/settings/audit-log</NavigationLink>;
+  const recorded = areAdminsClosedOut ? (
+    <>Each look is recorded at {auditLog}, and the owner can see it.</>
+  ) : (
+    <>Each access is logged at {auditLog}.</>
+  );
 
   if (collapsed) {
     return (
       <Banner status="info" placement="top" icon={<Eye size={14} />} action={exit}>
-        Viewing {workspaceLabel} as admin. Each access is logged at {auditLog}.
+        Viewing {workspaceLabel}
+        {areAdminsClosedOut ? "" : " as admin"}. {recorded}
       </Banner>
     );
   }
@@ -72,11 +85,11 @@ export function AdminViewingAsBanner({ workspaceLabel }: { workspaceLabel: strin
       status="info"
       placement="top"
       icon={<Eye size={16} />}
-      title={`Viewing ${workspaceLabel}'s personal workspace as org admin. This is not your data.`}
+      title={`Viewing ${workspaceLabel}'s personal workspace${areAdminsClosedOut ? "" : " as org admin"}. This is not your data.`}
       action={exit}
       onDismiss={handleDismiss}
     >
-      Each access is logged at {auditLog}.
+      {recorded}
     </Banner>
   );
 }

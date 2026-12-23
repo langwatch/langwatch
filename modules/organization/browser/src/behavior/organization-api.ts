@@ -47,6 +47,8 @@ import type {
   AggregateMemberCandidate,
   AggregateRule,
   PROJECT_KIND,
+  ProjectPersonalPrivacy,
+  ProjectPersonalPrivacyInput,
 } from "@langwatch/project-contract";
 
 import type { TeamRoleValue } from "../model/member-role-constraints.ts";
@@ -495,6 +497,11 @@ export type OrganizationApiMap = ContractApiMap<typeof licenseEnforcementTrpc> &
     };
 
     project: {
+      /** What the page of a refused address may say of a personal project (ADR-272). */
+      personalPrivacy: {
+        query: { input: ProjectPersonalPrivacyInput; output: ProjectPersonalPrivacy };
+      };
+
       /**
        * `teamId`/`newTeamName` are one choice — the server refuses a call
        * that names neither. The answer carries the SLUG, not the id: that is

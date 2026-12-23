@@ -1,15 +1,20 @@
 /**
  * A member who reaches no team, or a project link they cannot open: what they wait for, whom to
- * ask, and Request access. Spec: modules/organization/specs/team-access-waiting.feature
+ * ask, and Request access. A personal project's address is refused in few words instead, while
+ * overseer access is off. Spec: modules/organization/specs/team-access-waiting.feature
  */
 import { Link } from "@langwatch/browser-host/link";
 import { AccessStateIcon } from "@langwatch/design-system/access-state";
 import { Dialog } from "@langwatch/design-system/dialog";
 import { Button, HStack, Text, VStack } from "@langwatch/design-system/primitives";
-import type { TeamAccessContacts } from "@langwatch/organization-contract";
+import {
+  hasPersonalProjectSlugForm,
+  type TeamAccessContacts,
+} from "@langwatch/organization-contract";
 
 import { useTeamAccessRequest } from "../../behavior/use-team-access-request.ts";
 import { useOrganizationHost } from "../../model/organization-host.ts";
+import { PersonalAddressRefusal } from "./personal-address-refusal.tsx";
 
 export type TeamAccessWaitingProps = {
   organizationName: string;
@@ -36,7 +41,20 @@ function wording({
   };
 }
 
-export function TeamAccessWaiting({
+export function TeamAccessWaiting(props: TeamAccessWaitingProps) {
+  const { organizationName, projectSlug } = props;
+  const request = <AccessRequest {...props} />;
+  if (!projectSlug || !hasPersonalProjectSlugForm(projectSlug)) return request;
+  return (
+    <PersonalAddressRefusal
+      organizationName={organizationName}
+      projectSlug={projectSlug}
+      withOverseerAccessOn={request}
+    />
+  );
+}
+
+function AccessRequest({
   organizationName,
   onCheckAccess,
   projectSlug,

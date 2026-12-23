@@ -5,7 +5,11 @@
  */
 import type { Agent, AgentApi } from "@langwatch/agent-contract";
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
-import { canonicalErrorResponse, createRestRuntime } from "@langwatch/api/rest";
+import {
+  canonicalErrorResponse,
+  createRestRuntime,
+  recordOrganizationCredential,
+} from "@langwatch/api/rest";
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { AuthApi } from "@langwatch/auth-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
@@ -36,6 +40,10 @@ import { GovernanceModule } from "../../app/governance.app.ts";
 import type { RegistryDraft } from "../../features/registry/rules/registry-entry.rules.ts";
 import { planRegistryChanges } from "../../features/registry/rules/registry-reconcile.rules.ts";
 import { MemoryGovernanceRepositories } from "../../repositories/memory/memory.governance.repositories.ts";
+import {
+  closedPersonalProjects,
+  type PersonalProjects,
+} from "../../services/__tests__/personal-projects.fixture.ts";
 import { agentRegistryRest } from "../agent-registry.rest.ts";
 
 const ORG = "org-1";
@@ -112,7 +120,14 @@ function planOfType(type: string): Plan {
 async function buildApi({
   grants = ["governance:view"],
   planType = "ENTERPRISE",
-}: { grants?: string[]; planType?: string } = {}) {
+  personal,
+  closed,
+}: {
+  grants?: string[];
+  planType?: string;
+  personal?: PersonalProjects;
+  closed?: boolean;
+} = {}) {
   const repositories = MemoryGovernanceRepositories.create();
   const app = await GovernanceModule.create({
     config: void 0,
@@ -139,7 +154,9 @@ async function buildApi({
       organizations: createApiFixture<OrganizationApi>({
         findMembersWithDepartments: async () => [],
       }),
-      permissions: createApiFixture<AuthzApi>(),
+      permissions: createApiFixture<AuthzApi>({
+        findClosedPersonalProjects: closedPersonalProjects({ personal, closed }),
+      }),
       scim: createApiFixture<ScimApi>(),
       featureFlags: createApiFixture<FeatureFlagApi>(),
       traces: createApiFixture<TraceApi>({ findAgentsSeen: async () => [] }),
@@ -167,6 +184,12 @@ async function buildApi({
           throw new TestCredentialError();
         }
         if (!grants.includes(permission)) throw new TestKeyPermissionError();
+        recordOrganizationCredential(request, {
+          type: "apiKey-org",
+          apiKeyId: request.headers.get("X-Test-Key") ?? "key-service",
+          userId: null,
+          organizationId: ORG,
+        });
         return { actor: null, scope: { tier: "organization", id: ORG } as const };
       },
     },
@@ -197,7 +220,9 @@ async function buildApi({
       baselineAt: Temporal.Instant.from(at),
     });
 
-  const get = (path: string) => hono.request(path, { headers: { Authorization: `Bearer ${KEY}` } });
+  /** `as` is the API key the door resolves; a key with no user unless a test names one. */
+  const get = (path: string, as = "key-service") =>
+    hono.request(path, { headers: { Authorization: `Bearer ${KEY}`, "X-Test-Key": as } });
   const post = (path: string, body: unknown) =>
     hono.request(path, {
       method: "POST",
@@ -482,5 +507,120 @@ describe("the agent registry REST family", () => {
       expect(refused.status).toBe(403);
       expect(body.code).toBe("forbidden");
     });
+  });
+
+  describe("given an agent of Olive's personal project", () => {
+    const REGISTRY = "/api/governance/registry";
+    const SECRET = "heron lands at noon";
+    const DETAILS = {
+      description: `Says when the ${SECRET}`,
+      instructions: `Say when the ${SECRET}.`,
+      model: { provider: "openai", model: "gpt-5-mini", parameters: { temperature: 0.2 } },
+      labels: { bird: "heron" },
+      endpoints: [{ kind: "invoke" as const, url: "https://heron.acme.test", protocol: "https" }],
+      capabilities: ["signature", "find_heron"],
+      tools: [{ name: "find_heron", description: SECRET, input_schema: {}, output_schema: null }],
+    };
+    const BLANK = {
+      description: null,
+      instructions: null,
+      model: null,
+      labels: {},
+      endpoints: [],
+      capabilities: ["signature"],
+      tools: [],
+    };
+
+    async function registryOf({ closed }: { closed: boolean }) {
+      const api = await buildApi({ closed, personal: { "project-olive": ["key-olive"] } });
+      let next = 0;
+      await api.repositories.agentRegistry.applyChanges({
+        organizationId: ORG,
+        plan: (stored) =>
+          planRegistryChanges({
+            stored,
+            drafts: [
+              draft("shop-helper"),
+              {
+                ...draft("heron-watcher"),
+                ...DETAILS,
+                project_id: "project-olive",
+                owner: { user_id: "olive", name: "Olive" },
+              },
+            ],
+            now: Temporal.Instant.from("2026-11-10T00:00:00Z"),
+            newId: () => `private-${++next}`,
+          }),
+        baselineAt: Temporal.Instant.from("2026-11-10T00:00:00Z"),
+      });
+      const entries = await api.repositories.agentRegistry.findEntries({
+        organizationId: ORG,
+        limit: 10,
+      });
+      const olives = entries.find(({ name }) => name === "heron-watcher");
+      if (!olives) throw new Error("no entry for Olive's agent");
+      const reads = [
+        `${REGISTRY}/agents`,
+        `${REGISTRY}/agents/${olives.id}`,
+        `${REGISTRY}/agents/${olives.id}/versions`,
+        `${REGISTRY}/events`,
+        `${REGISTRY}/ard.json`,
+      ];
+      const readAs = (key: string) =>
+        Promise.all(reads.map(async (path) => (await api.get(path, key)).text()));
+      return { ...api, olives, readAs };
+    }
+
+    /** @scenario "PP09 The registry shows that a private agent exists, and not what it does" */
+    it.each(["key-adam", "key-ada", "key-fay", "key-made-for-olive", "key-service"])(
+      "shows %s its name, owner and status in every read once closed, and no details",
+      async (key) => {
+        const { get, olives, readAs } = await registryOf({ closed: true });
+
+        for (const answer of await readAs(key)) {
+          expect(answer).toContain("heron-watcher");
+          expect(answer).toContain('"owner":{"user_id":"olive","name":"Olive"}');
+          expect(answer).toContain('"status":"active"');
+          for (const detail of [SECRET, "gpt-5-mini", "find_heron", "heron.acme.test", '"bird"']) {
+            expect(answer).not.toContain(detail);
+          }
+        }
+        const { data } = (await (await get(`${REGISTRY}/agents/${olives.id}`, key)).json()) as {
+          data: unknown;
+        };
+        expect(data).toEqual({ ...olives, ...BLANK });
+      },
+    );
+
+    /** @scenario "PP09 The registry shows that a private agent exists, and not what it does" */
+    it("finds nothing for a word of its instructions once closed", async () => {
+      const { post } = await registryOf({ closed: true });
+
+      const response = await post(`${REGISTRY}/ard/search`, { query: { text: "noon" } });
+
+      expect(await response.json()).toEqual({ results: [] });
+    });
+
+    /** @scenario "PP09 The registry shows that a private agent exists, and not what it does" */
+    it("shows Olive's own key the whole entry once closed", async () => {
+      const { get, olives } = await registryOf({ closed: true });
+
+      const response = await get(`${REGISTRY}/agents/${olives.id}`, "key-olive");
+
+      expect(await response.json()).toEqual({ data: olives });
+      expect(olives.instructions).toContain(SECRET);
+    });
+
+    /** @scenario "PP41c With overseer access on, the registry, its webhooks and the security feed are whole" */
+    it.each(["key-adam", "key-fay", "key-service"])(
+      "shows %s every detail with overseer access on",
+      async (key) => {
+        const { post, readAs } = await registryOf({ closed: false });
+
+        for (const answer of await readAs(key)) expect(answer).toContain(SECRET);
+        const found = await post(`${REGISTRY}/ard/search`, { query: { text: "noon" } });
+        expect(await found.text()).toContain("heron-watcher");
+      },
+    );
   });
 });

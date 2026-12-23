@@ -110,8 +110,27 @@ function matchesAuditFilters(row: MemoryAuditLogRow, filters: AuditLogFilters): 
       auditLookProjectIds(row).includes(filters.projectId)) &&
     (!filters.action || row.action.includes(filters.action)) &&
     (!filters.targetKind || row.targetKind === filters.targetKind) &&
-    (!filters.targetId || row.targetId === filters.targetId)
+    (!filters.targetId || row.targetId === filters.targetId) &&
+    isWithinDates(row.createdAt.epochMilliseconds, filters) &&
+    (!filters.lookedInto || recordsLookInto(row.metadata, filters.lookedInto))
   );
+}
+
+function isWithinDates(
+  atMs: number,
+  { startDate, endDate }: Pick<AuditLogFilters, "startDate" | "endDate">,
+): boolean {
+  if (startDate !== undefined && atMs < startDate) return false;
+  return endDate === undefined || atMs <= endDate;
+}
+
+function recordsLookInto(
+  metadata: unknown,
+  { projectId, ownerUserId }: NonNullable<AuditLogFilters["lookedInto"]>,
+): boolean {
+  const { projectIds, ownerUserIds } = (metadata ?? {}) as Record<string, unknown>;
+  const lists = (list: unknown, id: string) => Array.isArray(list) && list.includes(id);
+  return lists(projectIds, projectId) || lists(ownerUserIds, ownerUserId);
 }
 
 export class MemoryOrganizationMembershipRepository implements OrganizationMembershipRepository {

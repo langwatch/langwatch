@@ -476,11 +476,11 @@ describe("given Olive's personal project", () => {
   });
 });
 
-/** @scenario "A permission only the organization confers is kept in a personal workspace" */
 describe.each(STAFF)("given $who, with a personal project of their own", ({ id, keeps }) => {
   const effectiveAt = ({ projectId }: Place) =>
     world().authz.effectivePermissionsFor({ projectId }, { id });
 
+  /** @scenario "A permission only the organization confers is kept in a personal workspace" */
   it("keeps them in the set the browser reads there, as at the organization", async () => {
     const { permissions, organizationPermissions } = await effectiveAt(ownOf(id));
 
@@ -488,24 +488,26 @@ describe.each(STAFF)("given $who, with a personal project of their own", ({ id, 
     expect(organizationPermissions).toEqual(expect.arrayContaining([...keeps]));
   });
 
+  /** @scenario "A permission only the organization confers is kept in a personal workspace" */
   it.each(keeps)("keeps %s on it, however it is asked", async (kept) => {
     const own = { principal: user(id), at: ownOf(id), asked: kept };
     expect(await answersOf(own)).toEqual([true]);
   });
 
+  /** @scenario "A permission only the organization confers is kept in a personal workspace" */
   it("holds those and nothing else in a colleague's", async () => {
     const { permissions } = await effectiveAt(OLIVES);
 
     expect(new Set(permissions)).toEqual(new Set(keeps));
   });
 
+  /** @scenario "A permission only the organization confers is kept in a personal workspace" */
   it.each(READS)("is refused %s in a colleague's, however it is asked", async (read) => {
     const colleagues = { principal: user(id), at: OLIVES, asked: read };
     expect(await answersOf(colleagues)).toEqual([false]);
   });
 });
 
-/** @scenario "A scope that leaves out whether it is personal is never taken as shared" */
 describe("what a decision on a shared project looks up", () => {
   const batch = { permission, organizationId: ORG, teams: [], projects: [SHARED] };
 
@@ -523,6 +525,7 @@ describe("what a decision on a shared project looks up", () => {
     expect(lineageReads).toEqual(["findProjectOwnerships", "findProjectLineage"]);
   });
 
+  /** @scenario "A scope that leaves out whether it is personal is never taken as shared" */
   it.each(["adam", "gwen", "olive", "mia"])(
     "with a scope built by hand, asked by %s: one read, and none for a kept permission",
     async (who) => {

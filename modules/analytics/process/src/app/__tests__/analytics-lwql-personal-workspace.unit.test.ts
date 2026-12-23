@@ -238,11 +238,11 @@ describe("given a project in someone's personal workspace, opened as the request
     queryMock.mockImplementation(storeAnswer);
   });
 
-  /** @scenario "An organization-wide role stops at a personal workspace" */
   describe.each([
     ["directly", ANALYST],
     ["through a group", GROUP_ANALYST],
   ])("when a non-admin holds analytics:view organization-wide %s", (_how, userId) => {
+    /** @scenario "An organization-wide role stops at a personal workspace" */
     it("refuses them there, sending nothing to the store", async () => {
       const { status, body, sentToStore } = await query({ userId, projectId: PERSONAL.id });
 
@@ -259,6 +259,7 @@ describe("given a project in someone's personal workspace, opened as the request
       });
     });
 
+    /** @scenario "An organization-wide role stops at a personal workspace" */
     it("answers them on a shared project", async () => {
       expect(await query({ userId, projectId: SHARED.id })).toMatchObject({
         status: 200,

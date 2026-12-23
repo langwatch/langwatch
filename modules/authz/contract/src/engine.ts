@@ -12,11 +12,11 @@ import type {
  */
 import {
   type ApiKeyOrigin,
+  isKeptOnPersonalProject,
   type PersonalProject,
   type PersonalProjectAccess,
   personalProjectAccess,
 } from "./personal-project.ts";
-import { isKeptOnPersonalProject } from "./personal-workspace.ts";
 import { scopeChain, type ScopeChainLink } from "./scope.ts";
 import {
   findBindingsStep,

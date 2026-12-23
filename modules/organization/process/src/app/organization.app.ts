@@ -88,6 +88,7 @@ import {
   type EnsuredPersonalWorkspace,
   type FindPersonalWorkspaceInput,
   type PersonalFeatures,
+  type PersonalProjectLooks,
   type PersonalWorkspace,
   type PersonalWorkspaceInput,
   type PersonalWorkspaceFeaturesInput,
@@ -258,6 +259,7 @@ import { LicenseLimitService } from "../services/license-limit.service.ts";
 import { MemberProvenanceService } from "../services/member-provenance.service.ts";
 import { MemberRoleSeatPurchaseService } from "../services/member-role-seat-purchase.service.ts";
 import { OrganizationAccessNoticeService } from "../services/organization-access-notice.service.ts";
+import { OrganizationAuditLogPrivacyService } from "../services/organization-audit-log-privacy.service.ts";
 import { OrganizationConfirmedMemberService } from "../services/organization-confirmed-member.service.ts";
 import { OrganizationDirectoryService } from "../services/organization-directory.service.ts";
 import type { OrganizationDirectory } from "../services/organization-directory.service.ts";
@@ -290,6 +292,7 @@ import { OrganizationVisibilityService } from "../services/organization-visibili
 import type { OrganizationDemoProject } from "../services/organization-visibility.service.ts";
 import { OrganizationService as OrganizationEntityService } from "../services/organization.service.ts";
 import { OverseerAccessService } from "../services/overseer-access.service.ts";
+import { PersonalProjectLooksService } from "../services/personal-project-looks.service.ts";
 import { PlusAddressDomainService } from "../services/plus-address-domain.service.ts";
 import { PlusAddressPolicyService } from "../services/plus-address-policy.service.ts";
 import { PrivateDataplaneRecordService } from "../services/private-dataplane-record.service.ts";
@@ -971,7 +974,15 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
 
   private constructor(dependencies: ServerOrganizationAppDependencies) {
     this.#dependencies = dependencies;
+    this.#auditLogPrivacy = OrganizationAuditLogPrivacyService.create(dependencies.permissions);
+    this.#personalProjectLooks = PersonalProjectLooksService.create({
+      authz: dependencies.permissions,
+      auditTrail: dependencies.membership,
+    });
   }
+
+  readonly #auditLogPrivacy: OrganizationAuditLogPrivacyService;
+  readonly #personalProjectLooks: PersonalProjectLooksService;
 
   // Assigned once by `create`, immediately after the constructor: the door
   // services close over the application itself, which the constructor cannot
@@ -2873,9 +2884,9 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   }
 
   /**
-   * The audit trail. `auditLog:view` was asked at the organization tier by the
-   * declaration; a project FILTER earns the same question at the project tier,
-   * so a project-scoped grant cannot widen a read to rows outside it.
+   * The audit trail. `auditLog:view` was asked at the organization tier by the declaration; a
+   * project FILTER earns the same question at the project tier, so a project-scoped grant cannot
+   * widen a read to rows outside it. Details of a closed personal project stay with its owner.
    */
   async readAuditLogs(
     input: Readonly<{
@@ -2901,7 +2912,21 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       if (!permitted) throw new AuditTrailDeniedError();
     }
 
-    return this.getAuditLogs(input);
+    const page = await this.getAuditLogs(input);
+    const auditLogs = await this.#auditLogPrivacy.hideDetails({
+      organizationId: input.organizationId,
+      readerId: by.id,
+      auditLogs: page.auditLogs,
+    });
+    return { ...page, auditLogs };
+  }
+
+  /** Who looked inside the caller's own personal project (ADR-272); refused to anyone else. */
+  getPersonalProjectLooks(
+    { organizationId, projectId }: Readonly<{ organizationId: string; projectId: string }>,
+    by: OrganizationCaller,
+  ): Promise<PersonalProjectLooks> {
+    return this.#personalProjectLooks.findForOwner({ organizationId, projectId, readerId: by.id });
   }
 
   /** The Directory's tab badges: each a count, so no tab's list is read to number it. */

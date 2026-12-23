@@ -252,6 +252,8 @@ spelling (§15), and a response that truly needs its own schema goes through
 
 A stream is a route in a `defineRestRouter` declaration with `.withResponse("sse", {})`. Its handler answers `response.events(source)`, where `source` is an `AsyncIterable<RestEvent>` (`{ event?, data, id?, retryMs? }`, `data` already a string). The framework frames the events, publishes `text/event-stream` and ends the handler's own stream when the caller hangs up. A route that answers JSON or a stream by the caller's `Accept` declares `.withResponse("negotiated", {})` and branches on `response.wantsEvents`. Specified in `specs/declared-response-kinds.feature`.
 
+A tRPC subscription is served at `/api/sse`. While it is open the runtime asks its declared access again about every two minutes and ends it once refused (`src/trpc/open-stream-access.ts`), so a handler only has to stop when its `signal` aborts.
+
 ## Error handling
 
 There is one error format. The version-gated union envelope carrying the legacy `error` field died with the bare alias (ADR 002).

@@ -90,6 +90,15 @@ offboarding, erasure requests.
    such as `organization:view`, is not about the project and is not changed by it. Updating or
    replacing an agent through `/api/v1/agents` answers with the agent, so it also asks
    `project:view`, in every project.
+
+   In a closed project, a route that asks one of them and touches content asks a content permission
+   too. Creating, updating or replacing an agent, uploading, confirming or deleting a file, pinning a
+   trace and changing a Slack connection ask `project:view`. Archiving, restoring or erasing chosen
+   traces asks `traces:view`. Model providers and default models decide where the owner's prompts go,
+   so there they are set only by those the rule lets in. In a shared project, and with overseer access
+   on, the route's own permission is enough. A check lists the routes that ask one of these
+   permissions and fails on a new one.
+
 5. **One switch, off by default, held by our operators.** `personal_projects_overseer` is a system
    flag with rules per organisation. An organisation cannot set it. An admin requests it in Settings.
    - **Off**, the default: only the owner sees inside. An admin, a role on the whole organisation, a
@@ -101,8 +110,11 @@ offboarding, erasure requests.
      key, a key with no user and a key in the owner's name that somebody else made count as an
      admin's look.
 
-   A change reaches new requests within seconds. When the flag cannot be read, a process keeps the
-   last answer it read for that organisation. With none, it counts as off.
+   A change reaches new requests within seconds, and a page that is already open within five minutes:
+   a live stream asks the decision that opened it again about every two minutes, and ends when it is
+   refused. Asking again is no new look. While access cannot be checked, the last answer stands. When
+   the flag cannot be read, a process keeps the last answer it read for that organisation. With none,
+   it counts as off.
 
 6. **Some organisations never get overseer access.** `PERSONAL_PROJECTS_SEALED_ORG_IDS` names them in the
    deployment's settings. It is read first and beats the switch and its environment override:
@@ -122,7 +134,28 @@ offboarding, erasure requests.
    waits for it. The browser's own view row and its copy in the security feed stay.
 8. **Whatever gathers from many projects follows the same rule.** For a closed project:
    - an aggregate leaves it out when the proof is made, except for its owner (ADR-177);
-   - a braid out of it works only when its owner made it (ADR-201).
+   - a braid out of it works only when its owner made it (ADR-201);
+   - the agent registry shows the agent's name, its owner and its status, says that its details are
+     hidden, and it can still be stopped;
+   - the security feed of traces leaves it out;
+   - the audit log keeps who, what, when and whether it failed, and blanks the arguments, the before
+     and after, and the error text, also where only those details name the project. Its security feed
+     leaves the error text out;
+   - only the owner rotates their own key, and an admin can still revoke it;
+   - a member's gateway key can be renamed, budgeted, enabled and disabled, and not pointed elsewhere;
+   - the legacy project key only sends;
+   - emails about its monitors and automations go to the owner;
+   - only someone a role or grant would otherwise let in is told that the project is private. An
+     address that opens nothing for anybody else is answered as one no project has.
+
+   With overseer access on or off:
+   - the right to look changes nothing. A route that asks only a view permission and changes a personal
+     project, such as running a prompt or saving a view the project shares, asks once more, and the
+     right is no answer to that;
+   - the key of a person who was given the right is rotated by that person alone;
+   - the owner is shown who looked inside, by name, the newest 50 looks of the last 90 days, and
+     nothing of the other projects a look covered. Nobody else can read that list.
+
 9. **Sharing a dashboard never shares its data.** A widget reads as the person looking at it. One
    that names a closed project answers as a missing project does. What an owner shares on purpose, by
    a share link or a braid, stays shared.
@@ -165,8 +198,8 @@ private, and a switch nobody could read fails to the private side.
   one. An organisation that relies on it to read personal projects needs overseer access.
 
 **What this does not cover.** That a personal project exists, its name, its spend and its request
-counts are not hidden. Copies already sent out, such as exports and emails, are not called back. An
-audit view for owners is not part of this decision. Our own staff's access follows its own rules.
+counts are not hidden from admins. Copies already sent out, such as exports and emails, are not
+called back. Our own staff's access follows its own rules.
 
 ## Alternatives
 

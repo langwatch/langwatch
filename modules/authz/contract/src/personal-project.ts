@@ -3,8 +3,7 @@ import { type AuthzPermission, PERSONAL_PROJECTS_VIEW_PERMISSION } from "@langwa
 
 import type { AuthzScopeRef, CollectedBinding, CollectedGrants } from "./authz.ts";
 import { bindingGrants } from "./matchers.ts";
-import { countsAsOrganizationAdmin } from "./personal-workspace.ts";
-import { scopeChain, type ScopeChainLink } from "./scope.ts";
+import { bindingScopeCanGrantPermission, scopeChain, type ScopeChainLink } from "./scope.ts";
 
 const VIEWER_RIGHT_PERMISSIONS = [
   "project:view",
@@ -24,6 +23,43 @@ const VIEWER_RIGHT_PERMISSIONS = [
 export const PERSONAL_PROJECT_VIEWER_PERMISSIONS: ReadonlySet<string> = new Set(
   VIEWER_RIGHT_PERMISSIONS,
 );
+
+const RUNNING_PERMISSIONS = [
+  "team:view",
+  "team:manage",
+  "project:update",
+  "project:manage",
+  "auditLog:view",
+  "virtualKeys:view",
+  "virtualKeys:viewOtherPersonal",
+  "virtualKeys:rotate",
+  "virtualKeys:delete",
+  "virtualKeys:update",
+  "gatewayBudgets:view",
+  "gatewayBudgets:create",
+  "gatewayBudgets:update",
+  "gatewayBudgets:delete",
+  "gatewayBudgets:manage",
+  "gatewayUsage:view",
+  "traces:create",
+  "traces:delete",
+] as const satisfies readonly AuthzPermission[];
+
+/**
+ * What a grant still confers on another person's personal project: running it, never reading it. A
+ * route that asks one of these and answers with content must ask a content permission as well.
+ */
+export const PERSONAL_PROJECT_KEPT_PERMISSIONS: ReadonlySet<string> = new Set(RUNNING_PERMISSIONS);
+
+/** Whether grants alone decide this permission on a personal project, whoever owns it. */
+export function isKeptOnPersonalProject(permission: string): boolean {
+  return PERSONAL_PROJECT_KEPT_PERMISSIONS.has(permission) || onlyOrganizationConfers(permission);
+}
+
+/** About the organization, not the workspace: no grant on the workspace could stand in for it. */
+function onlyOrganizationConfers(permission: string): boolean {
+  return !bindingScopeCanGrantPermission({ scopeType: "PROJECT", permission });
+}
 
 /** What the operators' settings say for one organization. */
 export type PersonalProjectSwitches = Readonly<{
@@ -64,6 +100,17 @@ export type AuthzAsker = Readonly<{
   ownerGrants: CollectedGrants | null;
   keyOrigin: ApiKeyOrigin | null;
 }>;
+
+/** The Admin role, or `organization:manage` on the organization by any grant, group ones too. */
+export function countsAsOrganizationAdmin(grants: CollectedGrants): boolean {
+  if (grants.organizationRole === "ADMIN") return true;
+  return grants.bindings.some(
+    (binding) =>
+      binding.scopeType === "ORGANIZATION" &&
+      binding.scopeId === grants.organizationId &&
+      bindingGrants({ binding, grants, permission: "organization:manage" }),
+  );
+}
 
 /** An admin, an admin's key, or a key with no user, which only an admin can make. */
 export function askerCountsAsAdmin({ grants, ownerGrants, keyOrigin }: AuthzAsker): boolean {

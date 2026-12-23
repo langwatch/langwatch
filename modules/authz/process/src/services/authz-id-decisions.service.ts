@@ -101,11 +101,14 @@ export class AuthzIdDecisionsService {
     organizationId,
     ceiling = true,
     impersonatorId,
+    recheck = false,
   }: ScopeIds & {
     principal: AuthzPrincipalRef;
     permission: AuthzPermission;
     ceiling?: boolean | undefined;
     impersonatorId?: string | null | undefined;
+    /** An open stream asks again: decided as ever, and no new look to record. */
+    recheck?: boolean | undefined;
   }): Promise<{
     allowed: boolean;
     organizationRole: OrganizationRoleOrNull;
@@ -138,7 +141,9 @@ export class AuthzIdDecisionsService {
       demoProjectId: this.deps.snapshots.findDemoProjectId(),
     });
     this.deps.recordDenial({ decision, asker });
-    await this.deps.looks.recordDecision({ decision, asker, personalProject, impersonatorId });
+    if (!recheck) {
+      await this.deps.looks.recordDecision({ decision, asker, personalProject, impersonatorId });
+    }
 
     return {
       allowed: decision.allowed,
@@ -157,11 +162,14 @@ export class AuthzIdDecisionsService {
     permissions,
     projectId,
     impersonatorId,
+    recheck = false,
   }: {
     principal: AuthzPrincipalRef;
     permissions: readonly AuthzPermission[];
     projectId: string;
     impersonatorId?: string | null | undefined;
+    /** As in `checkByIds`. */
+    recheck?: boolean | undefined;
   }): Promise<{
     allowed: boolean;
     matchedPermission?: AuthzPermission;
@@ -219,7 +227,7 @@ export class AuthzIdDecisionsService {
         denialReason: "no-grant",
       };
     }
-    if (allowed) {
+    if (allowed && !recheck) {
       await this.deps.looks.recordDecision({
         decision: allowed,
         asker,

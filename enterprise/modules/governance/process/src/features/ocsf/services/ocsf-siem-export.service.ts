@@ -5,6 +5,7 @@ import {
   decodeOcsfGovernanceCursor,
   decodeOcsfTracesCursor,
   encodeOcsfCursor,
+  type GovernanceReader,
   GovernanceValidationError,
   OCSF_EXPORT_SCHEMA_VERSION,
   type OcsfEventsPage,
@@ -15,7 +16,8 @@ import { Temporal } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import type { OcsfIngestOrderedReader } from "../../../repositories/governance.repositories.ts";
-import { auditEntryToOcsfEvent } from "../rules/ocsf-v1-9-audit.rules.ts";
+import type { GovernancePersonalProjectsService } from "../../../services/governance-personal-projects.service.ts";
+import { auditedProjectIds, auditEntryToOcsfEvent } from "../rules/ocsf-v1-9-audit.rules.ts";
 import {
   governanceRowToOcsfEvent,
   projectTraceToOcsfEvent,
@@ -32,6 +34,7 @@ type ExportWindow = { limit: number; since?: string; until?: string; cursor?: st
 type OcsfSiemExportDependencies = {
   events: OcsfIngestOrderedReader;
   projects: Pick<ProjectApi, "findInternal" | "findLiveNonGovernanceIdsByOrganization">;
+  personalProjects: Pick<GovernancePersonalProjectsService, "findClosedTo">;
   traces: Pick<TraceApi, "listTraceSummaries">;
   auditLog: Pick<AuditLogApi, "findForOrganization">;
   now: () => number;
@@ -168,20 +171,24 @@ export class OcsfSiemExportService {
   }
 
   /**
-   * Project traces, one event per trace, walked project by project over a window that ends no
-   * later than now. When the walk ends, the cursor opens the next window where every read of it
-   * was covered, so a trace updated after a project's read is picked up by the next window.
+   * Project traces, one event each, walked project by project (none closed to the reader, ADR-272)
+   * over a window that ends no later than now. The next window opens where every read of this one
+   * was covered, so a trace updated after a project's read is picked up by it.
    */
   async listProjectTraces(
-    input: ExportWindow & { organizationId: string; projectId?: string },
+    input: ExportWindow & { organizationId: string; reader: GovernanceReader; projectId?: string },
   ): Promise<OcsfEventsPage> {
     const cursor =
       input.cursor === undefined ? undefined : getCursor(input.cursor, decodeOcsfTracesCursor);
-    const projectIds = (
-      await this.deps.projects.findLiveNonGovernanceIdsByOrganization({
-        organizationId: input.organizationId,
-      })
-    ).toSorted();
+    const live = await this.deps.projects.findLiveNonGovernanceIdsByOrganization({
+      organizationId: input.organizationId,
+    });
+    const closed = await this.deps.personalProjects.findClosedTo({
+      organizationId: input.organizationId,
+      projectIds: live,
+      reader: input.reader,
+    });
+    const projectIds = live.filter((id) => !closed.has(id)).toSorted();
     if (input.projectId !== undefined && !projectIds.includes(input.projectId)) {
       const complaint = "project_id is not a live project of this organisation";
       throw new GovernanceValidationError(complaint, { formErrors: [complaint] });
@@ -203,8 +210,11 @@ export class OcsfSiemExportService {
     return this.page({ data, cursor: next, hasMore: next.p !== null });
   }
 
-  /** The organisation's audit log, oldest first. */
-  async listAudit(input: ExportWindow & { organizationId: string }): Promise<OcsfEventsPage> {
+  /** The organisation's audit log, oldest first. An error can quote what is inside a project, so
+   *  one from a personal project closed to the reader goes out without its text (ADR-272). */
+  async listAudit(
+    input: ExportWindow & { organizationId: string; reader: GovernanceReader },
+  ): Promise<OcsfEventsPage> {
     const cursor =
       input.cursor === undefined ? undefined : getCursor(input.cursor, decodeOcsfAuditCursor);
     const watermark = cursor ?? { t: sinceMs(input.since), i: "" };
@@ -224,9 +234,19 @@ export class OcsfSiemExportService {
     });
     const kept = entries.slice(0, pageSize);
     const last = kept.at(-1);
+    const failedIn = kept.flatMap((entry) => (entry.error ? auditedProjectIds(entry) : []));
+    const closed = await this.deps.personalProjects.findClosedTo({
+      organizationId: input.organizationId,
+      projectIds: failedIn,
+      reader: input.reader,
+    });
     return this.page({
       data: kept.map((entry) =>
-        auditEntryToOcsfEvent({ entry, organizationId: input.organizationId }),
+        auditEntryToOcsfEvent({
+          entry,
+          organizationId: input.organizationId,
+          isErrorHidden: auditedProjectIds(entry).some((id) => closed.has(id)),
+        }),
       ),
       cursor: last ? { t: last.createdAt.getTime(), i: last.id } : watermark,
       hasMore: entries.length > pageSize,

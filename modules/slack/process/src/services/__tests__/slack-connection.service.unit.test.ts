@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { MemorySlackConnectionRepository } from "../../repositories/memory/memory.slack-connection.repository.ts";
 import {
+  LOOKER,
   MANAGER,
   ORG,
   OTHER_PROJECT,
@@ -389,5 +390,37 @@ describe("SlackConnectionService", () => {
     await expect(
       service.getUsableSlackConnection({ id: created.id, projectId: OTHER_PROJECT }),
     ).rejects.toMatchObject({ code: "slack_integration_missing" });
+  });
+});
+
+describe("given an admin who may only look inside the project", () => {
+  const asLooker = { ...projectWebhook, actorId: LOOKER, name: "Theirs", secret: `${WEBHOOK}2` };
+
+  /** @scenario "PP55 The right looks inside and changes nothing" */
+  it("refuses them each change of its connections in a closed personal project", async () => {
+    const { service } = composeSlack({ closedOut: true });
+    const { id } = await service.createSlackConnection(projectWebhook);
+    const at = { projectId: PROJECT, actorId: LOOKER, id };
+    const refusal = { denialReason: "personal-project-private" };
+
+    await expect(service.createSlackConnection(asLooker)).rejects.toMatchObject(refusal);
+    await expect(service.updateSlackConnection({ ...at, name: "New" })).rejects.toMatchObject(
+      refusal,
+    );
+    await expect(service.deleteSlackConnection(at)).rejects.toMatchObject(refusal);
+    const { connections } = await service.listSlackConnections({ projectId: PROJECT });
+    expect(connections.map(({ name }) => name)).toEqual(["Alerts"]);
+  });
+
+  /** @scenario "PP55b With overseer access on, an admin changes these as in a shared project" */
+  it("lets them make each change with overseer access on", async () => {
+    const { service } = composeSlack();
+    const { id } = await service.createSlackConnection(asLooker);
+    const at = { projectId: PROJECT, actorId: LOOKER, id };
+
+    await expect(service.updateSlackConnection({ ...at, name: "New" })).resolves.toMatchObject({
+      name: "New",
+    });
+    await expect(service.deleteSlackConnection(at)).resolves.toMatchObject({ deleted: true });
   });
 });

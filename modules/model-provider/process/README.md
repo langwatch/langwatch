@@ -171,7 +171,7 @@ validateApiKey(input: ModelProviderCredentialProbeRequest, by: ModelProviderCall
 Probes the stored (or environment-fed) credential against a base URL.
 
 ```typescript
-validateStoredKey(input: ModelProviderStoredCredentialProbeRequest): Promise<ModelProviderCredentialVerdict>;
+validateStoredKey(input: ModelProviderStoredCredentialProbeRequest, by: ModelProviderCaller): Promise<ModelProviderCredentialVerdict>;
 ```
 
 #### `startCodexDeviceSignIn`

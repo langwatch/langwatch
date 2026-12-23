@@ -541,7 +541,7 @@ type Response = z.infer<typeof projectApiKeyRotationSchema>; // ../contract/src/
 
 ### `project`
 
-Contract `../contract/src/project.trpc.ts:30`, router `src/transport/project.trpc.ts:95`.
+Contract `../contract/src/project.trpc.ts:32`, router `src/transport/project.trpc.ts:103`.
 
 | Procedure                           | Kind     | Gate                                                                                                                                                                                                                                                                | Input                                         | Output                                   |
 | ----------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ---------------------------------------- |
@@ -554,6 +554,7 @@ Contract `../contract/src/project.trpc.ts:30`, router `src/transport/project.trp
 | `project.archiveById`               | mutation | Permission `project:delete`                                                                                                                                                                                                                                         | `projectArchiveByIdInputSchema`               | `projectArchivedSchema`                  |
 | `project.updateAggregateRule`       | mutation | Permission `organization:manage, via projectId`                                                                                                                                                                                                                     | `projectUpdateAggregateRuleInputSchema`       | `projectAggregateRuleUpdatedSchema`      |
 | `project.aggregateMemberCandidates` | query    | Permission `organization:manage`                                                                                                                                                                                                                                    | `projectAggregateMemberCandidatesInputSchema` | `projectAggregateMemberCandidatesSchema` |
+| `project.personalPrivacy`           | query    | Permission `organization:view`                                                                                                                                                                                                                                      | `projectPersonalPrivacyInputSchema`           | `projectPersonalPrivacySchema`           |
 
 ```typescript
 // project.create
@@ -651,6 +652,19 @@ type Output = {
     email: string | null;
   } | null;
 }[];
+
+// project.personalPrivacy
+// Input: projectPersonalPrivacyInputSchema, ../contract/src/project-trpc.schemas.ts:132
+interface Input {
+  organizationId: string;
+  projectId?: string;
+  projectSlug?: string;
+}
+// Output: projectPersonalPrivacySchema, ../contract/src/project.responses.ts:185
+interface Output {
+  areAdminsClosedOut: boolean;
+  isClosed: boolean;
+}
 ```
 
 ## Sockets

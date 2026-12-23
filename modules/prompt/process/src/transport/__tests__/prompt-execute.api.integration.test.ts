@@ -4,6 +4,7 @@
  * that accepted runs stream playground events. Spec: specs/prompts/playground-conversation.feature
  */
 import { createRestRuntime } from "@langwatch/api/rest";
+import { PermissionDeniedError } from "@langwatch/authorization";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { RateLimiter } from "@langwatch/process-stores/members";
@@ -70,6 +71,8 @@ type TestOptions = {
     permission: string,
   ): Promise<boolean>;
   demoProjectId?: string;
+  /** The caller may look inside the project, and change nothing in it. */
+  isOnlyLooking?: boolean;
   rateLimitAllowed?: boolean;
   maxMessages?: number;
 };
@@ -93,12 +96,13 @@ function buildApi(overrides: Partial<TestOptions> = {}) {
     allowed: overrides.rateLimitAllowed ?? true,
     ...(overrides.rateLimitAllowed === false ? { retryAfterSeconds: 42 } : {}),
   }));
-  const options = {
+  const contentAsked: unknown[] = [];
+  const options: TestOptions = {
     isAllowedOrigin,
     findSession,
     probeProjectPermission,
     ...overrides,
-  } satisfies TestOptions;
+  };
   const bounds = PromptExecuteBoundsService.create({
     entitlement: createApiFixture<EntitlementApi>({ requestBound }),
     projects: createApiFixture<ProjectApi>({ getOrganizationId: async () => "organization_1" }),
@@ -112,11 +116,20 @@ function buildApi(overrides: Partial<TestOptions> = {}) {
     }),
     authz: createApiFixture<AuthzApi>({
       isDemoProject: ({ projectId }) => projectId === options.demoProjectId,
+      authorizeContentPermission: async ({ principal, projectId, permission }) => {
+        contentAsked.push({ principal, permission });
+        if (!options.isOnlyLooking) return;
+        throw new PermissionDeniedError({
+          permission,
+          scope: { type: "project", id: projectId },
+          denialReason: "personal-project-private",
+        });
+      },
     }),
     bounds,
   });
   const app = createApiFixture<PromptApi>({
-    executePlayground: (input) => execution.execute(input),
+    executePlayground: (input, by) => execution.execute(input, by),
   });
 
   const runtime = createRestRuntime({
@@ -161,6 +174,7 @@ function buildApi(overrides: Partial<TestOptions> = {}) {
     findSession,
     probeProjectPermission,
     rateLimiterCheck,
+    contentAsked,
     prepareStudioEvent,
     postEvent: postStudioEvent,
   };
@@ -204,6 +218,24 @@ describe(`POST ${PROMPT_EXECUTE_ENDPOINT}`, () => {
       const response = await execute();
 
       expect(response.status).toBe(403);
+      expect(postEvent).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the caller may look inside a personal project and no more", () => {
+    /** @scenario "PP55 The right looks inside and changes nothing" */
+    it("refuses the run before it counts one or opens one", async () => {
+      const { execute, contentAsked, rateLimiterCheck, postEvent } = buildApi({
+        isOnlyLooking: true,
+      });
+
+      const response = await execute();
+
+      expect(response.status).toBe(403);
+      expect(contentAsked).toEqual([
+        { principal: { type: "user", id: "user_1" }, permission: "prompts:view" },
+      ]);
+      expect(rateLimiterCheck).not.toHaveBeenCalled();
       expect(postEvent).not.toHaveBeenCalled();
     });
   });

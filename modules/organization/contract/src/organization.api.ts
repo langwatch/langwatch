@@ -39,7 +39,7 @@ import type {
 import type {
   OverseerAccessStatus,
   RequestOverseerAccessInput,
-} from "./features/overseer-access/overseer-access.ts";
+} from "./features/overseer-access/overseer-access.trpc.ts";
 import type {
   HeldMemberships,
   MyAccessRequest,
@@ -139,6 +139,7 @@ import type {
   PersonalWorkspaceInput,
   PersonalWorkspace,
   PersonalWorkspaceFeaturesInput,
+  PersonalProjectLooks,
 } from "./personal-workspace.ts";
 import type {
   PlusAddressChange,
@@ -1145,6 +1146,12 @@ export interface OrganizationApi {
     }>,
     by: OrganizationCaller,
   ): Promise<{ auditLogs: EnrichedAuditLog[]; totalCount: number }>;
+
+  /** Who looked inside the caller's own personal project (ADR-272); refused to anyone else. */
+  getPersonalProjectLooks(
+    input: Readonly<{ organizationId: string; projectId: string }>,
+    by: OrganizationCaller,
+  ): Promise<PersonalProjectLooks>;
 
   listTeamsWithProjects(
     input: Readonly<{ organizationId: string }>,

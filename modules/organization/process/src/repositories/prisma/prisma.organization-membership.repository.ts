@@ -974,6 +974,7 @@ function auditLogFilterConditions({
   endDate,
   targetKind,
   targetId,
+  lookedInto,
 }: AuditLogFilters): Prisma.AuditLogWhereInput[] {
   const conditions: Prisma.AuditLogWhereInput[] = [];
   if (userId) {
@@ -1025,6 +1026,16 @@ function auditLogFilterConditions({
     if (targetId) {
       conditions.push({ targetId: targetId });
     }
+  }
+
+  // A look over many projects has no project column: its metadata lists them, and their owners.
+  if (lookedInto) {
+    conditions.push({
+      OR: [
+        { metadata: { path: ["projectIds"], array_contains: [lookedInto.projectId] } },
+        { metadata: { path: ["ownerUserIds"], array_contains: [lookedInto.ownerUserId] } },
+      ],
+    });
   }
   return conditions;
 }
