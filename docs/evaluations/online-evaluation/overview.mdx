@@ -54,7 +54,11 @@ The full walkthrough, with the thread-level options and where the results show, 
 
 An online evaluation can have a daily cap in USD. Once the evaluation has spent it, its next traces are recorded as skipped with the reason `daily_cap_reached`, and it evaluates again from 00:00 UTC or as soon as you raise the cap. Evaluation results skipped by a cap or a budget are not billed.
 
-The cap is checked before each evaluation. Evaluations already running when it is reached still finish and are charged, and so are the ones that start before the latest spend is read (up to 10 seconds, or 1 second once half of the cap is spent), so a day can end over the cap. If the spend cannot be read for a while, the last amount read decides.
+Caps and budgets stop evaluations only in projects that have the new online evaluation editor. In other projects the spend still counts toward budgets, and evaluations keep running past a limit. On a self-hosted install, turn on the `release_online_evaluations_editor` flag in Ops.
+
+The cap is checked before each evaluation. Evaluations already running when it is reached still finish and are charged, and so are the ones that start before the latest spend is read, so a day can end over the cap. A reading is reused for up to 10 seconds, or 1 second when it shows between half and all of the cap spent.
+
+If the spend cannot be read, the last amount read decides. If it was never read, the evaluation runs.
 
 An evaluation with an expensive judge and a lot of traffic can go further over than one with a cheap judge.
 
