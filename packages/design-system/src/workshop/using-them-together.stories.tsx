@@ -155,7 +155,7 @@ export const EmptyList: Story = {
             {
               kind: "docs",
               label: "Read about datasets",
-              href: "https://docs.langwatch.ai/datasets/overview",
+              href: "https://langwatch.ai/docs/datasets/overview",
             },
           ]}
         />

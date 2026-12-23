@@ -763,7 +763,7 @@ function EmptyEventsHint({ source }: { source: Source }) {
         <Code fontSize="xs">/api/otel/v1/traces</Code> with your project API key - different auth,
         same trace store. See{" "}
         <Link
-          href="https://docs.langwatch.ai/observability/trace-vs-activity-ingestion"
+          href="https://langwatch.ai/docs/observability/trace-vs-activity-ingestion"
           color="accent.fg"
         >
           Choosing the right OTel endpoint
@@ -802,7 +802,7 @@ function EmptyEventsHint({ source }: { source: Source }) {
             <Code fontSize="xs">events: 0</Code> with a hint, the body shape didn&apos;t parse. See
             the{" "}
             <Link
-              href="https://docs.langwatch.ai/ai-gateway/governance/ingestion-sources/otel-generic"
+              href="https://langwatch.ai/docs/ai-gateway/governance/ingestion-sources/otel-generic"
               color="accent.fg"
             >
               otel-generic docs

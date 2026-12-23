@@ -7,7 +7,7 @@
 */ -}}
 {{- $gwOld := (.Values.gateway | default dict).ingress }}
 {{- if and $gwOld (kindIs "map" $gwOld) (or $gwOld.enabled (omit $gwOld "enabled")) }}
-  {{- fail "gateway.ingress.* is no longer supported: the gateway chart renders no Ingress. Publish the gateway on the app Ingress with ingress.gateway.host (and ingress.gateway.tls.secretName); it uses ingress.className and ingress.annotations, and the chart adds the nginx streaming settings when className is nginx. Remove the gateway.ingress block. See https://docs.langwatch.ai/self-hosting/deployment/routing" }}
+  {{- fail "gateway.ingress.* is no longer supported: the gateway chart renders no Ingress. Publish the gateway on the app Ingress with ingress.gateway.host (and ingress.gateway.tls.secretName); it uses ingress.className and ingress.annotations, and the chart adds the nginx streaming settings when className is nginx. Remove the gateway.ingress block. See https://langwatch.ai/docs/self-hosting/deployment/routing" }}
 {{- end }}
 {{- $gwRoute := (.Values.ingress | default dict).gateway | default dict }}
 {{- if $gwRoute.host }}

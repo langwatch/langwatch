@@ -133,7 +133,7 @@ describe("given a refusal the page has no own words for", () => {
             title: "The model could not finish this call",
             description: "Try again in a moment.",
             tips: ["Shorter text finishes sooner."],
-            docsUrl: "https://docs.langwatch.ai/models/errors",
+            docsUrl: "https://langwatch.ai/docs/models/errors",
             traceId: "trace-abc123",
           },
           costUsd: 0.000001037,
@@ -144,7 +144,7 @@ describe("given a refusal the page has no own words for", () => {
     expect(screen.getByText("Shorter text finishes sooner.")).toBeVisible();
     expect(screen.getByRole("link", { name: "Docs" })).toHaveAttribute(
       "href",
-      "https://docs.langwatch.ai/models/errors",
+      "https://langwatch.ai/docs/models/errors",
     );
     expect(screen.getByText("Error ID: trace-abc123")).toBeVisible();
     expect(screen.getByTestId("playground-Cost")).toHaveTextContent("Cost 0.000001037 USD");

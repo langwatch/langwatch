@@ -48,7 +48,7 @@ Feature: AI Tools Portal — RBAC enforcement
 
   @bdd @phase-7 @rbac @write
   Scenario: Org admins can create, update, delete, and reorder entries
-    When alice calls `aiTools.create({ organizationId: "acme", scope: "organization", scopeId: "acme", type: "coding_assistant", displayName: "Claude Code", slug: "claude-code", config: { setupCommand: "langwatch claude", setupDocsUrl: "https://docs.langwatch.ai/claude" } })`
+    When alice calls `aiTools.create({ organizationId: "acme", scope: "organization", scopeId: "acme", type: "coding_assistant", displayName: "Claude Code", slug: "claude-code", config: { setupCommand: "langwatch claude", setupDocsUrl: "https://langwatch.ai/docs/claude" } })`
     Then a new entry is created
     And the response status is 200
     When alice calls `aiTools.adminList({ organizationId: "acme" })`

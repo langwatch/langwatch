@@ -230,11 +230,11 @@ describe("given the licence email", () => {
         planType: "ACCELERATE",
         unlockedFeatures: {
           kind: "self_serve",
-          url: "https://docs.langwatch.ai/evaluations/overview",
+          url: "https://langwatch.ai/docs/evaluations/overview",
         },
       });
 
-      expect(rendered).toContain("https://docs.langwatch.ai/evaluations/overview");
+      expect(rendered).toContain("https://langwatch.ai/docs/evaluations/overview");
     });
   });
 
@@ -248,7 +248,7 @@ describe("given the licence email", () => {
       });
 
       expect(rendered).toContain(ACCOUNT_TEAM_URL);
-      expect(rendered).not.toContain("docs.langwatch.ai/evaluations");
+      expect(rendered).not.toContain("langwatch.ai/docs/evaluations");
     });
   });
 

@@ -17,7 +17,7 @@ const DOCUMENTS_NEXT: EmptyNext = [
   {
     kind: "docs",
     label: "How to capture RAG documents",
-    href: "https://docs.langwatch.ai/integration/python/tutorials/capturing-rag",
+    href: "https://langwatch.ai/docs/integration/python/tutorials/capturing-rag",
   },
 ];
 

@@ -31,7 +31,7 @@ const TIMED_OUT_SEARCH = {
       code: "query_timeout",
       httpStatus: 504,
       // The link has to be one the server could really have sent.
-      docsUrl: "https://docs.langwatch.ai/support",
+      docsUrl: "https://langwatch.ai/docs/support",
       traceId: "trace_123",
     },
   },
@@ -58,7 +58,7 @@ describe("given the application renders its error toaster", () => {
       // from the "Copy error ID" button to showing the id as selectable text.
       expect(screen.getByText(/trace_123/).textContent).toContain("trace_123");
       expect(screen.getByRole("link", { name: /docs/i }).getAttribute("href")).toBe(
-        "https://docs.langwatch.ai/support",
+        "https://langwatch.ai/docs/support",
       );
     });
   });

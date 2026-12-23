@@ -159,7 +159,7 @@ export function ViaPlatformScreen(): React.ReactElement {
 
         <HStack justify="center" pt={2}>
           <a
-            href="https://docs.langwatch.ai"
+            href="https://langwatch.ai/docs"
             target="_blank"
             rel="noopener noreferrer"
             style={{

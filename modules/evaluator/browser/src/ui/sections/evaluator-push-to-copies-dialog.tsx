@@ -117,7 +117,7 @@ export function EvaluatorPushToCopiesDialog({
               {
                 kind: "docs",
                 label: "Saved evaluators",
-                href: "https://docs.langwatch.ai/evaluations/evaluators/saved-evaluators",
+                href: "https://langwatch.ai/docs/evaluations/evaluators/saved-evaluators",
               },
             ]}
           />

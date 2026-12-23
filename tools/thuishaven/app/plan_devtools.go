@@ -62,7 +62,7 @@ func (p *childPlan) mailRoomChild() Child {
 const DocsPackage = "@langwatch/docs-site"
 
 // DocsBasePath is where haven mounts the docs: app.<slug>.langwatch.localhost/docs.
-// Production stays at the root of docs.langwatch.ai; only haven's build takes it.
+// Production stays at the root of langwatch.ai/docs; only haven's build takes it.
 const DocsBasePath = "/docs"
 
 // DocsAppOrigin tells the docs build that the app is the origin the docs are served

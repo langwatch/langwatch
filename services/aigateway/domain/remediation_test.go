@@ -55,7 +55,7 @@ func TestRemediate_VertexCredentialFailureNamesWhatVertexNeeds(t *testing.T) {
 	assert.Contains(t, joined, "retrying will not clear it",
 		"and that no retry helps — Vertex carries maxTips specific lines, so this "+
 			"is the tip the cap drops unless tipsFor reserves its slot")
-	assert.Equal(t, "https://docs.langwatch.ai/ai-gateway/providers/vertex", got.Meta["docs_url"],
+	assert.Equal(t, "https://langwatch.ai/docs/ai-gateway/providers/vertex", got.Meta["docs_url"],
 		"a Vertex failure links to the Vertex page, not the provider index")
 }
 
@@ -76,7 +76,7 @@ func TestRemediate_VertexAliasResolvesTipsAndDocsAlike(t *testing.T) {
 	require.True(t, ok, "tips must be attached")
 	assert.Contains(t, strings.Join(tips, "\n"), "service-account JSON document",
 		"vertex_ai resolves the same credential artifact as vertex")
-	assert.Equal(t, "https://docs.langwatch.ai/ai-gateway/providers/vertex", got.Meta["docs_url"],
+	assert.Equal(t, "https://langwatch.ai/docs/ai-gateway/providers/vertex", got.Meta["docs_url"],
 		"and the same page, so the two cannot disagree about who the provider is")
 }
 
@@ -110,9 +110,9 @@ func TestRemediate_ProviderSpecificTipsAndDocs(t *testing.T) {
 		wantTip  string
 		wantDocs string
 	}{
-		{"bedrock", "AWS access key", "https://docs.langwatch.ai/ai-gateway/providers/bedrock"},
-		{"azure", "resource endpoint", "https://docs.langwatch.ai/ai-gateway/providers/azure-openai"},
-		{"gemini", "Generative Language API", "https://docs.langwatch.ai/ai-gateway/providers/gemini"},
+		{"bedrock", "AWS access key", "https://langwatch.ai/docs/ai-gateway/providers/bedrock"},
+		{"azure", "resource endpoint", "https://langwatch.ai/docs/ai-gateway/providers/azure-openai"},
+		{"gemini", "Generative Language API", "https://langwatch.ai/docs/ai-gateway/providers/gemini"},
 	}
 
 	for _, tc := range cases {
@@ -138,7 +138,7 @@ func TestRemediate_UnknownProviderStillGetsGenericAdvice(t *testing.T) {
 	tips, ok := got.Meta["tips"].([]string)
 	require.True(t, ok)
 	assert.NotEmpty(t, tips)
-	assert.Equal(t, "https://docs.langwatch.ai/platform/model-providers", got.Meta["docs_url"])
+	assert.Equal(t, "https://langwatch.ai/docs/platform/model-providers", got.Meta["docs_url"])
 }
 
 // A construction site that composed tips from the specific thing that failed
@@ -149,14 +149,14 @@ func TestRemediate_NeverOverwritesWhatTheConstructionSiteSet(t *testing.T) {
 		Code: ErrProviderConfigInvalid,
 		Meta: herr.M{
 			"tips":     []string{"the specific thing that failed"},
-			"docs_url": "https://docs.langwatch.ai/ai-gateway/budgets",
+			"docs_url": "https://langwatch.ai/docs/ai-gateway/budgets",
 		},
 	}
 
 	got := Remediate(e)
 
 	assert.Equal(t, []string{"the specific thing that failed"}, got.Meta["tips"])
-	assert.Equal(t, "https://docs.langwatch.ai/ai-gateway/budgets", got.Meta["docs_url"])
+	assert.Equal(t, "https://langwatch.ai/docs/ai-gateway/budgets", got.Meta["docs_url"])
 }
 
 // Remediate must not mutate the error it was handed — the same herr is read by
@@ -240,7 +240,7 @@ func TestRemediate_ProviderDocsOnlyForCodesWhoseFixIsProviderSpecific(t *testing
 		Meta: herr.M{"provider": "vertex"},
 	})
 
-	assert.NotEqual(t, "https://docs.langwatch.ai/ai-gateway/providers/vertex", got.Meta["docs_url"],
+	assert.NotEqual(t, "https://langwatch.ai/docs/ai-gateway/providers/vertex", got.Meta["docs_url"],
 		"a transport failure must not be sent to the Vertex credential page")
 	assert.Equal(t, docsBase+registry[ErrProviderConnectionFailed].docsPath, got.Meta["docs_url"])
 }
@@ -256,7 +256,7 @@ func TestRemediate_RejectedCredentialAlsoGetsProviderSpecificAdvice(t *testing.T
 	tips, ok := got.Meta["tips"].([]string)
 	require.True(t, ok)
 	assert.Contains(t, strings.Join(tips, "\n"), "AWS access key")
-	assert.Equal(t, "https://docs.langwatch.ai/ai-gateway/providers/bedrock", got.Meta["docs_url"])
+	assert.Equal(t, "https://langwatch.ai/docs/ai-gateway/providers/bedrock", got.Meta["docs_url"])
 }
 
 // repoRoot walks up from the package directory to the checkout root, found by

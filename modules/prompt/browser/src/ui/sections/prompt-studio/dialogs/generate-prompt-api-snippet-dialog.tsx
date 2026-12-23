@@ -70,7 +70,7 @@ export function GeneratePromptApiSnippetDialog({
     <>
       Fetch this prompt from your code, filled with its variables.{" "}
       <Link
-        href="https://docs.langwatch.ai/api-reference/prompts/get-prompt"
+        href="https://langwatch.ai/docs/api-reference/prompts/get-prompt"
         isExternal
         color="fg.info"
         _hover={{ textDecoration: "underline" }}

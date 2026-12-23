@@ -312,7 +312,7 @@ describe("the product sidebar", () => {
         "/gateway/models/playground",
         "/gateway/models/usage",
         "/settings/api-keys",
-        "https://docs.langwatch.ai/ai-gateway/api/decisions",
+        "https://langwatch.ai/docs/ai-gateway/api/decisions",
       ]);
       expect(screen.queryByText("Credits")).not.toBeInTheDocument();
     });
@@ -327,7 +327,7 @@ describe("the product sidebar", () => {
         .filter((href) => href !== null && /models|api-keys|docs\.langwatch/.test(href));
       expect(hrefs).toEqual([
         "/gateway/models",
-        "https://docs.langwatch.ai/ai-gateway/api/decisions",
+        "https://langwatch.ai/docs/ai-gateway/api/decisions",
       ]);
     });
 

@@ -472,7 +472,7 @@ describe("langwatch-api", () => {
       error: "invalid_filter",
       message: "Filter 'llm.model' is not supported",
       tips: ["Use 'metadata.model' instead", "See the filter reference"],
-      docsUrl: "https://docs.langwatch.ai/api/filters",
+      docsUrl: "https://langwatch.ai/docs/api/filters",
       fault: "customer",
     };
 
@@ -509,7 +509,7 @@ describe("langwatch-api", () => {
       expect(error.message).toContain("Tips:");
       expect(error.message).toContain("- Use 'metadata.model' instead");
       expect(error.message).toContain("- See the filter reference");
-      expect(error.message).toContain("Docs: https://docs.langwatch.ai/api/filters");
+      expect(error.message).toContain("Docs: https://langwatch.ai/docs/api/filters");
     });
 
     // A validation failure names the offending field AND the values it would
@@ -572,7 +572,7 @@ describe("langwatch-api", () => {
         httpStatus: 404,
         fault: "customer",
         tips: ["Check the dataset slug"],
-        docsUrl: "https://docs.langwatch.ai/datasets",
+        docsUrl: "https://langwatch.ai/docs/datasets",
         reasons: [],
       };
       mockErrorResponse(404, JSON.stringify(body));
@@ -584,7 +584,7 @@ describe("langwatch-api", () => {
 
       expect(error.code).toBe("dataset_not_found");
       expect(error.tips).toEqual(["Check the dataset slug"]);
-      expect(error.docsUrl).toBe("https://docs.langwatch.ai/datasets");
+      expect(error.docsUrl).toBe("https://langwatch.ai/docs/datasets");
       expect(error.fault).toBe("customer");
       expect(error.message).toContain("Dataset 'abc' not found");
     });

@@ -96,14 +96,14 @@ export const IntegrationChecks = () => {
           Set up your first online evaluation
         </IntegrationCheckItem>
         <IntegrationCheckItem
-          href="https://docs.langwatch.ai/features/automations"
+          href="https://langwatch.ai/docs/features/automations"
           isExternal
           done={(automations.data?.length ?? 0) > 0}
         >
           Set up an alert
         </IntegrationCheckItem>
         <IntegrationCheckItem
-          href="https://docs.langwatch.ai/datasets/overview"
+          href="https://langwatch.ai/docs/datasets/overview"
           isExternal
           done={checks?.datasets}
         >

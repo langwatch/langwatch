@@ -553,7 +553,7 @@ func TestWrittenErrorsCarryRemediationForTheClientToRender(t *testing.T) {
 
 	assert.Equal(t, "provider_credential_invalid", body.Error.Code)
 	assert.Equal(t, "customer", body.Error.Fault)
-	assert.Equal(t, "https://docs.langwatch.ai/ai-gateway/providers/vertex", body.Error.DocsURL,
+	assert.Equal(t, "https://langwatch.ai/docs/ai-gateway/providers/vertex", body.Error.DocsURL,
 		"a Vertex failure links Vertex's own setup page")
 	assert.Contains(t, strings.Join(body.Error.Tips, "\n"), "service-account JSON document",
 		"the reader is told what a Vertex credential actually is")

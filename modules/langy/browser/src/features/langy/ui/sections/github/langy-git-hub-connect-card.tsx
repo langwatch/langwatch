@@ -17,7 +17,7 @@ import { useGitHubConnectPopup } from "../../../behavior/github-connect-popup.ts
 const GITHUB_SETTINGS_PATH = "/settings/integrations#github";
 
 /** The self-hosting guide for registering the GitHub App Langy opens pull requests with. */
-const GITHUB_APP_SETUP_DOCS = "https://docs.langwatch.ai/self-hosting/langy/github-app";
+const GITHUB_APP_SETUP_DOCS = "https://langwatch.ai/docs/self-hosting/langy/github-app";
 
 export type LangyGitHubConnectCardProps = {
   organizationId: string;

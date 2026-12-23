@@ -89,7 +89,7 @@ export function PromptPushDialog({
               {
                 kind: "docs",
                 label: "Prompt management",
-                href: "https://docs.langwatch.ai/prompt-management/overview",
+                href: "https://langwatch.ai/docs/prompt-management/overview",
               },
             ]}
           />

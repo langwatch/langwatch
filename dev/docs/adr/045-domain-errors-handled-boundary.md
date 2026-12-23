@@ -180,7 +180,7 @@ ignore unknown keys; the REST envelope shape is unchanged):
 
 1. **Handled errors now carry self-diagnosis data.** `HandledError` (and
    `SerializedHandledError`) gained optional `tips` (short, actionable
-   remediation lines) and `docsUrl` (a canonical docs.langwatch.ai link to the
+   remediation lines) and `docsUrl` (a canonical langwatch.ai/docs link to the
    relevant markdown page). This revises §7's "the server never dictates UI":
    the server still never dictates _presentation_, but it now emits _remediation
    facts_ because the most important consumers — agents driving the CLI, API and

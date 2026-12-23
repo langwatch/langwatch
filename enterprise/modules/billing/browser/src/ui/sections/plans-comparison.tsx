@@ -39,7 +39,7 @@ import {
 } from "../../model/plan-current-resolver.ts";
 
 /** The public list of every event type that counts toward the usage lines below. */
-const BILLABLE_EVENTS_DOCS_URL = "https://docs.langwatch.ai/pricing/billable-events";
+const BILLABLE_EVENTS_DOCS_URL = "https://langwatch.ai/docs/pricing/billable-events";
 
 type PlanColumn = {
   id: ComparisonPlanId;

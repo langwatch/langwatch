@@ -120,7 +120,7 @@ describe("Link", () => {
     /** @scenario "An external link opens a new tab" */
     it("opens an external address in a new tab without an opener", () => {
       mounted(
-        <Link href="https://docs.langwatch.ai" isExternal>
+        <Link href="https://langwatch.ai/docs" isExternal>
           Docs
         </Link>,
       );

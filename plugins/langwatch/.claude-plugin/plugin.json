@@ -6,7 +6,7 @@
     "name": "LangWatch",
     "url": "https://langwatch.ai"
   },
-  "homepage": "https://docs.langwatch.ai",
+  "homepage": "https://langwatch.ai/docs",
   "repository": "https://github.com/langwatch/agent-plugin",
   "license": "MIT",
   "keywords": ["langwatch", "observability", "telemetry", "traces", "coding-agent"]

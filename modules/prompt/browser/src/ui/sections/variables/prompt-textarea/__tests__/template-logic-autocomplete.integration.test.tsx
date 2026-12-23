@@ -172,7 +172,7 @@ describe("<PromptTextAreaWithVariables /> template logic autocomplete", () => {
       expect(docsLink).toBeInTheDocument();
       expect(docsLink.closest("a")).toHaveAttribute(
         "href",
-        "https://docs.langwatch.ai/prompts/template-syntax",
+        "https://langwatch.ai/docs/prompts/template-syntax",
       );
     });
   });

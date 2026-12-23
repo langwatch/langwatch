@@ -68,7 +68,7 @@ describe("reporterTextReasons", () => {
     "npm i @langwatch/scenario failed with ERESOLVE",
     "the @pytest.fixture decorator never ran",
     "contact dev@example.com",
-    "[docs](https://docs.langwatch.ai/integration) say to set LANGWATCH_API_KEY",
+    "[docs](https://langwatch.ai/docs/integration) say to set LANGWATCH_API_KEY",
     "the trace drawer shows nothing after I click the span",
     "When I click the link in the invite email, the page 404s",
     "After I reset the password the login fails",

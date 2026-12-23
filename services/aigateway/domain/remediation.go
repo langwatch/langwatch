@@ -25,7 +25,7 @@ import (
 // docsBase is the canonical docs origin. The client only renders a docs link
 // whose origin it recognizes (readHandledError.safeDocsUrl), so this must be an
 // absolute URL rather than a path.
-const docsBase = "https://docs.langwatch.ai"
+const docsBase = "https://langwatch.ai/docs"
 
 // remediation is the copy attached to one error code.
 type remediation struct {

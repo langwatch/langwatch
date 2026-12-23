@@ -79,7 +79,7 @@ export interface DataRichOverviewStart {
   exportTraces?: number[];
 }
 
-const DOCS = "https://docs.langwatch.ai/integration/overview";
+const DOCS = "https://langwatch.ai/docs/integration/overview";
 const PAGE_SIZE = 10;
 const PERIOD = "5 to 11 October 2026";
 const TABLE_ID = "traces-table";

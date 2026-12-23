@@ -76,7 +76,7 @@ function PromptList({ forced }: { forced?: ListPageState | "failed" }) {
           description: "We have been notified. Try again in a moment.",
           onRetry: () => undefined,
           next: [
-            { kind: "docs", label: "Prompt troubleshooting", href: "https://docs.langwatch.ai" },
+            { kind: "docs", label: "Prompt troubleshooting", href: "https://langwatch.ai/docs" },
           ],
         }}
         empty={{
@@ -84,7 +84,7 @@ function PromptList({ forced }: { forced?: ListPageState | "failed" }) {
           description: "Prompts hold the instructions your agents send, with every version kept.",
           icon: <ColumnTypeIcon type="chat_messages" size={24} />,
           next: [
-            { kind: "docs", label: "Read about prompts", href: "https://docs.langwatch.ai" },
+            { kind: "docs", label: "Read about prompts", href: "https://langwatch.ai/docs" },
             { kind: "agent-prompt", prompt: AGENT_PROMPT },
           ],
         }}

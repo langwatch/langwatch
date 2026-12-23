@@ -44,7 +44,7 @@ import { AddOrEditDatasetDrawer } from "./add-or-edit-dataset-drawer.tsx";
 import { BulkUploadDrawer } from "./bulk-upload-drawer.tsx";
 import { CopyDatasetDialog } from "./copy-dataset-dialog.tsx";
 
-const DATASETS_DOCS = "https://docs.langwatch.ai/datasets/overview";
+const DATASETS_DOCS = "https://langwatch.ai/docs/datasets/overview";
 
 /**
  * What the list shows, from the read. An aggregate project only ever shows its notice; a

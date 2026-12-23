@@ -204,7 +204,7 @@ describe("given an invitation link", () => {
       expect(screen.getByText("dana@acme.test")).toBeTruthy();
 
       const docsLink = screen.getByRole("link", { name: "Read the docs" });
-      expect(docsLink).toHaveAttribute("href", "https://docs.langwatch.ai/");
+      expect(docsLink).toHaveAttribute("href", "https://langwatch.ai/docs/");
       expect(docsLink).toHaveAttribute("target", "_blank");
       expect(docsLink).toHaveAttribute("rel", "noreferrer");
 

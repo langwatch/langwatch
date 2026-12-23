@@ -42,4 +42,4 @@ A delivery that does not verify is answered `401` with `{ "error": "<code>" }`.
 - `sha256`: the legacy `X-LangWatch-Signature: sha256=<hex>`, the HMAC-SHA256 of the raw body.
   Pass `scheme: "sha256"` only for a destination that signs this way.
 
-Full guide: https://docs.langwatch.ai/features/webhooks#verifying-signatures
+Full guide: https://langwatch.ai/docs/features/webhooks#verifying-signatures

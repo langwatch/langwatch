@@ -324,7 +324,7 @@ describe("given an unregistered docs origin", () => {
       app.mintDocsSessionKey({ ...minting(), docsOrigin: "https://langwatch.ai.evil.example" }),
     ).rejects.toBeInstanceOf(DocsOriginNotRegisteredError);
     await expect(
-      app.mintDocsSessionKey({ ...minting(), docsOrigin: "https://docs.langwatch.ai" }),
+      app.mintDocsSessionKey({ ...minting(), docsOrigin: "https://langwatch.ai/docs" }),
     ).rejects.toMatchObject({ code: "docs_origin_not_registered", httpStatus: 403 });
     expect(create).not.toHaveBeenCalled();
   });

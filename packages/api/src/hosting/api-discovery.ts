@@ -36,9 +36,9 @@ legacy; new integrations should use \`Authorization\`.
 
 ## Docs
 
-- [REST API guide](https://docs.langwatch.ai/integration/rest-api): how to get
+- [REST API guide](https://langwatch.ai/docs/integration/rest-api): how to get
   an API key and make a first call.
-- [Introduction](https://docs.langwatch.ai/introduction): what LangWatch does.
+- [Introduction](https://langwatch.ai/docs/introduction): what LangWatch does.
 `;
 
 /** The root-level pair answers with and without one trailing slash, as the router admits both. */

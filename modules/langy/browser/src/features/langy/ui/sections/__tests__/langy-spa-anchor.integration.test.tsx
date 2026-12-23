@@ -71,7 +71,7 @@ describe("LangySpaAnchor", () => {
     // to see this click.
     /** @scenario "A link out of LangWatch is left alone" */
     it("neither routes it nor swallows it", () => {
-      renderAnchor("https://docs.langwatch.ai/scenarios");
+      renderAnchor("https://langwatch.ai/docs/scenarios");
       const event = click();
       expect(push).not.toHaveBeenCalled();
       expect(event.defaultPrevented).toBe(false);

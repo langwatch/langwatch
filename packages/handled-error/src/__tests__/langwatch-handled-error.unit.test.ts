@@ -403,7 +403,7 @@ describe("parseHandledError, given the platform's remediation channel", () => {
           "Check the trace id — traces are deleted after the retention window",
           "If you just sent this trace, retry in a few seconds — ingestion is asynchronous",
         ],
-        docsUrl: "https://docs.langwatch.ai/platform/data-retention",
+        docsUrl: "https://langwatch.ai/docs/platform/data-retention",
       },
     });
 
@@ -411,7 +411,7 @@ describe("parseHandledError, given the platform's remediation channel", () => {
       "Check the trace id — traces are deleted after the retention window",
       "If you just sent this trace, retry in a few seconds — ingestion is asynchronous",
     ]);
-    expect(parsed.docUrl).toBe("https://docs.langwatch.ai/platform/data-retention");
+    expect(parsed.docUrl).toBe("https://langwatch.ai/docs/platform/data-retention");
   });
 
   it("keeps the remediation copy out of meta — it is not domain context", () => {
@@ -422,7 +422,7 @@ describe("parseHandledError, given the platform's remediation channel", () => {
         message: "Trace not found",
         traceId: "abc",
         tips: ["Check the trace id"],
-        docsUrl: "https://docs.langwatch.ai/platform/data-retention",
+        docsUrl: "https://langwatch.ai/docs/platform/data-retention",
         fault: "customer",
       },
     });
@@ -443,7 +443,7 @@ describe("parseHandledError, given the platform's remediation channel", () => {
           kind: "rate_limited",
           meta: {},
           tips: ["Query in smaller windows and paginate through the results"],
-          docsUrl: "https://docs.langwatch.ai/platform/rate-limits",
+          docsUrl: "https://langwatch.ai/docs/platform/rate-limits",
         },
       },
     });
@@ -451,7 +451,7 @@ describe("parseHandledError, given the platform's remediation channel", () => {
     expect(parsed.suggestions).toEqual([
       "Query in smaller windows and paginate through the results",
     ]);
-    expect(parsed.docUrl).toBe("https://docs.langwatch.ai/platform/rate-limits");
+    expect(parsed.docUrl).toBe("https://langwatch.ai/docs/platform/rate-limits");
   });
 
   it("still reads a document written under the CLI's own older names", () => {
@@ -465,12 +465,12 @@ describe("parseHandledError, given the platform's remediation channel", () => {
         message: "Dataset not found",
         meta: {},
         suggestions: ["Run `lw dataset list` to see what exists"],
-        docUrl: "https://docs.langwatch.ai/datasets",
+        docUrl: "https://langwatch.ai/docs/datasets",
       },
     });
 
     expect(parsed.suggestions).toEqual(["Run `lw dataset list` to see what exists"]);
-    expect(parsed.docUrl).toBe("https://docs.langwatch.ai/datasets");
+    expect(parsed.docUrl).toBe("https://langwatch.ai/docs/datasets");
   });
 });
 

@@ -15,7 +15,7 @@ const FEEDBACK_NEXT: EmptyNext = [
   {
     kind: "docs",
     label: "How to collect feedback",
-    href: "https://docs.langwatch.ai/user-events/thumbs-up-down",
+    href: "https://langwatch.ai/docs/user-events/thumbs-up-down",
   },
 ];
 

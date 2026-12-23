@@ -31,8 +31,8 @@ describe("readHandledError docs links", () => {
      * bought safety by breaking every real docs link in production.
      */
     it("keeps a link on the canonical docs origin", () => {
-      expect(docsLink("https://docs.langwatch.ai/platform/data-retention")).toBe(
-        "https://docs.langwatch.ai/platform/data-retention",
+      expect(docsLink("https://langwatch.ai/docs/platform/data-retention")).toBe(
+        "https://langwatch.ai/docs/platform/data-retention",
       );
     });
   });

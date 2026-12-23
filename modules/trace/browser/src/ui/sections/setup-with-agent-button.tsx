@@ -39,7 +39,7 @@ export const SETUP_SURFACES = {
     trigger: "Connect my agent to LangWatch from code",
     langyPrompt:
       "Connect my agent to LangWatch from code. Connect to my repository, add the connect_agent decorator (Python) or the connectAgent wrapper (TypeScript) to the function that runs my agent, and open a pull request with the change.",
-    docsUrl: "https://docs.langwatch.ai/agent-testing/connect-your-agent",
+    docsUrl: "https://langwatch.ai/docs/agent-testing/connect-your-agent",
     docsLabel: "connect your agent guide",
   },
   traces: {
@@ -47,7 +47,7 @@ export const SETUP_SURFACES = {
     trigger: "Instrument my code with LangWatch",
     langyPrompt:
       "Instrument my codebase with LangWatch tracing. Connect to my repository, add the instrumentation, and open a pull request with the changes.",
-    docsUrl: "https://docs.langwatch.ai/integration/overview",
+    docsUrl: "https://langwatch.ai/docs/integration/overview",
     docsLabel: "integration guide",
   },
   experiments: {
@@ -78,7 +78,7 @@ export const SETUP_SURFACES = {
     trigger: "Add scenario tests for my agent",
     langyPrompt:
       "Add scenario tests for my agent. Connect to my repository and open a pull request with the first simulation suite.",
-    docsUrl: "https://docs.langwatch.ai/agent-testing/overview",
+    docsUrl: "https://langwatch.ai/docs/agent-testing/overview",
     docsLabel: "agent testing documentation",
   },
   simulationRuns: {
@@ -86,7 +86,7 @@ export const SETUP_SURFACES = {
     trigger: "Add scenario tests for my agent",
     langyPrompt:
       "Add scenario tests for my agent. Connect to my repository and open a pull request with the first simulation suite.",
-    docsUrl: "https://docs.langwatch.ai/agent-testing/overview",
+    docsUrl: "https://langwatch.ai/docs/agent-testing/overview",
     docsLabel: "agent testing documentation",
   },
   prompts: {
@@ -94,7 +94,7 @@ export const SETUP_SURFACES = {
     trigger: "Version my prompts with LangWatch",
     langyPrompt:
       "Version my prompts with LangWatch: help me import my existing prompts and manage them here.",
-    docsUrl: "https://docs.langwatch.ai/prompt-management/overview",
+    docsUrl: "https://langwatch.ai/docs/prompt-management/overview",
     docsLabel: "prompt management documentation",
   },
   datasets: {
@@ -102,7 +102,7 @@ export const SETUP_SURFACES = {
     trigger: "Generate a realistic evaluation dataset for my agent",
     langyPrompt:
       "Generate a realistic evaluation dataset for my agent and upload it to this project.",
-    docsUrl: "https://docs.langwatch.ai/datasets/overview",
+    docsUrl: "https://langwatch.ai/docs/datasets/overview",
     docsLabel: "datasets documentation",
   },
 } as const satisfies Record<string, SurfaceSetup>;

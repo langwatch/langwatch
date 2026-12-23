@@ -706,7 +706,7 @@ function otherTraceSection(ctx: TraceSectionContext): ReactNode {
                 title="No evals"
                 description="Score traces automatically with evaluators."
                 ctaLabel="Learn more"
-                ctaHref="https://docs.langwatch.ai/evaluations/online-evaluation/overview"
+                ctaHref="https://langwatch.ai/docs/evaluations/online-evaluation/overview"
                 isCtaExternal
               />
             );
@@ -719,7 +719,7 @@ function otherTraceSection(ctx: TraceSectionContext): ReactNode {
                 title="No events"
                 description="Capture tool calls, feedback, and milestones."
                 ctaLabel="Learn more"
-                ctaHref="https://docs.langwatch.ai/integration/overview"
+                ctaHref="https://langwatch.ai/docs/integration/overview"
                 isCtaExternal
               />
             );
@@ -731,7 +731,7 @@ function otherTraceSection(ctx: TraceSectionContext): ReactNode {
               title="No managed prompt"
               description="Version, test, and reuse prompts across traces."
               ctaLabel={ctx.promptsHref ? "Set up a prompt" : "Learn more"}
-              ctaHref={ctx.promptsHref ?? "https://docs.langwatch.ai/prompts/template-syntax"}
+              ctaHref={ctx.promptsHref ?? "https://langwatch.ai/docs/prompts/template-syntax"}
               isCtaExternal={!ctx.promptsHref}
             />
           );

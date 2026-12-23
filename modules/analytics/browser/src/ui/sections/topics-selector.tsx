@@ -21,7 +21,7 @@ const TOPICS_NEXT: EmptyNext = [
   {
     kind: "docs",
     label: "How topics are grouped",
-    href: "https://docs.langwatch.ai/features/topic-clustering",
+    href: "https://langwatch.ai/docs/features/topic-clustering",
   },
 ];
 

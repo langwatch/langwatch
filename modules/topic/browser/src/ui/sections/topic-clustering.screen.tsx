@@ -88,7 +88,7 @@ const CLUSTERING_FAILURE_GUIDANCE: Partial<
 };
 
 const HISTORY_PAGE_SIZE = 20;
-const DOCS_URL = "https://docs.langwatch.ai/features/topic-clustering";
+const DOCS_URL = "https://langwatch.ai/docs/features/topic-clustering";
 
 export default function TopicClusteringScreen() {
   const project = useTopicHost().project();

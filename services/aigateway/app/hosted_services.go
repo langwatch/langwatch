@@ -127,7 +127,7 @@ func creditsRefusal(ctx context.Context, op domain.HostedServiceOperation, answe
 	return herr.New(ctx, code, herr.M{
 		"message":  envelope.Error.Message,
 		"tips":     tips,
-		"docs_url": "https://docs.langwatch.ai/pricing",
+		"docs_url": "https://langwatch.ai/docs/pricing",
 		"fault":    "customer",
 	})
 }

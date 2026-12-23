@@ -119,7 +119,7 @@ export const licenseEmailTemplate = defineTemplate({
       organizationName: "Northwind Logistics",
       unlockedFeatures: {
         kind: "self_serve",
-        url: "https://docs.langwatch.ai/evaluations/overview",
+        url: "https://langwatch.ai/docs/evaluations/overview",
       },
     },
     "a licence with nothing named for it": {

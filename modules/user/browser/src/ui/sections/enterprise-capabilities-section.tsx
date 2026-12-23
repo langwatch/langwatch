@@ -22,7 +22,7 @@ import { ExternalLink, FileClock, KeyRound, Users } from "lucide-react";
 import { api } from "../../behavior/personal-workspace-api.ts";
 import { usePersonalWorkspaceHost } from "../../model/personal-workspace-host.ts";
 
-const DOCS_BASE = "https://docs.langwatch.ai";
+const DOCS_BASE = "https://langwatch.ai/docs";
 
 type Capability = {
   key: string;

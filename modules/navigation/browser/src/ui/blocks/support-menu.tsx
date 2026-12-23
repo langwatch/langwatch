@@ -133,7 +133,7 @@ export const SupportMenu = ({ showLabel = true }: SupportMenuProps) => {
             </Menu.Item>
             <MenuSeparator />
             <Menu.Item value="documentation">
-              <NavigationLink {...menuLinkLayout} isExternal href="https://docs.langwatch.ai">
+              <NavigationLink {...menuLinkLayout} isExternal href="https://langwatch.ai/docs">
                 <LuBookOpen /> Documentation
               </NavigationLink>
             </Menu.Item>

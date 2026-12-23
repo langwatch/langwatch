@@ -12,7 +12,7 @@ export type SupportedPlatform =
 export class UnsupportedPlatformError extends Error {
   constructor(readonly raw: string) {
     super(
-      `${raw} is not supported. Run via WSL2 on Windows, or use docker compose: https://docs.langwatch.ai/self-hosting/docker-compose`,
+      `${raw} is not supported. Run via WSL2 on Windows, or use docker compose: https://langwatch.ai/docs/self-hosting/docker-compose`,
     );
     this.name = "UnsupportedPlatformError";
   }
@@ -81,7 +81,7 @@ export function unsupportedHostReason({
     return `LangWatch needs Node ${MINIMUM_NODE_MAJOR} or newer, and this is Node ${nodeVersion}. Install Node ${MINIMUM_NODE_MAJOR} from https://nodejs.org and run it again.`;
   }
   if (platform.endsWith("-musl")) {
-    return "LangWatch has no npx build for Linux on musl (Alpine and similar). Run the Docker image instead: https://docs.langwatch.ai/self-hosting/docker-compose";
+    return "LangWatch has no npx build for Linux on musl (Alpine and similar). Run the Docker image instead: https://langwatch.ai/docs/self-hosting/docker-compose";
   }
   return null;
 }

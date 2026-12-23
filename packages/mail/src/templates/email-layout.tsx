@@ -73,7 +73,7 @@ const dark = {
 } as const;
 
 /** Where fine print sends readers who want to know more. */
-export const DOCUMENTATION_URL = "https://docs.langwatch.ai";
+export const DOCUMENTATION_URL = "https://langwatch.ai/docs";
 
 /**
  * One system face for headings and body alike, as main's mail had it: no web

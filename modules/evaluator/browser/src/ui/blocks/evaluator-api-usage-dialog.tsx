@@ -213,8 +213,8 @@ EOF
   const apiKeyLink = "/settings/api-keys";
   const docsLink =
     usageMode === "experiment"
-      ? "https://docs.langwatch.ai/evaluations/experiments/overview"
-      : "https://docs.langwatch.ai/evaluations/online-evaluation/overview";
+      ? "https://langwatch.ai/docs/evaluations/experiments/overview"
+      : "https://langwatch.ai/docs/evaluations/online-evaluation/overview";
 
   return (
     <Dialog open={open} onClose={onClose} title="Use via API" size="xl" cancelLabel="Close">

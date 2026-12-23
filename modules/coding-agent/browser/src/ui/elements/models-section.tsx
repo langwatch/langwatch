@@ -85,7 +85,7 @@ const MODELS_NEXT: EmptyNext = [
   {
     kind: "docs",
     label: "How usage is attributed",
-    href: "https://docs.langwatch.ai/coding-agents/repository-and-pr-attribution",
+    href: "https://langwatch.ai/docs/coding-agents/repository-and-pr-attribution",
   },
 ];
 

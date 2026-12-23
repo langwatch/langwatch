@@ -34,7 +34,7 @@ Feature: An in-app link routes in place and never reloads the document
 
   @integration
   Scenario: An external link opens a new tab
-    Given a link marked external to "https://docs.langwatch.ai"
+    Given a link marked external to "https://langwatch.ai/docs"
     When the reader clicks it
     Then it opens in a new tab without an opener
     And the navigation capability is not asked
