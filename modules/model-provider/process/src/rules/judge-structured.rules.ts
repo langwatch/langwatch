@@ -17,6 +17,7 @@ import {
 import type { LanguageModelUsage, ModelMessage, SystemModelMessage } from "ai";
 
 import type { ExecutionDialect } from "./execution-handle.rules.ts";
+import { runsOnOpenAiChat } from "./judge-verdict-wire.rules.ts";
 import { disjointInputTokensOf } from "./vercel-provider-usage.rules.ts";
 
 type ProviderOptions = NonNullable<SystemModelMessage["providerOptions"]>;
@@ -120,12 +121,12 @@ function promptCacheKeyOptionsOf(cache?: JudgePromptCache): { providerOptions?: 
 }
 
 /**
- * Reasoning off on an OpenAI or Azure model whose entry can turn it off: their chat completions
- * refuse function tools, so the verdict tool, under any other reasoning effort.
+ * Reasoning off on an OpenAI model whose entry can turn it off: OpenAI's chat completions refuse
+ * function tools, so the verdict tool, under any other reasoning effort.
  */
 function reasoningOffOptionsOf(model: string): ProviderOptions {
   const providerKey = model.split("/")[0] ?? "";
-  if (providerKey !== "openai" && providerKey !== "azure") return {};
+  if (!runsOnOpenAiChat(model)) return {};
   const reasoning = pickServedModelMetadata(model)?.reasoningConfig;
   if (!reasoning?.canDisable || !reasoning.allowedValues.includes("none")) return {};
   return { [providerKey]: { reasoningEffort: "none" } };
@@ -162,9 +163,9 @@ export function judgePromptOf({
 }
 
 /**
- * The media kinds the messages carry that the catalogue says the model cannot read. An Azure
- * deployment name, trusted for temperature, is not trusted here: a wrong guess would refuse calls
- * that work today. A model the catalogue does not list is not refused either: the provider answers.
+ * The media kinds the messages carry that the catalogue says the model cannot read. A name the
+ * customer chose, on Azure or a custom endpoint, is not trusted here: a wrong guess would refuse
+ * calls that work today. A model the catalogue does not list is not refused: the provider answers.
  */
 export function unreadableMediaKindsOf({
   model,
@@ -173,7 +174,7 @@ export function unreadableMediaKindsOf({
   model: string;
   messages: readonly JudgeMessage[];
 }): JudgeMediaKind[] {
-  const metadata = model.startsWith("azure/")
+  const metadata = /^(?:azure|custom)\//.test(model)
     ? pickModelMetadata(model)
     : pickServedModelMetadata(model);
   if (!metadata) return [];
