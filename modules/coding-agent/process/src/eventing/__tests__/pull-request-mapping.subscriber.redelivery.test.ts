@@ -10,9 +10,17 @@ import { createTenantId } from "@langwatch/eventing";
  */
 import { describe, expect, it, vi } from "vitest";
 
-import { buildTestCodingAgentProcessingPipeline } from "../../__tests__/fixtures/coding-agent-processing.fixture.ts";
+import {
+  TestModelProviderService,
+  buildTestCodingAgentProcessingPipeline,
+} from "../../__tests__/fixtures/coding-agent-processing.fixture.ts";
 import { TestGithubService } from "../../__tests__/fixtures/coding-agent.fixture.ts";
-import type { CodingAgentSessionState } from "../coding-agent-session.projection.ts";
+import { ClaudeAnswersTraceCanonicalisation } from "../../__tests__/fixtures/trace-canonicalisation.fixture.ts";
+import { MAX_BRANCH_REPOSITORIES } from "../coding-agent-session-state.projection.ts";
+import {
+  CodingAgentSessionFoldProjection,
+  type CodingAgentSessionState,
+} from "../coding-agent-session.projection.ts";
 import {
   createPullRequestMappingHandler,
   createPullRequestMappingSubscriber,
@@ -54,6 +62,73 @@ const event: CodingAgentProcessingEvent = {
     facts: {},
   },
 };
+
+/** The host fact a declaration carries: github.com when it names a repository, unless given. */
+function hostFact(input: {
+  repositoryName: string | null;
+  host?: string | null;
+}): Record<string, string> {
+  if (input.host === null) return {};
+  if (input.host !== undefined) return { "vcs.repository.host": input.host };
+  if (input.repositoryName === null) return {};
+  return { "vcs.repository.host": "github.com" };
+}
+
+/** A `langwatch ingest context` declaration, from the main thread or a subagent. */
+function declaration(input: {
+  repositoryName: string | null;
+  branch: string;
+  subagentId?: string;
+  /** Leaves the owner out, as a record that names only part of its repository. */
+  withoutOwner?: boolean;
+  /** The host fact: github.com by default when a repository is named, null to leave it out. */
+  host?: string | null;
+  timeMs: number;
+}): CodingAgentProcessingEvent & { type: typeof LOG_FACTS_CONTRIBUTED_EVENT_TYPE } {
+  const declared = {
+    ...event,
+    id: `evt-${input.timeMs}`,
+    createdAt: input.timeMs,
+    occurredAt: input.timeMs,
+  } as CodingAgentProcessingEvent & { type: typeof LOG_FACTS_CONTRIBUTED_EVENT_TYPE };
+  return {
+    ...declared,
+    data: {
+      ...declared.data,
+      occurredAt: input.timeMs,
+      recordId: `rec-${input.timeMs}`,
+      timeUnixMs: input.timeMs,
+      facts: {
+        "event.name": "langwatch.session_context",
+        ...hostFact(input),
+        ...(input.repositoryName === null
+          ? {}
+          : {
+              ...(input.withoutOwner ? {} : { "vcs.repository.owner": "acme" }),
+              "vcs.repository.name": input.repositoryName,
+            }),
+        "vcs.ref.head.name": input.branch,
+        ...(input.subagentId === undefined ? {} : { agent_id: input.subagentId }),
+      },
+    },
+  };
+}
+
+/** Folds the declarations with the real session projection; returns each event and its state. */
+function foldDeclarations(
+  declarations: readonly ReturnType<typeof declaration>[],
+): { event: ReturnType<typeof declaration>; state: CodingAgentSessionState }[] {
+  const projection = CodingAgentSessionFoldProjection.create({
+    store: { store: async () => {}, get: async () => ({ kind: "empty" as const }) },
+    traceCanonicalisation: ClaudeAnswersTraceCanonicalisation.create(),
+    modelProviders: new TestModelProviderService(() => 0),
+  });
+  let state = projection.init();
+  return declarations.map((declared) => {
+    state = projection.handleCodingAgentSessionLogFactsContributed(declared, state);
+    return { event: declared, state };
+  });
+}
 
 function contextFor(state: CodingAgentSessionState) {
   return {
@@ -285,6 +360,278 @@ describe("pullRequestMapping subscriber", () => {
       const options = registrationWith().options;
 
       expect(options?.deduplication?.shouldSurviveDispatch).toBe(true);
+    });
+  });
+
+  describe("when a subagent declares a branch in another repository", () => {
+    const folds = () =>
+      foldDeclarations([
+        declaration({ repositoryName: "widgets", branch: "main", timeMs: 1_000 }),
+        declaration({
+          repositoryName: "gadgets",
+          branch: "feat/subagent-work",
+          subagentId: "agent-a",
+          timeMs: 2_000,
+        }),
+      ]);
+
+    /** @scenario A subagent's branch in another repository has its pull requests mapped */
+    it("requests the mapping for the subagent's repository and branch", async () => {
+      const github = TestGithubService.create();
+      const handler = createPullRequestMappingHandler(github);
+
+      for (const { event: declared, state } of folds()) {
+        await handler(declared, contextFor(state));
+      }
+
+      expect(github.mappingRequests).toEqual([
+        {
+          tenantId: "project-1",
+          repositoryHost: "github.com",
+          repositoryOwner: "acme",
+          repositoryName: "widgets",
+          headBranch: "main",
+        },
+        {
+          tenantId: "project-1",
+          repositoryHost: "github.com",
+          repositoryOwner: "acme",
+          repositoryName: "gadgets",
+          headBranch: "feat/subagent-work",
+        },
+      ]);
+    });
+
+    /** @scenario A subagent's branch in another repository has its pull requests mapped */
+    it("keys and groups that job on the subagent's repository and branch", () => {
+      const registration = registrationWith();
+      const [, subagent] = folds();
+      const job = { event: subagent!.event, foldState: subagent!.state };
+
+      expect(registration.options?.makeJobId?.(job)).toBe(
+        "subscriber:pullRequestMapping:prmap:project-1:acme/gadgets:feat/subagent-work",
+      );
+      expect(registration.options?.groupKeyFn?.(job)).toBe(
+        "prmap:project-1:acme/gadgets:feat/subagent-work",
+      );
+    });
+
+    it("maps the session's own branch again on a later record that declares nothing", async () => {
+      const github = TestGithubService.create();
+      const handler = createPullRequestMappingHandler(github);
+      const [, subagent] = folds();
+
+      await handler(event, contextFor(subagent!.state));
+
+      expect(github.mappingRequests.map((request) => request.repositoryName)).toEqual(["widgets"]);
+    });
+
+    it("requests no mapping for a subagent's repository on a host this instance cannot answer for", async () => {
+      const github = TestGithubService.create();
+      const handler = createPullRequestMappingHandler(github);
+      const [first] = folds();
+      const elsewhere = declaration({
+        repositoryName: "gadgets",
+        branch: "feat/elsewhere",
+        subagentId: "agent-b",
+        timeMs: 3_000,
+      });
+      elsewhere.data.facts["vcs.repository.host"] = "gitlab.example.com";
+      const [, folded] = foldDeclarations([first!.event, elsewhere]);
+
+      expect(
+        registrationWith().options?.makeJobId?.({ event: elsewhere, foldState: folded!.state }),
+      ).toBe("subscriber:pullRequestMapping:prmap:project-1:acme/widgets:main");
+      await handler(elsewhere, contextFor(folded!.state));
+
+      expect(github.mappingRequests.map((request) => request.headBranch)).toEqual(["main"]);
+    });
+  });
+  describe("when one batch folds a declaration naming no repository, then a move", () => {
+    /** Every event in a batch sees the batch's final fold state (ProjectionRouter). */
+    async function mapBatch(declarations: ReturnType<typeof declaration>[]) {
+      const github = TestGithubService.create();
+      const handler = createPullRequestMappingHandler(github);
+      const folded = foldDeclarations(declarations);
+      const finalState = folded.at(-1)!.state;
+      for (const { event: declared } of folded.slice(1)) {
+        await handler(declared, contextFor(finalState));
+      }
+      return github.mappingRequests.map(
+        (request) => `${request.repositoryOwner}/${request.repositoryName}:${request.headBranch}`,
+      );
+    }
+
+    /** @scenario A branch declared in a batch is mapped where it was kept, never a later record's */
+    it("maps a subagent's bare branch in the session's repository, as the list reads it", async () => {
+      const requests = await mapBatch([
+        declaration({ repositoryName: "widgets", branch: "main", timeMs: 1_000 }),
+        declaration({ repositoryName: null, branch: "feat/sub", subagentId: "a", timeMs: 2_000 }),
+        declaration({ repositoryName: "gadgets", branch: "main", timeMs: 3_000 }),
+      ]);
+
+      expect(requests).toEqual(["acme/gadgets:feat/sub", "acme/gadgets:main"]);
+    });
+
+    /** @scenario A branch declared in a batch is mapped where it was kept, never a later record's */
+    it("maps a main-thread bare branch in the repository it was kept in", async () => {
+      const requests = await mapBatch([
+        declaration({ repositoryName: "widgets", branch: "main", timeMs: 1_000 }),
+        declaration({ repositoryName: null, branch: "feat/next", timeMs: 2_000 }),
+        declaration({ repositoryName: "gadgets", branch: "main", timeMs: 3_000 }),
+      ]);
+
+      expect(requests).toEqual(["acme/widgets:feat/next", "acme/gadgets:main"]);
+    });
+
+    /** @scenario A branch declared in a batch is mapped where it was kept, never a later record's */
+    it("maps a branch whose record names only part of its repository in the pair it was kept in", async () => {
+      const requests = await mapBatch([
+        declaration({ repositoryName: "widgets", branch: "main", timeMs: 1_000 }),
+        declaration({
+          repositoryName: "gadgets",
+          withoutOwner: true,
+          branch: "feat/x",
+          timeMs: 2_000,
+        }),
+        declaration({ repositoryName: "other", branch: "main", timeMs: 3_000 }),
+      ]);
+
+      expect(requests).toEqual(["acme/gadgets:feat/x", "acme/other:main"]);
+    });
+
+    /** @scenario A branch declared in a batch is mapped where it was kept, never a later record's */
+    it("prefers the session's repository on its own host over a same-named one elsewhere", async () => {
+      const requests = await mapBatch([
+        declaration({ repositoryName: "widgets", branch: "main", timeMs: 1_000 }),
+        declaration({
+          repositoryName: "widgets",
+          host: "gitlab.com",
+          branch: "feat/x",
+          subagentId: "a",
+          timeMs: 2_000,
+        }),
+        declaration({ repositoryName: null, branch: "feat/x", subagentId: "b", timeMs: 3_000 }),
+      ]);
+
+      expect(requests).toEqual(["acme/widgets:main", "acme/widgets:feat/x"]);
+    });
+
+    /** @scenario A branch declared in a batch is mapped where it was kept, never a later record's */
+    it("maps a branch declared again with its repository spelt in another case", async () => {
+      const requests = await mapBatch([
+        declaration({ repositoryName: "widgets", branch: "main", timeMs: 1_000 }),
+        declaration({
+          repositoryName: "gadgets",
+          branch: "feat/sub",
+          subagentId: "a",
+          timeMs: 2_000,
+        }),
+        declaration({
+          repositoryName: "Gadgets",
+          branch: "feat/sub",
+          subagentId: "a",
+          timeMs: 3_000,
+        }),
+      ]);
+
+      expect(requests).toEqual(["acme/gadgets:feat/sub", "acme/gadgets:feat/sub"]);
+    });
+
+    /** @scenario A branch declared in a batch is mapped where it was kept, never a later record's */
+    it("maps a branch kept once with no host and once with github.com as one repository", async () => {
+      const requests = await mapBatch([
+        declaration({ repositoryName: "widgets", branch: "main", timeMs: 1_000 }),
+        declaration({
+          repositoryName: "gadgets",
+          host: null,
+          branch: "feat/sub",
+          subagentId: "a",
+          timeMs: 2_000,
+        }),
+        declaration({
+          repositoryName: "gadgets",
+          branch: "feat/sub",
+          subagentId: "a",
+          timeMs: 3_000,
+        }),
+      ]);
+
+      expect(requests).toEqual(["acme/gadgets:feat/sub", "acme/gadgets:feat/sub"]);
+    });
+
+    /** @scenario A branch declared in a batch is mapped where it was kept, never a later record's */
+    it("maps a branch declared with only github.com as its host where the session left it out", async () => {
+      const requests = await mapBatch([
+        declaration({ repositoryName: "widgets", host: null, branch: "main", timeMs: 1_000 }),
+        declaration({
+          repositoryName: null,
+          host: "github.com",
+          branch: "feat/sub",
+          subagentId: "a",
+          timeMs: 2_000,
+        }),
+      ]);
+
+      expect(requests).toEqual(["acme/widgets:feat/sub"]);
+    });
+  });
+
+  describe("when a session already keeps the most branch repositories it holds", () => {
+    /** @scenario The newest declared branch is kept when the session holds the most pairs */
+    it("maps the newly declared branch in its repository", async () => {
+      const github = TestGithubService.create();
+      const handler = createPullRequestMappingHandler(github);
+      const earlier = Array.from({ length: MAX_BRANCH_REPOSITORIES }, (_, index) =>
+        declaration({ repositoryName: "widgets", branch: `feat/${index}`, timeMs: 1_000 + index }),
+      );
+      const newest = declaration({
+        repositoryName: "gadgets",
+        branch: "feat/newest",
+        subagentId: "a",
+        timeMs: 9_000,
+      });
+      const folded = foldDeclarations([...earlier, newest]);
+
+      await handler(newest, contextFor(folded.at(-1)!.state));
+
+      expect(github.mappingRequests.map((request) => request.headBranch)).toEqual(["feat/newest"]);
+      expect(github.mappingRequests[0]?.repositoryName).toBe("gadgets");
+    });
+
+    /** @scenario The newest declared branch is kept when the session holds the most pairs */
+    it("never makes room by dropping a branch that would then be read in the session's repository", () => {
+      const first = declaration({ repositoryName: "gadgets", branch: "feat/old", timeMs: 500 });
+      const moved = Array.from({ length: MAX_BRANCH_REPOSITORIES - 1 }, (_, index) =>
+        declaration({ repositoryName: "widgets", branch: `feat/${index}`, timeMs: 1_000 + index }),
+      );
+      const newest = declaration({
+        repositoryName: "widgets",
+        branch: "feat/newest",
+        timeMs: 9_000,
+      });
+      const pairs = foldDeclarations([first, ...moved, newest]).at(-1)!.state.gitBranchRepositories;
+
+      expect(pairs).toHaveLength(MAX_BRANCH_REPOSITORIES);
+      expect(pairs).toContainEqual(
+        expect.objectContaining({ repositoryName: "gadgets", branch: "feat/old" }),
+      );
+      expect(pairs.at(-1)).toMatchObject({ repositoryName: "widgets", branch: "feat/newest" });
+    });
+
+    /** @scenario The newest declared branch is kept when the session holds the most pairs */
+    it("keeps every other declared pair on later folds", () => {
+      const earlier = Array.from({ length: MAX_BRANCH_REPOSITORIES }, (_, index) =>
+        declaration({ repositoryName: "widgets", branch: `feat/${index}`, timeMs: 1_000 + index }),
+      );
+      const later = [9_000, 9_001, 9_002].map((timeMs) =>
+        declaration({ repositoryName: "gadgets", branch: "feat/newest", timeMs }),
+      );
+      const pairs = foldDeclarations([...earlier, ...later]).at(-1)!.state.gitBranchRepositories;
+
+      expect(pairs).toHaveLength(MAX_BRANCH_REPOSITORIES);
+      expect(pairs.filter((pair) => pair.repositoryName === "")).toEqual([]);
+      expect(pairs.at(-1)).toMatchObject({ repositoryName: "gadgets", branch: "feat/newest" });
     });
   });
 });

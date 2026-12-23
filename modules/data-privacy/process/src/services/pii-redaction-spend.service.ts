@@ -80,6 +80,8 @@ type PiiRedactionAnsweredCall = Readonly<{
    * batch was routed, so no flag read after the call answered can change its price.
    */
   priced: boolean;
+  /** The online evaluation the check was made for (ADR-275). */
+  onlineEvaluation?: PiiRedactionSpendPricedEventData["onlineEvaluation"];
 }>;
 
 type PiiRedactionSpendDeps = Readonly<{
@@ -145,6 +147,7 @@ export class PiiRedactionSpendService {
       key,
       free: !call.priced,
       occurredAt: this.deps.now(),
+      onlineEvaluation: call.onlineEvaluation,
     });
 
     const attempts = { mayLand: false };

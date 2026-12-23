@@ -24,6 +24,14 @@ Feature: Evaluator service boundary
     And both answer an absence with undefined rather than a refusal
     And neither answers with a row belonging to another project
 
+  @integration
+  Scenario: The project's evaluators are listed by name in natural order
+    Given evaluators named "10. Tone", "9. Toxicity", two named "2. Faithfulness", "Relevancy" and "relevancy"
+    When the project's evaluators are listed, on Postgres and on the memory twin
+    Then they come back by name ignoring case, numbers compared as numbers: "2.", "9.", "10.", then "Relevancy"
+    And names equal when case is ignored come back by id, so the list keeps one order on every load
+    And editing an evaluator does not move it in the list
+
   @unit
   Scenario: Evaluator persistence stays behind the server boundary
     Given an evaluator is loaded from Postgres

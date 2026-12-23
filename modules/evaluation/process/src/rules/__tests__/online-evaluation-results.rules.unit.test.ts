@@ -9,6 +9,7 @@ import {
   bucketStartOf,
   bucketStartsIn,
   failureReasonTextOf,
+  rawFailureReasonsLimitOf,
   shownFailureReasons,
   DAY_MS,
   granularityFor,
@@ -224,5 +225,18 @@ describe("failureReasonTextOf", () => {
 
     expect(shown).not.toContain(`${keyName}=ab`);
     expect(Array.from(shown).length).toBeLessThanOrEqual(201);
+  });
+});
+
+describe("rawFailureReasonsLimitOf", () => {
+  it("reads enough raw texts that two cut to one beat a text counted whole, even for one shown", () => {
+    const shared = "y".repeat(210);
+    const raw = [
+      { status: "skipped" as const, message: "distinct", count: 3 },
+      { status: "skipped" as const, message: `${shared} a`, count: 2 },
+      { status: "skipped" as const, message: `${shared} b`, count: 2 },
+    ].slice(0, rawFailureReasonsLimitOf({ shown: 1 }));
+    const [top] = shownFailureReasons({ stored: raw, limit: 1 });
+    expect(top?.count).toBe(4);
   });
 });
