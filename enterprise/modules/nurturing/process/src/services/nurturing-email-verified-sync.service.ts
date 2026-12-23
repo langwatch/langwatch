@@ -68,7 +68,10 @@ type EmailVerifiedSyncDependencies = Readonly<{
 
 type Position = UserEmailVerificationPosition;
 
-/** What one run did, as counts only, for its summary line. */
+/**
+ * What one run did, as counts only, for its summary line. `sent` = requests Customer.io accepted;
+ * a person Customer.io does not hold is not created.
+ */
 type RunCounts = { sent: number; skipped: number; refused: number };
 
 /** How a run ended: `error` is an unexpected failure the outbox retries; the others end the run. */

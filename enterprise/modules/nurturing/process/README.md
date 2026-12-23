@@ -192,7 +192,8 @@ otherwise recreate the profile.
 
 At stages 1 and 2, look for one `the email verified sync ran` log line from `langwatch:nurturing`
 after each run: its `sent`, `skipped` and `refused` counts and `stopped` (`none`, `later`, `alarm`,
-`out_of_time` or `error`) say what the run did.
+`out_of_time` or `error`) say what the run did. `sent` = requests Customer.io accepted; a person
+Customer.io does not hold is not created.
 
 After a run at each stage, read the values back yourself, before the next stage starts:
 
@@ -231,6 +232,8 @@ When a send fails:
 
 Known limits:
 
+- A person sent `true` who becomes unconfirmed with Microsoft as their only sign-in is sent no
+  value, so Customer.io keeps the stale `true`.
 - New changes wait behind the weekly full pass: at the default pace, 100,000 users take about
   50 hours, so a fresh confirmation can read `false` for about two days.
 - A stop for `later` keeps its place: if one person always gets a 5xx, or Customer.io stays

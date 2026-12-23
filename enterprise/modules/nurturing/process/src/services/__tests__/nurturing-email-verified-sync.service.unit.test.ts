@@ -986,6 +986,34 @@ describe("the email verified sync", () => {
     });
   });
 
+  describe("given a person sent false who then confirms their address", () => {
+    /** @scenario "A person who confirms after being sent false is sent true on a later run" */
+    it("sends them true on a later run", async () => {
+      const rows = [person({ userId: "confirms", emailVerified: false })];
+      const { sync, requests } = syncOver({ rows });
+
+      await sync.run({ now: NOW });
+      rows[0] = person({ userId: "confirms", emailVerified: true, updatedAt: NOW });
+      await sync.run({ now: NOW + 15 * 60 * 1000 });
+
+      expect(requests.map(({ body }) => body.email_verified)).toEqual([false, true]);
+    });
+  });
+
+  describe("given a password user sent true who then changes their address", () => {
+    /** @scenario "A password user who changes their address after being sent true is sent false" */
+    it("sends them false on a later run", async () => {
+      const rows = [person({ userId: "changes-address", emailVerified: true })];
+      const { sync, requests } = syncOver({ rows });
+
+      await sync.run({ now: NOW });
+      rows[0] = person({ userId: "changes-address", emailVerified: false, updatedAt: NOW });
+      await sync.run({ now: NOW + 15 * 60 * 1000 });
+
+      expect(requests.map(({ body }) => body.email_verified)).toEqual([true, false]);
+    });
+  });
+
   describe("given a run that ends", () => {
     /** @scenario "Every run leaves one summary line" */
     it.each([

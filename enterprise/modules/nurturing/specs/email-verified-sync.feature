@@ -229,3 +229,17 @@ Feature: Nurturing tells Customer.io whether each person confirmed their email
     Given the sync walked everyone and caught up
     When a caught-up run comes a week or more after the pass began
     Then the run after it sends everyone again from the first person
+
+  # Confirming an address bumps User.updatedAt, so the walk reads the person again.
+  @unit
+  Scenario: A person who confirms after being sent false is sent true on a later run
+    Given the walk sent an unconfirmed person false
+    When they confirm their address and a later run comes, before any new full pass
+    Then they are sent true
+
+  # Changing the address bumps User.updatedAt too.
+  @unit
+  Scenario: A password user who changes their address after being sent true is sent false
+    Given the walk sent a confirmed person who signs in with a password true
+    When they change their address, which unconfirms it, and a later run comes
+    Then they are sent false
