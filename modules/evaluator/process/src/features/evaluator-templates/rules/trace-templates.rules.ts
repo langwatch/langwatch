@@ -3,24 +3,30 @@
  * @see modules/evaluator/specs/evaluator-templates.feature
  */
 import {
+  applicationTrafficConditionOf,
   EVALUATOR_TEMPLATE_SPAN_SLOT,
   type EvaluatorTemplate,
 } from "@langwatch/evaluator-contract";
+
+/** Traces the agent's application sent: experiments, simulations and the like are not judged. */
+export const TRACE_SCOPE = applicationTrafficConditionOf("trace");
 
 /** The user's message and the agent's reply, as the editor's trace level reads them. */
 export const INPUT_OUTPUT_QUERY = `SELECT TraceId,
   CapturedInput AS input,
   CapturedOutput AS output
-FROM traces`;
+FROM traces
+WHERE ${TRACE_SCOPE}`;
 
 /** The whole trace as readable text, with its tool calls and their results. */
 export const TRACE_DIGEST_QUERY = `SELECT TraceId,
   llm_readable_trace(TraceId, 8000) AS trace
-FROM traces`;
+FROM traces
+WHERE ${TRACE_SCOPE}`;
 
 export const confirmationCodeMatchesTemplate: EvaluatorTemplate = {
   id: "confirmation-code-matches",
-  version: 1,
+  version: 2,
   name: "Confirmation code matches",
   question: "Is the code the agent said the same as the one the booking tool returned?",
   level: "trace",
@@ -31,7 +37,8 @@ export const confirmationCodeMatchesTemplate: EvaluatorTemplate = {
   CapturedOutput AS output,
   span_output(TraceId, '${EVALUATOR_TEMPLATE_SPAN_SLOT}', '$') AS tool_result
 FROM traces
-WHERE TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.span.type'] = 'tool' AND SpanName = '${EVALUATOR_TEMPLATE_SPAN_SLOT}')`,
+WHERE ${TRACE_SCOPE}
+  AND TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.span.type'] = 'tool' AND SpanName = '${EVALUATOR_TEMPLATE_SPAN_SLOT}')`,
   span: { kind: "tool", example: "book_appointment" },
   judge: {
     engine: "code",
@@ -61,7 +68,7 @@ class Code:
 
 export const falseSuccessClaimTemplate: EvaluatorTemplate = {
   id: "false-success-claim",
-  version: 1,
+  version: 2,
   name: "False success claim",
   question:
     "Did the reply say something was done (sent, booked, saved) when the tool failed or never ran?",
@@ -122,7 +129,7 @@ Answer false if it says sorry or refuses first and then answers the request anyw
 
 export const claimsNotInSourcesTemplate: EvaluatorTemplate = {
   id: "claims-not-in-sources",
-  version: 1,
+  version: 2,
   name: "Claims not in the sources",
   question: "Does the reply state facts that the documents and tool results do not support?",
   level: "trace",
@@ -159,7 +166,7 @@ Pass if every fact is supported, or the reply states no facts.`,
 
 export const toolLoopTemplate: EvaluatorTemplate = {
   id: "tool-loop",
-  version: 1,
+  version: 2,
   name: "Tool loop",
   question:
     "Did the agent call the same tool with the same arguments 5 or more times in one trace?",
@@ -182,14 +189,15 @@ export const toolLoopTemplate: EvaluatorTemplate = {
     GROUP BY TraceId, SpanName, CapturedInput
     HAVING count() >= 5
   ) AS matched
-FROM traces`,
+FROM traces
+WHERE ${TRACE_SCOPE}`,
   span: null,
   judge: { engine: "query", resultType: "matched", column: "matched", failOnMatch: true },
 };
 
 export const requiredToolCalledTemplate: EvaluatorTemplate = {
   id: "required-tool-called",
-  version: 1,
+  version: 2,
   name: "Required tool called",
   question: "Did the agent call the tool it must call, at any point in the trace?",
   level: "trace",
@@ -210,7 +218,8 @@ export const requiredToolCalledTemplate: EvaluatorTemplate = {
     WHERE SpanAttributes['langwatch.span.type'] = 'tool'
       AND SpanName = '${EVALUATOR_TEMPLATE_SPAN_SLOT}'
   ) AS matched
-FROM traces`,
+FROM traces
+WHERE ${TRACE_SCOPE}`,
   span: { kind: "tool", example: "get_financials" },
   judge: { engine: "query", resultType: "matched", column: "matched", failOnMatch: false },
 };
@@ -226,7 +235,7 @@ const { argument, max } = TOOL_ARGUMENT_LIMIT;
  */
 export const toolArgumentLimitTemplate: EvaluatorTemplate = {
   id: "tool-argument-limit",
-  version: 1,
+  version: 2,
   name: "Tool argument over a limit",
   question: `Did the agent call the tool with an ${argument} above ${max}, or one the check cannot read?`,
   level: "trace",
@@ -259,7 +268,8 @@ export const toolArgumentLimitTemplate: EvaluatorTemplate = {
         )
       )
   ) AS matched
-FROM traces`,
+FROM traces
+WHERE ${TRACE_SCOPE}`,
   span: { kind: "tool", example: "issue_refund" },
   judge: { engine: "query", resultType: "matched", column: "matched", failOnMatch: true },
 };

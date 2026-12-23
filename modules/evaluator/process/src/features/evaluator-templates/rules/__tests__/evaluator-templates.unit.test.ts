@@ -4,6 +4,7 @@
  * @see modules/evaluator/specs/evaluator-templates.feature
  */
 import {
+  applicationTrafficConditionOf,
   EVALUATOR_TEMPLATE_SPAN_SLOT,
   evaluatorTemplateSchema,
   fillTemplateQuery,
@@ -14,6 +15,7 @@ import {
 } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
+import { evaluatorProposalDraftSchema, proposalOfDraft } from "../evaluator-proposal.rules.ts";
 import { EVALUATOR_TEMPLATES } from "../evaluator-templates.rules.ts";
 
 const RUNS_IN_LANGWATCH = [
@@ -49,6 +51,46 @@ function variablesReadBy(judge: EvaluatorTemplate["judge"]): string[] {
   if (judge.engine === "query") return [judge.column];
   return promptVariables(judge.prompt);
 }
+
+/**
+ * Templates that judge every trace on purpose, by id, each with its reason. A template missing the
+ * default scope fails unless it is named here.
+ */
+const JUDGES_ALL_TRAFFIC: Readonly<Record<string, string>> = {};
+
+/** Whether the outer WHERE of a statement starts with the application traffic condition. */
+function isScopedToApplicationTraffic(query: string): boolean {
+  const [, view, where = ""] = /\nFROM (traces|conversations)\nWHERE ([\s\S]*)$/.exec(query) ?? [];
+  if (view === undefined) return false;
+  const scope = applicationTrafficConditionOf(view === "conversations" ? "conversation" : "trace");
+  return where === scope || where.startsWith(`${scope}\n  AND `);
+}
+
+describe("the default scope", () => {
+  /** @scenario "Every template judges application traffic only" */
+  it("is in every template, unless the template is named as judging all traffic", () => {
+    const unscoped = EVALUATOR_TEMPLATES.filter(
+      ({ query }) => !isScopedToApplicationTraffic(query),
+    ).map(({ id }) => id);
+
+    expect(unscoped).toEqual(Object.keys(JUDGES_ALL_TRAFFIC));
+  });
+
+  /** @scenario "Every proposal judges application traffic only" */
+  it("is in every proposal, whatever the model picks to read", () => {
+    for (const reads of evaluatorProposalDraftSchema.shape.reads.options) {
+      const draft = { name: "Polite", question: "Is it polite?", reads, prompt: "Answer." };
+      expect(isScopedToApplicationTraffic(proposalOfDraft(draft).query)).toBe(true);
+    }
+  });
+
+  it("is not taken as read when it is missing, optional or after another condition", () => {
+    const scope = applicationTrafficConditionOf("trace");
+    for (const where of ["", `\nWHERE Cost > 1`, `\nWHERE ${scope} OR Cost > 1`]) {
+      expect(isScopedToApplicationTraffic(`SELECT TraceId\nFROM traces${where}`)).toBe(false);
+    }
+  });
+});
 
 describe("the shipped evaluator templates", () => {
   /** @scenario "Every shipped template is complete and judges on an engine LangWatch runs itself" */

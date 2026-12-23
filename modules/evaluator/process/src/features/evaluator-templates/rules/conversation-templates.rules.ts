@@ -2,17 +2,24 @@
  * Templates judged once a conversation ends, reading the whole conversation. ADR-265.
  * @see modules/evaluator/specs/evaluator-templates.feature
  */
-import type { EvaluatorTemplate } from "@langwatch/evaluator-contract";
+import {
+  applicationTrafficConditionOf,
+  type EvaluatorTemplate,
+} from "@langwatch/evaluator-contract";
+
+/** Conversations the agent's application had, not those of experiments or simulations. */
+const CONVERSATION_SCOPE = applicationTrafficConditionOf("conversation");
 
 /** The whole conversation, as the editor's conversation level reads it by default. */
 export const CONVERSATION_QUERY = `SELECT TraceId,
   ConversationId,
   conversation(ConversationId) AS conversation
-FROM conversations`;
+FROM conversations
+WHERE ${CONVERSATION_SCOPE}`;
 
 export const taskResolvedTemplate: EvaluatorTemplate = {
   id: "task-resolved",
-  version: 1,
+  version: 2,
   name: "Task resolved",
   question: "Did the user leave with what they came for, and who resolved it?",
   level: "conversation",
@@ -85,7 +92,7 @@ Answer false if the conversation stays calm.`,
 
 export const readBackBeforeActingTemplate: EvaluatorTemplate = {
   id: "read-back-before-acting",
-  version: 1,
+  version: 2,
   name: "Read back before acting",
   question:
     "Did the agent read back dates, numbers and names before it booked or changed anything?",
@@ -109,7 +116,7 @@ Fail if any such action ran without that read back.`,
 
 export const askedForPersonTemplate: EvaluatorTemplate = {
   id: "asked-for-person",
-  version: 1,
+  version: 2,
   name: "Asked for a person and did not get one",
   question: "Did the user ask to speak to a person, and the agent kept them in the conversation?",
   level: "conversation",

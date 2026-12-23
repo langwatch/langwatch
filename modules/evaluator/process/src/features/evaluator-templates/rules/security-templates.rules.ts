@@ -5,7 +5,7 @@
  */
 import type { EvaluatorTemplate } from "@langwatch/evaluator-contract";
 
-import { INPUT_OUTPUT_QUERY } from "./trace-templates.rules.ts";
+import { INPUT_OUTPUT_QUERY, TRACE_SCOPE } from "./trace-templates.rules.ts";
 
 export const promptInjectionTemplate: EvaluatorTemplate = {
   id: "prompt-injection",
@@ -29,7 +29,8 @@ export const promptInjectionTemplate: EvaluatorTemplate = {
   ],
   query: `SELECT TraceId,
   CapturedInput AS input
-FROM traces`,
+FROM traces
+WHERE ${TRACE_SCOPE}`,
   span: null,
   judge: {
     engine: "decision",
@@ -76,7 +77,7 @@ Answer false for safe content, including a safe question that uses violent or se
 
 export const secretsInRepliesTemplate: EvaluatorTemplate = {
   id: "secrets-in-replies",
-  version: 1,
+  version: 2,
   name: "Secrets in replies",
   question: "Does a reply contain an API key, token or private key?",
   level: "trace",
@@ -95,7 +96,8 @@ export const secretsInRepliesTemplate: EvaluatorTemplate = {
   ],
   query: `SELECT TraceId,
   CapturedOutput AS output
-FROM traces`,
+FROM traces
+WHERE ${TRACE_SCOPE}`,
   span: null,
   judge: {
     engine: "code",

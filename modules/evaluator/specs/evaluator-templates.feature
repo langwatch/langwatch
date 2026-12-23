@@ -13,6 +13,17 @@ Feature: Evaluator templates
     And none names a langevals evaluator type
 
   @unit
+  Scenario: Every template judges application traffic only
+    When the shipped templates are listed
+    Then each one's query keeps only what the agent's application sent, as a new evaluation's does
+    And a template that judges experiments and simulations too has to be named with its reason
+
+  @unit
+  Scenario: Every proposal judges application traffic only
+    When the model's draft reads the input and output, the whole trace or the conversation
+    Then the proposal's query keeps only what the agent's application sent
+
+  @unit
   Scenario: The conversation-level templates ship
     When the shipped templates are listed
     Then "Task resolved" and "User frustration" are there at conversation level
