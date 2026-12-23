@@ -84,8 +84,13 @@ describe.skipIf(!liveStoresConfigured)(
       }
     }
 
-    const runIdsOf = async ({ projectId }: Person): Promise<string[]> =>
-      (await topics().getClusteringRunHistory({ projectId })).map((run) => run.runId);
+    const SUSPENDED = "organization_suspended";
+    const historyOf = ({ projectId }: Person) => topics().getClusteringRunHistory({ projectId });
+    /** The runs that were let through, leaving out the ones ended as skipped for a suspension. */
+    const runIdsOf = async (person: Person): Promise<string[]> =>
+      (await historyOf(person))
+        .filter((run) => run.skippedReason !== SUSPENDED)
+        .map((run) => run.runId);
 
     /** Waits for the project's nth run intent to leave the outbox: its wake was handled. */
     async function wakeHandled({ projectId }: Person, nth: number): Promise<void> {
@@ -134,6 +139,11 @@ describe.skipIf(!liveStoresConfigured)(
         await wakeHandled(ravi, 1);
         await vi.waitFor(async () => expect(await runIdsOf(ravi)).toHaveLength(1), POLL);
 
+        await vi.waitFor(
+          async () =>
+            expect((await historyOf(sam)).map((run) => run.skippedReason)).toEqual([SUSPENDED]),
+          POLL,
+        );
         expect(await runIdsOf(sam)).toEqual([]);
       });
     });
