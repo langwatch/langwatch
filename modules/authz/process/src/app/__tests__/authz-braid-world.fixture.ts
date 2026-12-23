@@ -35,7 +35,6 @@ import { MemoryAuthzOrganizationPolicyRepository } from "../../repositories/memo
 import { MemoryAuthzPlatformGrantRepository } from "../../repositories/memory/memory.authz-platform-grant.repository.ts";
 import { MemoryAuthzReadRepository } from "../../repositories/memory/memory.authz-read.repository.ts";
 import { MemoryAuthzRevocationRepository } from "../../repositories/memory/memory.authz-revocation.repository.ts";
-import { MemoryAuthzRoleWriteRepository } from "../../repositories/memory/memory.authz-role-write.repository.ts";
 import { MemoryAuthzUserStandingRepository } from "../../repositories/memory/memory.authz-user-standing.repository.ts";
 import {
   MemoryAuthzCutoverRepository,
@@ -83,7 +82,6 @@ export function repositoriesOver(memory: AuthzMemoryStore): AuthzRepositories {
     billingGrants: MemoryAuthzBillingGrantRepository.create({ memory }),
     braidLocks: MemoryAuthzBraidLockRepository.create(),
     braidWrites: MemoryAuthzBraidWriteRepository.create(),
-    roleWrites: MemoryAuthzRoleWriteRepository.create(),
     lookRecords: MemoryAuthzLookRecordRepository.create({ memory }),
     organizationPolicies: MemoryAuthzOrganizationPolicyRepository.create(),
   };

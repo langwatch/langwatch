@@ -440,20 +440,19 @@ export function offeredAreas({ withheld = [] }: { withheld?: readonly OfferedRes
 }
 
 /**
- * Looking inside personal projects is offered while overseer access is on (ADR-272), and on a role
- * that already carries it, so it can be taken away.
+ * Looking inside personal projects is set when a role is created (ADR-272): a new role is offered
+ * it while overseer access is on, and a stored one shows it only if it carries it.
  */
 export function withheldResources({
   arePersonalProjectsOpen,
   stored,
 }: {
   arePersonalProjectsOpen: boolean;
-  /** What the role being edited held when it was opened. */
-  stored: readonly string[];
+  /** What the role being edited held when it was opened; undefined for a new role. */
+  stored: readonly string[] | undefined;
 }): readonly OfferedResource[] {
-  return arePersonalProjectsOpen || stored.includes(PERSONAL_PROJECTS_VIEW_PERMISSION)
-    ? []
-    : ["personalProjects"];
+  const isShown = stored?.includes(PERSONAL_PROJECTS_VIEW_PERMISSION) ?? arePersonalProjectsOpen;
+  return isShown ? [] : ["personalProjects"];
 }
 
 /** How much of a resource a role holds: the picker's three answers, or custom actions. */

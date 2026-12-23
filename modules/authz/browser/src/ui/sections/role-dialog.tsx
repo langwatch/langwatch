@@ -205,7 +205,7 @@ function RoleFormBody({
   );
   const arePersonalProjectsOpen = viewing.data?.isOpen ?? false;
   const withheld = useMemo(
-    () => withheldResources({ arePersonalProjectsOpen, stored: editing?.permissions ?? [] }),
+    () => withheldResources({ arePersonalProjectsOpen, stored: editing?.permissions }),
     [arePersonalProjectsOpen, editing],
   );
 

@@ -126,9 +126,7 @@ function postgresRows(databaseUrl: string): Rows {
   const prisma = new PrismaClient({
     adapter: PrismaDriverAdapterService.create().createOwnedAdapter(databaseUrl),
   });
-  const { epoch, lineageEpochs, roleWrites, sessionVersions } = repositoriesOver(
-    AuthzMemoryStore.create(),
-  );
+  const { epoch, lineageEpochs, sessionVersions } = repositoriesOver(AuthzMemoryStore.create());
   const organizationIds: string[] = [];
   const userIds: string[] = [];
   return {
@@ -136,7 +134,6 @@ function postgresRows(databaseUrl: string): Rows {
       ...PostgresAuthzRepositories.create({ prisma }),
       epoch,
       lineageEpochs,
-      roleWrites,
       sessionVersions,
     },
     organization: async ({ id }) => {

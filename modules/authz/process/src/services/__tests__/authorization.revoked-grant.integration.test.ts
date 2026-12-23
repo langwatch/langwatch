@@ -27,7 +27,6 @@ import { AuthzCollectorService } from "../authz-collector.service.ts";
 import { AuthzGrantsCommandDispatcher } from "../authz-grants-command-dispatcher.service.ts";
 import { NO_PERSONAL_PROJECTS } from "../authz-personal-projects.service.ts";
 import { AuthzService } from "../authz.service.ts";
-import { roleWritesOver } from "./support/role-writes.stub.ts";
 
 const DB_URL = process.env.DATABASE_URL ?? process.env.LANGWATCH_TEST_DATABASE_URL;
 
@@ -177,7 +176,6 @@ describe.skipIf(!DB_URL)("given an aggregate project with one member and an admi
       epoch: new StubAuthzEpoch(),
       revocation: PrismaAuthzRevocationRepository.create({ database: prisma }),
       membershipStamps: PrismaAuthzMembershipStampRepository.create({ database: prisma }),
-      roleWrites: roleWritesOver(),
     }).revokeSharedProjectGrants({
       organizationId,
       readerProjectId: aggregateId,

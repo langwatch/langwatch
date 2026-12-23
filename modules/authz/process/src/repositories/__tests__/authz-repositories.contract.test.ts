@@ -33,7 +33,6 @@ import { MemoryAuthzOrganizationPolicyRepository } from "../memory/memory.authz-
 import { MemoryAuthzPlatformGrantRepository } from "../memory/memory.authz-platform-grant.repository.ts";
 import { MemoryAuthzReadRepository } from "../memory/memory.authz-read.repository.ts";
 import { MemoryAuthzRevocationRepository } from "../memory/memory.authz-revocation.repository.ts";
-import { MemoryAuthzRoleWriteRepository } from "../memory/memory.authz-role-write.repository.ts";
 import { MemoryAuthzUserStandingRepository } from "../memory/memory.authz-user-standing.repository.ts";
 import {
   MemoryAuthzCutoverRepository,
@@ -77,7 +76,6 @@ const backends: readonly Backend[] = [
         ledgerReads: MemoryAuthzLedgerReadRepository.create({ memory }),
         braidLocks: MemoryAuthzBraidLockRepository.create(),
         braidWrites: MemoryAuthzBraidWriteRepository.create(),
-        roleWrites: MemoryAuthzRoleWriteRepository.create(),
         lookRecords: MemoryAuthzLookRecordRepository.create({ memory }),
         organizationPolicies: MemoryAuthzOrganizationPolicyRepository.create(),
       };

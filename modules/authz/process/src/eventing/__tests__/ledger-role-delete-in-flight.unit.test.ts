@@ -13,7 +13,6 @@ import { MemoryAuthzLedgerReadRepository } from "../../repositories/memory/memor
 import { MemoryAuthzMembershipStampRepository } from "../../repositories/memory/memory.authz-membership-stamp.repository.ts";
 import { MemoryAuthzRevocationRepository } from "../../repositories/memory/memory.authz-revocation.repository.ts";
 import { MemoryAuthzEpochRepository } from "../../repositories/memory/memory.authz.repositories.ts";
-import { roleWritesOver } from "../../services/__tests__/support/role-writes.stub.ts";
 import {
   AuthzGrantsCommandDispatcher,
   type AuthzGrantsCommandSenders,
@@ -70,7 +69,6 @@ function ledgerOver(kind: "custom" | "system_api_key") {
     epoch: MemoryAuthzEpochRepository.create({ memory }),
     revocation: MemoryAuthzRevocationRepository.create({ memory }),
     membershipStamps: MemoryAuthzMembershipStampRepository.create({ memory }),
-    roleWrites: roleWritesOver(memory),
     poll: { intervalMs: 1, timeoutMs: 5 },
   });
   return { memory, dispatcher, ledger };

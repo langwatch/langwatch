@@ -23,7 +23,6 @@ import { MemoryAuthzOrganizationPolicyRepository } from "./memory.authz-organiza
 import { MemoryAuthzPlatformGrantRepository } from "./memory.authz-platform-grant.repository.ts";
 import { MemoryAuthzReadRepository } from "./memory.authz-read.repository.ts";
 import { MemoryAuthzRevocationRepository } from "./memory.authz-revocation.repository.ts";
-import { MemoryAuthzRoleWriteRepository } from "./memory.authz-role-write.repository.ts";
 import { MemoryAuthzUserStandingRepository } from "./memory.authz-user-standing.repository.ts";
 
 export class MemoryAuthzRepositories {
@@ -60,7 +59,6 @@ export function memoryAuthzRepositoriesOver({
     ledgerReads: MemoryAuthzLedgerReadRepository.create({ memory }),
     braidLocks: MemoryAuthzBraidLockRepository.create(),
     braidWrites: MemoryAuthzBraidWriteRepository.create(),
-    roleWrites: MemoryAuthzRoleWriteRepository.create(),
     lookRecords: MemoryAuthzLookRecordRepository.create({ memory }),
     organizationPolicies: MemoryAuthzOrganizationPolicyRepository.create(),
   };

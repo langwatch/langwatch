@@ -83,16 +83,10 @@ offboarding, erasure requests.
    its own: a person with `organization:manage`, signed in as themselves, with overseer access on. A
    request says who gives it in person, and one that says nothing is refused. Anyone with
    `organization:manage`, keys and the directory included, can take it away, also once overseer
-   access is off. Editing a role that somebody holds never adds or removes it. Giving and
-   taking each write an audit row: `personal_project.right_given` and `personal_project.right_taken`.
-
-   Giving a custom role, to anybody at any scope, and editing one take turns under one lock per role.
-   A command waits in a queue before its event is in the log, so each gift, and each edit that moves
-   the right, is recorded in Redis before it is sent, beside that queue, and until it is seen to
-   land. An edit that would move the right is refused while a gift of the role is on record, and a
-   gift while such an edit is. A record that never lands counts at any age: the right then goes into
-   a new role instead. An old binding the legacy import has not stated yet counts as a holder.
-
+   access is off. Editing a role never adds or removes it: a role carries it from its creation or
+   never. Giving a role and editing one then need no lock, no wait, and leave no stuck state. Giving
+   and taking each write an audit row: `personal_project.right_given` and
+   `personal_project.right_taken`.
 4. **An admin works from outside, and changes none of its settings.** These permissions keep working
    on somebody else's personal project, with overseer access on or off: `team:view`, `team:manage`,
    `auditLog:view`, `virtualKeys:view`, `virtualKeys:viewOtherPersonal`, `virtualKeys:rotate`,

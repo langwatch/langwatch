@@ -7,14 +7,4 @@ export abstract class AuthzBraidLockRepository {
     readerProjectId: string;
     write: () => Promise<T>;
   }): Promise<T>;
-
-  /**
-   * Held by whoever gives these custom roles, to anybody at any scope, and by whoever edits one:
-   * whether a role carries the right to look inside personal projects, and who holds it, is then
-   * one decision (ADR-272).
-   */
-  abstract withRoleLocks<T>(input: {
-    roleIds: readonly string[];
-    write: () => Promise<T>;
-  }): Promise<T>;
 }

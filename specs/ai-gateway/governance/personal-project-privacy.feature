@@ -273,7 +273,7 @@ Feature: A personal project is private to its owner
     @unit
     Scenario: PP28b An admin writes a role with the right only in an opened organisation
       Given Adam does not hold the right
-      When "Acme" is opened and he creates a role with it, or adds it to a role nobody holds
+      When "Acme" is opened and he creates a role with it
       Then the role is written
       When "Acme" is not opened, or a key or staff signed in as him ask
       Then nothing is written
@@ -298,35 +298,19 @@ Feature: A personal project is private to its owner
       Then he is refused, and nothing is written
       And for a group or a key he is told that only a person can have it, opened or not
 
-    @unit
-    Scenario: PP28f Editing a role somebody holds never gives or takes the right
-      Given a role somebody holds
-      When Adam adds the right to it, or takes the right out of it
-      Then he is told the role is in use, and it is unchanged
-      And he can still rename it
+    @unit @integration
+    Scenario: PP28f Editing a role never adds or removes the right
+      Given a role that is stored, whether somebody holds it or not
+      When Adam or a key adds the right to it, or takes the right out of it
+      Then it is refused, and the role is unchanged
+      But it can be renamed, and its other permissions changed
 
     @unit
-    Scenario: PP28j A role on its way to somebody counts as held
-      Given a role was given to Vera, and that has not taken effect yet, or it cannot be read whether it has
-      When Adam adds the right to the role, or takes the right out of it
-      Then he is refused, and the role is unchanged
-      When it has taken effect, and is taken away from Vera again
-      Then he can
-
-    @unit
-    Scenario: PP28k Giving a role and changing it never cross
-      Given a role nobody has
-      When it is given, to anybody and through any door, at the moment Adam adds the right to it
-      Then one is done before the other starts
-      And whoever gives it is asked for the right it holds by then
-
-    @unit
-    Scenario: PP28l A role whose change is on its way is not given yet
-      Given Adam added the right to a role, or took it out, and that has not taken effect yet
-      When the role is given to Vera
-      Then it is refused, and nothing is sent
-      When the change has taken effect
-      Then the role can be given
+    Scenario: PP28j The import never adds or removes the right on a role it stated before
+      Given a stored role, and an old row of it that differs in the right and in other permissions
+      When the import states the role again
+      Then the role keeps the right, or stays without it, and takes the rest from the old row
+      And the import can finish
 
     @unit
     Scenario: PP28g A key is never saved with the right
@@ -344,14 +328,19 @@ Feature: A personal project is private to its owner
       When a role with it is refused because "Acme" is not opened
       Then they read that an admin can request overseer access in Settings, and no permission's name
       And whatever else they lack is still named
-      When a change is refused because the role is in use
+      When a role is not deleted because it is in use
       Then they read how many times it is assigned, and to take it away first
+      When an edit would add or remove the right
+      Then they read that it is set when a role is created, and to create a new role to change it
+      And that removing the role from somebody takes the right from them
 
-    @integration
+    @unit @integration
     Scenario: PP29 The right can always be taken away
-      Given Vera holds the right, and "Acme" is opened or closed again
-      When Adam, staff signed in as him, an organisation key or the directory sync takes it away
+      Given Vera has a role with the right, and "Acme" is opened or closed again
+      When Adam, staff signed in as him, a key or the directory sync removes that role from Vera
       Then Vera may no longer look
+      When Adam or an organisation key deletes a role with the right that nobody holds
+      Then the role is gone
 
     @unit
     Scenario: PP29b Once the right is taken away, it stops within 30 seconds
@@ -374,11 +363,10 @@ Feature: A personal project is private to its owner
       Then only the grant's own two rows are written
 
     @unit
-    Scenario: PP30e A role changed in the same moment hides no row
-      Given a role changed in the very millisecond it was given to Vera, or taken from her
-      When it held the right either before that change or after it
-      Then the giving or the taking writes its row
-      And a change a millisecond later adds none
+    Scenario: PP30e The clocks of two servers hide no row
+      Given a role stamped a few milliseconds after the grant that names it, by another server
+      When it is given to Vera, taken from her, or swapped for or with a role without the right
+      Then that writes its row
 
     @unit @integration
     Scenario: PP30c The audit log names whose right it was, and every project of a look
@@ -399,6 +387,7 @@ Feature: A personal project is private to its owner
       Given Adam writes a role
       When "Acme" is not opened, or that cannot be read
       Then the editor does not offer the right, but shows it on a role that already has it
+      And a role made without it is never offered it
       When "Acme" is opened
       Then it offers one switch, which says that looks are recorded in the audit log
       And exactly one of "None" and "Read" is marked as chosen, on a role that has it too

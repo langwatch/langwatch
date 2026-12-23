@@ -14,7 +14,6 @@ import {
   AuthzLedgerReadRepository,
   type LedgerDirectoryGrantRow,
   type LedgerGrantIdentity,
-  type LedgerHead,
   type LedgerBraidRow,
   type LedgerRoleDefinition,
   type LedgerStoredGrant,
@@ -278,63 +277,6 @@ export class PrismaAuthzLedgerReadRepository extends AuthzLedgerReadRepository {
       select: { id: true },
     });
     return rows.map((row) => row.id);
-  }
-
-  async findGrantHeads({
-    organizationId,
-    grantIds,
-  }: {
-    organizationId: string;
-    grantIds: readonly string[];
-  }): Promise<(LedgerHead & { roleKey: string | null })[]> {
-    if (grantIds.length === 0) return [];
-    // Not `liveGrants`: a revoked grant's head says its write landed.
-    const rows = await this.prisma.grant.findMany({
-      where: { organizationId, id: { in: [...grantIds] } },
-      select: { id: true, roleKey: true, occurredAt: true, revokedAt: true },
-    });
-    return rows.map(({ id, roleKey, occurredAt, revokedAt }) => ({
-      id,
-      roleKey,
-      occurredAt: fromDate(occurredAt),
-      isEnded: revokedAt !== null,
-    }));
-  }
-
-  async findRoleHeads({
-    organizationId,
-    roleIds,
-  }: {
-    organizationId: string;
-    roleIds: readonly string[];
-  }): Promise<(LedgerHead & { kind: string })[]> {
-    if (roleIds.length === 0) return [];
-    const rows = await this.prisma.role.findMany({
-      where: { organizationId, id: { in: [...roleIds] } },
-      select: { id: true, kind: true, occurredAt: true, deletedAt: true },
-    });
-    return rows.map(({ id, kind, occurredAt, deletedAt }) => ({
-      id,
-      kind,
-      occurredAt: fromDate(occurredAt),
-      isEnded: deletedAt !== null,
-    }));
-  }
-
-  async findUnimportedBindingIds({
-    organizationId,
-    customRoleId,
-  }: {
-    organizationId: string;
-    customRoleId: string;
-  }): Promise<string[]> {
-    const rows = await this.prisma.roleBinding.findMany({
-      where: { organizationId, customRoleId },
-      select: { id: true },
-    });
-    const grantIds = rows.map(({ id }) => id);
-    const stored = new Set(await this.findStoredGrantIds({ organizationId, grantIds }));
-    return grantIds.filter((id) => !stored.has(id));
   }
 
   async findStoredGrant({

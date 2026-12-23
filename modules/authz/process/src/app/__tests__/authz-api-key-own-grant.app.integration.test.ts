@@ -24,7 +24,6 @@ import {
 import { EventingAuthzLedgerAdapter } from "../../eventing/authz-grant.store.ts";
 import { AuthzMemoryStore } from "../../repositories/memory/authz-memory.store.ts";
 import { MemoryAuthzLedgerReadRepository } from "../../repositories/memory/memory.authz-ledger-read.repository.ts";
-import { roleWritesOver } from "../../services/__tests__/support/role-writes.stub.ts";
 import { AuthzCommandDispatcherService } from "../../services/authz-grants-command-dispatcher.service.ts";
 import { AuthzModule, type AuthzSetup } from "../authz.app.ts";
 import { repositoriesOver } from "./authz-braid-world.fixture.ts";
@@ -122,7 +121,6 @@ function world({ lagging = false }: { lagging?: boolean } = {}) {
     epoch: repositories.epoch,
     revocation: repositories.revocation,
     membershipStamps: repositories.membershipStamps,
-    roleWrites: roleWritesOver(memory),
     poll: { intervalMs: 1, timeoutMs: 25 },
   });
 

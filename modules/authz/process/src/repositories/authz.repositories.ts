@@ -17,11 +17,10 @@ import type { AuthzOrganizationPolicyRepository } from "./authz-organization-pol
 import type { AuthzPlatformGrantRepository } from "./authz-platform-grant.repository.ts";
 import type { AuthzReadRepository } from "./authz-read.repository.ts";
 import type { AuthzRevocationRepository } from "./authz-revocation.repository.ts";
-import type { AuthzRoleWriteRepository } from "./authz-role-write.repository.ts";
 import type { AuthzSessionVersionRepository } from "./authz-session-version.repository.ts";
 import type { AuthzUserStandingRepository } from "./authz-user-standing.repository.ts";
 
-/** The stores the authz module selects at boot: Postgres facts, Redis counters and role writes. */
+/** The rows the authz module selects at boot: Postgres facts, and the three Redis counters. */
 export interface AuthzRepositories {
   readonly bindings: AuthzManagedGrantRepository;
   readonly cutover: AuthzCutoverRepository;
@@ -48,8 +47,6 @@ export interface AuthzRepositories {
   readonly braidLocks: AuthzBraidLockRepository;
   /** The braid writes sent into a reader, by command id (ADR-201 §1). */
   readonly braidWrites: AuthzBraidWriteRepository;
-  /** The gifts and edits of a custom role that have not landed yet (ADR-272). */
-  readonly roleWrites: AuthzRoleWriteRepository;
   /** The audit rows of looks inside personal projects, one per window (ADR-272). */
   readonly lookRecords: AuthzLookRecordRepository;
   /** An organisation's settings, read into its snapshot (ADR-201 §2). */

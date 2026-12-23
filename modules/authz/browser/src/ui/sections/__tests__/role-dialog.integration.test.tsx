@@ -386,15 +386,16 @@ describe("given the right to look inside personal projects", () => {
     });
 
     /** @scenario PP31 The role editor offers the right only where it can be given */
-    it("shows it on a role that already has it, so it can be taken out", async () => {
+    it("shows it on a role that already has it, and keeps it on a save", async () => {
       state.viewing = { isOpen: false };
-      renderDialog(holding(["traces:view", "personalProjects:view"]));
+      const permissions = ["traces:view", "personalProjects:view"];
+      renderDialog(holding(permissions));
 
-      await setLevel({ resource: "personalProjects", area: "Organization", level: "None" });
+      await openArea("Organization");
       expect(screen.getByTestId(LINE)).toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Save role" }));
 
-      expect(state.updated).toEqual([expect.objectContaining({ permissions: ["traces:view"] })]);
+      expect(state.updated).toEqual([expect.objectContaining({ permissions })]);
     });
   });
 
@@ -411,6 +412,16 @@ describe("given the right to look inside personal projects", () => {
 
       await setLevel({ resource: "personalProjects", area: "Organization", level: "None" });
       await waitFor(() => expect(chosen()).toEqual(["none"]));
+    });
+
+    /** @scenario PP31 The role editor offers the right only where it can be given */
+    it("does not offer it on a role made without it", async () => {
+      state.viewing = { isOpen: true };
+      renderDialog(holding(["traces:view"]));
+
+      await openArea("Organization");
+      expect(screen.getByTestId("access-level-project")).toBeInTheDocument();
+      expect(screen.queryByTestId(LINE)).toBeNull();
     });
 
     /** @scenario PP31 The role editor offers the right only where it can be given */

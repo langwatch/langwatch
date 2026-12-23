@@ -22,7 +22,7 @@ import { PrismaAuthzUserStandingRepository } from "./prisma.authz-user-standing.
 
 type AuthzPostgresRepositories = Omit<
   AuthzRepositories,
-  "epoch" | "lineageEpochs" | "roleWrites" | "sessionVersions"
+  "epoch" | "lineageEpochs" | "sessionVersions"
 >;
 
 /**
