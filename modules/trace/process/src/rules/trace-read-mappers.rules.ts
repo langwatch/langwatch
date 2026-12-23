@@ -398,7 +398,7 @@ export type V2Protections = {
  * Strip system/tool turns from surviving input/output to match policy
  * visibility. Returns roles to remove and whether to drop tool_calls.
  */
-function turnsHiddenForViewer(protections: V2Protections): {
+export function turnsHiddenForViewer(protections: V2Protections): {
   roles: Set<string>;
   stripToolCalls: boolean;
 } {

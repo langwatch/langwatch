@@ -123,7 +123,7 @@ const STRUCTURAL_KEYS: ReadonlySet<string> = new Set(["role", "type"]);
  * whole word: as a bare substring, a short word the content also used ("user") blanks unrelated
  * values that merely contain it ("user_selected").
  */
-const MIN_CONTAINED_REDACTION_LENGTH = 8;
+export const MIN_CONTAINED_REDACTION_LENGTH = 8;
 
 /**
  * Scripts whose words are cut by spaces and punctuation alone. Elsewhere (Han, kana, Thai, Hangul
@@ -195,11 +195,7 @@ interface RedactionMatchers {
 
 const matchersByRedactions = new WeakMap<Set<string>, RedactionMatchers>();
 
-/** The redaction set split by how each string is matched, compiled once per set. */
-function matchersFor(redactions: Set<string>): RedactionMatchers {
-  const cached = matchersByRedactions.get(redactions);
-  if (cached) return cached;
-
+function compileMatchers(redactions: Iterable<string>): RedactionMatchers {
   const matchers: RedactionMatchers = { long: [], short: [] };
   for (const redaction of redactions) {
     // Only a short string in a word-boundary script is matched as a whole word.
@@ -213,9 +209,37 @@ function matchersFor(redactions: Set<string>): RedactionMatchers {
     const escaped = redaction.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     matchers.short.push(new RegExp(`(?<!${WORD_CHAR})${escaped}(?!${WORD_CHAR})`, "u"));
   }
+
+  return matchers;
+}
+
+/** The redaction set split by how each string is matched, compiled once per set. */
+function matchersFor(redactions: Set<string>): RedactionMatchers {
+  const cached = matchersByRedactions.get(redactions);
+  if (cached) return cached;
+
+  const matchers = compileMatchers(redactions);
   matchersByRedactions.set(redactions, matchers);
 
   return matchers;
+}
+
+/**
+ * A redaction set where a `quoted` string redacts any value that carries it, and an `exact` one
+ * only a value equal to it: a word such as "ok" says nothing about where the text came from.
+ */
+export function createRedactions({
+  quoted,
+  exact,
+}: {
+  quoted: Iterable<string>;
+  exact: Iterable<string>;
+}): Set<string> {
+  const quotedStrings = new Set(quoted);
+  const redactions = new Set([...quotedStrings, ...exact]);
+  matchersByRedactions.set(redactions, compileMatchers(quotedStrings));
+
+  return redactions;
 }
 
 /**
@@ -232,33 +256,37 @@ function carriesRedaction(value: string, redactions: Set<string>): boolean {
   );
 }
 
-/**
- * A string value, redacted: parsed as JSON or Python repr so nested strings are
- * reached individually, and replaced wholesale when it merely contains a secret.
- */
-function redactString(value: string, redactions: Set<string>): string {
+/** The object, array or string a value encodes as JSON or as a Python repr, if it does. */
+function parseEncodedValue(value: string): unknown {
   try {
     const json = JSON.parse(value) as unknown;
 
-    return JSON.stringify(redactObject(json, redactions));
+    return typeof json === "string" || typeof json === "object" ? (json ?? undefined) : undefined;
   } catch {
-    return redactUnparsedString(value, redactions);
+    // Try parsing as Python repr
+  }
+  try {
+    const parsed: unknown = parsePythonInsideJson({ value }).value;
+
+    return typeof parsed === "object" && parsed !== null ? parsed : undefined;
+  } catch {
+    return undefined;
   }
 }
 
-/** A string that is not JSON: redacted as a Python repr when it is one, else wholesale. */
-function redactUnparsedString(value: string, redactions: Set<string>): string {
-  try {
-    const parsed = parsePythonInsideJson({ value });
-    const isObject = typeof parsed.value === "object" && parsed.value !== null;
-    if (isObject) {
-      return JSON.stringify(redactObject(parsed.value, redactions));
-    }
-  } catch {
-    // Not valid Python repr either
+/**
+ * A string value, redacted: nested strings are reached individually, a plain string is replaced
+ * wholesale. Text that carries nothing hidden is answered as stored, not respaced by re-encoding.
+ */
+function redactString(value: string, redactions: Set<string>): string {
+  const isCarrier = carriesRedaction(value, redactions);
+  const parsed = parseEncodedValue(value);
+  if (parsed === undefined) {
+    return isCarrier ? "[REDACTED]" : value;
   }
+  const redacted = JSON.stringify(redactObject(parsed, redactions));
 
-  return carriesRedaction(value, redactions) ? "[REDACTED]" : value;
+  return !isCarrier && redacted === JSON.stringify(parsed) ? value : redacted;
 }
 
 /** Redacts sensitive values from an object. */
@@ -277,7 +305,10 @@ export const redactObject = <T>(object: T, redactions: Set<string>): T => {
 
   if (typeof object === "object" && object !== null) {
     return Object.fromEntries(
-      Object.entries(object).map(([key, value]) => [key, redactObject(value, redactions)]),
+      Object.entries(object).map(([key, value]) => [
+        key,
+        isStructuralValue(key, value) ? value : redactObject(value, redactions),
+      ]),
     ) as T;
   }
 
