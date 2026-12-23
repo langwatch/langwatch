@@ -139,6 +139,15 @@ describe("resultOf", () => {
     });
   });
 
+  describe("given traces judged without a verdict, a score or a label", () => {
+    /** @scenario Traces judged without a verdict are not read as skipped or waiting */
+    it("says there is no verdict or score, also when others were skipped", () => {
+      const result = resultOf({ metric: null, totals: totals({ runs: 3, skipped: 2 }) });
+
+      expect(result).toMatchObject({ headline: "No verdict or score", waiting: false });
+    });
+  });
+
   describe("given nothing judged", () => {
     it("waits for traces", () => {
       expect(resultOf({ metric: null, totals: totals() }).text).toBe("Waiting for traces");

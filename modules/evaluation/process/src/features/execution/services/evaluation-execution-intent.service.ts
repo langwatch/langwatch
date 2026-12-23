@@ -173,7 +173,7 @@ export interface ExecuteEvaluationCommandDeps {
   /** Whether a trace-level match plan decides instead of the preconditions (ADR-239). */
   queryMatch?: Pick<
     EvaluationQueryMatchService,
-    "decide" | "samplesByConversation" | "microbatchFlagFor"
+    "decide" | "samplesByConversation" | "microbatchFlagFor" | "withTraceContent"
   >;
   /** Asked before a judge call, for the monitor's daily cap and the budgets over it (ADR-275). */
   budgets?: Pick<OnlineEvaluationBudgetService, "check">;
