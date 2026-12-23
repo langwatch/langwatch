@@ -72,8 +72,30 @@ const issuesOf = (
   return evaluator?.engine.kind === "query" ? (description.deterministicIssues ?? []) : [];
 };
 
-const perDay = ({ perDay: count, isAtLeast }: { perDay: number; isAtLeast: boolean }): string =>
-  `${isAtLeast ? "at least " : "about "}${Math.round(count).toLocaleString("en-GB")} a day`;
+/** A daily rate, or the count over the window when it comes to less than one a day. */
+const rate = (figure: { perDay: number; isAtLeast: boolean }, days: number): string => {
+  if (figure.perDay < 1 && !figure.isAtLeast) {
+    const count = Math.round(figure.perDay * days);
+    return `${count === 0 ? "none" : `about ${count}`} in ${days} days`;
+  }
+  const count = Math.round(figure.perDay).toLocaleString("en-GB");
+  return `${figure.isAtLeast ? "at least" : "about"} ${count} a day`;
+};
+
+const printEstimate = (estimate: CheckedEstimate, item: string): void => {
+  const { window, traces, matched, calls, costPerDayUsd } = estimate;
+  console.log(
+    `  ${chalk.gray(`${item} matched:`)} ${rate(matched, window.days)}, counted over the last ${window.days} days`,
+  );
+  console.log(`  ${chalk.gray("Traces in the project:")} ${rate(traces, window.days)}`);
+  if (!calls) return;
+  console.log(`  ${chalk.gray("Judged:")}    ${rate(calls, window.days)}`);
+  const cost =
+    typeof costPerDayUsd === "number"
+      ? `about ${costPerDayUsd.toFixed(2)} USD a day`
+      : "unknown, as the evaluator's model has no price in LangWatch";
+  console.log(`  ${chalk.gray("Cost:")}      ${cost}`);
+};
 
 const printCheck = (check: MonitorQueryCheck): void => {
   const item = isConversationLevel(check.level) ? "Conversations" : "Traces";
@@ -88,17 +110,7 @@ const printCheck = (check: MonitorQueryCheck): void => {
       `  ${chalk.yellow("Missing:")}   the evaluator reads ${missing}. Select ${check.missingVariables.length === 1 ? "it" : "them"} AS that name`,
     );
   }
-  if (check.estimate) {
-    const { window, traces, matched, calls, costPerDayUsd } = check.estimate;
-    console.log(`  ${chalk.gray(`${item} matched:`)} ${perDay(matched)}`);
-    console.log(
-      `  ${chalk.gray("Out of:")}    ${perDay(traces)}, over the last ${window.days} days`,
-    );
-    if (calls) console.log(`  ${chalk.gray("Judged:")}    ${perDay(calls)}`);
-    if (typeof costPerDayUsd === "number") {
-      console.log(`  ${chalk.gray("Cost:")}      about ${costPerDayUsd.toFixed(2)} USD a day`);
-    }
-  }
+  if (check.estimate) printEstimate(check.estimate, item);
   console.log();
 };
 

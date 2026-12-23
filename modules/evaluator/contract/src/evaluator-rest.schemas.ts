@@ -7,6 +7,7 @@ import {
   judgeFailOnSchema,
   QUERY_EVALUATOR_TYPE,
   queryEvaluatorSettingsSchema,
+  storedEvaluatorEngineSchema,
 } from "./evaluator-engine.ts";
 import {
   evaluatorLabelSchema,
@@ -37,6 +38,12 @@ const evaluatorWireSchemaDefinition = z.object({
   outputFields: z.array(evaluatorWireFieldSchema),
   workflowName: z.string().optional(),
   workflowIcon: z.string().optional(),
+  failOn: z
+    .array(z.string())
+    .nullable()
+    .describe(
+      "The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.",
+    ),
   version: z
     .number()
     .int()
@@ -101,6 +108,7 @@ const apiResponseEvaluatorSchemaDefinition = z.object({
   outputFields: z.array(evaluatorWireFieldSchema),
   workflowName: z.string().optional(),
   workflowIcon: z.string().optional(),
+  engine: storedEvaluatorEngineSchema.default(null),
   version: z.number().int().positive().nullable().default(null),
   labels: z
     .array(z.object({ label: z.string(), version: z.number().int().positive() }))

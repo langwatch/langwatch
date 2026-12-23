@@ -39,6 +39,8 @@ class PostApiEvaluatorsResponse200:
         updated_at (datetime.datetime):
         fields (list[PostApiEvaluatorsResponse200FieldsItem]):
         output_fields (list[PostApiEvaluatorsResponse200OutputFieldsItem]):
+        fail_on (list[str] | None): The answers of an LLM judge that count as a fail. Null when none are saved, or the
+            evaluator is not an LLM judge.
         version (int | None): The version this response shows: the latest, unless a label or a version was asked for.
         labels (list[PostApiEvaluatorsResponse200LabelsItem]): The deploy labels the evaluator carries, such as
             production, and the version each points at.
@@ -63,6 +65,7 @@ class PostApiEvaluatorsResponse200:
     updated_at: datetime.datetime
     fields: list[PostApiEvaluatorsResponse200FieldsItem]
     output_fields: list[PostApiEvaluatorsResponse200OutputFieldsItem]
+    fail_on: list[str] | None
     version: int | None
     labels: list[PostApiEvaluatorsResponse200LabelsItem]
     created_by: None | PostApiEvaluatorsResponse200CreatedByType0
@@ -117,6 +120,13 @@ class PostApiEvaluatorsResponse200:
             output_fields_item = output_fields_item_data.to_dict()
             output_fields.append(output_fields_item)
 
+        fail_on: list[str] | None
+        if isinstance(self.fail_on, list):
+            fail_on = self.fail_on
+
+        else:
+            fail_on = self.fail_on
+
         version: int | None
         version = self.version
 
@@ -159,6 +169,7 @@ class PostApiEvaluatorsResponse200:
                 "updatedAt": updated_at,
                 "fields": fields,
                 "outputFields": output_fields,
+                "failOn": fail_on,
                 "version": version,
                 "labels": labels,
                 "createdBy": created_by,
@@ -251,6 +262,21 @@ class PostApiEvaluatorsResponse200:
 
             output_fields.append(output_fields_item)
 
+        def _parse_fail_on(data: object) -> list[str] | None:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, list):
+                    raise TypeError()
+                fail_on_type_0 = cast(list[str], data)
+
+                return fail_on_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(list[str] | None, data)
+
+        fail_on = _parse_fail_on(d.pop("failOn"))
+
         def _parse_version(data: object) -> int | None:
             if data is None:
                 return data
@@ -314,6 +340,7 @@ class PostApiEvaluatorsResponse200:
             updated_at=updated_at,
             fields=fields,
             output_fields=output_fields,
+            fail_on=fail_on,
             version=version,
             labels=labels,
             created_by=created_by,

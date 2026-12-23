@@ -25,9 +25,20 @@ function issueLine(issue: MonitorQueryIssue): string {
   return `- ${issue.field}: ${issue.message}${place}`;
 }
 
-function perDay(figure: { perDay: number; isAtLeast: boolean }): string {
+/** A daily rate, or the count over the window when it comes to less than one a day. */
+function rate(figure: { perDay: number; isAtLeast: boolean }, days: number): string {
+  if (figure.perDay < 1 && !figure.isAtLeast) {
+    const count = Math.round(figure.perDay * days);
+    return `${count === 0 ? "none" : `about ${count}`} in ${days} days`;
+  }
   const count = Math.round(figure.perDay).toLocaleString("en-GB");
   return `${figure.isAtLeast ? "at least" : "about"} ${count} a day`;
+}
+
+function costLine(costPerDayUsd: number | null): string {
+  return costPerDayUsd === null
+    ? "- Cost: unknown, as the evaluator's model has no price in LangWatch"
+    : `- Cost: about ${costPerDayUsd.toFixed(2)} USD a day`;
 }
 
 /** The names the evaluator reads that the query does not select. */
@@ -76,11 +87,9 @@ function estimateLines(
   if (!estimate.valid) return ["- It could not be counted:", ...estimate.issues.map(issueLine)];
   const { matched, traces, window, calls, costPerDayUsd } = estimate;
   return [
-    `- Matched: ${perDay(matched)} (${item}), out of ${perDay(traces)}, over the last ${window.days} days`,
-    ...(isPriced ? [`- Judged: ${perDay(calls)}`] : []),
-    ...(isPriced && costPerDayUsd !== null
-      ? [`- Cost: about ${costPerDayUsd.toFixed(2)} USD a day`]
-      : []),
+    `- Matched: ${rate(matched, window.days)} (${item}), counted over the last ${window.days} days`,
+    `- Traces in the project: ${rate(traces, window.days)}`,
+    ...(isPriced ? [`- Judged: ${rate(calls, window.days)}`, costLine(costPerDayUsd)] : []),
   ];
 }
 

@@ -30,6 +30,8 @@ type CreatedMonitor = MonitorQueryRow & {
   name: string;
   checkType: string;
   executionMode: string;
+  enabled?: boolean;
+  sample?: number;
   platformUrl?: string;
 };
 
@@ -104,7 +106,7 @@ const planCreate = async (
     hasSchedule: schedule !== undefined,
     defaults,
   });
-  if ("refused" in plan) throw refusal(plan.refused, ["query", "level", "schedule"]);
+  if ("refused" in plan) throw refusal(plan.refused, plan.fields);
   const body = {
     name,
     checkType,
@@ -189,6 +191,12 @@ export const createMonitorCommand = async (
         `  ${chalk.gray("Level:")}     ${levelLabel(monitor.level ?? flags.level ?? "trace")}`,
       );
       console.log(`  ${chalk.gray("Judges:")}    ${monitor.scope.description}`);
+      if (monitor.enabled !== undefined) {
+        console.log(`  ${chalk.gray("Status:")}    ${monitor.enabled ? "enabled" : "disabled"}`);
+      }
+      if (monitor.sample !== undefined) {
+        console.log(`  ${chalk.gray("Sample:")}    ${Math.round(monitor.sample * 100)}%`);
+      }
       for (const line of queryFieldLines(monitor)) console.log(line);
       if (monitor.platformUrl) {
         console.log(`  ${chalk.bold("View:")}  ${chalk.underline(monitor.platformUrl)}`);

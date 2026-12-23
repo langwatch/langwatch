@@ -46,6 +46,8 @@ Feature: MCP online evaluation tools
   Scenario: Agent checks a query before saving it
     When the agent calls platform_check_monitor_query with a level, a query and an evaluatorId
     Then the answer has the variables, how much matched a day and the cost
+    And a query that matches less than once a day is answered as a count over the window
+    And a cost with no price is said to be unknown
     And nothing is saved
 
   @unit

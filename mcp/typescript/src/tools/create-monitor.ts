@@ -6,7 +6,12 @@ import {
   type MonitorSchedule,
 } from "../langwatch-api-monitors.ts";
 import { LangWatchApiError } from "../langwatch-api.ts";
-import { monitorLevelLabel, monitorQueryLines, variableNames } from "./format-monitor.ts";
+import {
+  monitorLevelLabel,
+  monitorQueryLines,
+  monitorRunLines,
+  variableNames,
+} from "./format-monitor.ts";
 
 export type MonitorToolResult = {
   content: { type: "text"; text: string }[];
@@ -146,6 +151,7 @@ export async function handleCreateMonitor(params: CreateMonitorParams): Promise<
       `Monitor "${monitor.name}" created (id: ${monitor.id}, type: ${monitor.checkType}).`,
       `- Level: ${monitorLevelLabel(monitor.level)}`,
       `- Judges: ${judges}.`,
+      ...monitorRunLines(monitor),
       ...monitorQueryLines(monitor),
       ...(monitor.platformUrl ? [`- View: ${monitor.platformUrl}`] : []),
       `To be told when it fails, call platform_create_trigger with monitorId "${monitor.id}" and query "SELECT TraceId FROM evaluations WHERE EvaluatorId = '${monitor.id}' AND Passed = 0".`,

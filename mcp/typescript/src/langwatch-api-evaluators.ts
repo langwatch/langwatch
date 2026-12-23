@@ -17,6 +17,8 @@ export interface EvaluatorSummary {
   outputFields: { identifier: string; type: string; optional?: boolean }[];
   workflowName?: string;
   workflowIcon?: string;
+  /** The judge answers that count as a fail; absent on an older LangWatch. */
+  failOn?: string[] | null;
 }
 
 // --- Helpers ---

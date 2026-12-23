@@ -35,7 +35,7 @@ import {
 import { z } from "zod";
 
 import { monitorWriterOf } from "../rules/monitor-actor.rules.ts";
-import { monitorDrawerPath } from "../rules/monitor-auto-pause.rules.ts";
+import { monitorPath } from "../rules/monitor-platform-url.rules.ts";
 
 const notFound = documentedResponses({ 404: badRequestSchema });
 
@@ -84,7 +84,7 @@ function monitorWire(params: {
     updatedById: monitor.updatedById ?? null,
     platformUrl: params.app.platformUrl({
       projectSlug: params.projectSlug,
-      path: monitorDrawerPath(monitor.id),
+      path: monitorPath(monitor),
     }),
     // Present only where the project has the query fields; the read left them out otherwise.
     ...(monitor.query === undefined ? {} : { query: monitor.query }),

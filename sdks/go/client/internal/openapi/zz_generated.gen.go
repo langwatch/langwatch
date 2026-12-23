@@ -60259,6 +60259,14 @@ type GetApiEvaluators200JSONResponseBody_CreatedBy struct {
 	union json.RawMessage
 }
 
+// GetApiEvaluators200JSONResponseBodyFailOn0 defines parameters for GetApiEvaluators.
+type GetApiEvaluators200JSONResponseBodyFailOn0 = []string
+
+// GetApiEvaluators200JSONResponseBody_FailOn defines parameters for GetApiEvaluators.
+type GetApiEvaluators200JSONResponseBody_FailOn struct {
+	union json.RawMessage
+}
+
 // GetApiEvaluators200JSONResponseBodyUpdatedBy0 defines parameters for GetApiEvaluators.
 type GetApiEvaluators200JSONResponseBodyUpdatedBy0 struct {
 	Id   string  `json:"id"`
@@ -60363,6 +60371,14 @@ type PostApiEvaluators200JSONResponseBodyCreatedBy0 struct {
 
 // PostApiEvaluators200JSONResponseBody_CreatedBy defines parameters for PostApiEvaluators.
 type PostApiEvaluators200JSONResponseBody_CreatedBy struct {
+	union json.RawMessage
+}
+
+// PostApiEvaluators200JSONResponseBodyFailOn0 defines parameters for PostApiEvaluators.
+type PostApiEvaluators200JSONResponseBodyFailOn0 = []string
+
+// PostApiEvaluators200JSONResponseBody_FailOn defines parameters for PostApiEvaluators.
+type PostApiEvaluators200JSONResponseBody_FailOn struct {
 	union json.RawMessage
 }
 
@@ -60494,6 +60510,14 @@ type GetApiEvaluatorsByIdOrSlug200JSONResponseBody_CreatedBy struct {
 	union json.RawMessage
 }
 
+// GetApiEvaluatorsByIdOrSlug200JSONResponseBodyFailOn0 defines parameters for GetApiEvaluatorsByIdOrSlug.
+type GetApiEvaluatorsByIdOrSlug200JSONResponseBodyFailOn0 = []string
+
+// GetApiEvaluatorsByIdOrSlug200JSONResponseBody_FailOn defines parameters for GetApiEvaluatorsByIdOrSlug.
+type GetApiEvaluatorsByIdOrSlug200JSONResponseBody_FailOn struct {
+	union json.RawMessage
+}
+
 // GetApiEvaluatorsByIdOrSlug200JSONResponseBodyUpdatedBy0 defines parameters for GetApiEvaluatorsByIdOrSlug.
 type GetApiEvaluatorsByIdOrSlug200JSONResponseBodyUpdatedBy0 struct {
 	Id   string  `json:"id"`
@@ -60606,6 +60630,14 @@ type PutApiEvaluatorsById200JSONResponseBodyCreatedBy0 struct {
 
 // PutApiEvaluatorsById200JSONResponseBody_CreatedBy defines parameters for PutApiEvaluatorsById.
 type PutApiEvaluatorsById200JSONResponseBody_CreatedBy struct {
+	union json.RawMessage
+}
+
+// PutApiEvaluatorsById200JSONResponseBodyFailOn0 defines parameters for PutApiEvaluatorsById.
+type PutApiEvaluatorsById200JSONResponseBodyFailOn0 = []string
+
+// PutApiEvaluatorsById200JSONResponseBody_FailOn defines parameters for PutApiEvaluatorsById.
+type PutApiEvaluatorsById200JSONResponseBody_FailOn struct {
 	union json.RawMessage
 }
 
@@ -122669,6 +122701,42 @@ func (t *GetApiEvaluators200JSONResponseBody_CreatedBy) UnmarshalJSON(b []byte) 
 	return err
 }
 
+// AsGetApiEvaluators200JSONResponseBodyFailOn0 returns the union data inside the GetApiEvaluators200JSONResponseBody_FailOn as a GetApiEvaluators200JSONResponseBodyFailOn0
+func (t GetApiEvaluators200JSONResponseBody_FailOn) AsGetApiEvaluators200JSONResponseBodyFailOn0() (GetApiEvaluators200JSONResponseBodyFailOn0, error) {
+	var body GetApiEvaluators200JSONResponseBodyFailOn0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiEvaluators200JSONResponseBodyFailOn0 overwrites any union data inside the GetApiEvaluators200JSONResponseBody_FailOn as the provided GetApiEvaluators200JSONResponseBodyFailOn0
+func (t *GetApiEvaluators200JSONResponseBody_FailOn) FromGetApiEvaluators200JSONResponseBodyFailOn0(v GetApiEvaluators200JSONResponseBodyFailOn0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiEvaluators200JSONResponseBodyFailOn0 performs a merge with any union data inside the GetApiEvaluators200JSONResponseBody_FailOn, using the provided GetApiEvaluators200JSONResponseBodyFailOn0
+func (t *GetApiEvaluators200JSONResponseBody_FailOn) MergeGetApiEvaluators200JSONResponseBodyFailOn0(v GetApiEvaluators200JSONResponseBodyFailOn0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiEvaluators200JSONResponseBody_FailOn) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiEvaluators200JSONResponseBody_FailOn) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsGetApiEvaluators200JSONResponseBodyUpdatedBy0 returns the union data inside the GetApiEvaluators200JSONResponseBody_UpdatedBy as a GetApiEvaluators200JSONResponseBodyUpdatedBy0
 func (t GetApiEvaluators200JSONResponseBody_UpdatedBy) AsGetApiEvaluators200JSONResponseBodyUpdatedBy0() (GetApiEvaluators200JSONResponseBodyUpdatedBy0, error) {
 	var body GetApiEvaluators200JSONResponseBodyUpdatedBy0
@@ -122861,6 +122929,42 @@ func (t PostApiEvaluators200JSONResponseBody_CreatedBy) MarshalJSON() ([]byte, e
 }
 
 func (t *PostApiEvaluators200JSONResponseBody_CreatedBy) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiEvaluators200JSONResponseBodyFailOn0 returns the union data inside the PostApiEvaluators200JSONResponseBody_FailOn as a PostApiEvaluators200JSONResponseBodyFailOn0
+func (t PostApiEvaluators200JSONResponseBody_FailOn) AsPostApiEvaluators200JSONResponseBodyFailOn0() (PostApiEvaluators200JSONResponseBodyFailOn0, error) {
+	var body PostApiEvaluators200JSONResponseBodyFailOn0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiEvaluators200JSONResponseBodyFailOn0 overwrites any union data inside the PostApiEvaluators200JSONResponseBody_FailOn as the provided PostApiEvaluators200JSONResponseBodyFailOn0
+func (t *PostApiEvaluators200JSONResponseBody_FailOn) FromPostApiEvaluators200JSONResponseBodyFailOn0(v PostApiEvaluators200JSONResponseBodyFailOn0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiEvaluators200JSONResponseBodyFailOn0 performs a merge with any union data inside the PostApiEvaluators200JSONResponseBody_FailOn, using the provided PostApiEvaluators200JSONResponseBodyFailOn0
+func (t *PostApiEvaluators200JSONResponseBody_FailOn) MergePostApiEvaluators200JSONResponseBodyFailOn0(v PostApiEvaluators200JSONResponseBodyFailOn0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiEvaluators200JSONResponseBody_FailOn) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiEvaluators200JSONResponseBody_FailOn) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -123083,6 +123187,42 @@ func (t GetApiEvaluatorsByIdOrSlug200JSONResponseBody_CreatedBy) MarshalJSON() (
 }
 
 func (t *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_CreatedBy) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGetApiEvaluatorsByIdOrSlug200JSONResponseBodyFailOn0 returns the union data inside the GetApiEvaluatorsByIdOrSlug200JSONResponseBody_FailOn as a GetApiEvaluatorsByIdOrSlug200JSONResponseBodyFailOn0
+func (t GetApiEvaluatorsByIdOrSlug200JSONResponseBody_FailOn) AsGetApiEvaluatorsByIdOrSlug200JSONResponseBodyFailOn0() (GetApiEvaluatorsByIdOrSlug200JSONResponseBodyFailOn0, error) {
+	var body GetApiEvaluatorsByIdOrSlug200JSONResponseBodyFailOn0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiEvaluatorsByIdOrSlug200JSONResponseBodyFailOn0 overwrites any union data inside the GetApiEvaluatorsByIdOrSlug200JSONResponseBody_FailOn as the provided GetApiEvaluatorsByIdOrSlug200JSONResponseBodyFailOn0
+func (t *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_FailOn) FromGetApiEvaluatorsByIdOrSlug200JSONResponseBodyFailOn0(v GetApiEvaluatorsByIdOrSlug200JSONResponseBodyFailOn0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiEvaluatorsByIdOrSlug200JSONResponseBodyFailOn0 performs a merge with any union data inside the GetApiEvaluatorsByIdOrSlug200JSONResponseBody_FailOn, using the provided GetApiEvaluatorsByIdOrSlug200JSONResponseBodyFailOn0
+func (t *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_FailOn) MergeGetApiEvaluatorsByIdOrSlug200JSONResponseBodyFailOn0(v GetApiEvaluatorsByIdOrSlug200JSONResponseBodyFailOn0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiEvaluatorsByIdOrSlug200JSONResponseBody_FailOn) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_FailOn) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -123351,6 +123491,42 @@ func (t PutApiEvaluatorsById200JSONResponseBody_CreatedBy) MarshalJSON() ([]byte
 }
 
 func (t *PutApiEvaluatorsById200JSONResponseBody_CreatedBy) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPutApiEvaluatorsById200JSONResponseBodyFailOn0 returns the union data inside the PutApiEvaluatorsById200JSONResponseBody_FailOn as a PutApiEvaluatorsById200JSONResponseBodyFailOn0
+func (t PutApiEvaluatorsById200JSONResponseBody_FailOn) AsPutApiEvaluatorsById200JSONResponseBodyFailOn0() (PutApiEvaluatorsById200JSONResponseBodyFailOn0, error) {
+	var body PutApiEvaluatorsById200JSONResponseBodyFailOn0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPutApiEvaluatorsById200JSONResponseBodyFailOn0 overwrites any union data inside the PutApiEvaluatorsById200JSONResponseBody_FailOn as the provided PutApiEvaluatorsById200JSONResponseBodyFailOn0
+func (t *PutApiEvaluatorsById200JSONResponseBody_FailOn) FromPutApiEvaluatorsById200JSONResponseBodyFailOn0(v PutApiEvaluatorsById200JSONResponseBodyFailOn0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePutApiEvaluatorsById200JSONResponseBodyFailOn0 performs a merge with any union data inside the PutApiEvaluatorsById200JSONResponseBody_FailOn, using the provided PutApiEvaluatorsById200JSONResponseBodyFailOn0
+func (t *PutApiEvaluatorsById200JSONResponseBody_FailOn) MergePutApiEvaluatorsById200JSONResponseBodyFailOn0(v PutApiEvaluatorsById200JSONResponseBodyFailOn0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PutApiEvaluatorsById200JSONResponseBody_FailOn) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PutApiEvaluatorsById200JSONResponseBody_FailOn) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -201938,7 +202114,10 @@ type GetApiEvaluatorsResponse struct {
 
 		// CreatedBy The user who created the evaluator. Null when an API key created it, or it predates creators being recorded.
 		CreatedBy *GetApiEvaluators200JSONResponseBody_CreatedBy `json:"createdBy"`
-		Fields    []struct {
+
+		// FailOn The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.
+		FailOn *GetApiEvaluators200JSONResponseBody_FailOn `json:"failOn"`
+		Fields []struct {
 			Identifier string `json:"identifier"`
 			Optional   *bool  `json:"optional,omitempty"`
 			Type       string `json:"type"`
@@ -202007,7 +202186,10 @@ type PostApiEvaluatorsResponse struct {
 
 		// CreatedBy The user who created the evaluator. Null when an API key created it, or it predates creators being recorded.
 		CreatedBy *PostApiEvaluators200JSONResponseBody_CreatedBy `json:"createdBy"`
-		Fields    []struct {
+
+		// FailOn The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.
+		FailOn *PostApiEvaluators200JSONResponseBody_FailOn `json:"failOn"`
+		Fields []struct {
 			Identifier string `json:"identifier"`
 			Optional   *bool  `json:"optional,omitempty"`
 			Type       string `json:"type"`
@@ -202259,7 +202441,10 @@ type GetApiEvaluatorsByIdOrSlugResponse struct {
 
 		// CreatedBy The user who created the evaluator. Null when an API key created it, or it predates creators being recorded.
 		CreatedBy *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_CreatedBy `json:"createdBy"`
-		Fields    []struct {
+
+		// FailOn The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.
+		FailOn *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_FailOn `json:"failOn"`
+		Fields []struct {
 			Identifier string `json:"identifier"`
 			Optional   *bool  `json:"optional,omitempty"`
 			Type       string `json:"type"`
@@ -202368,7 +202553,10 @@ type PutApiEvaluatorsByIdResponse struct {
 
 		// CreatedBy The user who created the evaluator. Null when an API key created it, or it predates creators being recorded.
 		CreatedBy *PutApiEvaluatorsById200JSONResponseBody_CreatedBy `json:"createdBy"`
-		Fields    []struct {
+
+		// FailOn The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.
+		FailOn *PutApiEvaluatorsById200JSONResponseBody_FailOn `json:"failOn"`
+		Fields []struct {
 			Identifier string `json:"identifier"`
 			Optional   *bool  `json:"optional,omitempty"`
 			Type       string `json:"type"`
@@ -242272,7 +242460,10 @@ func ParseGetApiEvaluatorsResponse(rsp *http.Response) (*GetApiEvaluatorsRespons
 
 			// CreatedBy The user who created the evaluator. Null when an API key created it, or it predates creators being recorded.
 			CreatedBy *GetApiEvaluators200JSONResponseBody_CreatedBy `json:"createdBy"`
-			Fields    []struct {
+
+			// FailOn The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.
+			FailOn *GetApiEvaluators200JSONResponseBody_FailOn `json:"failOn"`
+			Fields []struct {
 				Identifier string `json:"identifier"`
 				Optional   *bool  `json:"optional,omitempty"`
 				Type       string `json:"type"`
@@ -242337,7 +242528,10 @@ func ParsePostApiEvaluatorsResponse(rsp *http.Response) (*PostApiEvaluatorsRespo
 
 			// CreatedBy The user who created the evaluator. Null when an API key created it, or it predates creators being recorded.
 			CreatedBy *PostApiEvaluators200JSONResponseBody_CreatedBy `json:"createdBy"`
-			Fields    []struct {
+
+			// FailOn The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.
+			FailOn *PostApiEvaluators200JSONResponseBody_FailOn `json:"failOn"`
+			Fields []struct {
 				Identifier string `json:"identifier"`
 				Optional   *bool  `json:"optional,omitempty"`
 				Type       string `json:"type"`
@@ -242593,7 +242787,10 @@ func ParseGetApiEvaluatorsByIdOrSlugResponse(rsp *http.Response) (*GetApiEvaluat
 
 			// CreatedBy The user who created the evaluator. Null when an API key created it, or it predates creators being recorded.
 			CreatedBy *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_CreatedBy `json:"createdBy"`
-			Fields    []struct {
+
+			// FailOn The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.
+			FailOn *GetApiEvaluatorsByIdOrSlug200JSONResponseBody_FailOn `json:"failOn"`
+			Fields []struct {
 				Identifier string `json:"identifier"`
 				Optional   *bool  `json:"optional,omitempty"`
 				Type       string `json:"type"`
@@ -242706,7 +242903,10 @@ func ParsePutApiEvaluatorsByIdResponse(rsp *http.Response) (*PutApiEvaluatorsByI
 
 			// CreatedBy The user who created the evaluator. Null when an API key created it, or it predates creators being recorded.
 			CreatedBy *PutApiEvaluatorsById200JSONResponseBody_CreatedBy `json:"createdBy"`
-			Fields    []struct {
+
+			// FailOn The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.
+			FailOn *PutApiEvaluatorsById200JSONResponseBody_FailOn `json:"failOn"`
+			Fields []struct {
 				Identifier string `json:"identifier"`
 				Optional   *bool  `json:"optional,omitempty"`
 				Type       string `json:"type"`

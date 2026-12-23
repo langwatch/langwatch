@@ -52,7 +52,7 @@ export const MONITOR_QUERY_DESCRIPTION = [
   "One LangWatchQL statement choosing what to judge. It selects TraceId, plus one expression AS name for each {{name}} the evaluator reads. No LIMIT.",
   "The examples keep application traffic only, leaving simulations, experiments and other tests out; AND further conditions to them.",
   "Trace: SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces WHERE Attributes['langwatch.origin'] IN ('', 'application').",
-  "Conversation, which also selects ConversationId: SELECT TraceId, ConversationId, conversation(ConversationId) AS conversation FROM conversations WHERE Origin IN ('', 'application').",
+  "Conversation, which also selects ConversationId: SELECT TraceId, ConversationId, conversation(ConversationId) AS conversation FROM conversations WHERE Origin IN ('', 'application'). AND TraceCount >= 2 keeps the ones with two or more turns; a turn is one trace.",
   "Batch, bounded by its window: SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)} AND OccurredAt < {dashboard_context_period_end:DateTime64(3)} AND Attributes['langwatch.origin'] IN ('', 'application').",
 ].join("\n");
 

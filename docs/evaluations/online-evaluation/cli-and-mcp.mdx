@@ -66,6 +66,8 @@ langwatch trigger create "Request not solved" \
 </Step>
 </Steps>
 
+A trace that names no origin is judged about five minutes after it arrives, once LangWatch counts it as application traffic.
+
 Over MCP the same fields are `level`, `query`, `evaluatorId`, `sample` and `dailyCapUsd` on `platform_create_monitor`, and `monitorId`, `query`, `action` and `actionParams` on `platform_create_trigger`.
 
 ## Levels
@@ -98,7 +100,7 @@ WHERE Origin IN ('', 'application')
   AND TraceCount > 3
 ```
 
-A conversation ends when a span has the attribute `langwatch.conversation.ended`, or after 30 minutes with no new trace. Change it with `--quiet-minutes`, `--ends-when` and `--no-ended-attribute`, or `endRule` over MCP.
+`TraceCount` is the number of turns: a turn is one trace. A conversation ends when a span has the attribute `langwatch.conversation.ended`, or after 30 minutes with no new trace. Change it with `--quiet-minutes`, `--ends-when` and `--no-ended-attribute`, or `endRule` over MCP.
 
 **Batch**
 

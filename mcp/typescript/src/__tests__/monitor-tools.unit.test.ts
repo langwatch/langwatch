@@ -281,6 +281,25 @@ describe("platform_check_monitor_query", () => {
     expect(created()).toBeUndefined();
   });
 
+  /** @scenario Agent checks a query before saving it */
+  it("counts over the window what matches less than once a day, and says a cost is unknown", async () => {
+    answers["POST /api/v1/monitors/estimate"] = () => ({
+      valid: true,
+      window: { days: 7 },
+      traces: { perDay: 50, isAtLeast: false },
+      matched: { perDay: 3 / 7, isAtLeast: false },
+      calls: { perDay: 0, isAtLeast: false },
+      costPerDayUsd: null,
+    });
+
+    const { text } = await check({ query: DEFAULT_QUERY, evaluatorId: "evaluator_1" });
+
+    expect(text).toContain("- Matched: about 3 in 7 days (traces)");
+    expect(text).toContain("- Traces in the project: about 50 a day");
+    expect(text).toContain("- Judged: none in 7 days");
+    expect(text).toContain("- Cost: unknown");
+  });
+
   it("checks the default query when none is given", async () => {
     const { text } = await check({ level: "batch" });
 

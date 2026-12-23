@@ -636,6 +636,23 @@ describe("the evaluators REST family", () => {
         expect.not.objectContaining({ failOn: expect.anything() }),
       );
     });
+
+    /** @scenario "The REST read shows the answers that fail a judge" */
+    it("answers the saved failing answers, and null where there are none", async () => {
+      const engine = { kind: "llm_judge" as const, resultType: "category" as const };
+      const read = async (row: typeof enriched) => {
+        const { hono } = buildApi({ findByIdOrSlugWithFields: vi.fn(async () => row) });
+        const response = await request(hono, "/api/evaluators/evaluator_1");
+        return (await response.json()) as { failOn: unknown; engine?: unknown };
+      };
+
+      const saved = await read({ ...enriched, engine: { ...engine, failOn: ["rude"] } });
+      const none = await read({ ...enriched, engine });
+
+      expect(saved.failOn).toEqual(["rude"]);
+      expect(saved).not.toHaveProperty("engine");
+      expect(none.failOn).toBeNull();
+    });
   });
 
   describe("when a create names a deterministic evaluator", () => {

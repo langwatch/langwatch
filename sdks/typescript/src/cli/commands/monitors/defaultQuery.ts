@@ -20,7 +20,7 @@ export interface MonitorScope {
 
 export type MonitorQueryPlan =
   | { query?: string; endRule?: MonitorEndRule; scope: MonitorScope }
-  | { refused: string };
+  | { refused: string; fields: string[] };
 
 const APPLICATION_TRAFFIC: MonitorScope = {
   kind: "application_traffic",
@@ -51,6 +51,26 @@ const reasonAgainst = (defaults: MonitorQueryDefaults | null): string | undefine
   return `The evaluator reads ${namesOf(missing)}, which the default query does not select`;
 };
 
+/** A level that cannot run without a query, and no default to give it. */
+const refusedWithoutQuery = ({
+  level,
+  reason,
+  isAvailable,
+}: {
+  level: string;
+  reason: string | undefined;
+  isAvailable: boolean;
+}): MonitorQueryPlan =>
+  isAvailable
+    ? {
+        refused: `${reason}. Pass --query with a statement that selects them AS those names, and check it with langwatch monitor check-query --level ${level}`,
+        fields: ["query"],
+      }
+    : {
+        refused: `${reason}. Use --level trace, or --level thread for a conversation without a query`,
+        fields: ["level"],
+      };
+
 export const planMonitorQuery = ({
   level,
   executionMode,
@@ -74,6 +94,7 @@ export const planMonitorQuery = ({
     return {
       refused:
         'A batch runs on a schedule. Pass --schedule with a five-field cron, such as --schedule "0 9 * * 1" for every Monday at 09:00, and --timezone',
+      fields: ["schedule"],
     };
   }
   if (query !== undefined) return { query, ...endsByDefault, scope: scopeOfQuery(query) };
@@ -89,11 +110,7 @@ export const planMonitorQuery = ({
     return { query: defaults.query, ...endsByDefault, scope: APPLICATION_TRAFFIC };
   }
   if (level === "conversation" || level === "batch") {
-    return {
-      refused: defaults?.isAvailable
-        ? `${reason}. Pass --query with a statement that selects them AS those names, and check it with langwatch monitor check-query`
-        : `${reason}. Use --level trace, or --level thread for a conversation without a query`,
-    };
+    return refusedWithoutQuery({ level, reason, isAvailable: defaults?.isAvailable === true });
   }
   return {
     ...ends,

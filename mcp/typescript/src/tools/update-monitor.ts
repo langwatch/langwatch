@@ -9,7 +9,7 @@ import {
   type MonitorToolResult,
   readMonitorDefaults,
 } from "./create-monitor.ts";
-import { monitorLevelLabel, monitorQueryLines } from "./format-monitor.ts";
+import { monitorLevelLabel, monitorQueryLines, monitorRunLines } from "./format-monitor.ts";
 
 export type UpdateMonitorParams = {
   id: string;
@@ -48,6 +48,7 @@ export async function handleUpdateMonitor(params: UpdateMonitorParams): Promise<
     [
       `Monitor "${monitor.name}" updated (${monitor.enabled ? "enabled" : "disabled"}).`,
       ...(monitor.level ? [`- Level: ${monitorLevelLabel(monitor.level)}`] : []),
+      ...monitorRunLines(monitor),
       ...monitorQueryLines(monitor),
     ].join("\n"),
   );

@@ -57290,6 +57290,20 @@
                       "workflowIcon": {
                         "type": "string"
                       },
+                      "failOn": {
+                        "anyOf": [
+                          {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge."
+                      },
                       "version": {
                         "anyOf": [
                           {
@@ -57397,6 +57411,7 @@
                       "updatedAt",
                       "fields",
                       "outputFields",
+                      "failOn",
                       "version",
                       "labels",
                       "createdBy",
@@ -57538,6 +57553,20 @@
                     "workflowIcon": {
                       "type": "string"
                     },
+                    "failOn": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge."
+                    },
                     "version": {
                       "anyOf": [
                         {
@@ -57645,6 +57674,7 @@
                     "updatedAt",
                     "fields",
                     "outputFields",
+                    "failOn",
                     "version",
                     "labels",
                     "createdBy",
@@ -58301,6 +58331,20 @@
                     "workflowIcon": {
                       "type": "string"
                     },
+                    "failOn": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge."
+                    },
                     "version": {
                       "anyOf": [
                         {
@@ -58408,6 +58452,7 @@
                     "updatedAt",
                     "fields",
                     "outputFields",
+                    "failOn",
                     "version",
                     "labels",
                     "createdBy",
@@ -58604,6 +58649,20 @@
                     "workflowIcon": {
                       "type": "string"
                     },
+                    "failOn": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge."
+                    },
                     "version": {
                       "anyOf": [
                         {
@@ -58711,6 +58770,7 @@
                     "updatedAt",
                     "fields",
                     "outputFields",
+                    "failOn",
                     "version",
                     "labels",
                     "createdBy",

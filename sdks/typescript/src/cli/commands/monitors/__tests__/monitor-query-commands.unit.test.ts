@@ -418,6 +418,28 @@ describe("checkMonitorQueryCommand()", () => {
     expect(api.created()).toBeUndefined();
   });
 
+  /** @scenario Check a query that matches less than once a day */
+  it("prints the count over the window, and says a cost is unknown", async () => {
+    platform({
+      "POST /api/v1/monitors/estimate": () => ({
+        body: { ...COUNTED, matched: { perDay: 3 / 7, isAtLeast: false }, costPerDayUsd: null },
+      }),
+    });
+    const printed: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line) => void printed.push(`${line}`));
+
+    const result = await checkMonitorQueryCommand({
+      query: DEFAULT_QUERIES.trace,
+      evaluatorId: "evaluator_1",
+    });
+    if (result) result.table();
+    log.mockRestore();
+
+    const text = printed.join("\n");
+    expect(text).toContain("about 3 in 7 days");
+    expect(text).toContain("unknown, as the evaluator's model has no price");
+  });
+
   it("answers no calls or cost without an evaluator to price", async () => {
     platform();
 

@@ -25,6 +25,7 @@ import {
   EvaluatorTypeImmutableError,
   type EvaluatorCaller,
   type EvaluatorWithFields,
+  isJudgeEngine,
   evaluatorLabelRemovedSchema,
   evaluatorLabelResponseSchema,
   evaluatorLabelRestBodySchema,
@@ -53,12 +54,13 @@ function evaluatorWire(params: {
   projectSlug: string;
   evaluator: unknown;
 }): z.infer<typeof evaluatorWireSchema> {
-  const parsed = apiResponseEvaluatorSchema.parse(params.evaluator);
+  const { engine, ...parsed } = apiResponseEvaluatorSchema.parse(params.evaluator);
   // The evaluators page opens a code evaluator in its own editor, so the link must too.
   const drawer = parsed.type === "code" ? "codeEvaluatorEditor" : "evaluatorEditor";
 
   return {
     ...parsed,
+    failOn: (engine && isJudgeEngine(engine) && engine.failOn) || null,
     platformUrl: params.app.platformUrl({
       projectSlug: params.projectSlug,
       path: `/evaluators?drawer.open=${drawer}&drawer.evaluatorId=${parsed.id}`,

@@ -9978,6 +9978,8 @@ export interface operations {
                         }[];
                         workflowName?: string;
                         workflowIcon?: string;
+                        /** @description The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge. */
+                        failOn: string[] | null;
                         /** @description The version this response shows: the latest, unless a label or a version was asked for. */
                         version: number | null;
                         /** @description The deploy labels the evaluator carries, such as production, and the version each points at. */
@@ -10104,6 +10106,8 @@ export interface operations {
                         }[];
                         workflowName?: string;
                         workflowIcon?: string;
+                        /** @description The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge. */
+                        failOn: string[] | null;
                         /** @description The version this response shows: the latest, unless a label or a version was asked for. */
                         version: number | null;
                         /** @description The deploy labels the evaluator carries, such as production, and the version each points at. */
@@ -10178,6 +10182,8 @@ export interface operations {
                         }[];
                         workflowName?: string;
                         workflowIcon?: string;
+                        /** @description The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge. */
+                        failOn: string[] | null;
                         /** @description The version this response shows: the latest, unless a label or a version was asked for. */
                         version: number | null;
                         /** @description The deploy labels the evaluator carries, such as production, and the version each points at. */
@@ -10312,6 +10318,8 @@ export interface operations {
                         }[];
                         workflowName?: string;
                         workflowIcon?: string;
+                        /** @description The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge. */
+                        failOn: string[] | null;
                         /** @description The version this response shows: the latest, unless a label or a version was asked for. */
                         version: number | null;
                         /** @description The deploy labels the evaluator carries, such as production, and the version each points at. */

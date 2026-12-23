@@ -19,7 +19,9 @@ const endLabel = (rule: MonitorEndRule): string =>
   [
     rule.onEndedAttribute ? "on langwatch.conversation.ended" : null,
     rule.alsoEndsWhen ? `when ${rule.alsoEndsWhen}` : null,
-    rule.quietMinutes ? `after ${rule.quietMinutes} quiet minutes` : null,
+    rule.quietMinutes
+      ? `after ${rule.quietMinutes} minute${rule.quietMinutes === 1 ? "" : "s"} with no new trace`
+      : null,
   ]
     .filter(Boolean)
     .join(", or ");

@@ -94,6 +94,12 @@ Feature: Online Evaluation Monitor CLI Commands
     Then nothing is created
 
   @unit
+  Scenario: Check a query that matches less than once a day
+    When I check a query that matched three traces in seven days, with a model that has no price
+    Then I see the count over the seven days, not a rate of zero a day
+    And the cost is said to be unknown
+
+  @unit
   Scenario: Check a query before saving it
     When I run "langwatch monitor check-query" with a query and an evaluator
     Then I see the names it gives the evaluator and about how many traces a day it matched

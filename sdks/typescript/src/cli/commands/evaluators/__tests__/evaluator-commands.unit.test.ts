@@ -72,6 +72,7 @@ const makeEvaluator = (overrides: Partial<EvaluatorResponse> = {}): EvaluatorRes
   copiedFromEvaluatorId: null,
   version: 1,
   labels: [],
+  failOn: null,
   createdBy: null,
   updatedBy: null,
   createdAt: "2026-01-01T00:00:00Z",

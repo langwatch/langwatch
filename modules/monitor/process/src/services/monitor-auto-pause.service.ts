@@ -9,7 +9,8 @@ import { fromDate, nowInstant } from "@langwatch/time";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
-import { monitorAutoPauseReason, monitorDrawerPath } from "../rules/monitor-auto-pause.rules.ts";
+import { monitorAutoPauseReason } from "../rules/monitor-auto-pause.rules.ts";
+import { monitorPath } from "../rules/monitor-platform-url.rules.ts";
 
 const logger = createLogger("langwatch:monitor:auto-pause");
 
@@ -109,7 +110,7 @@ export class MonitorAutoPauseService {
       runs: fact.runs,
       errors: fact.errors,
       topError: fact.topError,
-      monitorUrl: platformUrl({ projectSlug: project.slug, path: monitorDrawerPath(monitor.id) }),
+      monitorUrl: platformUrl({ projectSlug: project.slug, path: monitorPath(monitor) }),
     });
     const sends = await Promise.allSettled(
       recipients.map((to) =>
