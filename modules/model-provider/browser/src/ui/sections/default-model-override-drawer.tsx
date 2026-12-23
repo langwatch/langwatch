@@ -28,9 +28,9 @@ import {
   langwatchJudgePickerOption,
   LATEST_ALIAS_PROVIDERS,
   MODEL_ROLES,
-  modelDisplayLabel,
   modelPickerOption,
   modelSelectorOptions,
+  savedModelLabel,
   type ModelDefaultInheritedValues,
   type ModelDefaultSnapshot,
   type ModelPickerOption,
@@ -720,7 +720,11 @@ function RoleRow({
             inheritOption={unsetDefault && !current ? undefined : roleInherit}
             disabled={unsupportedAtScope}
             labelFor={(fullModelId) =>
-              modelDisplayLabel({ fullModelId: canonicalModelId(fullModelId), displayNames })
+              savedModelLabel({
+                fullModelId: canonicalModelId(fullModelId),
+                displayNames,
+                offered: modelOptions,
+              })
             }
           />
         </Box>
@@ -856,7 +860,11 @@ function FeatureRow({
           onChange={(m) => onSetOverride(feature.key, m)}
           inheritOption={unsetDefault && !override ? undefined : inheritOption}
           labelFor={(fullModelId) =>
-            modelDisplayLabel({ fullModelId: canonicalModelId(fullModelId), displayNames })
+            savedModelLabel({
+              fullModelId: canonicalModelId(fullModelId),
+              displayNames,
+              offered: modelOptions,
+            })
           }
         />
       </Box>

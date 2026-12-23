@@ -48,10 +48,10 @@ Feature: LangWatch Models overview
       Then the id breaks after "langwatch/" and never inside the model's name
 
     @unit
-    Scenario: Judge has no API affordance
-      Given an administrator opens the Models overview
-      Then the Judge card has no Copy id button
-      And it says it is used inside LangWatch and is not available through the API
+    Scenario: Judge can be copied like the other models
+      Given an administrator of an organization with the models API opens the Models overview
+      Then the Judge card has a Copy id button
+      And it no longer says it is not available through the API
 
   Rule: A model id is copied only where the API can be called
 

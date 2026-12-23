@@ -16,13 +16,39 @@ describe("RedisShareCacheRepository", () => {
   });
 
   describe("when it records a viewing", () => {
-    it("claims the dedupe key with its window in the same command", async () => {
+    it("writes the viewer's key with its window in the same command", async () => {
       const redis = memoryRedisDouble();
       const cache = RedisShareCacheRepository.create({ redis });
 
-      await cache.isNewViewing({ shareId: "share-1", viewerKey: "viewer-1" });
+      await cache.recordViewing({ shareId: "share-1", viewerKey: "viewer-1" });
 
-      expect(await redis.ttl("share_view:share-1:viewer-1")).toBeGreaterThan(0);
+      expect(await redis.ttl("share_view:share-1:viewer-1")).toBe(1800);
+      expect(await cache.hasViewing({ shareId: "share-1", viewerKey: "viewer-1" })).toBe(true);
+    });
+  });
+
+  describe("when it is asked about a viewer it has not recorded", () => {
+    it("answers no, and asking records nothing", async () => {
+      const redis = memoryRedisDouble();
+      const cache = RedisShareCacheRepository.create({ redis });
+      const viewing = { shareId: "share-1", viewerKey: "viewer-1" };
+
+      expect(await cache.hasViewing(viewing)).toBe(false);
+      expect(await cache.hasViewing(viewing)).toBe(false);
+    });
+  });
+
+  describe("when Redis fails", () => {
+    it("reads as not recorded, and recording does not throw", async () => {
+      const down = async () => {
+        throw new Error("down");
+      };
+      const redis = memoryRedisDouble({ script: { get: down, set: down } });
+      const cache = RedisShareCacheRepository.create({ redis });
+      const viewing = { shareId: "share-1", viewerKey: "viewer-1" };
+
+      await expect(cache.recordViewing(viewing)).resolves.toBeUndefined();
+      await expect(cache.hasViewing(viewing)).resolves.toBe(false);
     });
   });
 

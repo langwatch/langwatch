@@ -20,6 +20,7 @@ import { SectionTitle } from "@langwatch/design-system/typography";
 import {
   canonicalModelId,
   isOwnDecisionModelId,
+  isShutDownModel,
   LANGWATCH_DECISION_MODEL_ID,
   MODEL_ROLES,
   type ModelDefaultConfigSnapshot,
@@ -54,12 +55,20 @@ import {
   type AnchorScope,
 } from "../../model/default-model-cascade.ts";
 import { useModelProviderHost } from "../../model/model-provider-host.ts";
-import type { ScopeFilterValue, ScopeHierarchy } from "../../model/provider-scope-filter.ts";
-import { filterRowsByScope } from "../../model/provider-scope-filter.ts";
+import {
+  filterRowsByScope,
+  isCustomModelInScopes,
+  type ScopedCustomModel,
+  type ScopeFilterValue,
+  type ScopeHierarchy,
+} from "../../model/provider-scope-filter.ts";
 import { ModelChip } from "../elements/model-chip.tsx";
 
 /** A saved default as the browser holds one: its instants are ISO strings. */
 type ConfigRow = WireOf<ModelDefaultConfigSnapshot>;
+
+/** Whether the project cannot run a model a default names at these scopes. */
+type UnavailableAtScopes = (input: { model: string; scopes: ConfigRow["scopes"] }) => boolean;
 
 interface DefaultModelsSectionProps {
   /** The page header's filter, which narrows this table and the one above it. */
@@ -77,6 +86,8 @@ interface DefaultModelsSectionProps {
   hierarchy: ScopeHierarchy;
   /** Configured custom-model display names, keyed by `<provider>/<modelId>`. */
   displayNames: Record<string, string>;
+  /** Models an admin added by hand: offered in their scopes whatever their shutdown date. */
+  customModels?: readonly ScopedCustomModel[];
 }
 
 export function DefaultModelsSection({
@@ -85,7 +96,14 @@ export function DefaultModelsSection({
   noProvidersConfigured,
   hierarchy,
   displayNames,
+  customModels = [],
 }: DefaultModelsSectionProps) {
+  const isUnavailable: UnavailableAtScopes = ({ model, scopes }) => {
+    if (enabledProviderKeys && !enabledProviderKeys.has(model.split("/")[0] ?? "")) return true;
+    return (
+      isShutDownModel(model) && !isCustomModelInScopes({ model, scopes, customModels, hierarchy })
+    );
+  };
   const host = useModelProviderHost();
   const { projectId, teamId } = host.scope();
 
@@ -186,7 +204,7 @@ export function DefaultModelsSection({
         onEdit={openEdit}
         onDelete={handleDelete}
         onAdd={openAdd}
-        enabledProviderKeys={enabledProviderKeys}
+        isUnavailable={isUnavailable}
         displayNames={displayNames}
         isHostedOffered={isHostedOffered}
       />
@@ -214,7 +232,7 @@ function AllConfigsView({
   onEdit,
   onDelete,
   onAdd,
-  enabledProviderKeys,
+  isUnavailable,
   displayNames,
   isHostedOffered,
 }: {
@@ -228,7 +246,7 @@ function AllConfigsView({
   onEdit: (config: ConfigRow) => void;
   onDelete: (config: ConfigRow) => void;
   onAdd: () => void;
-  enabledProviderKeys: Set<string> | null;
+  isUnavailable: UnavailableAtScopes;
   displayNames: Record<string, string>;
   isHostedOffered: boolean;
 }) {
@@ -285,7 +303,7 @@ function AllConfigsView({
                   anchorScope={mostSpecificScope(config.scopes)}
                   hierarchy={hierarchy}
                   onEdit={() => onEdit(config)}
-                  enabledProviderKeys={enabledProviderKeys}
+                  isUnavailable={(model) => isUnavailable({ model, scopes: config.scopes })}
                   displayNames={displayNames}
                   isHostedOffered={isHostedOffered}
                 />
@@ -352,7 +370,7 @@ function ConfigCell({
   anchorScope,
   hierarchy,
   onEdit,
-  enabledProviderKeys,
+  isUnavailable,
   displayNames,
   isHostedOffered,
 }: {
@@ -367,13 +385,11 @@ function ConfigCell({
    *  drawer without hunting for the 3-dot menu. Edits the whole policy, not
    *  just the cell. */
   onEdit: () => void;
-  enabledProviderKeys: Set<string> | null;
+  isUnavailable: (model: string) => boolean;
   displayNames: Record<string, string>;
   /** Whether LangWatch Instant (preview) may be offered; if not, an unset cell reads "Not set". */
   isHostedOffered: boolean;
 }) {
-  const isInvalid = (model: string) =>
-    !!enabledProviderKeys && !enabledProviderKeys.has(model.split("/")[0] ?? "");
   // The table is a "final resolved state" view: every cell renders the
   // cascade-resolved role model for the row's scope, whether the policy on this
   // row pins it or inherits it from a wider tier. If nothing in the cascade
@@ -400,14 +416,14 @@ function ConfigCell({
         {role === "INSTANT_EVALS" ? (
           <DecisionModelChip
             model={resolvedRoleModel}
-            isInvalid={isInvalid}
+            isInvalid={isUnavailable}
             isHostedOffered={isHostedOffered}
           />
         ) : (
           <RoleModelChip
             model={resolvedRoleModel}
             isBorrowed={isBorrowed}
-            isInvalid={isInvalid}
+            isInvalid={isUnavailable}
             displayNames={displayNames}
           />
         )}
@@ -420,7 +436,7 @@ function ConfigCell({
           <ModelChip
             model={canonicalModelId(config[feature.key]!)}
             size="sm"
-            invalid={isInvalid(config[feature.key]!)}
+            invalid={isUnavailable(config[feature.key]!)}
             displayNames={chipNames}
           />
         </ChipWithEdit>

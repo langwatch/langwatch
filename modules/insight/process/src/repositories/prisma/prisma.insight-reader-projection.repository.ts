@@ -13,7 +13,12 @@ import type { InsightReaderRow } from "./prisma.insight.mapper.ts";
 
 function fromRow(row: InsightReaderRow): StoredProjection<InsightReaderState> {
   return {
-    state: { seenAt: row.seenAt, archivedAt: row.archivedAt, keptAt: row.keptAt },
+    state: {
+      seenAt: row.seenAt,
+      archivedAt: row.archivedAt,
+      keptAt: row.keptAt,
+      postponedUntil: row.postponedUntil,
+    },
     cursor: { acceptedAt: row.acceptedAt, eventId: row.lastEventId },
     occurredAt: row.occurredAt,
     createdAt: row.createdAt,

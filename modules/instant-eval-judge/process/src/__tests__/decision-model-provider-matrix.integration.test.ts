@@ -43,6 +43,14 @@ const DECISION_ENTRIES: readonly Omit<MatrixDecisionModel, "apiKey">[] = [
     endpoint: "https://{resource}.openai.azure.com/openai/v1/decisions",
     authHeader: "api_key",
   },
+  ...["gemini-decision-1", "gemini-decision-2"].map((providerModel) => ({
+    model: `gemini/decisions:${providerModel}`,
+    provider: "gemini",
+    wire: "gemini_decisions" as const,
+    providerModel,
+    endpoint: "https://generativelanguage.googleapis.com/v1beta/decisions",
+    authHeader: "goog_api_key" as const,
+  })),
 ];
 
 /**
@@ -59,7 +67,12 @@ function decisionModelsOf() {
   } else missing["typesafe/decisions:jev-1.14.0"] = "MATRIX_JEV_API_KEY";
   if (env.MATRIX_OPENAI_DECISIONS_KEY) {
     const openai = entry("openai/decisions:gpt-6-luna");
-    models.push({ ...openai, apiKey: env.MATRIX_OPENAI_DECISIONS_KEY });
+    models.push({
+      ...openai,
+      // Our own gateway relays the same wire to the same provider.
+      endpoint: env.MATRIX_OPENAI_DECISIONS_URL ?? openai.endpoint,
+      apiKey: env.MATRIX_OPENAI_DECISIONS_KEY,
+    });
   } else missing["openai/decisions:gpt-6-luna"] = "MATRIX_OPENAI_DECISIONS_KEY";
   if (env.MATRIX_AZURE_OPENAI_API_KEY && env.MATRIX_AZURE_OPENAI_ENDPOINT) {
     const azure = entry("azure/decisions:gpt-6-luna");
@@ -73,6 +86,10 @@ function decisionModelsOf() {
   } else {
     missing["azure/decisions:gpt-6-luna"] =
       "MATRIX_AZURE_OPENAI_API_KEY, MATRIX_AZURE_OPENAI_ENDPOINT";
+  }
+  for (const gemini of DECISION_ENTRIES.filter(({ provider }) => provider === "gemini")) {
+    if (env.MATRIX_GEMINI_API_KEY) models.push({ ...gemini, apiKey: env.MATRIX_GEMINI_API_KEY });
+    else missing[gemini.model] = "MATRIX_GEMINI_API_KEY";
   }
   return { models, missing };
 }
@@ -109,6 +126,28 @@ const QUESTIONS = {
         { name: "correct", description: "Fully and correctly answers." },
         { name: "partial", description: "Answers part of it, or vaguely." },
         { name: "wrong", description: "Wrong, evasive or off topic." },
+      ],
+    },
+  ],
+  // A verdict with its "Also ask" questions and its "Reasons on fail", in one request (ADR-240).
+  asks: [
+    { id: "judge", kind: "boolean", instructions: "Does the assistant correctly answer the user?" },
+    { id: "polite", kind: "boolean", instructions: "Is the assistant polite?" },
+    {
+      id: "effort",
+      kind: "score",
+      instructions: "How detailed is the answer, from 0 to 4?",
+      range: { min: 0, max: 4 },
+    },
+    {
+      id: "reason",
+      kind: "category",
+      instructions:
+        "Assume the text fails this check, and pick the reason that fits it best.\n\nThe check: Does the assistant correctly answer the user?",
+      options: [
+        { name: "wrong_fact", description: "It states something false." },
+        { name: "vague", description: "It does not say how or where." },
+        { name: "other", description: "None of the reasons above fits." },
       ],
     },
   ],
@@ -223,7 +262,7 @@ describe.skipIf(!enabled)("the decision model provider matrix", () => {
     const tally = new Map<string, number>();
     for (const outcome of outcomes) tally.set(outcome, (tally.get(outcome) ?? 0) + 1);
     console.log(JSON.stringify(Object.fromEntries(tally)));
-    const attempts = models.length * 3 * TEXTS.length * 2;
+    const attempts = models.length * Object.keys(QUESTIONS).length * TEXTS.length * 2;
     expect(samples).toHaveLength(attempts + Object.keys(missing).length);
     expect(modelsOverFailLimit(samples)).toEqual([]);
   }, 600_000);

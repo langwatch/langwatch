@@ -333,3 +333,72 @@ Feature: The daily insights run before a wider rollout
       Given a member turned a board's daily run off
       When they open the board
       Then the header shows the quiet switch and no notice
+
+  # A run that files nothing because it failed must not read as a quiet day.
+  Rule: A run that failed says why, on the board and in the inbox
+
+    @unit
+    Scenario: A run's limits keep their order: its wait, its lease, Langy's turn ceiling
+      Given a daily run's limits
+      Then it waits 25 minutes for Langy's turn and holds its outbox lease for 35
+      And Langy's own turn ceiling, 4 hours, outlasts both
+      And a run with no outcome 80 minutes after it started is lost
+
+    @unit
+    Scenario: An operator can change how long a run waits, never past its lease
+      Given INSIGHT_DAILY_RUN_TURN_TIMEOUT_MS is unset, blank or not a positive number
+      Then a run waits 25 minutes for Langy's turn
+      When it names a wait in milliseconds
+      Then a run waits that long, and never longer than 30 minutes
+
+    @unit
+    Scenario: A run that times out says it timed out
+      Given a run whose turn outlasted its wait of 25 minutes
+      When the member opens the board's Daily insights
+      Then the last run line reads "Timed out" with the time, "after 25 min", and that nothing was filed and the next run tries again
+
+    @unit
+    Scenario: A failed run names its cause on the board
+      Given a run that failed as needs_input, turn_failed, turn_stopped, bad_output, rate_limited or error
+      When the member opens the board's Daily insights
+      Then the last run line names that cause in plain words
+      And it never reads "nothing new", which is kept for a run that read the board and found nothing
+
+    @integration
+    Scenario: A run that never finished says so on the board
+      Given a run that started longer ago than a run may take and recorded no outcome
+      When the member reads the board's daily run
+      Then the read names the run as lost, with its id and its start, and no run in flight
+      And the last run line reads "Started" with its time, "never finished", and that nothing was filed
+
+    @integration
+    Scenario: A failed run shows in the Insights inbox
+      Given a board whose daily run is on and whose last run timed out yesterday
+      When the member opens Insights
+      Then a quiet notice over the inbox reads "Yesterday's daily run for Costs timed out. Nothing was filed; it runs again around 09:00 UTC."
+      And a board whose daily run is off shows no notice
+
+    @integration
+    Scenario: A failed run's notice goes once a later run succeeds
+      Given the inbox shows a notice for a board's failed run
+      When a later run on that board files or finds nothing new
+      Then the notice is gone
+
+    @unit
+    Scenario: Langy that cannot read the data files nothing and the run is failed, not quiet
+      Given an answer that says the data could not be read and ends with no card
+      When the run checks the answer
+      Then it is refused as bad_output and the run is recorded as failed
+      And an empty card still reads as nothing to report
+
+    @integration
+    Scenario: Langy that cannot read the data reports a failure, not a quiet day
+      Given a day on which every langwatch query fails with the same error
+      When the daily run reads the board
+      Then the answer names the error and ends with no card
+
+    @integration
+    Scenario: A live run ends filed or with nothing new, never failed
+      Given a stack that is up with a member and a board
+      When the operator task requests one run
+      Then the run ends filed or with nothing new, and the test names the outcome and reason when it did not

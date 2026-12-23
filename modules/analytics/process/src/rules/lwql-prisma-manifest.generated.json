@@ -8603,6 +8603,15 @@
           "isList": false,
           "isOptional": true,
           "documentation": ""
+        },
+        {
+          "name": "preconditionsAfterQuery",
+          "columnName": "preconditionsAfterQuery",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
         }
       ]
     },
@@ -10628,6 +10637,24 @@
           "isList": false,
           "isOptional": true,
           "documentation": "The stable key a daily run matches a repeated finding by, so it renews the insight\nand files no twin. NULL for an insight saved from a chat and on a row folded before\nthe column existed."
+        },
+        {
+          "name": "actions",
+          "columnName": "actions",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Up to three `{ id, label, prompt }` a run proposed, the primary first. NULL on a row\nfolded before the column existed, which reads as none."
+        },
+        {
+          "name": "draft",
+          "columnName": "draft",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "`{ body, header }` the card previews; NULL when there is none."
         }
       ]
     },
@@ -10701,6 +10728,15 @@
           "isList": false,
           "isOptional": true,
           "documentation": ""
+        },
+        {
+          "name": "postponedUntil",
+          "columnName": "postponedUntil",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Out of the reader's Inbox until then; NULL when not postponed."
         },
         {
           "name": "createdAt",
@@ -10866,6 +10902,15 @@
           "documentation": ""
         },
         {
+          "name": "instructions",
+          "columnName": "instructions",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The person's writing notes for the run: plain text, at most 500 characters. NULL when\nthey wrote none."
+        },
+        {
           "name": "lastRunId",
           "columnName": "lastRunId",
           "type": "String",
@@ -10927,6 +10972,15 @@
           "isList": false,
           "isOptional": true,
           "documentation": ""
+        },
+        {
+          "name": "conversationId",
+          "columnName": "conversationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The Langy conversation a card's actions and comments post into: the first one a settled\nrun named, kept. NULL until a run named one."
         },
         {
           "name": "consecutiveSkips",
