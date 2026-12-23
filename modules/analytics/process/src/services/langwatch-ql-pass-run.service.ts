@@ -1,7 +1,7 @@
 /**
- * Runs one Instant Evals pass: the queries it sends, in order, and the trace-ids twin each may
- * read instead of its view, with the statement as written while a twin is not readable yet
- * (analytics ADR-006, amendment 2026-11-24). @see specs/lwql/dedup-trace-ids.feature
+ * Runs one Instant Evals pass: the queries it sends, in order, and the trace-ids or windowed twin
+ * each may read instead of its view, with the statement as written while a twin is not readable
+ * yet (analytics ADR-006). @see specs/lwql/dedup-trace-ids.feature and dedup-window.feature
  */
 import {
   LangWatchQLProvisioningIncompleteError,
@@ -32,6 +32,7 @@ import {
   refusalNamesTwin,
   restrictLangWatchQLToTraceIds,
 } from "../rules/lwql-dedup-trace-ids.rules.ts";
+import { restrictLangWatchQLToWindow } from "../rules/lwql-dedup-window.rules.ts";
 import type { LangWatchQLViewDefinition } from "./langwatch-ql-catalog-shapes.service.ts";
 
 const logger = createLogger("langwatch:analytics:lwql");
@@ -149,9 +150,9 @@ export class LangWatchQLPassRunService {
   }
 
   /**
-   * Answers `pass` over `sql` through `query`. A key or sample pass that projects more than the
-   * ids sends two: the page's row ids, then its keys over the twin cut by those traces; a page
-   * pass reads the twin cut by its own traces. Every other pass, or shape, is one query as before.
+   * Answers `pass` over `sql`. A key or sample pass that projects more than the ids sends two:
+   * the page's row ids, then its keys over the twin cut by those traces; a page pass reads the
+   * twin cut by its own. Any other is one query. Dated reads go to the windowed twin.
    */
   async run<Result extends LangWatchQLPassQueryResult>({
     sql,
@@ -179,19 +180,31 @@ export class LangWatchQLPassRunService {
       });
     }
     const cut = restrict(LWQL_PASS_TRACE_IDS_ARGUMENT);
-    const single = langWatchQLPassSql({ sql, pass });
+    const windowed = restrictLangWatchQLToWindow({ sql, database, views });
+    const single = () =>
+      this.#readTwin({
+        twins: windowed.twins,
+        cut: langWatchQLPassSql({ sql: windowed.sql, pass }),
+        asWritten: langWatchQLPassSql({ sql, pass }),
+        query,
+      });
     if (
       !readsKeysByTraceIds(pass) ||
       cut.twins.length === 0 ||
       declaresPassTraceIdsParameter(sql)
     ) {
-      return query(single);
+      return single();
     }
     const { twins } = cut;
     const columns = langWatchQLPassRowIdColumns(pass);
     // Each step reads its own `now()`: a moving window can drop a picked row before step two.
     for (let attempt = 0; attempt < TWO_STEP_ATTEMPTS; attempt++) {
-      const picked = (await query(langWatchQLPassRowIdsSql({ sql, pass }))).rows;
+      const { rows: picked } = await this.#readTwin({
+        twins: windowed.twins,
+        cut: langWatchQLPassRowIdsSql({ sql: windowed.sql, pass }),
+        asWritten: langWatchQLPassRowIdsSql({ sql, pass }),
+        query,
+      });
       const traceIds = traceIdsOf(picked);
       const keys = await this.#readTwin({
         twins,
@@ -202,7 +215,7 @@ export class LangWatchQLPassRunService {
       if (sameRowIds({ columns, picked, read: keys.rows })) return keys;
     }
     logger.warn({ kind: pass.kind }, "LangWatchQL pass steps kept disagreeing; read as one query");
-    return query(single);
+    return single();
   }
 
   /** Reads `cut`, or `asWritten` when the statement reads no twin or a twin is not readable. */
@@ -221,10 +234,7 @@ export class LangWatchQLPassRunService {
     return query(cut).catch((error: unknown) => {
       const twin = twins.find((name) => isTwinNotReady({ error, twin: name }));
       if (twin === undefined) throw error;
-      logger.warn(
-        { twin },
-        "LangWatchQL trace-ids view not readable yet; sent the pass as written",
-      );
+      logger.warn({ twin }, "LangWatchQL twin view not readable yet; sent the pass as written");
       return query(asWritten);
     });
   }

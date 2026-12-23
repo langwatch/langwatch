@@ -250,6 +250,11 @@ return to `FINAL`.
 keyed `evaluations__ids` twin and grants it (analytics ADR 006, amendment). Until it runs, an online
 evaluation page pass reads an evaluations subquery as written, at its old memory cost.
 
+**traces__window twin.** The blocking step
+`analytics:reprovision-lwql-traces-window-twin` starts the upgrade so the reconciler creates the
+`traces__window` twin and grants it (analytics ADR 006, amendment 2026-12-23). Until it runs, a batch
+online evaluation and its cost estimate count and list traces as written, at their old memory cost.
+
 **conversations view.** The blocking step `analytics:reprovision-lwql-conversations-view` starts
 the upgrade so the reconciler creates `conversations` and `conversations__floor` and grants them
 (analytics ADR 011). Until it runs, a statement over `conversations` is refused as naming an

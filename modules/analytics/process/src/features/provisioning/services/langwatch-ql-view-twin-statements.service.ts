@@ -1,8 +1,7 @@
 /**
  * The parameterised twins provisioned beside a LangWatchQL view: the floored twin (analytics
- * ADR-005) and the trace-ids twin (analytics ADR-006, amendment 2026-11-24).
- * @see specs/lwql/dedup-floor.feature
- * @see specs/lwql/dedup-trace-ids.feature
+ * ADR-005), the trace-ids twin and the windowed twin (analytics ADR-006).
+ * @see specs/lwql/dedup-floor.feature, dedup-trace-ids.feature and dedup-window.feature
  */
 
 import {
@@ -14,6 +13,11 @@ import {
   hasTraceIdsTwin,
   LWQL_TRACE_IDS_PARAMETER,
 } from "../../../rules/lwql-dedup-trace-ids.rules.ts";
+import {
+  hasWindowedTwin,
+  LWQL_WINDOW_FROM_PARAMETER,
+  LWQL_WINDOW_TO_PARAMETER,
+} from "../../../rules/lwql-dedup-window.rules.ts";
 import { type LangWatchQLDedupStrategy } from "../../../rules/lwql-view-dedup-shape.rules.ts";
 import { type LangWatchQLNames } from "../../../services/langwatch-ql-access-model.service.ts";
 import { type LangWatchQLViewDefinition } from "../../../services/langwatch-ql-catalog-shapes.service.ts";
@@ -103,6 +107,36 @@ export class LangWatchQLViewTwinStatementsService {
         view,
         dedup,
         traceIds,
+        ...(traceRemovalsGranted === undefined ? {} : { traceRemovalsGranted }),
+        ...(filledTables === undefined ? {} : { filledTables }),
+      }),
+    ];
+  }
+
+  /**
+   * `CREATE OR REPLACE VIEW` for a view's windowed twin: a parameterised view a pass reads in
+   * place of the view between two dates. None for a view whose time a caller's filter reaches.
+   */
+  windowedViewStatements({
+    names,
+    sourceDatabase,
+    view,
+    dedup,
+    traceRemovalsGranted,
+    filledTables,
+  }: TwinInput): string[] {
+    if (!hasWindowedTwin(view)) return [];
+    const window = {
+      from: `{${LWQL_WINDOW_FROM_PARAMETER}:DateTime64(3)}`,
+      to: `{${LWQL_WINDOW_TO_PARAMETER}:DateTime64(3)}`,
+    };
+    return [
+      viewStatements.viewStatement({
+        names,
+        sourceDatabase,
+        view,
+        dedup,
+        window,
         ...(traceRemovalsGranted === undefined ? {} : { traceRemovalsGranted }),
         ...(filledTables === undefined ? {} : { filledTables }),
       }),

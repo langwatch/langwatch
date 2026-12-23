@@ -459,3 +459,41 @@ written, and its page read merged the text of every trace the project had.
    1 GB cap): a 10-trace page with a 7-day window failed at 973 MB as written, and takes 5.7 MB
    through the twin. ClickHouse 26.9 moves the filter below `LIMIT 1 BY` by itself, so the two
    cost the same there.
+
+## Amendment 2026-12-23: a windowed twin for counting and listing a period
+
+A batch-level online evaluation and the cost estimate count and list the traces of a period before
+any trace id is known, so no trace-ids twin can serve them. The view picks each trace's newest
+version before the statement's dates apply, so one day read the whole project.
+
+1. **`traces` gets a windowed twin**, `traces__window(lwql_window_from, lwql_window_to)`. Its dedup
+   keeps `(TenantId, TraceId) IN (SELECT TenantId, TraceId FROM trace_summaries WHERE OccurredAt
+BETWEEN from AND to)`: every version of each trace that has any version between the dates.
+2. **Exact.** Dates put straight on the read would drop a newer version that moved out of the
+   period and count the older one. The set only names traces; the newest version is picked from
+   all their versions, and the statement's own WHERE decides on it. A trace whose newest version is
+   inside is always named, by that version. Both dates are inclusive, so the set is never smaller
+   than the statement's own period.
+3. **Which reads.** A read of `traces` in a SELECT whose WHERE bounds `OccurredAt` below and above
+   with values that hold for the whole query. With one bound the statement is sent as written: an
+   open-ended set names most of a project.
+4. **Measured on ClickHouse 26.8** (3 million traces over 60 days, 4 threads, a condition on an
+   attribute, the slower of repeated runs):
+
+   | Read           | As written      | Windowed twin  |
+   | -------------- | --------------- | -------------- |
+   | keys, 1 day    | 9.4 s, 590 MiB  | 1.2 s, 52 MiB  |
+   | count, 1 day   | 7.7 s, 572 MiB  | 0.7 s, 49 MiB  |
+   | keys, 7 days   | 8.5 s, 573 MiB  | 2.8 s, 260 MiB |
+   | count, 7 days  | 13.0 s, 572 MiB | 2.3 s, 270 MiB |
+   | keys, 30 days  | 12.1 s, 566 MiB | 6.2 s, 640 MiB |
+   | count, 30 days | 8.8 s, 601 MiB  | 6.5 s, 644 MiB |
+
+   Thirty days name half this project, so that read is faster but not smaller.
+
+5. **Rejected.** A date bound on the read itself, by decision 2. The two-stage set of the keyed
+   floor used slightly less memory and was slower at every period. Reading the ids from
+   `trace_analytics`, ordered by time, cost about the same.
+6. **Rollout.** The twin is a new granted view, listed in `lwql-unfiltered-views.txt`. The blocking
+   step `analytics:reprovision-lwql-traces-window-twin` has the reconciler create it on upgrade.
+   Until it exists, a pass reads the statement as written.

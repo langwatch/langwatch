@@ -10,7 +10,13 @@ import {
   type LangWatchQLFloorSite,
   METADATA_FIELDS,
 } from "./langwatch-ql-validation-shape.rules.ts";
-import { conjuncts, lowerBoundPairsOf, nodesOf } from "./lwql-lower-bound.rules.ts";
+import {
+  conjuncts,
+  type LangWatchQLBoundPair,
+  lowerBoundPairsOf,
+  nodesOf,
+  upperBoundPairsOf,
+} from "./lwql-lower-bound.rules.ts";
 import {
   FLOORED_DEDUP_STRATEGIES,
   type LangWatchQLDedupStrategy,
@@ -171,6 +177,8 @@ export type FloorSite = {
   readonly alias: string | undefined;
   /** Each of its columns the SELECT's WHERE bounds below, as written, to every bound on it. */
   readonly bounds: ReadonlyMap<string, readonly SqlAstNode[]>;
+  /** The same, bounded above. */
+  readonly upperBounds: ReadonlyMap<string, readonly SqlAstNode[]>;
   /** Whether its twin takes its name as an alias: not where a SELECT alias holds the name. */
   readonly keepsName: boolean;
 };
@@ -243,20 +251,20 @@ function boundColumnOf({
   return isBare && isOnlyTable && !aliases.has(first) ? [first] : [];
 }
 
-/** Each column `where` bounds below on the table `qualifier` names, to every bound on it. */
+/** Each column `pairs` bounds on the table `qualifier` names, to every bound on it. */
 function boundsOn({
-  where,
+  pairs,
   qualifier,
   isOnlyTable,
   aliases,
 }: {
-  where: readonly SqlAstNode[];
+  pairs: readonly LangWatchQLBoundPair[];
   qualifier: string;
   isOnlyTable: boolean;
   aliases: ReadonlySet<string>;
 }): Map<string, SqlAstNode[]> {
   const bounds = new Map<string, SqlAstNode[]>();
-  for (const { column, bound } of where.flatMap(lowerBoundPairsOf)) {
+  for (const { column, bound } of pairs) {
     for (const name of boundColumnOf({ identifier: column, qualifier, isOnlyTable, aliases })) {
       bounds.set(name, [...(bounds.get(name) ?? []), bound]);
     }
@@ -310,14 +318,17 @@ function floorSiteAt({
   // An ARRAY JOIN is an element of the FROM too, but names no table a bare column could be of.
   const tables = elements.filter((element) => nodesOf(element.table_expression).length > 0);
   const isOnlyTable = tables.length === 1;
-  const bounds = boundsOn({ where, qualifier, isOnlyTable, aliases: facts.aliases });
+  const named = { qualifier, isOnlyTable, aliases: facts.aliases };
+  const bounds = boundsOn({ ...named, pairs: where.flatMap(lowerBoundPairsOf) });
   if (bounds.size === 0) return [];
+  const upperBounds = boundsOn({ ...named, pairs: where.flatMap(upperBoundPairsOf) });
   const qualified = qualifyTableName({
     table: table.name,
     database: written,
     defaultDatabase: facts.database,
   });
-  return [{ table, qualified, qualifier, alias, bounds, keepsName: !isNameShadowed }];
+  const keepsName = !isNameShadowed;
+  return [{ table, qualified, qualifier, alias, bounds, upperBounds, keepsName }];
 }
 
 /**
@@ -411,8 +422,16 @@ export function floorStatementFacts({
   };
 }
 
-/** The twin's argument for one bound: the instant it names, in server-local time. */
-function floorOf({ bound, sql, isMonth }: { bound: SqlAstNode; sql: string; isMonth: boolean }) {
+/** A twin's argument for one bound: the instant it names, in server-local time. */
+export function instantArgumentOf({
+  bound,
+  sql,
+  isMonth = false,
+}: {
+  bound: SqlAstNode;
+  sql: string;
+  isMonth?: boolean;
+}): string {
   const { start, end } = getSpan(bound);
   const written = sql.slice(start, end);
   // A month bound starts the parameter at its first day, whose month the twin compares.
@@ -440,7 +459,7 @@ function replacementFor({
   const name = String(table.name);
   const span = getSpan(table);
   const text = sql.slice(span.start, span.end);
-  const floors = bounds.map((bound) => floorOf({ bound, sql, isMonth: view.isMonth }));
+  const floors = bounds.map((bound) => instantArgumentOf({ bound, sql, isMonth: view.isMonth }));
   // The WHERE keeps only rows past every bound, so the latest one is the floor.
   const floor = floors.length === 1 ? floors.join("") : `greatest(${floors.join(", ")})`;
   const call =

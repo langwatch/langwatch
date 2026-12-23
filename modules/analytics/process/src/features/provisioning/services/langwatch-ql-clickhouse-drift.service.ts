@@ -7,6 +7,7 @@ import {
   traceIdsBaseViewName,
   traceIdsViewName,
 } from "../../../rules/lwql-dedup-trace-ids.rules.ts";
+import { windowedBaseViewName, windowedViewName } from "../../../rules/lwql-dedup-window.rules.ts";
 import { LWQL_VIEW_CATALOG, pickLwqlViewByName } from "../../../rules/lwql-view-catalog.rules.ts";
 import {
   LangWatchQLCatalogShapesService,
@@ -16,7 +17,7 @@ import {
 const catalogShapes = LangWatchQLCatalogShapesService.create();
 
 /** The view a floored or trace-ids twin is cut from, whose columns it carries; else `name`. */
-const twinBase = (name: string) => baseViewName(traceIdsBaseViewName(name));
+const twinBase = (name: string) => baseViewName(traceIdsBaseViewName(windowedBaseViewName(name)));
 
 /** What the probe found in ClickHouse for the relations it looked at. */
 export type LwqlRelationsFound = Readonly<{
@@ -89,6 +90,7 @@ export class LangWatchQLClickHouseDriftService {
         drifted.has(view.name) ||
         drifted.has(flooredViewName(view.name)) ||
         drifted.has(traceIdsViewName(view.name)) ||
+        drifted.has(windowedViewName(view.name)) ||
         (catalogShapes.isPostgresResident(view) && replaced.has(view.sourceTable)),
     );
     return { engineTables, views };

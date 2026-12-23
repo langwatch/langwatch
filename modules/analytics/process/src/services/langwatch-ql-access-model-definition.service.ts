@@ -17,6 +17,7 @@ import { LangWatchQLViewStatementsService } from "../features/provisioning/servi
 import { clickHouseLiteral } from "../rules/langwatch-ql-sql-literal.rules.ts";
 import { flooredViewNames } from "../rules/lwql-dedup-floor.rules.ts";
 import { traceIdsViewNames } from "../rules/lwql-dedup-trace-ids.rules.ts";
+import { windowedViewNames } from "../rules/lwql-dedup-window.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../rules/lwql-view-catalog.rules.ts";
 import {
   LangWatchQLAccessModelService,
@@ -292,6 +293,7 @@ export class LangWatchQLAccessModelDefinitionService {
     return [
       ...flooredViewNames(views),
       ...traceIdsViewNames(views),
+      ...windowedViewNames(views),
       ...views.map((view) => view.name),
     ];
   }
