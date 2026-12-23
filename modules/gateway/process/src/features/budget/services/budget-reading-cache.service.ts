@@ -19,7 +19,7 @@ export class BudgetReadingCacheService {
 
   private constructor() {}
 
-  /** A reading young enough to decide, or one read now; every caller waiting shares that read. */
+  /** A reading young enough to decide, or one read now, which every caller waiting shares. */
   async read({
     key,
     now,
@@ -36,7 +36,11 @@ export class BudgetReadingCacheService {
     const isYoung = kept && now - kept.readAt < readingMaxAgeMsOf(kept.standings);
     if (isYoung && !isFresh) return kept.standings;
     const running = this.#running.get(key);
-    if (running) return running;
+    if (running && !isFresh) return running;
+    // A read begun before this call may miss spend a fresh one has to see.
+    if (running) await running.catch(() => []);
+    const begunSince = this.#running.get(key);
+    if (begunSince) return begunSince;
     const loading = load()
       .then((standings) => {
         this.#keep({ key, reading: { readAt: now, standings } });
@@ -45,7 +49,8 @@ export class BudgetReadingCacheService {
       .catch((error: unknown) => {
         // The last reading stands for its normal age again, so a ledger that is down is not asked
         // before every call.
-        if (kept) this.#keep({ key, reading: { ...kept, readAt: now } });
+        const last = this.#readings.get(key);
+        if (last) this.#keep({ key, reading: { ...last, readAt: now } });
         throw error;
       })
       .finally(() => this.#running.delete(key));

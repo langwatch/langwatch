@@ -48,6 +48,7 @@ import {
   EvaluationJudgingService,
   type EvaluationJudgeRouting,
 } from "./evaluation-judging.service.ts";
+import { EvaluationLangevalsRunService } from "./evaluation-langevals-run.service.ts";
 import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
 import type {
   EvaluationMonitorJudgmentsService,
@@ -215,6 +216,7 @@ export class EvaluationExecutionService {
   private readonly instantEvals: EvaluationJudgingService;
   private readonly customEvaluations: EvaluationCustomEvaluationService;
   private readonly piiModel: EvaluationPiiModelService;
+  private readonly langevalsRun: EvaluationLangevalsRunService;
   private readonly traceLoading: EvaluationTraceLoadingService;
 
   private constructor(private readonly deps: EvaluationExecutionDeps) {
@@ -222,6 +224,7 @@ export class EvaluationExecutionService {
     this.instantEvals = EvaluationJudgingService.create(deps);
     this.customEvaluations = EvaluationCustomEvaluationService.create(deps);
     this.piiModel = EvaluationPiiModelService.create(deps);
+    this.langevalsRun = EvaluationLangevalsRunService.create(deps);
     this.traceLoading = EvaluationTraceLoadingService.create(deps);
   }
 
@@ -436,38 +439,11 @@ export class EvaluationExecutionService {
       return this.runNativeEvaluation({ ...native, droppedCategories });
     }
 
-    if (builtInType === PII_DETECTION_EVALUATOR) {
-      const check = { projectId, data: data.data, settings, idempotencyKey, signal };
-      const { onlineEvaluation } = params;
-      return this.piiModel.run({ ...check, onlineEvaluation, droppedCategories });
-    }
-
-    const evaluatorEnv = await this.deps.modelEnvResolver.resolveForEvaluator({
-      evaluatorType: builtInType,
-      evaluator,
-      projectId,
-      settings,
-    });
-
-    const result = await this.deps.langevalsClient.evaluate({
-      evaluatorType: builtInType,
-      data: data.data,
-      settings: settings ?? {},
-      env: evaluatorEnv.env,
-      headers: evaluatorEnv.headers,
-      idempotencyKey,
-      projectId,
-      onlineEvaluation: params.onlineEvaluation,
-      signal,
-    });
-
-    return this.deps.evaluators.augmentResult({
-      evaluatorType: builtInType,
-      mappedData: data.data,
-      settings,
-      droppedCategories,
-      result,
-    });
+    const { onlineEvaluation } = params;
+    const check = { projectId, data: data.data, settings, idempotencyKey, signal };
+    const run = { ...check, onlineEvaluation, droppedCategories };
+    if (builtInType === PII_DETECTION_EVALUATOR) return this.piiModel.run(run);
+    return this.langevalsRun.run({ ...run, evaluatorType: builtInType, evaluator });
   }
 
   /**

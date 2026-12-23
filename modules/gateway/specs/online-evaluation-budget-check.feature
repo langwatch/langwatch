@@ -63,6 +63,12 @@ Feature: An online evaluation asks the gateway's budgets before a judge call
     But when the ledger cannot be read the answer is unreadable, not the last reading
 
   @unit
+  Scenario: A check for a reading taken now does not take one already on its way
+    Given a read of the ledger that has not answered yet and a day spent since it began
+    When two checks ask for a fresh reading
+    Then the ledger is read once more for both and they are stopped
+
+  @unit
   Scenario: Many evaluations in one project share one reading of the project's budgets
     Given ten evaluations in one project
     When they all ask in the same second
