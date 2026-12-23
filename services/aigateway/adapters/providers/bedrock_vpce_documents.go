@@ -114,7 +114,7 @@ func bareFileData(given string, stated ...string) ([]byte, error) {
 // by chance: only its padding would show that it was encoded.
 func isShortWord(given string) bool {
 	const encoded = 16
-	return len(given) < encoded && !strings.HasSuffix(given, "=")
+	return len(given) < encoded && !strings.HasSuffix(strings.TrimRight(given, "\r\n"), "=")
 }
 
 // isOnlyText is true for a word, too short for a file, and for what holds

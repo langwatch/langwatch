@@ -84,6 +84,8 @@ func TestMapBedrockMessagesFiles(t *testing.T) {
 			{"", "app.log", "file", "file"},
 			{"", "", "1547", "1547"},
 			{"text/plain", "", encoded([]byte("test")), "test"},
+			{"text/plain", "", encoded([]byte("test")) + "\n", "test"},
+			{"text/plain", "", "file\n", "file\n"},
 			{"", "app.log", "success", "success"},
 			{"application/json", "data.json", `{"a":1}`, `{"a":1}`},
 			{"", "main.go", source, source},
