@@ -291,6 +291,13 @@ Feature: What to evaluate in the online evaluation editor
     And a note says the conditions come from this evaluation's earlier setup
 
   @integration
+  Scenario: Kept conditions the query does not answer to yet say so
+    Given a saved online evaluation that had its own query before the upgrade, with conditions stored beside it
+    When the member opens it in the editor
+    Then the "Only when" note says everything the query matches is judged, and that saving applies the conditions
+    And once a save has applied them, the note says a match is judged only when every one holds
+
+  @integration
   Scenario: A new evaluation has no Only when block and saves no conditions
     When the member saves a new evaluation written in the editor
     Then the editor showed no "Only when" block
@@ -314,6 +321,12 @@ Feature: What to evaluate in the online evaluation editor
     Given a saved online evaluation whose preconditions hold "Input contains refund"
     When the member clears the value and saves
     Then nothing is written and the block says to fill in every condition or remove it
+
+  @integration
+  Scenario: A kept condition may match a single space
+    Given a saved online evaluation whose preconditions hold "Input contains" one space
+    When the member saves it
+    Then the update writes the condition back with its space
 
   @integration
   Scenario: A metadata condition keeps its key

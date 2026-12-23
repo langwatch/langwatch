@@ -7,9 +7,11 @@ import {
   type MonitorPatchInput,
   type MonitorUpdateInput,
 } from "@langwatch/monitor-contract";
+import { fromDate } from "@langwatch/time";
 
+import type { MonitorRead } from "../repositories/monitor.repository.ts";
 import { resumesOnSave } from "../rules/monitor-auto-pause.rules.ts";
-import { storedPreconditionsOf } from "../rules/monitor-move.rules.ts";
+import { keepsMarkedSettings, storedPreconditionsOf } from "../rules/monitor-move.rules.ts";
 import { repurposesMonitor } from "../rules/monitor-system-created.rules.ts";
 import type { MonitorDependencyService } from "./monitor-dependency.service.ts";
 import type { MonitorQueryService } from "./monitor-query.service.ts";
@@ -60,7 +62,12 @@ export class MonitorSaveService {
   }
 
   update(input: MonitorUpdateInput): Promise<Monitor> {
-    return this.save({ input, resumesAutoPause: true, namesPreconditions: true });
+    return this.save({
+      input,
+      resumesAutoPause: true,
+      namesPreconditions: true,
+      kept: {},
+    });
   }
 
   /** Applies a partial change, keeping every field the caller did not mention. */
@@ -77,6 +84,7 @@ export class MonitorSaveService {
     return this.save({
       resumesAutoPause: false,
       namesPreconditions: changes.preconditions !== undefined,
+      kept: changes.checkType === undefined ? { keepsCheckType: true } : {},
       input: {
         id,
         projectId,
@@ -121,11 +129,13 @@ export class MonitorSaveService {
     input,
     resumesAutoPause,
     namesPreconditions,
+    kept,
     retried = false,
   }: {
     input: MonitorUpdateInput;
     resumesAutoPause: boolean;
     namesPreconditions: boolean;
+    kept: { keepsCheckType?: true };
     retried?: boolean;
   }): Promise<Monitor> {
     const [[existing], unreadable] = await Promise.all([
@@ -155,8 +165,8 @@ export class MonitorSaveService {
     const repurposed = existing?.systemCreated === true && repurposesMonitor({ existing, write });
     const resumed = resumesAutoPause && resumesOnSave({ existing, write: input });
     const addsFirstQuery = !existing?.query && typeof columns.query === "string";
-    // The query-only mark reads the query this write keeps, so the write holds to it (ADR-274).
-    const keepsQuery = existing && columns.query === undefined;
+    // The query-only mark reads the settings this write keeps, so it holds to the row (ADR-274).
+    const read = existing && keepsMarkedSettings({ input, columns }) && readOf(existing);
     try {
       return await this.asReaderSees(
         await this.options.monitors.update({
@@ -168,12 +178,23 @@ export class MonitorSaveService {
           ...(namesPreconditions || addsFirstQuery
             ? { preconditionsAfterQuery: true as const }
             : {}),
-          ...(keepsQuery ? { readQuery: existing.query ?? null } : {}),
+          ...kept,
+          ...(read ? { read } : {}),
         }),
       );
     } catch (error) {
-      if (!keepsQuery || retried || !(error instanceof MonitorNotFoundError)) throw error;
-      return this.save({ input, resumesAutoPause, namesPreconditions, retried: true });
+      if (!read || retried || !(error instanceof MonitorNotFoundError)) throw error;
+      return this.save({
+        input,
+        resumesAutoPause,
+        namesPreconditions,
+        kept,
+        retried: true,
+      });
     }
   }
+}
+
+function readOf(monitor: Monitor): MonitorRead {
+  return { query: monitor.query ?? null, revision: fromDate(monitor.updatedAt) };
 }

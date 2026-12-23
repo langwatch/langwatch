@@ -35,7 +35,7 @@ import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
-import type { MonitorRepository } from "../monitor.repository.ts";
+import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
 
 /** Switching a monitor on or off by hand replaces a pause it recorded itself. */
 const NOT_AUTO_PAUSED = { autoPausedAt: null, autoPausedReason: null } as const;
@@ -347,12 +347,15 @@ export class MemoryMonitorRepository implements MonitorRepository {
     return true;
   }
 
-  /** The row, refused like a missing one when it no longer holds the query the caller read. */
-  #requireWithQuery(input: { id: string; projectId: string; readQuery?: string | null }) {
+  /** The row, refused like a missing one when a write changed it since the caller read it. */
+  #requireAsRead(input: { id: string; projectId: string; read?: MonitorRead }) {
     const row = this.#require(input);
-    if (input.readQuery !== undefined && (row.query ?? null) !== input.readQuery) {
-      throw new MonitorNotFoundError(input.id);
-    }
+    const { read } = input;
+    if (!read) return row;
+    const isAsRead =
+      (row.query ?? null) === read.query &&
+      row.updatedAt.getTime() === read.revision.epochMilliseconds;
+    if (!isAsRead) throw new MonitorNotFoundError(input.id);
     return row;
   }
 
@@ -371,19 +374,20 @@ export class MemoryMonitorRepository implements MonitorRepository {
 
   async update(
     input: MonitorUpdateInput & {
-      mappings: MonitorMappingState;
+      mappings: MonitorMappingState | null;
       matchPlan?: MonitorMatchPlan | null;
       cappedUntil?: null;
       systemCreated?: false;
       preconditionsAfterQuery?: true;
-      readQuery?: string | null;
+      keepsCheckType?: true;
+      read?: MonitorRead;
     },
   ): Promise<Monitor> {
-    const row = this.#requireWithQuery(input);
+    const row = this.#requireAsRead(input);
 
     Object.assign(row, {
       name: input.name,
-      checkType: input.checkType,
+      ...(input.keepsCheckType ? {} : { checkType: input.checkType }),
       preconditions: input.preconditions,
       parameters: input.parameters,
       mappings: input.mappings,

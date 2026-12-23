@@ -47,6 +47,29 @@ describe("EvaluatorEngineMoveService", () => {
     });
   });
 
+  describe("when a label is removed while the move is written", () => {
+    /** @scenario "Labels on the latest version follow the moved version" */
+    it("names the label as moved only if it was still there to move", async () => {
+      const { repository, service, create } = setup();
+      await create({ id: "judge", config: judge("langevals/llm_boolean") });
+      const [v1] = await repository.findVersions({ projectId, evaluatorId: "judge" });
+      const label = { projectId, evaluatorId: "judge", label: "production" };
+      await repository.assignLabel({ ...label, versionId: v1!.id, actorId: "u" });
+      const findLabels = repository.findLabels.bind(repository);
+      let versionWhenRemoved: number | undefined;
+      repository.findLabels = async (input) => {
+        const rows = await findLabels(input);
+        versionWhenRemoved ??= rows[0]?.version;
+        await repository.removeLabel(label);
+        return rows;
+      };
+
+      const report = await service.moveToEngines({ projectId, dryRun: false });
+
+      expect(report.items[0]?.labelsMoved).toEqual(versionWhenRemoved === 2 ? ["production"] : []);
+    });
+  });
+
   describe("when the move runs twice", () => {
     /** @scenario "A second move changes nothing" */
     it("reports already moved and writes no version the second time", async () => {

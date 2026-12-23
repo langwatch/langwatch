@@ -10,6 +10,7 @@ import type { MigrationPassSummary, TenantMigrationRecord } from "@langwatch/sys
 import { describe, expect, it, vi } from "vitest";
 
 import type { SystemMigrationEnrollmentStore } from "../../../../rules/system-migration-support.rules.ts";
+import type { OldWritersState } from "../../../../services/old-writers-gone.service.ts";
 import { SystemMigrationsService } from "../system-migrations.service.ts";
 
 const MIGRATION = "team-user-backfill";
@@ -96,6 +97,7 @@ function serviceWith({
   enrollments = enrollmentStoreStub(),
   migrations = [migrationOf({ name: MIGRATION })],
   runTargetedPass = targetedPassStub(),
+  oldWritersState,
   privateDataplaneOrganizationIds = [],
 }: {
   record: TenantMigrationRecord | null;
@@ -112,6 +114,7 @@ function serviceWith({
   enrollments?: ReturnType<typeof enrollmentStoreStub>;
   migrations?: ReturnType<typeof migrationOf>[];
   runTargetedPass?: ReturnType<typeof targetedPassStub>;
+  oldWritersState?: () => Promise<OldWritersState>;
   privateDataplaneOrganizationIds?: string[];
 }) {
   const upserts: TenantMigrationRecord[] = [];
@@ -152,6 +155,7 @@ function serviceWith({
     requestPass: vi.fn(),
     hasTenantAwaitingRedrive: vi.fn(),
     runTargetedPass,
+    ...(oldWritersState ? { oldWritersState } : {}),
     ...(waitingReports ? { waitingReports } : {}),
     ...(rollbackEffects ? { rollbackEffects } : {}),
     ...(rollbackGuards ? { rollbackGuards } : {}),
@@ -1085,6 +1089,32 @@ describe("SystemMigrationsService.runForOrganization", () => {
       });
 
       expect(outcome).toEqual({ status: null, waiting: false });
+    });
+  });
+
+  describe("given a process of an older release may still be running", () => {
+    /** @scenario "An operator's run is refused with the reason while an older release may run" */
+    it("refuses with the time it waits until, and drives and audits nothing", async () => {
+      const enrollments = enrollmentStoreStub();
+      enrollments.isEnrolled.mockResolvedValue(true);
+      const { service, runTargetedPass, audit } = serviceWith({
+        record: null,
+        enrollments,
+        oldWritersState: async () => ({ status: "running", until: "2026-12-22T10:30:00Z" }),
+      });
+
+      await expect(
+        service.runForOrganization({
+          organizationId: TENANT,
+          migrationName: MIGRATION,
+          actorUserId: "user_alex",
+        }),
+      ).rejects.toMatchObject({
+        code: "migration_waits_for_older_release",
+        meta: { migrationName: MIGRATION, until: "2026-12-22T10:30:00Z" },
+      });
+      expect(runTargetedPass).not.toHaveBeenCalled();
+      expect(audit).not.toHaveBeenCalled();
     });
   });
 

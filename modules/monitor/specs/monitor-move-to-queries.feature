@@ -69,6 +69,7 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     When the move runs for the organization
     Then neither gets a query
     And the report leaves them with "query_settings_present" and "runs_query_engine"
+    And one with a stored end rule or schedule this release cannot read is left with "query_settings_present", the setting kept
 
   @unit
   Scenario: The check type follows a moved evaluator
@@ -142,6 +143,20 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     And the step keeps the organization pending so the next pass retries it
 
   @unit
+  Scenario: A patch that does not name the check type keeps the one the move wrote
+    Given a member's patch that read an evaluation before the move changed its check type
+    When the patch is written after the move
+    Then the evaluation keeps the check type the move wrote
+    And a patch that names a check type writes it
+
+  @unit
+  Scenario: An edit made while the move waits is carried over
+    Given evaluations not moved yet, with the editor flag on
+    When a member changes one's name, sample, conditions and mappings, and another's idle timeout
+    And the move runs after that
+    Then each moves with the values last saved, and its query and quiet end follow them
+
+  @unit
   Scenario: Editing a moved evaluation so the move would not map it clears the moved query
     Given a moved trace-level and a moved conversation-level evaluation
     When a write without a query sets preconditions the runtime cannot read, or changes the idle timeout
@@ -172,6 +187,7 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     And a reader never sees that precondition, and a later write keeps it once
     And a query match never reads it
     And a monitor without a query, or with the move's own mapping, never stores it
+    And a write that keeps some of the query settings retries once when another write changed them after it read them
 
   @unit
   Scenario: The move marks an editor-saved query that predates the query-only precondition
@@ -214,3 +230,4 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     When the worker collects the installed migration steps
     Then monitor:move-to-queries is a background tenant step on the organization axis
     And it runs automatically on self-hosted and is enrolled by an operator on Cloud
+    And it waits until no process of an older release is running

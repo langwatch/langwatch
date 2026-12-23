@@ -131,7 +131,13 @@ every row the move writes, and so does this release with the editor flag turned 
    `traces.error` reads only `true` or `false` on every release from 3.18.1, so the old path, on an
    older release or on this one with the flag off, judges nothing for that monitor instead of every
    trace its empty preconditions would pass. A query match drops it before the preconditions are
-   checked, readers never see it, and each write stores it again or drops it with the query.
+   checked, and each write stores it again or drops it with the query. The editor, REST, the CLI
+   and the LangWatchQL `monitors` view leave it out; the staff function that reports an online
+   evaluation's configuration names its field and rule. The mark can go in the first release that
+   no longer supports a rollback to one that judges on preconditions alone, and not before the
+   editor flag is removed. Removing it takes a background data step that deletes the condition from
+   every stored row, after old writers are gone: code that stopped ignoring the mark while rows
+   still held it would judge nothing for them.
    The move gives the same mark to rows the editor saved before this write rule, with their own
    query and empty preconditions, and reports each as `query_only_marked`. A row from before the
    rule with its own query and stored preconditions keeps them, and with the flag off runs on
@@ -165,6 +171,17 @@ every row the move writes, and so does this release with the editor flag turned 
    - Self-hosted (`isSaas` false): every install moves on upgrade, whatever the flag says. The flag
      is off by default there (`defaultValue: false`, no self-hosted default), so moved rows run on
      their preconditions and the legacy fields (decisions 4 and 9).
+   - The monitor step declares `needsOldWritersGone`, so it starts once every live process ships
+     it. A release too old to announce itself counts as running for 30 minutes after the upgrade.
+     Until then "Run for organization" is refused with that reason, the hourly pass keeps asking,
+     and evaluations not moved yet run on their preconditions and take edits, which the move reads.
+     Beside a moved row, an older process would do three things wrong. With the editor flag on it
+     judges after a match without checking the kept conditions. With the flag off there and on
+     here, it judges a conversation end on the thread path without claiming it, so the micro-batch
+     judges that end again. And an edit of the level or idle timeout made on it leaves the moved
+     query in place (decision 7), which no later pass repairs once the organization is finalized.
+   - The evaluator step does not wait: an older process runs a moved evaluator on its legacy
+     fields, and a version it saves afterwards runs the same way here (decision 4).
    - Moved means enabled. The plan proposed saving moved evaluations disabled with one click to
      enable. That disables a working evaluation, which breaks the first rule in the context, so
      Cloud organizations without the flag are held instead: no evaluator moves and no query is

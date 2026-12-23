@@ -66,6 +66,9 @@
       "path": "../../../packages/design-system/tsconfig.build.json"
     },
     {
+      "path": "../../dataset/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../data-privacy/contract/tsconfig.build.json"
     },
     {

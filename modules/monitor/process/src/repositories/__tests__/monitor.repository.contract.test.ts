@@ -16,9 +16,9 @@ import {
   type PrismaQueryContext,
   type PrismaQueryExecutor,
 } from "@langwatch/prisma-client";
-import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
-import { fromDate, Temporal, toDate } from "@langwatch/time";
+import { fromDate, type Instant, Temporal, toDate } from "@langwatch/time";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { FakeMonitorEvaluators, FakeRecoverySwitch } from "../../app/__tests__/monitor.fixture.ts";
@@ -168,6 +168,23 @@ function contractCases(backend: Backend): void {
       const written = await backend.repository().create(creation());
 
       expect(written.mappings).toEqual({ mapping: {}, expansions: [] });
+    });
+
+    /** @scenario "Null mappings stay null when an evaluation is written" */
+    it("keeps no mapping apart from an empty one on update and copy", async () => {
+      const { id: monitorId, ...rest } = await backend.repository().create(creation());
+      const update = { ...creation({ id: monitorId }), slug: rest.slug };
+
+      const cleared = await backend.repository().update({ ...update, mappings: null });
+      expect(cleared.mappings).toBeNull();
+      const copyId = id("monitor");
+      const copy = await backend
+        .repository()
+        .createReplica({ ...cleared, id: copyId, name: copyId, slug: copyId });
+      expect(copy.mappings).toBeNull();
+
+      const emptied = await backend.repository().update(update);
+      expect(emptied.mappings).toEqual({ mapping: {}, expansions: [] });
     });
 
     /** @scenario "A monitor is found by its slug inside its own project" */
@@ -599,16 +616,34 @@ function contractCases(backend: Backend): void {
     });
 
     /** @scenario "The move's write on Postgres keeps everything else and refuses a stale revision" */
-    it("refuses an update whose read query is no longer the stored one", async () => {
+    it("refuses an update whose read row is no longer the stored one", async () => {
       const input = creation();
-      await backend.repository().create(input);
+      const created = await backend.repository().create(input);
+      const revision = fromDate(created.updatedAt);
+      const update = (read: { query: string | null; revision: Instant }) =>
+        backend.repository().update({ ...input, name: "Saved", read });
+
+      await expect(update({ query: "SELECT TraceId FROM traces", revision })).rejects.toMatchObject(
+        { code: "monitor_not_found" },
+      );
+      await expect(
+        update({ query: null, revision: revision.subtract({ milliseconds: 1 }) }),
+      ).rejects.toMatchObject({ code: "monitor_not_found" });
+      await expect(update({ query: null, revision })).resolves.toMatchObject({ name: "Saved" });
+    });
+
+    /** @scenario "A patch that does not name the check type keeps the one the move wrote" */
+    it("keeps the stored check type on an update that does not name one", async () => {
+      const input = creation();
+      const created = await backend.repository().create(input);
+      const stale = { ...input, name: "Saved", checkType: "langevals/stale" };
 
       await expect(
-        backend.repository().update({ ...input, readQuery: "SELECT TraceId FROM traces" }),
-      ).rejects.toMatchObject({ code: "monitor_not_found" });
-      await expect(
-        backend.repository().update({ ...input, name: "Saved", readQuery: null }),
-      ).resolves.toMatchObject({ name: "Saved" });
+        backend.repository().update({ ...stale, keepsCheckType: true }),
+      ).resolves.toMatchObject({ name: "Saved", checkType: created.checkType });
+      await expect(backend.repository().update(stale)).resolves.toMatchObject({
+        checkType: "langevals/stale",
+      });
     });
   });
 
@@ -1022,6 +1057,36 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
       ["team", { slug: namespace }],
       ["organization", { slug: namespace }],
     ]);
+  });
+
+  describe("when an evaluation is written with no mapping", () => {
+    /** @scenario "Null mappings stay null when an evaluation is written" */
+    it("stores an SQL null, never a JSON one", async () => {
+      const repository = PrismaMonitorRepository.create({ prisma: database() });
+      const write = {
+        id: id("monitor"),
+        projectId,
+        name: "No mapping",
+        checkType: "langevals/basic",
+        preconditions: [],
+        parameters: {},
+        mappings: { mapping: {}, expansions: [] },
+        sample: 1,
+        executionMode: "ON_MESSAGE" as const,
+        evaluatorId,
+        slug: `slug-${randomUUID()}`,
+      };
+      await repository.create(write);
+      const updated = await repository.update({ ...write, mappings: null });
+      const copyId = id("monitor");
+      await repository.createReplica({ ...updated, id: copyId, name: copyId, slug: copyId });
+
+      const sqlNull = await database().monitor.findMany({
+        where: { projectId, mappings: { equals: Prisma.DbNull } },
+        select: { id: true },
+      });
+      expect(sqlNull.map((row) => row.id).toSorted()).toEqual([write.id, copyId].toSorted());
+    });
   });
 
   describe("when a stored query setting has a shape this release cannot read", () => {

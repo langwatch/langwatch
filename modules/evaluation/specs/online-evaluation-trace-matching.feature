@@ -86,7 +86,7 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
 
   @unit
   Scenario: A monitor without a query runs on its preconditions
-    Given a trace-level monitor with no query
+    Given a trace-level or a conversation-level monitor with no query, and the editor flag on
     When the evaluation is prepared
     Then its preconditions decide as before
 

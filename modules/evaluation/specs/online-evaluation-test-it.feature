@@ -229,8 +229,34 @@ Feature: Test an unsaved online evaluation on the project's own traces
 
   @unit
   Scenario: A query that selects no named variable is refused
-    When the member tests a draft whose query selects TraceId and nothing else
+    When the member tests a draft whose query selects TraceId and nothing else, sent with no mappings
     Then the test is refused as invalid, asking for a variable with a name
+
+  # --- An evaluation the upgrade moved: no variables, its own mappings (ADR-274) ---
+
+  @unit
+  Scenario: A draft without variables is judged on the evaluation's own mappings
+    Given a trace-level and a conversation-level draft whose query selects no variables, sent with the saved mappings
+    When the member tests it
+    Then the query finds the traces, and each is judged on the data an online run builds from those mappings
+    And the trace is read with the member's own permissions, and the answer shows that data
+
+  @unit
+  Scenario: A draft on a trace that lost content at ingestion is judged with what it lost
+    Given a trace whose input was dropped at ingestion, which an online run fails a privacy check on
+    When a draft without variables is tested on it
+    Then the run is told what the trace lost, and the verdict is the online run's
+
+  @unit
+  Scenario: A preview without variables lists the data the mappings give
+    When the member previews a query without variables, sent with the saved mappings
+    Then each matched trace is listed with the data an online run would build, and nothing is judged
+    And a trace the mappings give nothing for is still listed
+
+  @unit
+  Scenario: The query's variables win over the mappings sent with them
+    When the member tests a draft that selects variables and sends the saved mappings
+    Then the draft evaluator runs with the query's variables
 
   @unit
   Scenario: The flag off refuses the test

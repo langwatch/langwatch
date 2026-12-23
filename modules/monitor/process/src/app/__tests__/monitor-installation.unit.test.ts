@@ -133,6 +133,7 @@ describe("monitor app installation", () => {
           runsAutomaticallyOnSelfHosted: true,
           enrolledAutomatically: false,
           requiresOperatorConfirmation: false,
+          needsOldWritersGone: true,
         }),
       ]);
     } finally {

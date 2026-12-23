@@ -2651,6 +2651,23 @@ describe("given conditions kept from an earlier setup", () => {
     );
   });
 
+  /** @scenario "Kept conditions the query does not answer to yet say so" */
+  it("says whether the conditions apply today", () => {
+    const monitor = savedMonitor({ preconditions: [REFUND] });
+    store.saved = { kind: "found", monitor };
+    const before = renderEdit();
+    expect(screen.getByTestId("only-when-note")).toHaveTextContent(
+      "They are not applied yet: everything the query matches is judged. Saving this evaluation applies them.",
+    );
+    before.unmount();
+
+    store.saved = { kind: "found", monitor: { ...monitor, preconditionsAfterQuery: true } };
+    renderEdit();
+    expect(screen.getByTestId("only-when-note")).toHaveTextContent(
+      "What the query matches is judged only when every one holds.",
+    );
+  });
+
   /** @scenario "A new evaluation has no Only when block and saves no conditions" */
   it("shows no block on a new evaluation and creates it with empty preconditions", async () => {
     renderNew();
@@ -2712,6 +2729,17 @@ describe("given conditions kept from an earlier setup", () => {
       "Fill in every condition under Only when, or remove it.",
     );
     expect(wrote("monitors.update")).toHaveLength(0);
+  });
+
+  /** @scenario "A kept condition may match a single space" */
+  it("saves a condition whose value is one space", async () => {
+    const SPACE = { ...REFUND, value: " " };
+    store.saved = { kind: "found", monitor: savedMonitor({ preconditions: [SPACE] }) };
+    renderEdit();
+    await name("Polite spaced answers");
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]?.preconditions).toEqual([SPACE]);
   });
 
   /** @scenario "A metadata condition keeps its key" */

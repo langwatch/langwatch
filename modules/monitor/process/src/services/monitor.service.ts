@@ -51,7 +51,12 @@ import { MonitorParametersService } from "./monitor-parameters.service.ts";
 type MonitorUpdateWrite = MonitorUpdateInput &
   Pick<
     Parameters<MonitorRepository["update"]>[0],
-    "matchPlan" | "cappedUntil" | "systemCreated" | "preconditionsAfterQuery" | "readQuery"
+    | "matchPlan"
+    | "cappedUntil"
+    | "systemCreated"
+    | "preconditionsAfterQuery"
+    | "keepsCheckType"
+    | "read"
   >;
 
 type MonitorServiceOptions = {
@@ -279,7 +284,8 @@ export class MonitorService {
     cappedUntil,
     systemCreated,
     preconditionsAfterQuery,
-    readQuery,
+    keepsCheckType,
+    read,
     ...input
   }: MonitorUpdateWrite): Promise<Monitor> {
     const parsed = monitorUpdateInputSchema.parse(input);
@@ -299,8 +305,10 @@ export class MonitorService {
       ...(cappedUntil === undefined ? {} : { cappedUntil }),
       ...(systemCreated === undefined ? {} : { systemCreated }),
       ...(preconditionsAfterQuery === undefined ? {} : { preconditionsAfterQuery }),
-      ...(readQuery === undefined ? {} : { readQuery }),
-      mappings: monitorMappingsInputSchema.parse(parsed.mappings),
+      ...(keepsCheckType === undefined ? {} : { keepsCheckType }),
+      ...(read === undefined ? {} : { read }),
+      // Null keeps an evaluator's defaults; an empty mapping gives a custom one no input at all.
+      mappings: parsed.mappings === null ? null : monitorMappingsInputSchema.parse(parsed.mappings),
     });
   }
 
@@ -410,7 +418,6 @@ export class MonitorService {
       name,
       slug: `${slugifyMonitorName(name)}-${id.slice(-5)}`,
       enabled: false,
-      mappings: source.mappings ?? { mapping: {}, expansions: [] },
       cappedUntil: null,
     });
     // Automation copies the source's follow-up actions onto the replica from this fact.

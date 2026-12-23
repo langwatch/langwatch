@@ -262,13 +262,14 @@ describe("a trace-level monitor with a stored match plan", () => {
     });
 
     /** @scenario "A monitor without a query runs on its preconditions" */
-    it("runs a monitor with no query on its preconditions", async () => {
+    it.each(["trace", "thread"] as const)("decides at %s level with no query", async (level) => {
       const harness = matchHarness();
 
       const { events } = await prepare({
         monitor: queryMonitor({
           plan: planOf([CHANNEL_WEB]),
           query: null,
+          level,
           preconditions: REFUSING_PRECONDITIONS,
         }),
         harness,

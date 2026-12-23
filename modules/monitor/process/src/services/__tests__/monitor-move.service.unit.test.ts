@@ -11,7 +11,14 @@ import {
 } from "@langwatch/monitor-contract";
 import { describe, expect, it } from "vitest";
 
-import { PROJECT, JUDGE, monitorRow, harness, itemOf } from "./monitor-move.fixture.ts";
+import {
+  PROJECT,
+  JUDGE,
+  monitorRow,
+  harness,
+  itemOf,
+  withUnreadableEndRule,
+} from "./monitor-move.fixture.ts";
 
 describe("MonitorMoveService", () => {
   describe("when a trace-level online evaluation has empty preconditions", () => {
@@ -234,6 +241,25 @@ describe("MonitorMoveService", () => {
       expect((await stored("monitor-query-engine"))?.query ?? null).toBeNull();
       expect(itemOf(report.items, "monitor-capped")?.query.reason).toBe("query_settings_present");
       expect(itemOf(report.items, "monitor-query-engine")?.query.reason).toBe("runs_query_engine");
+    });
+
+    /** @scenario "An evaluation with its own query settings or a query engine stays" */
+    it("leaves one whose stored end rule this release cannot read, which reads as unset", async () => {
+      const { stored, move } = await harness({
+        seed: [monitorRow({ id: "monitor-later" }), monitorRow({ id: "monitor-plain" })],
+        repository: (memory) => withUnreadableEndRule({ memory, monitorId: "monitor-later" }),
+      });
+
+      const report = await move();
+
+      expect((await stored("monitor-later"))?.query ?? null).toBeNull();
+      expect(itemOf(report.items, "monitor-later")?.query).toEqual({
+        outcome: "left",
+        reason: "query_settings_present",
+        statement: null,
+        notes: [],
+      });
+      expect((await stored("monitor-plain"))?.query).toBe(MONITOR_MOVED_QUERY);
     });
   });
 });

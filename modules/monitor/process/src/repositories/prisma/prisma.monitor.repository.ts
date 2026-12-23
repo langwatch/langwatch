@@ -33,7 +33,7 @@ import { type Instant, toDate } from "@langwatch/time";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
-import type { MonitorRepository } from "../monitor.repository.ts";
+import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
 
 /** A write that named a row this project does not hold, said by name. */
 async function whenPresent<T>(monitorId: string, write: () => Promise<T>): Promise<T> {
@@ -399,8 +399,7 @@ export class PrismaMonitorRepository
         checkType: input.checkType,
         preconditions: input.preconditions as Prisma.InputJsonValue,
         parameters: input.parameters as Prisma.InputJsonValue,
-        mappings:
-          input.mappings === null ? Prisma.JsonNull : (input.mappings as Prisma.InputJsonValue),
+        mappings: jsonOrNull(input.mappings),
         sample: input.sample,
         enabled: input.enabled,
         executionMode: input.executionMode,
@@ -502,24 +501,26 @@ export class PrismaMonitorRepository
 
   async update(
     input: MonitorUpdateInput & {
-      mappings: MonitorMappingState;
+      mappings: MonitorMappingState | null;
       matchPlan?: MonitorMatchPlan | null;
       cappedUntil?: null;
       systemCreated?: false;
       preconditionsAfterQuery?: true;
-      readQuery?: string | null;
+      keepsCheckType?: true;
+      read?: MonitorRead;
     },
   ): Promise<Monitor> {
-    const readQuery = input.readQuery === undefined ? {} : { query: input.readQuery };
+    const { read } = input;
+    const asRead = read ? { query: read.query, updatedAt: toDate(read.revision) } : {};
     const row = await whenPresent(input.id, () =>
       this.prisma.monitor.update({
-        where: { id: input.id, projectId: input.projectId, ...readQuery },
+        where: { id: input.id, projectId: input.projectId, ...asRead },
         data: {
           name: input.name,
-          checkType: input.checkType,
+          ...(input.keepsCheckType ? {} : { checkType: input.checkType }),
           preconditions: input.preconditions as Prisma.InputJsonValue,
           parameters: input.parameters as Prisma.InputJsonValue,
-          mappings: input.mappings as Prisma.InputJsonValue,
+          mappings: jsonOrNull(input.mappings),
           sample: input.sample,
           ...(input.enabled !== undefined
             ? { enabled: input.enabled, ...clearedWhenSwitched(input.enabled) }

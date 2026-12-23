@@ -18,6 +18,9 @@ import type {
 } from "@langwatch/monitor-contract";
 import type { Instant } from "@langwatch/time";
 
+/** What a write holds the row to: the upgrade's move sets a query and keeps the revision. */
+export type MonitorRead = Readonly<{ query: string | null; revision: Instant }>;
+
 /** The rows a monitor is stored in, as the feature reads and writes them. */
 export interface MonitorRepository {
   findAll(input: { projectId: string }): Promise<MonitorWithEvaluator[]>;
@@ -99,7 +102,7 @@ export interface MonitorRepository {
   /** Never writes the slug: callers address the monitor by the one its creation set. */
   update(
     input: MonitorUpdateInput & {
-      mappings: MonitorMappingState;
+      mappings: MonitorMappingState | null;
       matchPlan?: MonitorMatchPlan | null;
       /** Null clears a capped mark, when the write changed the daily cap. */
       cappedUntil?: null;
@@ -107,8 +110,10 @@ export interface MonitorRepository {
       systemCreated?: false;
       /** True when the write names the preconditions; absent keeps the stored mark. */
       preconditionsAfterQuery?: true;
-      /** The query the caller read, for a write that keeps it; a different stored one refuses. */
-      readQuery?: string | null;
+      /** True when a write does not name the check type; the stored one stays, whatever it is. */
+      keepsCheckType?: true;
+      /** The row as the caller read it; one a write changed since refuses. */
+      read?: MonitorRead;
     },
   ): Promise<Monitor>;
   delete(input: { id: string; projectId: string }): Promise<void>;
