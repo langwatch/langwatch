@@ -74,6 +74,7 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     Given the model answers an object the schema rejects
     When the evaluation module asks for a verdict
     Then the call is refused as ai_call_failed, not retryable: a retry would ask the model again for the same answer
+    And the refusal says the judge returned no verdict and names each field the answer broke, never its values
     Given the model answers prose and never calls the verdict tool
     When the evaluation module asks for a verdict
     Then the call is refused as ai_call_failed, not retryable
@@ -83,6 +84,29 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     When the evaluation module asks for a verdict with its schema
     Then the model is offered one verdict tool whose arguments are that schema
     And the model is required to call it
+
+  @unit
+  Scenario: A Claude judge that refuses a forced tool is asked to call it instead
+    Given a judge model on Claude Opus 5.5, Sonnet 5.5 or a later release of either, on Anthropic or Bedrock
+    When the evaluation module asks for a verdict
+    Then the model is offered the verdict tool without being required to call it
+    And the system turn ends by telling the model to answer only by calling that tool
+    And Claude Haiku 5.5 and the releases before Opus 5.5 are still required to call it
+
+  @unit
+  Scenario: An OpenAI or Azure judge that cannot stop reasoning answers JSON of the verdict's schema
+    Given a judge model on OpenAI or Azure whose catalogue entry takes a reasoning effort but not effort none
+    When the evaluation module asks for a verdict
+    Then the call carries the verdict's JSON schema as its response format and no tool
+    And the answer is the verdict parsed by the schema, with its usage and cost
+    And an answer the schema rejects is refused as ai_call_failed, not retryable, and still names no value
+
+  @unit
+  Scenario: An answer that is cut short or filtered is not asked for again
+    Given a judge model that answers part of a verdict and stops at its output limit, or is stopped by the provider's content filter
+    When the evaluation module asks for a verdict, by tool or by JSON
+    Then the call is refused as ai_call_failed, not retryable, after one attempt
+    And the refusal says whether the answer was cut short or filtered, and names the model that ran
 
   @unit
   Scenario: A deterministic judge call runs at temperature 0 on a model that accepts one
@@ -189,7 +213,20 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     When the call runs
     Then the request carries the key as prompt_cache_key
     And a key longer than 64 characters is sent as its 64 character digest
-    And no part carries a cache marker
+    And no part carries an Anthropic cache marker
+
+  @unit
+  Scenario: An OpenAI judge on a model that bills cache writes marks its stable part
+    Given a judge call with a stable part and a cache lifetime
+    When it runs on an OpenAI model whose catalogue entry has a cache write price
+    Then the stable part alone carries an explicit prompt cache breakpoint
+    But the same call without a lifetime, or on an older OpenAI model, carries none
+
+  @unit
+  Scenario: Cache writes on the chat route are not counted as cache reads
+    Given a gateway answer whose cached tokens are 262 read and 6000 written
+    When the call's usage is read, from an answer or a stream
+    Then 262 tokens count as read from the cache and 6000 as written to it
 
   @unit
   Scenario: A call with no cache lifetime sends no cache marker and stays on the chat route

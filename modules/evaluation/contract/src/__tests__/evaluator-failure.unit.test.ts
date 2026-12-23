@@ -110,6 +110,19 @@ describe("safeEvaluatorResult", () => {
     const verdict = { status: "processed", details: "token count: 1234, all fine" };
     expect(safeEvaluatorResult(verdict)).toBe(verdict);
   });
+
+  /** @scenario "A label outside the categories records which field the judge got wrong" */
+  it("keeps the fields a refused verdict broke beside the hint and the reference", () => {
+    const wrong = 'What the judge got wrong: label: Invalid option: expected one of "a"|"b".';
+    const safe = safeEvaluatorResult({
+      status: "error",
+      details: `The judge model returned no verdict. ${wrong} (reference ref_123)`,
+    });
+
+    expect(safe.details).toBe(
+      `The judge model answered without a verdict. Pick a model that supports tool calls, or simplify the judge's prompt. ${wrong} (reference ref_123)`,
+    );
+  });
 });
 
 describe("redactedErrorOf", () => {

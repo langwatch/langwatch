@@ -21,7 +21,8 @@ Feature: A virtual key with its own budget calls LangWatch models
   Scenario: Switching LangWatch models on keeps the key's providers and adds the LangWatch models
     Given a virtual key with an OpenAI provider and a trace project its scopes reach
     When LangWatch models are switched on for the key
-    Then the key's gateway config lists the LangWatch models beside its OpenAI provider
+    Then the key's gateway config lists the LangWatch models that answer System One and Decisions beside its OpenAI provider
+    And Judge and PII, which those routes do not answer, are not listed
     And the hosted calls carry the trace project
 
   @unit

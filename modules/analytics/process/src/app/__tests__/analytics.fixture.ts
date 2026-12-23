@@ -1,8 +1,13 @@
-import type { LangWatchQLCatalogueAccess } from "@langwatch/analytics-contract";
+import type {
+  AnalyticsApi,
+  LangWatchQLCatalogueAccess,
+  LangWatchQLStatementDescription,
+} from "@langwatch/analytics-contract";
 
 import { cataloguePermissions } from "../../rules/lwql-catalogue.rules.ts";
 import { LWQL_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
 import { LangWatchQLRunTelemetryService } from "../../services/langwatch-ql-run-telemetry.service.ts";
+import { LangWatchQLStatementDescriptionService } from "../../services/langwatch-ql-statement-description.service.ts";
 import {
   LangWatchQLService,
   type LangWatchQLServiceDependencies,
@@ -36,6 +41,29 @@ export function createLangWatchQLService(
     placement: ADMIT_EVERY_PLACEMENT,
     ...dependencies,
   });
+}
+
+/**
+ * `describeLangWatchQLStatement` as the analytics app answers it, by the real validator over the
+ * real catalogue for a caller who reads everything, for a peer that derives a plan from it.
+ */
+export function realStatementDescriber(): Pick<AnalyticsApi, "describeLangWatchQLStatement"> {
+  const langWatchQL = createLangWatchQLService({ executor: null, database: "analytics" });
+  const descriptions = LangWatchQLStatementDescriptionService.create();
+  const protections = {
+    canSeeCosts: true,
+    canSeeCapturedInput: true,
+    canSeeCapturedOutput: true,
+    catalogue: EVERY_CATALOGUE_PERMISSION,
+  };
+  return {
+    describeLangWatchQLStatement: async ({ projectId, sql }) =>
+      descriptions.describe({
+        sql,
+        validate: ({ timeWindow }) =>
+          langWatchQL.validate({ projectId, protections, sql, timeWindow }),
+      }) satisfies LangWatchQLStatementDescription,
+  };
 }
 
 /**
