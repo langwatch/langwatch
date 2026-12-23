@@ -401,12 +401,15 @@ function traceSubqueries({
  */
 function subqueryEdits({
   sql,
+  statements,
   query,
   database,
   twinned,
   traceIds,
 }: {
   sql: string;
+  /** The whole statement: a `WITH` anywhere in it can name what the subquery reads. */
+  statements: readonly SqlAstNode[];
   query: SqlAstNode;
   database: string;
   twinned: ReadonlySet<string>;
@@ -433,7 +436,7 @@ function subqueryEdits({
     text: `${LWQL_TRACE_ID_COLUMN} IN (${traceIds}) AND (${condition})`,
     twin: undefined,
   };
-  const [read] = twinnableReads({ statements: [query], select, database, twinned });
+  const [read] = twinnableReads({ statements, select, database, twinned });
   const readEdits = read ? findTwinEdits({ sql, read, traceIds }) : [];
   return [...readEdits, whereEdit];
 }
@@ -479,7 +482,7 @@ export function restrictLangWatchQLToTraceIds({
   const [outer] = findTwinEdits({ sql, read, traceIds });
   if (!outer) return asWritten;
   const inner = traceSubqueries({ select, qualifiers: [qualifierOf(read)] }).flatMap((query) =>
-    subqueryEdits({ sql, query, database, twinned, traceIds }),
+    subqueryEdits({ sql, statements, query, database, twinned, traceIds }),
   );
   const edits = [outer, ...inner];
   return {

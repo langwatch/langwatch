@@ -260,6 +260,20 @@ describe("given a pass statement over a twin-able view", () => {
     });
 
     /** @scenario "A trace subquery in a pass statement is cut to the pass's traces" */
+    it("reads a subquery's WITH of a view's name as that WITH, never as the view's twin", () => {
+      const cte = "WITH evaluations AS (SELECT * FROM spans WHERE SpanName = 'refund')";
+      const subquery = "SELECT TraceId FROM evaluations WHERE DurationMs > 1";
+      for (const from of ["traces", `(SELECT * FROM traces WHERE ${WINDOW}) AS traces`]) {
+        const cut = send(`${cte} SELECT TraceId FROM ${from} WHERE TraceId IN (${subquery})`);
+        expect(cut).toContain(TWIN);
+        expect(cut).not.toContain("evaluations__ids");
+        expect(cut).toContain(
+          `(SELECT TraceId FROM evaluations WHERE TraceId IN (${IDS}) AND (DurationMs > 1))`,
+        );
+      }
+    });
+
+    /** @scenario "A trace subquery in a pass statement is cut to the pass's traces" */
     it("leaves a subquery whose left side is not the outer trace as written", () => {
       const sql =
         "SELECT TraceId FROM traces WHERE TraceName IN (SELECT TraceId FROM spans WHERE SpanName = 'a')";
