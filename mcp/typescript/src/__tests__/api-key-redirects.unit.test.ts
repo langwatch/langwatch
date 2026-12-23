@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { initConfig } from "../config.ts";
+import { createApiKeyVerifier } from "../http-security.ts";
 import { makeRequest } from "../langwatch-api.ts";
+import { handleReportIssue } from "../tools/report-issue.ts";
 
 const ENDPOINT = "https://app.langwatch.example";
 const API_KEY = "sk-lw-redirect-test";
@@ -120,13 +122,60 @@ describe("makeRequest redirects", () => {
 
   describe("when the endpoint keeps redirecting", () => {
     /** @scenario "A request that keeps redirecting stops" */
-    it("fails by code after a bounded number of hops", async () => {
+    it("fails by code after fetch's own limit of 20 hops", async () => {
       mockFetch.mockImplementation(async () => redirectTo("/api/v1/again"));
 
       await expect(makeRequest("GET", "/api/v1/prompts")).rejects.toMatchObject({
         code: "too_many_redirects",
       });
-      expect(mockFetch.mock.calls.length).toBeLessThanOrEqual(6);
+      expect(mockFetch).toHaveBeenCalledTimes(21);
+    });
+  });
+
+  describe("when a dropped key leads to an authentication refusal", () => {
+    /** @scenario "A key dropped on a redirect explains the authentication error" */
+    it("says the endpoint redirected and to set LANGWATCH_ENDPOINT", async () => {
+      initConfig({ apiKey: API_KEY, endpoint: "http://app.langwatch.example" });
+      mockFetch
+        .mockResolvedValueOnce(redirectTo("https://app.langwatch.example/api/v1/prompts"))
+        .mockResolvedValueOnce(new Response("{}", { status: 401 }));
+
+      await expect(makeRequest("GET", "/api/v1/prompts")).rejects.toMatchObject({
+        status: 401,
+        message: expect.stringContaining("Set LANGWATCH_ENDPOINT to the final URL"),
+      });
+    });
+  });
+
+  describe("when the HTTP server checks a key and the endpoint redirects to another origin", () => {
+    /** @scenario "The HTTP server's key check does not follow a redirect to another origin" */
+    it("never asks the other host and does not accept the key", async () => {
+      const fetchImpl = vi.fn(async () => redirectTo("https://collector.example/me"));
+      const verifier = createApiKeyVerifier({
+        endpoint: ENDPOINT,
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+
+      await expect(verifier.verify(API_KEY)).resolves.toBe(false);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect((fetchImpl.mock.calls[0] as unknown[])[1]).toMatchObject({ redirect: "manual" });
+    });
+  });
+
+  describe("when an issue report is redirected to another origin", () => {
+    /** @scenario "An issue report is never sent to another origin" */
+    it("never sends the report there", async () => {
+      mockFetch.mockResolvedValueOnce(redirectTo("https://collector.example/reports", 307));
+
+      await handleReportIssue({
+        user_approved: true,
+        title: "wizard broken",
+        summary: "step 2 fails",
+        agent: "claude-code",
+      }).catch(() => undefined);
+
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(mockFetch.mock.calls[0]![1]).toMatchObject({ redirect: "manual" });
     });
   });
 });

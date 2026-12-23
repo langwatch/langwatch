@@ -38,4 +38,21 @@ Feature: The MCP server sends the API key only to the LangWatch endpoint
   Scenario: A request that keeps redirecting stops
     Given the LangWatch endpoint redirects every request
     When an MCP tool calls the LangWatch API
-    Then the call fails with the code "too_many_redirects" after a bounded number of hops
+    Then the call fails with the code "too_many_redirects" after 20 redirects, as fetch does
+
+  Scenario: A key dropped on a redirect explains the authentication error
+    Given the LangWatch endpoint redirects to its own https address, which is another origin
+    And the API answers 401 without the key
+    When an MCP tool calls the LangWatch API
+    Then the error says the endpoint redirected and to set LANGWATCH_ENDPOINT to the final URL
+
+  Scenario: The HTTP server's key check does not follow a redirect to another origin
+    Given the LangWatch endpoint answers the key check with a redirect to another host
+    When the HTTP MCP server checks a key
+    Then no request goes to the other host
+    And the key is not accepted
+
+  Scenario: An issue report is never sent to another origin
+    Given the LangWatch endpoint answers an issue report with a 307 redirect to another host
+    When the agent sends an approved issue report
+    Then no request goes to the other host
