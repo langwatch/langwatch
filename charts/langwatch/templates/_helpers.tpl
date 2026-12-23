@@ -971,7 +971,17 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- $serverMaxConcurrentQueries := int .Values.clickhouse.external.serverMaxConcurrentQueries }}
 {{- if .Values.clickhouse.chartManaged }}
   {{- $serverNodes = int .Values.clickhouse.replicas }}
-  {{- $serverMaxConcurrentQueries = int (index (.Values.clickhouse.env | default dict) "MAX_CONCURRENT_QUERIES" | default 300) }}
+  {{- /* The image's own default: 25 queries per core (cores rounded up), at most 200. */}}
+  {{- $cpu := toString .Values.clickhouse.cpu }}
+  {{- $cpuMillis := 0 }}
+  {{- if hasSuffix "m" $cpu }}
+    {{- $cpuMillis = int (trimSuffix "m" $cpu) }}
+  {{- else }}
+    {{- $cpuMillis = int (mulf (float64 $cpu) 1000) }}
+  {{- end }}
+  {{- $cores := max 1 (div (add $cpuMillis 999) 1000) }}
+  {{- $imageMaxConcurrentQueries := min (mul $cores 25) 200 }}
+  {{- $serverMaxConcurrentQueries = int (index (.Values.clickhouse.env | default dict) "MAX_CONCURRENT_QUERIES" | default $imageMaxConcurrentQueries) }}
 {{- end }}
 - name: CLICKHOUSE_CLIENT_REPLICAS
   value: {{ $clientReplicas | quote }}

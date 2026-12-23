@@ -25,7 +25,8 @@ class PostApiGuardrailsByEvaluatorEvaluateResponse200Type2:
         kind (PostApiGuardrailsByEvaluatorEvaluateResponse200Type2Kind | Unset): Why the evaluator could not run, as a
             stable code
         hint (str | Unset): What to do about it
-        passed (bool | Unset): Always true in guardrail mode, so a failure does not block
+        passed (bool | Unset): In guardrail mode, true so a failure does not block; false for PII detection, whose error
+            never passes a text
     """
 
     status: Literal["error"]

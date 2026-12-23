@@ -56,8 +56,8 @@ function createService({
 describe("NurturingService", () => {
   describe("identifyUser()", () => {
     describe("when created with an API key and region 'us'", () => {
-      /** @scenario 'Identify call authenticates with Basic Auth using the configured API key' */
-      it("sends HTTP request to cdp.customer.io/v1/identify with Basic Auth", async () => {
+      /** @scenario 'Identify call authenticates with the configured API key as a bearer token' */
+      it("sends HTTP request to cdp.customer.io/v1/identify with the key as a bearer token", async () => {
         const { service, fetchFn } = createService();
 
         await service.identifyUser({
@@ -71,8 +71,7 @@ describe("NurturingService", () => {
         expect(options.method).toBe("POST");
 
         const authHeader = options.headers.Authorization;
-        const expectedAuth = "Basic " + Buffer.from("test-api-key:").toString("base64");
-        expect(authHeader).toBe(expectedAuth);
+        expect(authHeader).toBe("Bearer test-api-key");
       });
 
       it("includes user ID and traits in the request body", async () => {

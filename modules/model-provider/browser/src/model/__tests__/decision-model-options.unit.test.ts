@@ -62,13 +62,13 @@ describe("decisionModelPickerOptions", () => {
     });
 
     it("lists an own model that would run before the ones that need a key", () => {
-      const typesafe = { value: "typesafe/decisions:jev-1.14.0", label: "TypeSafe Jev 1.14" };
+      const gemini = { value: "gemini/decisions:gemini-decision-1", label: "Gemini Decision 1" };
       const own = decisionModelPickerOptions({
-        pickable: [HOSTED, typesafe],
+        pickable: [HOSTED, gemini],
         isJudgeRouted: false,
         isOwnModelEnabled: true,
       }).filter((option) => option.value !== LANGWATCH_DECISION_MODEL_ID);
-      expect(own[0]).toMatchObject({ value: typesafe.value });
+      expect(own[0]).toMatchObject({ value: gemini.value });
       expect(own[0]?.disabled).toBeFalsy();
       expect(own.slice(1).every((option) => option.disabled)).toBe(true);
     });
@@ -184,8 +184,16 @@ describe("hostedDecisionModelUnavailableNote", () => {
 
   /** @scenario "Without LangWatch Instant (preview), the drawer says why and how to turn it on" */
   it.each([
-    ["not_in_license", /part of LangWatch Enterprise/, /Settings, License/],
-    ["switched_off", /switched off for your organization/, /Settings, Connect/],
+    [
+      "not_in_license",
+      /comes with a LangWatch Enterprise licence that includes it/,
+      /check the licence in Settings, License/,
+    ],
+    [
+      "switched_off",
+      /switched off for your organization/,
+      /switch it back on in Settings, Connect/,
+    ],
     ["not_connected", /connected to LangWatch/, /whoever runs the install/i],
     ["ask_operator", /off on this install/, /whoever runs it/],
   ])("says why %s, and what to do about it", (offer, why, how) => {

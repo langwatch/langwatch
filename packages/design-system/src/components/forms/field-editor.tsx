@@ -16,6 +16,8 @@ type FieldEditorProps = {
   emptyMessage: string;
   children?: ReactNode;
   message?: ReactNode;
+  /** The heading is drawn by the surrounding form, as a row label; the list keeps its name. */
+  hideHeading?: boolean;
   "data-testid"?: string;
 };
 
@@ -31,6 +33,7 @@ export function FieldEditor({
   emptyMessage,
   children,
   message,
+  hideHeading = false,
   "data-testid": testId,
 }: FieldEditorProps) {
   return (
@@ -44,18 +47,22 @@ export function FieldEditor({
       containerType="inline-size"
       data-testid={testId}
     >
-      <HStack width="full" justify="space-between" minHeight={CONTROL_HEIGHT}>
-        <Text
-          id={headingId}
-          textStyle="xs"
-          fontWeight="bold"
-          textTransform="uppercase"
-          color="fg.muted"
-        >
-          {label}
-        </Text>
-        {addAction}
-      </HStack>
+      {!(hideHeading && !addAction) && (
+        <HStack width="full" justify="space-between" minHeight={CONTROL_HEIGHT}>
+          {!hideHeading && (
+            <Text
+              id={headingId}
+              textStyle="xs"
+              fontWeight="bold"
+              textTransform="uppercase"
+              color="fg.muted"
+            >
+              {label}
+            </Text>
+          )}
+          {addAction}
+        </HStack>
+      )}
       {empty ? (
         <Text textStyle="bodySm" color="fg.subtle">
           {emptyMessage}
@@ -163,7 +170,25 @@ type FieldEditorNameProps = {
   onCancel: () => void;
   displayTestId: string;
   inputTestId: string;
+  /** At rest the name reads as a variable badge, the way a prompt shows its variables. */
+  badge?: boolean;
 };
+
+/** The variable badge look: blue text on a pale blue fill with a thin blue border. */
+const badgeBox = {
+  width: "fit-content",
+  color: "blue.fg",
+  bg: "blue.subtle",
+  borderColor: "blue.muted",
+  borderRadius: "md",
+  _hover: { borderColor: "blue.emphasized" },
+} as const;
+
+/** The name's resting look: a badge or plain text, with the error border over either. */
+function restingLookOf({ badge, invalid }: { badge: boolean; invalid: boolean }) {
+  const look = badge ? badgeBox : { borderColor: "transparent" };
+  return invalid ? { ...look, borderColor: "border.error" } : look;
+}
 
 const nameBox = {
   height: CONTROL_HEIGHT,
@@ -191,6 +216,7 @@ export function FieldEditorName({
   onCancel,
   displayTestId,
   inputTestId,
+  badge = false,
 }: FieldEditorNameProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -243,6 +269,7 @@ export function FieldEditorName({
         alignItems="center"
         cursor="default"
         title={value}
+        {...restingLookOf({ badge, invalid: false })}
         data-testid={displayTestId}
       >
         <Box as="span" truncate>
@@ -286,7 +313,8 @@ export function FieldEditorName({
       _hover={{ borderColor: "border" }}
       _focusVisible={{ outline: "2px solid", outlineColor: "colorPalette.focusRing" }}
       {...nameBox}
-      borderColor={invalid ? "border.error" : "transparent"}
+      {...restingLookOf({ badge, invalid })}
+      data-badge={badge || undefined}
       aria-invalid={invalid || undefined}
       data-testid={displayTestId}
     >

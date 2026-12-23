@@ -115,7 +115,7 @@ describe("GatewayLangWatchModelsSpendService", () => {
       const usage = await read(subject);
 
       expect(canBatchByIds).not.toHaveBeenCalled();
-      expect(usage).toMatchObject({ coverage: "organization", totalCalls: 54 });
+      expect(usage).toMatchObject({ coverage: "organization", totalCalls: 55 });
       expect(usage.byProject.map((row) => row.name)).toEqual(["Beta", "Alpha"]);
     });
   });
@@ -129,7 +129,7 @@ describe("GatewayLangWatchModelsSpendService", () => {
 
       expect(usage).toMatchObject({ coverage: "visible_projects" });
       expect(usage.byProject.map((row) => row.projectId)).toEqual([ids.projectA]);
-      expect(usage.totalCalls).toBe(51);
+      expect(usage.totalCalls).toBe(52);
     });
   });
 

@@ -89,16 +89,19 @@ export class ModelProviderEvaluatorModelEnvService {
     const call = await this.#modelProviders.prepareLangevalsExecution({ model, projectId });
     const envResult: Record<string, string> = litellmEnv(call.parameters, modelProvider, embeddings);
 
-    Object.assign(
-      envResult,
-      generationParamsEnv({
-        prefix,
-        settings,
-        maxTokensCeiling: pickMaxTokensCeiling(model, modelProvider),
-      }),
-    );
-
-    if (!embeddings) return { env: envResult, headers: call.headers };
+    // Generation settings belong to the judge: an embeddings call takes none, and Bedrock
+    // refuses one it is sent ("extraneous key [max_tokens] is not permitted").
+    if (!embeddings) {
+      Object.assign(
+        envResult,
+        generationParamsEnv({
+          prefix,
+          settings,
+          maxTokensCeiling: pickMaxTokensCeiling(model, modelProvider),
+        }),
+      );
+      return { env: envResult, headers: call.headers };
+    }
 
     return {
       env: {

@@ -6,6 +6,7 @@
  */
 
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FakeModelProviderHost, renderWithModelProviderHost } from "../../../testing.tsx";
@@ -118,15 +119,23 @@ const CUSTOM_MODEL_CONFIG_ROW = {
 
 function renderSection({
   displayNames = {},
+  customModels,
   host = new FakeModelProviderHost(),
-}: { displayNames?: Record<string, string>; host?: FakeModelProviderHost } = {}) {
+  noProvidersConfigured = false,
+}: {
+  displayNames?: Record<string, string>;
+  customModels?: ComponentProps<typeof DefaultModelsSection>["customModels"];
+  host?: FakeModelProviderHost;
+  noProvidersConfigured?: boolean;
+} = {}) {
   return renderWithModelProviderHost(
     <DefaultModelsSection
       filter={{ kind: "all" }}
       enabledProviderKeys={null}
-      noProvidersConfigured={false}
+      noProvidersConfigured={noProvidersConfigured}
       hierarchy={HIERARCHY}
       displayNames={displayNames}
+      {...(customModels ? { customModels } : {})}
     />,
     host,
   );
@@ -143,6 +152,39 @@ describe("given the Default Models table", () => {
     mockDelete.mockReset();
   });
   afterEach(() => cleanup());
+
+  describe("given a project with no model provider and no default model rule", () => {
+    const EMPTY_PAYLOAD = { ...FAKE_PAYLOAD, configs: [] };
+
+    /** @scenario A project with no model provider still sees Default models where LangWatch Instant (preview) is offered */
+    it("shows the table where LangWatch Instant (preview) is offered", () => {
+      mockGetDefaultModels.mockReturnValue({ data: EMPTY_PAYLOAD, isLoading: false });
+      renderSection({ noProvidersConfigured: true });
+
+      expect(screen.getByTestId("default-models-section")).not.toHaveStyle({ display: "none" });
+    });
+
+    /** @scenario A project with no model provider does not see the empty Default models table flash while the offer loads */
+    it("keeps the empty table hidden while the access answer is still loading", () => {
+      mockGetDefaultModels.mockReturnValue({ data: EMPTY_PAYLOAD, isLoading: false });
+      mockInstantEvalAccess.mockReturnValue({ data: undefined, isLoading: true });
+      renderSection({ noProvidersConfigured: true });
+
+      expect(screen.getByTestId("default-models-section")).toHaveStyle({ display: "none" });
+    });
+
+    /** @scenario A project with no model provider still sees Default models where LangWatch Instant (preview) is offered */
+    it("keeps the empty table hidden where it is not offered", () => {
+      mockGetDefaultModels.mockReturnValue({ data: EMPTY_PAYLOAD, isLoading: false });
+      mockInstantEvalAccess.mockReturnValue({
+        data: { hostedReleased: false, offer: "contact_us" },
+        isLoading: false,
+      });
+      renderSection({ noProvidersConfigured: true });
+
+      expect(screen.getByTestId("default-models-section")).toHaveStyle({ display: "none" });
+    });
+  });
 
   /** @scenario The Default Models page shows the list of override rules */
   it("renders one row per config in the All-you-can-see view", () => {
@@ -166,6 +208,53 @@ describe("given the Default Models table", () => {
     );
     // The scope chip carries the organization name, not the bare type.
     expect(orgRow.textContent).toMatch(/Acme/);
+  });
+
+  describe("given a default on a model its provider shut down", () => {
+    const RETIRED_ROW = {
+      ...CUSTOM_MODEL_CONFIG_ROW,
+      id: "cfg_retired",
+      config: { DEFAULT: "openai/gpt-5" },
+    };
+    const chip = () => screen.getByTestId("config-row-cfg_retired-cell-default");
+
+    beforeEach(() => {
+      mockGetDefaultModels.mockReturnValue({
+        data: { ...FAKE_PAYLOAD, configs: [RETIRED_ROW] },
+        isLoading: false,
+      });
+    });
+
+    /** @scenario A default model that was shut down is marked in the Default models table */
+    it("marks it as no longer offered", () => {
+      renderSection();
+      expect(chip()).toHaveTextContent("gpt-5Model no longer offered");
+    });
+
+    /** @scenario A default model that was shut down is marked in the Default models table */
+    it("leaves one an admin added as a custom model unmarked", () => {
+      renderSection({
+        customModels: [
+          { model: "openai/gpt-5", scopes: [{ scopeType: "ORGANIZATION", scopeId: "org-1" }] },
+        ],
+      });
+      expect(chip()).not.toHaveTextContent("Model no longer offered");
+    });
+
+    /** @scenario Another project's custom model does not unmark a default that was shut down */
+    it("keeps the mark when only one project added it as a custom model", () => {
+      const scopes = [{ type: "ORGANIZATION", id: "org-1", name: "Acme" }];
+      mockGetDefaultModels.mockReturnValue({
+        data: { ...FAKE_PAYLOAD, configs: [{ ...RETIRED_ROW, scopes }] },
+        isLoading: false,
+      });
+      renderSection({
+        customModels: [
+          { model: "openai/gpt-5", scopes: [{ scopeType: "PROJECT", scopeId: "proj-1" }] },
+        ],
+      });
+      expect(chip()).toHaveTextContent("Model no longer offered");
+    });
   });
 
   describe("when Edit is picked from a row menu", () => {

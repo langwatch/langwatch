@@ -64,7 +64,7 @@ catches, while a refusal costs one LLM call. So where there is doubt, the rule r
     be written and `answeredBy` is not `"decision"`. Without one, an LLM's verdict still fills.
 12. **`$schema` must be an address the answer check can resolve**: `http` for draft-07, `https` for
     2019-09 and 2020-12, with or without a trailing `#`. `$id` is refused: it can collide with a draft's own address.
-13. **Nothing calls it yet.** On merge no behaviour changes. A corpus of odd and real schemas runs
+13. **Chat completions and Responses call it** through `complete` (ADR-004). A corpus of odd and real schemas runs
     on every backend kind with fake upstreams, which proves our mapping and our checking, not that
     a real model obeys a schema. An opt-in live mode exists, capped, and is not run in CI.
 

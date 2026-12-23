@@ -2,6 +2,7 @@ import type { HandledErrorFault, SerializedReason } from "@langwatch/handled-err
 
 import packageJson from "../package.json" with { type: "json" };
 import { getConfig, requireApiKey } from "./config.ts";
+import { fetchKeepingKeyOnOrigin } from "./redirect-safe-fetch.ts";
 import type { EvaluationSummary } from "./utils/format-evaluations.ts";
 
 /** Every request names itself so the platform attributes it. */
@@ -340,14 +341,31 @@ export async function makeRequest(
     headers["Content-Type"] = "application/json";
   }
 
-  const response = await fetch(url, {
+  const { response, keyDropped } = await fetchKeepingKeyOnOrigin({
+    url,
     method,
     headers,
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    crossOrigin: "drop-key",
   });
 
-  if (!response.ok)
-    throw apiErrorOf({ status: response.status, responseBody: await response.text() });
+  if (!response.ok) {
+    const error = apiErrorOf({ status: response.status, responseBody: await response.text() });
+    const refused = response.status === 401 || response.status === 403;
+    if (!keyDropped || !refused) throw error;
+    throw new LangWatchApiError(
+      `${error.message}\nThe endpoint redirected to another origin, so the API key was not sent there. Set LANGWATCH_ENDPOINT to the final URL.`,
+      error.status,
+      error.responseBody,
+      {
+        code: error.code,
+        tips: error.tips,
+        docsUrl: error.docsUrl,
+        fault: error.fault,
+        reasons: error.reasons,
+      },
+    );
+  }
 
   if (response.status === 204 || response.headers?.get("content-length") === "0") {
     return null;
