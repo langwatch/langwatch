@@ -10,6 +10,7 @@ import { z } from "zod";
 import { reasoningOffOptionsOf } from "../rules/judge-structured.rules.ts";
 import {
   jsonInText,
+  refusalFactsOf,
   refusesForcedTool,
   systemWithSchemaOf,
 } from "../rules/structured-answer.rules.ts";
@@ -120,7 +121,7 @@ export class ModelProviderStructuredGenerationService {
         projectId: input.projectId,
         featureKey: input.featureKey,
         model,
-        ...(first.kind === "refused" ? { error: first.error } : {}),
+        ...(first.kind === "refused" ? refusalFactsOf(first.error) : {}),
       },
       `the model ${first.kind} a forced tool call; asking for JSON`,
     );

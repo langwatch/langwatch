@@ -46,6 +46,13 @@ Feature: A feature's own prompt gets a schema-shaped answer on any provider
     Then the feature gets the parsed answer
 
   @unit
+  Scenario: A refusal is logged without what the model was sent
+    Given a model that refuses tools
+    When a feature asks for a structured answer
+    Then the log names the project, the feature, the model and the refusal's status
+    And it holds nothing of the prompt or the system turn
+
+  @unit
   Scenario: The JSON attempt happens once
     Given a self-hosted model whose server refuses tools
     When its JSON answer fails too

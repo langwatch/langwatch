@@ -15,29 +15,58 @@ function refusalTextOf(error: APICallError): string {
   return `${error.message}. ${error.responseBody ?? ""}`;
 }
 
+/** The provider's own error, out of the SDK's retry wrapper. */
+function providerErrorOf(error: unknown): unknown {
+  return RetryError.isInstance(error) ? error.lastError : error;
+}
+
+/** What a log may keep of a refusal: the error itself carries the prompt it was sent. */
+export function refusalFactsOf(error: unknown): { errorName?: string; statusCode?: number } {
+  const cause = providerErrorOf(error);
+  if (!APICallError.isInstance(cause)) return {};
+  return { errorName: cause.name, statusCode: cause.statusCode };
+}
+
 /**
  * Whether the provider refused the call because the model cannot take tools or a forced choice.
  * Read from its words: servers share neither a status nor a code for it.
  */
 export function refusesForcedTool(error: unknown): boolean {
-  const cause = RetryError.isInstance(error) ? error.lastError : error;
+  const cause = providerErrorOf(error);
   if (!APICallError.isInstance(cause)) return false;
   return refusalTextOf(cause)
     .split(/(?<=[.!?])\s+/)
     .some((sentence) => NAMES_TOOLS.test(sentence) && REFUSES.test(sentence));
 }
 
-/**
- * The object a model wrote, with any reasoning, prose or code fence around it left out; undefined
- * when there is none, which the caller's schema then refuses.
- */
-export function jsonInText(text: string): unknown {
-  const reply = text.slice(text.lastIndexOf("</think>") + 1);
+const REASONING_END = "</think>";
+
+function parsed(text: string): unknown {
   try {
-    return JSON.parse(reply.slice(reply.indexOf("{"), reply.lastIndexOf("}") + 1));
+    return JSON.parse(text);
   } catch {
     return undefined;
   }
+}
+
+/** The object between the first and last brace of `text`. */
+function objectIn(text: string): unknown {
+  return parsed(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+}
+
+/**
+ * The object a model wrote, with any reasoning, prose or code fence around it left out; undefined
+ * when there is none, which the caller's schema then refuses. A reply that is JSON as it stands is
+ * read first, and reasoning ends at its first marker, so the marker inside a value stays.
+ */
+export function jsonInText(text: string): unknown {
+  const reasoningEnd = text.indexOf(REASONING_END);
+  if (reasoningEnd === -1) return objectIn(text);
+  return (
+    parsed(text) ??
+    objectIn(text.slice(reasoningEnd + REASONING_END.length)) ??
+    objectIn(text.slice(text.lastIndexOf(REASONING_END) + REASONING_END.length))
+  );
 }
 
 /** The system turn with the schema written out, for a model asked in words only. */

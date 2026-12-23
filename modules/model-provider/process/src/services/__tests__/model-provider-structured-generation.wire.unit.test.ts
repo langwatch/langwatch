@@ -77,9 +77,10 @@ async function harness({ model, reply }: { model: string; reply: (body: SentBody
     parameters: { api_key: "test" },
     executionProxyBaseUrl: `http://127.0.0.1:${port}/go/proxy/v1`,
   });
+  const { logger, lines } = createTestLogger();
   const service = ModelProviderStructuredGenerationService.create({
     execution: { resolveWithModel: async () => ({ handle, model, dialect: "chat" }) },
-    logger: createTestLogger().logger,
+    logger,
   });
   const generate = () =>
     service.generate({
@@ -91,7 +92,7 @@ async function harness({ model, reply }: { model: string; reply: (body: SentBody
       maxRetries: 0,
       timeoutMs: 5_000,
     });
-  return { generate, sent };
+  return { generate, sent, lines };
 }
 
 afterEach(async () => {
@@ -180,6 +181,7 @@ describe("structured generation on the wire", () => {
       ["reasoning", `<think>Maybe {"name": "x"}?</think>\n${WRITTEN}`],
       ["prose", `Here it is: ${WRITTEN} Anything else?`],
       ["a code fence", `\`\`\`json\n${WRITTEN}\n\`\`\``],
+      ["two reasoning ends", `<think>I write </think> last</think>${WRITTEN}`],
     ])("reads JSON wrapped in %s", async (_wrapper, content) => {
       const { generate } = await harness({
         model: "custom/in-house",
@@ -190,6 +192,38 @@ describe("structured generation on the wire", () => {
       });
 
       await expect(generate()).resolves.toEqual(ANSWER);
+    });
+
+    it.each([
+      ["on its own", ""],
+      ["after reasoning", "<think>Hm.</think>"],
+    ])("keeps a reasoning marker inside a value, %s", async (_place, before) => {
+      const answer = { name: "literal </think>" };
+      const { generate } = await harness({
+        model: "custom/in-house",
+        reply: (body) =>
+          "tools" in body
+            ? refusal("this model does not support tools")
+            : completion({ content: `${before}${JSON.stringify({ answer })}` }, "stop"),
+      });
+
+      await expect(generate()).resolves.toEqual(answer);
+    });
+
+    /** @scenario "A refusal is logged without what the model was sent" */
+    it("logs the refusal's status and none of the prompt", async () => {
+      const { generate, lines } = await harness({
+        model: "custom/in-house",
+        reply: (body) => ("tools" in body ? refusal("this model does not support tools") : byJson),
+      });
+
+      await generate();
+
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatchObject({ errorName: "AI_APICallError", statusCode: 400 });
+      const logged = JSON.stringify(lines);
+      expect(logged).not.toContain("A refund request");
+      expect(logged).not.toContain("You generate scenarios.");
     });
 
     it("reads the refusal from an error body the SDK has no shape for", async () => {
