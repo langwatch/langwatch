@@ -105,7 +105,9 @@ export function BoardScopeControl({
         data-scope-locked={lock}
       >
         <Icon size={12} aria-hidden />
-        {lock === "guest" ? guestBadgeLabel(names) : SCOPE_LABEL[scope]}
+        <Text as="span" minWidth={0} overflowWrap="anywhere">
+          {lock === "guest" ? guestBadgeLabel(names) : SCOPE_LABEL[scope]}
+        </Text>
       </HStack>
     );
   }

@@ -31,6 +31,7 @@ const LONG_NAME = `${NAME} Weekly review for the storefront and support teams, a
 const DESCRIPTION = "How often the agent's suggestions match what people buy.";
 const SHORT_DESCRIPTION = "Weekly sales";
 const NAMES = { project: "Storefront production", organization: "Acme Retail" };
+const UNBROKEN_NAME = "Storefront".repeat(6);
 const PROJECT = { id: "proj-1", slug: "storefront", name: NAMES.project };
 /** A title narrower than this breaks inside its words. */
 const READABLE_TITLE_PX = 120;
@@ -322,6 +323,54 @@ describe("given a board about 250px wide in a 1280px window", () => {
       expect(isShortened(header.titleText)).toBe(true);
       expect(header.title).toHaveAttribute("title", LONG_NAME);
     });
+  });
+});
+
+describe("given a board about 250px wide with a guest's scope badge", () => {
+  const renderBadge = async (names: typeof NAMES) => {
+    const header = await renderHeader({
+      board: {
+        scope: (
+          <BoardScopeControl scope="ORGANIZATION" lock="guest" names={names} onPick={nothing} />
+        ),
+        action: null,
+      },
+      hasInsights: true,
+      boardWidth: 250,
+      windowWidth: 1280,
+    });
+    const badge = header.controls.find((element) => element.matches("[data-scope-locked]"));
+    const label = badge?.lastChild;
+    if (!badge || !label) throw new Error("The header shows no scope badge");
+    return { header, badge, label };
+  };
+
+  /** @scenario "A long organization or project name stays inside the scope badge" */
+  it.each([
+    { kind: "organization", names: { ...NAMES, organization: UNBROKEN_NAME } },
+    { kind: "project", names: { ...NAMES, project: UNBROKEN_NAME } },
+  ])("keeps a long $kind name inside the badge", async ({ names }) => {
+    const { header, badge, label } = await renderBadge(names);
+    const text = document.createRange();
+    text.selectNodeContents(label);
+    const [inner, outer] = [text.getBoundingClientRect(), rect(badge)];
+
+    expectUsable(header);
+    expect(inner.left).toBeGreaterThanOrEqual(outer.left);
+    expect(inner.right).toBeLessThanOrEqual(outer.right + 0.5);
+    expect(inner.top).toBeGreaterThanOrEqual(outer.top - 0.5);
+    expect(inner.bottom).toBeLessThanOrEqual(outer.bottom + 0.5);
+  });
+
+  /** @scenario "A long organization or project name stays inside the scope badge" */
+  it("keeps the badge the size of its bare text for short names", async () => {
+    const { badge, label } = await renderBadge({ organization: "Acme", project: "Shop" });
+    const { width, height } = rect(badge);
+
+    badge.replaceChild(document.createTextNode(label.textContent ?? ""), label);
+
+    expect(width).toBeCloseTo(rect(badge).width, 0);
+    expect(height).toBeCloseTo(rect(badge).height, 0);
   });
 });
 

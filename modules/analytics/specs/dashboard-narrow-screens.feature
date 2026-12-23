@@ -102,6 +102,13 @@ Feature: Dashboards stay readable on a phone or a narrow window
       And any other reader sees the full name on hover
 
     @integration @browser @responsive
+    Scenario: A long organization or project name stays inside the scope badge
+      Given a board about 250px wide whose scope badge names an organization and a project
+      When either name is 60 characters long without spaces
+      Then the name wraps inside the badge and the badge stays inside the header
+      And short names leave the badge the size of its text on one line
+
+    @integration @browser @responsive
     Scenario: A wide board keeps its header on one line
       Given a dashboard board at desktop width
       Then the title and the actions share one line, with the actions at the right edge
