@@ -266,7 +266,6 @@ const CONVERSATION_MONITOR = buildMonitor({
 
 describe.skipIf(!clickHouseUrl || !redisUrl)("the micro-batch on traces uploaded late", () => {
   let client: ClickHouseClient;
-  let inDatabase: ClickHouseClient;
   let redis: RedisConnection;
   let queue: RedisEvaluationMicrobatchQueueRepository;
   let project: string;
@@ -325,9 +324,9 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the micro-batch on traces uploaded
         validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
         // LangWatchQL cuts each view at the pass window on its time column, as `traces` is here.
         hydrateLangWatchQLTextPage: async ({ sql, traceIds, window }) => {
-          const result = await inDatabase.query({
+          const result = await client.query({
             query:
-              "WITH traces AS (SELECT * FROM uploaded WHERE TenantId = {tenant:String} " +
+              `WITH traces AS (SELECT * FROM ${DATABASE}.uploaded WHERE TenantId = {tenant:String} ` +
               "AND OccurredAt >= fromUnixTimestamp64Milli({from:Int64})), " +
               "conversations AS (SELECT ConversationId, argMax(t.TraceId, t.OccurredAt) AS TraceId, " +
               "toUInt32(uniqExact(t.TraceId)) AS TraceCount FROM traces AS t GROUP BY ConversationId) " +
@@ -363,7 +362,6 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the micro-batch on traces uploaded
         "ConversationId String, OccurredAt DateTime64(3, 'UTC'), CapturedInput String) " +
         "ENGINE = MergeTree ORDER BY TraceId",
     });
-    inDatabase = createClient({ url: clickHouseUrl, database: DATABASE });
     redis = new RedisConnectionService().connect({
       url: redisUrl,
       clusterEndpoints: undefined,
@@ -380,7 +378,6 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the micro-batch on traces uploaded
     const keys = await redis?.keys("evaluation:microbatch:{project_late_*");
     if (keys?.length) await redis.del(...keys);
     await redis?.quit();
-    await inDatabase?.close();
     await client?.command({ query: `DROP DATABASE IF EXISTS ${DATABASE}` });
     await client?.close();
   });

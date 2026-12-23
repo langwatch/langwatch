@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`TraceApi`)
 
-Peers call these through the token, declared at `../contract/src/trace.api.ts:224`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/trace.api.ts:225`; nothing else in this package is public.
 It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`.
 
 #### `extractInlineMediaFromEvent`
@@ -519,6 +519,14 @@ findTraceLabels(input: { projectId: string; traceId: string }): Promise<TracePla
 
 ```typescript
 findExistingTraceIds(input: { projectId: string; traceIds: readonly string[]; }): Promise<string[]>;
+```
+
+#### `countLateTraces`
+
+Traces that reached the project before `until` more than {@link LATE_TRACE_LIMIT_MS} after they started, counted from each moment of `since` (epoch ms), in the order asked.
+
+```typescript
+countLateTraces(input: LateTraceCountInput): Promise<number[]>;
 ```
 
 #### `findTraceCosts`
@@ -2355,7 +2363,7 @@ interface Input {
   occurredAtMs?: number;
   tenantId?: string;
 }
-type Output = z.infer<typeof agentCallGraphSchema>; // ../contract/src/trace-read.contract.ts:278
+type Output = z.infer<typeof agentCallGraphSchema>; // ../contract/src/trace-read.contract.ts:285
 
 // traces.spanDetail
 // Input: inline, ../contract/src/traces.trpc.ts:639
