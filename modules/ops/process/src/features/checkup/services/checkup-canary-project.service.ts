@@ -47,3 +47,22 @@ export async function findCheckupProjectId({
   const ids = await projects.findInternalIds({ kind: PROJECT_KIND.INTERNAL_CHECKUP });
   return ids.toSorted()[0];
 }
+
+/** What the checkup says, in an admin's words, until the hidden checkup project exists. */
+export const CHECKUP_PROJECT_NOT_SET_UP_DETAIL =
+  "Not set up yet. The checkup keeps a small hidden project for its own test writes, " +
+  "and this install has not created it.";
+
+/** Thrown by a checkup probe that needs the hidden project before this install created it. */
+export class CheckupProjectNotSetUpError extends Error {
+  constructor() {
+    super(CHECKUP_PROJECT_NOT_SET_UP_DETAIL);
+    this.name = "CheckupProjectNotSetUpError";
+  }
+}
+
+/** The terminal command that creates it, as an admin on a Helm install runs it. */
+export const CHECKUP_PROJECT_NOT_SET_UP_FIX =
+  "From a terminal, run `kubectl exec --namespace langwatch deploy/langwatch-app " +
+  "-c langwatch-app -- pnpm task upgrade`, then run this check again. " +
+  "On Docker or another setup, run `pnpm task upgrade` inside the app container.";

@@ -345,6 +345,25 @@ describe("OpsCheckupService", () => {
       expect(probedProjects).toEqual([]);
       expect(rows.find((row) => row.id === "storage_probe")?.verdict.outcome).not.toBe("verified");
     });
+
+    /** @scenario "A checkup project that is not set up reads as not set up, with the command to run" */
+    it("shows the storage write and the canaries as not set up, never as a failure", async () => {
+      checkupProjectIds = [];
+
+      const { rows } = await checkup().explicit({
+        checks: ["canary_collector", "storage_probe"],
+      });
+
+      for (const id of ["canary_collector", "storage_probe"]) {
+        const verdict = rows.find((row) => row.id === id)?.verdict;
+        expect(verdict).toMatchObject({
+          outcome: "unchecked",
+          detail: expect.stringContaining("Not set up yet"),
+          fix: expect.stringContaining("pnpm task upgrade"),
+        });
+        expect(JSON.stringify(verdict)).not.toContain("ops:checkup-canary-project");
+      }
+    });
   });
 
   describe("given mail goes through an SMTP relay that refuses the login", () => {

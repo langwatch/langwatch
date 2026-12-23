@@ -21,6 +21,11 @@ import {
   portOf,
   reasonOf,
 } from "../../../rules/checkup-text.rules.ts";
+import {
+  CHECKUP_PROJECT_NOT_SET_UP_DETAIL,
+  CHECKUP_PROJECT_NOT_SET_UP_FIX,
+  CheckupProjectNotSetUpError,
+} from "./checkup-canary-project.service.ts";
 
 const UNTESTED_REASONS: Record<string, string> = {
   no_credential: "no key stored",
@@ -37,6 +42,15 @@ function untestedList(results: { provider: string; result: ProviderTestOutcome }
 function untestedReason(result: ProviderTestOutcome): string {
   if (result.outcome !== "unchecked") return result.outcome;
   return UNTESTED_REASONS[result.reason] ?? result.reason.replaceAll("_", " ");
+}
+
+function projectNotSetUp(): CheckVerdict {
+  return {
+    outcome: "unchecked",
+    detail: CHECKUP_PROJECT_NOT_SET_UP_DETAIL,
+    fix: CHECKUP_PROJECT_NOT_SET_UP_FIX,
+    docsPath: CHECKUP_DOCS.upgrade,
+  };
 }
 
 /** The checks that cost egress or money, run only because someone asked. */
@@ -176,6 +190,7 @@ export class CheckupPaidService {
         detail: `One object was written to ${destination} and deleted.`,
       };
     } catch (error) {
+      if (error instanceof CheckupProjectNotSetUpError) return projectNotSetUp();
       return {
         outcome: "refused",
         code: "checkup_storage_write_failed",
@@ -275,6 +290,12 @@ export class CheckupPaidService {
         outcome: "unchecked",
         detail: "Langy is not enabled for this project, so there is no turn to send.",
       };
+    }
+    if (
+      answer.status === 412 &&
+      bodyText(answer.body).includes(CHECKUP_PROJECT_NOT_SET_UP_DETAIL)
+    ) {
+      return projectNotSetUp();
     }
     if (answer.status >= 200 && answer.status < 300) {
       return { outcome: "verified", detail: `The ${name} canary came back healthy.` };

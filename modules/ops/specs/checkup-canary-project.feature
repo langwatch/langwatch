@@ -20,6 +20,14 @@ Feature: The checkup canaries run in a hidden project of their own
     And no organisation or project was created
 
   @unit
+  Scenario: A checkup project that is not set up reads as not set up, with the command to run
+    Given an install whose checkup migration step has not run yet
+    When an operator runs the storage write check or a trace canary
+    Then each row reads "Not checked", never "Fail"
+    And it says in plain words that the checkup's hidden project is not set up yet
+    And it gives the terminal command to run, without naming an internal step
+
+  @unit
   Scenario: The hidden organisation and project are never listed where a person looks
     Given the system organisation and its checkup project exist
     When organisations are listed for usage reports, provisioning or backfills
