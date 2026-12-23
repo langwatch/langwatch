@@ -458,7 +458,7 @@ describe("given a new online evaluation", () => {
     const { hour, weekday } = nowSlot();
     expect(wrote("monitors.create")[0]).toMatchObject({
       level: "batch",
-      query: CONVERSATION_BATCH_STATEMENT,
+      query: `${CONVERSATION_BATCH_STATEMENT}\n  AND ${applicationTrafficConditionOf("conversation")}`,
       schedule: { cron: `${MINUTE} ${hour} * * ${weekday}`, timezone: VIEWER_ZONE },
     });
     expect(isRefused()).toBe(false);

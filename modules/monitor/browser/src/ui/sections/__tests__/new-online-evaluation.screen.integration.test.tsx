@@ -389,7 +389,7 @@ describe("given a project with the editor on", () => {
       await openTab("Plain words");
 
       expect(sentence()).toHaveTextContent(
-        "Every trace from your live application, not tests or simulations, where Cost > 1, the judge reads",
+        "Every trace from your live application, not tests or simulations, where Cost > $1, the judge reads",
       );
     });
   });
@@ -961,11 +961,11 @@ describe("given a project with the editor on", () => {
       });
       await user.click(within(form).getByRole("button", { name: "Done" }));
 
-      expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
+      expect(within(sentence()).getByTestId("plain-condition-1")).toHaveTextContent(
         "Custom condition",
       );
       await openTab("Query");
-      expect(statementBox().value).toContain(`WHERE (${CUSTOM})`);
+      expect(statementBox().value).toContain(`AND (${CUSTOM})`);
     });
 
     /** @scenario "A custom condition opens as editable SQL" */
@@ -1019,13 +1019,13 @@ describe("given a project with the editor on", () => {
 
       await waitFor(() => expect(state.described.at(-1)).toContain("issue_refund"));
       await waitFor(() =>
-        expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
+        expect(within(sentence()).getByTestId("plain-condition-1")).toHaveTextContent(
           "Tool called = issue_refund",
         ),
       );
       await openTab("Query");
       expect(statementBox().value).toContain(
-        "WHERE TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.span.type'] = 'tool' AND SpanName = 'issue_refund')",
+        "AND TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.span.type'] = 'tool' AND SpanName = 'issue_refund')",
       );
     });
 
@@ -1045,13 +1045,13 @@ describe("given a project with the editor on", () => {
 
       await waitFor(() => expect(state.described.at(-1)).toContain("langwatch.conversation.ended"));
       await waitFor(() =>
-        expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
+        expect(within(sentence()).getByTestId("plain-condition-1")).toHaveTextContent(
           "Conversation ended",
         ),
       );
       await openTab("Query");
       expect(statementBox().value).toContain(
-        "WHERE TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.conversation.ended'] = 'true')",
+        "AND TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.conversation.ended'] = 'true')",
       );
     });
 
@@ -1153,12 +1153,12 @@ describe("given the project runs the micro-batch and has an evaluation Task reso
 
     await addAfterTaskResolved({ op: "=", value: "unresolved" });
 
-    expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
+    expect(within(sentence()).getByTestId("plain-condition-1")).toHaveTextContent(
       "Task resolved is unresolved",
     );
     await openTab("Query");
     expect(statementBox().value).toContain(
-      "WHERE TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_task' AND Label = 'unresolved')",
+      "AND TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_task' AND Label = 'unresolved')",
     );
   });
 
@@ -1168,7 +1168,7 @@ describe("given the project runs the micro-batch and has an evaluation Task reso
 
     await addAfterTaskResolved({ op: "failed" });
 
-    expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
+    expect(within(sentence()).getByTestId("plain-condition-1")).toHaveTextContent(
       "Task resolved failed",
     );
     await openTab("Query");
@@ -1181,7 +1181,7 @@ describe("given the project runs the micro-batch and has an evaluation Task reso
 
     await addAfterTaskResolved({ op: "=", value: "unresolved" });
 
-    expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
+    expect(within(sentence()).getByTestId("plain-condition-1")).toHaveTextContent(
       "Task resolved is unresolved",
     );
     expect(screen.queryByTestId("what-upstream")).not.toBeInTheDocument();
