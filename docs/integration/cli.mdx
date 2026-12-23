@@ -628,7 +628,7 @@ langwatch monitor create "Request solved" --level conversation --query-file conv
 langwatch monitor update <id> --daily-cap 5
 ```
 
-`check-query` says whether the query can be saved and about how much it matched, and saves nothing. Without `--query`, `create` judges application traffic only and leaves simulations and tests out. See [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
+`check-query` says whether the query can be saved and about how much it matched. It does not save the evaluation. Without `--query`, `create` judges application traffic only and leaves simulations and tests out. See [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
 
 ### Model provider credentials
 

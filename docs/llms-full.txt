@@ -43943,7 +43943,7 @@ langwatch monitor check-query --level conversation \
   --query-file conversations.sql --evaluator-id <evaluatorId>
 ```
 
-The answer has the variables the query gives the evaluator, about how many conversations matched a day over the last days, and what judging them costs. It has counts and issues, never trace content, and saves nothing.
+The answer has the variables the query gives the evaluator, about how many conversations matched a day over the last days, and what judging them costs. It has counts and issues, never trace content, and does not save the evaluation.
 </Step>
 
 <Step title="Create it">
@@ -50057,7 +50057,7 @@ langwatch monitor create "Request solved" --level conversation --query-file conv
 langwatch monitor update <id> --daily-cap 5
 ```
 
-`check-query` says whether the query can be saved and about how much it matched, and saves nothing. Without `--query`, `create` judges application traffic only and leaves simulations and tests out. See [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
+`check-query` says whether the query can be saved and about how much it matched. It does not save the evaluation. Without `--query`, `create` judges application traffic only and leaves simulations and tests out. See [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
 
 ### Model provider credentials
 
