@@ -1,24 +1,24 @@
 /**
  * The online evaluation editor, new or existing: the name and Save in the header; What to
- * evaluate, How to judge and When it runs on the left; Test it on the right; the cost strip
- * with the daily cap at the foot.
+ * evaluate, How to judge and When it runs on the left; Test it on the right; the cost strip with
+ * the daily cap at the foot.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import {
   Box,
-  Button,
   Field,
   Flex,
   Grid,
   HStack,
+  IconButton,
   Input,
   Separator,
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
-import { ChevronRight, History } from "lucide-react";
-import { useRef, useState } from "react";
+import { ChevronRight, History, Pencil } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   LentFollowUpActions,
@@ -42,9 +42,9 @@ import {
   useUpstreamEvaluationChoices,
 } from "../../behavior/use-upstream-evaluations.ts";
 import { useWhatToEvaluate, type WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
-import { useMonitorHost } from "../../model/monitor-host.ts";
+import { type MonitorFailureNotice, useMonitorHost } from "../../model/monitor-host.ts";
 import { testWindowLineOf } from "../../model/online-evaluation-batch-words.ts";
-import { batchLimitNoteOf } from "../../model/online-evaluation-batch.ts";
+import { batchLimitNoteOf, batchOverlapNoteOf } from "../../model/online-evaluation-batch.ts";
 import type { EditContext, EditOrigin } from "../../model/online-evaluation-edit.ts";
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import { estimateEngineOf, sentenceReadingOf } from "../../model/online-evaluation-judge.ts";
@@ -81,6 +81,15 @@ function useVersions({
     row.version === null ? [] : [{ label: row.label, version: row.version }],
   );
   return { latest, labels, isLoaded: !!query.data };
+}
+
+/** The notice a failed save shows; a title of its own wins over the error's. */
+function failureNoticeOf(
+  error: unknown,
+  fallbackTitle: string,
+  title?: string,
+): MonitorFailureNotice {
+  return title === undefined ? { error, fallbackTitle } : { error, fallbackTitle, title };
 }
 
 /** The notice a save ends on: the version it wrote, if it wrote one. */
@@ -147,7 +156,7 @@ function useEditorTest({
   const parses = what.isConfirmed;
   const preview = useOnlineEvaluationPreview({
     projectId,
-    statement: what.statement,
+    statement: what.sentStatement,
     level,
     schedule,
     parses,
@@ -165,7 +174,7 @@ function useEditorTest({
       });
   const savedCodeVersion = edit?.origin.monitor.evaluator?.version ?? undefined;
   const draft = {
-    statement: what.statement,
+    statement: what.sentStatement,
     write: form.write,
     level,
     schedule,
@@ -194,13 +203,83 @@ function useEditorTest({
   };
 }
 
+/**
+ * The evaluation's name as the page title, the breadcrumb's size at rest and as a field, with an
+ * Edit button that turns it into one. A new evaluation with no name opens as the field.
+ */
+function EditableName({
+  form,
+  nameError,
+}: {
+  form: OnlineEvaluationForm;
+  nameError: string | undefined;
+}) {
+  const [isEditing, setIsEditing] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (isEditing) field.current?.focus();
+  }, [isEditing]);
+  const isField = isEditing || form.name.trim() === "" || !!nameError;
+  if (!isField) {
+    return (
+      <HStack gap={1} minWidth={0}>
+        <Box minWidth={0} flex="0 1 auto" data-testid="evaluation-title">
+          <PageLayout.Heading textStyle="sm" fontWeight="medium">
+            {form.name}
+          </PageLayout.Heading>
+        </Box>
+        <IconButton
+          size="xs"
+          variant="ghost"
+          color="fg.muted"
+          aria-label="Edit name"
+          onClick={() => setIsEditing(true)}
+          data-testid="edit-evaluation-name"
+        >
+          <Pencil size={14} />
+        </IconButton>
+      </HStack>
+    );
+  }
+  return (
+    <Field.Root invalid={!!nameError} width="auto" flex={1} minWidth={0} maxWidth="420px">
+      <HStack gap={2} width="full">
+        <Input
+          ref={field}
+          size="xs"
+          aria-label="Name"
+          placeholder="Name this evaluation"
+          borderColor={nameError ? undefined : "transparent"}
+          bg="transparent"
+          paddingX={2}
+          textStyle="sm"
+          _hover={{ borderColor: "border" }}
+          _placeholder={{ color: "fg.subtle" }}
+          value={form.name}
+          onChange={(event) => form.setName(event.target.value)}
+          onFocus={() => setIsEditing(true)}
+          onBlur={() => setIsEditing(false)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === "Escape") setIsEditing(false);
+          }}
+          data-testid="evaluation-name"
+        />
+        {nameError && (
+          <Field.ErrorText whiteSpace="nowrap" marginTop={0}>
+            {nameError}
+          </Field.ErrorText>
+        )}
+      </HStack>
+    </Field.Root>
+  );
+}
+
 function EditorHeader({
   listHref,
   form,
   isEdit,
   nameError,
   onHistory,
-  onCancel,
   onSave,
 }: {
   listHref: string;
@@ -208,7 +287,6 @@ function EditorHeader({
   isEdit: boolean;
   nameError: string | undefined;
   onHistory: () => void;
-  onCancel: () => void;
   onSave: () => void;
 }) {
   return (
@@ -222,7 +300,7 @@ function EditorHeader({
         </Box>
         {!isEdit && (
           <>
-            <Text as="span" textStyle="md" fontWeight="medium" whiteSpace="nowrap">
+            <Text as="span" textStyle="sm" color="fg.muted" whiteSpace="nowrap">
               <MonitorLink href={`${listHref}/templates`}>New online evaluation</MonitorLink>
             </Text>
             <Box color="fg.subtle" flexShrink={0}>
@@ -230,50 +308,24 @@ function EditorHeader({
             </Box>
           </>
         )}
-        <Field.Root invalid={!!nameError} width="auto" flex={1} minWidth={0} maxWidth="420px">
-          <HStack gap={2} width="full">
-            <Input
-              size="sm"
-              variant="outline"
-              borderColor="transparent"
-              bg="transparent"
-              textStyle="md"
-              fontWeight="medium"
-              paddingX={2}
-              _hover={{ borderColor: "border" }}
-              _placeholder={{ color: "fg.subtle", fontWeight: "normal" }}
-              aria-label="Name"
-              placeholder="Name this evaluation"
-              value={form.name}
-              onChange={(event) => form.setName(event.target.value)}
-              data-testid="evaluation-name"
-            />
-            {nameError && (
-              <Field.ErrorText whiteSpace="nowrap" marginTop={0}>
-                {nameError}
-              </Field.ErrorText>
-            )}
-          </HStack>
-        </Field.Root>
+        <EditableName form={form} nameError={nameError} />
       </HStack>
       <HStack gap={1}>
         {isEdit && (
-          <Button size="sm" variant="ghost" onClick={onHistory} data-testid="open-history">
+          <PageLayout.HeaderButton onClick={onHistory} data-testid="open-history">
             <History size={14} /> History
-          </Button>
+          </PageLayout.HeaderButton>
         )}
-        <Button size="sm" variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button
-          size="sm"
+        <PageLayout.HeaderButton
+          primary
+          variant="solid"
           colorPalette="orange"
           onClick={onSave}
           loading={form.isSaving}
           data-testid="save-evaluation"
         >
-          {isEdit ? "Save changes" : "Save"}
-        </Button>
+          {isEdit ? "Save changes" : "Turn on"}
+        </PageLayout.HeaderButton>
       </HStack>
     </PageLayout.Header>
   );
@@ -388,10 +440,12 @@ export function OnlineEvaluationEditor({
   });
   const followUps = useFollowUpSave();
   const hasFollowUps = useHasLentFollowUpActions();
+  const versions = useVersions({ projectId, evaluatorId: origin?.evaluatorId });
   const form = useOnlineEvaluationForm({
     projectId,
     what,
     origin,
+    assignedLabels: versions.labels.map((row) => row.label),
     start,
     onSaved: async ({ monitorId, isNew, version }) => {
       // The follow-up actions save after the evaluation, which stays saved if they fail; a new
@@ -406,19 +460,18 @@ export function OnlineEvaluationEditor({
       host.failed({ error, fallbackTitle: title, title });
       if (isNew) host.navigate(`${listHref}/${monitorId}/edit`);
     },
-    onFailed: (error, fallbackTitle) => host.failed({ error, fallbackTitle }),
+    onFailed: (...failure) => host.failed(failureNoticeOf(...failure)),
     isFollowUpBlocked: hasFollowUps && followUps.isBlocked,
   });
   const estimate = useOnlineEvaluationEstimate({
     projectId,
-    statement: what.statement,
+    statement: what.sentStatement,
     level: what.savedLevel,
     parses: what.isConfirmed,
     engine: edit?.judgeReadOnlyReason ? undefined : estimateEngineOf(form.judge),
     sample: judgedShareOf({ what, sample: form.sample }),
   });
   const test = useEditorTest({ projectId, edit, what, form });
-  const versions = useVersions({ projectId, evaluatorId: origin?.evaluatorId });
   const promptCacheShare = usePromptCacheShare({ projectId, monitorId: origin?.monitor.id });
   const [isVersionOpen, setIsVersionOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
@@ -444,7 +497,6 @@ export function OnlineEvaluationEditor({
         isEdit={!!origin}
         nameError={issues.name}
         onHistory={() => setIsHistoryOpen(true)}
-        onCancel={() => host.navigate(listHref)}
         onSave={onSave}
       />
 
@@ -508,6 +560,11 @@ export function OnlineEvaluationEditor({
                 sampleError={issues.sample}
                 batchItems={batchItemsOf(what)}
                 batchLimitNote={batchLimitNoteFor({ what, estimate })}
+                batchOverlapNote={
+                  what.isBatch
+                    ? batchOverlapNoteOf({ schedule: what.schedule, item: what.level })
+                    : undefined
+                }
                 followUps={
                   hasFollowUps ? (
                     <LentFollowUpActions

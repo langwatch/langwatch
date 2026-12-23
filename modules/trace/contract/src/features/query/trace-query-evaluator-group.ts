@@ -19,6 +19,11 @@ export const EVALUATOR_SCORE_FIELD = "evaluatorScore";
  * subquery on the `Label` column (see the `evaluatorLabel` facet definition).
  */
 export const EVALUATOR_LABEL_FIELD = "evaluatorLabel";
+/**
+ * When one evaluation ran, in epoch milliseconds (`evaluation_runs.ScheduledAt`). Scoped like the
+ * score, it bounds which of the evaluator's runs count apart from the trace time window.
+ */
+export const EVALUATOR_RUN_AT_FIELD = "evaluatorRunAt";
 
 /** The categorical sub-condition fields a single evaluator group can carry. */
 const CATEGORICAL_SUB_FIELDS = new Set<string>([EVALUATOR_VERDICT_FIELD, EVALUATOR_LABEL_FIELD]);
@@ -39,6 +44,8 @@ interface EvaluatorGroup {
   present: boolean;
   categorical: CategoricalSub[];
   score: ScoreSub | null;
+  /** The group's run-time bounds, kept as written so a rebuilt group keeps them. */
+  runAt: string[];
 }
 
 function extractTagFieldName(node: TagToken): string | null {
@@ -139,6 +146,11 @@ function readSubCondition(
     return;
   }
 
+  if (field === EVALUATOR_RUN_AT_FIELD) {
+    group.runAt.push(negated ? `NOT ${serialize(tag)}` : serialize(tag));
+    return;
+  }
+
   if (field !== EVALUATOR_SCORE_FIELD || negated) return;
 
   const score = parseScoreBound(tag);
@@ -162,6 +174,7 @@ export function readEvaluatorGroupFromAst(ast: LiqeQuery, evaluatorId: string): 
     present: false,
     categorical: [],
     score: null,
+    runAt: [],
   };
 
   // Anchor presence anywhere in the query (grouped or bare).
@@ -188,12 +201,12 @@ export function readEvaluatorGroupFromAst(ast: LiqeQuery, evaluatorId: string): 
 /** Convenience wrapper that parses a query string then reads its group state. */
 export function readEvaluatorGroup(currentQuery: string, evaluatorId: string): EvaluatorGroup {
   if (!currentQuery.trim()) {
-    return { present: false, categorical: [], score: null };
+    return { present: false, categorical: [], score: null, runAt: [] };
   }
   try {
     return readEvaluatorGroupFromAst(parse(currentQuery), evaluatorId);
   } catch {
-    return { present: false, categorical: [], score: null };
+    return { present: false, categorical: [], score: null, runAt: [] };
   }
 }
 
@@ -218,6 +231,7 @@ function buildGroupClause(evaluatorId: string, group: EvaluatorGroup): string {
       parts.push(`${EVALUATOR_SCORE_FIELD}:<=${to}`);
     }
   }
+  parts.push(...group.runAt);
   // A lone anchor needs no parens — `(evaluator:X)` just adds noise.
   if (parts.length === 1) {
     return parts.join("");

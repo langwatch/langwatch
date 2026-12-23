@@ -224,6 +224,22 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     And a window that failed for any other reason is not read again
 
   @unit
+  Scenario: A first window waiting for retry is recovered after the evaluation's hour changes
+    Given the worker claimed the evaluation's first window, ending at midnight, and crashed
+    And the clock recorded that window as failed for taking longer than an hour
+    And a member then moved the evaluation's daily hour from midnight to noon
+    When the batch clock runs the evaluation again
+    Then it claims that window again by its recorded start and end and reads it once
+    And the noon windows after it run as usual
+
+  @unit
+  Scenario: Time before a later earliest window is caught up after the evaluation's hour changes
+    Given an older release recorded the evaluation's earliest window starting after its first window start
+    And a member then moved the evaluation's daily hour so no slot falls on that window's start
+    When the batch clock runs the evaluation again
+    Then the owed time is read up to that window's start, each trace once
+
+  @unit
   Scenario: After a rollback and re-upgrade the time before the earliest window is caught up
     Given the evaluation's first window start is saved on it
     And an older release recorded its windows starting later than that

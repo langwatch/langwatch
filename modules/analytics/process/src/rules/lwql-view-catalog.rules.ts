@@ -2103,6 +2103,15 @@ const CONVERSATIONS: UngatedViewDefinition = {
       expression: (source) => latestOfConversation({ source, column: "CustomerId" }),
     },
     {
+      name: "Origin",
+      type: "String",
+      description:
+        "Which product surface produced the latest trace. Empty until it is known, which counts as application.",
+      sourceColumns: ["Origin", "OccurredAt", "TraceId", "UpdatedAt"],
+      aggregate: true,
+      expression: (source) => latestOfConversation({ source, column: "Origin" }),
+    },
+    {
       name: "Models",
       type: "Array(String)",
       description: "Every model used anywhere in the conversation, sorted, each once.",
@@ -3757,7 +3766,7 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       UserId: "inherit",
       ConversationId: "inherit",
       CustomerId: "inherit",
-      Origin: "omit",
+      Origin: "inherit",
       Models: "inherit",
       Labels: "inherit",
       TotalCost: "omit",

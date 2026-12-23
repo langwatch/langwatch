@@ -163,6 +163,50 @@ describe("a batch evaluation's first windows", () => {
     });
   });
 
+  describe("when a member moved the daily hour after the first window crashed", () => {
+    const moved = { cron: "0 18 * * *", timezone: "UTC" };
+
+    /** @scenario "A first window waiting for retry is recovered after the evaluation's hour changes" */
+    it("owes the crashed window by its recorded bounds, then the new slots after it", () => {
+      const nowMs = SLOT + DAY_MS + HOUR_MS;
+
+      const windows = dueBatchWindows({
+        schedule: moved,
+        nowMs,
+        lastEndMs: SLOT,
+        firstStartMs: FIRST_START,
+        first: { startMs: FIRST_START, endMs: SLOT, crashed: true },
+      });
+
+      expect(windows).toEqual([
+        { startMs: FIRST_START, endMs: SLOT, owed: true },
+        { startMs: SLOT - 12 * HOUR_MS, endMs: SLOT + 12 * HOUR_MS },
+      ]);
+    });
+  });
+
+  describe("when a member moved the daily hour before an older release's earliest window", () => {
+    /** @scenario "Time before a later earliest window is caught up after the evaluation's hour changes" */
+    it("closes the owed time at the earliest window's start, each trace read once", () => {
+      const moved = { cron: "0 18 * * *", timezone: "UTC" };
+      const ran = [{ startMs: SLOT + DAY_MS, endMs: SLOT + 2 * DAY_MS }];
+
+      const windows = dueBatchWindows({
+        schedule: moved,
+        nowMs: SLOT + 2 * DAY_MS + HOUR_MS,
+        lastEndMs: SLOT + 2 * DAY_MS,
+        firstStartMs: FIRST_START,
+        first: { startMs: SLOT + DAY_MS, endMs: SLOT + 2 * DAY_MS, crashed: false },
+      });
+
+      const owed = windows.filter((window) => window.owed);
+      expect(owed.at(-1)?.endMs).toBe(SLOT + DAY_MS);
+      expect(
+        new Set(readCounts({ windows: [...ran, ...owed], untilMs: SLOT + 2 * DAY_MS })),
+      ).toEqual(new Set([1]));
+    });
+  });
+
   describe("when an older release recorded later windows after a rollback", () => {
     /** @scenario "After a rollback and re-upgrade the time before the earliest window is caught up" */
     it("catches up from the first window start to the earliest window, each trace read once", () => {

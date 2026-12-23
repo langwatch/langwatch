@@ -584,6 +584,23 @@ describe("the online evaluation query on a monitor", () => {
       ).resolves.toMatchObject({ issues: ["query_trace_id_missing"] });
     });
 
+    /** @scenario "An evaluation leaving the query engine is checked for the judge it names" */
+    it("saves the judge's query while the evaluator still runs the query engine", async () => {
+      const { app } = harness();
+      const onQuery = { ...deterministic, evaluatorId: QUERY_EVALUATOR };
+      const saved = await app.create({ ...onQuery, query: COSTLY_STAR });
+      const judged = {
+        ...onQuery,
+        id: saved.id,
+        mappings: {},
+        checkType: "langevals/llm_boolean",
+        query: COSTLY_NO_ID,
+      };
+
+      await expect(app.update(judged)).resolves.toMatchObject({ query: COSTLY_NO_ID });
+      await expect(app.update(judged)).resolves.toMatchObject({ query: COSTLY_NO_ID });
+    });
+
     /** @scenario "A deterministic query may output TraceId through an alias or a star" */
     it("saves a query outputting TraceId through an alias or a star", async () => {
       const { app } = harness();
