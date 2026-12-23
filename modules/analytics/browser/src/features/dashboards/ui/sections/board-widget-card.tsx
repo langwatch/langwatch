@@ -34,6 +34,9 @@ import {
   dataFromRunProjects,
   dataFromSingleProject,
   OUTSIDE_DATA_FROM,
+  OUTSIDE_DATA_FROM_ERROR,
+  outsideDataFromMessage,
+  outsideDataFromProjects,
 } from "../../model/board-data-from.ts";
 import type { BoardPeriod } from "../../model/board-period.ts";
 import type { BoardWidget } from "../../model/board-widgets.ts";
@@ -101,18 +104,30 @@ function cardBoardProjectId({
 function blankFace({
   widget,
   dataFrom,
+  readable,
 }: {
   widget: BoardWidget;
   dataFrom: DataFromReads | undefined;
+  readable: readonly { id: string; name: string }[];
 }): ReactNode | undefined {
   const { queries } = widget.definition;
   if (picksNoSources(queries)) return <NoSourcesPicked />;
+  if (dataFrom === void 0) return void 0;
   const readsPast = queries.some(
     ({ projects }) =>
-      dataFrom !== void 0 &&
       dataFromRunProjects({ reads: dataFrom, named: projects ?? void 0 }) === OUTSIDE_DATA_FROM,
   );
-  return readsPast ? <OutsideDataFrom /> : void 0;
+  if (!readsPast) return void 0;
+  const outside = outsideDataFromProjects({
+    reads: dataFrom,
+    named: queries.flatMap(({ projects }) => projects ?? []),
+  });
+  // Until the readable projects answer, every project would read as one I can't see.
+  const copy =
+    dataFrom.narrows && readable.length === 0
+      ? OUTSIDE_DATA_FROM_ERROR
+      : outsideDataFromMessage({ outside, readable, narrows: dataFrom.narrows });
+  return <OutsideDataFrom copy={copy} />;
 }
 
 function declaredActions(widget: BoardWidget): readonly WidgetAction[] {
@@ -183,7 +198,7 @@ export function BoardWidgetCard({
   const readable = useReadableProjects({ projectId: host.project()?.id ?? "" });
   const readsEveryProject = useContext(WidgetReadsEveryProjectContext);
   const dataFrom = useContext(BoardDataFromContext);
-  const blank = blankFace({ widget, dataFrom });
+  const blank = blankFace({ widget, dataFrom, readable });
   const clipboard = useWidgetClipboard({ dashboardId });
   const csvExport = useWidgetCsvExport({ board: boardName, widget: widget.name });
   const viewRef = useWidgetViewed({ widgetSource: widget.definition.source?.kind ?? "unknown" });

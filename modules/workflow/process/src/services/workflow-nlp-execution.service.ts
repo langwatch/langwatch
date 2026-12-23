@@ -134,11 +134,15 @@ export class WorkflowNlpExecutionService {
         event,
         projectId: input.projectId,
         principal: input.principal,
+        ...(input.waitForPendingGrant === undefined
+          ? {}
+          : { waitForPendingGrant: input.waitForPendingGrant }),
       }),
       origin,
       causalityDepth: input.causalityDepth,
       parentTrace: input.parentTrace,
       ...(input.signal === undefined ? {} : { signal: input.signal }),
+      ...(input.onlineEvaluation ? { onlineEvaluation: input.onlineEvaluation } : {}),
     });
     if (!response.ok) {
       const failure = await WorkflowNlpExecutionService.engineFailureOf(response);

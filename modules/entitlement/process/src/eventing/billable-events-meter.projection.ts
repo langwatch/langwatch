@@ -1,6 +1,6 @@
 import {
   isBackfillEvaluationReport,
-  isDailyCapSkippedEvaluationReport,
+  isSpendLimitSkippedEvaluationReport,
   isSystemCreatedEvaluationReport,
 } from "@langwatch/evaluation-contract";
 import type { AppendStore, Event, MapProjectionDefinition } from "@langwatch/eventing";
@@ -24,7 +24,7 @@ export const BILLABLE_EVENTS_METER_PROJECTION_NAME = "orgBillableEventsMeter";
 const UNBILLED_REPORTS = [
   isBackfillEvaluationReport,
   isSystemCreatedEvaluationReport,
-  isDailyCapSkippedEvaluationReport,
+  isSpendLimitSkippedEvaluationReport,
 ] as const;
 
 export class BillableEventsMeterProjection {
