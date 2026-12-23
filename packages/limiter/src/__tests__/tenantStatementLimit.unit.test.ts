@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { AcquireAbortedError } from "../rateLimit.ts";
 import { InProcessTenantStatementLimiter } from "../tenantStatementLimit.ts";
 
 class ClickHouseOverloadedError extends Error {}
@@ -120,20 +121,23 @@ describe("InProcessTenantStatementLimiter", () => {
         maxConcurrent: 1,
         maxQueued: 0,
       });
-      const first = heldTask("a");
+      let releaseFirst!: () => void;
+      const firstDone = new Promise<string>((resolve) => {
+        releaseFirst = () => resolve("a");
+      });
       const replacement = heldTask("c");
       const concurrent = heldTask("d");
 
-      const firstRun = limiter.run({ tenantId: "acme", task: first.task });
+      const firstRun = limiter.run({ tenantId: "acme", task: () => firstDone });
       await flush();
-      expect(first.hasStarted()).toBe(true);
+      expect(limiter.stats("acme")).toEqual({ inFlight: 1, queued: 0 });
 
       let replacementRun: Promise<string> | undefined;
       const startedReplacement = firstRun.then(() => {
         replacementRun = limiter.run({ tenantId: "acme", task: replacement.task });
       });
 
-      first.release();
+      releaseFirst();
       await Promise.resolve();
 
       const abortedRun = limiter.run({
@@ -142,7 +146,7 @@ describe("InProcessTenantStatementLimiter", () => {
         task: async () => "b",
       });
 
-      await expect(abortedRun).rejects.toThrow(/Aborted/);
+      await expect(abortedRun).rejects.toBeInstanceOf(AcquireAbortedError);
       await startedReplacement;
       await flush();
 
