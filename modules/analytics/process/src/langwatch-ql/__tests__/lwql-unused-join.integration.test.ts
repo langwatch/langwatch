@@ -70,7 +70,12 @@ const EVENTS: SeedEvent[] = [
   { session: "twice", record: "call-e", at: T0, kind: "model_call", cost: 4 },
   { session: "twice", record: "call-f", at: T0 + 5_000, kind: "model_call", cost: 8 },
 ];
-const declared = (session: string, record: string, offset: number, agent: string): SeedEvent => ({
+const declareAttributes = (
+  session: string,
+  record: string,
+  offset: number,
+  agent: string,
+): SeedEvent => ({
   session,
   record,
   at: T0 + offset,
@@ -78,11 +83,11 @@ const declared = (session: string, record: string, offset: number, agent: string
   attributes: { "agent.name": agent },
 });
 const DECLARATIONS: SeedEvent[] = [
-  declared("several", "declare-a", 800, "one"),
-  declared("several", "declare-b", 60_800, "two"),
-  declared("several", "declare-c", 120_800, "three"),
-  declared("twice", "declare-e", 1_000, "one"),
-  declared("twice", "declare-f", 1_000, "two"),
+  declareAttributes("several", "declare-a", 800, "one"),
+  declareAttributes("several", "declare-b", 60_800, "two"),
+  declareAttributes("several", "declare-c", 120_800, "three"),
+  declareAttributes("twice", "declare-e", 1_000, "one"),
+  declareAttributes("twice", "declare-f", 1_000, "two"),
 ];
 
 const PERIOD =
