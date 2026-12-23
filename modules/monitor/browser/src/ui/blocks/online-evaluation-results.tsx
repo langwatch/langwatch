@@ -30,6 +30,7 @@ import {
   formatScore,
   headlineOf,
   judgedNounOf,
+  lateTracesWordsOf,
   momentOf,
   notJudgedWordsOf,
   type MatchReading,
@@ -473,6 +474,17 @@ function Versions({
   );
 }
 
+/** One line on the traces that arrived too late to be judged; nothing when none did. */
+function LateTraces({ lateTraces }: { lateTraces: number | undefined }) {
+  const words = lateTracesWordsOf(lateTraces);
+  if (!words) return null;
+  return (
+    <Text textStyle="sm" color="fg.muted" data-testid="results-late-traces">
+      {words}
+    </Text>
+  );
+}
+
 /** What a window without a result says: everything in it was skipped, or nothing ran. */
 function emptyWordsOf({
   skipped,
@@ -571,6 +583,7 @@ export function OnlineEvaluationResultsBody({
             height="220px"
           />
         </Card>
+        <LateTraces lateTraces={results.lateTraces} />
         {totals.skipped > 0 && afterChart}
         {failureReasons}
       </VStack>
@@ -636,6 +649,7 @@ export function OnlineEvaluationResultsBody({
           <StatTileFigure muted={!cost.known}>{cost.text}</StatTileFigure>
         </StatTile>
       </StatTileGrid>
+      <LateTraces lateTraces={results.lateTraces} />
 
       {topicTiles === undefined && (
         <Card

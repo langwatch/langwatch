@@ -649,11 +649,24 @@ Feature: Evaluation service boundary
 
   @unit
   Scenario: An evaluator service that stays down is recorded as an error once the retry window ends
-    Given the evaluator service has been unreachable since the evaluation was issued
+    Given the evaluator service has been unreachable since the evaluation was first tried
     And the retry window is two hours by default, a deployment setting
     When the evaluation fails retryably and its next attempt would start after the retry window
     Then it is recorded as an error, as before
     And no further attempt is sent
+
+  @unit
+  Scenario: The retry window is counted from the first attempt, not from when the trace ran
+    Given an evaluation of a trace that ran two days ago
+    When its first attempt fails because the evaluator service was not up
+    Then attempt 2 is sent and carries when attempt 1 ran
+    And no further attempt is sent once the retry window has passed since attempt 1
+
+  @unit
+  Scenario: A retry queued by the previous release keeps its old retry window
+    Given attempt 2 of an evaluation was queued before attempts named when the first one ran
+    When it fails after the retry window has passed since its trace event
+    Then it is recorded as an error, as the previous release would have
 
   @unit
   Scenario: A retried evaluation always ends with a result

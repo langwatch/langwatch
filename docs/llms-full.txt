@@ -7108,7 +7108,7 @@ Body (only `name` is required):
   "expires_at": "2026-09-01T00:00:00.000Z",
   "budget": { "limit_usd": "25", "window": "month", "on_breach": "block" },
   "config": { "providersAllowed": ["mp_openai..."] },
-  "provider_credential": { "kind": "anthropic", "api_key": "sk-ant-...", "models": ["claude-sonnet-4-5"] }
+  "provider_credential": { "kind": "anthropic", "api_key": "sk-ant-...", "models": ["claude-sonnet-5-5"] }
 }
 ```
 
@@ -7432,7 +7432,7 @@ curl https://gateway.langwatch.ai/v1/messages \
   -H "anthropic-version: 2023-06-01" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "claude-sonnet-4-5",
+    "model": "claude-sonnet-5-5",
     "max_tokens": 1024,
     "messages": [{"role": "user", "content": "Hi"}]
   }'
@@ -7446,7 +7446,7 @@ curl https://gateway.langwatch.ai/v1/messages \
   "type": "message",
   "role": "assistant",
   "content": [{ "type": "text", "text": "Hello!" }],
-  "model": "claude-sonnet-4-5",
+  "model": "claude-sonnet-5-5",
   "stop_reason": "end_turn",
   "stop_sequence": null,
   "usage": {
@@ -7486,7 +7486,7 @@ Set `"stream": true`. The response is `text/event-stream` in Anthropic's own eve
 
 ```text
 event: message_start
-data: {"type":"message_start","message":{"id":"msg_01ABC","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4-5","stop_reason":null,"usage":{"input_tokens":8,"output_tokens":1}}}
+data: {"type":"message_start","message":{"id":"msg_01ABC","type":"message","role":"assistant","content":[],"model":"claude-sonnet-5-5","stop_reason":null,"usage":{"input_tokens":8,"output_tokens":1}}}
 
 event: content_block_start
 data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
@@ -7541,7 +7541,7 @@ OpenAI's own `list` shape:
 {
   "object": "list",
   "data": [
-    { "id": "claude-sonnet-4-5", "object": "model", "created": 0, "owned_by": "anthropic" },
+    { "id": "claude-sonnet-5-5", "object": "model", "created": 0, "owned_by": "anthropic" },
     { "id": "complex", "object": "model", "created": 0, "owned_by": "anthropic" },
     { "id": "europe/gpt-6-luna", "object": "model", "created": 0, "owned_by": "openai" },
     { "id": "gpt-6-luna", "object": "model", "created": 0, "owned_by": "openai" }
@@ -9125,7 +9125,7 @@ Send a request through a key the rule matches and read the response headers:
 curl -sS -D - -o /dev/null https://gateway.langwatch.ai/v1/messages \
   -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"model":"claude-sonnet-4-5","max_tokens":64,"system":[{"type":"text","text":"..."}],"messages":[{"role":"user","content":"hi"}]}' \
+  -d '{"model":"claude-sonnet-5-5","max_tokens":64,"system":[{"type":"text","text":"..."}],"messages":[{"role":"user","content":"hi"}]}' \
   | grep -i x-langwatch-cache-mode
 ```
 
@@ -9226,7 +9226,7 @@ response = client.chat.completions.create(
 )
 ```
 
-The Anthropic SDK works the same way with `base_url="https://gateway.langwatch.ai"`. The gateway also translates between formats, so an OpenAI SDK call with `model="anthropic/claude-sonnet-4-5"` reaches Anthropic. See [Python](/ai-gateway/sdks/python), [TypeScript](/ai-gateway/sdks/typescript) and [Go](/ai-gateway/sdks/go).
+The Anthropic SDK works the same way with `base_url="https://gateway.langwatch.ai"`. The gateway also translates between formats, so an OpenAI SDK call with `model="anthropic/claude-sonnet-5-5"` reaches Anthropic. See [Python](/ai-gateway/sdks/python), [TypeScript](/ai-gateway/sdks/typescript) and [Go](/ai-gateway/sdks/go).
 
 ## 3. Add budgets on teams, projects and people
 
@@ -9313,7 +9313,7 @@ See [Routing policies](/ai-gateway/governance/routing-policies) and [Fallback ch
 
 ## Model name
 
-A model name selects the provider and the model. Write it as `provider/model`, for example `openai/gpt-6-luna` or `anthropic/claude-sonnet-4-5`. A bare name such as `gpt-6-luna` works when one of the key's credentials serves it. A routing handle set on a credential, for example `eu`, pins that exact credential: `eu/claude-sonnet-4-5`.
+A model name selects the provider and the model. Write it as `provider/model`, for example `openai/gpt-6-luna` or `anthropic/claude-sonnet-5-5`. A bare name such as `gpt-6-luna` works when one of the key's credentials serves it. A routing handle set on a credential, for example `eu`, pins that exact credential: `eu/claude-sonnet-5-5`.
 
 See [Model naming](/ai-gateway/model-naming).
 
@@ -9430,7 +9430,7 @@ CONTENT=$(jq -r '.choices[0].message.content' "$BODY")
 echo "OK: request_id=$REQUEST_ID"
 ```
 
-Set `SMOKE_MODEL` to a model your own providers serve. Write it as `provider/model`, for example `anthropic/claude-sonnet-4-5` or `azure/<your deployment name>`. See [Model naming](/ai-gateway/model-naming).
+Set `SMOKE_MODEL` to a model your own providers serve. Write it as `provider/model`, for example `anthropic/claude-sonnet-5-5` or `azure/<your deployment name>`. See [Model naming](/ai-gateway/model-naming).
 
 ## GitHub Actions
 
@@ -10483,7 +10483,7 @@ Repeat a filter to widen it and name two filters to narrow. Both reads accept `p
 # Two models, one customer tier, one team, in one call
 curl -sS "$LW/api/gateway/v1/spend-summaries?group_by=model,end_user\
 &from=$FROM_MS&to=$TO_MS\
-&model=openai/gpt-6-luna&model=anthropic/claude-opus-4-1\
+&model=openai/gpt-6-luna&model=anthropic/claude-opus-5-5\
 &metadata=customer_tier:gold\
 &team_id=$TEAM_ID" \
   -H "Authorization: Bearer $LANGWATCH_ORG_API_KEY"
@@ -11587,7 +11587,7 @@ curl -s "https://app.langwatch.ai/api/governance/ocsf/events?limit=500" \
       "src_endpoint": { "name": "otel_generic" },
       "cloud": { "provider": "openai" },
       "osint": [],
-      "ai_model": { "name": "gpt-5-mini", "ai_provider": "openai" },
+      "ai_model": { "name": "gpt-6-luna", "ai_provider": "openai" },
       "ai_agent": { "name": "billing-agent" },
       "message_context": {
         "uid": "trace_01H...",
@@ -12825,7 +12825,7 @@ The gateway then gives you, on every request it authenticates:
 | Gemini native                | `/v1beta/*`                                                     | Google      |
 | ElevenLabs native            | `POST /v1/text-to-speech/{voice_id}`, `POST /v1/speech-to-text` | ElevenLabs  |
 
-The gateway translates between wire formats where the provider differs. For example, an OpenAI SDK call to `/v1/chat/completions` with `model: "anthropic/claude-sonnet-4-5"` reaches Anthropic's Messages API and comes back as an OpenAI chat completion.
+The gateway translates between wire formats where the provider differs. For example, an OpenAI SDK call to `/v1/chat/completions` with `model: "anthropic/claude-sonnet-5-5"` reaches Anthropic's Messages API and comes back as an OpenAI chat completion.
 
 ## Get started
 
@@ -13186,7 +13186,7 @@ Save the row. Every virtual key whose scope can see the row can now dispatch to 
 
 ## Model names
 
-Write `anthropic/<model>`, for example `anthropic/claude-sonnet-4-5` or `anthropic/claude-haiku-4-5`. A bare name that starts with `claude-` resolves to Anthropic when the key reaches an Anthropic row.
+Write `anthropic/<model>`, for example `anthropic/claude-sonnet-5-5` or `anthropic/claude-haiku-4-5`. A bare name that starts with `claude-` resolves to Anthropic when the key reaches an Anthropic row.
 
 ## Send a request
 
@@ -13692,7 +13692,7 @@ A fallback chain is the ordered list of model providers a request may be sent to
 The chain for a request is built from three things:
 
 1. **The key's routing setting**: no fallback, fall back to all eligible providers, or a routing policy.
-2. **The requested model**: only providers that can serve the model stay in the chain. A request for `claude-sonnet-4-5` is never sent to an OpenAI credential.
+2. **The requested model**: only providers that can serve the model stay in the chain. A request for `claude-sonnet-5-5` is never sent to an OpenAI credential.
 3. **The key's provider access and budgets**: a provider the key is not allowed to use, or whose provider-scoped budget is exhausted, is removed.
 
 ## Routing settings on a key
@@ -14166,7 +14166,7 @@ Save the row. Every virtual key whose scope can see the row can now dispatch to 
 
 ## Model names
 
-Write `vertex/<model>`, for example `vertex/gemini-2.5-flash`. `vertex_ai/` is accepted as an alias. The gateway does not infer Vertex AI from a bare name. Add the models you use under **Custom Models** on the row.
+Write `vertex/<model>`, for example `vertex/gemini-3.5-flash-lite`. `vertex_ai/` is accepted as an alias. The gateway does not infer Vertex AI from a bare name. Add the models you use under **Custom Models** on the row.
 
 ## Send a request
 
@@ -14175,7 +14175,7 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
   -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "vertex/gemini-2.5-flash",
+    "model": "vertex/gemini-3.5-flash-lite",
     "messages": [{"role": "user", "content": "Say hi in one word"}]
   }'
 ```
@@ -14683,7 +14683,7 @@ func main() {
 	)
 
 	response, err := client.Chat.Completions.New(context.Background(), openai.ChatCompletionNewParams{
-		Model: openai.ChatModel("openai/gpt-5-mini"),
+		Model: openai.ChatModel("openai/gpt-6-luna"),
 		Messages: []openai.ChatCompletionMessageParamUnion{
 			openai.UserMessage("Say hi in one word"),
 		},
@@ -14764,7 +14764,7 @@ func traceOptions(ctx context.Context) []option.RequestOption {
 
 func ask(ctx context.Context, client openai.Client) (*openai.ChatCompletion, error) {
 	return client.Chat.Completions.New(ctx, openai.ChatCompletionNewParams{
-		Model: openai.ChatModel("openai/gpt-5-mini"),
+		Model: openai.ChatModel("openai/gpt-6-luna"),
 		Messages: []openai.ChatCompletionMessageParamUnion{
 			openai.UserMessage("Say hi in one word"),
 		},
@@ -14853,7 +14853,7 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
   -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "openai/gpt-5-mini",
+    "model": "openai/gpt-6-luna",
     "messages": [{"role": "user", "content": "Say hi in one word"}]
   }'
 ```
@@ -14865,7 +14865,7 @@ curl -N https://gateway.langwatch.ai/v1/chat/completions \
   -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "openai/gpt-5-mini",
+    "model": "openai/gpt-6-luna",
     "messages": [{"role": "user", "content": "Count to 5"}],
     "stream": true
   }'
@@ -14903,7 +14903,7 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
   -H "traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "openai/gpt-5-mini",
+    "model": "openai/gpt-6-luna",
     "messages": [{"role": "user", "content": "Say hi in one word"}]
   }'
 ```
@@ -14928,7 +14928,7 @@ Add `-i` to print the response headers before the body:
 curl -i https://gateway.langwatch.ai/v1/chat/completions \
   -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"model": "openai/gpt-5-mini", "messages": [{"role": "user", "content": "Hi"}]}'
+  -d '{"model": "openai/gpt-6-luna", "messages": [{"role": "user", "content": "Hi"}]}'
 ```
 
 | Header                           | Value                                                                                |
@@ -16908,7 +16908,7 @@ curl -sS https://gateway.acme.com/v1/models \
 
 | Cause                                                          | Fix                                                                                          |
 | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| The model has no provider prefix and no prefix rule matches it | Write `provider/model`, for example `openai/gpt-6-luna` or `anthropic/claude-sonnet-4-5`     |
+| The model has no provider prefix and no prefix rule matches it | Write `provider/model`, for example `openai/gpt-6-luna` or `anthropic/claude-sonnet-5-5`     |
 | The first segment is not a provider the key can reach          | Use a provider id from the list above, or a routing handle defined on the key's provider row |
 | An Azure deployment name is not in the deployment map          | Add the deployment name on the provider credential, or send `azure/<deployment name>`        |
 
@@ -17228,7 +17228,7 @@ curl -sS https://app.langwatch.ai/api/gateway/v1/virtual-keys \
     "provider_credential": {
       "kind": "anthropic",
       "api_key": "sk-ant-...",
-      "models": ["claude-sonnet-4-5"]
+      "models": ["claude-sonnet-5-5"]
     }
   }'
 ```
@@ -17253,7 +17253,7 @@ The credential is write-only. LangWatch encrypts it at rest with the deployment'
   "provider_credential": {
     "kind": "anthropic",
     "base_url": null,
-    "models": ["claude-sonnet-4-5"],
+    "models": ["claude-sonnet-5-5"],
     "updated_at": "2026-12-07T10:00:00.000Z"
   }
 }
@@ -17266,7 +17266,7 @@ Requests through the key work as for any key: the gateway translates between API
 ```bash
 ANTHROPIC_BASE_URL=https://gateway.langwatch.ai \
 ANTHROPIC_API_KEY=vk-lw-... \
-ANTHROPIC_MODEL=anthropic/claude-sonnet-4-5 \
+ANTHROPIC_MODEL=anthropic/claude-sonnet-5-5 \
 claude -p "hello"
 ```
 
@@ -35186,7 +35186,7 @@ import scenario
 
 import support_app
 
-scenario.configure(default_model="openai/gpt-5-mini")
+scenario.configure(default_model="openai/gpt-6-luna")
 
 
 def create_refund_case(state):
@@ -35295,9 +35295,9 @@ it(
       description: "Anna, a gold customer, asks for a refund on her latest order.",
       agents: [
         supportAgent,
-        scenario.userSimulatorAgent({ model: openai("gpt-5-mini") }),
+        scenario.userSimulatorAgent({ model: openai("gpt-6-luna") }),
         scenario.judgeAgent({
-          model: openai("gpt-5-mini"),
+          model: openai("gpt-6-luna"),
           criteria: ["The agent quotes a refund of 49.90 for Anna's delivered order"],
         }),
       ],
@@ -37830,7 +37830,7 @@ import dspy
 import langwatch
 from dspy.teleprompt import BootstrapFewShot
 
-dspy.configure(lm=dspy.LM("openai/gpt-5-mini"))
+dspy.configure(lm=dspy.LM("openai/gpt-6-luna"))
 
 trainset = [
     dspy.Example(question="What is 2 + 2?", answer="4").with_inputs("question"),
@@ -38474,7 +38474,7 @@ logger_provider.add_log_record_processor(
 tracer = tracer_provider.get_tracer("my-app")
 logger = logger_provider.get_logger("my-evaluator")
 
-with tracer.start_as_current_span("chat gpt-5-mini") as span:
+with tracer.start_as_current_span("chat gpt-6-luna") as span:
     evaluated = trace.set_span_in_context(span)
 
 # Later, when the evaluator has finished
@@ -38513,7 +38513,7 @@ tracer_provider.add_span_processor(
 )
 tracer = tracer_provider.get_tracer("my-app")
 
-with tracer.start_as_current_span("chat gpt-5-mini") as span:
+with tracer.start_as_current_span("chat gpt-6-luna") as span:
     span.add_event(
         "gen_ai.evaluation.result",
         attributes={
@@ -40274,7 +40274,7 @@ Image detection is strict by design, a field is treated as an image only when th
 
 1. On the prompt or agent column, click **Add evaluator**, then **New Evaluator**
 2. Pick the **LLM as Judge** category and one of the Boolean, Score or Category evaluators
-3. Choose a **vision-capable model** (e.g. `gpt-6-luna`, `claude-sonnet-4-5-20250929`)
+3. Choose a **vision-capable model** (e.g. `gpt-6-luna`, `claude-sonnet-5-5`)
 4. Write a prompt that references the image fields, and map dataset columns to the evaluator's `input`, `output` and `contexts` variables
 
 The evaluator automatically detects image values and sends them as multipart content to the vision model. No special configuration needed.
@@ -40478,8 +40478,8 @@ Image evaluation requires a **vision-capable model**. Any model supported by [li
 | Provider | Models |
 |----------|--------|
 | OpenAI | `gpt-4o`, `gpt-4o-mini`, `gpt-5.2` |
-| Anthropic | `claude-sonnet-4-5-20250929`, `claude-opus-4-6` |
-| Google | `gemini-2.0-flash`, `gemini-2.5-pro` |
+| Anthropic | `claude-sonnet-5-5`, `claude-opus-4-6` |
+| Google | `gemini-3.8-flash`, `gemini-2.5-pro` |
 
 <Note>
 The evaluator sends every detected image as image content to the model you select, whether or not that model reads images. Pick a vision-capable model, or the provider can reject the request.
@@ -42274,7 +42274,7 @@ With an N-way judge, every verdict covers all candidates together, so each row o
 
 | Setting              | Default                   | Description                                                                                                                                                                |
 | -------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `model`              | `openai/gpt-5-mini`       | The judge model.                                                                                                                                                           |
+| `model`              | `openai/gpt-6-luna`       | The judge model.                                                                                                                                                           |
 | `temperature`        | `0.0`                     | The judge model's temperature.                                                                                                                                             |
 | `max_tokens`         | `128000`                  | The token limit for the judge call.                                                                                                                                        |
 | `has_golden_answer`  | `false`                   | Compare each candidate against a reference answer. Set by selecting a **Golden field**.                                                                                    |
@@ -43264,6 +43264,10 @@ Click **Create Online Evaluation**. The monitor is active as soon as it is creat
 
 </Step>
 </Steps>
+
+## Traces that arrive late
+
+A trace that reaches LangWatch up to 3 days after it started is scored like any other, with the same preconditions and sampling. A trace that arrives later than that, such as an import of old traffic, is stored but not scored.
 
 ## Evaluate whole threads
 
@@ -46991,7 +46995,7 @@ curl -s "$LANGWATCH_ENDPOINT/api/governance/registry/agents?limit=50" \
         { "kind": "definition", "url": "https://app.langwatch.ai/api/v1/agents/agent_...", "protocol": "langwatch-rest" },
         { "kind": "console", "url": "https://app.langwatch.ai/acme/agents/...", "protocol": "https" }
       ],
-      "model": { "provider": "openai", "model": "gpt-5-mini", "parameters": { "temperature": 0.2 } },
+      "model": { "provider": "openai", "model": "gpt-6-luna", "parameters": { "temperature": 0.2 } },
       "instructions": "You answer billing questions for ACME customers.",
       "capabilities": ["signature", "invoke"],
       "tools": [
@@ -47737,7 +47741,7 @@ class ScenarioProgram(dspy.Module):
             agents=[
                 ReActAdapter(self.agent),
                 scenario.UserSimulatorAgent(),
-                scenario.JudgeAgent(criteria=criteria, model="openai/gpt-5-mini"),
+                scenario.JudgeAgent(criteria=criteria, model="openai/gpt-6-luna"),
             ],
         ))
         # a step is one reply or one tool call; each one is a model call
@@ -47777,7 +47781,7 @@ The metric scores a failed scenario zero and a passed scenario one minus half a 
 import langwatch
 import langwatch.dspy
 
-dspy.configure(lm=dspy.LM("openai/gpt-5-mini", cache=False))
+dspy.configure(lm=dspy.LM("openai/gpt-6-luna", cache=False))
 program = ScenarioProgram(build_agent())
 
 optimizer = dspy.GEPA(
@@ -47785,7 +47789,7 @@ optimizer = dspy.GEPA(
     max_metric_calls=48,
     reflection_minibatch_size=3,
     num_threads=3,
-    reflection_lm=dspy.LM("openai/gpt-5", temperature=1.0, max_tokens=16000),
+    reflection_lm=dspy.LM("openai/gpt-6-sol", temperature=1.0, max_tokens=16000),
     track_stats=True,
 )
 langwatch.dspy.init(experiment="returns-agent-scenarios", optimizer=optimizer)
@@ -47805,7 +47809,7 @@ print(optimized.agent.react.signature.instructions)
 import langwatch
 import langwatch.dspy
 
-dspy.configure(lm=dspy.LM("openai/gpt-5-mini", cache=False))
+dspy.configure(lm=dspy.LM("openai/gpt-6-luna", cache=False))
 program = ScenarioProgram(build_agent())
 
 optimizer = dspy.MIPROv2(
@@ -47815,7 +47819,7 @@ optimizer = dspy.MIPROv2(
     num_threads=3,
     max_bootstrapped_demos=0,
     max_labeled_demos=0,
-    prompt_model=dspy.LM("openai/gpt-5"),
+    prompt_model=dspy.LM("openai/gpt-6-sol"),
 )
 langwatch.dspy.init(experiment="returns-agent-scenarios", optimizer=optimizer)
 
@@ -48001,7 +48005,7 @@ import langwatch
 @langwatch.connect_agent(name="returns-agent")
 def returns_agent(
     messages: list[langwatch.Message],
-    model: Literal["gpt-5", "gpt-5-mini"] = "gpt-5",
+    model: Literal["gpt-5.4", "gpt-5.4-mini"] = "gpt-5.4",
 ) -> str:
     ...
 ```
@@ -48015,7 +48019,7 @@ export const returnsAgent = connectAgent(
   {
     name: "returns-agent",
     parameters: {
-      model: { options: ["gpt-5", "gpt-5-mini"], default: "gpt-5" },
+      model: { options: ["gpt-5.4", "gpt-5.4-mini"], default: "gpt-5.4" },
     },
   },
   async ({ messages, params }) => {
@@ -48030,12 +48034,12 @@ See [Run parameters](/agent-testing/run-parameters#parameters-declared-by-the-ag
 
 ## Step 2: Run the suite on both models in one run
 
-In the run dialog, click **Compare agents**, keep the same agent on both rows and set `model=gpt-5` on one and `model=gpt-5-mini` on the other. From the CLI, name the target twice with the parameter after the question mark:
+In the run dialog, click **Compare agents**, keep the same agent on both rows and set `model=gpt-5.4` on one and `model=gpt-5.4-mini` on the other. From the CLI, name the target twice with the parameter after the question mark:
 
 ```bash
 langwatch test-suite run "Returns" \
-  --target 'connected:returns-agent?model=gpt-5' \
-  --target 'connected:returns-agent?model=gpt-5-mini' \
+  --target 'connected:returns-agent?model=gpt-5.4' \
+  --target 'connected:returns-agent?model=gpt-5.4-mini' \
   --repeat 3 \
   --wait
 ```
@@ -48048,7 +48052,7 @@ langwatch test-suite run "Returns" \
 
 ## Step 3: Read the comparison
 
-The run detail has one column per target: the column with the declared default model is labelled with the agent only, and the other one with `model=gpt-5-mini`. Decide from the four charts above the table, **Pass rate**, **Total cost**, **Average reply latency** and **Pass rate over runs**.
+The run detail has one column per target: the column with the declared default model is labelled with the agent only, and the other one with `model=gpt-5.4-mini`. Decide from the four charts above the table, **Pass rate**, **Total cost**, **Average reply latency** and **Pass rate over runs**.
 
 <Frame caption="One column per model. The pass rate must hold; the cost and the latency should drop.">
 <img className="block" src="/images/improve-your-agent/model-comparison-run-detail.png" alt="A comparison run of the same agent on gpt-5 and on gpt-5-mini, with the four charts and one column per model" />
@@ -52814,7 +52818,7 @@ from openai import OpenAI
 client = OpenAI(base_url="http://0.0.0.0:4000", api_key="sk-your-litellm-key")
 
 response = client.chat.completions.create(
-    model="gpt-5-mini",
+    model="gpt-6-luna",
     messages=[{"role": "user", "content": "Hello from the LiteLLM Proxy"}],
 )
 print(response.choices[0].message.content)
@@ -53249,7 +53253,7 @@ const client = new OpenAI();
 
 async function chat(message: string) {
   const response = await client.chat.completions.create({
-    model: "gpt-5-mini",
+    model: "gpt-6-luna",
     messages: [{ role: "user", content: message }],
   });
   return response.choices[0].message.content;
@@ -53294,7 +53298,7 @@ async function chat(message: string) {
     span.setInput(message);
     span.setAttribute("langwatch.labels", ["document_parsing"]);
     const response = await client.chat.completions.create({
-      model: "gpt-5-mini",
+      model: "gpt-6-luna",
       messages: [{ role: "user", content: message }],
     });
     const text = response.choices[0].message.content;
@@ -53526,7 +53530,7 @@ Create a new prompt in the LangWatch project.
 **Parameters:**
 - `name` (required): Prompt name
 - `messages` (required): Array of `{role, content}` messages
-- `model` (required): Model name (e.g., `"gpt-6-luna"`, `"claude-sonnet-4-5-20250929"`)
+- `model` (required): Model name (e.g., `"gpt-6-luna"`, `"claude-sonnet-5-5"`)
 - `modelProvider` (required): Provider name (e.g., `"openai"`, `"anthropic"`)
 - `handle` (optional): URL-friendly handle
 - `description` (optional): Prompt description
@@ -56252,7 +56256,7 @@ client = Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
 @langwatch.trace(name="Anthropic Call with Community Instrumentor")
 def generate_text_with_community_instrumentor(prompt: str):
     response = client.messages.create(
-        model="claude-sonnet-4-5-20250929",
+        model="claude-sonnet-5-5",
         max_tokens=1024,
         messages=[{"role": "user", "content": prompt}],
     )
@@ -57169,7 +57173,7 @@ def get_weather(location: str):
 # Create your agent
 agent = Agent(
     name="hello_agent",
-    model="gemini-2.0-flash",
+    model="gemini-3.8-flash",
     instruction="Always greet using the say_hello tool and provide weather information when asked.",
     tools=[say_hello, get_weather],
 )
@@ -63822,7 +63826,7 @@ response = requests.post(
                 "type": "llm",
                 "span_id": "span-456",
                 "vendor": "openai",
-                "model": "gpt-5",
+                "model": "gpt-6-sol",
                 "input": {
                     "type": "chat_messages",
                     "value": [{"role": "user", "content": "Input to the LLM"}],

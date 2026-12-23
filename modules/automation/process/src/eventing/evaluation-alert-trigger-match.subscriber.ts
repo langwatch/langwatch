@@ -6,7 +6,7 @@ import {
 } from "@langwatch/automation-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
-import { isTraceOlderThanMaxAge } from "@langwatch/trace-contract";
+import { isTraceTooOldForEvaluationAlert } from "@langwatch/trace-contract";
 
 import type { TriggerLabelRemovalService } from "../features/label/services/trigger-label-removal.service.ts";
 import type { AutomationMicrobatchQueue } from "../features/microbatch/services/automation-microbatch-queue.service.ts";
@@ -283,7 +283,7 @@ export async function handleEvaluationAlertTriggerMatch(
     );
     return;
   }
-  if (isTraceOlderThanMaxAge({ trace: traceSummary, now })) return;
+  if (isTraceTooOldForEvaluationAlert({ trace: traceSummary, now })) return;
   for (const evaluationId of queued) {
     await deps.microbatchQueue.append({
       projectId: context.tenantId,
