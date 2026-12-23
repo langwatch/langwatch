@@ -64,7 +64,11 @@ describe("SecurityLakeSourceForm", () => {
     for (const clicked of labels) {
       await userEvent.click(screen.getByText(clicked));
       const states = labels.map(
-        (label) => [label, screen.getByRole("checkbox", { name: label }).checked] as const,
+        (label) =>
+          [
+            label,
+            (screen.getByRole("checkbox", { name: label }) as HTMLInputElement).checked,
+          ] as const,
       );
       expect(Object.fromEntries(states)).toEqual(
         Object.fromEntries(labels.map((label) => [label, label !== clicked])),
