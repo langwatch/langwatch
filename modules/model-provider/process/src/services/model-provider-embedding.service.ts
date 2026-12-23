@@ -46,6 +46,12 @@ type EmbeddedBatch = { embeddings: number[][]; tokens: number };
 /** What the answered batches of one call have metered so far. */
 type Spent = { model: string; tokens: number };
 
+/** Gemini reports no usage for embeddings: about four bytes of text per token stand in for it. */
+function embeddedTokensOf({ reported, texts }: { reported: number; texts: string[] }): number {
+  if (Number.isFinite(reported)) return reported;
+  return Math.ceil(texts.reduce((bytes, text) => bytes + Buffer.byteLength(text), 0) / 4);
+}
+
 export class ModelProviderEmbeddingService {
   static create(deps: EmbeddingDependencies): ModelProviderEmbeddingService {
     return new ModelProviderEmbeddingService(deps);
@@ -132,7 +138,7 @@ export class ModelProviderEmbeddingService {
           values: batches[index]!,
           abortSignal: signal,
         });
-        const tokens = answer.usage.tokens ?? 0;
+        const tokens = embeddedTokensOf({ reported: answer.usage.tokens, texts: batches[index]! });
         await this.deps.metering?.recordEmbeddings({ call, tokens, startedAt });
         spent.tokens += tokens;
         results[index] = { embeddings: answer.embeddings, tokens };
