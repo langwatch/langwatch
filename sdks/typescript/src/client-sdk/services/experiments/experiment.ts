@@ -928,6 +928,9 @@ export class Experiment {
           }
         },
       );
+    } catch (err) {
+      callbackError ??= err instanceof Error ? err : new Error(String(err));
+      throw err;
     } finally {
       duration = Date.now() - startTime;
 
@@ -941,7 +944,7 @@ export class Experiment {
         index,
         entry: this.serializeItem(currentItem),
         duration,
-        error: callbackError?.message ?? null,
+        error: callbackError ? callbackError.message || String(callbackError) : null,
         trace_id: traceId || null, // null if no tracer configured (no-op)
         target_id: targetName,
         predicted,
