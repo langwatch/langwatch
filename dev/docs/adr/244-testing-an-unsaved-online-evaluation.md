@@ -80,6 +80,18 @@
    spend. A test may then pass `traceIds` (1 to 10): it skips the keys pass and reads those ids
    through the statement with the page pass, so only the ones the query still matches in the
    window are judged.
+10. **Backtest, and topics.** Two more mutations judge a draft with nothing reported, both under
+    `evaluations:manage`, the 60 second deadline and 5 calls at once. Each runs on 20 items by
+    default and at most 50.
+    - `evaluations.backtestOnlineEvaluationOnTraces` also asks `traces:view`. It reads the newest
+      matches of a window of up to 90 days. For a saved evaluation it sets each verdict beside the
+      one its current evaluator version stored since the evaluation runs that evaluator
+      (`Monitor.evaluatorSince`).
+    - `evaluations.backtestOnlineEvaluation` also asks `datasets:view`. It reads each variable from
+      a dataset column and compares the verdict with an optional expected column. Its `Cost` rows
+      name the dataset and the row in place of a trace.
+    - A test of a topic clustering draft groups up to 100 traces of the window at once and writes
+      one `Cost` row. Such a draft cannot be backtested.
 
 ## Rationale / Trade-offs
 
@@ -104,11 +116,11 @@ deadline.
 
 - The editor writes `SELECT TraceId, ...` so a query can be tested and paged.
 - `Cost` sums by organization count test spend as spend, under its own type.
-- A conversation-level test, backtests and backfill (plan rows 7.1 and later) build on the same
-  pieces.
+- A conversation-level test and backfill (plan rows 7.1 and later) build on the same pieces.
 
 ## References
 
-- Spec: `modules/evaluation/specs/online-evaluation-test-it.feature`
+- Specs: `modules/evaluation/specs/online-evaluation-test-it.feature` and
+  `modules/evaluation/specs/online-evaluation-backtest.feature`
 - ADR-235 (the query), ADR-238 (LLM judge), ADR-240 (decision questions), ADR-241 (daily cap),
   ADR-242 (code engine)

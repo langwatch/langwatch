@@ -46,6 +46,13 @@ Feature: Backtest an unsaved online evaluation on past traces or a dataset
     And categories named "true" and "false" are compared by name, whichever of them fails
 
   @unit
+  Scenario: A judge that fails on true is compared by its answer
+    Given a pass or fail judge whose answer true counts as a fail
+    When it answers true on a row
+    Then an expected cell of true, yes or 1 agrees, and false, no or 0 does not
+    And an expected cell of fail or failed agrees, and pass or passed does not
+
+  @unit
   Scenario: A topic clustering draft cannot be backtested on a dataset
     When the member backtests a topic clustering draft on a dataset
     Then the backtest is refused with online_evaluation_backtest_topics_unsupported
@@ -177,6 +184,7 @@ Feature: Backtest an unsaved online evaluation on past traces or a dataset
     Given a saved evaluation moved to another evaluator with the same version number
     When its backtest reads a trace judged before that evaluator was created
     Then the trace shows its verdict without comparing
+    And so does one judged before the move, when that evaluator is older than the move
 
   @unit
   Scenario: A new evaluation, or a trace never judged, shows the verdicts without comparing

@@ -159,8 +159,17 @@ function harness({
     },
     hydrateLangWatchQLTextPage: async (input) => {
       pages.push(input);
+      const isRead = (id: string) => {
+        const conversation = traces[id]?.ConversationId;
+        const { conversationIds } = input;
+        return (
+          typeof conversation !== "string" ||
+          conversationIds === undefined ||
+          conversationIds.includes(conversation)
+        );
+      };
       const rows = input.traceIds
-        .filter((TraceId) => TraceId in traces)
+        .filter((TraceId) => TraceId in traces && isRead(TraceId))
         .map((TraceId) => ({ TraceId, ...traces[TraceId] }));
       return { rows: rows.slice(0, pageRowCap), isComplete: rows.length <= pageRowCap };
     },
@@ -226,6 +235,9 @@ async function refusalOf(promise: Promise<unknown>): Promise<unknown> {
     (error: unknown) => error,
   );
 }
+
+const CONVERSATION_QUERY =
+  "SELECT TraceId, ConversationId, TraceCount AS turns FROM conversations WHERE TraceCount > 1";
 
 describe("Feature: Test an unsaved online evaluation on the project's own traces", () => {
   describe("given traces of the last 7 days, two of which the draft's query matches", () => {
@@ -833,8 +845,6 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
   });
 
   describe("given conversations of the last 7 days the draft's query over conversations matches", () => {
-    const CONVERSATION_QUERY =
-      "SELECT TraceId, ConversationId, TraceCount AS turns FROM conversations WHERE TraceCount > 1";
     const conversations = {
       "trace-latest-a": { ConversationId: "conversation-a", turns: 4 },
       "trace-latest-b": { ConversationId: "conversation-b", turns: 2 },
@@ -1042,6 +1052,44 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(topics.calls[0]?.texts).toHaveLength(100);
       expect(result.traces.map((trace) => [trace.traceId, trace.label])).toEqual([
         ["trace-100", "Refunds"],
+      ]);
+    });
+
+    /** @scenario "A listed conversation past the sample's cap is still grouped with its window" */
+    it("reads the listed conversation the keys pass never reached", async () => {
+      const window = Object.fromEntries(
+        Array.from({ length: 105 }, (_, index) => {
+          const id = String(index).padStart(3, "0");
+          return [
+            `trace-${id}`,
+            { input: `question ${index}`, output: "answer", ConversationId: `conversation-${id}` },
+          ];
+        }),
+      );
+      const { service, topics, pages } = harness({ traces: window });
+      topics.answerWith(async ({ texts }) => ({
+        kind: "clustered",
+        mode: "first",
+        assignments: texts.map(() => "Refunds"),
+        topics: ["Refunds"],
+        costUsd: 0.01,
+        embeddingsModel: "memory",
+      }));
+
+      const result = await service.test({
+        input: {
+          ...inputOf({ ...TOPICS_DRAFT, query: CONVERSATION_QUERY }),
+          traceIds: ["trace-104"],
+          conversationIds: ["conversation-104"],
+        },
+        by: USER,
+      });
+
+      expect(pages[0]?.conversationIds).toHaveLength(100);
+      expect(pages[0]?.conversationIds).toContain("conversation-104");
+      expect(topics.calls[0]?.texts).toHaveLength(100);
+      expect(result.traces.map((trace) => [trace.traceId, trace.label])).toEqual([
+        ["trace-104", "Refunds"],
       ]);
     });
 

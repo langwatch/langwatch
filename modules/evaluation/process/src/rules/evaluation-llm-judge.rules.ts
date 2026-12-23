@@ -523,7 +523,8 @@ export function llmJudgeRequestOf({
   const stable = llmJudgeFittedStableOf({
     sections: stableSections,
     budget,
-    reservedTexts: [system, instructions],
+    // A messages judge's system turn already holds its instructions; its other turns do not.
+    reservedTexts: [system, settings.messages ? turnsTemplateOf(settings.messages) : instructions],
     perTraceContent:
       !!traceContent.input || !!traceContent.output || traceContent.contexts.length > 0,
   });

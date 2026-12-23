@@ -167,6 +167,20 @@ describe("Feature: Backtest an unsaved online evaluation on a dataset", () => {
     expect(of({ label: "false", passed: false }, "no")).toBe("agrees");
   });
 
+  /** @scenario "A judge that fails on true is compared by its answer" */
+  it.each([
+    { expected: "true", agreement: "agrees" },
+    { expected: "Yes", agreement: "agrees" },
+    { expected: "false", agreement: "differs" },
+    { expected: "0", agreement: "differs" },
+    { expected: "fail", agreement: "agrees" },
+    { expected: "pass", agreement: "differs" },
+    { expected: "maybe", agreement: "not_compared" },
+  ])("reads true that fails against $expected as $agreement", ({ expected, agreement }) => {
+    const trace = { status: "processed", passed: false, score: null, label: "true" } as const;
+    expect(backtestAgreementOf({ trace, expected, isCategory: false })).toBe(agreement);
+  });
+
   /** @scenario "Without an expected column nothing is compared" */
   it("leaves expected and agreement empty without an expected column", async () => {
     const { service } = harness();

@@ -143,7 +143,10 @@ export class EvaluationTraceBacktestService {
       authorization,
       monitorId,
       version: monitor.evaluator?.version ?? null,
-      since: monitor.evaluator?.createdAt.getTime() ?? 0,
+      since: Math.max(
+        monitor.evaluator?.createdAt.getTime() ?? 0,
+        monitor.evaluatorSince?.getTime() ?? 0,
+      ),
     };
   }
 

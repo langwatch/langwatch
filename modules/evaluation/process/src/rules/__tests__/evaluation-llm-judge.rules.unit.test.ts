@@ -461,6 +461,64 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     });
   });
 
+  describe("given a messages judge with a stable variable and a maximum of 2000 tokens", () => {
+    const requestOf = ({
+      system,
+      user,
+      policyWords,
+      output,
+    }: {
+      system: string;
+      user: string;
+      policyWords: number;
+      output: string;
+    }) =>
+      askOf(
+        llmJudgeRequestOf({
+          resultType: "pass_fail",
+          settings: llmJudgeSettingsOf({
+            resultType: "pass_fail",
+            settings: {
+              messages: [
+                { role: "system", content: system },
+                { role: "user", content: `${user} {{policy}} {{output}}` },
+              ],
+              max_tokens: 2_000,
+            },
+          }),
+          data: { output, policy: `POLICY ${"rule ".repeat(policyWords)}` },
+          stableVariables: ["policy"],
+        }),
+      );
+
+    /** @scenario "A messages judge's stable variable leaves room for every message" */
+    it("counts the user message, so the output is sent whole", () => {
+      const output = `OPENING ${"filler ".repeat(170)}ENDING`;
+      const request = requestOf({
+        system: "You judge answers.",
+        user: "Weigh each point. ".repeat(220),
+        policyWords: 2_000,
+        output,
+      });
+
+      expect(JSON.stringify(request.messages)).toContain(output);
+      expect(request.stableText).toContain("POLICY");
+      expect(request).not.toHaveProperty("note");
+    });
+
+    /** @scenario "A messages judge's stable variable leaves room for every message" */
+    it("counts a long system message once, so a stable variable that fits is kept", () => {
+      const request = requestOf({
+        system: `You judge answers. ${"Be fair. ".repeat(350)}`,
+        user: "Is this allowed?",
+        policyWords: 220,
+        output: "Yes.",
+      });
+
+      expect(request.stableText).toContain(`POLICY ${"rule ".repeat(220)}`.trim());
+    });
+  });
+
   describe("given many contexts over their share of the budget", () => {
     /** @scenario Contexts over the budget keep whole contexts from both ends with a marker */
     it("keeps whole contexts from the start and the end and marks the ones left out", () => {

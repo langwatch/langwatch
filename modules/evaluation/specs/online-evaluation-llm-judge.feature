@@ -185,6 +185,13 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Then the output is sent whole
 
   @unit
+  Scenario: A messages judge's stable variable leaves room for every message
+    Given a judge written as messages that reads a stable variable
+    When its user message is long
+    Then the stable variable is cut to leave room for it, and the output is sent whole
+    And a long system message is counted once, so a stable variable that fits beside it is kept
+
+  @unit
   Scenario: A variable the system message reads is counted in the budget
     Given a judge written as messages whose system message reads {{policy}}
     When it judges a trace whose policy and output together pass its max tokens

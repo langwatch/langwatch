@@ -11,8 +11,15 @@ import type {
 } from "@langwatch/evaluation-contract";
 import { isJudgeEngine } from "@langwatch/evaluator-contract";
 
-const YES = new Set(["true", "yes", "pass", "passed", "1"]);
-const NO = new Set(["false", "no", "fail", "failed", "0"]);
+/** An expected cell read as the judge's own answer, and one read as its verdict. */
+const ANSWERS: ReadonlyMap<string, boolean> = new Map([
+  ...["true", "yes", "1"].map((word) => [word, true] as const),
+  ...["false", "no", "0"].map((word) => [word, false] as const),
+]);
+const VERDICTS: ReadonlyMap<string, boolean> = new Map([
+  ...["pass", "passed"].map((word) => [word, true] as const),
+  ...["fail", "failed"].map((word) => [word, false] as const),
+]);
 
 /** How a verdict stands against the expected answer. */
 export type BacktestAgreement = "agrees" | "differs" | "not_compared";
@@ -73,9 +80,29 @@ function agreementOf(matches: boolean): BacktestAgreement {
 }
 
 /**
+ * A pass or fail verdict against an expected cell. True, yes or 1 name the judge's answer, which
+ * its label holds when the judge fails on true; pass and fail name the verdict.
+ */
+function passFailAgreementOf({
+  passed,
+  label,
+  want,
+}: {
+  passed: boolean;
+  label: string | null;
+  want: string;
+}): BacktestAgreement {
+  const verdict = VERDICTS.get(want);
+  if (verdict !== undefined) return agreementOf(verdict === passed);
+  const answer = ANSWERS.get(want);
+  if (answer === undefined) return "not_compared";
+  return agreementOf(answer === (label === null ? passed : foldedNameOf(label) === "true"));
+}
+
+/**
  * Whether a verdict matches the expected answer. A named answer is compared by name, ignoring
- * case; a pass or fail by yes, true or pass against no, false or fail; a score by number. Not
- * compared when the run gave no verdict or the expected text cannot be read that way.
+ * case; a pass or fail by its answer or its verdict; a score by number. Not compared when the
+ * run gave no verdict or the expected text cannot be read that way.
  */
 export function backtestAgreementOf({
   trace,
@@ -92,9 +119,7 @@ export function backtestAgreementOf({
     return agreementOf(foldedNameOf(trace.label) === want);
   }
   if (trace.passed !== null) {
-    if (YES.has(want)) return agreementOf(trace.passed);
-    if (NO.has(want)) return agreementOf(!trace.passed);
-    return "not_compared";
+    return passFailAgreementOf({ passed: trace.passed, label: trace.label, want });
   }
   if (trace.score !== null) {
     const number = Number(want);
@@ -123,7 +148,7 @@ export function storedVerdictsOf({
 }: {
   runs: readonly TraceEvaluationData[];
   monitorId: string;
-  /** When its evaluator was created, epoch milliseconds; 0 when it has none. */
+  /** When it started running its evaluator, epoch milliseconds; 0 when it has none. */
   since: number;
   /** The evaluator version it runs now; null when its evaluator keeps none, and any run counts. */
   version: number | null;

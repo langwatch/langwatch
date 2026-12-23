@@ -117,8 +117,8 @@ export function draftConversationIdsOf(input: {
 }
 
 /**
- * The page pass's conversations: at conversation level, those the member's listed rows name,
- * else those the keys pass read for these traces.
+ * The page pass's conversations: those the keys pass read for these traces. Where the statement
+ * reads conversations, also those the member's listed rows name, which no keys pass read.
  */
 export function draftPageConversationIdsOf(input: {
   level: string;
@@ -128,7 +128,8 @@ export function draftPageConversationIdsOf(input: {
 }): { conversationIds?: string[] } {
   const isGrouped = input.level === "conversation" || input.level === "batch";
   if (isGrouped && input.wanted !== undefined && input.wanted.length > 0) {
-    return { conversationIds: [...new Set(input.wanted)] };
+    const read = draftConversationIdsOf(input).conversationIds ?? [];
+    return { conversationIds: [...new Set([...read, ...input.wanted])] };
   }
   return draftConversationIdsOf(input);
 }

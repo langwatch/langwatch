@@ -174,7 +174,7 @@ export class EvaluationDraftTestService {
       limit: isTopics ? DRAFT_TOPIC_TEST_TRACES : limit,
       ...(named === undefined ? {} : { traceIds: named }),
       ...(isTopics && traceIds !== undefined ? { sampleIncludes: traceIds } : {}),
-      ...(named === undefined || conversationIds === undefined ? {} : { conversationIds }),
+      ...(conversationIds === undefined ? {} : { conversationIds }),
       ...(windowMs === undefined ? {} : { windowMs }),
       userId: by.id,
       signal,

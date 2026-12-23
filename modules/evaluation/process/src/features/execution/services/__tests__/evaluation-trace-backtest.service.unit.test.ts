@@ -128,6 +128,7 @@ function harness({
   deadlineMs,
   currentVersion = 1,
   evaluatorCreatedAt = new Date(0),
+  evaluatorSince = null,
   lastDay = Number.POSITIVE_INFINITY,
   neverAnswers,
 }: {
@@ -141,6 +142,8 @@ function harness({
   currentVersion?: number | null;
   /** When the evaluator the saved evaluation runs now was created. */
   evaluatorCreatedAt?: Date;
+  /** When the saved evaluation moved to it; null when it never moved. */
+  evaluatorSince?: Date | null;
   /** How many of the traces a read of the last day alone finds. */
   lastDay?: number;
   /** A read before the judging that never comes back. */
@@ -231,6 +234,7 @@ function harness({
           ? pending()
           : Promise.resolve({
               evaluator: { version: currentVersion, createdAt: evaluatorCreatedAt },
+              evaluatorSince,
             } as never),
     }),
     authz: createApiFixture<AuthzApi>({ authorizeInternal: async () => PROOF }),
@@ -411,14 +415,17 @@ describe("Feature: Backtest an unsaved online evaluation on past traces", () => 
 
   describe("given an evaluation moved to another evaluator with the same version number", () => {
     /** @scenario "A verdict of an evaluator the evaluation no longer uses is not compared" */
-    it("compares only the trace judged since that evaluator exists", async () => {
+    it.each([
+      { since: "that evaluator exists", moved: { evaluatorCreatedAt: new Date(NOW - DAY_MS) } },
+      { since: "it moved to one made before", moved: { evaluatorSince: new Date(NOW - DAY_MS) } },
+    ])("compares only the trace judged since $since", async ({ moved }) => {
       const { backtest } = harness({
         traces: { "trace-a": { input: "a" }, "trace-b": { input: "b" } },
         stored: [
           storedRun({ traceId: "trace-a", passed: true, completedAt: NOW - 2 * DAY_MS }),
           storedRun({ traceId: "trace-b", passed: true, completedAt: NOW }),
         ],
-        evaluatorCreatedAt: new Date(NOW - DAY_MS),
+        ...moved,
       });
 
       const result = await backtest(inputOf());

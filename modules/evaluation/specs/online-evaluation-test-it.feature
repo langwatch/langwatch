@@ -219,6 +219,13 @@ Feature: Test an unsaved online evaluation on the project's own traces
     And its topic is answered
 
   @unit
+  Scenario: A listed conversation past the sample's cap is still grouped with its window
+    Given a batch level topic clustering draft over conversations, with more than a test groups
+    When the member tests a listed conversation the first read did not reach
+    Then the traces are read by that conversation too
+    And its topic is answered
+
+  @unit
   Scenario: A topic clustering draft with too few traces says how many it needs
     Given a batch level topic clustering draft whose latest window holds 4 traces with text
     When the member tests it
