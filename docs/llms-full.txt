@@ -12292,6 +12292,12 @@ Each call is charged once, to the project that owns the key. Prices are on [Mode
 
 On LangWatch Cloud, [prepaid credits](/pricing/prepaid-credits) pay for these calls first. On a monthly usage plan, what credits do not cover goes on your monthly bill. Any other organization needs credits: without them a System One, Decisions, chat completions or Responses call answers `402 credits_required`, or `402 credits_exhausted` once they run out, and a PII call answers `402 pii_credits_required`. The project's [budgets](/ai-gateway/budgets) also apply: a spent blocking budget, or a used-up free LangWatch models allowance, answers `402 budget_exceeded`.
 
+## Try them in the Playground
+
+On LangWatch Cloud, open **Models > Playground** to try a model without code. Pick a model and a mode, paste a message or a conversation, and select **Run** to see the answer, how long it took and what it cost. PII Redaction 1 shows its price for your text before you run it.
+
+Anyone whose role can call models runs it; a viewer sees the page but cannot run. Each run is a real model call, paid like an API call: from your prepaid credits first, then your monthly bill on a usage plan. It shows on Usage. It never draws the free allowance, and a refused run is not charged.
+
 ## When a call fails
 
 Errors come back in the gateway's [error shape](/ai-gateway/api/errors), with a code that says why. The ones you are most likely to meet first:
