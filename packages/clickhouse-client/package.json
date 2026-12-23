@@ -40,7 +40,9 @@
   },
   "devDependencies": {
     "@testcontainers/clickhouse": "catalog:",
+    "@types/js-yaml": "catalog:",
     "@types/node": "catalog:",
+    "js-yaml": "catalog:",
     "nanoid": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
