@@ -112,6 +112,53 @@ describe("InProcessTenantStatementLimiter", () => {
 
       expect(limiter.activeTenantCount()).toBe(0);
     });
+
+    it("does not let a stale rejected call evict a newer active limiter for the same tenant", async () => {
+      const limiter = new InProcessTenantStatementLimiter({
+        ...bounds,
+        overloadErrorFactory,
+        maxConcurrent: 1,
+        maxQueued: 0,
+      });
+      const first = heldTask("a");
+      const replacement = heldTask("c");
+      const concurrent = heldTask("d");
+
+      const firstRun = limiter.run({ tenantId: "acme", task: first.task });
+      await flush();
+      expect(first.hasStarted()).toBe(true);
+
+      let replacementRun: Promise<string> | undefined;
+      const startedReplacement = firstRun.then(() => {
+        replacementRun = limiter.run({ tenantId: "acme", task: replacement.task });
+      });
+
+      first.release();
+      await Promise.resolve();
+
+      const abortedRun = limiter.run({
+        tenantId: "acme",
+        signal: AbortSignal.abort(),
+        task: async () => "b",
+      });
+
+      await expect(abortedRun).rejects.toThrow(/Aborted/);
+      await startedReplacement;
+      await flush();
+
+      expect(replacement.hasStarted()).toBe(true);
+      expect(limiter.activeTenantCount()).toBe(1);
+      expect(limiter.stats("acme")).toEqual({ inFlight: 1, queued: 0 });
+
+      await expect(limiter.run({ tenantId: "acme", task: concurrent.task })).rejects.toBeInstanceOf(
+        ClickHouseOverloadedError,
+      );
+      expect(concurrent.hasStarted()).toBe(false);
+
+      replacement.release();
+      await expect(replacementRun).resolves.toBe("c");
+      expect(limiter.activeTenantCount()).toBe(0);
+    });
   });
 
   describe("when a tenant's wait queue is full", () => {

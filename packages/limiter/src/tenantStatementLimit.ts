@@ -114,7 +114,9 @@ export class InProcessTenantStatementLimiter implements TenantStatementLimiter {
     } finally {
       wait.dispose();
       const { inFlight, queued } = limiter.stats();
-      if (inFlight === 0 && queued === 0) this.limiters.delete(tenantId);
+      if (inFlight === 0 && queued === 0 && this.limiters.get(tenantId) === limiter) {
+        this.limiters.delete(tenantId);
+      }
     }
   }
 
