@@ -94,13 +94,14 @@ function harness({
       model: input.model ?? model,
       dialect: "chat",
     }));
+  const { logger, lines } = createTestLogger();
   const service = ModelProviderJudgeStructuredService.create({
     execution,
     aiCallFailures: AiCallFailureService.create(),
     costRules: createApiFixture<ModelProviderApi>({ listCosts }),
-    logger: createTestLogger().logger,
+    logger,
   });
-  return { judge: service.judge.bind(service), provider, resolveWithModel };
+  return { judge: service.judge.bind(service), provider, resolveWithModel, lines };
 }
 
 const textMessage: JudgeMessage = {
@@ -450,12 +451,13 @@ describe("ModelProviderJudgeStructuredService", () => {
   });
 
   describe("when the provider refuses the verdict tool because the model reasons", () => {
-    const refusal = (message: string) =>
+    const refusal = (message: string, statusCode = 400) =>
       new APICallError({
         message,
         url: "https://nlp.example.test",
-        requestBodyValues: {},
-        statusCode: 400,
+        requestBodyValues: { messages: "the trace's text" },
+        statusCode,
+        responseHeaders: { "retry-after-ms": "1" },
       });
     const verdict = { reasoning: "Polite.", verdict: true };
     /** The project's own price for the deployment, which the catalogue does not know. */
@@ -506,6 +508,33 @@ describe("ModelProviderJudgeStructuredService", () => {
         "tool",
         "json",
       ]);
+    });
+
+    /** @scenario "A judge whose deployment name hides a reasoning model still answers" */
+    it("asks for JSON when the refusal follows a passing failure, and logs no request", async () => {
+      let calls = 0;
+      const provider = new MockLanguageModelV3({
+        doGenerate: async (options) => {
+          calls += 1;
+          if (calls === 1) throw refusal("Overloaded.", 503);
+          if (options.tools?.length) {
+            throw refusal("function tools conflict with 'reasoning_effort'");
+          }
+          return {
+            content: [{ type: "text", text: JSON.stringify(verdict) }],
+            finishReason: { unified: "stop", raw: "stop" },
+            usage: USAGE,
+            warnings: [],
+          };
+        },
+      });
+      const { judge, lines } = harness({ model: "custom/our-judge", provider });
+
+      expect((await judge(request)).object).toEqual(verdict);
+
+      expect(calls).toBe(3);
+      expect(JSON.stringify(lines)).toContain("custom/our-judge");
+      expect(JSON.stringify(lines)).not.toContain("the trace's text");
     });
 
     /** @scenario "A judge whose deployment name hides a reasoning model still answers" */

@@ -1,6 +1,6 @@
 /** How a judge call gets its verdict back, by what the model that runs accepts (ADR-236). */
 import { pickServedModelMetadata, servedModelIdOf } from "@langwatch/model-provider-contract";
-import { APICallError } from "ai";
+import { APICallError, RetryError } from "ai";
 
 /**
  * `forced_tool`: the provider makes the model call the verdict tool. `asked_tool`: the model is
@@ -52,8 +52,9 @@ export function runsOnOpenAiChat(model: string): boolean {
  * tell for a deployment or alias the customer named, so the refusal itself is read.
  */
 export function isToolRefusedForReasoning(error: unknown): boolean {
-  if (!APICallError.isInstance(error) || error.statusCode !== 400) return false;
-  return /function tools/i.test(error.message) && /reasoning_effort/i.test(error.message);
+  const refusal = RetryError.isInstance(error) ? error.lastError : error;
+  if (!APICallError.isInstance(refusal) || refusal.statusCode !== 400) return false;
+  return /function tools/i.test(refusal.message) && /reasoning_effort/i.test(refusal.message);
 }
 
 /**

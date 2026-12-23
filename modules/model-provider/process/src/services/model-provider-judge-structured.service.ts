@@ -273,7 +273,7 @@ export class ModelProviderJudgeStructuredService {
       const answer =
         wire === "json_schema"
           ? await verdictByJson({ call, schema: input.schema })
-          : await this.verdictByToolElseJson({ call, schema: input.schema, wire });
+          : await this.verdictByToolElseJson({ call, schema: input.schema, wire, model });
       return { ...answer, hourWrites: hourCacheWritesOf(answer.usage?.raw) };
     });
     // The model answered: a missing or invalid verdict is its answer, not a passing failure.
@@ -314,17 +314,22 @@ export class ModelProviderJudgeStructuredService {
     call,
     schema,
     wire,
+    model,
   }: {
     call: JudgeCall;
     schema: z.ZodType;
     wire: JudgeVerdictWire;
+    model: string;
   }): Promise<JudgeAnswer> {
+    const isForced = wire === "forced_tool";
     try {
-      return await verdictByTool({ call, schema, isForced: wire === "forced_tool" });
+      return await verdictByTool({ call, schema, isForced });
     } catch (error) {
-      if (!isToolRefusedForReasoning(error)) throw error;
+      // An asked tool's prompt names the tool, so only a forced one can be asked again as JSON.
+      if (!isForced || !isToolRefusedForReasoning(error)) throw error;
+      // The error itself carries the request, so the trace's text, and stays out of the log.
       this.logger.info(
-        { error },
+        { model },
         "The judge model refuses tools while it reasons; asking for JSON",
       );
       return verdictByJson({ call, schema });
