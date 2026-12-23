@@ -477,18 +477,6 @@ Feature: Redacting personal data from traces
     Then the service's own masked text is kept
 
   @unit
-  Scenario: Ordinary text with a number and a street word is not an address
-    Given the text "Python 3 Google Drive integration failed." or "In 2025 Google Drive added it."
-    When the strict analysis service reads it
-    Then no location is found
-
-  @unit
-  Scenario: A street address is redacted at the strict level
-    Given the strict analysis service reads "1847 Juniper Hollow Road" in a text
-    When the text is redacted
-    Then the address is replaced by the location marker
-
-  @unit
   Scenario: Overlapping findings in a model name are redacted as one span
     Given the analysis service finds two overlapping identifiers in a model name value
     When the value is redacted

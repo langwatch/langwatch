@@ -436,21 +436,16 @@ export function clearWholeText({
   };
 }
 
-/** The JSON string escapes the model unfolds before it reads a text. */
+/** The model unfolds only `\n`, `\t` and `\r` (ADR-207), and folds them back in its masked text. */
 function unfoldedEscapes(text: string): string {
-  const simple: Record<string, string> = {
-    n: "\n",
-    t: "\t",
-    r: "\r",
-    b: "\b",
-    f: "\f",
-    '"': '"',
-    "\\": "\\",
-    "/": "/",
-  };
-  return text.replace(/\\(?:u([0-9a-fA-F]{4})|(["\\/bfnrt]))/g, (_match, hex, char) =>
-    hex ? String.fromCharCode(Number.parseInt(hex, 16)) : (simple[char] ?? char),
-  );
+  const unfolded: Record<string, string> = { n: "\n", t: "\t", r: "\r" };
+  return text.replace(/\\\\|\\([ntr])/g, (match, char) => (char ? unfolded[char] : match));
+}
+
+/** A masked text as the model returns it: its line breaks and tabs folded to escapes. */
+function foldedEscapes(text: string): string {
+  const folded: Record<string, string> = { "\n": "\\n", "\t": "\\t", "\r": "\\r" };
+  return text.replace(/[\n\t\r]/g, (char) => folded[char] ?? char);
 }
 
 type UnfoldedAnswer =
@@ -475,7 +470,7 @@ function unfoldedWithoutPronouns({
   const unfolded = unfoldedEscapes(text);
   for (const candidate of [unfolded, unfolded.trim()]) {
     const rebuilt = rebuiltModelMask({ text: candidate, findings: parsed.data });
-    if (rebuilt.kind !== "rebuilt" || rebuilt.masked !== answer.anonymized) continue;
+    if (rebuilt.kind !== "rebuilt" || foldedEscapes(rebuilt.masked) !== answer.anonymized) continue;
     const toCodePoint = codeUnitToCodepointConverter(candidate);
     const kept = rebuilt.findings.filter(
       (finding) =>
@@ -490,7 +485,9 @@ function unfoldedWithoutPronouns({
         start: toCodePoint(finding.start),
         end: toCodePoint(finding.end),
       })),
-      anonymized: masked({ text: candidate, findings: kept, marker: (entity) => `<${entity}>` }),
+      anonymized: foldedEscapes(
+        masked({ text: candidate, findings: kept, marker: (entity) => `<${entity}>` }),
+      ),
     };
   }
   return { repaired: false };
@@ -556,6 +553,11 @@ export function singleEvaluationOf({
   text: string;
   answer: Readonly<{ findings: unknown; anonymized: unknown }>;
 }): EvaluationAnswer {
+  const repaired = unfoldedWithoutPronouns({ text, answer });
+  if (repaired.repaired) {
+    const whole = repaired.findings.map((finding) => ({ ...finding, start: 0, end: text.length }));
+    return { findings: inCodePoints({ text, findings: whole }), anonymized: repaired.anonymized };
+  }
   const piece = { text: 0, start: 0, end: text.length, whole: true };
   const found = evaluationFindingsOf({ text, answer: { ...answer, piece } });
   const placed = withWholeSurnames({ text, findings: found.placed });

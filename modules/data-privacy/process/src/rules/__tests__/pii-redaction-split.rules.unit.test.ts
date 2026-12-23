@@ -1039,21 +1039,35 @@ describe("first-person pronouns in the model's answer", () => {
   });
 
   /** @scenario "A first-person pronoun in escaped JSON stays when the model's mask is kept" */
-  it("keeps I'm and redacts the name in escaped JSON", () => {
+  it("keeps I'm and redacts the name in JSON with a line break, as the model folds it", () => {
     const text = String.raw`{"content":"I'm sorry, Ivan.\nBye"}`;
+    const answer = {
+      piece: { text: 0, start: 0, end: text.length, whole: true },
+      findings: [person(12, 13), person(23, 27)],
+      anonymized: String.raw`{"content":"<PERSON>'m sorry, <PERSON>.\nBye"}`,
+    };
 
-    const cleared = clearWholeText({
-      text,
-      answer: {
-        piece: { text: 0, start: 0, end: text.length, whole: true },
-        findings: [person(12, 13), person(23, 27)],
-        anonymized: `{"content":"<PERSON>'m sorry, <PERSON>.\nBye"}`,
-      },
-      spared: false,
+    expect(clearWholeText({ text, answer, spared: false })).toEqual({
+      text: String.raw`{"content":"I'm sorry, [PERSON].\nBye"}`,
+      findings: 1,
     });
+    expect(singleEvaluationOf({ text, answer }).anonymized).toBe(
+      String.raw`{"content":"I'm sorry, <PERSON>.\nBye"}`,
+    );
+  });
 
-    expect(cleared).toEqual({
-      text: `{"content":"I'm sorry, [PERSON].\nBye"}`,
+  /** @scenario "A first-person pronoun in escaped JSON stays when the model's mask is kept" */
+  it("keeps I'm in JSON with escaped quotes, which the model does not unfold", () => {
+    const text = String.raw`{"content":"\"I'm here\", said Maria Silva."}`;
+    const start = text.indexOf("Maria");
+    const answer = {
+      piece: { text: 0, start: 0, end: text.length, whole: true },
+      findings: [person(text.indexOf("I'm"), text.indexOf("I'm") + 1), person(start, start + 11)],
+      anonymized: String.raw`{"content":"\"<PERSON>'m here\", said <PERSON>."}`,
+    };
+
+    expect(clearWholeText({ text, answer, spared: false })).toEqual({
+      text: String.raw`{"content":"\"I'm here\", said [PERSON]."}`,
       findings: 1,
     });
   });

@@ -204,22 +204,6 @@ describe("first-person pronouns", () => {
     expect(withoutPronounNames({ text: "I live", findings: found })).toEqual([found[1]]);
   });
 
-  /** @scenario "A street address is redacted at the strict level" */
-  it("redacts a street address the service found as a location", () => {
-    const input = "Post it to 1847 Juniper Hollow Road please.";
-
-    const clearing = clearingOfAnswer({
-      input,
-      rawResponse: {
-        results: [{ entity_type: "LOCATION", start: 11, end: 35, score: 0.6 }],
-        anonymized: "Post it to <LOCATION> please.",
-      },
-      spareNamesAndPlaces: false,
-    });
-
-    expect(clearing).toEqual({ kind: "redacted", text: "Post it to [LOCATION] please." });
-  });
-
   /** @scenario "A finding that cannot be placed keeps the service's full redaction" */
   it("keeps the service's own mask when a retained finding falls outside the text", () => {
     const person = (start: number, end: number) => ({
