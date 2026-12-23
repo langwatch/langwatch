@@ -177,7 +177,8 @@ export class NurturingModule implements NurturingApi {
         })
       : void 0;
     const customerIoChannel = channels.customerIo;
-    const emailVerifiedSync = customerIoChannel
+    // A keyless channel drops each call unsent; a sync over it would count sends that never left.
+    const emailVerifiedSync = customerIoChannel?.isEnabled()
       ? NurturingEmailVerifiedSyncService.create({
           users: dependencies.users,
           progress: repositories.emailVerifiedSync,
@@ -234,7 +235,7 @@ export class NurturingModule implements NurturingApi {
     return this.#organizationUsage !== undefined;
   }
 
-  /** Whether the email verified sync's schedule runs: only with a Customer.io channel. */
+  /** Whether the email verified sync's schedule runs: only with a keyed Customer.io channel. */
   syncsEmailVerified(): boolean {
     return this.#emailVerifiedSync !== undefined;
   }

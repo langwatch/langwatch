@@ -48,7 +48,7 @@ Feature: Nurturing tells Customer.io whether each person confirmed their email
   Scenario: A send Customer.io cannot take for now stops the run and the next run starts at that person
     Given the sync is switched on over more people than one page holds
     And Customer.io answers 429, 503 or nothing for a person in the second page
-    When the sync runs, fails, and runs again once Customer.io takes calls
+    When the sync runs, stops, and runs again once Customer.io takes calls
     Then the first run sends no one after that person
     And the second run starts at that person and sends everyone after them
     And no one sent before that person is sent again
@@ -60,6 +60,16 @@ Feature: Nurturing tells Customer.io whether each person confirmed their email
     When Customer.io answers 401 or 403, or refuses five people in a row
     Then the run stops there and the alarm fires: an error line and the alarm's failure count
     And after five refusals in a row the walk keeps its place before the first of them
+    And it does so when the refusals span two pages
+
+  # The outbox retries a handler that throws, within seconds and about ten times; a stop must not.
+  @unit
+  Scenario: A stopped run is not retried before the next scheduled run
+    Given the sync runs as its scheduled process
+    When a run stops for later or with the alarm
+    Then the run completes once, with one summary line and at most one alarm line
+    And the next 15-minute run resumes from the saved place
+    But an unexpected failure, such as a read that broke, still fails the run so it is retried
 
   @unit
   Scenario: Many people changed at the same instant are each sent once
@@ -71,8 +81,15 @@ Feature: Nurturing tells Customer.io whether each person confirmed their email
   @unit
   Scenario: Every run leaves one summary line
     Given the sync is switched on
-    When a run finishes, finds nothing to send, stops for later or stops with the alarm
+    When a run finishes, finds nothing to send, stops for later, stops with the alarm or fails
     Then it leaves exactly one info line of counts, with no name, email address or user id
+
+  # A keyless channel drops each call unsent, so counting them as sent would be a false summary.
+  @unit
+  Scenario: Without a Customer.io key the email verified sync does not run
+    Given the sync is switched on but the Customer.io channel has no key
+    When its run comes
+    Then no run is scheduled, no account is read and no send is counted
 
   # Stages one and two of the switch-on.
   @unit

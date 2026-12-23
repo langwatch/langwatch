@@ -26,24 +26,7 @@ export const EMAIL_VERIFIED_SYNC_FULL_PASS_MS = 7 * 24 * 60 * 60 * 1000;
 export const EMAIL_VERIFIED_SYNC_ALARM_REFUSALS_IN_A_ROW = 5;
 
 /** Why a run stopped with the alarm; each is also the alarm's counter outcome. */
-export type EmailVerifiedSyncAlarmReason = "key_rejected" | "refusals_in_a_row";
-
-/** A run stopped by a fault no retry fixes: a rejected key or many refusals in a row. */
-export class EmailVerifiedSyncAlarmError extends Error {
-  readonly reason: EmailVerifiedSyncAlarmReason;
-
-  constructor({
-    reason,
-    status,
-  }: {
-    reason: EmailVerifiedSyncAlarmReason;
-    status: number | undefined;
-  }) {
-    super(`the email verified sync stopped: ${reason} (HTTP ${status ?? "none"})`);
-    this.name = "EmailVerifiedSyncAlarmError";
-    this.reason = reason;
-  }
-}
+type EmailVerifiedSyncAlarmReason = "key_rejected" | "refusals_in_a_row";
 
 /** The deployment's switch, its optional list of people and its pace. */
 export type EmailVerifiedSyncSettings = Readonly<{
@@ -62,7 +45,8 @@ type EmailVerifiedSyncDependencies = Readonly<{
   settings: EmailVerifiedSyncSettings;
   /**
    * One increment per failed send, its `outcome` the only attribute: `refused` (skipped), `later`
-   * (the run stopped to retry) or an alarm reason (`key_rejected`, `refusals_in_a_row`).
+   * (the run stopped; the next run resumes there) or an alarm reason (`key_rejected`,
+   * `refusals_in_a_row`).
    */
   failures: CounterHandle;
   /** Lines carry a user id and an HTTP status, never an email address or a response body. */
@@ -78,17 +62,22 @@ type Position = UserEmailVerificationPosition;
 /** What one run did, as counts only, for its summary line. */
 type RunCounts = { sent: number; skipped: number; refused: number };
 
-/** How far a list of sends got: the last person handled, what stopped it, the refusal streak. */
+/** How a run ended: `error` is an unexpected failure the outbox retries; the others end the run. */
+type RunEnd = "none" | "later" | "alarm" | "error";
+
+/** The open refusal streak and the place before its first refusal (undefined: the pass start). */
+type Streak = Readonly<{ refusalsInARow: number; before?: Position }>;
+
+/** How far a list of sends got: the place to save, what stopped it, the refusal streak. */
 type SendOutcome = Readonly<{
   handledUpTo?: Position;
-  stoppedBy?: unknown;
-  refusalsInARow: number;
+  stopped?: "later" | "alarm";
+  streak: Streak;
 }>;
 
 type SendFailure = Readonly<{
   kind: EmailVerifiedSendFailure;
   status: number | undefined;
-  error: unknown;
 }>;
 
 /**
@@ -104,19 +93,16 @@ export class NurturingEmailVerifiedSyncService {
   private constructor(private readonly dependencies: EmailVerifiedSyncDependencies) {}
 
   /**
-   * One run at `now` (epoch ms). A person Customer.io refuses is skipped; any other failure throws,
-   * leaving the watermark at the last person handled, so the next run starts at the failed one.
-   * Each switched-on run ends with one summary line, however it ends.
+   * One run at `now` (epoch ms). A refused person is skipped; a stop for later or with the alarm
+   * saves the place and resolves, so the next scheduled run resumes there; only an unexpected
+   * failure (a read that broke) throws. Each switched-on run ends with one summary line.
    */
   async run({ now }: Readonly<{ now: number }>): Promise<void> {
     if (!this.dependencies.settings.enabled) return;
     const counts: RunCounts = { sent: 0, skipped: 0, refused: 0 };
-    let stopped: "none" | "later" | "alarm" = "none";
+    let stopped: RunEnd = "error";
     try {
-      await this.syncPeople({ now, counts });
-    } catch (error) {
-      stopped = error instanceof EmailVerifiedSyncAlarmError ? "alarm" : "later";
-      throw error;
+      stopped = await this.syncPeople({ now, counts });
     } finally {
       this.dependencies.logger.info({ ...counts, stopped }, "the email verified sync ran");
     }
@@ -126,7 +112,7 @@ export class NurturingEmailVerifiedSyncService {
   private async syncPeople({
     now,
     counts,
-  }: Readonly<{ now: number; counts: RunCounts }>): Promise<void> {
+  }: Readonly<{ now: number; counts: RunCounts }>): Promise<RunEnd> {
     const { userIds } = this.dependencies.settings;
     if (userIds.length === 0) return this.walk({ now, counts });
 
@@ -135,81 +121,84 @@ export class NurturingEmailVerifiedSyncService {
       limit: userIds.length,
       userIds,
     });
-    const { stoppedBy } = await this.send({ people, refusalsInARow: 0, counts });
-    if (stoppedBy) throw stoppedBy;
+    const { stopped } = await this.send({ people, streak: { refusalsInARow: 0 }, counts });
+    return stopped ?? "none";
   }
 
   /** Pages through accounts after the watermark, saving it up to the last person handled. */
-  private async walk({ now, counts }: Readonly<{ now: number; counts: RunCounts }>): Promise<void> {
+  private async walk({
+    now,
+    counts,
+  }: Readonly<{ now: number; counts: RunCounts }>): Promise<RunEnd> {
     const { users, progress, settings } = this.dependencies;
     const stored = await progress.getProgress();
     const passStartedAt = stored.passStartedAt ?? now;
     let after: Position | undefined = stored.passStartedAt === undefined ? undefined : stored.after;
     const upTo = now - EMAIL_VERIFIED_SYNC_SETTLE_MS;
-    let refusalsInARow = 0;
+    let streak: Streak = { refusalsInARow: 0 };
     let read = 0;
     while (read < settings.maxPerRun) {
       const limit = Math.min(EMAIL_VERIFIED_SYNC_PAGE_SIZE, settings.maxPerRun - read);
       const page = await users.listEmailVerifications({ ...(after ? { after } : {}), upTo, limit });
-      const sent = await this.send({ people: page, refusalsInARow, counts });
-      const { handledUpTo, stoppedBy } = sent;
-      refusalsInARow = sent.refusalsInARow;
-      if (handledUpTo) {
-        after = handledUpTo;
-        await progress.saveProgress({ after, passStartedAt });
-      }
-      if (stoppedBy) throw stoppedBy;
+      const sent = await this.send({ people: page, pageStart: after, streak, counts });
+      streak = sent.streak;
+      after = sent.handledUpTo;
+      // A stop on refusals in a row may move the place back, before a streak an earlier page saved.
+      if (after || sent.stopped) await progress.saveProgress({ after, passStartedAt });
+      if (sent.stopped) return sent.stopped;
       read += page.length;
       if (page.length < limit) {
         if (now - passStartedAt >= EMAIL_VERIFIED_SYNC_FULL_PASS_MS)
           await progress.saveProgress({});
-        return;
+        return "none";
       }
     }
+    return "none";
   }
 
   /**
-   * Sends each person in turn. A refused person is skipped and lengthens the refusal streak,
-   * which spans pages; any other failure stops before that person. A stop on refusals in a row
-   * hands back the point before them, so the run does not step over people a fault refused.
+   * Sends each person in turn, from `pageStart`. A refused person is skipped and lengthens the
+   * refusal streak, which spans pages; any other failure stops before that person. A stop on
+   * refusals in a row hands back the place before the streak's first refusal, on whatever page.
    */
   private async send({
     people,
-    refusalsInARow: streakSoFar,
+    pageStart,
+    streak: streakSoFar,
     counts,
   }: {
     people: readonly UserEmailVerification[];
-    refusalsInARow: number;
+    pageStart?: Position;
+    streak: Streak;
     counts: RunCounts;
   }): Promise<SendOutcome> {
-    let refusalsInARow = streakSoFar;
-    let handledUpTo: Position | undefined;
-    let beforeRefusals: Position | undefined;
+    let streak = streakSoFar;
+    let handledUpTo = pageStart;
     for (const person of people) {
       const failure = await this.sendOne({ person, counts });
       if (failure?.kind === "later") {
         this.dependencies.failures.inc({ outcome: "later" });
-        return { handledUpTo, stoppedBy: failure.error, refusalsInARow };
+        return { handledUpTo, stopped: "later", streak };
       }
       if (failure?.kind === "key") {
-        const stoppedBy = this.alarm({ reason: "key_rejected", failure });
-        return { handledUpTo, stoppedBy, refusalsInARow };
+        this.alarm({ reason: "key_rejected", failure });
+        return { handledUpTo, stopped: "alarm", streak };
       }
       if (failure?.kind === "refused") {
-        if (refusalsInARow === 0) beforeRefusals = handledUpTo;
-        refusalsInARow += 1;
+        const before = streak.refusalsInARow === 0 ? handledUpTo : streak.before;
+        streak = { refusalsInARow: streak.refusalsInARow + 1, before };
         counts.refused += 1;
         this.skip({ userId: person.userId, failure });
-        if (refusalsInARow >= EMAIL_VERIFIED_SYNC_ALARM_REFUSALS_IN_A_ROW) {
-          const stoppedBy = this.alarm({ reason: "refusals_in_a_row", failure });
-          return { handledUpTo: beforeRefusals, stoppedBy, refusalsInARow };
+        if (streak.refusalsInARow >= EMAIL_VERIFIED_SYNC_ALARM_REFUSALS_IN_A_ROW) {
+          this.alarm({ reason: "refusals_in_a_row", failure });
+          return { handledUpTo: streak.before, stopped: "alarm", streak };
         }
       } else {
-        refusalsInARow = 0;
+        streak = { refusalsInARow: 0 };
       }
       handledUpTo = { updatedAt: person.updatedAt, userId: person.userId };
     }
-    return { handledUpTo, refusalsInARow };
+    return { handledUpTo, streak };
   }
 
   /** Sends one person's value; resolves the failure instead of throwing it. */
@@ -234,7 +223,7 @@ export class NurturingEmailVerifiedSyncService {
       return undefined;
     } catch (error) {
       const status = error instanceof CustomerIoCallError ? error.status : undefined;
-      return { kind: emailVerifiedSendFailureOf(status), status, error };
+      return { kind: emailVerifiedSendFailureOf(status), status };
     }
   }
 
@@ -254,7 +243,7 @@ export class NurturingEmailVerifiedSyncService {
   }: {
     reason: EmailVerifiedSyncAlarmReason;
     failure: SendFailure;
-  }): EmailVerifiedSyncAlarmError {
+  }): void {
     this.dependencies.failures.inc({ outcome: reason });
     // Do not reword "the email verified sync stopped": a Grafana log alert matches it
     // (langwatch-saas, infrastructure/grafana/alerts.json).
@@ -262,6 +251,5 @@ export class NurturingEmailVerifiedSyncService {
       { reason, status: failure.status },
       "the email verified sync stopped: Customer.io rejected its key or refused many in a row",
     );
-    return new EmailVerifiedSyncAlarmError({ reason, status: failure.status });
   }
 }

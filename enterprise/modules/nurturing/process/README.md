@@ -185,8 +185,8 @@ otherwise recreate the profile.
    delete, which proves the job sent. If the profile is back, switch the job off and stop.
 
 At stages 1 and 2, look for one `the email verified sync ran` log line from `langwatch:nurturing`
-after each run: its `sent`, `skipped` and `refused` counts and `stopped` (`none`, `later` or `alarm`)
-say what the run did.
+after each run: its `sent`, `skipped` and `refused` counts and `stopped` (`none`, `later`, `alarm`
+or `error`) say what the run did.
 
 After a run at each stage, read the values back yourself, before the next stage starts:
 
@@ -207,8 +207,14 @@ When a send fails:
 
 - A 4xx other than 401, 403, 408 and 429 refuses that one person: the run logs their user id and
   status (never the email address), skips them and goes on; the weekly pass tries them again.
-- A 429, a 5xx or no answer stops the run with its place saved at the person before, so the next
+- A 408, 429, 5xx or no answer stops the run with its place saved at the person before, so the next
   run starts at the failed person.
 - A 401 or 403, or five refusals in a row, stops the run with the alarm: an error line from
   `langwatch:nurturing` and `nurturing_email_verified_sync_failures_total` counted under
-  `key_rejected` or `refusals_in_a_row`. After refusals in a row the place stays before them.
+  `key_rejected` or `refusals_in_a_row`. After refusals in a row the place stays before them, even
+  when they began on an earlier page.
+- A stopped run is not retried: it completes, and the next 15-minute run resumes from the saved
+  place. Only an unexpected failure (`stopped: error`, such as a database read that broke) fails
+  the run, and the outbox retries it.
+- Without a Customer.io key the sync does not run at all, so it never counts a send that did not
+  leave.

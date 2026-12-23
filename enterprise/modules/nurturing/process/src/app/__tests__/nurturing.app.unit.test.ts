@@ -37,7 +37,9 @@ function moduleWith(customerIo: CustomerIoChannel | undefined): Promise<Nurturin
 describe("given the nurturing module", () => {
   describe("when it is built with a Customer.io channel", () => {
     it("syncs organization usage", async () => {
-      const app = await moduleWith(createApiFixture<CustomerIoChannel>({}, "CustomerIoChannel"));
+      const app = await moduleWith(
+        createApiFixture<CustomerIoChannel>({ isEnabled: () => true }, "CustomerIoChannel"),
+      );
 
       expect(app.syncsOrganizationUsage()).toBe(true);
     });

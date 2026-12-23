@@ -41,7 +41,11 @@ export interface EmailVerifiedSyncRunDeps {
   readonly now: () => number;
 }
 
-/** A failed run throws, so the outbox retries it; the prune may wait for the next run. */
+/**
+ * A run stopped for later or with the alarm resolves, so the outbox does not retry it and the
+ * next 15-minute run resumes from the saved place. An unexpected failure throws and the outbox
+ * retries it; the prune may wait for the next run.
+ */
 export function runEmailVerifiedSync(
   deps: EmailVerifiedSyncRunDeps,
 ): (sync: z.output<typeof emailVerifiedSyncSchema>) => Promise<void> {
