@@ -359,6 +359,10 @@ function checkedSetting({ key, value }: { key: string; value: number | string })
 function settingsClauseOf(state: ReadState): string {
   const entries = Object.entries(state.settings);
   if (entries.length === 0) return "";
+  // As the fence refuses: a clause would override the time limit cut to the proof's expiry.
+  if (state.scope.kind === "proof" && state.scope.fence.braids !== undefined) {
+    throw new StatementScopeError({ kind: "settings-under-braids" });
+  }
   const rendered = entries.map(([key, value]) =>
     typeof value === "number" ? `${key} = ${value}` : `${key} = '${value}'`,
   );
@@ -726,6 +730,7 @@ export class ClickHouseRead<
       throw new QueryBuilderError({ kind: "bad-cte-name", name });
     }
     const read = build(new ClickHouseReadStart<Scope, Ctes>(this.#state.scope as Scope)).#state;
+    if (read.scope !== this.#state.scope) throw new QueryBuilderError({ kind: "foreign-scope" });
     return this.#next({ ctes: [...this.#state.ctes, { name, read }] });
   }
 
@@ -737,6 +742,7 @@ export class ClickHouseRead<
     build: (arm: ClickHouseReadStart<Scope>) => ClickHouseRead<Scope, ArmTables, Row, ArmCtes>,
   ): ClickHouseRead<Scope, Tables, Row, Ctes> {
     const arm = build(new ClickHouseReadStart(this.#state.scope as Scope)).#state;
+    if (arm.scope !== this.#state.scope) throw new QueryBuilderError({ kind: "foreign-scope" });
     return this.#next({ arms: [...this.#state.arms, arm] });
   }
 
@@ -928,7 +934,7 @@ function renderSelect({ state, context, keys }: Render): string {
   const qualify = state.joins.length > 0;
   const render = (node: ExpressionNode) => renderExpression({ node, context, qualify });
   refuseForeignColumns({ state, tables });
-  if (qualify && [...state.where, ...state.having].some(holdsIdBound)) {
+  if (qualify && nodesOf(state).some(holdsIdBound)) {
     throw new QueryBuilderError({ kind: "id-bound-in-join" });
   }
   const selection = selectionOf({ state, tables, keys });
@@ -1043,8 +1049,11 @@ function sourceOf({ state, context }: { state: ReadState; context: RenderContext
       final: state.final,
       latestVersion: state.latestVersion !== undefined,
     });
-  const joined = state.joins.map((join) => {
-    const left = `${table.name}.${table.tenantColumn}`;
+  const joined = state.joins.map((join, index) => {
+    // The first earlier side holding a tenant: a FROM side of bound rows holds none.
+    const anchor = [table, ...state.joins.slice(0, index).map((each) => each.table)].find(
+      (each) => each.tenantColumn !== "",
+    );
     const right = `${join.table.name}.${join.table.tenantColumn}`;
     const side =
       derivedSide({ table: join.table, context }) ??
@@ -1057,8 +1066,11 @@ function sourceOf({ state, context }: { state: ReadState; context: RenderContext
       });
     const on = renderExpression({ node: join.on, context, qualify: true });
     // A side with no tenant column reads no tenant table (`#join`): there is no tenant to match.
-    const both = table.tenantColumn !== "" && join.table.tenantColumn !== "";
-    return `${join.kind} JOIN ${side} ON ${both ? `${left} = ${right} AND ` : ""}${on}`;
+    const match =
+      anchor === undefined || join.table.tenantColumn === ""
+        ? ""
+        : `${anchor.name}.${anchor.tenantColumn} = ${right} AND `;
+    return `${join.kind} JOIN ${side} ON ${match}${on}`;
   });
   return { from: [first, ...joined].join(" "), predicate: undefined };
 }
@@ -1284,12 +1296,18 @@ function repeatedConditionsOf({
   state: ReadState;
   table: ClickHouseTableFacts;
 }): ExpressionNode[] {
+  // A side a join may fill with defaults elects over every version: an outer filter there
+  // would elect none and turn a matched row into an unmatched one that passes the filter.
+  if (fillsWithDefaults({ state, table })) return [];
   const repeats = table === state.table ? state.repeats : [];
-  const onKeys = (name: string) => table.sortKey.includes(name) || name === table.timeColumn;
+  // A time column that moves between versions would elect a stale in-window version.
+  const timeRepeats = table.timeColumnMoves !== true;
+  const onKeys = (name: string) =>
+    table.sortKey.includes(name) || (timeRepeats && name === table.timeColumn);
   const stable = (name: string) => onKeys(name) || repeats.includes(name);
   // An id bound on any of the table's own columns repeats too, as the raw reads repeat it.
   const repeatsTerm = (node: ExpressionNode) =>
-    (node.kind === "idBound" && readsOnly({ node, table, allowed: () => true })) ||
+    (timeRepeats && node.kind === "idBound" && readsOnly({ node, table, allowed: () => true })) ||
     (columnsOf(node).some((each) => repeats.includes(each.name)) &&
       readsOnly({ node, table, allowed: stable }));
   const termsOf = (node: ExpressionNode): ExpressionNode[] => {
@@ -1299,6 +1317,19 @@ function repeatedConditionsOf({
   const outer = new Set(state.outerOnly);
   return [...state.prewhere, ...state.where.filter((_, index) => !outer.has(index))].flatMap(
     (node) => (readsOnly({ node, table, allowed: onKeys }) ? [node] : termsOf(node)),
+  );
+}
+
+/** A LEFT join's right side, or any side of a read holding a FULL join. */
+function fillsWithDefaults({
+  state,
+  table,
+}: {
+  state: ReadState;
+  table: ClickHouseTableFacts;
+}): boolean {
+  return state.joins.some(
+    (join) => join.kind === "FULL OUTER" || (join.kind === "LEFT" && join.table === table),
   );
 }
 

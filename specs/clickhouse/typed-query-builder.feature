@@ -137,12 +137,54 @@ Feature: A typed ClickHouse read builder renders the tenant predicate and the te
     Then each side reads under its own tenant predicate
     And the join condition equates the two sides' tenant columns
 
+  @integration
+  Scenario: Each joined tenant table matches the tenant of the first earlier side that has one
+    Given a derived read of bound trace ids joined to two tenant tables under a scope of two tenants sharing trace ids
+    When it is built and sent
+    Then the second tenant table's tenant column is equated with the first's
+    And no row pairs one tenant's summary with the other tenant's span
+
+  @integration
+  Scenario: Built joins keep tenants apart under a scope of two tenants on 26.8
+    Given ClickHouse 26.8, the reader identity, and two tenants holding the same trace ids
+    When an inner join and a full join of two tenant tables are built under a scope of both and sent
+    Then each row pairs a tenant's row only with the same tenant's, under the scope's setting and under every tenant's
+
+  @integration
+  Scenario: An outer filter never narrows the election of a side a join fills with defaults
+    Given a LEFT join's latest-version right side, or a FROM side electing its latest version in a read holding a FULL join
+    When the outer WHERE filters that side on its keys or its time column
+    Then that side's election reads every version under the tenant predicate alone, and the filter stays in the outer WHERE
+    And keeping only unmatched rows returns the traces with no evaluation, as it does on 26.8
+    And an inner-joined side still repeats its key filters in its election
+
+  @unit
+  Scenario: A braided read refuses a SETTINGS clause anywhere in its statement
+    Given a proof carrying braids, whose expiry the sender cuts the statement's time limit to
+    When the read, or a derived read inside it, sets its own SETTINGS clause
+    Then the build is refused with the fence's settings-under-braids refusal
+    And the same read without settings builds with the proof's expiry
+
+  @unit
+  Scenario: An id bound anywhere in a joined read is refused
+    Given a joined read
+    When an id bound is written in its WHERE, HAVING, ON condition or selection
+    Then the build is refused with id-bound-in-join
+
+  @unit
+  Scenario: A time column declared to move stays out of the election
+    Given a descriptor declaring that its time column moves between a key's versions, as a fold's min over business time does
+    When a latest-version read filters on that time column
+    Then the outer WHERE carries the filter and the election repeats the key filters only
+    And a descriptor not declaring it repeats the time filter as before
+
   @unit
   Scenario: A common table expression and a UNION ALL arm inherit the read's scope
     Given a read with a common table expression and a UNION ALL arm
     When it is built
     Then every select in the statement carries the read's tenant predicate
     And a UNION ALL arm is rendered in the read's column order
+    And a common table expression or a UNION ALL arm built under another scope is refused
 
   @unit
   Scenario: The builder renders what the fence renders for an equivalent fenced read

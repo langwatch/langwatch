@@ -26,6 +26,8 @@ export type ClickHouseTableFacts = {
   readonly stored: string;
   readonly tenantColumn: string;
   readonly timeColumn: TenantScopeTimeColumn | undefined;
+  /** The time column moves between a key's versions, so an election never repeats its filters. */
+  readonly timeColumnMoves?: boolean;
   readonly versionColumn: string | undefined;
   readonly sortKey: readonly string[];
   readonly columns: readonly string[];
@@ -68,6 +70,7 @@ export function defineClickHouseTable<
   name,
   tenantColumn,
   timeColumn,
+  timeColumnMoves = false,
   versionColumn,
   sortKey,
   columns,
@@ -75,6 +78,8 @@ export function defineClickHouseTable<
   name: Name;
   tenantColumn: keyof Columns & string;
   timeColumn?: Extract<keyof Columns, TenantScopeTimeColumn>;
+  /** A fold moves it (clickhouse-queries.md, "a MOVABLE column"): elections leave it out. */
+  timeColumnMoves?: boolean;
   versionColumn?: keyof Columns & string;
   sortKey: readonly (keyof Columns & string)[];
   columns: Columns;
@@ -90,6 +95,7 @@ export function defineClickHouseTable<
     stored: name,
     tenantColumn,
     timeColumn,
+    timeColumnMoves,
     versionColumn,
     sortKey,
     columns: names,
