@@ -30,6 +30,8 @@ export type PriceChange = {
   previous: number;
   /** What the source says now; undefined when it no longer sends the field. */
   upstream: number | undefined;
+  /** Set on a kept cache read price that is odd: the input price it now sits above. */
+  aboveInputPrice?: number;
 };
 
 /** What a sync run did to the catalog, for the pull request it opens. */
@@ -38,6 +40,8 @@ export type CatalogUpdate = {
   removed: { modelId: string; isInOverlay: boolean }[];
   /** New models without a usable price, and the model whose price their calls get, if any. */
   leftOut: { modelId: string; pricedAs: string | undefined }[];
+  /** Models the catalog had without a price, a router among them, that got one. */
+  nowPriced: string[];
   /** Fields the source dropped or zeroed: the old price stays. */
   kept: PriceChange[];
   /** Big moves not taken: the old price stays. */
@@ -79,6 +83,7 @@ export function settleCatalog({
     changes.moved.push(...settled.moved);
   }
   for (const id of added) models[id] = generated[id]!;
+  const hasPrice = (entry: LLMModelEntry | undefined) => pricedUnits(entry?.pricing).length > 0;
 
   const rates = catalogCostRatesOf({ ...models, ...overlay });
   return {
@@ -92,6 +97,9 @@ export function settleCatalog({
         modelId,
         pricedAs: findMatchingModelCost(modelId, rates)[0]?.model,
       })),
+      nowPriced: Object.keys(previous).filter(
+        (id) => !hasPrice(previous[id]) && hasPrice(models[id]),
+      ),
       ...changes,
     },
   };
@@ -153,7 +161,15 @@ function settlePricing({
       moved: [],
     };
   }
-  return { pricing, ...changes };
+  return { pricing, ...changes, kept: changes.kept.map((change) => markOdd(change, pricing)) };
+}
+
+/** A cache read costs less than fresh input, so a kept one above the input price looks stale. */
+function markOdd(change: PriceChange, pricing: LLMModelPricing): PriceChange {
+  if (change.field !== "inputCacheReadPerToken") return change;
+  const tier = pricing.tiers?.find((t) => t.promptTokensAbove === change.promptTokensAbove);
+  const input = tier?.inputCostPerToken ?? pricing.inputCostPerToken;
+  return input > 0 && change.previous > input ? { ...change, aboveInputPrice: input } : change;
 }
 
 /** The rates to write, recording into `changes` each one that was kept, held or moved big. */
@@ -229,6 +245,11 @@ export function renderCatalogUpdateMarkdown(update: CatalogUpdate): string {
   const kept = rowsByModel(update.kept, ({ field, previous }) => priceOf(field, previous));
   const held = rowsByModel(update.held, moveOf);
   const moved = rowsByModel(update.moved, moveOf);
+  const odd = rowsByModel(
+    update.kept.filter((change) => change.aboveInputPrice !== undefined),
+    ({ field, previous, aboveInputPrice = 0 }) =>
+      `${priceOf(field, previous)} is above input ${priceOf(field, aboveInputPrice)}`,
+  );
 
   return [
     "## Catalog update",
@@ -242,7 +263,17 @@ export function renderCatalogUpdateMarkdown(update: CatalogUpdate): string {
           : `\`${modelId}\`: until it has a price, its calls have no cost`,
       ),
     }),
+    ...section({
+      title: "Now has a price",
+      note: "If one of these is on a list of known unpriced models, its line there can go.",
+      rows: update.nowPriced.map((modelId) => `\`${modelId}\``),
+    }),
     ...section({ title: "Kept: the source stopped sending this price", rows: kept }),
+    ...section({
+      title: "Odd: a kept cache read price above the input price",
+      note: "The old price stays. Check the vendor's price page and correct it in `model-catalog.json`.",
+      rows: odd,
+    }),
     ...section({
       title: "Held at the old price: more than doubled or halved",
       note: "If the vendor's price page confirms a move, set the new price in `model-catalog.json`.",

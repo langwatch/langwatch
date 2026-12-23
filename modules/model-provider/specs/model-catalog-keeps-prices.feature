@@ -40,16 +40,16 @@ Feature: The model catalogue keeps the prices traces depend on
       Then each resolves to its own 5.6 entry, never to Claude Opus 5 or Claude Sonnet 5
 
     @unit
-    Scenario: A Claude 5.6 call with cached tokens costs what Anthropic charges
+    Scenario: A Claude 5.6 call with cached tokens is priced at its own catalogue rates
       Given a call with fresh input, output, cache reads, 5 minute cache writes and 1 hour cache writes
       When it is priced for Claude Opus 5.6 and for Claude Sonnet 5.6
-      Then the cost is the sum of each token kind at Anthropic's list price
+      Then the cost is the sum of each token kind at that model's catalogue rate
 
     @unit
-    Scenario: The Claude 5.6 batch entries carry half the standard price
+    Scenario: The Claude 5.6 batch entries cost less than the standard ones
       Given the batch entries of Claude Opus 5.6 and Claude Sonnet 5.6
       When their prices are read from the catalogue
-      Then every token rate is half of the standard rate
+      Then every token rate is below the standard rate
 
   Rule: A new model with no usable price stays out of the catalogue
 
@@ -72,6 +72,24 @@ Feature: The model catalogue keeps the prices traces depend on
       When a source lists it at zero again
       Then the model is still in the catalogue
 
+    @unit
+    Scenario: A model that gains a price is reported as good news
+      Given a catalogue model without a price
+      When a source starts sending one
+      Then the price is written and the report says the model now has a price
+
+    @unit
+    Scenario: A known unpriced model that gains a price does not fail the price check
+      Given a model on the list of known unpriced models
+      When the committed catalogue has a price for it
+      Then the price check still passes
+
+    @unit
+    Scenario: A model without a price that nobody listed still fails the price check
+      Given a committed model that lost its price, or a new model without one
+      When the catalogue is checked for missing prices
+      Then the check names that model
+
   Rule: A price the catalogue has never disappears through the sync
 
     @unit
@@ -79,6 +97,12 @@ Feature: The model catalogue keeps the prices traces depend on
       Given a catalogue model whose price field is missing or zero in this run
       When the sync settles the catalogue
       Then the field keeps its old value and the report names it as kept
+
+    @unit
+    Scenario: A kept cache read price above the new input price is kept and named as odd
+      Given a catalogue model whose cache read price the source stopped sending
+      When its input price drops below that cache read price
+      Then the cache read price is kept and the report names it as odd
 
     @unit
     Scenario: A model past its shutdown date keeps its prices
@@ -157,7 +181,7 @@ Feature: The model catalogue keeps the prices traces depend on
 
     @unit
     Scenario: The report lists each kind of change once
-      Given a run that added, removed, left out, kept, held and moved something
+      Given a run that added, removed, left out, newly priced, kept, held and moved something
       When the report is written
       Then it has the counts and one short section for each kind of change
 

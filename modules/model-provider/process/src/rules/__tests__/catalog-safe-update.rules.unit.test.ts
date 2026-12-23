@@ -111,6 +111,93 @@ describe("settleCatalog, a new model without a usable price", () => {
   });
 });
 
+describe("settleCatalog, a model that had no price", () => {
+  /** @scenario "A model that gains a price is reported as good news" */
+  it.each([
+    ["a zero price", UNPRICED],
+    ["a router marker", { inputCostPerToken: -1, outputCostPerToken: -1 }],
+  ])("takes the new price of a model with %s and names it", (_was, before) => {
+    const id = "gemini/lyria-3-pro-preview";
+    const { pricing, update } = settleOne({ id, before, after: {} });
+
+    expect(pricing).toEqual(model(id).pricing);
+    expect(update.nowPriced).toEqual([id]);
+    expect(renderCatalogUpdateMarkdown(update)).toContain(
+      `### Now has a price (1)\n\nIf one of these is on a list of known unpriced models, its line there can go.\n\n- \`${id}\``,
+    );
+  });
+
+  it("does not name a model that had a price, still has none, or is new", () => {
+    const { update } = settleCatalog({
+      previous: catalogOf(model("openai/gpt-5"), model("gemini/lyria-3", UNPRICED)),
+      generated: catalogOf(
+        model("openai/gpt-5", { inputCostPerToken: 1.5e-6 }),
+        model("gemini/lyria-3", UNPRICED),
+        model("qwen/qwen4"),
+      ),
+      overlay: {},
+    });
+    expect(update.nowPriced).toEqual([]);
+  });
+});
+
+describe("settleCatalog, a kept cache read price", () => {
+  const id = "deepseek/deepseek-v5";
+
+  /** @scenario "A kept cache read price above the new input price is kept and named as odd" */
+  it("keeps it and names it as odd when the input price drops below it", () => {
+    const { pricing, update } = settleOne({
+      id,
+      before: { inputCostPerToken: 1e-6, inputCacheReadPerToken: 5e-7 },
+      after: { inputCostPerToken: 3e-7 },
+    });
+
+    expect(pricing).toMatchObject({ inputCostPerToken: 3e-7, inputCacheReadPerToken: 5e-7 });
+    expect(update.kept).toEqual([
+      {
+        modelId: id,
+        field: "inputCacheReadPerToken",
+        previous: 5e-7,
+        upstream: undefined,
+        aboveInputPrice: 3e-7,
+      },
+    ]);
+    const odd = renderCatalogUpdateMarkdown(update).split("### Odd: ")[1];
+    expect(odd).toContain(`- \`${id}\`: input cache read $0.5 is above input $0.3`);
+  });
+
+  it("compares a long prompt rate with the input price of the same tier", () => {
+    const tier = { promptTokensAbove: 200_000, inputCostPerToken: 2e-6 };
+    const { update } = settleOne({
+      id,
+      before: { tiers: [{ ...tier, inputCacheReadPerToken: 1.5e-6 }] },
+      after: { tiers: [{ ...tier, inputCostPerToken: 1.2e-6 }] },
+    });
+    expect(update.kept.map((change) => change.aboveInputPrice)).toEqual([1.2e-6]);
+
+    const { update: usual } = settleOne({
+      id,
+      before: { tiers: [{ ...tier, inputCacheReadPerToken: 1.5e-6 }] },
+      after: { tiers: [tier] },
+    });
+    expect(usual.kept.map((change) => change.aboveInputPrice)).toEqual([undefined]);
+  });
+
+  it("is not odd at or below the input price, or when the source still sends it", () => {
+    const before = { inputCostPerToken: 1e-6, inputCacheReadPerToken: 5e-7 };
+    const equal = settleOne({ id, before, after: { inputCostPerToken: 5e-7 } });
+    const sent = settleOne({
+      id,
+      before,
+      after: { inputCostPerToken: 3e-7, inputCacheReadPerToken: 5e-7 },
+    });
+
+    expect(equal.update.kept).toHaveLength(1);
+    expect(renderCatalogUpdateMarkdown(equal.update)).not.toContain("### Odd");
+    expect(renderCatalogUpdateMarkdown(sent.update)).not.toContain("### Odd");
+  });
+});
+
 describe("settleCatalog, a price the source stops sending", () => {
   /** @scenario "A price a source stops sending keeps its old value" */
   it.each(["openai/gpt-7", "gemini/gemma-3-27b-it", "gryphe/mythomax-l2-13b"])(
@@ -336,6 +423,7 @@ describe("renderCatalogUpdateMarkdown", () => {
     added: [],
     removed: [],
     leftOut: [],
+    nowPriced: [],
     kept: [],
     held: [],
     moved: [],
@@ -353,6 +441,7 @@ describe("renderCatalogUpdateMarkdown", () => {
         { modelId: "gemini/lyria-4", pricedAs: undefined },
         { modelId: "gemini/gemini-4-song", pricedAs: "gemini/gemini-4" },
       ],
+      nowPriced: ["gemini/lyria-3-pro-preview"],
       kept: [
         {
           modelId: "openai/gpt-5",
@@ -367,6 +456,13 @@ describe("renderCatalogUpdateMarkdown", () => {
           previous: 1.2e-5,
           upstream: undefined,
         },
+        {
+          modelId: "z-ai/glm-5",
+          field: "inputCacheReadPerToken",
+          previous: 5e-7,
+          upstream: undefined,
+          aboveInputPrice: 3e-7,
+        },
       ],
       held: [
         { modelId: "openai/gpt-7", field: "inputCostPerToken", previous: 1e-6, upstream: 3e-6 },
@@ -378,16 +474,29 @@ describe("renderCatalogUpdateMarkdown", () => {
 
     expect(markdown).toBe(`## Catalog update
 
-Added 2, removed 2, left out 2. Models with a price kept: 1, held: 1, moved a lot: 1. Token prices are per million tokens.
+Added 2, removed 2, left out 2. Models with a price kept: 2, held: 1, moved a lot: 1. Token prices are per million tokens.
 
 ### Left out: new, but no usable price (2)
 
 - \`gemini/lyria-4\`: until it has a price, its calls have no cost
 - \`gemini/gemini-4-song\`: until it has a price, its calls are priced as \`gemini/gemini-4\`
 
-### Kept: the source stopped sending this price (1)
+### Now has a price (1)
+
+If one of these is on a list of known unpriced models, its line there can go.
+
+- \`gemini/lyria-3-pro-preview\`
+
+### Kept: the source stopped sending this price (2)
 
 - \`openai/gpt-5\`: web search $0.01 per query, input cache write 1h above 200000 tokens $12
+- \`z-ai/glm-5\`: input cache read $0.5
+
+### Odd: a kept cache read price above the input price (1)
+
+The old price stays. Check the vendor's price page and correct it in \`model-catalog.json\`.
+
+- \`z-ai/glm-5\`: input cache read $0.5 is above input $0.3
 
 ### Held at the old price: more than doubled or halved (1)
 
