@@ -1,10 +1,10 @@
 /** In-process credential redaction: scrubs API keys, JWTs, tokens from free text. */
 import {
   asWrittenReading,
-  type JsonReading,
   mayHoldJson,
   readJsonText,
-  replaceInReadings,
+  type ReplaceRule,
+  replaceInText,
   sourceRange,
 } from "./jsonEscapes.ts";
 import { SECRET_MARKER } from "./markers.ts";
@@ -20,6 +20,8 @@ interface ValueRule {
   id: string;
   description: string;
   regex: RegExp;
+  /** How much of the match goes, when not all up to the first quote. */
+  keptLength?: (match: string) => number;
   /** Builds replacement for one match; defaults to full marker. Groups preserve context. */
   render?: (...groups: string[]) => string;
   /** Second-stage test: accepts or rejects a candidate after regex match. */
@@ -491,6 +493,8 @@ const VALUE_RULES: ValueRule[] = [
     description: "PEM private key block",
     regex:
       /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----/g,
+    keptLength: (match) =>
+      QUOTED_KEY_LINES.test(match) ? match.length : keptLengthAtBoundary(match),
   },
   {
     // PuTTY's own private-key format, which carries no PEM armour. The body
@@ -832,6 +836,10 @@ function findGuardedPattern(pattern: string): RegExp | undefined {
  */
 const VALUE_BOUNDARY = /["'`]/;
 
+/** A PEM block whose lines are strings of their own, as in an array or a concatenation. */
+const QUOTED_KEY_LINES =
+  /^-----[^-]+-----(?=[^-]*[A-Za-z0-9+/=]{16})(?:[\s"'`,+A-Za-z0-9/=]|\\[nr"])*-----END /;
+
 /** Length of `match` up to the first structural boundary char (or its full length). */
 function keptLengthAtBoundary(match: string): number {
   const index = match.search(VALUE_BOUNDARY);
@@ -864,7 +872,7 @@ function replacementFor(rule: ValueRule, args: string[]): string | null {
   const full = args[0] ?? "";
   if (rule.accept && !rule.accept(args)) return null;
   if (rule.render) return rule.render(...args);
-  const kept = keptLengthAtBoundary(full);
+  const kept = (rule.keptLength ?? keptLengthAtBoundary)(full);
   if (kept === 0) return null;
   return REPLACEMENT + full.slice(kept);
 }
@@ -976,27 +984,20 @@ function redactJsonText(
   customPatterns: readonly RegExp[],
   skipped: ReadonlySet<string> | null,
 ): SecretsRedactionResult {
-  let redactedCount = 0;
-  let readings: readonly JsonReading[] = readJsonText(text);
-  const replaceAll = (rule: {
-    regex: RegExp;
-    replacementOf: (groups: string[]) => string | null;
-    shouldReadAsWritten?: boolean;
-  }): void => {
-    const replaced = replaceInReadings({ readings, windowsOf: scanWindows, ...rule });
-    redactedCount += replaced.count;
-    readings = replaced.readings;
-  };
-
-  for (const rule of VALUE_RULES) {
-    if (skipped?.has(rule.id)) continue;
-    if (rule.precondition && !readings.some(({ view }) => rule.precondition?.(view))) continue;
-    replaceAll({ regex: rule.regex, replacementOf: (groups) => replacementFor(rule, groups) });
-  }
-  for (const regex of customPatterns) {
-    replaceAll({ regex, replacementOf: customReplacementFor, shouldReadAsWritten: true });
-  }
-  return { text: readings[0]!.text, redactedCount };
+  const builtIn = VALUE_RULES.filter((rule) => !skipped?.has(rule.id)).map((rule): ReplaceRule => ({
+    regex: rule.regex,
+    replacementOf: (groups) => replacementFor(rule, groups),
+    mayMatch: rule.precondition,
+    asWritten: "missed",
+    windowsOf: scanWindows,
+  }));
+  const custom = customPatterns.map((regex): ReplaceRule => ({
+    regex,
+    replacementOf: customReplacementFor,
+    asWritten: "all",
+    windowsOf: scanWindows,
+  }));
+  return replaceInText({ text, rules: [...builtIn, ...custom] });
 }
 
 /** The slices of `sliceForScan` as ranges. */
@@ -1075,22 +1076,19 @@ export function detectSecretsInText({
   }
 
   const skipped = toSkipSet(skipRuleIds);
-  const readings = readJsonText(text);
-  const matchesIn = (
-    scanned: readonly JsonReading[],
-    find: (view: string) => SecretMatch[],
-  ): SecretMatch[] =>
-    scanned.flatMap((reading) =>
+  const [first, ...others] = readJsonText(text);
+  const readings = [first!, ...others, ...(first!.starts ? [asWrittenReading(first!)] : [])];
+  const matchesIn = (find: (view: string) => SecretMatch[]): SecretMatch[] =>
+    readings.flatMap((reading) =>
       find(reading.view).map((match) => ({ ...match, ...sourceRange(reading, match) })),
     );
   const matches: SecretMatch[] = [];
   for (const rule of VALUE_RULES) {
     if (skipped?.has(rule.id)) continue;
-    matches.push(...matchesIn(readings, (view) => matchesOfRule(rule, view)));
+    matches.push(...matchesIn((view) => matchesOfRule(rule, view)));
   }
-  const allSpellings = [...readings, asWrittenReading(readings[0]!)];
   for (const pattern of customPatterns) {
-    matches.push(...matchesIn(allSpellings, (view) => matchesOfCustomPattern(pattern, view)));
+    matches.push(...matchesIn((view) => matchesOfCustomPattern(pattern, view)));
   }
   return withoutOverlaps(matches);
 }
@@ -1138,7 +1136,8 @@ function ruleDeclines(rule: ValueRule, match: RegExpMatchArray): boolean {
 
 /** How much of a match the rule claims: all of it, or up to the value boundary. */
 function claimedLength(rule: ValueRule, match: RegExpMatchArray): number {
-  return rule.render ? match[0].length : keptLengthAtBoundary(match[0]);
+  if (rule.render) return match[0].length;
+  return (rule.keptLength ?? keptLengthAtBoundary)(match[0]);
 }
 
 /** Every span one caller-supplied pattern claims in `text`. */

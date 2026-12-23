@@ -4,7 +4,16 @@ import { findPhoneNumbersInText as findPhoneNumbersInTextStrict } from "libphone
 
 import { isBitcoinAddress } from "./bitcoinAddress.ts";
 import { isIdentifierShapedValue, MAX_IDENTIFIER_LENGTH } from "./identifierHoldout.ts";
-import { applyEdits, mergeRanges, readJsonText, sourceRange } from "./jsonEscapes.ts";
+import {
+  applyEdits,
+  asWrittenReading,
+  coversWholeEscapes,
+  type JsonReading,
+  mergeRanges,
+  rangesApartFrom,
+  readJsonText,
+  sourceRange,
+} from "./jsonEscapes.ts";
 import { formatPiiMarker } from "./markers.ts";
 import { NATIONAL_ID_SCAN_ENTITIES } from "./nationalIdFormats.ts";
 import { aadhaarValid, cpfValid } from "./nationalIds.ts";
@@ -18,6 +27,7 @@ import { scanNationalIds } from "./nationalIdScan.ts";
 
 const MAX_SCAN_LENGTH = 250_000;
 const CONTEXT_WINDOW = 50;
+const ESCAPED_SLASH = "\\/";
 
 export { ESSENTIAL_PII_ENTITIES } from "./piiEntities.ts";
 
@@ -969,8 +979,9 @@ function collectCandidateSpans({
 }
 
 /**
- * The spans to mask in the text as sent, from every reading of it. An exception found in one
- * reading holds for the others too, so excepted text is kept however it is read.
+ * The spans to mask in the text as sent: those of every reading of it, and those only the text
+ * as written shows, since a decoded slash can make a number look like part of a path. An
+ * exception found in one reading holds for the others, so excepted text is kept in all of them.
  */
 function spansAsSent({
   text,
@@ -983,9 +994,8 @@ function spansAsSent({
   exceptPatterns: readonly RegExp[] | undefined;
   isIdentifierShaped: boolean;
 }): Span[] {
-  const spans: Span[] = [];
   const excepted: ProtectedRange[] = [];
-  for (const reading of readJsonText(text)) {
+  const spansIn = (reading: JsonReading): Span[] => {
     const protectedRanges: ProtectedRange[] = [];
     const kept = keptSpansOf({
       text: reading.view,
@@ -994,8 +1004,15 @@ function spansAsSent({
       protectedRanges,
       isIdentifierShaped,
     });
-    spans.push(...kept.map((span) => ({ ...span, ...sourceRange(reading, span) })));
     excepted.push(...protectedRanges.map((range) => sourceRange(reading, range)));
+    if (reading.boundaries) return kept.filter((span) => coversWholeEscapes(reading, span));
+    return kept.map((span) => ({ ...span, ...sourceRange(reading, span) }));
+  };
+  const readings = readJsonText(text);
+  const spans = readings.flatMap(spansIn);
+  if (readings[0]!.starts !== null && text.includes(ESCAPED_SLASH)) {
+    const ranges = spansIn(asWrittenReading(readings[0]!));
+    spans.push(...rangesApartFrom({ ranges, taken: spans }));
   }
   return mergeRanges(spans).flatMap((span) =>
     subtractProtectedRanges(span, excepted).map((part) => ({ ...part, entity: span.entity })),

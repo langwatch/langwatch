@@ -10,7 +10,7 @@ export interface JsonReading {
   view: string;
   /** One entry per character of `view` plus the end; null when the view is the text itself. */
   starts: Int32Array | null;
-  /** Where an edit may start and end, when the view is the text itself but holds escapes. */
+  /** Where an edit may start and end, for the text as written when it holds escapes. */
   boundaries?: Int32Array;
 }
 
@@ -47,6 +47,10 @@ const LINE_BREAKS = "\n\t\r";
 const LETTER_ESCAPE = /\\[bfnrtu]/;
 const JSON_START = /^\s*["[{]/;
 const NESTED_JSON_START = /^\s*[[{]/;
+/** A quoted path in a message parses as JSON too, so inside a string only these surely are JSON. */
+const SURELY_NESTED_JSON = /^\s*(?:\{|\[\s*[[{])/;
+/** How deep JSON inside JSON strings is read; what lies deeper is read as written. */
+const MAX_LEVELS = 6;
 
 /** The JSON escape at `index`, a backslash: its character and length, or undefined. */
 function escapeAt(text: string, index: number): { char: string; length: number } | undefined {
@@ -78,20 +82,23 @@ class ViewBuilder {
   isLoose = false;
   readonly rule: LooseRule;
   readonly text: string;
+  readonly level: number;
   private isValidJson: boolean | undefined;
   private readonly starts: Int32Array;
   private readonly parts: string[] = [];
   private length = 0;
 
-  constructor(text: string, rule: LooseRule) {
+  constructor({ text, rule, level }: { text: string; rule: LooseRule; level: number }) {
     this.text = text;
     this.rule = rule;
+    this.level = level;
     this.starts = new Int32Array(text.length + 1);
   }
 
   /** Whether the whole text is JSON, so that every quoted string in it surely is one. */
   isJson(): boolean {
-    return (this.isValidJson ??= JSON_START.test(this.text) && isJson(this.text));
+    const start = this.level === 1 ? JSON_START : SURELY_NESTED_JSON;
+    return (this.isValidJson ??= start.test(this.text) && isJson(this.text));
   }
 
   /** Text that reads as written. */
@@ -114,31 +121,32 @@ class ViewBuilder {
 }
 
 /** The content of one quoted string, its escapes read once, and where each character starts. */
-type DecodedContent = { inner: string; at: number[]; hasEscapes: boolean };
+type DecodedContent = { inner: string; at: Int32Array; hasEscapes: boolean };
 
 function decodeContent(text: string, from: number, to: number): DecodedContent {
   const parts: string[] = [];
-  const at: number[] = [];
+  const at = new Int32Array(to - from);
+  let length = 0;
   let plainFrom = from;
   let i = from;
   while (i < to) {
     const escape = text.charCodeAt(i) === BACKSLASH ? escapeAt(text, i) : undefined;
     if (escape === undefined || i + escape.length > to) {
-      at.push(i++);
+      at[length++] = i++;
       continue;
     }
     parts.push(text.slice(plainFrom, i), escape.char);
-    at.push(i);
+    at[length++] = i;
     i += escape.length;
     plainFrom = i;
   }
   parts.push(text.slice(plainFrom, to));
-  return { inner: parts.join(""), at, hasEscapes: plainFrom > from };
+  return { inner: parts.join(""), at: at.subarray(0, length), hasEscapes: plainFrom > from };
 }
 
 /** One pass over the text; a quoted string that breaks off at a line end is read as plain text. */
-function decode(text: string, rule: LooseRule): Decoded {
-  const builder = new ViewBuilder(text, rule);
+function decode(text: string, rule: LooseRule, level = 1): Decoded {
+  const builder = new ViewBuilder({ text, rule, level });
   const mayBeCut = JSON_START.test(text);
   let plainFrom = 0;
   let i = 0;
@@ -187,11 +195,11 @@ function addAsWritten(builder: ViewBuilder, content: string, from: number): void
 function addContent(builder: ViewBuilder, content: DecodedContent): void {
   const { inner, at, hasEscapes } = content;
   // An escape still there is one more level: JSON inside this string, such as a tool's arguments.
-  if (!hasEscapes || !inner.includes("\\")) {
+  if (!hasEscapes || !inner.includes("\\") || builder.level === MAX_LEVELS) {
     builder.add(inner, (index) => at[index]!);
     return;
   }
-  const nested = decode(inner, builder.rule);
+  const nested = decode(inner, builder.rule, builder.level + 1);
   builder.add(nested.view, (index) => at[nested.starts[index]!]!);
   builder.isLoose ||= nested.isLoose;
 }
@@ -230,7 +238,7 @@ export function readJsonText(text: string): JsonReading[] {
   ];
 }
 
-/** The text as written, for a customer's pattern made for that spelling. */
+/** The text as written: for a pattern made for that spelling, and for what decoding would hide. */
 export function asWrittenReading({ text, starts }: JsonReading): JsonReading {
   return { text, view: text, starts: null, boundaries: starts ?? undefined };
 }
@@ -240,13 +248,13 @@ export function mayHoldJson(text: string): boolean {
   return JSON_START.test(text) || (text.includes("\\") && text.includes('"'));
 }
 
-/** The first boundary at or after `index`. */
-function boundaryAfter(boundaries: Int32Array, index: number): number {
+/** The index of the first of `positions`, which are in order, at or after `position`. */
+function firstFrom(positions: Int32Array, position: number): number {
   let low = 0;
-  let high = boundaries.length - 1;
+  let high = positions.length - 1;
   while (low < high) {
     const middle = (low + high) >> 1;
-    if (boundaries[middle]! < index) low = middle + 1;
+    if (positions[middle]! < position) low = middle + 1;
     else high = middle;
   }
   return low;
@@ -254,18 +262,28 @@ function boundaryAfter(boundaries: Int32Array, index: number): number {
 
 /** The range of the text as sent that `[start, end)` of the view covers, over whole escapes. */
 export function sourceRange(
-  { starts, boundaries }: JsonReading,
+  reading: JsonReading,
   range: { start: number; end: number },
 ): { start: number; end: number } {
-  if (starts !== null) {
-    let { end } = range;
-    while (end > range.start && end + 1 < starts.length && starts[end] === starts[end - 1]) end++;
-    return { start: starts[range.start]!, end: starts[end]! };
-  }
-  if (boundaries === undefined) return { start: range.start, end: range.end };
-  const first = boundaryAfter(boundaries, range.start);
-  const start = boundaries[first]! > range.start ? boundaries[first - 1]! : range.start;
-  return { start, end: boundaries[boundaryAfter(boundaries, range.end)]! };
+  const { boundaries } = reading;
+  const { start, end } = writtenRange(reading, range);
+  if (boundaries === undefined) return { start, end };
+  const first = firstFrom(boundaries, start);
+  return {
+    start: boundaries[first]! > start ? boundaries[first - 1]! : start,
+    end: boundaries[firstFrom(boundaries, end)]!,
+  };
+}
+
+/** The same range before it is widened to whole escapes, for the text as written. */
+function writtenRange(
+  { starts }: JsonReading,
+  range: { start: number; end: number },
+): { start: number; end: number } {
+  if (starts === null) return { start: range.start, end: range.end };
+  let { end } = range;
+  while (end > range.start && end + 1 < starts.length && starts[end] === starts[end - 1]) end++;
+  return { start: starts[range.start]!, end: starts[end]! };
 }
 
 /** Every range once, those that overlap as one with the earlier one's other fields; in order. */
@@ -277,6 +295,34 @@ export function mergeRanges<T extends { start: number; end: number }>(ranges: re
     else if (range.end > last.end) merged[merged.length - 1] = { ...last, end: range.end };
   }
   return merged;
+}
+
+/** The ranges that overlap none of `taken`. */
+export function rangesApartFrom<T extends { start: number; end: number }>({
+  ranges,
+  taken,
+}: {
+  ranges: readonly T[];
+  taken: readonly { start: number; end: number }[];
+}): T[] {
+  const inOrder = mergeRanges(taken);
+  let next = 0;
+  return ranges
+    .toSorted((a, b) => a.start - b.start)
+    .filter(({ start, end }) => {
+      while (next < inOrder.length && inOrder[next]!.end <= start) next++;
+      return next === inOrder.length || inOrder[next]!.start >= end;
+    });
+}
+
+/** Whether a range of the text as written neither starts nor ends inside an escape. */
+export function coversWholeEscapes(
+  reading: JsonReading,
+  range: { start: number; end: number },
+): boolean {
+  const written = writtenRange(reading, range);
+  const { start, end } = sourceRange(reading, range);
+  return start === written.start && end === written.end;
 }
 
 function isJson(text: string): boolean {
@@ -305,7 +351,7 @@ function structureOf(text: string, level: number): Uint8Array {
     i++;
     if (typeof close !== "number") continue;
     const { inner, at } = decodeContent(text, i, close);
-    if (NESTED_JSON_START.test(inner) && isJson(inner)) {
+    if (level < MAX_LEVELS && NESTED_JSON_START.test(inner) && isJson(inner)) {
       const nested = structureOf(inner, level + 1);
       for (let n = 0; n < nested.length; n++) levels.fill(nested[n]!, at[n], at[n + 1] ?? close);
     }
@@ -413,58 +459,99 @@ function matchesIn({
   return found;
 }
 
-function editsIn({
-  reading,
-  regex,
-  replacementOf,
-  windowsOf,
-}: {
-  reading: JsonReading;
+/** One match: the range it covers in the text as sent, and the edit it makes, if any. */
+type SourceMatch = { start: number; end: number; edit: TextEdit | null };
+
+export type ReplaceRule = {
   regex: RegExp;
   replacementOf: (match: string[]) => string | null;
-  windowsOf: (view: string) => Windows;
-}): { edits: TextEdit[]; count: number } {
-  const edits: TextEdit[] = [];
-  let count = 0;
+  /** Whether a view may match at all, asked before the pattern runs on it. */
+  mayMatch?: (view: string) => boolean;
+  /**
+   * Which matches in the text as written count too: all of them, those that overlap no match in
+   * another reading, or of those only the ones that split no escape.
+   */
+  asWritten: "all" | "missed" | "missedWhole";
+  /** Cuts a long view into the pieces to scan. */
+  windowsOf?: (view: string) => Windows;
+};
+
+function sourceMatchesIn(reading: JsonReading, rule: ReplaceRule): SourceMatch[] {
   const { view } = reading;
+  const { regex, replacementOf, mayMatch, windowsOf = wholeView } = rule;
+  if (mayMatch && !mayMatch(view)) return [];
+  const found: SourceMatch[] = [];
   for (const { match, at } of matchesIn({ view, regex, windows: windowsOf(view) })) {
     const replacement = replacementOf(match);
     if (replacement === null) continue;
-    count++;
+    const range = { start: at, end: at + match[0].length };
+    if (rule.asWritten === "missedWhole" && !coversWholeEscapes(reading, range)) continue;
     const { start, end, marker } = changedPart(match[0], replacement);
-    if (start === end && marker === "") continue;
-    edits.push({ ...sourceRange(reading, { start: at + start, end: at + end }), marker });
+    const edited = sourceRange(reading, { start: at + start, end: at + end });
+    const edit = start === end && marker === "" ? null : { ...edited, marker };
+    found.push({ ...sourceRange(reading, range), edit });
   }
-  return { edits, count };
+  return found;
+}
+
+/** One rule's matches in every reading of the same text. */
+function matchesInReadings(readings: readonly JsonReading[], rule: ReplaceRule): SourceMatch[] {
+  let found: SourceMatch[] = [];
+  for (const reading of readings) {
+    if (found.length > 0 && !rule.regex.global) break;
+    const ranges = sourceMatchesIn(reading, rule);
+    const isExtra = reading.boundaries !== undefined && rule.asWritten !== "all";
+    found = found.concat(isExtra ? rangesApartFrom({ ranges, taken: found }) : ranges);
+  }
+  return found;
+}
+
+/** The reading with each edit's marker in its view; the marker stands for the range it replaced. */
+function withMarkers(reading: JsonReading, edits: readonly TextEdit[]): JsonReading {
+  const { view, starts } = reading;
+  const added = edits.reduce((total, { marker }) => total + marker.length, 0);
+  const next = new Int32Array(view.length + 1 + added);
+  const parts: string[] = [];
+  let length = 0;
+  let cursor = 0;
+  const keepUntil = (index: number): void => {
+    parts.push(view.slice(cursor, index));
+    for (; cursor < index; cursor++) next[length++] = starts === null ? cursor : starts[cursor]!;
+  };
+  for (const { start, end, marker } of edits) {
+    const from = starts === null ? start : firstFrom(starts, start);
+    const to = starts === null ? end : firstFrom(starts, end);
+    if (from < cursor || from === to) continue;
+    keepUntil(from);
+    parts.push(marker);
+    next.fill(start, length, length + marker.length);
+    length += marker.length;
+    cursor = to;
+  }
+  keepUntil(view.length);
+  next[length] = reading.text.length;
+  return { ...reading, view: parts.join(""), starts: next.subarray(0, length + 1) };
 }
 
 /**
- * `String.replace` on every reading of a text, applied to the text as sent. `replacementOf`
- * returns null to leave a match alone; `windowsOf` cuts a long view into the pieces to scan.
+ * `String.replace` with one rule after another, each on every reading of the text, applied once
+ * to the text as sent. A value found in several readings counts once.
  */
-export function replaceInReadings({
-  readings,
-  shouldReadAsWritten = false,
-  windowsOf = wholeView,
-  ...rule
-}: {
-  readings: readonly JsonReading[];
-  regex: RegExp;
-  replacementOf: (match: string[]) => string | null;
-  shouldReadAsWritten?: boolean;
-  windowsOf?: (view: string) => Windows;
-}): { readings: readonly JsonReading[]; count: number } {
-  let current = readings;
-  let count = 0;
-  const scan = (reading: JsonReading): void => {
-    if (count > 0 && !rule.regex.global) return;
-    const found = editsIn({ reading, windowsOf, ...rule });
-    count += found.count;
-    if (found.edits.length > 0) {
-      current = readJsonText(applyEdits({ text: reading.text, edits: found.edits }));
-    }
-  };
-  for (let i = 0; i < current.length; i++) scan(current[i]!);
-  if (shouldReadAsWritten && current[0]!.starts !== null) scan(asWrittenReading(current[0]!));
-  return { readings: current, count };
+export function replaceInText({ text, rules }: { text: string; rules: readonly ReplaceRule[] }): {
+  text: string;
+  redactedCount: number;
+} {
+  let readings = readJsonText(text);
+  if (readings[0]!.starts !== null) readings.push(asWrittenReading(readings[0]!));
+  let edits: TextEdit[] = [];
+  let redactedCount = 0;
+  for (const rule of rules) {
+    const matches = matchesInReadings(readings, rule);
+    redactedCount += mergeRanges(matches).length;
+    const found = mergeRanges(matches.flatMap(({ edit }) => edit ?? []));
+    if (found.length === 0) continue;
+    readings = readings.map((reading) => withMarkers(reading, found));
+    edits = edits.concat(found);
+  }
+  return { text: applyEdits({ text, edits: mergeRanges(edits) }), redactedCount };
 }

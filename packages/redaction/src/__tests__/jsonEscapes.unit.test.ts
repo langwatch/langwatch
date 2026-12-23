@@ -130,11 +130,27 @@ const asWritten = (value: string) => JSON.stringify(value).slice(1, -1);
 const message = ({ intro, escape, value }: { intro: string; escape: string; value: string }) =>
   `{"role":"user","content":"${intro}${escape}${asWritten(value)}${escape}thanks"}`;
 
+/** Quotes that each open one level deeper, five more characters a level, up to a length. */
+function nestedQuotes(length: number): string {
+  const levels: string[] = ['"', '\\"'];
+  for (let total = 0, inner = "u0022"; total < length; inner = `u005c${inner}`) {
+    levels.push(`\\\\${inner}`);
+    total += inner.length + 2;
+  }
+  return levels.join("");
+}
+
 /** Whether a marker stands in place of the value, or of part of it. */
 const isGone = ({ text, value }: { text: string; value: string }) =>
   !text.includes(value) && /\[[A-Z_]+\]/.test(text);
 
-/** Where redacting the JSON text and redacting its decoded content disagree. */
+/** Whether a text is masked as expected, or masks a value that was left in the decoded text. */
+function masksAtLeast(sample: { text: string; expected: string; content: string; value: string }) {
+  if (sample.text === sample.expected) return true;
+  return sample.expected === sample.content && isGone(sample);
+}
+
+/** Where redacting the JSON text and redacting its decoded content disagree on what to mask. */
 function disagreements({
   samples,
   redact,
@@ -153,12 +169,13 @@ function disagreements({
       if (LINE_BREAKS.includes(escape) && !isRedacted({ text: expected, value })) {
         found.push(`${name} kept ${escape}`);
       }
-      if (JSON.parse(redact(sent)).content !== expected) found.push(`${name} ${escape}`);
+      const isAsExpected = (text: string) => masksAtLeast({ text, expected, content, value });
+      const { content: redacted } = JSON.parse(redact(sent));
+      if (!isAsExpected(redacted)) found.push(`${name} ${escape}`);
       const nested = JSON.stringify([{ function: { name: "send", arguments: sent } }]);
       const [call] = JSON.parse(redact(nested));
-      if (JSON.parse(call.function.arguments).content !== expected) {
-        found.push(`${name} nested ${escape}`);
-      }
+      const { content: nestedRedacted } = JSON.parse(call.function.arguments);
+      if (!isAsExpected(nestedRedacted)) found.push(`${name} nested ${escape}`);
     }
   }
   return found;
@@ -215,6 +232,28 @@ describe("redaction of JSON text", () => {
       expect(detectSecretsInText({ text: sent })).toHaveLength(1);
     });
 
+    /** @scenario "A backslash that is ordinary text does not hide a credential" */
+    it.each(["re_", "npm_", "ntn_", "r8_"])(
+      "redacts %s in a path that parses as JSON",
+      (prefix) => {
+        const token = `${prefix}${"a".repeat(36)}`;
+        const path = `C:\\${token}`;
+
+        for (const content of [`"${path}"`, `["${path}"]`, `{"path":"${path}"}`]) {
+          const sent = JSON.stringify({ content });
+
+          expect(JSON.parse(secrets(sent)).content).not.toContain(token.slice(1));
+          expect(detectSecretsInText({ text: sent })).toHaveLength(1);
+        }
+      },
+    );
+
+    it("redacts a whole address after a backslash in a quoted value", () => {
+      const sent = JSON.stringify({ content: String.raw`"CORP\tom@example.com"` });
+
+      expect(JSON.parse(pii(sent)).content).toBe('"CORP[EMAIL_ADDRESS]"');
+    });
+
     it("keeps JSON inside a log line valid", () => {
       const line = String.raw`INFO sent {"content":"Hi\nada@example.com\nBye"} in 3 ms`;
       const body = /\{.*\}/.exec(pii(line))?.[0] ?? "";
@@ -248,6 +287,34 @@ describe("redaction of JSON text", () => {
         text: String.raw`{"content":"x\n[SECRET] ACME-2"}`,
         redactedCount: 1,
       });
+    });
+
+    it("does not match a marker it just wrote", () => {
+      const customPatterns = [/\b[A-Z0-9]{6}\b/g];
+      const text = String.raw`say "C:\temp" pnr ABCDEF ok`;
+
+      expect(redactSecretsInText({ text, customPatterns })).toEqual({
+        text: String.raw`say "C:\temp" pnr [SECRET] ok`,
+        redactedCount: 1,
+      });
+    });
+
+    it("merges matches that fall in the same escape", () => {
+      const { text } = redactSecretsInText({
+        text: String.raw`INFO "\u0061private"`,
+        customPatterns: [/u|\d+private/g],
+      });
+
+      expect(text).toBe('INFO "[SECRET]"');
+    });
+
+    it("scans the text as sent before any other reading changed it", () => {
+      const { text } = redactSecretsInText({
+        text: String.raw`{"content":"ACME\nprivate"}`,
+        customPatterns: [/ACME|(?<=ACME\\n)private/g],
+      });
+
+      expect(text).toBe(String.raw`{"content":"[SECRET]\n[SECRET]"}`);
     });
 
     it("replaces a long number matched digit by digit with one marker, quickly", () => {
@@ -311,12 +378,21 @@ describe("redaction of JSON text", () => {
       expect(JSON.parse(JSON.parse(redacted).arguments)).toEqual({ card: "[CREDIT_CARD]" });
     });
 
+    it("keeps code that only names the armour of a key", () => {
+      const code = `pem.replace("${armour("BEGIN")}", "").replace("${armour("END")}", "")`;
+
+      expect(secrets(code)).toBe(`pem.replace("[SECRET]", "").replace("${armour("END")}", "")`);
+    });
+
     it("keeps the punctuation when a match runs over several strings", () => {
-      const sent = JSON.stringify([armour("BEGIN"), "MIIabc", armour("END"), "tail"]);
+      const sent = JSON.stringify([armour("BEGIN"), BODY, armour("END"), "tail"]);
       const redacted = redactSecretsInText({ text: sent }).text;
 
       expect(JSON.parse(redacted)).toHaveLength(4);
       expect(JSON.parse(redacted)[3]).toBe("tail");
+      for (const part of [armour("BEGIN"), BODY, armour("END")]) {
+        expect(redacted).not.toContain(part);
+      }
     });
   });
 
@@ -370,6 +446,17 @@ describe("redaction of JSON text", () => {
     });
   });
 
+  describe("given a phone number before an escaped line break and a date", () => {
+    const text = String.raw`{"contact":"Call +31 6 12345678\n2026-12-23 14:05 done"}`;
+    const redacted = String.raw`{"contact":"Call [PHONE_NUMBER]\n2026-12-23 14:05 done"}`;
+
+    /** @scenario "A value that decoding would hide is still redacted" */
+    it("redacts it at ingest and in a session report", () => {
+      expect(pii(text)).toBe(redacted);
+      expect(redactReportText({ text }).text).toBe(redacted);
+    });
+  });
+
   describe("given a session report", () => {
     it("redacts JSON text inside a transcript string", () => {
       const sent = JSON.stringify({ a: "ip\n8.8.8.8\n", b: "Ada <ada@example.com>\n+14155552671" });
@@ -398,6 +485,23 @@ describe("redaction of JSON text", () => {
       secrets(text.slice(0, 250_000));
 
       expect(performance.now() - startedAt).toBeLessThan(2_000);
+    });
+
+    it("masks every card number in a long list", () => {
+      const redacted = pii(`[${"4111111111111111,".repeat(1_000)}1]`);
+
+      expect(JSON.parse(redacted)).toEqual([...Array(1_000).fill("[CREDIT_CARD]"), 1]);
+    });
+
+    /** @scenario "Deeply nested quotes do not slow redaction down" */
+    it.each([0, 9])("finishes on hundreds of nested quotes and %i credentials", (keys) => {
+      const nested = nestedQuotes(500_000);
+      const found = CREDENTIALS.slice(3, 3 + keys).map(([, value]) => value);
+      const startedAt = performance.now();
+      const redacted = secrets(`${nested} ${found.join(" ")}`);
+
+      expect(performance.now() - startedAt).toBeLessThan(2_000);
+      for (const value of found) expect(redacted).not.toContain(value);
     });
   });
 });

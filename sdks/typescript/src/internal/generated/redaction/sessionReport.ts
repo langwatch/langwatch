@@ -3,7 +3,7 @@
  * Loopback/private IPs are kept (harmless); IPv6 isn't scanned. Mirrored
  * byte-for-byte into the `langwatch` CLI and drift-tested — change both.
  */
-import { type JsonReading, readJsonText, replaceInReadings } from "./jsonEscapes.ts";
+import { type ReplaceRule, replaceInText } from "./jsonEscapes.ts";
 import { formatPiiMarker, SECRET_MARKER } from "./markers.ts";
 import { isSensitiveAttributeKey, redactSecretsInText } from "./secrets.ts";
 
@@ -145,20 +145,11 @@ const PII_PATTERNS: readonly {
   { regex: IPV4_REGEX, marker: IP_MARKER, accept: (match) => !isPrivateOrLocalIp(match) },
 ];
 
-function redactPiiPatterns(text: string): SessionRedactionResult {
-  let redactedCount = 0;
-  let readings: readonly JsonReading[] = readJsonText(text);
-  for (const { regex, marker, accept } of PII_PATTERNS) {
-    const replaced = replaceInReadings({
-      readings,
-      regex,
-      replacementOf: ([match = ""]) => (accept && !accept(match) ? null : marker),
-    });
-    redactedCount += replaced.count;
-    readings = replaced.readings;
-  }
-  return { text: readings[0]!.text, redactedCount };
-}
+const PII_RULES = PII_PATTERNS.map(({ regex, marker, accept }): ReplaceRule => ({
+  regex,
+  replacementOf: ([match = ""]) => (accept && !accept(match) ? null : marker),
+  asWritten: "missedWhole",
+}));
 
 function scrubEnvLiterals(text: string, envValues: readonly string[]): SessionRedactionResult {
   let result = text;
@@ -193,7 +184,7 @@ export function redactReportText({
   const pieces = sliceLongText(envPass.text).map((slice) => {
     const secrets = redactSecretsInText({ text: slice });
     redactedCount += secrets.redactedCount;
-    const pii = redactPiiPatterns(secrets.text);
+    const pii = replaceInText({ rules: PII_RULES, text: secrets.text });
     redactedCount += pii.redactedCount;
     return pii.text;
   });

@@ -1,13 +1,19 @@
 /**
- * JSON text on its way to an analysis service and back: the service reads `<` as letters
+ * JSON text on its way to an analysis service and back: the service reads `\u003c` as letters
  * beside the next word, and a mask that covers part of an escape leaves a lone backslash.
  * Spec: specs/data-privacy/redaction-json-escapes.feature
  */
+import { z } from "zod";
 
-/** A ` ` to `~` escape, after any escaped backslashes. */
+/** A `\u0020` to `\u007e` escape, after any escaped backslashes. */
 const ESCAPED_PRINTABLE = /(?<!\\)((?:\\\\)*)\\u00([2-7][0-9a-fA-F])/g;
 /** A backslash that escapes nothing, right before a mask. */
 const SPLIT_ESCAPE = /(?<!\\)((?:\\\\)*)\\(?=\[[A-Z_]+\])/g;
+/** A quoted string of valid JSON. */
+const QUOTED_STRING = /"[^"\\]*(?:\\[^][^"\\]*)*"/g;
+const NESTED_JSON_START = /^\s*[[{]/;
+/** How deep JSON inside JSON strings is mended. */
+const MAX_LEVELS = 6;
 /** The printable characters a JSON string must escape, and DEL. */
 const KEPT_ESCAPED = new Set(['"', "\\", "\u007f"]);
 
@@ -29,9 +35,29 @@ export function withPlainPunctuation(text: string): string {
   });
 }
 
+/** Broken JSON text without its lone backslashes, when that makes it JSON again. */
+function mended(text: string): string {
+  if (isJson(text)) return text;
+  const whole = text.replace(SPLIT_ESCAPE, "$1");
+  return isJson(whole) ? whole : text;
+}
+
+/** Valid JSON text with the JSON inside its strings, such as a tool's arguments, mended too. */
+function withMendedStrings(text: string, level = 1): string {
+  if (level === MAX_LEVELS || !text.includes("\\\\[")) return text;
+  return text.replace(QUOTED_STRING, (quoted) => {
+    if (!quoted.includes("\\\\[")) return quoted;
+    const inner = z.string().parse(JSON.parse(quoted));
+    if (!NESTED_JSON_START.test(inner)) return quoted;
+    const whole = mended(inner);
+    const result = isJson(whole) ? withMendedStrings(whole, level + 1) : whole;
+    return result === inner ? quoted : JSON.stringify(result);
+  });
+}
+
 /** The cleared text without the backslashes a mask left alone, when they broke the sent JSON. */
 export function withWholeEscapes({ sent, cleared }: { sent: string; cleared: string }): string {
-  const mended = cleared.replace(SPLIT_ESCAPE, "$1");
-  if (mended === cleared || isJson(cleared)) return cleared;
-  return isJson(sent) ? mended : cleared;
+  if (!cleared.includes("\\[") || !isJson(sent)) return cleared;
+  const whole = mended(cleared);
+  return isJson(whole) ? withMendedStrings(whole) : cleared;
 }

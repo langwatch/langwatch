@@ -4,7 +4,7 @@ Feature: Redacting values that follow an escape in JSON text
   So that a line break before a value does not keep it in my traces
 
   # Message lists and tool arguments reach redaction as JSON text, where a line
-  # break is the two characters "\n" and "<" may be "<". The detectors
+  # break is the two characters "\n" and "<" may be "\u003c". The detectors
   # read those as letters beside the value: they missed a phone number after a
   # line break, and took "u003c" as part of an address, which left a lone
   # backslash and broke the JSON. They now match on the decoded text, and each
@@ -31,6 +31,13 @@ Feature: Redacting values that follow an escape in JSON text
     When a trace is ingested whose input is JSON text with a credential right
       after a backslash that is part of the text
     Then the credential is redacted, its first letter included
+    And so is one in a quoted path that parses as JSON itself
+
+  @unit
+  Scenario: A value that decoding would hide is still redacted
+    When a trace is ingested, or a session report written, whose text is JSON
+      with a phone number before an escaped line break and a date
+    Then the phone number is redacted
 
   @unit
   Scenario: Values in JSON nested inside a JSON string are redacted
@@ -42,7 +49,7 @@ Feature: Redacting values that follow an escape in JSON text
   @unit
   Scenario: An address between escaped angle brackets keeps the brackets
     When a trace is ingested whose input is JSON text naming a person with an
-      address between "<" and ">"
+      address between "\u003c" and "\u003e"
     Then only the address is replaced by an address marker
     And the stored input is still valid JSON
 
@@ -78,6 +85,13 @@ Feature: Redacting values that follow an escape in JSON text
     Then redaction of that value finishes within two seconds
 
   @unit
+  Scenario: Deeply nested quotes do not slow redaction down
+    When a trace is ingested whose input holds half a million characters of quotes,
+      each opening one level deeper, with credentials after them
+    Then redaction finishes within two seconds
+    And the credentials are redacted
+
+  @unit
   Scenario: A national ID after an escaped line break is masked when the policy is unreadable
     Given a project whose privacy policy could not be read
     When its trace holds JSON text with a national ID after an escaped line break
@@ -85,7 +99,7 @@ Feature: Redacting values that follow an escape in JSON text
     And the stored text is still valid JSON
 
   # Strict sends text to an analysis service that answers with masked text. The
-  # service reads an escaped "<" as letters too, so the text is sent with such
+  # service reads "\u003c" as letters too, so the text is sent with such
   # characters written plainly, which means the same to a JSON reader.
   #
   # Bindings: modules/data-privacy/process/src/services/__tests__/pii-redaction-json-escapes.unit.test.ts
@@ -93,7 +107,7 @@ Feature: Redacting values that follow an escape in JSON text
   @unit
   Scenario: Strict redaction reads escaped punctuation in JSON as its character
     Given a project on the Strict level
-    When a trace is ingested whose input is JSON text with a name after "<"
+    When a trace is ingested whose input is JSON text with a name after "\u003c"
     Then the analysis service receives the name after "<"
 
   @unit
@@ -109,3 +123,4 @@ Feature: Redacting values that follow an escape in JSON text
     When the analysis service masks a value together with the letter of the
       escape before it
     Then the stored input is still valid JSON
+    And so are the tool arguments inside it

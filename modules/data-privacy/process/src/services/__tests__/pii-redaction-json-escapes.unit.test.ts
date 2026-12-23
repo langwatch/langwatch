@@ -85,4 +85,19 @@ describe("Strict redaction of JSON text", () => {
 
     expect(JSON.parse(cleared!)).toEqual({ content: String.raw`C:\ hello[PERSON]` });
   });
+
+  /** @scenario "A mask that splits an escape does not break the JSON" */
+  it("drops it in the tool arguments of a message too", async () => {
+    const { clear } = setup({ mask: (text) => text.replace("nMathilde", "[PERSON]") });
+    const inner = JSON.stringify({ c: "hi\nMathilde" });
+    const deeper = JSON.stringify({ body: inner, path: "C:\\[x]" });
+
+    for (const text of [inner, deeper]) {
+      const cleared = await clear(JSON.stringify({ arguments: text }));
+      const args = JSON.parse(JSON.parse(cleared!).arguments);
+
+      expect(JSON.parse(args.body ?? JSON.stringify(args))).toEqual({ c: "hi[PERSON]" });
+      expect(args.path ?? "C:\\[x]").toBe("C:\\[x]");
+    }
+  });
 });
