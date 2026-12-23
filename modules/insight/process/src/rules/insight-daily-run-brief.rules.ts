@@ -92,7 +92,7 @@ export type DailyRunBriefInput = Readonly<{
   openInsights: readonly { id: string; title: string; findingKey: string | null }[];
   /** `release_insight_actions` for the project: only then does the brief ask for actions. */
   actionsEnabled: boolean;
-  /** The person's writing notes, fixed for the run; none leaves the brief as it was before. */
+  /** The person's writing notes, fixed for the run; with none, the brief has no notes block. */
   instructions?: string | null;
 }>;
 

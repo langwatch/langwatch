@@ -1008,6 +1008,9 @@ export interface LwqlPrismaRows {
     readonly findingKey: "String?";
     readonly actions: "Json?";
     readonly draft: "Json?";
+    readonly audience: "String";
+    readonly turnSource: "Json?";
+    readonly turnSourceKey: "String?";
   };
   readonly InsightReaderProjection: {
     readonly id: "String";
@@ -1018,6 +1021,10 @@ export interface LwqlPrismaRows {
     readonly archivedAt: "Float?";
     readonly keptAt: "Float?";
     readonly postponedUntil: "Float?";
+    readonly postponedAt: "Float?";
+    readonly actedAt: "Float?";
+    readonly actionKind: "String?";
+    readonly actionId: "String?";
     readonly createdAt: "Float";
     readonly updatedAt: "Float";
     readonly occurredAt: "Float";

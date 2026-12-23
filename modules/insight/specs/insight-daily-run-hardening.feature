@@ -72,6 +72,13 @@ Feature: The daily insights run before a wider rollout
       And it is filed too on a day with no new traces
 
     @unit
+    Scenario: A board problem's card is its person's, not the team's
+      Given a person's daily run on a board with a broken widget
+      When the run files a card for it
+      Then the card is in that person's own inbox
+      And it is not in the project's team feed
+
+    @unit
     Scenario: Only a broken query is a broken widget
       Given a widget whose query is refused by a limit, a timeout, an outage or a missing permission
       When the run checks the board

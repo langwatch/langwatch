@@ -21,6 +21,7 @@ import {
   installDailyRuns,
   type InstalledDailyRuns,
   MEMBER,
+  OTHER_MEMBER,
   refusal,
   stampedParts,
 } from "./insight-daily-run.fixture.ts";
@@ -64,6 +65,16 @@ describe("given a board with one broken widget", () => {
       filedCount: 1,
       conversationId: null,
     });
+  });
+
+  /** @scenario "A board problem's card is its person's, not the team's" */
+  it("files its card in the person's own inbox, and not in the team feed", async () => {
+    await schedule.runDay({ day: 0 });
+
+    expect(await insightsOf()).toMatchObject([{ title: '"Cost per day" cannot show its data' }]);
+    for (const userId of [MEMBER, OTHER_MEMBER]) {
+      expect(await installed.app.findTeamInsights({ projectId: PROJECT, userId })).toEqual([]);
+    }
   });
 
   /** @scenario "The board check's cards are counted however the run ends" */

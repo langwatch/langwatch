@@ -274,6 +274,54 @@ describe("given 2 unseen insights in the inbox", () => {
   });
 });
 
+describe("given the reader opened the Archived folder", () => {
+  const at = (query: Readonly<Record<string, string>>) => new StubInsightHost({ query });
+
+  async function inArchived() {
+    const rendered = renderWithInsightHost({
+      element: <InsightsScreen />,
+      host: at({}),
+      answer: project({
+        entries: [
+          insightEntry({ id: "open", title: "Still open", seenAt: NOW }),
+          insightEntry({ id: "done", title: "Marked done", seenAt: NOW, archivedAt: NOW }),
+        ],
+      }).answer,
+    });
+    const folders = within(await screen.findByRole("navigation", { name: "Insight folders" }));
+    await userEvent.click(folders.getByRole("button", { name: /Archived/ }));
+    await screen.findByRole("article", { name: "Marked done" });
+    expect(rendered.host.query().folder).toBe("archived");
+    return rendered;
+  }
+
+  describe("when they choose Insights in the side menu", () => {
+    /** @scenario "Opening Insights from the side menu while in Archived shows the Inbox folder" */
+    it("shows the Inbox folder", async () => {
+      const { swapHost } = await inArchived();
+
+      swapHost(at({}));
+
+      expect(await screen.findByRole("article", { name: "Still open" })).toBeInTheDocument();
+      expect(screen.queryByRole("article", { name: "Marked done" })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("when they then press the browser's back button", () => {
+    /** @scenario "The browser's back button brings back the folder its address names" */
+    it("shows the Archived folder again", async () => {
+      const { swapHost } = await inArchived();
+      swapHost(at({}));
+      await screen.findByRole("article", { name: "Still open" });
+
+      swapHost(at({ folder: "archived" }));
+
+      expect(await screen.findByRole("article", { name: "Marked done" })).toBeInTheDocument();
+      expect(screen.queryByRole("article", { name: "Still open" })).not.toBeInTheDocument();
+    });
+  });
+});
+
 describe("given an insight the reader marked done", () => {
   describe("when the reader opens the Archived folder and chooses Restore", () => {
     /** @scenario "An archived insight offers Restore" */

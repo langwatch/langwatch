@@ -5,8 +5,10 @@
  * @see modules/insight/specs/insight-inbox.feature
  * @see modules/insight/specs/insight-daily-run.feature
  * @see modules/insight/specs/insight-feed-card-actions.feature
+ * @see modules/insight/specs/insight-team-feed.feature
  */
 
+import { createTenantId } from "@langwatch/eventing";
 import {
   INSIGHT_AGGREGATE_TYPE,
   INSIGHT_EVENT_TYPES,
@@ -18,6 +20,7 @@ import { z } from "zod";
 import { InsightMemoryStore } from "../../repositories/memory/insight-memory.store.ts";
 import { MemoryInsightProjectionRepository } from "../../repositories/memory/memory.insight-projection.repository.ts";
 import { MemoryInsightReaderProjectionRepository } from "../../repositories/memory/memory.insight-reader-projection.repository.ts";
+import { MemoryInsightRepository } from "../../repositories/memory/memory.insight.repository.ts";
 import { insightReaderKey } from "../../rules/insight-reader-key.rules.ts";
 import {
   applyInsightReaderEvent,
@@ -81,11 +84,13 @@ describe("given a filed event stored without a board, a kind or a window", () =>
         source: { conversationId: "conversation-1", messageId: "message-1" },
         board: null,
         filedVia: "chat",
+        audience: "person",
         ownerUserId: "user-filer",
         filedByUserId: "user-filer",
         findingKey: null,
         actions: [],
         draft: null,
+        turnSource: null,
         filedAt: FILED_AT,
         renewedAt: null,
       });
@@ -212,6 +217,10 @@ describe("given an insight a run filed with a key and a query", () => {
         archivedAt: null,
         keptAt: FILED_AT + 2,
         postponedUntil: null,
+        postponedAt: null,
+        actedAt: null,
+        actionKind: null,
+        actionId: null,
       };
 
       expect(applyInsightReaderEvent(reader, renewedAfter(1))).toBe(reader);
@@ -348,6 +357,10 @@ describe("given the owner's reader state on an insight", () => {
         archivedAt: null,
         keptAt: null,
         postponedUntil: UNTIL,
+        postponedAt: FILED_AT + 1,
+        actedAt: null,
+        actionKind: null,
+        actionId: null,
       });
     });
   });
@@ -366,7 +379,162 @@ describe("given the owner's reader state on an insight", () => {
         }),
       );
 
-      expect(kept).toMatchObject({ keptAt: FILED_AT + 2, postponedUntil: null });
+      expect(kept).toMatchObject({
+        keptAt: FILED_AT + 2,
+        postponedUntil: null,
+        postponedAt: null,
+      });
+    });
+  });
+
+  describe("when members press an action and send a comment", () => {
+    const actedAt = ({ at, userId, data }: { at: number; userId: string; data: object }) =>
+      readerEvent({
+        type: INSIGHT_EVENT_TYPES.ACTED,
+        version: INSIGHT_EVENT_VERSIONS.ACTED,
+        at,
+        data: { userId, clickId: `click-${at}`, ...data },
+      });
+    const press = actedAt({
+      at: FILED_AT + 1,
+      userId: "user-a",
+      data: { actionId: "a_0123456789", kind: "action" },
+    });
+
+    it("records each member's last act under their own key", () => {
+      const comment = actedAt({
+        at: FILED_AT + 2,
+        userId: "user-b",
+        data: { actionId: null, kind: "comment" },
+      });
+
+      expect(READER.eventTypes).toContain(INSIGHT_EVENT_TYPES.ACTED);
+      expect(READER.key?.(press)).toBe(
+        insightReaderKey({ insightId: "insight-1", userId: "user-a" }),
+      );
+      expect(READER.key?.(comment)).toBe(
+        insightReaderKey({ insightId: "insight-1", userId: "user-b" }),
+      );
+      expect(applyInsightReaderEvent(READER.init(), press)).toMatchObject({
+        actedAt: FILED_AT + 1,
+        actionKind: "action",
+        actionId: "a_0123456789",
+      });
+      expect(applyInsightReaderEvent(READER.init(), comment)).toMatchObject({
+        actedAt: FILED_AT + 2,
+        actionKind: "comment",
+        actionId: null,
+      });
+    });
+
+    it("keeps the last act when the same member comments after pressing, and moves nothing else", () => {
+      const seen = { ...READER.init(), seenAt: FILED_AT };
+      const pressed = applyInsightReaderEvent(seen, press);
+      const commented = applyInsightReaderEvent(
+        pressed,
+        actedAt({ at: FILED_AT + 3, userId: "user-a", data: { actionId: null, kind: "comment" } }),
+      );
+
+      expect(commented).toEqual({
+        ...seen,
+        actedAt: FILED_AT + 3,
+        actionKind: "comment",
+        actionId: null,
+      });
+    });
+  });
+});
+
+describe("given a filed event stored before the team feed", () => {
+  describe("when it is folded and read", () => {
+    /** @scenario "An insight filed before the team feed stays personal" */
+    it("is a personal insight that only its owner reads", async () => {
+      const rows = InsightMemoryStore.create();
+      const insights = createInsightProjection({
+        store: MemoryInsightProjectionRepository.create({ rows }),
+      });
+      const stored = InsightFiledEventSchema.parse(STORED_BEFORE_POINTERS);
+      const state = applyInsightEvent(insights.init(), stored);
+      await insights.store.store(
+        {
+          state,
+          cursor: { acceptedAt: FILED_AT, eventId: stored.id },
+          occurredAt: FILED_AT,
+          createdAt: FILED_AT,
+          updatedAt: FILED_AT,
+          version: insights.version,
+        },
+        { tenantId: createTenantId("project-1"), aggregateId: "insight-1", key: "insight-1" },
+      );
+      const reads = MemoryInsightRepository.create({ rows });
+      const feeds = (userId: string) =>
+        Promise.all([
+          reads.findForReader({ projectId: "project-1", userId, limit: 500 }),
+          reads.findTeamForReader({ projectId: "project-1", userId, limit: 500 }),
+        ]);
+
+      expect(state.audience).toBe("person");
+      const [personal, team] = await feeds("user-filer");
+      expect(personal.map((entry) => [entry.id, entry.audience])).toEqual([
+        ["insight-1", "person"],
+      ]);
+      expect(team).toEqual([]);
+      await expect(feeds("user-other")).resolves.toEqual([[], []]);
+    });
+  });
+});
+
+describe("given a team filing with a turn source", () => {
+  const TURN_SOURCE = {
+    kind: "evaluation_investigation" as const,
+    ref: { monitorId: "m1", idempotencyKey: "k1" },
+  };
+  const teamFiling = InsightFiledEventSchema.parse({
+    ...STORED_BEFORE_POINTERS,
+    data: {
+      ...STORED_BEFORE_POINTERS.data,
+      filedVia: "run",
+      audience: "team",
+      ownerUserId: "user-owner",
+      turnSource: TURN_SOURCE,
+    },
+  });
+
+  describe("when it is folded", () => {
+    it("is the project's insight, with no owner whoever the event names, and its source", () => {
+      expect(applyInsightEvent(INITIAL, teamFiling)).toMatchObject({
+        audience: "team",
+        ownerUserId: null,
+        filedByUserId: "user-filer",
+        turnSource: TURN_SOURCE,
+      });
+    });
+  });
+
+  describe("when a later run renews it", () => {
+    it("keeps its audience and its turn source", () => {
+      const renewal = InsightRenewedEventSchema.parse({
+        ...STORED_BEFORE_POINTERS,
+        id: "event-renewed",
+        createdAt: FILED_AT + DAY_MS,
+        occurredAt: FILED_AT + DAY_MS,
+        type: INSIGHT_EVENT_TYPES.RENEWED,
+        version: INSIGHT_EVENT_VERSIONS.RENEWED,
+        data: {
+          insightId: "insight-1",
+          body: "Checkout errors are still twice the usual.",
+          validDays: 3,
+          replay: null,
+          source: { conversationId: "conversation-2", messageId: "message-2" },
+        },
+      });
+
+      expect(applyInsightEvent(applyInsightEvent(INITIAL, teamFiling), renewal)).toMatchObject({
+        audience: "team",
+        ownerUserId: null,
+        turnSource: TURN_SOURCE,
+        renewedAt: FILED_AT + DAY_MS,
+      });
     });
   });
 });
