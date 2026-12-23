@@ -127,8 +127,24 @@ Feature: The daily insights run before a wider rollout
       Then neither is run
 
     @unit
-    Scenario: The check stops at the project's query limit
-      Given a board whose second query is refused by the per-minute limit
+    Scenario: A query that fails with a default value is no broken widget
+      Given a widget query with a parameter, which the check runs with its default value
+      When it fails as it runs
+      Then no card is filed for it, since the widget may always pass another value
+      And one whose own text is wrong, such as an unknown column, still gets its card
+      And a query with no parameters that fails as it runs still gets its card
+
+    @unit
+    Scenario: The check takes nothing from the limit Langy and members share
+      Given a board whose queries the check runs, some of them naming other projects
+      When the run checks the board
+      Then every query counts against the check's own per-minute limit, for the projects it names too
+      And no project's limit for Langy and members is touched, nor the value alert sweep's
+      And the check still runs when those limits are spent
+
+    @unit
+    Scenario: The check stops at its own query limit
+      Given a board whose second query is refused by the check's per-minute limit
       When the run checks the board
       Then no further query is run, and what was found before is filed
 
@@ -142,7 +158,7 @@ Feature: The daily insights run before a wider rollout
     Scenario: A project that stopped sending traces gets one card for the board
       Given a board with eight widgets on a project that took traces before and none in the window
       When the run is carried out
-      Then one card says that no new traces are reaching the project
+      Then one card says that the project has no new traces
       And the run is recorded as filed, and Langy is never called
       And a project that never took a trace gets no such card
       And a board with a widget that names another project gets no such card
@@ -151,7 +167,7 @@ Feature: The daily insights run before a wider rollout
     Scenario: A board that reads other data is not judged by the run's own project
       Given a board whose Data from is not the run's own project, or a Gateway or Governance board with none picked
       When the run checks the board
-      Then no card says that an attribute is missing or that no new traces arrive
+      Then no card says that an attribute is missing or that the project has no new traces
       And a query that fails gets a card only when its own text is what is wrong
       And a board that reads the run's own project alone is checked in full
 

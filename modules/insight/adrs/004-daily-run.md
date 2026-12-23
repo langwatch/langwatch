@@ -496,9 +496,12 @@ nothing. It does not ask when a query failed or was not run, or reads another pr
 board that may read more than the run's own project, by its Data from or its home's default,
 the check files only what is wrong with a query's own text, since its queries run in the run's
 project and that project's data says nothing of the board's. A
-query that could call a judge model, or that takes a value with no default, is not run. The
-check runs one query at a time, stops at the project's per-minute limit, which it shares
-with members, and reads for at most a minute. Each card has a key that starts with
+query that could call a judge model, or that takes a value with no default, is not run. One
+with parameters runs with their defaults, which the widget's code may never pass, so it too
+files only what is wrong with its own text. The check runs one query at a time and reads for
+at most a minute. It counts against its own limit of 30 queries a minute for each project
+(`rateBudget: "insight_board_check"`), apart from the one Langy and members share, and stops
+at the first refusal for it. Each card has a key that starts with
 `board-check:`, which no key of Langy's can. A problem is not filed while its card is open,
 whenever that card was filed, and is filed again by a later run once that card is done or
 expired. A run carried out again files nothing its earlier attempt filed, even when the

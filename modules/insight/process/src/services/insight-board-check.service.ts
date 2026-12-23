@@ -210,8 +210,8 @@ export class InsightBoardCheckService {
   }
 
   /**
-   * One query at a time: the per-minute limit is shared with the project's members, so the
-   * check stops at the first refusal for it and keeps what it found.
+   * One query at a time, on the check's own per-minute limit, so Langy and the members keep
+   * theirs. It stops at the first refusal for it and keeps what it found.
    */
   async #brokenWidgets({
     input,
@@ -311,6 +311,7 @@ export class InsightBoardCheckService {
           sources: query.sources ?? null,
           ...(query.projects ? { projects: query.projects } : {}),
           userId: run.userId,
+          rateBudget: "insight_board_check",
           signal: deadline.signal,
           telemetry: {
             caller: "insight_run",
@@ -322,8 +323,11 @@ export class InsightBoardCheckService {
       return isEmptyResult(result) ? "empty" : "answered";
     } catch (error) {
       const failure = readQueryFailure(error);
-      // It ran in the run's project: on a board that reads elsewhere, that data proves nothing.
-      if (failure.isBroken && (gate.readsOwnProjectOnly || failure.isFromStatementAlone)) {
+      // It ran in the run's project, with default values the widget's own code may never pass:
+      // on a board that reads elsewhere, or with such a value, only the text proves anything.
+      const hasDefaults = Object.keys(defaults.params).length > 0;
+      const isRunProof = gate.readsOwnProjectOnly && !hasDefaults;
+      if (failure.isBroken && (isRunProof || failure.isFromStatementAlone)) {
         return failure.fault;
       }
       const { projectId, runId } = run;

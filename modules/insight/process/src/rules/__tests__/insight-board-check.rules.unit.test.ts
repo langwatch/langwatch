@@ -305,11 +305,13 @@ describe("boardCheckCards", () => {
 
     expect(quiet).toMatchObject({
       key: "board-check:no-traffic",
-      title: "No new traces are reaching this project",
+      title: "This project has no new traces",
       tone: "watch",
       widget: null,
     });
-    expect(quiet?.body).toContain("since the start of 9 October 2026 (UTC)");
+    expect(quiet?.body).toContain(
+      "No trace in this project started on or after 9 October 2026 (UTC)",
+    );
     expect(rest).toHaveLength(1);
     expect(cardsFor({ quietSince, openKeys: new Set(["board-check:no-traffic"]) })).toEqual([]);
   });

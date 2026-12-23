@@ -256,7 +256,7 @@ describe("given a board whose only widget comes back empty, in a project that st
   it("files one card for the board, and nothing more the next day while it is open", async () => {
     const theCard = {
       findingKey: "board-check:no-traffic",
-      title: "No new traces are reaching this project",
+      title: "This project has no new traces",
       board: { id: BOARD.id, widget: null },
     };
 

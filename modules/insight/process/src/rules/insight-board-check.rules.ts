@@ -311,8 +311,8 @@ function noTrafficCard({ since }: { since: number }): BoardCheckCard {
   const day = format(since, "d MMMM yyyy", { timeZone: "UTC" });
   return {
     key: NO_TRAFFIC_KEY,
-    title: "No new traces are reaching this project",
-    body: `LangWatch has received no traces since the start of ${day} (UTC), so this board may have nothing new to show.\n\nIf you expected some, check that your application is running and still sends its traces to LangWatch.`,
+    title: "This project has no new traces",
+    body: `No trace in this project started on or after ${day} (UTC), so this board may have nothing new to show.\n\nIf you expected some, check that your application is running and still sends its traces to LangWatch.`,
     tone: "watch",
     validDays: DEFAULT_INSIGHT_VALID_DAYS,
     widget: null,

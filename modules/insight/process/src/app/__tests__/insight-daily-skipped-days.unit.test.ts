@@ -174,7 +174,7 @@ describe("given a member with analytics:view and a board with widgets", () => {
       const insights = await installed.app.findInsights({ projectId: PROJECT, userId: MEMBER });
 
       expect(insights).toMatchObject([
-        { title: "No new traces are reaching this project", source: null, filedVia: "run" },
+        { title: "This project has no new traces", source: null, filedVia: "run" },
       ]);
       expect(installed.langy.starts).toEqual([]);
       expect((await schedule.settingOf()).lastRun).toMatchObject({

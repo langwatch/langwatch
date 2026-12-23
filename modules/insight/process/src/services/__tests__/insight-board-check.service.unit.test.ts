@@ -344,10 +344,30 @@ describe("how a query is run", () => {
         sources: ["langy"],
         projects: ["project-2"],
         userId: "user-1",
+        rateBudget: "insight_board_check",
         telemetry: { caller: "insight_run", dashboardId: "dashboard-1", widgetId: "one" },
       }),
     ]);
-    expect(ran[0]).not.toHaveProperty("rateBudget");
+  });
+
+  /** @scenario "The check takes nothing from the limit Langy and members share" */
+  it("runs every query of a whole board on its own budget, none on the project's limit", async () => {
+    const { check, ran } = harness({
+      failures: { ...BROKEN_ONE, "SELECT two": new Error("socket hang up") },
+    });
+    const several = [
+      { sql: "SELECT a" },
+      { sql: "SELECT b", projects: ["project-1", "project-2"] },
+    ];
+
+    await check({ widgets: [widget("one"), widget("two"), widget("three", several)] });
+
+    expect(ran.map(({ sql, rateBudget }) => [sql, rateBudget])).toEqual(
+      ["SELECT one", "SELECT two", "SELECT a", "SELECT b"].map((sql) => [
+        sql,
+        "insight_board_check",
+      ]),
+    );
   });
 
   /** @scenario "A query the check cannot or must not run is left alone" */
@@ -362,7 +382,7 @@ describe("how a query is run", () => {
     expect(ran).toEqual([]);
   });
 
-  /** @scenario "The check stops at the project's query limit" */
+  /** @scenario "The check stops at its own query limit" */
   it("stops at the first rate limit and files what it had found", async () => {
     const { check, ran, filed } = harness({
       failures: { ...BROKEN_ONE, "SELECT two": refusal("lwql_rate_limited") },
@@ -379,6 +399,44 @@ describe("how a query is run", () => {
 
     expect(await check({ widgets: [widget("one"), widget("two")] })).toBe(0);
     expect(ran).toHaveLength(2);
+  });
+});
+
+describe("given a query that fails with its parameters' default values", () => {
+  const withDefault = {
+    sql: "SELECT one",
+    parameters: [{ name: "day", type: "string" as const, default: "" }],
+  };
+
+  /** @scenario "A query that fails with a default value is no broken widget" */
+  it("files nothing when it failed as it ran, and goes on", async () => {
+    const { check, ran, filed } = harness({ failures: BROKEN_ONE });
+
+    expect(await check({ widgets: [widget("one", [withDefault]), widget("two")] })).toBe(0);
+    expect(ran).toHaveLength(2);
+    expect(filed).toEqual([]);
+  });
+
+  /** @scenario "A query that fails with a default value is no broken widget" */
+  it("still files when the query's own text is what is wrong", async () => {
+    const { check, filed } = harness({
+      failures: {
+        "SELECT one": new LangWatchQLUnknownIdentifierError({ identifier: "TotalCots" }),
+      },
+    });
+
+    expect(await check({ widgets: [widget("one", [withDefault])] })).toBe(1);
+    expect(filed).toMatchObject([{ findingKey: "board-check:widget:one:unknown-field" }]);
+  });
+
+  /** @scenario "A query that fails with a default value is no broken widget" */
+  it("still files a query with no parameters that failed as it ran", async () => {
+    const { check, filed } = harness({ failures: BROKEN_ONE });
+
+    expect(await check({ widgets: [widget("one", [{ sql: "SELECT one", parameters: [] }])] })).toBe(
+      1,
+    );
+    expect(filed).toMatchObject([{ findingKey: "board-check:widget:one:rejected" }]);
   });
 });
 
