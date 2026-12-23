@@ -277,10 +277,24 @@ func (r *BifrostRouter) buildConverseInput(
 	dropped := paramsDroppedFrom(dispatchCtx)
 	stampParamsDropped(ctx, dropped)
 
+	input, err := converseInputFromChat(ctx, bfReq, model, cred)
+	if err != nil {
+		return nil, nil, err
+	}
+	return input, dropped, nil
+}
+
+// converseInputFromChat maps a normalized chat request to a Converse input.
+func converseInputFromChat(
+	ctx context.Context,
+	bfReq *bfschemas.BifrostChatRequest,
+	model string,
+	cred domain.Credential,
+) (*bedrockruntime.ConverseInput, error) {
 	policy := converseCacheFor(model, bedrockModelID(model, cred))
 	system, messages, err := mapBedrockMessages(ctx, bfReq.Input, policy)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	// The family checks read the id the request is dispatched as, the same
@@ -288,17 +302,16 @@ func (r *BifrostRouter) buildConverseInput(
 	// OpenAI model maps like the model itself.
 	additional, err := mapBedrockAdditionalFields(ctx, bfReq.Params, bedrockModelID(model, cred))
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	input := &bedrockruntime.ConverseInput{
+	return &bedrockruntime.ConverseInput{
 		ModelId:                      aws.String(bedrockModelID(model, cred)),
 		Messages:                     messages,
 		System:                       system,
 		InferenceConfig:              mapBedrockInferenceConfig(bfReq.Params),
 		ToolConfig:                   mapBedrockToolConfig(bfReq.Params, policy),
 		AdditionalModelRequestFields: additional,
-	}
-	return input, dropped, nil
+	}, nil
 }
 
 // mapBedrockAdditionalFields maps the neutral params the Converse API only

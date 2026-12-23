@@ -380,7 +380,7 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	}
 
 	if req.Type == domain.RequestTypeResponses {
-		if responsesNeedTranslation(cred) {
+		if responsesNeedTranslation(cred, model) {
 			return r.dispatchResponsesTranslated(ctx, translatedResponses{req: req, provider: provider, model: model, cred: cred})
 		}
 		return r.dispatchResponses(ctx, req, r.responsesProvider(cred, provider), model, cred)
@@ -809,7 +809,7 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 	}
 
 	if req.Type == domain.RequestTypeResponses {
-		if responsesNeedTranslation(cred) {
+		if responsesNeedTranslation(cred, model) {
 			return r.dispatchResponsesTranslatedStream(ctx, translatedResponses{req: req, provider: provider, model: model, cred: cred})
 		}
 		return r.dispatchResponsesStream(ctx, req, r.responsesProvider(cred, provider), model, cred)

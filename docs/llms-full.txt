@@ -8207,7 +8207,7 @@ Each mint route serves one vendor: `/v1/realtime/client_secrets` needs an OpenAI
 
 ---
 title: POST /v1/responses
-description: OpenAI Responses API through the LangWatch AI Gateway, for OpenAI, Azure OpenAI and codex models.
+description: OpenAI Responses API through the LangWatch AI Gateway, for the models of every chat provider.
 sidebarTitle: Responses
 ---
 
@@ -8259,11 +8259,28 @@ curl https://gateway.langwatch.ai/v1/responses \
 
 | Model resolves to | What the gateway does |
 |---|---|
-| OpenAI, Azure OpenAI | Forwards the body as written. The answer is the provider's own bytes. |
+| OpenAI, Azure OpenAI, xAI | Forwards the body as written. The answer is the provider's own bytes. |
 | A codex model (`openai_codex/` prefix, your ChatGPT subscription) | Builds the request from a fixed parameter table and streams from the codex backend. A non-streaming call is assembled from that stream into one completed response. |
-| Mistral (`mistral/` prefix) | Translates the body to a chat completion and the answer back to a response, streaming or not. `instructions` become the first system message and a `developer` turn becomes `system`. A named `tool_choice` keeps only that tool, and an `auto`, `none` or `required` choice is sent as that mode, in string or object form. `previous_response_id`, `conversation`, `background: true`, `max_tool_calls`, a stored `prompt`, `item_reference` inputs, hosted tools, a hosted or `allowed_tools` `tool_choice` and a named `tool_choice` that matches no tool are refused with `unsupported_parameter`. |
+| Every other chat provider: Gemini, Vertex AI, Anthropic, Bedrock, Mistral, Groq, Cerebras, DeepSeek, Doubleword, a custom provider, and Claude on Azure | Translates the body to the provider's own request and the answer back to a response, streaming or not. See [Translated requests](#translated-requests). |
 
 A codex credential serves `/v1/responses` and, translated, `/v1/messages`. It does not serve `/v1/chat/completions`.
+
+## Translated requests
+
+On a translated request:
+
+- `instructions` become the first system message, and a `developer` turn becomes `system`.
+- Function tools, `tool_choice`, `text.format` and `reasoning.effort` are sent in the provider's own form, where the model supports them.
+- On Mistral, a named `tool_choice` keeps only that tool.
+- An `auto`, `none` or `required` choice is sent as that mode, in string or object form.
+- To continue a conversation, send the earlier `output` items back in `input`, unchanged. A Gemini `call_id` and a Claude reasoning item carry a signature the model checks.
+
+These are refused with `unsupported_parameter`, because the provider keeps no stored state or cannot run them:
+
+- `previous_response_id`, `conversation`, `background: true`, a stored `prompt` and `item_reference` inputs.
+- `max_tool_calls` and hosted tools such as `web_search`.
+- A hosted or `allowed_tools` `tool_choice`, and a named `tool_choice` that matches no tool.
+- `reasoning.effort` on an OpenAI model on Bedrock.
 
 ## Parameters the gateway changes or refuses
 
@@ -8271,13 +8288,13 @@ A codex credential serves `/v1/responses` and, translated, `/v1/messages`. It do
 |---|---|
 | `model` | Resolved through the key's aliases, allowlist and routing policy. Missing: `400 missing_model`. Outside the allowlist: `400 model_not_allowed`. On the codex lane, pinned to the bare model name. |
 | `stream` | Read to choose the streaming path. On the codex lane, pinned on towards the backend; a non-streaming call still gets one JSON body. |
-| `store` | Forwarded on OpenAI and Azure. Pinned off on the codex lane. |
+| `store` | Forwarded on OpenAI, Azure and xAI. Pinned off on the codex lane. Has no effect on a translated request. |
 | `previous_response_id`, `background`, `top_logprobs`, `max_tool_calls` | Refused on the codex lane with `400 unsupported_parameter`: the backend cannot honor them and dropping them would change what the call returns. |
 | `input`, `instructions`, `stream_options`, `include`, `tools`, `tool_choice`, `parallel_tool_calls`, `reasoning`, `text`, `prompt_cache_key` | Forwarded to the codex backend as written. |
 | `max_output_tokens`, `temperature`, `top_p`, `truncation`, `metadata`, `service_tier`, `user`, `safety_identifier`, `prompt_cache_options`, `prompt_cache_retention`, and any other field | Dropped on the codex lane and reported on `X-LangWatch-Params-Dropped`. |
 | `drop_tuning_params` | Consumed by the gateway. `false` turns every codex-lane drop into `400 unsupported_parameter`. |
 
-The full codex table is on [Parameter mapping](/ai-gateway/parameter-mapping#the-codex-lane). On OpenAI and Azure the body is not read beyond `model` and `stream`.
+The full codex table is on [Parameter mapping](/ai-gateway/parameter-mapping#the-codex-lane). On OpenAI, Azure and xAI the body is not read beyond `model` and `stream`.
 
 The `X-LangWatch-End-User-Id`, `X-LangWatch-Metadata` and `Traceparent` request headers work as on [Chat Completions](/ai-gateway/api/chat-completions#request-headers-the-gateway-reads).
 
@@ -8287,7 +8304,7 @@ The same set as [Chat Completions](/ai-gateway/api/chat-completions#response-hea
 
 ## Streaming
 
-Set `"stream": true`. On OpenAI and Azure the response is `text/event-stream` with one `data:` frame per Responses event and a `data: [DONE]` trailer:
+Set `"stream": true`. Outside the codex lane the response is `text/event-stream` with one `data:` frame per Responses event and a `data: [DONE]` trailer:
 
 ```text
 data: {"type":"response.created","response":{"id":"resp_abc123","status":"in_progress"}}
@@ -8309,7 +8326,7 @@ On the codex lane the backend's own SSE frames reach the client as sent, with no
 | `model_not_allowed` | 400 | The model is outside the key's allowlist, or the key's routing policy or provider access leaves its provider out of the chain. |
 | `policy_violation` | 403 | A policy rule blocks the resolved model, or the model is not in a policy allow-only list. |
 | `model_provider_not_bound` | 400 | The model names a provider the key holds no credential for. |
-| `unsupported_parameter` | 400 | A refused codex-lane parameter, or a drop refused by `drop_tuning_params: false`. |
+| `unsupported_parameter` | 400 | A refused codex-lane parameter, a field a [translated request](#translated-requests) cannot carry, or a drop refused by `drop_tuning_params: false`. |
 | `codex_session_expired` | 401 | The codex credential's sign-in expired. Sign in with OpenAI again on the model provider. |
 
 A provider's own error is forwarded with its status and body, under `X-LangWatch-Provider`. The full table is on [Errors](/ai-gateway/api/errors).
@@ -13230,6 +13247,7 @@ An OpenAI SDK call to `/v1/chat/completions` with an Anthropic model also works:
 | --------------------------- | ------------------------------------------------------------------------------ |
 | `POST /v1/messages`         | Yes, forwarded as is                                                           |
 | `POST /v1/chat/completions` | Yes, translated to Messages                                                    |
+| `POST /v1/responses`        | Yes, translated to Messages                                                    |
 | `POST /v1/embeddings`       | No. Anthropic has no embeddings API; the gateway returns Anthropic's rejection |
 | `GET /v1/models`            | Yes, from the Anthropic catalog                                                |
 
@@ -13384,6 +13402,7 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
 | `POST /v1/chat/completions`                            | Yes                                                                                              |
 | `POST /v1/messages`                                    | Yes, translated                                                                                  |
+| `POST /v1/responses`                                   | Yes, translated                                                                                  |
 | `POST /v1/embeddings`                                  | Yes, for Bedrock embedding models                                                                |
 | `POST /v1/images/generations`, `POST /v1/images/edits` | No. Bedrock answers `400` with "The provided model identifier is invalid." for every image model |
 | `GET /v1/models`                                       | Yes, the ids under Custom Models                                                                 |
@@ -13438,6 +13457,7 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
 |---|---|
 | `POST /v1/chat/completions` | Yes |
 | `POST /v1/messages` | Yes, translated |
+| `POST /v1/responses` | Yes, translated |
 | `GET /v1/models` | Yes, from the Cerebras catalog |
 
 ---
@@ -13504,6 +13524,7 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `POST /v1/chat/completions`                            | Yes                                                                                                                                                          |
 | `POST /v1/messages`                                    | Yes, translated                                                                                                                                              |
+| `POST /v1/responses`                                   | Yes, translated                                                                                                                                              |
 | `POST /v1/embeddings`                                  | Yes, when the endpoint serves it                                                                                                                             |
 | `POST /v1/images/generations`, `POST /v1/images/edits` | No, rejected with HTTP 400. Image traffic needs a direct OpenAI, Azure OpenAI, Gemini, Vertex AI or Bedrock credential. See [Images](/ai-gateway/api/images) |
 | `GET /v1/models`                                       | Yes, the names under Custom Models                                                                                                                           |
@@ -13558,6 +13579,7 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
 |---|---|
 | `POST /v1/chat/completions` | Yes |
 | `POST /v1/messages` | Yes, translated |
+| `POST /v1/responses` | Yes, translated |
 | `POST /v1/images/generations`, `POST /v1/images/edits` | No, rejected with HTTP 400. Image traffic needs a direct OpenAI, Azure OpenAI, Gemini, Vertex AI or Bedrock credential. See [Images](/ai-gateway/api/images) |
 | `GET /v1/models` | Yes, from the DeepSeek catalog |
 
@@ -13609,6 +13631,7 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
 |---|---|
 | `POST /v1/chat/completions` | Yes |
 | `POST /v1/messages` | Yes, translated |
+| `POST /v1/responses` | Yes, translated |
 | `POST /v1/embeddings` | Yes, with a Doubleword embeddings model such as `doubleword/Qwen/Qwen3-Embedding-8B` |
 | `POST /v1/images/generations`, `POST /v1/images/edits` | No, rejected with HTTP 400. Image traffic needs a direct OpenAI, Azure OpenAI, Gemini, Vertex AI or Bedrock credential. See [Images](/ai-gateway/api/images) |
 | `GET /v1/models` | Yes, from the Doubleword catalog |
@@ -13836,6 +13859,7 @@ print(response.text)
 | ------------------------------------------------------ | -------------------------------------------------------- |
 | `POST /v1/chat/completions`                            | Yes                                                      |
 | `POST /v1/messages`                                    | Yes, translated                                          |
+| `POST /v1/responses`                                   | Yes, translated                                          |
 | `POST /v1/embeddings`                                  | Yes                                                      |
 | `POST /v1/images/generations`, `POST /v1/images/edits` | Yes, non-streaming. See [Images](/ai-gateway/api/images) |
 | `/v1beta/*`                                            | Yes, forwarded to the Gemini API                         |
@@ -13887,6 +13911,7 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
 |---|---|
 | `POST /v1/chat/completions` | Yes |
 | `POST /v1/messages` | Yes, translated |
+| `POST /v1/responses` | Yes, translated |
 | `GET /v1/models` | Yes, from the Groq catalog |
 
 ---
@@ -14090,21 +14115,21 @@ Model names are `provider/model`. The provider segment is the id in the first co
 | Provider                                                                   | Id             | Credential                                    | Endpoints served                                                                       |
 | -------------------------------------------------------------------------- | -------------- | --------------------------------------------- | -------------------------------------------------------------------------------------- |
 | [OpenAI](/ai-gateway/providers/openai)                                     | `openai`       | API key, optional base URL                    | Chat, Responses, Messages, embeddings, images, speech, transcription, realtime, models |
-| [Anthropic](/ai-gateway/providers/anthropic)                               | `anthropic`    | API key, optional base URL                    | Messages, Chat, models                                                                 |
+| [Anthropic](/ai-gateway/providers/anthropic)                               | `anthropic`    | API key, optional base URL                    | Messages, Chat, Responses, models                                                      |
 | [Azure OpenAI](/ai-gateway/providers/azure-openai)                         | `azure`        | API key, endpoint, API version                | Chat, Responses, Messages, embeddings, models                                          |
-| [AWS Bedrock](/ai-gateway/providers/bedrock)                               | `bedrock`      | Access key id, secret access key, region      | Chat, Messages, embeddings, models                                                     |
-| [Google Vertex AI](/ai-gateway/providers/vertex)                           | `vertex`       | Service account JSON, project, location       | Chat, Messages, embeddings, images, Gemini native, models                              |
-| [Google Gemini](/ai-gateway/providers/gemini)                              | `gemini`       | API key, optional project and location        | Chat, Messages, embeddings, images, Gemini native, models                              |
-| [xAI](/ai-gateway/providers/xai)                                           | `xai`          | API key                                       | Chat, Messages, models                                                                 |
-| [Groq](/ai-gateway/providers/groq)                                         | `groq`         | API key                                       | Chat, Messages, models                                                                 |
-| [Cerebras](/ai-gateway/providers/cerebras)                                 | `cerebras`     | API key                                       | Chat, Messages, models                                                                 |
-| [Mistral](/ai-gateway/providers/mistral)                                   | `mistral`      | API key, optional base URL                    | Chat, Messages, models                                                                 |
-| [DeepSeek](/ai-gateway/providers/deepseek)                                 | `deepseek`     | API key                                       | Chat, Messages, models                                                                 |
-| [Doubleword](/ai-gateway/providers/doubleword)                             | `doubleword`   | API key                                       | Chat, Messages, embeddings, models                                                     |
+| [AWS Bedrock](/ai-gateway/providers/bedrock)                               | `bedrock`      | Access key id, secret access key, region      | Chat, Responses, Messages, embeddings, models                                          |
+| [Google Vertex AI](/ai-gateway/providers/vertex)                           | `vertex`       | Service account JSON, project, location       | Chat, Responses, Messages, embeddings, images, Gemini native, models                   |
+| [Google Gemini](/ai-gateway/providers/gemini)                              | `gemini`       | API key, optional project and location        | Chat, Responses, Messages, embeddings, images, Gemini native, models                   |
+| [xAI](/ai-gateway/providers/xai)                                           | `xai`          | API key                                       | Chat, Responses, Messages, models                                                      |
+| [Groq](/ai-gateway/providers/groq)                                         | `groq`         | API key                                       | Chat, Responses, Messages, models                                                      |
+| [Cerebras](/ai-gateway/providers/cerebras)                                 | `cerebras`     | API key                                       | Chat, Responses, Messages, models                                                      |
+| [Mistral](/ai-gateway/providers/mistral)                                   | `mistral`      | API key, optional base URL                    | Chat, Responses, Messages, models                                                      |
+| [DeepSeek](/ai-gateway/providers/deepseek)                                 | `deepseek`     | API key                                       | Chat, Responses, Messages, models                                                      |
+| [Doubleword](/ai-gateway/providers/doubleword)                             | `doubleword`   | API key                                       | Chat, Responses, Messages, embeddings, models                                          |
 | [Voyage AI](/ai-gateway/providers/voyage)                                  | `voyage`       | API key                                       | Embeddings only                                                                        |
 | [ElevenLabs](/ai-gateway/providers/elevenlabs)                             | `elevenlabs`   | API key, optional base URL and webhook secret | Speech, transcription, ElevenLabs native                                               |
 | [OpenAI account](/ai-gateway/providers/openai-account)                     | `openai_codex` | Sign in with a ChatGPT account                | Responses, Messages                                                                    |
-| [Custom OpenAI-compatible](/ai-gateway/providers/custom-openai-compatible) | `custom`       | Base URL, optional API key                    | Chat, Messages, embeddings                                                             |
+| [Custom OpenAI-compatible](/ai-gateway/providers/custom-openai-compatible) | `custom`       | Base URL, optional API key                    | Chat, Responses, Messages, embeddings                                                  |
 
 The provider ids `azure_openai`, `aws_bedrock`, `vertex_ai`, `google_vertex` and `google_gemini` are accepted as aliases of `azure`, `bedrock`, `vertex` and `gemini`.
 
@@ -14113,7 +14138,7 @@ The provider ids `azure_openai`, `aws_bedrock`, `vertex_ai`, `google_vertex` and
 | Family                | Route                                                           | Note                                                                                                                                                       |
 | --------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Chat                  | `POST /v1/chat/completions`                                     | OpenAI wire format. The gateway translates for providers with another native format.                                                                       |
-| Responses             | `POST /v1/responses`                                            | OpenAI Responses API. OpenAI, Azure OpenAI and the OpenAI account provider.                                                                                |
+| Responses             | `POST /v1/responses`                                            | OpenAI Responses API. Forwarded as is to OpenAI, Azure OpenAI and xAI, translated for the others.                                                          |
 | Messages              | `POST /v1/messages`                                             | Anthropic wire format. Forwarded as is to Anthropic, translated for the others.                                                                            |
 | Embeddings            | `POST /v1/embeddings`                                           | OpenAI wire format.                                                                                                                                        |
 | Speech, transcription | `POST /v1/audio/speech`, `POST /v1/audio/transcriptions`        | OpenAI and ElevenLabs.                                                                                                                                     |
@@ -14186,6 +14211,7 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
 | `POST /v1/chat/completions`                            | Yes                                                                                      |
 | `POST /v1/messages`                                    | Yes, translated                                                                          |
+| `POST /v1/responses`                                   | Yes, translated                                                                          |
 | `POST /v1/embeddings`                                  | Yes                                                                                      |
 | `POST /v1/images/generations`, `POST /v1/images/edits` | Yes, non-streaming. See [Images](/ai-gateway/api/images)                                 |
 | `/v1beta/*`                                            | Yes, the Google GenAI SDKs. See [Gemini](/ai-gateway/providers/gemini#google-genai-sdks) |
@@ -14283,6 +14309,7 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
 |---|---|
 | `POST /v1/chat/completions` | Yes |
 | `POST /v1/messages` | Yes, translated |
+| `POST /v1/responses` | Yes |
 | `GET /v1/models` | Yes, from the xAI catalog |
 
 ---

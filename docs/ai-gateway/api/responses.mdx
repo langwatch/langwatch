@@ -1,6 +1,6 @@
 ---
 title: POST /v1/responses
-description: OpenAI Responses API through the LangWatch AI Gateway, for OpenAI, Azure OpenAI and codex models.
+description: OpenAI Responses API through the LangWatch AI Gateway, for the models of every chat provider.
 sidebarTitle: Responses
 ---
 
@@ -52,11 +52,28 @@ curl https://gateway.langwatch.ai/v1/responses \
 
 | Model resolves to | What the gateway does |
 |---|---|
-| OpenAI, Azure OpenAI | Forwards the body as written. The answer is the provider's own bytes. |
+| OpenAI, Azure OpenAI, xAI | Forwards the body as written. The answer is the provider's own bytes. |
 | A codex model (`openai_codex/` prefix, your ChatGPT subscription) | Builds the request from a fixed parameter table and streams from the codex backend. A non-streaming call is assembled from that stream into one completed response. |
-| Mistral (`mistral/` prefix) | Translates the body to a chat completion and the answer back to a response, streaming or not. `instructions` become the first system message and a `developer` turn becomes `system`. A named `tool_choice` keeps only that tool, and an `auto`, `none` or `required` choice is sent as that mode, in string or object form. `previous_response_id`, `conversation`, `background: true`, `max_tool_calls`, a stored `prompt`, `item_reference` inputs, hosted tools, a hosted or `allowed_tools` `tool_choice` and a named `tool_choice` that matches no tool are refused with `unsupported_parameter`. |
+| Every other chat provider: Gemini, Vertex AI, Anthropic, Bedrock, Mistral, Groq, Cerebras, DeepSeek, Doubleword, a custom provider, and Claude on Azure | Translates the body to the provider's own request and the answer back to a response, streaming or not. See [Translated requests](#translated-requests). |
 
 A codex credential serves `/v1/responses` and, translated, `/v1/messages`. It does not serve `/v1/chat/completions`.
+
+## Translated requests
+
+On a translated request:
+
+- `instructions` become the first system message, and a `developer` turn becomes `system`.
+- Function tools, `tool_choice`, `text.format` and `reasoning.effort` are sent in the provider's own form, where the model supports them.
+- On Mistral, a named `tool_choice` keeps only that tool.
+- An `auto`, `none` or `required` choice is sent as that mode, in string or object form.
+- To continue a conversation, send the earlier `output` items back in `input`, unchanged. A Gemini `call_id` and a Claude reasoning item carry a signature the model checks.
+
+These are refused with `unsupported_parameter`, because the provider keeps no stored state or cannot run them:
+
+- `previous_response_id`, `conversation`, `background: true`, a stored `prompt` and `item_reference` inputs.
+- `max_tool_calls` and hosted tools such as `web_search`.
+- A hosted or `allowed_tools` `tool_choice`, and a named `tool_choice` that matches no tool.
+- `reasoning.effort` on an OpenAI model on Bedrock.
 
 ## Parameters the gateway changes or refuses
 
@@ -64,13 +81,13 @@ A codex credential serves `/v1/responses` and, translated, `/v1/messages`. It do
 |---|---|
 | `model` | Resolved through the key's aliases, allowlist and routing policy. Missing: `400 missing_model`. Outside the allowlist: `400 model_not_allowed`. On the codex lane, pinned to the bare model name. |
 | `stream` | Read to choose the streaming path. On the codex lane, pinned on towards the backend; a non-streaming call still gets one JSON body. |
-| `store` | Forwarded on OpenAI and Azure. Pinned off on the codex lane. |
+| `store` | Forwarded on OpenAI, Azure and xAI. Pinned off on the codex lane. Has no effect on a translated request. |
 | `previous_response_id`, `background`, `top_logprobs`, `max_tool_calls` | Refused on the codex lane with `400 unsupported_parameter`: the backend cannot honor them and dropping them would change what the call returns. |
 | `input`, `instructions`, `stream_options`, `include`, `tools`, `tool_choice`, `parallel_tool_calls`, `reasoning`, `text`, `prompt_cache_key` | Forwarded to the codex backend as written. |
 | `max_output_tokens`, `temperature`, `top_p`, `truncation`, `metadata`, `service_tier`, `user`, `safety_identifier`, `prompt_cache_options`, `prompt_cache_retention`, and any other field | Dropped on the codex lane and reported on `X-LangWatch-Params-Dropped`. |
 | `drop_tuning_params` | Consumed by the gateway. `false` turns every codex-lane drop into `400 unsupported_parameter`. |
 
-The full codex table is on [Parameter mapping](/ai-gateway/parameter-mapping#the-codex-lane). On OpenAI and Azure the body is not read beyond `model` and `stream`.
+The full codex table is on [Parameter mapping](/ai-gateway/parameter-mapping#the-codex-lane). On OpenAI, Azure and xAI the body is not read beyond `model` and `stream`.
 
 The `X-LangWatch-End-User-Id`, `X-LangWatch-Metadata` and `Traceparent` request headers work as on [Chat Completions](/ai-gateway/api/chat-completions#request-headers-the-gateway-reads).
 
@@ -80,7 +97,7 @@ The same set as [Chat Completions](/ai-gateway/api/chat-completions#response-hea
 
 ## Streaming
 
-Set `"stream": true`. On OpenAI and Azure the response is `text/event-stream` with one `data:` frame per Responses event and a `data: [DONE]` trailer:
+Set `"stream": true`. Outside the codex lane the response is `text/event-stream` with one `data:` frame per Responses event and a `data: [DONE]` trailer:
 
 ```text
 data: {"type":"response.created","response":{"id":"resp_abc123","status":"in_progress"}}
@@ -102,7 +119,7 @@ On the codex lane the backend's own SSE frames reach the client as sent, with no
 | `model_not_allowed` | 400 | The model is outside the key's allowlist, or the key's routing policy or provider access leaves its provider out of the chain. |
 | `policy_violation` | 403 | A policy rule blocks the resolved model, or the model is not in a policy allow-only list. |
 | `model_provider_not_bound` | 400 | The model names a provider the key holds no credential for. |
-| `unsupported_parameter` | 400 | A refused codex-lane parameter, or a drop refused by `drop_tuning_params: false`. |
+| `unsupported_parameter` | 400 | A refused codex-lane parameter, a field a [translated request](#translated-requests) cannot carry, or a drop refused by `drop_tuning_params: false`. |
 | `codex_session_expired` | 401 | The codex credential's sign-in expired. Sign in with OpenAI again on the model provider. |
 
 A provider's own error is forwarded with its status and body, under `X-LangWatch-Provider`. The full table is on [Errors](/ai-gateway/api/errors).
