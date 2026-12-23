@@ -135,4 +135,3 @@ job's own clock would add a pipeline; the batch clock already ticks once a minut
 - Specs: `modules/evaluation/specs/online-evaluation-backfill.feature`,
   `modules/monitor/specs/online-evaluation-backfill-screens.feature`,
   `modules/trace/specs/trace-candidates.feature`
-- Plan row 7.2 of the online evaluations plan
