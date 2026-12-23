@@ -53,7 +53,7 @@ import { MonitorEvaluatorInputsService } from "./monitor-evaluator-inputs.servic
 import type { MonitorLifecycleFactsService } from "./monitor-lifecycle-facts.service.ts";
 
 type MonitorUpdateWrite = MonitorUpdateInput &
-  Pick<Parameters<MonitorRepository["update"]>[0], "matchPlan" | "cappedUntil" | "systemCreated">;
+  Omit<Parameters<MonitorRepository["update"]>[0], keyof MonitorUpdateInput>;
 
 type MonitorServiceOptions = {
   repository: MonitorRepository;
@@ -275,15 +275,14 @@ export class MonitorService {
     matchPlan,
     cappedUntil,
     systemCreated,
+    evaluatorSince,
     ...input
   }: MonitorUpdateWrite): Promise<Monitor> {
     const parsed = monitorUpdateInputSchema.parse(input);
-    if (parsed.evaluatorId === null) throw new MonitorEvaluatorRequiredError();
-    if (parsed.evaluatorId !== undefined) {
-      await this.options.evaluators.getById({
-        id: parsed.evaluatorId,
-        projectId: parsed.projectId,
-      });
+    const { evaluatorId, projectId } = parsed;
+    if (evaluatorId === null) throw new MonitorEvaluatorRequiredError();
+    if (evaluatorId !== undefined) {
+      await this.options.evaluators.getById({ id: evaluatorId, projectId });
     }
     await MonitorEvaluatorInputsService.create(this.options).assertMapped(parsed);
 
@@ -293,6 +292,7 @@ export class MonitorService {
       ...(matchPlan === undefined ? {} : { matchPlan }),
       ...(cappedUntil === undefined ? {} : { cappedUntil }),
       ...(systemCreated === undefined ? {} : { systemCreated }),
+      ...(evaluatorSince === undefined ? {} : { evaluatorSince }),
       mappings: monitorMappingsInputSchema.parse(parsed.mappings),
     });
   }

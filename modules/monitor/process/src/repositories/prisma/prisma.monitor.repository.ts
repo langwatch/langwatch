@@ -32,6 +32,7 @@ import { type Instant, toDate } from "@langwatch/time";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
+import { markColumnsOf } from "../../rules/monitor-write-marks.rules.ts";
 import type { MonitorRepository } from "../monitor.repository.ts";
 
 /** A write that named a row this project does not hold, said by name. */
@@ -434,6 +435,7 @@ export class PrismaMonitorRepository
       matchPlan?: MonitorMatchPlan | null;
       cappedUntil?: null;
       systemCreated?: false;
+      evaluatorSince?: Instant;
     },
   ): Promise<Monitor> {
     const row = await whenPresent(input.id, () =>
@@ -457,7 +459,7 @@ export class PrismaMonitorRepository
             : {}),
           ...(input.evaluatorLabel !== undefined ? { evaluatorLabel: input.evaluatorLabel } : {}),
           ...(input.actorId !== undefined ? { updatedById: input.actorId } : {}),
-          ...(input.systemCreated === false ? { systemCreated: false } : {}),
+          ...markColumnsOf(input),
           ...queryColumns(input),
         },
       }),

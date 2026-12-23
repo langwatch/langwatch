@@ -34,6 +34,7 @@ import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
+import { markColumnsOf } from "../../rules/monitor-write-marks.rules.ts";
 import type { MonitorRepository } from "../monitor.repository.ts";
 
 /** Switching a monitor on or off by hand replaces a pause it recorded itself. */
@@ -284,6 +285,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       ...NOT_AUTO_PAUSED,
       systemCreated: false,
       batchStartsAt: null,
+      evaluatorSince: null,
       updatedById: input.createdById ?? null,
       createdAt: now,
       updatedAt: now,
@@ -310,6 +312,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       matchPlan?: MonitorMatchPlan | null;
       cappedUntil?: null;
       systemCreated?: false;
+      evaluatorSince?: Instant;
     },
   ): Promise<Monitor> {
     const row = this.#require(input);
@@ -340,7 +343,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
         : { threadIdleTimeout: input.threadIdleTimeout }),
       ...(input.evaluatorLabel === undefined ? {} : { evaluatorLabel: input.evaluatorLabel }),
       ...(input.actorId === undefined ? {} : { updatedById: input.actorId }),
-      ...(input.systemCreated === false ? { systemCreated: false } : {}),
+      ...markColumnsOf(input),
       ...(input.query === undefined ? {} : { query: input.query }),
       ...(input.endRule === undefined ? {} : { endRule: input.endRule }),
       ...(input.schedule === undefined ? {} : { schedule: input.schedule }),

@@ -786,6 +786,7 @@ export interface LwqlPrismaRows {
     readonly matchPlan: "Json?";
     readonly systemCreated: "Boolean";
     readonly batchStartsAt: "DateTime?";
+    readonly evaluatorSince: "DateTime?";
   };
   readonly OnlineEvaluationBatchWindow: {
     readonly id: "String";

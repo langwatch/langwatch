@@ -75,6 +75,8 @@ export interface MonitorRepository {
       cappedUntil?: null;
       /** False clears the system-created mark, when the write repurposed the evaluation. */
       systemCreated?: false;
+      /** When the write moved the monitor to another evaluator. */
+      evaluatorSince?: Instant;
     },
   ): Promise<Monitor>;
   delete(input: { id: string; projectId: string }): Promise<void>;
