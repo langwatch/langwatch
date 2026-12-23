@@ -71,7 +71,7 @@ export type EngineBadge = { kind: EngineBadgeKind; name: string; palette: string
 
 /** One engine's badge, as every screen names and colours it. */
 export function engineBadgeOfKind(kind: EvaluatorEngineKind): EngineBadge {
-  return { name: ENGINE_NAMES[kind], palette: ENGINE_PALETTES[kind] };
+  return { kind, name: ENGINE_NAMES[kind], palette: ENGINE_PALETTES[kind] };
 }
 
 /** Topic clustering runs the specialised engine but reads as its own kind (ADR-262). */
@@ -109,8 +109,7 @@ export function engineBadgeOf({
   if (read.engine.kind === "specialised" && read.engine.evaluatorType === PII_DETECTION_EVALUATOR) {
     return PII_DETECTION_BADGE;
   }
-  const kind = engineRunsCode(read.engine) ? "code" : read.engine.kind;
-  return { kind, name: ENGINE_NAMES[kind], palette: ENGINE_PALETTES[kind] };
+  return engineBadgeOfKind(engineRunsCode(read.engine) ? "code" : read.engine.kind);
 }
 
 /** The models an evaluation's evaluator calls, which its own settings name at run time. */

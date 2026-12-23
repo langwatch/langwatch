@@ -167,7 +167,7 @@ export function markedPartsOf({ text, search }: { text: string; search: string }
 export function engineChipOf(judge: EvaluatorTemplateJudge): EngineBadge {
   const label = ENGINE_CHOICES.find((choice) => choice.kind === judge.engine)?.label;
   const badge = engineBadgeOfKind(judge.engine);
-  return { name: label ?? badge.name, palette: badge.palette };
+  return { ...badge, name: label ?? badge.name };
 }
 
 /** How a new online evaluation starts, as the page's tabs name it. */
@@ -182,9 +182,9 @@ export function galleryTabOf(value: string | undefined): GalleryTab {
 export function savedEngineChipOf(judge: JudgeDraft): EngineBadge {
   const kind = judge.engine ?? "llm_judge";
   const label = ENGINE_CHOICES.find((choice) => choice.kind === kind)?.label ?? "Evaluator";
-  if (kind === "pii") return { name: label, palette: "pink" };
-  if (kind === "topics") return { name: label, palette: "cyan" };
-  return { name: label, palette: engineBadgeOfKind(kind).palette };
+  if (kind === "pii") return { kind, name: label, palette: "pink" };
+  if (kind === "topics") return { kind, name: label, palette: "cyan" };
+  return { ...engineBadgeOfKind(kind), name: label };
 }
 
 /** What a saved evaluator card says about where it runs. */

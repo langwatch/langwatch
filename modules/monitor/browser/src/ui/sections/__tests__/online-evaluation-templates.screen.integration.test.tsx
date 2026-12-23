@@ -607,7 +607,7 @@ describe("given a member who does not find the evaluation in the templates", () 
     );
 
     expect(await screen.findByTestId("template-origin")).toHaveTextContent("Proposed by Langy");
-    expect(screen.getByTestId("evaluation-name")).toHaveValue("Made up opening hours");
+    expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Made up opening hours");
     expect(store.writes).toHaveLength(1);
 
     await user().click(screen.getByTestId("save-evaluation"));
@@ -757,6 +757,7 @@ describe("given a project with a saved evaluator", () => {
     expect(await screen.findByTestId("template-origin")).toHaveTextContent(
       "Reuses evaluator: Polite replies",
     );
+    await user().click(screen.getByTestId("edit-evaluation-name"));
     await user().clear(screen.getByTestId("evaluation-name"));
     await user().type(screen.getByTestId("evaluation-name"), "Polite on sales");
     await user().click(screen.getByTestId("save-evaluation"));
