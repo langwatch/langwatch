@@ -129,6 +129,18 @@ describe("given a shadow sampler over the enforcing reader", () => {
         "a grouped read",
         "SELECT TraceId FROM trace_summaries WHERE TenantId = {tenantId:String} GROUP BY TraceId",
       ],
+      [
+        "a spread",
+        "SELECT stddevPop(TotalCost) AS s FROM trace_summaries WHERE TenantId = {tenantId:String}",
+      ],
+      [
+        "a skew",
+        "SELECT skewPop(TotalCost) AS k FROM trace_summaries WHERE TenantId = {tenantId:String}",
+      ],
+      [
+        "a conditional variance",
+        "SELECT varSampIf(TotalCost, TotalCost > 0) AS v FROM trace_summaries WHERE TenantId = {tenantId:String}",
+      ],
     ])("re-runs nothing for %s and reports it as not comparable", async (_, sql) => {
       const enforcing = answering(async () => [{ enforced: 3 }]);
       const { client, divergences, notComparable, settle } = sampled({ rate: 1, enforcing });
@@ -139,6 +151,39 @@ describe("given a shadow sampler over the enforcing reader", () => {
       expect(enforcing.sent).toEqual([]);
       expect(divergences).toEqual([]);
       expect(notComparable).toEqual([{ table: "trace_summaries" }]);
+    });
+  });
+
+  describe("when a reporter throws", () => {
+    /** @scenario "The shadow sampler is off by default and never touches the read it samples" */
+    it("leaves the sampled read and its settlement unaffected", async () => {
+      const broken = () => {
+        throw new Error("metrics down");
+      };
+      const sampler = (driver: QueryDriver) =>
+        new ShadowSampler({
+          driver,
+          rate: 1,
+          random: () => 0.5,
+          onDivergence: broken,
+          onFailure: broken,
+          onNotComparable: broken,
+        });
+      const aggregate = { ...TENANT_READ, sql: "SELECT count() FROM trace_summaries" };
+
+      expect(sampler(answering(async () => [])).observe({ request: aggregate, returned: 1 })).toBe(
+        undefined,
+      );
+      const diverging = answering(async () => [{ enforced: 1 }]);
+      await expect(
+        sampler(diverging).observe({ request: TENANT_READ, returned: 3 }),
+      ).resolves.toBeUndefined();
+      const failing = answering(async () => {
+        throw new Error("refused");
+      });
+      await expect(
+        sampler(failing).observe({ request: TENANT_READ, returned: 3 }),
+      ).resolves.toBeUndefined();
     });
   });
 

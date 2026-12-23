@@ -160,7 +160,7 @@ Feature: The ClickHouse client sends reads as the app reader and everything else
   @unit
   Scenario: A sampled aggregate read is counted as not comparable, never as agreeing
     Given a client holding the app reader and a shadow sampler over the enforcing reader
-    When a sampled reader read carries an aggregate function or a GROUP BY
+    When a sampled reader read carries an aggregate function, a spread or variance included, or a GROUP BY
     Then nothing is re-run, because a row count cannot show the rows its answer was computed from
     And it is reported as not comparable with the table, and "clickhouse_shadow_not_comparable_total" counts it
 
@@ -170,6 +170,7 @@ Feature: The ClickHouse client sends reads as the app reader and everything else
     When the client reads
     Then nothing is re-run
     And a re-run that fails is reported by table while the sampled read still answers its rows
+    And a reporter that throws leaves the sampled read and the re-run's settlement unaffected
 
   @unit
   Scenario: A shadow sample rate outside 0 to 1 is refused at construction

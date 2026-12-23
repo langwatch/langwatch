@@ -31,7 +31,7 @@ const UNNAMED_TABLE = "unknown";
 
 /** A GROUP BY or an aggregate call anywhere, subqueries included: wider than needed, never less. */
 const AGGREGATE_READ =
-  /\bGROUP\s+BY\b|\b(?:(?:count|sum|avg|min|max)\w*|uniq\w*|any\w*|argM(?:in|ax)\w*|group[A-Z]\w*|quantile\w*|median\w*|topK\w*)\s*\(/i;
+  /\bGROUP\s+BY\b|\b(?:(?:count|sum|avg|min|max)\w*|uniq\w*|any\w*|argM(?:in|ax)\w*|group[A-Z]\w*|quantile\w*|median\w*|topK\w*|stddev\w*|var\w*|covar\w*|corr\w*|entropy\w*|skew\w*|kurt\w*|histogram\w*)\s*\(/i;
 
 export class ShadowSampler {
   private readonly driver: QueryDriver;
@@ -72,7 +72,7 @@ export class ShadowSampler {
   }): Promise<void> | undefined {
     if (this.running || this.random() >= this.rate) return undefined;
     if (AGGREGATE_READ.test(request.sql)) {
-      this.onNotComparable({ table: request.table ?? UNNAMED_TABLE });
+      quietly(() => this.onNotComparable({ table: request.table ?? UNNAMED_TABLE }));
       return undefined;
     }
     this.running = true;
@@ -98,11 +98,20 @@ export class ShadowSampler {
       const enforced = Number(rows[0]?.enforced ?? 0);
       if (enforced !== returned) {
         const direction = enforced < returned ? "hidden" : "grown";
-        this.onDivergence({ table, returned, enforced, direction });
+        quietly(() => this.onDivergence({ table, returned, enforced, direction }));
       }
     } catch (error) {
-      this.onFailure({ table, error });
+      quietly(() => this.onFailure({ table, error }));
     }
+  }
+}
+
+/** A report the sampler makes must never fail the read it sampled, nor reject unhandled. */
+function quietly(report: () => void): void {
+  try {
+    report();
+  } catch {
+    // The reporter's own failure is not the read's: dropped.
   }
 }
 
