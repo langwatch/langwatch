@@ -42,6 +42,11 @@
       "seed": "unplanned",
       "note": "The step only triggers the upgrade. The LangWatchQL reconciler replaces the evaluators view with its two template columns."
     },
+    "analytics:reprovision-lwql-conversations-origin": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler replaces the view and its floored twin."
+    },
     "analytics:reprovision-lwql-batch-evaluation-nullable-results": {
       "status": "pending",
       "seed": "unplanned",
@@ -153,6 +158,11 @@
       "seed": "unplanned",
       "note": "needs Evaluator rows without EvaluatorVersion rows, as the previous release wrote them"
     },
+    "evaluator:move-to-engines": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs langevals evaluators of every type with no stored engine, as the previous release wrote them; apps/worker worker-online-evaluations-move.integration.test.ts runs it over memory stores meanwhile"
+    },
     "evaluator:pin-workflow-versions": {
       "status": "pending",
       "seed": "unplanned",
@@ -189,6 +199,11 @@
       "seed": "tenancy-sql:sso",
       "cells": ["C2"],
       "note": "was identity-sso-domain-ownership-backfill"
+    },
+    "monitor:move-to-queries": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs online evaluations with empty, non-empty and conversation-level preconditions and no query, as the previous release wrote them; apps/worker worker-online-evaluations-move.integration.test.ts runs it over memory stores meanwhile"
     },
     "ops:copy-identity-authz-migration-state": {
       "status": "pending",

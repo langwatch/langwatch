@@ -2361,6 +2361,7 @@ model Monitor {
   matchPlan         Json? // Derived from query, level and endRule on every write
   systemCreated     Boolean                 @default(false) // Made by the system, not a member; its results are not billed (ADR-266)
   batchStartsAt     DateTime? // Where a batch-level evaluation's first window starts; the clock catches up from it (ADR-266)
+  preconditionsAfterQuery Boolean @default(false) // A query match still answers to the preconditions (ADR-274); false keeps ADR-239
 
   @@unique([projectId, slug])
   @@index([projectId])
@@ -2796,6 +2797,11 @@ model InsightProjection {
   /// and files no twin. NULL for an insight saved from a chat and on a row folded before
   /// the column existed.
   findingKey               String?
+  /// Up to three `{ id, label, prompt }` a run proposed, the primary first. NULL on a row
+  /// folded before the column existed, which reads as none.
+  actions                  Json?
+  /// `{ body, header }` the card previews; NULL when there is none.
+  draft                    Json?
 
   @@index([projectId, filedAt])
   @@index([projectId, ownerUserId, filedAt])
@@ -2811,6 +2817,8 @@ model InsightReaderProjection {
   seenAt            Float?
   archivedAt        Float?
   keptAt            Float?
+  /// Out of the reader's Inbox until then; NULL when not postponed.
+  postponedUntil    Float?
   createdAt         Float
   updatedAt         Float
   occurredAt        Float
@@ -2842,6 +2850,9 @@ model InsightDailyScheduleProjection {
   hour                  Int?
   timezone              String?
   maxInsights           Int?
+  /// The person's writing notes for the run: plain text, at most 500 characters. NULL when
+  /// they wrote none.
+  instructions          String?
   /// The last run that recorded an outcome. NULL until one did.
   lastRunId             String?
   lastRunAt             Float?
@@ -2852,6 +2863,9 @@ model InsightDailyScheduleProjection {
   /// How many insights the run found still true and renewed.
   lastRunRenewed        Int?
   lastRunConversationId String?
+  /// The Langy conversation a card's actions and comments post into: the first one a settled
+  /// run named, kept. NULL until a run named one.
+  conversationId        String?
   /// The scheduled days in a row whose run ended skipped, and the slot of the newest counted.
   consecutiveSkips      Int     @default(0)
   skipStreakSlot        Float?

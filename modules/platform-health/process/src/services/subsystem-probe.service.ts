@@ -189,7 +189,7 @@ export class SubsystemProbeService {
         signal,
         traceId: otelTraceId,
         input: "\u{1F424}",
-        model: "openai/gpt-4.1-nano",
+        model: "openai/gpt-6-luna",
       }),
     ]);
 

@@ -7,17 +7,20 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import {
+  insightActionSchema,
   insightBoardSchema,
+  insightDraftSchema,
   insightFiledViaSchema,
   insightReplaySchema,
   insightSourceSchema,
   insightToneSchema,
+  MAX_INSIGHT_ACTIONS,
 } from "./insight.ts";
 
 /**
  * An insight filed for one person, by that person saving a Langy answer or by Langy on a run.
- * `replay`, `board`, `filedVia`, `ownerUserId` and `findingKey` came later, each with a default:
- * an old event reads as no window, no pointer, saved from a chat, its filer's, with no key.
+ * Every field from `replay` on came later, with a default: an old event reads as no window, no
+ * pointer, saved from a chat, its filer's, with no key, no action and no draft.
  */
 const insightFiledEventDataSchemaDefinition = z.object({
   insightId: z.string().min(1),
@@ -37,6 +40,8 @@ const insightFiledEventDataSchemaDefinition = z.object({
   filedByUserId: z.string().nullable(),
   /** The key a later run matches the same finding by; null when it was saved from a chat. */
   findingKey: z.string().min(1).nullable().default(null),
+  actions: z.array(insightActionSchema).max(MAX_INSIGHT_ACTIONS).default([]),
+  draft: insightDraftSchema.nullable().default(null),
 });
 export interface InsightFiledEventDataSchema extends Named<
   typeof insightFiledEventDataSchemaDefinition
@@ -46,9 +51,9 @@ export const insightFiledEventDataSchema: InsightFiledEventDataSchema =
 export type InsightFiledEventData = z.infer<typeof insightFiledEventDataSchema>;
 
 /**
- * A later run found the insight still true. Its words, tone, validity, window and source become
- * the run's; its id, title and owner stay. It names no reader, so nobody's seen, done or kept
- * state moves. `tone` came later: an event stored before it reads as null and keeps the tone.
+ * A later run found the insight still true: its words, tone, validity, window, source, actions
+ * and draft become the run's; id, title, owner and every reader's state stay. An event stored
+ * before `tone` or `actions` reads null: it keeps the tone, or the actions and the draft.
  */
 const insightRenewedEventDataSchemaDefinition = z.object({
   insightId: z.string().min(1),
@@ -58,6 +63,8 @@ const insightRenewedEventDataSchemaDefinition = z.object({
   /** The window the insight's query replays over from now on; null when it keeps no query. */
   replay: insightReplaySchema.nullable(),
   source: insightSourceSchema,
+  actions: z.array(insightActionSchema).max(MAX_INSIGHT_ACTIONS).nullable().default(null),
+  draft: insightDraftSchema.nullable().default(null),
 });
 export interface InsightRenewedEventDataSchema extends Named<
   typeof insightRenewedEventDataSchemaDefinition
@@ -77,3 +84,17 @@ export interface InsightReaderEventDataSchema extends Named<
 export const insightReaderEventDataSchema: InsightReaderEventDataSchema =
   insightReaderEventDataSchemaDefinition;
 export type InsightReaderEventData = z.infer<typeof insightReaderEventDataSchema>;
+
+/** The owner put the insight out of their Inbox until `until`; keeping it brings it back. */
+const insightPostponedEventDataSchemaDefinition = z.object({
+  insightId: z.string().min(1),
+  userId: z.string().min(1),
+  /** Epoch milliseconds. */
+  until: z.number().int().positive(),
+});
+export interface InsightPostponedEventDataSchema extends Named<
+  typeof insightPostponedEventDataSchemaDefinition
+> {}
+export const insightPostponedEventDataSchema: InsightPostponedEventDataSchema =
+  insightPostponedEventDataSchemaDefinition;
+export type InsightPostponedEventData = z.infer<typeof insightPostponedEventDataSchema>;

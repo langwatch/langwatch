@@ -7,6 +7,10 @@ import { moduleApi } from "@langwatch/module";
 import type { Trace } from "@langwatch/trace-contract";
 
 import type { CodeEvaluatorExecutionInput } from "./code-evaluator.ts";
+import type {
+  EvaluatorEngineMoveInput,
+  EvaluatorEngineMoveReport,
+} from "./evaluator-engine-move.ts";
 import type { DecisionAsks } from "./evaluator-engine.ts";
 import type { EvaluatorIdOrSlugInput, ResolvedEvaluatorExecution } from "./evaluator-execution.ts";
 import type { EvaluatorProposal, EvaluatorProposalInput } from "./evaluator-proposal.ts";
@@ -242,6 +246,12 @@ export interface EvaluatorApi {
     preconditions: unknown;
     traces: readonly Trace[];
   }): Promise<string[]>;
+  /**
+   * Moves the project's langevals-run evaluators onto LangWatch engines, one system version
+   * each, the latest version's labels following it; level-triggered, so a re-run moves nothing.
+   * System-only: no route exposes it. Dry run writes nothing.
+   */
+  moveToEngines(input: EvaluatorEngineMoveInput): Promise<EvaluatorEngineMoveReport>;
 }
 
 export const EvaluatorApi = moduleApi<EvaluatorApi>()("evaluator");

@@ -9,7 +9,7 @@ import { Box } from "@langwatch/design-system/primitives";
 import { TYPE_SCALE_PX } from "@langwatch/design-system/typography";
 import type { OnMount } from "@monaco-editor/react";
 import type { editor } from "monaco-editor";
-import { lazy, Suspense, useId, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useState } from "react";
 
 import { registerLwqlLanguage } from "../../behavior/lwql-monaco.ts";
 import { useEditorValueSync } from "../../behavior/use-editor-value-sync.ts";
@@ -45,6 +45,10 @@ export type LwqlEditorProps = Readonly<{
   markers?: readonly LwqlEditorMarker[];
   /** Bound parameters the host offers and colours: reserved, declared, and the rest undeclared. */
   parameters?: readonly LwqlParameter[];
+  /** What a screen reader calls the editor. */
+  ariaLabel?: string;
+  /** The ids of the text that describes the statement, set on the editor's input. */
+  ariaDescribedBy?: string | undefined;
 }>;
 
 export function LwqlEditor({
@@ -55,6 +59,8 @@ export function LwqlEditor({
   readOnly = false,
   markers = NO_MARKERS,
   parameters = NO_PARAMETERS,
+  ariaLabel,
+  ariaDescribedBy,
 }: LwqlEditorProps) {
   const { colorMode } = useColorMode();
   const [mounted, setMounted] = useState<LwqlMountedEditor | null>(null);
@@ -62,6 +68,12 @@ export function LwqlEditor({
 
   useLwqlModelSync({ mounted, schema, parameters, markers, value });
   useEditorValueSync({ editor: mounted?.editor, value });
+  useEffect(() => {
+    const input = mounted?.editor.getDomNode()?.querySelector("textarea");
+    if (!input) return;
+    if (ariaDescribedBy) input.setAttribute("aria-describedby", ariaDescribedBy);
+    else input.removeAttribute("aria-describedby");
+  }, [mounted, ariaDescribedBy]);
 
   const handleMount: OnMount = (mountedEditor, monaco) =>
     setMounted({ editor: mountedEditor, monaco });
@@ -85,7 +97,7 @@ export function LwqlEditor({
             onChange={(next: string | undefined) => onChange(next ?? "")}
             beforeMount={registerLwqlLanguage}
             onMount={handleMount}
-            options={{ ...EDITOR_OPTIONS, readOnly }}
+            options={{ ...EDITOR_OPTIONS, readOnly, ariaLabel }}
           />
         </Suspense>
       </Box>

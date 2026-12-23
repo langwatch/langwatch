@@ -19,13 +19,15 @@ function isLevelChoice(value: string | null): value is LevelChoice {
 export function LevelPicker({
   level,
   onChange,
+  size = "sm",
 }: {
   level: LevelChoice;
   onChange: (level: LevelChoice) => void;
+  size?: "xs" | "sm";
 }) {
   return (
     <SegmentedControl
-      size="sm"
+      size={size}
       aria-label="Level"
       items={LEVELS}
       value={level}

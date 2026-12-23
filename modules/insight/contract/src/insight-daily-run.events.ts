@@ -8,6 +8,7 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import {
+  INSIGHT_RUN_INSTRUCTIONS_MAX,
   insightRunBoardSchema,
   insightRunHourSchema,
   insightRunMaxInsightsSchema,
@@ -22,11 +23,23 @@ const scheduleRefShape = {
   board: insightRunBoardSchema,
 };
 
-/** An operator asked for one run now. */
+/**
+ * The person's writing notes, checked at the door. Absent on an event stored before notes, and
+ * on one whose person wrote none: both read as no notes, with no upcast.
+ */
+const instructionsShape = {
+  instructions: z.string().max(INSIGHT_RUN_INSTRUCTIONS_MAX).nullish(),
+};
+
+/**
+ * A person or an operator asked for one run now. The run takes its notes from here, never
+ * from the row, so every attempt of it writes the same brief.
+ */
 const insightRunRequestedEventDataSchemaDefinition = z.object({
   ...scheduleRefShape,
   requestId: z.string().min(1),
   maxInsights: insightRunMaxInsightsSchema,
+  ...instructionsShape,
 });
 export interface InsightRunRequestedEventDataSchema extends Named<
   typeof insightRunRequestedEventDataSchemaDefinition
@@ -95,6 +108,7 @@ const insightScheduleConfiguredEventDataSchemaDefinition = z.object({
   hour: insightRunHourSchema,
   timezone: z.string().min(1).max(64),
   maxInsights: insightRunMaxInsightsSchema,
+  ...instructionsShape,
 });
 export interface InsightScheduleConfiguredEventDataSchema extends Named<
   typeof insightScheduleConfiguredEventDataSchemaDefinition

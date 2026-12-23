@@ -150,8 +150,8 @@ const RECIPE_VARIANT = {
   banded: "outline",
 } as const;
 
-/** frame keeps the panel's border and drops its fill, shadow and blur. */
-const FRAME = { background: "transparent", boxShadow: "none", backdropFilter: "none" } as const;
+/** frame keeps the panel's border and drops its fill and shadow. */
+const FRAME = { background: "transparent", boxShadow: "none" } as const;
 
 /** panel-fill: the panel (border, radius, shadow, ground) filling a bounded parent. */
 const PANEL_FILL = {
@@ -166,7 +166,6 @@ const PANEL_FILL = {
 /** image-frame: a bounded presentation frame round an image, letterboxed on the subtle ground. */
 const IMAGE_FRAME = {
   boxShadow: "none",
-  backdropFilter: "none",
   background: "bg.subtle",
   borderWidth: "1px",
   borderColor: "border",
@@ -183,7 +182,6 @@ function bandedPaint({ bandTone }: { bandTone: CardBandTone }) {
     borderColor: "border.muted",
     overflow: "hidden",
     boxShadow: "none",
-    backdropFilter: "none",
     transition: "border-color 150ms ease, box-shadow 150ms ease",
     _hover: { borderColor: `${bandTone}.muted`, boxShadow: "sm" },
     "@media (prefers-reduced-motion: reduce)": { transition: "none" },
@@ -220,7 +218,6 @@ const ACCENT_ROW = {
   borderColor: "border",
   borderRadius: "md",
   boxShadow: "none",
-  backdropFilter: "none",
 } as const;
 
 /** One half of a pair: studio paint, 8px outer corners, no border on the joining side. */
@@ -229,7 +226,6 @@ function joinedPaint({ edge }: { edge: "start" | "end" }) {
     background: "bg",
     borderColor: "border.emphasized",
     boxShadow: "sm",
-    backdropFilter: "none",
     ...(edge === "start"
       ? { borderRadius: 0, borderStartRadius: "lg", borderEndWidth: 0 }
       : { borderRadius: 0, borderEndRadius: "lg", borderStartWidth: 0 }),
@@ -263,7 +259,7 @@ const OVERRIDES: Partial<
   "accent-row": ACCENT_ROW,
 };
 
-const NO_LIFT = { boxShadow: "none", backdropFilter: "none" } as const;
+const NO_LIFT = { boxShadow: "none" } as const;
 
 /** A nested card's tinted well; neutral is an inset in the border and subtle fill. */
 function wellPaint({ tone }: { tone: CardTone }) {

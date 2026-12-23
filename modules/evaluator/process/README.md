@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`EvaluatorApi`)
 
-Peers call these through the token, declared at `../contract/src/evaluator.api.ts:93`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluator.api.ts:96`; nothing else in this package is public.
 
 #### `executeCode`
 
@@ -322,6 +322,14 @@ The ids of the traces a check would run on: its required fields present and ever
 
 ```typescript
 findTraceIdsPassingPreconditions(input: { evaluatorType: string; preconditions: unknown; traces: readonly Trace[]; }): Promise<string[]>;
+```
+
+#### `moveToEngines`
+
+Moves the project's langevals-run evaluators onto LangWatch engines, one system version each, the latest version's labels following it; level-triggered, so a re-run moves nothing. System-only: no route exposes it. Dry run writes nothing.
+
+```typescript
+moveToEngines(input: EvaluatorEngineMoveInput): Promise<EvaluatorEngineMoveReport>;
 ```
 
 ## REST transport
@@ -759,6 +767,7 @@ Declared at `src/eventing/evaluator-workflow-archive-cascade.pipeline.ts:35`.
 
 | Kind   | Leaf            | Environment variable | Declared at                             |
 | ------ | --------------- | -------------------- | --------------------------------------- |
-| config | `publicBaseUrl` | `BASE_HOST`          | `../contract/src/evaluator.config.ts:4` |
+| config | `publicBaseUrl` | `BASE_HOST`          | `../contract/src/evaluator.config.ts:7` |
+| config | `isSaas`        | `IS_SAAS`            | `../contract/src/evaluator.config.ts:7` |
 
 <!-- readme:generated:end -->
