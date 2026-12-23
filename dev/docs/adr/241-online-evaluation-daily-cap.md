@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-13
 
-**Status:** Proposed
+**Status:** Superseded by [ADR-275](./275-online-evaluation-spend-is-checked-and-charged-on-the-gateway-ledger.md). `Monitor.dailyCapUsd`, the `online_evaluation_capped` fact and `cappedUntil` stay as decided here; the Redis counter and its holds are gone.
 
 > One line: behind `release_online_evaluations_editor`, a monitor with `dailyCapUsd` holds the
 > mean cost of the day's calls in a Redis counter per monitor and UTC day before each judge call,
@@ -90,6 +90,6 @@ and day, and lets the list read it with the monitor instead of reaching into eva
 
 ## References
 
-- Specs: `modules/evaluation/specs/online-evaluation-daily-cap.feature`,
+- Specs: `modules/evaluation/specs/online-evaluation-budgets.feature`,
   `modules/monitor/specs/monitor-daily-cap.feature`
 - ADR-235 (the query and `dailyCapUsd`), ADR-238 (cost priced at the call), ADR-239

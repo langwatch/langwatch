@@ -22,6 +22,7 @@ import {
   monitorEvaluatorLabelSchema,
   monitorExecutionModeSchema,
   monitorMappingStateSchema,
+  refusePreconditionsNoRunCanApply,
 } from "./monitor.ts";
 
 /** The query fields on a write: each left out keeps what the monitor has (ADR-235). */
@@ -112,8 +113,10 @@ export interface MonitorRestMappingsSchema extends Named<
 export const monitorRestMappingsSchema: MonitorRestMappingsSchema =
   monitorRestMappingsSchemaDefinition;
 
-/** Any JSON list, as main accepted and stored. */
-const monitorRestPreconditionsSchemaDefinition = z.array(z.unknown());
+/** A list of conditions a run can apply, refused by element otherwise. */
+const monitorRestPreconditionsSchemaDefinition = z
+  .array(z.unknown())
+  .superRefine(refusePreconditionsNoRunCanApply);
 export interface MonitorRestPreconditionsSchema extends Named<
   typeof monitorRestPreconditionsSchemaDefinition
 > {}
@@ -160,7 +163,7 @@ const monitorRestResponseSchemaDefinition = z.object({
     .nullable()
     .optional()
     .describe(
-      "When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.",
+      "While in the future, the online evaluation is stopped by its daily cap or a budget. The limit is checked again at this time, the next UTC midnight at the latest, and a budget still spent then stops it again.",
     ),
   matchPlan: monitorMatchPlanSchema
     .nullable()

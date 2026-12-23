@@ -38,6 +38,7 @@ const API_KEY_ONLY_FIELDS: Record<string, string> = {
   cerebras: "CEREBRAS_API_KEY",
   doubleword: "DOUBLEWORD_API_KEY",
   groq: "GROQ_API_KEY",
+  mistral: "MISTRAL_API_KEY",
   cloudflare: "CLOUDFLARE_API_KEY",
 };
 
@@ -48,6 +49,7 @@ const HOSTED_CATALOG_PREFIXES: Record<string, string> = {
   deepseek: "deepseek",
   doubleword: "doubleword",
   xai: "xai",
+  mistral: "mistralai",
   voyage: "voyageai",
 };
 

@@ -4,6 +4,8 @@
  * and the nearest-topic assignment within 1.1 times its p95. Pure. ADR-262 decisions 4 and 5.
  * @see modules/topic/specs/topic-window-clustering.feature
  */
+import { TOPIC_WARD_MAX_ITEMS } from "@langwatch/topic-contract";
+
 import { centroidAndP95, cosineDistance } from "./topic-vectors.rules.ts";
 import { flatClustersByDistance, wardLinkage } from "./topic-ward-linkage.rules.ts";
 
@@ -197,4 +199,28 @@ export function meanP95Of(topics: readonly AssignableTopic[]): number {
 export function evenSpreadOf({ count, limit }: { count: number; limit: number }): number[] {
   if (count <= limit) return Array.from({ length: count }, (_, index) => index);
   return Array.from({ length: limit }, (_, index) => Math.floor((index * count) / limit));
+}
+
+/** Ward members get their topic; every other item the nearest topic within 1.1 times its p95. */
+export function assignmentsOf(input: {
+  items: readonly ClusterItem[];
+  found: readonly HierarchyTopic[];
+  names: readonly string[];
+}): (string | null)[] {
+  const byItem = new Map<number, string>();
+  input.found.forEach((topic, index) => {
+    for (const item of topic.items) byItem.set(item.index, input.names[index]!);
+  });
+  const spread = new Set(
+    evenSpreadOf({ count: input.items.length, limit: TOPIC_WARD_MAX_ITEMS }).map(
+      (position) => input.items[position]!.index,
+    ),
+  );
+  return input.items.map((item) => {
+    const member = byItem.get(item.index);
+    if (member !== undefined) return member;
+    if (spread.has(item.index)) return null;
+    const nearest = nearestTopicOf({ vector: item.vector, topics: input.found });
+    return nearest.kind === "nearest" ? input.names[nearest.index]! : null;
+  });
 }

@@ -67,7 +67,11 @@ function stepOf({
   });
 }
 
-function world({ oldWritersGone = true }: { oldWritersGone?: boolean } = {}) {
+function world({
+  oldWritersGone = true,
+  isSaaS = false,
+}: { oldWritersGone?: boolean; isSaaS?: boolean } = {}) {
+  const fleet = { oldWritersGone };
   const legacy = MemorySystemMigrationStateRepository.create();
   const state = MemoryTenantStepStateRepository.create();
   const enrolments = MemorySystemMigrationEnrollmentRepository.create();
@@ -104,18 +108,22 @@ function world({ oldWritersGone = true }: { oldWritersGone?: boolean } = {}) {
     steps: () => steps,
     state,
     settle: { settle: async () => [] },
-    oldWritersGoneFor: async () => oldWritersGone,
+    oldWritersGoneFor: async () => fleet.oldWritersGone,
+    oldWritersStateFor: async () =>
+      fleet.oldWritersGone
+        ? { status: "gone" as const }
+        : { status: "running" as const, until: null },
   };
   const passes = SystemMigrationPassService.create({
     repositories,
-    isSaaS: () => false,
+    isSaaS: () => isSaaS,
     newbornSweep: async () => {},
     declared,
   });
   const recordRolledBack = vi.fn(async () => {});
   const console = SystemMigrationPassService.runner({
     repositories,
-    isSaaS: () => false,
+    isSaaS: () => isSaaS,
     routes: () => new Map(),
     declared,
     legacyMirror: mirror,
@@ -144,6 +152,7 @@ function world({ oldWritersGone = true }: { oldWritersGone?: boolean } = {}) {
       () => null,
     );
   return {
+    fleet,
     legacyRow,
     legacyStatusOf,
     enrolments,
@@ -243,6 +252,32 @@ describe("converting the identity and authz migrations to their owners' steps", 
         passes.runTargetedPass({ organizationId: "acme", migrationName: BACKFILL }),
       ).resolves.toMatchObject({ tenantsSeen: 0 });
       expect(migrateBackfill).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "An operator's run is refused with the reason while an older release may run" */
+    it("says what only a step that needs old writers gone waits for", async () => {
+      const { fleet, passes } = world({ oldWritersGone: false });
+
+      expect(await passes.oldWritersState({ migrationName: BACKFILL })).toEqual({
+        status: "running",
+        until: null,
+      });
+      expect(await passes.oldWritersState({ migrationName: ENGINE })).toEqual({ status: "gone" });
+
+      fleet.oldWritersGone = true;
+      expect(await passes.oldWritersState({ migrationName: BACKFILL })).toEqual({ status: "gone" });
+    });
+
+    /** @scenario "The hourly pass on Cloud starts a step that waited for an older release" */
+    it("keeps the hourly pass asking until the older image is gone", async () => {
+      const { fleet, passes } = world({ oldWritersGone: false, isSaaS: true });
+
+      await passes.runPass({});
+      expect(await passes.hasTenantAwaitingRedrive()).toBe(true);
+
+      fleet.oldWritersGone = true;
+      await passes.runPass({});
+      expect(await passes.hasTenantAwaitingRedrive()).toBe(false);
     });
   });
 

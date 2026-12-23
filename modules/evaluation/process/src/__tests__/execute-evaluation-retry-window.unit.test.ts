@@ -1,3 +1,4 @@
+import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
 import { EvaluatorExecutionError, evaluatorFailureHintOf } from "@langwatch/evaluation-contract";
 import { nowInstant } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
@@ -19,10 +20,18 @@ function notUpYet(): EvaluatorExecutionError {
   });
 }
 
-function issuedAgo(ms: number, attempt?: number) {
+/** A first attempt, on a trace that ran two days ago. */
+function firstAttempt() {
+  return buildExecuteCommand({ occurredAt: nowInstant().epochMilliseconds - 48 * 60 * 60_000 });
+}
+
+/** A later attempt of an evaluation first tried `ms` ago. */
+function firstTriedAgo(ms: number, attempt: number) {
+  const { occurredAt } = firstAttempt().data;
   return buildExecuteCommand({
-    occurredAt: nowInstant().epochMilliseconds - ms,
-    ...(attempt === undefined ? {} : { attempt }),
+    occurredAt,
+    attempt,
+    firstAttemptAt: nowInstant().epochMilliseconds - ms,
   });
 }
 
@@ -35,7 +44,7 @@ describe("an evaluation whose evaluator service is not up", () => {
      */
     it("records attempt 1 and sends attempt 2 after five seconds, from the same first try", async () => {
       const deps = buildExecutionDeps({ executionError: notUpYet() });
-      const command = issuedAgo(60_000);
+      const command = firstAttempt();
       const before = nowInstant().epochMilliseconds;
 
       const events = await EvaluationExecutionIntentService.create(deps).handle(command);
@@ -54,9 +63,8 @@ describe("an evaluation whose evaluator service is not up", () => {
       const nextAttemptAt =
         event?.type === "lw.evaluation.attempt_failed" ? event.data.nextAttemptAt : undefined;
       expect(nextAttemptAt).toBeGreaterThanOrEqual(before + 5_000);
-      // The window is measured from the first try, so the next attempt keeps its occurredAt.
       expect(deps.retries.retryEvaluation).toHaveBeenCalledWith({
-        data: { ...command.data, attempt: 2 },
+        data: { ...command.data, attempt: 2, firstAttemptAt: expect.any(Number) },
         delayMs: 5_000,
       });
     });
@@ -76,13 +84,52 @@ describe("an evaluation whose evaluator service is not up", () => {
     });
   });
 
+  describe("when the trace ran long before the first attempt", () => {
+    /** @scenario "The retry window is counted from the first attempt, not from when the trace ran" */
+    it("retries, and counts the window from attempt 1", async () => {
+      const deps = buildExecutionDeps({ executionError: notUpYet() });
+      const before = nowInstant().epochMilliseconds;
+
+      await EvaluationExecutionIntentService.create(deps).handle(firstAttempt());
+
+      const [retry] = deps.retries.retryEvaluation.mock.calls[0]!;
+      expect(retry.data.firstAttemptAt).toBeGreaterThanOrEqual(before);
+      expect(retry.data.firstAttemptAt).toBeLessThanOrEqual(nowInstant().epochMilliseconds);
+
+      const later = buildExecutionDeps({ executionError: notUpYet() });
+      const outOfTime = nowInstant().epochMilliseconds - DEFAULT_RETRY_WINDOW_MS;
+      await EvaluationExecutionIntentService.create(later).handle(
+        buildExecuteCommand({ ...retry.data, firstAttemptAt: outOfTime }),
+      );
+      expect(later.retries.retryEvaluation).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the previous release queued the retry", () => {
+    const queuedBefore = (agoMs: number) =>
+      buildExecuteCommand({ occurredAt: nowInstant().epochMilliseconds - agoMs, attempt: 2 });
+
+    /** @scenario "A retry queued by the previous release keeps its old retry window" */
+    it("counts the window from the trace event", async () => {
+      const deps = buildExecutionDeps({ executionError: notUpYet() });
+      const service = EvaluationExecutionIntentService.create(deps);
+
+      const events = await service.handle(queuedBefore(DEFAULT_RETRY_WINDOW_MS + 1));
+      expect(events).toContainEqual(expect.objectContaining({ type: "lw.evaluation.reported" }));
+      expect(deps.retries.retryEvaluation).not.toHaveBeenCalled();
+
+      await service.handle(queuedBefore(60_000));
+      expect(deps.retries.retryEvaluation).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe("when a later attempt fails inside the retry window", () => {
     /** @scenario "Each failed attempt records an attempt event with its number, error and next try" */
     it("records that attempt's number and backs off further", async () => {
       const deps = buildExecutionDeps({ executionError: notUpYet() });
 
       const events = await EvaluationExecutionIntentService.create(deps).handle(
-        issuedAgo(60_000, 3),
+        firstTriedAgo(60_000, 3),
       );
 
       expect(events[0]).toMatchObject({
@@ -104,7 +151,7 @@ describe("an evaluation whose evaluator service is not up", () => {
       const deps = buildExecutionDeps({ executionError: notUpYet() });
 
       const events = await EvaluationExecutionIntentService.create(deps).handle(
-        issuedAgo(DEFAULT_RETRY_WINDOW_MS + 1, 9),
+        firstTriedAgo(DEFAULT_RETRY_WINDOW_MS + 1, 9),
       );
 
       expect(events).toContainEqual(
@@ -121,7 +168,7 @@ describe("an evaluation whose evaluator service is not up", () => {
       const deps = buildExecutionDeps({ executionError: notUpYet() });
 
       const events = await EvaluationExecutionIntentService.create(deps).handle(
-        issuedAgo(DEFAULT_RETRY_WINDOW_MS - 1_000),
+        firstTriedAgo(DEFAULT_RETRY_WINDOW_MS - 1_000, 9),
       );
 
       expect(events).toContainEqual(expect.objectContaining({ type: "lw.evaluation.reported" }));
@@ -132,7 +179,9 @@ describe("an evaluation whose evaluator service is not up", () => {
     it("follows the deployment's window rather than a fixed one", async () => {
       const deps = buildExecutionDeps({ executionError: notUpYet(), retryWindowMs: 30 * 60_000 });
 
-      const handled = EvaluationExecutionIntentService.create(deps).handle(issuedAgo(31 * 60_000));
+      const handled = EvaluationExecutionIntentService.create(deps).handle(
+        firstTriedAgo(31 * 60_000, 9),
+      );
 
       await expect(handled).resolves.toContainEqual(
         expect.objectContaining({ type: "lw.evaluation.reported" }),
@@ -150,7 +199,7 @@ describe("an evaluation whose evaluator service timed out", () => {
       });
       const deps = buildExecutionDeps({ executionError: timedOut });
 
-      const events = await EvaluationExecutionIntentService.create(deps).handle(issuedAgo(60_000));
+      const events = await EvaluationExecutionIntentService.create(deps).handle(firstAttempt());
 
       expect(events).toContainEqual(
         expect.objectContaining({
@@ -159,6 +208,51 @@ describe("an evaluation whose evaluator service timed out", () => {
             status: "error",
             error: evaluatorFailureHintOf("evaluator_timeout"),
           }),
+        }),
+      );
+      expect(deps.retries.retryEvaluation).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("an online evaluation whose run key's grants have not landed", () => {
+  const pendingGrant = () =>
+    new AuthzGrantNotConfirmedError({ retryable: true, retryAfterMs: 8_000 });
+
+  describe("when an attempt fails inside the retry window", () => {
+    /** @scenario "An online run whose run key is still waiting for its access is retried, not recorded as an error" */
+    it("sends the next attempt after the wait the refusal asked for, recording no result", async () => {
+      const deps = buildExecutionDeps({ executionError: pendingGrant() });
+      const command = firstAttempt();
+
+      const events = await EvaluationExecutionIntentService.create(deps).handle(command);
+
+      expect(events).toEqual([
+        expect.objectContaining({
+          type: "lw.evaluation.attempt_failed",
+          data: expect.objectContaining({ attempt: 1 }),
+        }),
+      ]);
+      expect(deps.retries.retryEvaluation).toHaveBeenCalledWith({
+        data: { ...command.data, attempt: 2, firstAttemptAt: expect.any(Number) },
+        delayMs: 8_000,
+      });
+    });
+  });
+
+  describe("when it still fails once the retry window has ended", () => {
+    /** @scenario "An online run whose run key is still waiting for its access is retried, not recorded as an error" */
+    it("is recorded as an error and sends no further attempt", async () => {
+      const deps = buildExecutionDeps({ executionError: pendingGrant() });
+
+      const events = await EvaluationExecutionIntentService.create(deps).handle(
+        firstTriedAgo(DEFAULT_RETRY_WINDOW_MS + 1, 9),
+      );
+
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: "lw.evaluation.reported",
+          data: expect.objectContaining({ status: "error" }),
         }),
       );
       expect(deps.retries.retryEvaluation).not.toHaveBeenCalled();

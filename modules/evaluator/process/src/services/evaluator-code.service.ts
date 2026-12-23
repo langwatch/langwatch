@@ -1,3 +1,4 @@
+import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
 import {
   CODE_EVALUATOR_CHECK_PREFIX,
   codeEvaluatorConfigSchema,
@@ -53,6 +54,28 @@ function formatInputValue(value: unknown): string {
   if (typeof value === "string") return value;
 
   return JSON.stringify(value);
+}
+
+/** A pending run key is a wait, not a verdict, where the caller retries it itself. */
+function isRetriedByCaller({
+  input,
+  error,
+}: {
+  input: CodeEvaluatorExecutionInput;
+  error: unknown;
+}): boolean {
+  if (input.waitForPendingGrant !== false) return false;
+  return AuthzGrantNotConfirmedError.is(error) && error.retryable;
+}
+
+/** A run that threw, as the error result its caller records. */
+function thrownRunResultOf(error: unknown): SingleEvaluationResult {
+  return {
+    status: "error",
+    details: error instanceof Error ? error.message : String(error),
+    error_type: "CODE_EVALUATOR_ERROR",
+    traceback: [error instanceof Error ? (error.stack ?? "") : ""],
+  };
 }
 
 export class EvaluatorCodeService {
@@ -112,13 +135,9 @@ export class EvaluatorCodeService {
         status: "processed",
       };
     } catch (error) {
+      if (isRetriedByCaller({ input, error })) throw error;
       this.logFailure({ input, error });
-      return {
-        status: "error",
-        details: error instanceof Error ? error.message : String(error),
-        error_type: "CODE_EVALUATOR_ERROR",
-        traceback: [error instanceof Error ? (error.stack ?? "") : ""],
-      };
+      return thrownRunResultOf(error);
     }
   }
 
@@ -178,6 +197,7 @@ export class EvaluatorCodeService {
       event,
       projectId: input.projectId,
       principal: input.principal,
+      ...(input.waitForPendingGrant === false ? { waitForPendingGrant: false } : {}),
     });
     input.signal?.throwIfAborted();
     return this.options.codeExecution.execute({
