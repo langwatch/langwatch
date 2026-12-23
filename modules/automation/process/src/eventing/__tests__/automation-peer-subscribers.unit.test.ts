@@ -228,9 +228,9 @@ describe("automation's peer subscribers", () => {
       const checked: string[] = [];
       const activity = createApiFixture<AutomationGraphActivity>({
         getActiveGraphTriggersForProject: async () => [settlementTrigger("SEND_EMAIL")],
-        evaluateGraphTrigger: async ({ triggerId }) => {
-          checked.push(triggerId);
-          return { status: "not_breached", value: 0 };
+        evaluateGraphTrigger: async (input) => {
+          checked.push(input.triggerId);
+          return { ...input, status: "not_breached", value: 0 };
         },
       });
       const subscribers = automationPeerSubscribers({

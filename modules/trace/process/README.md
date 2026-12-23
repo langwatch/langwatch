@@ -531,7 +531,7 @@ countLateTraces(input: LateTraceCountInput): Promise<number[]>;
 
 #### `findLateArrivals`
 
-Traces stored after a window holding their start was read, once per such window. Only those that arrived within {@link LATE_TRACE_LIMIT_MS} of their start; a rebuilt summary is none.
+Traces stored after a window holding their start was read, once per such window. Only those that arrived within {@link LATE_TRACE_LIMIT_MS} of their start. A summary rebuilt after the read is none when its trace arrived over a day before it.
 
 ```typescript
 findLateArrivals(input: LateArrivalsInput): Promise<LateArrival[]>;

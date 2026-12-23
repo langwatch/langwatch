@@ -277,7 +277,7 @@ const scoreBinsSql = (late: string): string => `
   ORDER BY Bin
 `;
 
-/** Goose 00141, 00144 and 00147 columns a window's counts read, NULL while the target lacks them. */
+/** Goose 00141, 00144 and 00147 columns of a window's counts, NULL while the target lacks them. */
 const BATCH_LATE_COLUMNS = {
   Reason: "CAST(NULL AS Nullable(String))",
   ConversationId: "CAST(NULL AS Nullable(String))",
@@ -285,9 +285,9 @@ const BATCH_LATE_COLUMNS = {
 } as const;
 
 /**
- * Each window's runs, one per item at its latest revision across every evaluation id, so a replay
- * or a resend counts once. An item is a trace, or a conversation when asked. A batch run is scheduled on its window's last millisecond, or
- * after it by an older release, which bounds the partitions read.
+ * Each window's runs, one per item (a trace, or a conversation when asked) at its latest revision
+ * across every evaluation id, so a replay or a resend counts once. A batch run is scheduled on its
+ * window's last millisecond, or after it by an older release, which bounds the partitions read.
  */
 const batchCountsSql = (late: string): string => `
   SELECT
