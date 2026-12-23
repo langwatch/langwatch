@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"testing"
 
+	bfproviderutils "github.com/maximhq/bifrost/core/providers/utils"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -274,6 +278,28 @@ func TestErrFromBifrost_NoStatusFallsBackToClassify(t *testing.T) {
 	if !herr.IsCode(err, domain.ErrProviderConnectionFailed) {
 		t.Fatalf("expected provider_connection_failed, got %v", err)
 	}
+}
+
+// A stream that never connected carries a 502 of Bifrost's own making.
+func TestErrFromBifrost_StreamThatNeverConnected(t *testing.T) {
+	berr := bfproviderutils.NewBifrostUpstreamConnectionError(bfschemas.ErrProviderDoRequest, errors.New("dial tcp: connection refused"))
+	require.Equal(t, http.StatusBadGateway, *berr.StatusCode)
+
+	err := errFromBifrost(context.Background(), berr, nil)
+
+	assert.True(t, herr.IsCode(err, domain.ErrProviderConnectionFailed), "got %v", err)
+}
+
+// A stream that breaks off after the model ran still reports what it used.
+func TestStreamError_KeepsBilledUsage(t *testing.T) {
+	it := &bifrostStreamIterator{}
+	more := it.take(&bfschemas.BifrostStreamChunk{BifrostError: &bfschemas.BifrostError{
+		Error:       &bfschemas.ErrorField{Message: "timed out"},
+		ExtraFields: bfschemas.BifrostErrorExtraFields{BilledUsage: &bfschemas.BifrostLLMUsage{PromptTokens: 30, CompletionTokens: 4, TotalTokens: 34}},
+	}})
+
+	assert.False(t, more)
+	assert.Equal(t, domain.Usage{PromptTokens: 30, CompletionTokens: 4, TotalTokens: 34}, it.Usage())
 }
 
 // Bifrost sums cache reads/writes into PromptTokens; the cache breakdown lives

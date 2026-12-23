@@ -159,8 +159,9 @@ func bedrockConverseEndpoint(cred domain.Credential, model string, policy custom
 	return public, nil
 }
 
-// bedrockMantleModel mirrors bifrost's isMantleModel: the model ids bifrost
-// routes to the bedrock-mantle endpoint instead of bedrock-runtime.
+// bedrockMantleModel names the OpenAI models, which bifrost routes to the
+// bedrock-mantle endpoint and the gateway sends to Converse instead. Bifrost
+// routes Gemma 4 there too, and that stays: Converse does not serve it.
 func bedrockMantleModel(model string) bool {
 	return strings.Contains(model, "gpt-")
 }

@@ -265,6 +265,17 @@ Feature: Anthropic Messages translation: reaching non-Anthropic providers from a
     Then the hour-long writes are reported as hour-long writes, within the write total
 
   # ==========================================================================
+  # Server tools
+  # ==========================================================================
+
+  @bdd @messages-translation @unit
+  Scenario: A server tool the provider does not run is refused
+    Given a Claude model on Bedrock, Vertex or Azure
+    When a /v1/messages request carries a server tool that provider does not run, such as web search on Bedrock
+    Then the request is refused with a 400 that names the tool
+    And no answer is given without the tool
+
+  # ==========================================================================
   # Non-goals: what this deliberately does not change
   # ==========================================================================
 

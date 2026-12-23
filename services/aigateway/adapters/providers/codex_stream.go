@@ -138,13 +138,5 @@ func parseCodexUsage(frame []byte) (domain.Usage, bool) {
 	if !usage.Exists() {
 		return domain.Usage{}, false
 	}
-	in := int(usage.Get("input_tokens").Int())
-	out := int(usage.Get("output_tokens").Int())
-	return domain.Usage{
-		PromptTokens:        in,
-		CompletionTokens:    out,
-		TotalTokens:         in + out,
-		CacheReadTokens:     int(usage.Get("input_tokens_details.cached_tokens").Int()),
-		CacheCreationTokens: int(usage.Get("input_tokens_details.cache_write_tokens").Int()),
-	}, true
+	return openAIUsage(usage), true
 }

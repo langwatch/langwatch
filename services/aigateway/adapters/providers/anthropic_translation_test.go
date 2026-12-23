@@ -1217,3 +1217,39 @@ func TestAnthropicStreamFramer_TextDeltaAfterToolBlock_SplitsOut(t *testing.T) {
 		}
 	}
 }
+
+// @scenario "A server tool the provider does not run is refused"
+func TestMessages_RefusesAServerToolTheProviderCannotRun(t *testing.T) {
+	body := func(tool string) string {
+		return `{"model":"m","max_tokens":9,"messages":[{"role":"user","content":"hi"}],"tools":[` + tool + `]}`
+	}
+	const (
+		search   = `{"type":"web_search_20250305","name":"web_search"}`
+		fetch    = `{"type":"web_fetch_20250910","name":"web_fetch"}`
+		function = `{"name":"look","input_schema":{"type":"object"}}`
+		claude   = "claude-sonnet-4-5"
+	)
+	cases := []struct {
+		name     string
+		provider bfschemas.ModelProvider
+		model    string
+		tool     string
+		refused  bool
+	}{
+		{"web fetch on Bedrock", bfschemas.Bedrock, "anthropic." + claude, fetch, true},
+		{"web search for Claude on Bedrock", bfschemas.Bedrock, "anthropic." + claude, search, true},
+		{"web search for Nova 2 on Bedrock", bfschemas.Bedrock, "eu.amazon.nova-2-lite-v1:0", search, false},
+		{"a function on Bedrock", bfschemas.Bedrock, "anthropic." + claude, function, false},
+		{"web fetch for Claude on Vertex", bfschemas.Vertex, claude, fetch, true},
+		{"web search for Claude on Vertex", bfschemas.Vertex, claude, search, false},
+		{"web search on Gemini", bfschemas.Gemini, "gemini-2.5-flash", search, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := buildMessagesResponsesRequest(bfschemas.NewBifrostContext(context.Background(), time.Time{}), messagesRequest(body(tc.tool)), tc.provider, tc.model)
+			if (err != nil) != tc.refused {
+				t.Fatalf("refused = %v, want %v (%v)", err != nil, tc.refused, err)
+			}
+		})
+	}
+}

@@ -92,6 +92,10 @@ func buildMessagesResponsesRequest(
 		return nil, fmt.Errorf("anthropic messages body could not be converted")
 	}
 
+	if err := refuseToolsItCannotRun(bfReq, provider, model); err != nil {
+		return nil, err
+	}
+
 	bfReq.Provider = provider
 	bfReq.Model = model
 	bfReq.Fallbacks = nil
@@ -100,6 +104,24 @@ func buildMessagesResponsesRequest(
 	dropAnthropicOnlyParams(bfReq)
 
 	return bfReq, nil
+}
+
+// refuseToolsItCannotRun refuses a server tool, such as web search, that
+// Bedrock, or Claude on Vertex or Azure, does not run. Bifrost would leave it out without
+// a word, and the caller would read an answer made without it.
+func refuseToolsItCannotRun(bfReq *bfschemas.BifrostResponsesRequest, provider bfschemas.ModelProvider, model string) error {
+	isHostedClaude := (provider == bfschemas.Vertex || provider == bfschemas.Azure) && bfschemas.IsAnthropicModel(model)
+	if bfReq.Params == nil || (provider != bfschemas.Bedrock && !isHostedClaude) {
+		return nil
+	}
+	for i := range bfReq.Params.Tools {
+		kind := bfReq.Params.Tools[i].Type
+		needsNova2 := kind == bfschemas.ResponsesToolTypeWebSearch || kind == bfschemas.ResponsesToolTypeCodeInterpreter
+		if provider == bfschemas.Bedrock && needsNova2 && !bfschemas.IsNova2Model(model) {
+			return fmt.Errorf("tool type %q is only supported on Nova 2 models on Bedrock, not on %q", kind, model)
+		}
+	}
+	return bfanthropic.ValidateToolsForProvider(bfReq.Params.Tools, provider)
 }
 
 // anthropicOnlyParams are the /v1/messages fields an OpenAI-compatible

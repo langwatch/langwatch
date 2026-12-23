@@ -1347,21 +1347,8 @@ func usageFromRawJSON(body []byte, reqType domain.RequestType) domain.Usage {
 		}
 		return domain.Usage{WebSearchRequests: webSearchRequestsFromRawJSON(body)}
 	}
-	u := domain.Usage{
-		WebSearchRequests: webSearchRequestsFromRawJSON(body),
-		PromptTokens:      firstInt(usage, "input_tokens", "prompt_tokens"),
-		CompletionTokens:  firstInt(usage, "output_tokens", "completion_tokens"),
-		TotalTokens:       int(usage.Get("total_tokens").Int()),
-		CacheReadTokens: firstInt(usage,
-			"input_tokens_details.cached_tokens", "prompt_tokens_details.cached_tokens"),
-		CacheCreationTokens: firstInt(usage,
-			"input_tokens_details.cache_write_tokens", "prompt_tokens_details.cache_write_tokens"),
-		ReasoningTokens: firstInt(usage,
-			"output_tokens_details.reasoning_tokens", "completion_tokens_details.reasoning_tokens"),
-	}
-	if u.TotalTokens == 0 {
-		u.TotalTokens = u.PromptTokens + u.CompletionTokens
-	}
+	u := openAIUsage(usage)
+	u.WebSearchRequests = webSearchRequestsFromRawJSON(body)
 	split := domain.ImageTokenSplit{
 		InputImage:  int(usage.Get("input_tokens_details.image_tokens").Int()),
 		InputText:   int(usage.Get("input_tokens_details.text_tokens").Int()),
@@ -1407,6 +1394,28 @@ func webSearchRequestsFromRawJSON(body []byte) int {
 
 // firstInt returns the first of the paths that resolves to a number under
 // the usage object, zero when none does.
+// openAIUsage reads an OpenAI usage object under the names of either dialect:
+// Responses (input_tokens / output_tokens) or chat (prompt_tokens /
+// completion_tokens). The input total includes the tokens read from the prompt
+// cache and those written to it, and both are reported on their own too.
+func openAIUsage(usage gjson.Result) domain.Usage {
+	u := domain.Usage{
+		PromptTokens:     firstInt(usage, "input_tokens", "prompt_tokens"),
+		CompletionTokens: firstInt(usage, "output_tokens", "completion_tokens"),
+		TotalTokens:      int(usage.Get("total_tokens").Int()),
+		CacheReadTokens: firstInt(usage,
+			"input_tokens_details.cached_tokens", "prompt_tokens_details.cached_tokens"),
+		CacheCreationTokens: firstInt(usage,
+			"input_tokens_details.cache_write_tokens", "prompt_tokens_details.cache_write_tokens"),
+		ReasoningTokens: firstInt(usage,
+			"output_tokens_details.reasoning_tokens", "completion_tokens_details.reasoning_tokens"),
+	}
+	if u.TotalTokens == 0 {
+		u.TotalTokens = u.PromptTokens + u.CompletionTokens
+	}
+	return u
+}
+
 func firstInt(usage gjson.Result, paths ...string) int {
 	for _, path := range paths {
 		if v := usage.Get(path); v.Exists() && v.Type == gjson.Number {
@@ -2492,6 +2501,9 @@ func (it *bifrostStreamIterator) take(chunk *bfschemas.BifrostStreamChunk) bool 
 	if chunk.BifrostError != nil {
 		it.err = upstreamStreamError(chunk.BifrostError)
 		it.done = true
+		if billed := chunk.BifrostError.ExtraFields.BilledUsage; billed != nil {
+			it.usage = extractUsage(&bfschemas.BifrostChatResponse{Usage: billed})
+		}
 		return false
 	}
 	if chunk.BifrostChatResponse != nil {

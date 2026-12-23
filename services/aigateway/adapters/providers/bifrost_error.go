@@ -60,11 +60,12 @@ import (
 // the client can tell terminal from retryable correctly.
 //
 // Everything else is Bifrost's own verdict about a request that never got an
-// answer, and goes to classifyBifrostError. That includes the two statuses
-// Bifrost synthesizes (504 timeout, 499 for a caller hang-up): dressing them as
+// answer, and goes to classifyBifrostError. That includes the statuses
+// Bifrost synthesizes (504 timeout, 499 for a caller hang-up, 502 for a stream
+// that never connected): dressing them as
 // an UpstreamError would claim an upstream answered when none did, and would
 // attribute a caller hanging up to the provider. See bfIsProviderAnswer for why
-// the discriminant is the synthesized-status pair rather than IsBifrostError.
+// the discriminant is the synthesized types rather than IsBifrostError.
 //
 // This is the streaming-path counterpart to the non-stream
 // rawResponseFromBifrostError branch: streaming dispatch can only return an
@@ -105,9 +106,10 @@ func bfApplyFallbackVerdict(err error, berr *bfschemas.BifrostError) error {
 // provider actually sent, and may therefore be forwarded verbatim.
 //
 // A status alone is not sufficient: Bifrost synthesizes 504/request_timed_out
-// (providers/utils/utils.go MakeRequestWithContext, NewBifrostTimeoutError) and
-// 499/RequestCancelled (same file, and core/utils.go), neither of which is a
-// provider response.
+// (providers/utils/utils.go MakeRequestWithContext, NewBifrostTimeoutError),
+// 499/RequestCancelled (same file, and core/utils.go) and, for a stream,
+// 502/provider_connection_failed (NewBifrostUpstreamConnectionError). None of
+// them is a provider response.
 //
 // IsBifrostError is not sufficient either. bedrock.go:300 sets it true on a
 // real provider response whose error body failed to unmarshal, keeping the
@@ -116,14 +118,14 @@ func bfApplyFallbackVerdict(err error, berr *bfschemas.BifrostError) error {
 // specs/ai-gateway/error-transparency.feature. Covered by the
 // "when the provider answered but bifrost could not parse the body" subtest.
 //
-// The test used here is therefore: a status > 0 whose Error.Type is neither of
-// the two synthesized values.
+// The test used here is therefore: a status > 0 whose Error.Type is none of
+// the synthesized values.
 func bfIsProviderAnswer(berr *bfschemas.BifrostError) bool {
 	if bfStatus(berr) <= 0 {
 		return false
 	}
 	switch bfErrorType(berr) {
-	case bfschemas.RequestTimedOut, bfschemas.RequestCancelled:
+	case bfschemas.RequestTimedOut, bfschemas.RequestCancelled, bfschemas.ProviderConnectionFailed:
 		return false
 	}
 	return true
@@ -215,13 +217,15 @@ func classifyBifrostError(ctx context.Context, berr *bfschemas.BifrostError) err
 
 // bfErrorCode picks the gateway code for a Bifrost-origin failure.
 func bfErrorCode(berr *bfschemas.BifrostError) herr.Code {
-	// 1. Bifrost's explicit type. A real timeout and a caller hang-up are the
-	//    only two things it names this way, and both are unambiguous.
+	// 1. Bifrost's explicit type. A real timeout, a caller hang-up and a
+	//    connection that failed are the only things it names this way.
 	switch bfErrorType(berr) {
 	case bfschemas.RequestTimedOut:
 		return domain.ErrProviderTimeout
 	case bfschemas.RequestCancelled:
 		return domain.ErrRequestAbandoned
+	case bfschemas.ProviderConnectionFailed:
+		return domain.ErrProviderConnectionFailed
 	}
 
 	// 2. Bifrost's own error taxonomy, as its providers set it on the error
