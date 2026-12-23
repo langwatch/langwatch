@@ -140,7 +140,7 @@ Feature: The online evaluations list and an evaluation's Results tab
     Scenario: An evaluation whose runs were all skipped says why instead of waiting for traces
       Given a conversation-level evaluation whose 12 runs this week were all skipped as nothing to judge
       When the viewer opens the online evaluations list
-      Then its last seven days read "All 12 conversations skipped" over "nothing to judge"
+      Then its last seven days read "All 12 conversations skipped" over "nothing to judge", without a graph
 
     @unit
     Scenario: A skip for a missing field names the field
@@ -184,6 +184,12 @@ Feature: The online evaluations list and an evaluation's Results tab
       And that skipped others
       When its week is read
       Then it reads "No verdict or score", not skipped or waiting for traces
+
+    @integration
+    Scenario: Traces judged without a verdict read the same on the Results tab
+      Given an evaluation that judged traces this week without a verdict, a score or a label
+      When the viewer opens its Results tab
+      Then the headline reads "No verdict or score"
 
     @integration
     Scenario: A capped evaluation reads as capped until tomorrow
@@ -350,6 +356,7 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given an evaluation whose mean scores per hour read -1, -10 and -4
       When the viewer opens its Results tab
       Then the -1 bar is the tallest and the -10 bar the shortest
+      And the chart says its bars start at -10
 
     @integration
     Scenario: Versions that started in the same window share its mark

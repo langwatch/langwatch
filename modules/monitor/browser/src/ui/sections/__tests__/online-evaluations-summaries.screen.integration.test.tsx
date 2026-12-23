@@ -538,6 +538,7 @@ describe("given the online evaluations editor is on", () => {
       expect(within(row).getByTestId("monitor-result-mon_judge-detail")).toHaveTextContent(
         "nothing to judge",
       );
+      expect(within(row).queryByRole("figure")).toBeNull();
       expect(within(row).queryByText("Waiting for traces")).toBeNull();
     });
 

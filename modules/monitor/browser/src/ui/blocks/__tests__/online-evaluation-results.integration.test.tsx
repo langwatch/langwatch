@@ -179,6 +179,17 @@ describe("OnlineEvaluationResultsBody bars", () => {
     expect(high).toBeGreaterThan(middle ?? 0);
     expect(middle).toBeGreaterThan(low ?? 0);
     expect(low).toBeGreaterThan(0);
+    expect(screen.getByText(/bars start at -10/)).toBeInTheDocument();
+  });
+
+  /** @scenario "Traces judged without a verdict read the same on the Results tab" */
+  it("heads the tab with no verdict or score when traces were judged without one", () => {
+    const without = { passed: 0, passCount: 0, passRate: null, scoreCount: 0, meanScore: null };
+    renderBody({
+      results: { ...resultsOf({ overrides: without }), metric: null },
+    });
+
+    expect(screen.getByTestId("results-headline")).toHaveTextContent("No verdict or score");
   });
 
   /** @scenario "Versions that started in the same window share its mark" */

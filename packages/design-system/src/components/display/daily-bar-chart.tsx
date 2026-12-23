@@ -56,7 +56,16 @@ function BarMarker({ name }: { name: string }) {
       pointerEvents="none"
       data-testid="daily-bar-marker"
     >
-      <Text position="absolute" top={0} left={1} textStyle="micro" color="fg.muted">
+      <Text
+        position="absolute"
+        top={0}
+        left={0}
+        paddingX={1}
+        textStyle="micro"
+        color="fg.muted"
+        background="bg.surface"
+        whiteSpace="nowrap"
+      >
         {name}
       </Text>
     </Box>

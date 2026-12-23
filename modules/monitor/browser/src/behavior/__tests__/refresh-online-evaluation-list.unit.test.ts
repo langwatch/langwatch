@@ -10,14 +10,19 @@ describe("refreshOnlineEvaluationList", () => {
 
   /** @scenario A list read that never answers does not hold a finished save */
   it("stops waiting for a read that never answers", async () => {
-    const done = vi.fn();
     const list = { invalidate: () => new Promise<void>(() => undefined) };
-    void refreshOnlineEvaluationList({ list, projectId: "proj-1" }).then(done);
+    let finished = false;
+    const save = async () => {
+      await refreshOnlineEvaluationList({ list, projectId: "proj-1" });
+      finished = true;
+    };
+    const saving = save();
 
     await vi.advanceTimersByTimeAsync(4_000);
-    expect(done).not.toHaveBeenCalled();
+    expect(finished).toBe(false);
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(done).toHaveBeenCalled();
+    expect(finished).toBe(true);
+    await saving;
   });
 
   /** @scenario "The list opens with the evaluation just saved" */

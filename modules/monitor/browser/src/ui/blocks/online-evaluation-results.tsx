@@ -586,6 +586,10 @@ export function OnlineEvaluationResultsBody({
   const chart = chartOf({ results, label });
   const drawn = new Set(chart.points.map((point) => point.label));
   const per = PER[results.window.granularity];
+  const floor = scoreFloorOf(results);
+  const reads = floor < 0 ? `${per}, bars start at ${formatScore(floor)}` : per;
+  const noHeadline =
+    topicTiles === undefined && totals.runs > 0 ? "No verdict or score" : "No result";
   const starts = results.series.map((point) => point.start);
   const openBar = tracesHrefOf
     ? ({ index }: { index: number }) => {
@@ -611,7 +615,7 @@ export function OnlineEvaluationResultsBody({
           data-testid="results-headline"
         >
           <StatTileFigure muted={!tiles?.headline}>
-            {tiles ? (tiles.headline?.value ?? "No result") : pending}
+            {tiles ? (tiles.headline?.value ?? noHeadline) : pending}
           </StatTileFigure>
         </StatTile>
         <StatTile
@@ -636,7 +640,7 @@ export function OnlineEvaluationResultsBody({
       {topicTiles === undefined && (
         <Card
           title={chart.title}
-          description={openBar ? `${per}, click a bar to open those traces` : per}
+          description={openBar ? `${reads}, click a bar to open those traces` : reads}
           padding="lg"
           actions={
             tracesHrefOf && (

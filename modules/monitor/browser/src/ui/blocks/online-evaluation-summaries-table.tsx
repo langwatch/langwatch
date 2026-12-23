@@ -106,7 +106,10 @@ function weekResultOf(row: OnlineEvaluationSummaryRow): WeekResult {
   return result.waiting ? idle : result;
 }
 
-/** The graph beside the words: labels as a strip, a pass rate or score as a line over the days. */
+/**
+ * The graph beside the words: labels as a strip, a pass rate or score as a line over the days.
+ * A week without either draws none, which leaves its words the whole cell.
+ */
 function WeekGraph({ row, result }: { row: OnlineEvaluationSummaryRow; result: WeekResult }) {
   const summary = row.summary;
   if (summary?.metric === "label" && summary.totals.labels.length > 0) {
@@ -119,7 +122,8 @@ function WeekGraph({ row, result }: { row: OnlineEvaluationSummaryRow; result: W
       </Box>
     );
   }
-  const points = summary ? trendPointsOf({ metric: summary.metric, days: summary.days }) : [];
+  if (!summary?.metric) return null;
+  const points = trendPointsOf({ metric: summary.metric, days: summary.days });
   return <Sparkline points={points} trend={trendOf(points)} name={row.name} />;
 }
 
@@ -402,7 +406,7 @@ export const OnlineEvaluationSummariesTable = ({
       headerCase="sentence"
       scroll="x"
       scrollLabel="Online evaluations"
-      minWidth="66rem"
+      minWidth="72rem"
     >
       <ListTable.Header>
         <ListTable.Row>
@@ -410,11 +414,11 @@ export const OnlineEvaluationSummariesTable = ({
           <ListTable.ColumnHeader width="18.5%">Engine</ListTable.ColumnHeader>
           <ListTable.ColumnHeader width="10%">Level</ListTable.ColumnHeader>
           <ListTable.ColumnHeader width="21.5%">Last 7 days</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="7.5%">Cost a day</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="7%">Cost a day</ListTable.ColumnHeader>
           <ListTable.ColumnHeader width="8.5%">Created</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="8.5%">Last ran</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="9.5%">Last ran</ListTable.ColumnHeader>
           <ListTable.ColumnHeader width="5.5%">Status</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="4%" label="Actions" />
+          <ListTable.ColumnHeader width="3.5%" label="Actions" />
         </ListTable.Row>
       </ListTable.Header>
       <ListTable.Body>
