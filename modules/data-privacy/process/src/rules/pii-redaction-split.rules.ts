@@ -2,6 +2,7 @@ import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privac
 
 import {
   clearingOfAnswer,
+  isPronounName,
   codepointToCodeUnitConverter,
   codeUnitToCodepointConverter,
   mergeOverlapping,
@@ -555,11 +556,15 @@ export function placedFindings({
   if (rebuilt.kind === "outside") return { unplaceable: "offsets" };
   const { findings } = rebuilt;
   if (rebuilt.masked !== answer.anonymized) return { unplaceable: "rebuild" };
-  return findings.map((finding) => ({
-    ...finding,
-    start: finding.start + answer.piece.start,
-    end: finding.end + answer.piece.start,
-  }));
+  return findings
+    .filter(
+      (finding) => finding.entity_type !== "PERSON" || !isPronounName(pieceText.slice(finding.start, finding.end)),
+    )
+    .map((finding) => ({
+      ...finding,
+      start: finding.start + answer.piece.start,
+      end: finding.end + answer.piece.start,
+    }));
 }
 
 /** A rebuilt mask, or `outside` when a finding falls outside the text. */

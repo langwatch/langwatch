@@ -21,6 +21,8 @@ from langevals_presidio.allcaps_names import (
     normalise_allcaps_runs,
 )
 from langevals_presidio.escaped_line_breaks import cover_escapes, read_escapes
+from langevals_presidio.first_person import without_first_person_names
+from langevals_presidio.street_address import street_address_recognizer
 from langevals_presidio.surname_first import with_whole_surnames
 from presidio_analyzer import AnalyzerEngine
 from presidio_analyzer.nlp_engine import SpacyNlpEngine
@@ -218,6 +220,7 @@ class PresidioPIIDetectionEvaluator(
             models=[{"lang_code": "en", "model_name": "en_core_web_lg"}]
         )
         cls.analyzer = AnalyzerEngine(nlp_engine=nlp_engine)
+        cls.analyzer.registry.add_recognizer(street_address_recognizer())
         cls.word_vectors = nlp_engine.nlp["en"].vocab.vectors
         # Read once here: the set of entities English recognizers serve does not change per call.
         cls.supported_entities = frozenset(
@@ -349,6 +352,7 @@ class PresidioPIIDetectionEvaluator(
                 results=results,
                 case_sensitive=CASE_SENSITIVE_ENTITIES,
             )
+        results = without_first_person_names(content=detected, results=results)
         results = cover_escapes(results, runs)
 
         findings = [

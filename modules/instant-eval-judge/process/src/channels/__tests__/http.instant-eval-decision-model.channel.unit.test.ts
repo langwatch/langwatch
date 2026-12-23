@@ -228,6 +228,41 @@ describe("HttpInstantEvalDecisionModelChannel", () => {
     });
   });
 
+  describe("when the provider answers a dead key with a 400", () => {
+    /** @scenario "A dead Gemini key answered with a 400 names the key as the reason" */
+    it("skips as classifier_key_invalid after one attempt, without reading the message", async () => {
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply(400, {
+          error: {
+            code: 400,
+            message: "API key not valid: AIzaSyLeakedKey123456789",
+            status: "INVALID_ARGUMENT",
+            details: [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason: "API_KEY_INVALID" }],
+          },
+        });
+
+      const judgement = await classify();
+
+      expect(judgement.skippedReason).toBe("classifier_key_invalid");
+      expect(waits).toEqual([]);
+      expect(JSON.stringify(judgement)).not.toContain("AIzaSy");
+    });
+
+    /** @scenario "Any other 400 stays a failed read" */
+    it("keeps any other 400 as classifier_failed", async () => {
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply(400, { error: { code: 400, status: "INVALID_ARGUMENT", details: [] } });
+
+      const judgement = await classify();
+
+      expect(judgement.skippedReason).toBe("classifier_failed");
+    });
+  });
+
   describe("when the provider rate limits every attempt", () => {
     /** @scenario "A rate limited provider is retried, then named as rate limited" */
     it("retries, then skips as classifier_rate_limited", async () => {

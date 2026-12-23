@@ -450,6 +450,19 @@ Feature: Redacting personal data from traces
     Then only the phone number is replaced by its marker
 
   @unit
+  Scenario: A first-person pronoun the analysis service reads as a person is not redacted
+    Given the analysis service finds "I" or "I'm" or "I've" as a person in an assistant's reply
+    When the reply is redacted at the strict level
+    Then the pronoun stays in the text
+    And a real name found beside it is still replaced by its marker
+
+  @unit
+  Scenario: A street address is redacted at the strict level
+    Given the strict analysis service reads "1847 Juniper Hollow Road" in a text
+    When the text is redacted
+    Then the address is replaced by the location marker
+
+  @unit
   Scenario: Overlapping findings in a model name are redacted as one span
     Given the analysis service finds two overlapping identifiers in a model name value
     When the value is redacted

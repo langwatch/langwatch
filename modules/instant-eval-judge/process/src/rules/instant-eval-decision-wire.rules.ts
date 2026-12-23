@@ -218,9 +218,12 @@ export function decisionFailureOf({
   isGatewayMetered = false,
   isBudgetExceeded = false,
   isOperatorGatewayKey = false,
+  isKeyInvalidBody = false,
 }: {
   status: number;
   isOwnModel: boolean;
+  /** An own provider that answers a dead key with a 400, as Gemini does; see `isProviderKeyInvalidBody`. */
+  isKeyInvalidBody?: boolean;
   /** The gateway's 404 is a route or alias it lacks, a fault, never a model the account lacks. */
   isGatewayMetered?: boolean;
   /** The gateway's own 402 `budget_exceeded` is a cap; a 402 it relays stays a refusal. */
@@ -239,6 +242,8 @@ export function decisionFailureOf({
     };
   }
   if (status === 401 || status === 403) return { kind: "final", reason: "classifier_key_invalid" };
+  if (status === 400 && isOwnModel && isKeyInvalidBody)
+    return { kind: "final", reason: "classifier_key_invalid" };
   if (status === 402 && isGatewayMetered && isBudgetExceeded)
     return { kind: "final", reason: "classifier_rate_limited" };
   if (status === 402) return { kind: "final", reason: "classifier_key_invalid" };
@@ -248,6 +253,19 @@ export function decisionFailureOf({
   if (status === 429) return { kind: "retry", reason: "classifier_rate_limited" };
   if (status >= 500) return { kind: "retry", reason: "classifier_provider_unavailable" };
   return { kind: "final", reason: "classifier_failed" };
+}
+
+/**
+ * Gemini answers a key it does not know with a 400, not a 401. Only the machine reason
+ * (`API_KEY_INVALID`) is read, never the message, so no key text can reach a result or a log.
+ */
+export function isProviderKeyInvalidBody(body: unknown): boolean {
+  if (!isRecord(body) || !isRecord(body.error)) return false;
+  const { details } = body.error;
+  return (
+    Array.isArray(details) &&
+    details.some((detail) => isRecord(detail) && detail.reason === "API_KEY_INVALID")
+  );
 }
 
 /** Only the gateway's own error code is read off its refusal, never the message or the rest. */

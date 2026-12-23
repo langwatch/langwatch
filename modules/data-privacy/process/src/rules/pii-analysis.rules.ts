@@ -197,13 +197,59 @@ export function redactSparingNamesAndPlaces({
   text: string;
   findings: unknown;
 }): SparedRedaction {
+  return redactFromFindings({
+    text,
+    findings,
+    isKept: (finding) => !NAME_AND_PLACE_ENTITIES.has(finding.entity_type),
+  });
+}
+
+/** A first-person pronoun or its contraction: never a person's name, whatever the model says. */
+const FIRST_PERSON_PRONOUN = /^i(?:['\u2019](?:m|ve|ll|d))?$/i;
+
+/** Whether the span a PERSON finding covers is only a first-person pronoun or contraction. */
+export function isPronounName(span: string): boolean {
+  return FIRST_PERSON_PRONOUN.test(span.trim());
+}
+
+/**
+ * The findings without a PERSON finding that is only a first-person pronoun ("I", "I'm",
+ * "I've"). The detectors (the PII model and Presidio's name recogniser) both read a capital "I"
+ * as a name now and then, which leaves an assistant's reply as "[PERSON]'m sorry". `text` is
+ * the text the findings index, in code points.
+ */
+export function withoutPronounNames({
+  text,
+  findings,
+}: {
+  text: string;
+  findings: readonly PresidioFinding[];
+}): PresidioFinding[] {
+  const codePoints = Array.from(text);
+  return findings.filter(
+    (finding) =>
+      finding.entity_type !== "PERSON" ||
+      !isPronounName(codePoints.slice(finding.start, finding.end).join("")),
+  );
+}
+
+/** `text` redacted from the findings `isKept` keeps; the rules of {@link redactSparingNamesAndPlaces}. */
+function redactFromFindings({
+  text,
+  findings,
+  isKept,
+}: {
+  text: string;
+  findings: unknown;
+  isKept: (finding: PresidioFinding) => boolean;
+}): SparedRedaction {
   const parsed = presidioFindingsSchema.safeParse(findings);
   if (!parsed.success) return { kind: "unplaceable" };
   const strippedByEither =
     text !== text.trim() || isPythonSpace(text[0]) || isPythonSpace(text.at(-1));
   if (strippedByEither || /[\\\uD800-\uDFFF]/.test(text)) return { kind: "unplaceable" };
   const kept = parsed.data
-    .filter((finding) => !NAME_AND_PLACE_ENTITIES.has(finding.entity_type))
+    .filter(isKept)
     .filter(
       (finding) => finding.start >= 0 && finding.end <= text.length && finding.start < finding.end,
     );
@@ -324,6 +370,17 @@ export function clearingOfAnswer({
       findings: "results" in response ? response.results : undefined,
     });
     if (spared.kind !== "unplaceable") return spared;
+  }
+  // A pronoun read as a name is dropped from the findings and the text redacted from the rest;
+  // a text whose findings cannot be placed keeps the service's own redaction below.
+  const results = "results" in response ? response.results : undefined;
+  const found = presidioFindingsSchema.safeParse(results);
+  if (found.success) {
+    const names = withoutPronounNames({ text: input, findings: found.data });
+    if (names.length !== found.data.length) {
+      const redacted = redactFromFindings({ text: input, findings: names, isKept: () => true });
+      if (redacted.kind !== "unplaceable") return redacted;
+    }
   }
   const anonymized = "anonymized" in response ? response.anonymized : undefined;
   return typeof anonymized === "string" && anonymized

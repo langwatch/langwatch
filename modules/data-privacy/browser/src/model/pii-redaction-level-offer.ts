@@ -93,7 +93,7 @@ const STRICT_RULE_BASED = "Strict here uses the rule-based detector.";
 /** Self-hosted Strict without the model: why, and what to do. Never names LangWatch Cloud. */
 export const STRICT_RULE_BASED_NOTES = {
   "turn-on": `${STRICT_RULE_BASED} Your Enterprise license includes the ${PII_REDACTION_MODEL_NAME}: ask whoever runs your deployment to turn it on.`,
-  licence: STRICT_RULE_BASED,
+  licence: `Strict here uses the rule-based detector (Presidio), even if the ${PII_REDACTION_MODEL_NAME} is deployed: the model needs an Enterprise license.`,
 } as const;
 export type StrictRuleBasedNote = keyof typeof STRICT_RULE_BASED_NOTES;
 

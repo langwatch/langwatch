@@ -268,6 +268,22 @@ describe("clearPlannedBatch", () => {
     });
   });
 
+  describe("given a first-person pronoun the model read as a person", () => {
+    /** @scenario "A first-person pronoun the analysis service reads as a person is not redacted" */
+    it("keeps the pronoun and masks the real name beside it", () => {
+      const text = "I'm sorry, Ana Silva. I've checked.";
+      const layouts = [layoutOf(text)];
+      const plan = planBatch({ texts: [text], layouts, held: [[]], splitting: false });
+      const answers = plan.pieces.map((piece) =>
+        answerOf({ text, piece, names: ["I", "Ana Silva"] }),
+      );
+
+      const cleared = clearPlannedBatch({ texts: [text], layouts, plan, answers });
+
+      expect(cleared).toMatchObject({ texts: ["I'm sorry, [PERSON]. I've checked."] });
+    });
+  });
+
   describe("given a held line and a new line naming the same person", () => {
     /** @scenario "A name found in a new line is masked in the held lines of the same text" */
     it("masks the name in the held line too", () => {

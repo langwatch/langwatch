@@ -323,6 +323,17 @@ Feature: Instant Evals decision model column in Default models
     And the provider's error text is not read
 
   @unit
+  Scenario: A dead Gemini key answered with a 400 names the key as the reason
+    When the provider answers 400 with the machine reason "API_KEY_INVALID"
+    Then the text is skipped as "classifier_key_invalid" after one attempt
+    And the provider's error text is not read
+
+  @unit
+  Scenario: Any other 400 stays a failed read
+    When the provider answers 400 with any other reason
+    Then the text is skipped as "classifier_failed" after one attempt
+
+  @unit
   Scenario: A model or deployment the account does not hold is skipped as not configured
     When the provider answers 404
     Then the text is skipped as "classifier_not_configured" after one attempt
