@@ -73,7 +73,7 @@ describe("createTopicClusteringRunHandler", () => {
     it.each([
       ["first page", {}],
       ["continuation page", { page: 2, searchAfter: [9_999, "trace-x"] as [number, string] }],
-    ])("runs no %s and records nothing", async (_page, overrides) => {
+    ])("runs no %s and ends the run as skipped", async (_page, overrides) => {
       const commands = makeCommands();
       const runClusteringPage = vi.fn();
       const mayRunScheduledWork = vi.fn(async () => false);
@@ -86,8 +86,14 @@ describe("createTopicClusteringRunHandler", () => {
       expect(mayRunScheduledWork).toHaveBeenCalledWith({ projectId: "project-1" });
       expect(runClusteringPage).not.toHaveBeenCalled();
       expect(commands.recordClusteringRunStarted).not.toHaveBeenCalled();
-      expect(commands.recordClusteringRunCompleted).not.toHaveBeenCalled();
       expect(commands.recordClusteringRunFailed).not.toHaveBeenCalled();
+      expect(commands.recordClusteringRunCompleted).toHaveBeenCalledTimes(1);
+      const [completed] = commands.recordClusteringRunCompleted.mock.calls[0] ?? [];
+      expect(completed).toMatchObject({
+        tracesProcessed: 0,
+        skippedReason: "organization_suspended",
+      });
+      expect(completed).not.toHaveProperty("nextSearchAfter");
     });
 
     /** @scenario "A clustering page waits when the organization's standing cannot be read" */

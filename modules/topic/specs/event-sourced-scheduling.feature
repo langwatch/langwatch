@@ -25,7 +25,9 @@ Feature: Event-sourced topic clustering scheduling
   Scenario: A project whose organization nobody stands in clusters nothing
     Given the only member of the project's organization is suspended
     When a clustering page is dispatched, the first of a run or a continuation
-    Then no page runs and no run outcome is recorded
+    Then no page runs
+    And the run ends as skipped for a suspended organization, with its window left open
+    And a run asked once the suspension is lifted starts at once
 
   @unit
   Scenario: A clustering page waits when the organization's standing cannot be read

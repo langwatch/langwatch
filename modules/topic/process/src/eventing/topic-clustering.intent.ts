@@ -8,6 +8,8 @@ import {
   CLUSTERING_ERROR_CODES,
   ClusteringError,
   type ClassifiedClusteringError,
+  TOPIC_CLUSTERING_RUN_MODE,
+  TOPIC_CLUSTERING_SKIP_REASON,
   topicClusteringRequestedEventDataSchema,
   topicClusteringRunCompletedEventDataSchema,
   topicClusteringRunFailedEventDataSchema,
@@ -487,6 +489,19 @@ export function createTopicClusteringRunHandler(
         context,
         "Skipped a clustering page: nobody in the project's organisation stands",
       );
+      // Ends the run as skipped, so its slot is free for a run asked once the suspension lifts.
+      await recordClusteringSuccess({
+        commands,
+        context,
+        occurredAt: clock(),
+        outcome: {
+          mode: TOPIC_CLUSTERING_RUN_MODE.INCREMENTAL,
+          tracesProcessed: 0,
+          topicsCount: 0,
+          subtopicsCount: 0,
+          skippedReason: TOPIC_CLUSTERING_SKIP_REASON.ORGANIZATION_SUSPENDED,
+        },
+      });
       return;
     }
 

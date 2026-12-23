@@ -327,7 +327,8 @@ organisation still has somebody standing, so its schedules run, as in decision 3
   skipped), trigger reports, graph alerts and settlements (step 7; they stay off after a lift).
 - **Left running on purpose:** billing, metering, usage limits, retention, prunes, reconciles of
   records and deadlines of runs already in flight. These close the books or finish work, and a
-  suspended organisation must not escape them. Automatic credit top-up is among them.
+  suspended organisation must not escape them. Automatic credit top-up is among them, and so is
+  the gateway's unbudgeted spend sweep, a fleet-wide read of the spend ledger.
 - **New schedules** that do a project's or an organisation's own work ask the same question.
 
 Rejected: a check in the eventing runtime (it would stop billing, retention and this module's own
