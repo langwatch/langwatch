@@ -239,7 +239,7 @@ async function bootWorker(peers: Peers) {
       evaluation: peers.evaluation,
       dataset: peers.dataset,
       annotation: createApiFixture<AnnotationApi>(),
-      authz: createApiFixture<AuthzApi>(),
+      authz: createApiFixture<AuthzApi>({ findClosedPersonalProjects: async () => new Set() }),
       notification: createApiFixture<NotificationService>(),
       slack: createApiFixture<SlackApi>(),
       webhook: peers.webhook ?? createApiFixture<WebhookApi>(),

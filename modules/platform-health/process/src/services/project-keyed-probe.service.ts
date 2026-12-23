@@ -20,7 +20,7 @@ import type { SubsystemProbeOutcome, SubsystemProbeService } from "./subsystem-p
 /**
  * Who a probe's key acts as: its project, and the key and its owner when it is an API key.
  * `legacyKeyOutsideScope` marks a legacy project key without full access: logged on any probe
- * but the collector, and refused there once its project is enforced.
+ * but the collector, and refused there once its project is enforced, or is a personal one.
  */
 type ProbeCaller = Readonly<{
   projectId: string;

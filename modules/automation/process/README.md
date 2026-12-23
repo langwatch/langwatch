@@ -241,7 +241,7 @@ deactivateProjectTriggers(input: AutomationApiDeactivateProjectTriggersInput): P
 Replaces one automation's condition, keeping it from matching everything.
 
 ```typescript
-replaceAutomationFilters(input: AutomationApiUpdateTriggerFiltersInput): Promise<Trigger>;
+replaceAutomationFilters(input: AutomationApiUpdateTriggerFiltersInput, author: AutomationAuthor): Promise<Trigger>;
 ```
 
 #### `update`
@@ -374,7 +374,7 @@ setReportScheduleActive(input: { projectId: string; triggerId: string; active: b
 
 #### `requestReportRun`
 
-An operator's run-now: one extra send, the cadence unchanged.
+An operator's run-now: one extra send. Throws `ReportHeldForOwnerError` for a held report.
 
 ```typescript
 requestReportRun(input: { projectId: string; triggerId: string }): Promise<void>;
@@ -765,7 +765,7 @@ Contract `../contract/src/automation.trpc.ts:50`, router `src/transport/automati
 ```typescript
 // automation.create
 type Input = z.infer<typeof automationApiCreateInputSchema>; // ../contract/src/automation.trpc-schemas.ts:159
-type Output = z.infer<typeof triggerSchema>; // ../contract/src/trigger.ts:98
+type Output = z.infer<typeof triggerSchema>; // ../contract/src/trigger.ts:100
 
 // automation.deleteById
 // Input: automationApiTriggerScopeSchema, ../contract/src/automation.trpc-schemas.ts:43
@@ -773,7 +773,7 @@ interface Input {
   projectId: string;
   triggerId: string;
 }
-// Output: automationDeletedSchema, ../contract/src/automation.responses.ts:77
+// Output: automationDeletedSchema, ../contract/src/automation.responses.ts:79
 interface Output {
   success: boolean;
 }
@@ -787,14 +787,14 @@ interface Input {
 
 // automation.getDailyCap
 type Input = z.infer<typeof automationApiProjectScopeSchema>; // ../contract/src/automation.trpc-schemas.ts:31
-// Output: automationDailyCapSchema, ../contract/src/automation.responses.ts:60
+// Output: automationDailyCapSchema, ../contract/src/automation.responses.ts:62
 interface Output {
   cap: number;
 }
 
 // automation.getDailyCapStatus
 type Input = z.infer<typeof automationApiProjectScopeSchema>; // ../contract/src/automation.trpc-schemas.ts:31
-// Output: automationDailyCapStatusSchema, ../contract/src/automation.responses.ts:71
+// Output: automationDailyCapStatusSchema, ../contract/src/automation.responses.ts:73
 interface Output {
   cap: number;
   counts: Record<
@@ -905,7 +905,7 @@ interface Input {
   active: boolean;
   projectId: string;
 }
-type Output = z.infer<typeof triggerSchema>; // ../contract/src/trigger.ts:98
+type Output = z.infer<typeof triggerSchema>; // ../contract/src/trigger.ts:100
 
 // automation.getTriggerById
 type Input = z.infer<typeof automationApiTriggerScopeSchema>; // ../contract/src/automation.trpc-schemas.ts:43
@@ -917,7 +917,7 @@ interface Input {
   projectId: string;
   slackIntegrationId: string;
 }
-// Output: slackChannelListingSchema, ../contract/src/automation.responses.ts:106
+// Output: slackChannelListingSchema, ../contract/src/automation.responses.ts:108
 interface Output {
   channels: {
     id: string;
@@ -938,7 +938,7 @@ interface Input {
     string[] | Record<string, string[]> | Record<string, Record<string, string[]>>
   >;
 }
-type Output = z.infer<typeof triggerSchema>; // ../contract/src/trigger.ts:98
+type Output = z.infer<typeof triggerSchema>; // ../contract/src/trigger.ts:100
 
 // automation.testFireTemplate
 type Input = z.infer<typeof automationApiTestFireInputSchema>; // ../contract/src/automation.trpc-schemas.ts:328
@@ -965,7 +965,7 @@ interface Output {
 
 // automation.upsert
 type Input = z.infer<typeof automationApiUpsertInputSchema>; // ../contract/src/automation.trpc-schemas.ts:395
-type Output = z.infer<typeof triggerSchema>; // ../contract/src/trigger.ts:98
+type Output = z.infer<typeof triggerSchema>; // ../contract/src/trigger.ts:100
 
 // automation.describeQuery
 // Input: automationApiDescribeQueryInputSchema, ../contract/src/follow-up-actions.ts:55
@@ -1136,7 +1136,7 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                        | Environment variable                   | Declared at                               |
 | ------ | --------------------------- | -------------------------------------- | ----------------------------------------- |
-| secret | `unsubscribe`               | `NEXTAUTH_SECRET`                      | `src/app/automation.app.ts:487`           |
+| secret | `unsubscribe`               | `NEXTAUTH_SECRET`                      | `src/app/automation.app.ts:496`           |
 | config | `emailHourlyCap`            | `TRIGGER_EMAIL_HOURLY_CAP`             | `../contract/src/automation.config.ts:24` |
 | config | `tenantDailyCap`            | `TRIGGER_EMAIL_TENANT_DAILY_CAP`       | `../contract/src/automation.config.ts:25` |
 | config | `persistDailyCapFree`       | `TRIGGER_PERSIST_DAILY_CAP_FREE`       | `../contract/src/automation.config.ts:26` |

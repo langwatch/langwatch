@@ -65,6 +65,8 @@ When a category or an attribute is **Restricted**, the **Restricted content is v
 
 An empty audience means no one can read the restricted content. A department limits where a rule applies. It cannot be picked as an audience.
 
+With [overseer access](/platform/rbac#overseer-access) on, an overseer reads another person's personal project as a **Viewer**, so content restricted to **Admins** stays hidden from them there, organization admins included.
+
 ## Custom attributes
 
 Add a row per span attribute key pattern, with `*` as a wildcard, for example `gen_ai.prompt.*`. Each row is **Restricted** or **Dropped**. A pattern matches the attribute key. It does not match a path inside a JSON value. A rule holds up to 50 rows of up to 256 characters, and a pattern made only of wildcards is refused.

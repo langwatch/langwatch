@@ -93,6 +93,8 @@ export class WorkbenchProtectionsService {
     projectId: string;
     authorization?: Authorization;
     loaded: Project | undefined;
+    /** False for an access token, whose run records its look and whose catalogue is none. */
+    recordsLook?: boolean;
   }): Promise<LangWatchQLProtections> {
     const { authz } = this.dependencies;
     const { userId, projectId } = input;
@@ -102,7 +104,12 @@ export class WorkbenchProtectionsService {
     const scope = await this.projectScope(projectId);
     const askAt = (at: string) =>
       askViewerRolePermissions((permission) =>
-        authz.hasPermission({ userId, permission, projectId: at }),
+        authz.hasPermission({
+          userId,
+          permission,
+          projectId: at,
+          recordsLook: input.recordsLook,
+        }),
       );
     const [catalogue, held, policy] = await Promise.all([
       this.catalogueFor({ principal: { type: "user", id: userId }, scope }),
@@ -176,9 +183,11 @@ export class WorkbenchProtectionsService {
   }): Promise<LangWatchQLProtections> {
     const { credential } = input;
     if (credential.kind === "cliAccessToken") {
-      return this.resolveMemberProtections({
+      return this.memberProtections({
         userId: credential.userId,
         projectId: input.projectId,
+        loaded: undefined,
+        recordsLook: false,
       });
     }
     const catalogue =
@@ -227,7 +236,10 @@ export class WorkbenchProtectionsService {
     return { ...protections, contentCategories: { tools: { canSee: true } } };
   }
 
-  /** One permission, asked of the CREDENTIAL rather than of whoever holds it. */
+  /**
+   * One permission, asked of the CREDENTIAL rather than of whoever holds it. Asking is no look
+   * inside a personal project (ADR-272): whoever then reads records it.
+   */
   keyPermitted(input: {
     credential: RestCredentialPrincipal;
     permission: "cost:view" | "analytics:view";
@@ -243,6 +255,7 @@ export class WorkbenchProtectionsService {
           teamId: credential.teamId,
           organizationId: credential.organizationId,
         },
+        recordsLook: false,
       });
     }
     if (credential.kind !== "apiKey") return Promise.resolve(true);
@@ -253,6 +266,7 @@ export class WorkbenchProtectionsService {
       organizationId: credential.organizationId,
       scope: { type: "project", id: credential.projectId, teamId: credential.teamId },
       permission,
+      recordsLook: false,
     });
   }
 

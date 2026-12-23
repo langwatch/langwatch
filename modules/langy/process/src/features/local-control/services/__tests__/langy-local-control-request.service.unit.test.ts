@@ -109,6 +109,20 @@ describe("given a code access card that asked for a folder", () => {
   });
 
   describe("when the command line approves it", () => {
+    /** @scenario "Sharing a folder from the terminal names the key it was approved with" */
+    it("mints under the key the approval came in on", async () => {
+      const request = await create();
+
+      await service.approve({ requestId: request.id, userId, requestingApiKeyId: "login-key" });
+
+      expect(mint).toHaveBeenCalledWith({
+        userId,
+        projectId,
+        organizationId: "org_1",
+        requestingApiKeyId: "login-key",
+      });
+    });
+
     /** @scenario "Approving a request mints a session key for the conversation" */
     it("mints one session key and refuses a second approval", async () => {
       const request = await create();

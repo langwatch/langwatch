@@ -2,7 +2,8 @@ import {
   LWQL_MAX_MEMBER_PROJECTS,
   LWQL_MAX_WIDGET_PROJECTS,
 } from "@langwatch/analytics-contract/langwatch-ql-limits";
-import type { AuthzApi } from "@langwatch/authz-contract";
+import { type OrganizationRole, sealAuthorization } from "@langwatch/authorization";
+import type { AuthzApi, AuthzPersonalProjectLooksInput } from "@langwatch/authz-contract";
 import {
   PLATFORM_DEFAULT_DATA_PRIVACY,
   type DataPrivacyApi,
@@ -28,6 +29,15 @@ const KEY = {
   userId: "user-1",
   organizationId: ORGANIZATION_ID,
 } as const;
+
+/** A key's id names its user, so the fake authz knows whose key asks; `NO_USER` has none. */
+const KEY_OF = "key-of-";
+const NO_USER = "nobody";
+const keyOf = (userId: string | null) => ({
+  ...KEY,
+  apiKeyId: `${KEY_OF}${userId ?? NO_USER}`,
+  userId,
+});
 
 const INPUT_HIDDEN_FROM_THE_PUBLIC: ResolvedDataPrivacy = {
   ...PLATFORM_DEFAULT_DATA_PRIVACY,
@@ -62,10 +72,24 @@ function scopeOver(input: {
   rows?: (data: Project[]) => Project[];
   /** The organization of a project that is not in the default one. */
   orgs?: Readonly<Record<string, string>>;
+  /** Each person's organization role as authz answers it, by user id; absent is none. */
+  roles?: Readonly<Record<string, OrganizationRole>>;
+  /** Whom authz refuses at a project whatever `grants` says: a person, or whose key asks. */
+  isClosedTo?: (asked: { userId: string; projectId: string }) => boolean;
+  /** Who looks inside other people's personal projects as an overseer, `NO_USER`'s keys too. */
+  lookers?: readonly string[];
+  /** What a question about a list of projects fails with, when authz is out. */
+  outage?: Error;
 }) {
   const orgOf = (id: string) => input.orgs?.[id] ?? ORGANIZATION_ID;
+  const isClosedTo = ({ id, projectId }: { id: string; projectId: string }) =>
+    input.isClosedTo?.({ userId: id.replace(KEY_OF, ""), projectId }) === true;
   const asked: { projectId: string; permission: string }[] = [];
+  /** The single checks authz would have written a look for. */
+  const recordingChecks: string[] = [];
   const batches: string[][] = [];
+  const lookAsks: Pick<AuthzPersonalProjectLooksInput, "principal" | "projectIds">[] = [];
+  const recorded: AuthzPersonalProjectLooksInput[] = [];
   const service = LangWatchQLQueryScopeService.create({
     projects: createApiFixture<ProjectApi>({
       findById: (id) => Promise.resolve(input.projects.find((p) => p.id === id) ?? null),
@@ -86,12 +110,17 @@ function scopeOver(input: {
       },
     }),
     authz: createApiFixture<AuthzApi>({
-      hasApiKeyPermission: ({ scope, permission }) => {
+      hasApiKeyPermission: ({ apiKeyId, scope, permission, recordsLook }) => {
         asked.push({ projectId: scope.id, permission });
-        return Promise.resolve(input.grants[scope.id]?.includes(permission) === true);
+        if (recordsLook !== false) recordingChecks.push(scope.id);
+        return Promise.resolve(
+          input.grants[scope.id]?.includes(permission) === true &&
+            !isClosedTo({ id: apiKeyId, projectId: scope.id }),
+        );
       },
-      canBatchByIds: ({ projects, permission }) => {
+      canBatchByIds: ({ principal, projects, permission }) => {
         batches.push(projects.map(({ projectId }) => projectId));
+        if (input.outage) return Promise.reject(input.outage);
         return Promise.resolve({
           teams: new Map(),
           // The gate itself is authz's (its own test); this fake only answers what the test sets.
@@ -99,11 +128,30 @@ function scopeOver(input: {
             projects.map(({ projectId }) => [
               projectId,
               input.decisions?.[projectId] ??
-                input.grants[projectId]?.includes(permission) === true,
+                (input.grants[projectId]?.includes(permission) === true &&
+                  (principal.type === "anonymous" || !isClosedTo({ id: principal.id, projectId }))),
             ]),
           ),
-          organizationRole: null,
+          organizationRole:
+            principal.type === "user" ? (input.roles?.[principal.id] ?? null) : null,
         });
+      },
+      // As authz answers: an overseer, for the projects their own grants reach.
+      findPersonalProjectLooks: ({ principal, permission, organizationId, projectIds }) => {
+        lookAsks.push({ principal, projectIds });
+        if (input.outage) return Promise.reject(input.outage);
+        const userId = principal.type === "anonymous" ? "" : principal.id.replace(KEY_OF, "");
+        const isLetIn =
+          organizationId === ORGANIZATION_ID && input.lookers?.includes(userId) === true;
+        return Promise.resolve(
+          new Set(
+            projectIds.filter((id) => isLetIn && input.grants[id]?.includes(permission) === true),
+          ),
+        );
+      },
+      recordPersonalProjectLooks: (look) => {
+        recorded.push(look);
+        return Promise.resolve();
       },
       getScope: ({ projectId = "" }) =>
         Promise.resolve({
@@ -112,7 +160,16 @@ function scopeOver(input: {
           teamId: `team-${projectId}`,
           organizationId: ORGANIZATION_ID,
         }),
-      can: () => Promise.resolve(false),
+      can: ({ scope, permission, recordsLook }) => {
+        const projectId = scope.type === "project" ? scope.id : "";
+        // As authz answers: a question about the organization is about no personal project.
+        if (scope.type !== "organization" && recordsLook !== false) recordingChecks.push(projectId);
+        return Promise.resolve(input.grants[projectId]?.includes(permission) === true);
+      },
+      hasPermission: ({ projectId = "", permission, recordsLook }) => {
+        if (recordsLook !== false) recordingChecks.push(projectId);
+        return Promise.resolve(input.grants[projectId]?.includes(permission) === true);
+      },
       canBatchPermissionsByIds: ({ permissions, projects }) =>
         Promise.resolve({
           organizationRole: null,
@@ -138,7 +195,7 @@ function scopeOver(input: {
     }),
   });
 
-  return { service, asked, batches };
+  return { service, asked, batches, lookAsks, recorded, recordingChecks };
 }
 
 describe("given an API key that reaches several projects of its organization", () => {
@@ -881,5 +938,400 @@ describe("given a member's card that names projects", () => {
     await expect(
       failing.readableByMember({ userId: "user-1", anchorProjectId: "a", projectIds: ["a"] }),
     ).rejects.toBe(outage);
+  });
+});
+
+describe("given two members, each with a personal project", () => {
+  const MEMBER = "user-member";
+  const OTHER_MEMBER = "user-other-member";
+  const MINE = project("mine", { isPersonal: true, ownerUserId: OTHER_MEMBER });
+  const THEIRS = project("theirs", { isPersonal: true, ownerUserId: MEMBER });
+  const OWNERLESS = project("ownerless", { isPersonal: true });
+  const SHARED = project("shared");
+  const AGGREGATE = project("agg", { kind: PROJECT_KIND.AGGREGATE });
+  const ADMIN = "user-admin";
+  const GROUP_ADMIN = "user-group-admin";
+  /** Reads the personal projects by a grant, which is no look. */
+  const GRANTED = "user-granted";
+  // Which grants make an admin is authz's to say (its own tests); here it lets both see inside.
+  const ADMINS = [
+    ["by role", ADMIN],
+    ["through a group", GROUP_ADMIN],
+  ] as const;
+  const TOKEN_OF_ADMIN = {
+    kind: "cliAccessToken",
+    userId: ADMIN,
+    organizationId: ORGANIZATION_ID,
+    teamId: THEIRS.teamId,
+  } as const;
+  const EVERY_ID = ["agg", "mine", "ownerless", "shared", "theirs"];
+  const ROLES = {
+    [ADMIN]: "ADMIN",
+    [GROUP_ADMIN]: "MEMBER",
+    [MEMBER]: "MEMBER",
+    [OTHER_MEMBER]: "MEMBER",
+    "user-other-permissions": "MEMBER",
+    "user-lite": "EXTERNAL",
+    "user-developer": "DEVELOPER",
+  } as const;
+
+  /** Whom authz lets into each personal project; everybody reads the others. */
+  const LET_IN: Readonly<Record<string, readonly string[]>> = {
+    [MINE.id]: [OTHER_MEMBER, ADMIN, GROUP_ADMIN, NO_USER, GRANTED],
+    [THEIRS.id]: [MEMBER, ADMIN, GROUP_ADMIN, NO_USER, GRANTED],
+    [OWNERLESS.id]: [ADMIN, GROUP_ADMIN, NO_USER, GRANTED],
+  };
+  const organization = ({
+    withheld = [],
+    outage,
+  }: { withheld?: readonly string[]; outage?: Error } = {}) => {
+    const projects = [SHARED, MINE, THEIRS, OWNERLESS, AGGREGATE];
+    const grants = Object.fromEntries(
+      projects.map(({ id }) => [id, withheld.includes(id) ? [] : ["analytics:view"]]),
+    );
+    return scopeOver({
+      projects,
+      grants,
+      roles: ROLES,
+      isClosedTo: ({ userId, projectId }) => LET_IN[projectId]?.includes(userId) === false,
+      lookers: [ADMIN, GROUP_ADMIN, NO_USER],
+      ...(outage ? { outage } : {}),
+    });
+  };
+  const everywhere = () => organization().service;
+  type Ask = { userId: string; projectIds: string[]; service?: LangWatchQLQueryScopeService };
+  const DOORS = {
+    "a card run": ({ userId, projectIds, service = everywhere() }: Ask) =>
+      service
+        .resolveMemberProjects({ userId, projectIds, anchorProjectId: SHARED.id })
+        .then(({ projects }) => projects),
+    "a widget save": ({ userId, projectIds, service = everywhere() }: Ask) =>
+      service.readableByMember({ userId, projectIds, anchorProjectId: SHARED.id }),
+    "a personal key": ({ userId, projectIds, service = everywhere() }: Ask) =>
+      service
+        .resolve({ reach: keyOf(userId), projects: projectIds })
+        .then(({ projects }) => projects),
+  };
+  const refusalOf = async (run: Promise<unknown>) => {
+    const { code, message, meta, httpStatus } = (await run.catch(
+      (error: unknown) => error,
+    )) as Record<string, unknown>;
+    return { code, message, meta, httpStatus };
+  };
+
+  describe.each(Object.entries(DOORS))("when %s names projects", (_door, ask) => {
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
+    it("refuses another member's personal project exactly as a missing one", async () => {
+      const refused = await refusalOf(ask({ userId: OTHER_MEMBER, projectIds: [THEIRS.id] }));
+
+      expect(refused).toMatchObject({ code: "project_not_found", httpStatus: 404 });
+      expect(refused).toEqual(await refusalOf(ask({ userId: OTHER_MEMBER, projectIds: ["nope"] })));
+    });
+
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
+    it("refuses the whole list when it stands beside a shared project", async () => {
+      await expect(
+        ask({ userId: OTHER_MEMBER, projectIds: [SHARED.id, THEIRS.id] }),
+      ).rejects.toMatchObject({ code: "project_not_found" });
+    });
+
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
+    it("refuses a personal project with no owner", async () => {
+      await expect(ask({ userId: OTHER_MEMBER, projectIds: [OWNERLESS.id] })).rejects.toMatchObject(
+        { code: "project_not_found" },
+      );
+    });
+
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
+    it("reads the owner their own, beside a shared project", async () => {
+      expect(await ask({ userId: MEMBER, projectIds: [SHARED.id, THEIRS.id] })).toEqual([
+        { id: "shared", lwqlKey: "lwql-shared" },
+        { id: "theirs", lwqlKey: "lwql-theirs" },
+      ]);
+    });
+
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
+    it.each(ADMINS)(
+      "reads an organization admin %s a member's and an ownerless one, beside a shared project",
+      async (_how, userId) => {
+        const projectIds = [SHARED.id, THEIRS.id, OWNERLESS.id];
+
+        expect(await ask({ userId, projectIds })).toEqual([
+          { id: "shared", lwqlKey: "lwql-shared" },
+          { id: "theirs", lwqlKey: "lwql-theirs" },
+          { id: "ownerless", lwqlKey: "lwql-ownerless" },
+        ]);
+      },
+    );
+
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
+    it.each([
+      ["a member with other permissions", "user-other-permissions"],
+      ["a Lite Member", "user-lite"],
+      ["a Developer", "user-developer"],
+      ["a person authz answers no role for", "user-disabled"],
+    ])("refuses %s, whom authz does not let in", async (_who, userId) => {
+      for (const { id } of [THEIRS, OWNERLESS]) {
+        await expect(ask({ userId, projectIds: [id] })).rejects.toMatchObject({
+          code: "project_not_found",
+        });
+      }
+    });
+
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
+    it("refuses an admin's whole list when one project in it is missing", async () => {
+      await expect(ask({ userId: ADMIN, projectIds: [THEIRS.id, "nope"] })).rejects.toMatchObject({
+        code: "project_not_found",
+      });
+    });
+
+    /** @scenario "QP09f An outage while asking who may read fails the run" */
+    it("lets an authz outage propagate, as neither a yes nor a missing project", async () => {
+      const outage = new Error("authz unavailable");
+      const { service } = organization({ outage });
+
+      await expect(ask({ userId: OTHER_MEMBER, projectIds: [THEIRS.id], service })).rejects.toBe(
+        outage,
+      );
+    });
+
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
+    it("reads whom a grant lets in, who looks inside as no overseer", async () => {
+      const projectIds = [THEIRS.id, OWNERLESS.id, SHARED.id];
+
+      expect((await ask({ userId: GRANTED, projectIds })).map(({ id }) => id)).toEqual(projectIds);
+    });
+  });
+
+  describe("when a run reads several projects", () => {
+    const projectIds = [SHARED.id, MINE.id, THEIRS.id];
+
+    /** @scenario "PP18 One look writes one row" */
+    it("records one look for a person's run, naming every project it reads", async () => {
+      const { service, recorded } = organization();
+
+      await service.resolveMemberProjects({
+        userId: ADMIN,
+        projectIds,
+        anchorProjectId: SHARED.id,
+      });
+
+      expect(recorded).toEqual([
+        {
+          principal: { type: "user", id: ADMIN },
+          organizationId: ORGANIZATION_ID,
+          projectIds,
+          permission: "analytics:view",
+        },
+      ]);
+    });
+
+    /** @scenario "PP18d A staff member acting as an admin is named in the record" */
+    it("names the staff member behind the run's own proof", async () => {
+      const { service, recorded } = organization();
+
+      await service.resolveMemberProjects({
+        userId: ADMIN,
+        projectIds,
+        anchorProjectId: SHARED.id,
+        authorization: sealAuthorization({
+          actor: { type: "user", id: ADMIN, impersonatorId: "user-staff" },
+          principal: { type: "user", id: ADMIN },
+          scope: { organizationId: ORGANIZATION_ID },
+          grants: [{ projectId: SHARED.id, permissions: ["analytics:view"], via: [], kind: "own" }],
+          expiresAt: Number.MAX_SAFE_INTEGER,
+          purpose: { kind: "route", route: "analytics.lwql.query" },
+        }),
+      });
+
+      expect(recorded).toEqual([expect.objectContaining({ impersonatorId: "user-staff" })]);
+    });
+
+    /** @scenario "PP18 One look writes one row" */
+    it.each([
+      ["named projects", { projects: projectIds }, projectIds],
+      ['"all"', undefined, EVERY_ID],
+    ] as const)("records one look for a key's run over %s", async (_what, named, read) => {
+      const { service, recorded } = organization();
+      const reach = keyOf(ADMIN);
+
+      await (named
+        ? service.resolve({ reach, requireProjects: true, ...named })
+        : service.resolveAll({ reach }));
+
+      expect(recorded).toEqual([
+        {
+          principal: { type: "apiKey", id: reach.apiKeyId },
+          organizationId: ORGANIZATION_ID,
+          projectIds: read,
+          permission: "analytics:view",
+        },
+      ]);
+    });
+
+    /** @scenario "PP18 One look writes one row" */
+    it("records an access token's run under its person, once", async () => {
+      const { service, recorded, recordingChecks } = organization();
+      const reach = { ...TOKEN_OF_ADMIN, projectId: THEIRS.id };
+
+      await service.resolve({ reach, requireProjects: true });
+
+      expect(recorded).toEqual([
+        {
+          principal: { type: "user", id: ADMIN },
+          organizationId: ORGANIZATION_ID,
+          projectIds: [THEIRS.id],
+          permission: "analytics:view",
+        },
+      ]);
+      expect(recordingChecks).toEqual([]);
+    });
+  });
+
+  describe("when nothing is read", () => {
+    /** @scenario "PP18b What is not a look writes no row" */
+    it.each([
+      ["a key in the owner's name, whoever made it", { ...keyOf(MEMBER) }, [THEIRS.id]],
+      ["an access token", { ...TOKEN_OF_ADMIN, projectId: THEIRS.id }, []],
+    ])("asks for no record on behalf of %s", async (_whose, reach, askedAbout) => {
+      const { service, asked, recorded, recordingChecks } = organization();
+
+      await service.assertReadableByKey({ reach, projectIds: [THEIRS.id] });
+      await service.resolve({ reach });
+      await service.holdsQueryPermission({
+        reach:
+          reach.kind === "apiKey"
+            ? { ...reach, resolvedProject: { id: THEIRS.id, teamId: THEIRS.teamId } }
+            : reach,
+      });
+
+      expect(asked.map((a) => a.projectId)).toEqual(expect.arrayContaining(askedAbout));
+      expect(recordingChecks).toEqual([]);
+      expect(recorded).toEqual([]);
+    });
+
+    /** @scenario "PP18b What is not a look writes no row" */
+    it("records nothing for a stored widget, a described catalogue or a refused run", async () => {
+      const { service, recorded } = organization();
+      const projectIds = [THEIRS.id];
+      const anchorProjectId = SHARED.id;
+
+      await service.readableByMember({ userId: ADMIN, projectIds, anchorProjectId });
+      await service.assertReadableByKey({ reach: keyOf(ADMIN), projectIds });
+      await service.resolve({ reach: keyOf(ADMIN) });
+      const refused = { userId: OTHER_MEMBER, projectIds, anchorProjectId };
+      await expect(service.resolveMemberProjects(refused)).rejects.toMatchObject({
+        code: "project_not_found",
+      });
+
+      expect(recorded).toEqual([]);
+    });
+  });
+
+  describe("when an organization admin's key has a scope without a personal project", () => {
+    /** @scenario "QP09e An organization admin's key reads no project outside its own scope" */
+    it('refuses it by name, and leaves it out of "all"', async () => {
+      const { service } = organization({ withheld: [THEIRS.id] });
+      const reach = keyOf(ADMIN);
+
+      await expect(service.resolve({ reach, projects: [THEIRS.id] })).rejects.toMatchObject({
+        code: "project_not_found",
+      });
+      expect((await service.resolveAll({ reach })).projects.map(({ id }) => id)).toEqual(
+        EVERY_ID.filter((id) => id !== THEIRS.id),
+      );
+    });
+  });
+
+  describe('when a key asks for "all"', () => {
+    const idsFor = async (userId: string | null, { service } = organization()) =>
+      (await service.resolveAll({ reach: keyOf(userId) })).projects.map(({ id }) => id);
+
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
+    it.each([
+      ["a member", OTHER_MEMBER, ["agg", "mine", "shared"]],
+      ["the owner of another", MEMBER, ["agg", "shared", "theirs"]],
+      ["a member with other permissions", "user-other-permissions", ["agg", "shared"]],
+      ["someone a grant lets in", GRANTED, EVERY_ID],
+    ])("reads %s what authz lets them read", async (_who, userId, ids) => {
+      expect(await idsFor(userId)).toEqual(ids);
+    });
+
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
+    it.each(ADMINS)("reads an organization admin %s every project", async (_how, userId) => {
+      expect(await idsFor(userId)).toEqual(EVERY_ID);
+    });
+
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
+    it("asks authz once, however many personal projects there are, and judges the key", async () => {
+      const scope = organization();
+
+      await idsFor(GROUP_ADMIN, scope);
+      expect(scope.lookAsks).toEqual([
+        {
+          principal: { type: "apiKey", id: keyOf(GROUP_ADMIN).apiKeyId },
+          projectIds: [MINE.id, THEIRS.id, OWNERLESS.id],
+        },
+      ]);
+    });
+
+    /** @scenario "PP18 One look writes one row" */
+    it("leaves no single check of a personal project behind, which would write a row each", async () => {
+      const scope = organization();
+
+      await idsFor(null, scope);
+      const personal = [MINE.id, THEIRS.id, OWNERLESS.id];
+      expect(scope.asked.filter(({ projectId }) => personal.includes(projectId))).toEqual([]);
+    });
+
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
+    it("asks nothing when only shared and own projects are there", async () => {
+      const { service, lookAsks } = scopeOver({
+        projects: [SHARED, MINE],
+        grants: { shared: ["analytics:view"], mine: ["analytics:view"] },
+      });
+
+      await service.resolveAll({ reach: keyOf(OTHER_MEMBER) });
+      expect(lookAsks).toEqual([]);
+    });
+
+    /** @scenario "QP09f An outage while asking who may read fails the run" */
+    it("lets an authz outage propagate instead of answering a shorter list", async () => {
+      const outage = new Error("authz unavailable");
+
+      await expect(idsFor(OTHER_MEMBER, organization({ outage }))).rejects.toBe(outage);
+    });
+
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
+    it("reads a key with no user every project authz lets it", async () => {
+      expect(await idsFor(null)).toEqual(EVERY_ID);
+    });
+  });
+
+  describe("when a write asks whether a person's key may store projects", () => {
+    const store = (projectIds: string[], userId = OTHER_MEMBER) =>
+      everywhere().assertReadableByKey({ reach: keyOf(userId), projectIds });
+
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
+    it("refuses another member's personal project and passes a shared one", async () => {
+      await expect(store([THEIRS.id])).rejects.toMatchObject({ code: "project_not_found" });
+      await expect(store([SHARED.id])).resolves.toBeUndefined();
+    });
+
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
+    it("passes another member's personal project for an organization admin's key", async () => {
+      await expect(store([THEIRS.id], ADMIN)).resolves.toBeUndefined();
+    });
+  });
+
+  describe("when the card is an aggregate project's", () => {
+    const named = { userId: OTHER_MEMBER, projectIds: [THEIRS.id], anchorProjectId: AGGREGATE.id };
+
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
+    it("refuses a run naming another member's personal project", async () => {
+      await expect(everywhere().resolveMemberProjects(named)).rejects.toMatchObject({
+        code: "project_not_found",
+      });
+    });
   });
 });

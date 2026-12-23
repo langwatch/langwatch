@@ -18080,7 +18080,8 @@
                                           "opsFeatureFlag:update",
                                           "traces:delete",
                                           "opsPlusDomain:manage",
-                                          "models:call"
+                                          "models:call",
+                                          "personalProjects:view"
                                         ]
                                       }
                                     ]
@@ -18321,7 +18322,8 @@
                                     "opsFeatureFlag:update",
                                     "traces:delete",
                                     "opsPlusDomain:manage",
-                                    "models:call"
+                                    "models:call",
+                                    "personalProjects:view"
                                   ]
                                 }
                               ]
@@ -18962,7 +18964,8 @@
                                                   "opsFeatureFlag:update",
                                                   "traces:delete",
                                                   "opsPlusDomain:manage",
-                                                  "models:call"
+                                                  "models:call",
+                                                  "personalProjects:view"
                                                 ]
                                               }
                                             ]
@@ -19203,7 +19206,8 @@
                                             "opsFeatureFlag:update",
                                             "traces:delete",
                                             "opsPlusDomain:manage",
-                                            "models:call"
+                                            "models:call",
+                                            "personalProjects:view"
                                           ]
                                         }
                                       ]
@@ -19665,7 +19669,8 @@
                                         "opsFeatureFlag:update",
                                         "traces:delete",
                                         "opsPlusDomain:manage",
-                                        "models:call"
+                                        "models:call",
+                                        "personalProjects:view"
                                       ]
                                     }
                                   ]
@@ -143707,7 +143712,8 @@
                         "seatRequests:view",
                         "members:view",
                         "gatewayA2aTargets:view",
-                        "opsRead:view"
+                        "opsRead:view",
+                        "personalProjects:view"
                       ]
                     }
                   },
@@ -143881,7 +143887,8 @@
                               "seatRequests:view",
                               "members:view",
                               "gatewayA2aTargets:view",
-                              "opsRead:view"
+                              "opsRead:view",
+                              "personalProjects:view"
                             ]
                           }
                         },
@@ -144015,7 +144022,8 @@
                             "seatRequests:view",
                             "members:view",
                             "gatewayA2aTargets:view",
-                            "opsRead:view"
+                            "opsRead:view",
+                            "personalProjects:view"
                           ]
                         },
                         "generation": {
@@ -144132,7 +144140,8 @@
                 "seatRequests:view",
                 "members:view",
                 "gatewayA2aTargets:view",
-                "opsRead:view"
+                "opsRead:view",
+                "personalProjects:view"
               ]
             },
             "required": true
