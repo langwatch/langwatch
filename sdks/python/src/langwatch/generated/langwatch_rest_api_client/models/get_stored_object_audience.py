@@ -30,6 +30,7 @@ class GetStoredObjectAudience(str, Enum):
     OPSREADVIEW = "opsRead:view"
     OPSVIEW = "ops:view"
     ORGANIZATIONVIEW = "organization:view"
+    PERSONALPROJECTSVIEW = "personalProjects:view"
     PLAYGROUNDVIEW = "playground:view"
     PROJECTVIEW = "project:view"
     PROMPTSVIEW = "prompts:view"

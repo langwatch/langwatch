@@ -1,6 +1,12 @@
 // How a grant write reads before the store: its row, its ledger actor, its failure. Pure.
 import { toLedgerActor, type Actor, type LedgerActor } from "@langwatch/authorization";
-import type { GrantRole, GrantableAuthzScopeRef } from "@langwatch/authz-contract";
+import {
+  type AuthzCreateBindingInput,
+  type AuthzLedgerBindingPrincipal,
+  type GrantRole,
+  type GrantableAuthzScopeRef,
+  RoleBindingPrincipalInvalidError,
+} from "@langwatch/authz-contract";
 
 import type { BindingPrincipalWhere, GrantWrite } from "../repositories/authz-grant.repository.ts";
 
@@ -40,6 +46,22 @@ export function grantWriteRow({
     // Omitted, never `undefined`: a grant with no end date keeps the shape it always had.
     ...(expiresAtMs !== undefined ? { expiresAtMs } : {}),
   };
+}
+
+/** The one principal a binding names: a person, a group or a key, never two and never none. */
+export function bindingPrincipalOf({
+  userId,
+  groupId,
+  apiKeyId,
+}: Pick<AuthzCreateBindingInput, "userId" | "groupId" | "apiKeyId">): AuthzLedgerBindingPrincipal {
+  const [principal, ...others]: AuthzLedgerBindingPrincipal[] = [
+    ...(userId ? [{ userId }] : []),
+    ...(groupId ? [{ groupId }] : []),
+    ...(apiKeyId ? [{ apiKeyId }] : []),
+  ];
+  if (!principal || others.length > 0) throw new RoleBindingPrincipalInvalidError();
+
+  return principal;
 }
 
 export function grantLedgerActor(actor: { userId: string } | Actor): LedgerActor {

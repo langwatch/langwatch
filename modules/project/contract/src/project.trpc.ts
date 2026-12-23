@@ -10,6 +10,7 @@ import {
   projectArchiveByIdInputSchema,
   projectCreateInputSchema,
   projectLegacyKeysInputSchema,
+  projectPersonalPrivacyInputSchema,
   projectScopeSchema,
   projectUpdateAggregateRuleInputSchema,
   projectUpdateInputSchema,
@@ -23,6 +24,7 @@ import {
   projectFirstMessageSchema,
   projectLegacyKeysSchema,
   projectLegacyKeyStatusSchema,
+  projectPersonalPrivacySchema,
   projectProvisionedSchema,
   projectSettingsSavedSchema,
 } from "./project.responses.ts";
@@ -77,4 +79,9 @@ export const projectTrpc = defineTrpcContract("project")
   .query("aggregateMemberCandidates")
   .withInput(projectAggregateMemberCandidatesInputSchema)
   .withOutput(projectAggregateMemberCandidatesSchema)
+
+  // ADR-272: what a screen says about personal projects. Every read inside one still asks authz.
+  .query("personalPrivacy")
+  .withInput(projectPersonalPrivacyInputSchema)
+  .withOutput(projectPersonalPrivacySchema)
   .build();

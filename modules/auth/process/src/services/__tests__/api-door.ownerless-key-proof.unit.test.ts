@@ -65,7 +65,7 @@ const refuseEverything = () => Promise.reject(new Error("this read asks nothing 
 
 type Internal = Parameters<AuthzApi["authorizeInternal"]>[0];
 
-function world() {
+function world({ authorize = refuseEverything }: Partial<Pick<AuthzApi, "authorize">> = {}) {
   const internal: Internal[] = [];
   const getScope: AuthzApi["getScope"] = async (ids) => {
     if (ids.projectId === "project-1") {
@@ -96,13 +96,14 @@ function world() {
       hasProjectPermission: refuseEverything,
       getApiKeyProjectDecision: refuseEverything,
       listApiKeyBindings: refuseEverything,
+      findClosedPersonalProjects: async () => new Set(),
       getDecision: refuseEverything,
       getProjectAnyDecision: refuseEverything,
       checkScopeLineage: async () => ({ kind: "consistent" }),
       getSessionVersion: refuseEverything,
       getScope,
       can: refuseEverything,
-      authorize: refuseEverything,
+      authorize,
       authorizeInternal: async (input) => {
         internal.push(input);
         if (input.projectId === DELETED_PROJECT.id) throw new ProjectNotFoundError(input.projectId);
@@ -258,6 +259,34 @@ describe("a trace search with a key created on main", () => {
       expect(await response.text()).toContain("invalid_credentials");
       expect(ran).toEqual([]);
     });
+  });
+});
+
+describe("the door's proof for a person whose key made the request", () => {
+  it("asks in the person's name and hands the key along, so both are judged", async () => {
+    const asked: Parameters<AuthzApi["authorize"]>[0][] = [];
+    const { door } = world({
+      authorize: (input) => {
+        asked.push(input);
+        return refuseEverything();
+      },
+    });
+    const mint = (key: { apiKeyId?: string }) =>
+      door.authz.authorization({
+        actor: { type: "user", id: "ada" },
+        permission: "traces:view",
+        projectId: "project-1",
+        purpose: { kind: "route", route: "trace.search" },
+        ...key,
+      });
+
+    await expect(mint({ apiKeyId: "key-ada" })).rejects.toThrow("asks nothing of it");
+    await expect(mint({})).rejects.toThrow("asks nothing of it");
+
+    expect(asked.map(({ principal, proof }) => ({ principal, key: proof?.apiKeyId }))).toEqual([
+      { principal: { type: "user", id: "ada" }, key: "key-ada" },
+      { principal: { type: "user", id: "ada" }, key: undefined },
+    ]);
   });
 });
 

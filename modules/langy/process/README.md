@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The portable, callable Langy capability shared by process transports.
 
-Peers call these through the token, declared at `../contract/src/langy.api.ts:356`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/langy.api.ts:359`; nothing else in this package is public.
 
 #### `ingestInternalTurnResult`
 
@@ -347,7 +347,7 @@ listLocalControlRequests(input: LangyControlOwnerInput): Promise<ListControlRequ
 Approves one addressed request, answering its session key once.
 
 ```typescript
-approveLocalControlRequest(input: LangyControlRequestInput): Promise<ApproveControlRequestResponse>;
+approveLocalControlRequest(input: LangyControlApproveInput): Promise<ApproveControlRequestResponse>;
 ```
 
 #### `cancelLocalControlRequest`
@@ -743,7 +743,7 @@ interface Response {
 
 #### `POST ≈ `/api/langy/control${mount}/requests/:requestId/approve`` · `approveLangyControlRequest`
 
-Permission `langy:create`. Declared at `src/transport/langy-local-control.rest.ts:53`.
+Permission `langy:create`. Credential `project`. Declared at `src/transport/langy-local-control.rest.ts:53`.
 
 ```typescript
 // Params: langyControlIdParamsSchema, ../contract/src/langy-rest.schemas.ts:183
@@ -765,7 +765,7 @@ interface Response {
 
 #### `POST ≈ `/api/langy/control${mount}/requests/:requestId/cancel`` · `cancelLangyControlRequest`
 
-Permission `langy:create`. Declared at `src/transport/langy-local-control.rest.ts:72`.
+Permission `langy:create`. Declared at `src/transport/langy-local-control.rest.ts:77`.
 
 ```typescript
 type Params = z.infer<typeof langyControlIdParamsSchema>; // ../contract/src/langy-rest.schemas.ts:183
@@ -914,7 +914,7 @@ interface Response {
 
 |             |                                         |
 | ----------- | --------------------------------------- |
-| Declared at | `src/transport/langy-turns.rest.ts:160` |
+| Declared at | `src/transport/langy-turns.rest.ts:162` |
 | Base URL    | none: each route's path is its address  |
 | Addressing  | literal                                 |
 | Credential  | project                                 |
@@ -923,7 +923,7 @@ interface Response {
 
 Start a Langy conversation with one turn. The turn surface answers 202 with the accepted turn, 200 with the settled reply under Prefer: wait, and a plain 404 when the rollout is dark for the project.
 
-Permission `langy:create`. Declared at `src/transport/langy-turns.rest.ts:166`.
+Permission `langy:create`. Credential `project`. Declared at `src/transport/langy-turns.rest.ts:168`.
 
 Answers at `/api/langy/conversations`, `/api/v1/langy/conversations`.
 
@@ -940,7 +940,7 @@ interface Body {
   adoptConversationId?: boolean;
 }
 type BodySchema0 = string | number | boolean | null | BodySchema0[] | Record<string, BodySchema0>;
-// Response: inline, src/transport/langy-turns.rest.ts:172
+// Response: inline, src/transport/langy-turns.rest.ts:175
 type Response = unknown;
 ```
 
@@ -948,7 +948,7 @@ type Response = unknown;
 
 Continue one Langy conversation with a turn. The turn surface answers 202 with the accepted turn, 200 with the settled reply under Prefer: wait, and a plain 404 when the rollout is dark for the project.
 
-Permission `langy:create`. Declared at `src/transport/langy-turns.rest.ts:186`.
+Permission `langy:create`. Credential `project`. Declared at `src/transport/langy-turns.rest.ts:189`.
 
 Answers at `/api/langy/conversations/:conversationId/messages`, `/api/v1/langy/conversations/:conversationId/messages`.
 
@@ -969,7 +969,7 @@ interface Body {
   adoptConversationId?: boolean;
 }
 type BodySchema0 = string | number | boolean | null | BodySchema0[] | Record<string, BodySchema0>;
-// Response: inline, src/transport/langy-turns.rest.ts:193
+// Response: inline, src/transport/langy-turns.rest.ts:197
 type Response = unknown;
 ```
 

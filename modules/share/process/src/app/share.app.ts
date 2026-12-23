@@ -33,6 +33,7 @@ import {
 } from "../eventing/share-trace-sharing-revocation.pipeline.ts";
 import { LedgerShareRepository } from "../repositories/ledger/ledger.share.repository.ts";
 import type { ShareRepositories } from "../repositories/share.repositories.ts";
+import { SharePersonalProjectService } from "../services/share-personal-project.service.ts";
 import { ShareRemovedTraceService } from "../services/share-removed-trace.service.ts";
 import { ShareService } from "../services/share.service.ts";
 
@@ -50,15 +51,18 @@ export class ShareModule implements ShareApiContract {
   readonly #shares: ShareService;
   readonly #removedTraces: ShareRemovedTraceService;
   readonly #retention: DataRetentionApi;
+  readonly #personalProjects: SharePersonalProjectService;
 
   private constructor(options: {
     shares: ShareService;
+    personalProjects: SharePersonalProjectService;
     removedTraces: ShareRemovedTraceService;
     retention: DataRetentionApi;
   }) {
     this.#shares = options.shares;
     this.#removedTraces = options.removedTraces;
     this.#retention = options.retention;
+    this.#personalProjects = options.personalProjects;
   }
 
   static create(setup: ShareSetup): ShareModule {
@@ -83,6 +87,7 @@ export class ShareModule implements ShareApiContract {
       }),
       removedTraces: ShareRemovedTraceService.create({ repository, cache }),
       retention: dataRetention,
+      personalProjects: SharePersonalProjectService.create(authorization),
     });
   }
 
@@ -125,11 +130,13 @@ export class ShareModule implements ShareApiContract {
   }
 
   /** A pin is retention state; share only guards the trace's release. */
-  pinTrace(input: PinTraceInput): Promise<PinnedTrace> {
+  async pinTrace(input: PinTraceInput, by: { id: string }): Promise<PinnedTrace> {
+    await this.#personalProjects.authorizePin({ projectId: input.projectId, userId: by.id });
     return this.#retention.pin(input);
   }
 
-  unpinTrace(input: TracePinInput): Promise<void> {
+  async unpinTrace(input: TracePinInput, by: { id: string }): Promise<void> {
+    await this.#personalProjects.authorizePin({ projectId: input.projectId, userId: by.id });
     return this.#shares.unpinTrace(input);
   }
 

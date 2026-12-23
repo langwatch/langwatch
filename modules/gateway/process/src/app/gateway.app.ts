@@ -112,6 +112,7 @@ import {
   type GatewayVirtualKeyDirectBudget,
   type GuardrailAttachment,
   type VirtualKeyConfig,
+  type VirtualKeyRoutingMode,
   type ResetGatewayBudgetInput,
   type UpdateGatewayBudgetInput,
   type UpdateGatewayCacheRuleInput,
@@ -283,6 +284,7 @@ import {
 } from "../features/virtual-key/services/virtual-key-authorization.service.ts";
 import { VirtualKeyCryptoService } from "../features/virtual-key/services/virtual-key-crypto.service.ts";
 import { VirtualKeyDirectBudgetService } from "../features/virtual-key/services/virtual-key-direct-budget.service.ts";
+import { VirtualKeyPersonalProjectService } from "../features/virtual-key/services/virtual-key-personal-project.service.ts";
 import { VirtualKeyService } from "../features/virtual-key/services/virtual-key.service.ts";
 import type { GatewayAgentCacheEntryRepository } from "../repositories/gateway-agent-cache.repository.ts";
 import type { GatewayBudgetSpendRepository } from "../repositories/gateway-budget-spend.repository.ts";
@@ -296,6 +298,7 @@ import type { GatewaySpendScopeRepository } from "../repositories/gateway-spend-
 import type { GatewayLicensedKey } from "../repositories/gateway-virtual-key.repository.ts";
 import type { GatewayRepositories } from "../repositories/gateway.repositories.ts";
 import { a2aTargetToDto } from "../rules/gateway-a2a-target.rules.ts";
+import type { VirtualKeyDestinationChanges } from "../rules/virtual-key-redirect.rules.ts";
 import {
   ConnectManagedKeyService,
   type ManagedKeyProvisionedSender,
@@ -742,6 +745,12 @@ interface GatewayAppDependencies extends GatewayRestInfrastructure {
     traceProjectId: string | null;
     attachments: readonly GuardrailAttachment[] | undefined;
   }): Promise<void>;
+  /** Refuses sending a closed personal project's key elsewhere to anyone but its owner. */
+  assertMayRedirectVirtualKey(input: {
+    actor: GatewayActor;
+    existing: VirtualKeyWithScopes;
+    changes: VirtualKeyDestinationChanges;
+  }): Promise<void>;
 
   // ── Projections and spend ────────────────────────────────────────────────
 
@@ -909,6 +918,7 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
     platformProviders: peers.platformProviders,
     projects,
   });
+  const virtualKeyPersonalProjects = VirtualKeyPersonalProjectService.create(peers.authz);
   const changes = repositories.changeEvents;
   const virtualKeys = VirtualKeyService.create({
     transactions: repositories.transactions,
@@ -1117,6 +1127,12 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
         },
         attachments ? [...attachments] : undefined,
       ),
+    assertMayRedirectVirtualKey: ({ actor, existing, changes: asked }) =>
+      virtualKeyPersonalProjects.assertMayRedirect({
+        actor: gatewayVirtualKeyActor(actor),
+        existing,
+        changes: asked,
+      }),
 
     // One read of the destinations for a whole page, in both casings: a
     // listing must not cost a query per key to say where its traffic goes.
@@ -3191,6 +3207,9 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     scopes?: readonly GatewayVirtualKeyScope[] | undefined;
     traceProjectId?: string | null | undefined;
     guardrailAttachments?: readonly GuardrailAttachment[] | undefined;
+    routingPolicyId?: string | null | undefined;
+    routingMode?: VirtualKeyRoutingMode | undefined;
+    config?: Partial<VirtualKeyConfig> | undefined;
     /** The update sets, replaces or clears the key's own provider credential. */
     setsProviderCredential?: boolean | undefined;
   }): Promise<VirtualKeyWithScopes> {
@@ -3201,6 +3220,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       scopes: existing.scopes,
       permission: "virtualKeys:update",
     });
+    await this.#dependencies.assertMayRedirectVirtualKey({ actor, existing, changes: input });
     if (input.setsProviderCredential) {
       await this.assertCanManageProviderCredential({
         actor,

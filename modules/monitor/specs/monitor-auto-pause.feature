@@ -2,7 +2,9 @@ Feature: A monitor whose evaluations mostly fail pauses itself
   Evaluation records that a monitor's error rate was exceeded as its own fact
   (modules/evaluation/specs/monitor-error-rate.feature). Monitor reacts from its own side:
   it disables the monitor, records why and when on the monitor row, and emails the
-  organization's admins once. Evaluation holds no write on the monitor table (ARCHITECTURE.md §9).
+  organization's admins once. In a closed personal project their email leaves the error out, and the
+  owner is emailed as well, with it (personal-project-readers.feature, PP11). Evaluation holds no
+  write on the monitor table (ARCHITECTURE.md §9).
 
   @unit
   Scenario: A monitor is paused when its error rate is exceeded
@@ -19,7 +21,7 @@ Feature: A monitor whose evaluations mostly fail pauses itself
 
   @unit
   Scenario: The organization's admins are emailed once
-    Given an enabled on-message monitor at revision R in a project whose organization has two active admins
+    Given an enabled on-message monitor at revision R in a shared project whose organization has two active admins
     When the same error rate fact is delivered twice
     Then each admin is sent one email naming the monitor, the failure rate, the most common error and a link to the monitor
     And the second delivery sends no email

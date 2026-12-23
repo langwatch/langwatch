@@ -18,10 +18,12 @@ import {
   createTestSlackDestinations,
   followUpMonitor,
   monitorGateOver,
+  NOTHING_HELD,
 } from "../../__tests__/testing.ts";
 import { MemoryAutomationStore } from "../../repositories/memory/memory.automation.store.ts";
 import { MemoryCustomGraphRepository } from "../../repositories/memory/memory.custom-graph.repository.ts";
 import { AutomationAuthoringService } from "../automation-authoring.service.ts";
+import type { AutomationHolds } from "../automation-owner-hold.service.ts";
 import { AutomationProviderRegistryService } from "../automation-provider-registry.service.ts";
 import { AutomationRulesService } from "../automation-rules.service.ts";
 import type { AutomationService } from "../automation.service.ts";
@@ -31,6 +33,7 @@ function authoring(
   automation: Partial<AutomationService>,
   providers?: AutomationProviderRegistryService,
   monitors: Monitor[] = [],
+  holds: Pick<AutomationHolds, "findHeld"> = NOTHING_HELD,
 ) {
   const service = createApiFixture<AutomationService>(automation);
   const rules = AutomationRulesService.create({
@@ -41,6 +44,7 @@ function authoring(
   });
 
   return AutomationAuthoringService.create({
+    holds,
     monitorGate: monitorGateOver(monitors),
     automation: service,
     rules,
@@ -306,5 +310,29 @@ describe("given follow-up actions on online evaluations", () => {
         ["on-none", false],
       ]);
     });
+  });
+});
+
+describe("given an active and a paused automation the owner has to save first", () => {
+  /** @scenario "OH06 The owner reads that an automation is held" */
+  it("says on the list that the active one is held", async () => {
+    const service = authoring(
+      {
+        getAllForProject: async () => [
+          { ...resumedTrigger(), id: "running", monitorId: null, active: true },
+          { ...resumedTrigger(), id: "paused", monitorId: null, active: false },
+        ],
+      },
+      undefined,
+      [],
+      { findHeld: async ({ triggers }) => new Set(triggers.map(({ id }) => id)) },
+    );
+
+    const rows = await service.listRows({ projectId: "project-1" });
+
+    expect(rows.map(({ id, heldForOwner }) => [id, heldForOwner])).toEqual([
+      ["running", true],
+      ["paused", false],
+    ]);
   });
 });
