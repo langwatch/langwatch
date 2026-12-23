@@ -1,3 +1,7 @@
+/**
+ * A batch-level online evaluation's pure rules: which windows of its schedule are due, how one
+ * window pages its items, and what a batch item's command carries. ADR-261.
+ */
 import {
   LangWatchQLRateLimitedError,
   LWQL_PERIOD_END_PARAMETER,
@@ -14,10 +18,6 @@ import { HandledError } from "@langwatch/handled-error";
 import type { MonitorSchedule, MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { cronFireTimesAtOrBefore, Temporal } from "@langwatch/time";
 import { TOPIC_TEXT_MAX_CHARACTERS } from "@langwatch/topic-contract";
-/**
- * A batch-level online evaluation's pure rules: which windows of its schedule are due, how one
- * window pages its items, and what a batch item's command carries. ADR-261.
- */
 import { conversationSaidText } from "@langwatch/trace-contract/conversation";
 
 import { DAILY_CAP_SKIP } from "./evaluation-daily-cap.rules.ts";

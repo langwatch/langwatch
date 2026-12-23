@@ -1023,6 +1023,10 @@ export class EvaluationModule implements EvaluationApiContract {
   ) => this.#onlineResults.listSummaries(input, by);
   getOnlineEvaluationResults: EvaluationApiContract["getOnlineEvaluationResults"] = (input, by) =>
     this.#onlineResults.getResults(input, by);
+  listOnlineEvaluationLatestResults: EvaluationApiContract["listOnlineEvaluationLatestResults"] = (
+    input,
+    by,
+  ) => this.#onlineResults.listLatestResults(input, by);
   listOnlineEvaluationBatches: EvaluationApiContract["listOnlineEvaluationBatches"] = (input) => {
     if (!this.#batch) throw new Error("This evaluation app was composed without the batch level");
     return this.#batch.results.listBatches(input);
