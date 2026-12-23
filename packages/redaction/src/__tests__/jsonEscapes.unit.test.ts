@@ -534,7 +534,7 @@ describe("redaction of JSON text", () => {
       [String.raw`Rows: 415 555 1891\t415\t555\t9812`, "Rows: [PHONE_NUMBER]"],
       [String.raw`Rows:\n6/(415) 555-1557-536-22-1234`, "Rows:\n6/[US_SSN]"],
       [
-        String.raw`api_key\u003d8XxQqj3YikBX5iGfk96F3cWc+QH87GaSG password: x`,
+        String.raw`api_key\u003d${"aB3dE5gH".repeat(3)}+QH87GaSG password: x`,
         "api_key=[SECRET] password: x",
       ],
     ])("masks the country code and the rest with the number: %s", (content, masked) => {

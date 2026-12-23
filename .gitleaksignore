@@ -148,3 +148,5 @@ a0e0784670d8f298f4d9f89dbd2010d3124c0487:modules/evaluation/contract/src/__tests
 # entropy bar. It was never a credential; the test now builds it from two pieces, so only this
 # commit still carries the literal.
 8dd789b1cbce2be8b7f46cf62d6b74460616d83a:packages/redaction/src/__tests__/jsonEscapes.unit.test.ts:generic-api-key:465
+# The same for a made-up key in a later test, which now repeats a short piece.
+de8ed273ef6d9873900460902a6e53490a6983b9:packages/redaction/src/__tests__/jsonEscapes.unit.test.ts:generic-api-key:537
