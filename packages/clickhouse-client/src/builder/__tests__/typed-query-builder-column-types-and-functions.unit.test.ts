@@ -665,6 +665,58 @@ describe("the typed read builder, for column types, aggregate states, lambdas an
     });
   });
 
+  describe("when a held-or default keeps the name of the column it replaces", () => {
+    const metadata = (holds: (name: string) => boolean) =>
+      clickhouseRead({ scope: single })
+        .from(runs)
+        .select({
+          Metadata: fn.heldOr(runs.Metadata, {
+            holds,
+            otherwise: fn.nullAs(column.nullable(column.string())),
+          }),
+        })
+        .build();
+
+    /** @scenario "A per-target select list reads the held column or its typed default" */
+    it("reads the column on a target that holds it and the default on one that does not", () => {
+      expect(metadata(() => true).sql).toBe(
+        "SELECT Metadata FROM simulation_runs WHERE TenantId = {tenantId:String}",
+      );
+      expect(metadata(() => false).sql).toBe(
+        "SELECT CAST(NULL AS Nullable(String)) AS Metadata FROM simulation_runs WHERE TenantId = {tenantId:String}",
+      );
+    });
+
+    /** @scenario "A per-target select list reads the held column or its typed default" */
+    it("still refuses a default under another column's name, the tenant column's or one the fence reads", () => {
+      const under = (key: "TraceId" | "TenantId") =>
+        clickhouseRead({ scope: single })
+          .from(runs)
+          .select({
+            [key]: fn.heldOr(runs[key], { holds: () => false, otherwise: param.string("x") }),
+            other: fn.heldOr(runs.Metadata, {
+              holds: () => false,
+              otherwise: fn.nullAs(column.nullable(column.string())),
+            }),
+          })
+          .build();
+      const borrowed = () =>
+        clickhouseRead({ scope: single })
+          .from(runs)
+          .select({
+            TraceId: fn.heldOr(runs.Metadata, {
+              holds: () => false,
+              otherwise: fn.nullAs(column.nullable(column.string())),
+            }),
+          })
+          .build();
+
+      expect(refusalOf(() => under("TenantId")).kind).toBe("shadowing-alias");
+      expect(refusalOf(() => under("TraceId")).kind).toBe("shadowing-alias");
+      expect(refusalOf(borrowed).kind).toBe("shadowing-alias");
+    });
+  });
+
   describe("when a read selects dates", () => {
     /** @scenario "A selected date is typed as the text ClickHouse returns" */
     it("types each date as a string and an epoch conversion as a number", () => {

@@ -414,6 +414,7 @@ Feature: A typed ClickHouse read builder renders the tenant predicate and the te
     When it is built for a target missing one of them
     Then the missing column reads as its typed default and the held one as itself
     And a default of another type than the column's does not compile
+    And a default may keep the name of the column it replaces, unless that is the tenant column or a name the fence reads
 
   @integration
   Scenario: Nested columns, AggregateFunction merges, lambdas and bound constants run on 26.8

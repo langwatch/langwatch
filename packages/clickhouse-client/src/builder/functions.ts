@@ -789,7 +789,7 @@ export const fn = {
   heldOr: <V, T extends string, U extends string = never>(
     of: ColumnRef<T, string, V>,
     { holds, otherwise }: { holds: (name: string) => boolean; otherwise: E<V, U> },
-  ): E<V, T | U> => (holds(of.name) ? of : otherwise),
+  ): E<V, T | U> => (holds(of.name) ? of : { ...otherwise, defaultFor: of.name }),
 
   position: <T extends string, U extends string = never>(
     of: E<string, T>,

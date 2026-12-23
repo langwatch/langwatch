@@ -303,6 +303,8 @@ export type Expression<Value, Tables extends string = never> = {
   readonly node: ExpressionNode;
   /** How a value compared with this expression binds; absent where no comparison applies. */
   readonly binding: Binding | undefined;
+  /** The column a held-or default stands in for, on a target that lacks it. */
+  readonly defaultFor?: string;
   readonly [valueBrand]?: Value;
   /** A getter type, so a value-only expression infers `never` tables, not `string`. */
   readonly [tablesBrand]?: () => Tables;

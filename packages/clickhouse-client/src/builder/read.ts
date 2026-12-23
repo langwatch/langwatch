@@ -8,6 +8,7 @@ import { TENANT_SCOPE_HIDES_REMOVED_TRACES } from "@langwatch/clickhouse-markers
 
 import {
   conditionsExpression,
+  FENCE_READ_NAMES,
   fenceExpression,
   hiddenTracesExpression,
   PINNED_SETTINGS,
@@ -125,7 +126,12 @@ type Join = {
   latestVersion: boolean;
 };
 type Order = { target: ExpressionNode | string; direction: Direction };
-type Selected = { key: string; node: ExpressionNode; binding: Binding | undefined };
+type Selected = {
+  key: string;
+  node: ExpressionNode;
+  binding: Binding | undefined;
+  defaultFor?: string | undefined;
+};
 
 type ReadState = {
   readonly scope: TenantScope;
@@ -483,6 +489,7 @@ export class ClickHouseRead<
         key,
         node: value.node,
         binding: value.binding,
+        defaultFor: value.defaultFor,
       })),
     });
   }
@@ -1127,9 +1134,13 @@ function selectionOf({
   const declared = new Set(
     tables.filter((table) => table.kind === "tenant").flatMap((table) => table.columns),
   );
-  for (const { key, node } of state.select) {
+  const tenantColumns = new Set(tables.map((table) => table.tenantColumn));
+  for (const { key, node, defaultFor } of state.select) {
     if (!IDENTIFIER.test(key)) throw new QueryBuilderError({ kind: "bad-alias", name: key });
-    const same = node.kind === "column" && node.name === key;
+    // A held-or default may keep its column's name: the target has no such column to shadow.
+    const replaces =
+      defaultFor === key && !tenantColumns.has(key) && !FENCE_READ_NAMES.has(key.toLowerCase());
+    const same = (node.kind === "column" && node.name === key) || replaces;
     if (declared.has(key) && !same)
       throw new StatementScopeError({ kind: "shadowing-alias", name: key });
   }
