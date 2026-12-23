@@ -207,7 +207,7 @@ describe("Backward Compatibility", () => {
 
     it("includes standard models without suffixes", () => {
       expect(allLitellmModels["anthropic/claude-sonnet-4-6"]).toBeDefined();
-      expect(allLitellmModels["openai/gpt-4o"]).toBeDefined();
+      expect(allLitellmModels["openai/gpt-6-sol"]).toBeDefined();
     });
   });
 });

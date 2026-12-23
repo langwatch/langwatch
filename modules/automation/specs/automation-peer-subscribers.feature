@@ -8,7 +8,7 @@ Feature: Automation reacts to trace's and evaluation's existing events from its 
   Scenario: Automation carries main's settle windows on its own peer lanes
     When automation's pipeline registers its peer subscribers
     Then trace trigger matching settles 30 seconds per trace
-    And evaluation trigger matching waits 10 seconds per settled trace with a 30 second dedup
+    And evaluation trigger matching waits 10 seconds per settled result with a 30 second dedup
     And graph sweeps debounce 5 seconds per tenant in one lane per tenant
 
   @unit
@@ -81,7 +81,15 @@ Feature: Automation reacts to trace's and evaluation's existing events from its 
   Scenario: Settled evaluations of one trace stage one match per trigger
     Given several evaluations of one trace settle inside the settle window
     When automation's evaluation trigger matching settles them
-    Then one trigger match is staged per trigger, not one per evaluation
+    Then every result is read, one at a time per trace
+    And one trigger match is staged per trigger, not one per evaluation
+
+  @unit
+  Scenario: A later result on the same trace opens a settle window of its own
+    Given two evaluations of one trace whose results land a minute apart
+    When automation's evaluation trigger matching records both
+    Then the later result's match is not dropped as a repeat of the earlier one
+    And a redelivered result keeps the same match identity
 
   @unit
   Scenario: A non-terminal evaluation event never hides a settled one

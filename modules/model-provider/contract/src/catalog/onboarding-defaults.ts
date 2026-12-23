@@ -1,4 +1,4 @@
-import { getModelsForProvider } from "./model-catalog.ts";
+import { getModelsForProvider, isPickableCatalogModel } from "./model-catalog.ts";
 
 export type ProviderOnboardingDefaultPlan = {
   DEFAULT?: string;
@@ -8,7 +8,7 @@ export type ProviderOnboardingDefaultPlan = {
 
 function findLatestEmbedding(provider: string): string | undefined {
   const embeddings = getModelsForProvider(provider)
-    .filter((model) => model.mode === "embedding")
+    .filter((model) => model.mode === "embedding" && isPickableCatalogModel(model.id))
     .map((model) => model.id);
   // A seed id keeps the provider's own prefix spelling: Voyage's catalogue models also sit
   // under `voyageai`, and seeding `voyageai/voyage-code-4` would change the default model.

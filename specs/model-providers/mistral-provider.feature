@@ -48,6 +48,33 @@ Feature: Mistral model provider
     Then the call reaches that server's /v1/chat/completions with the API key as a bearer token
 
   @unit
+  Scenario: A Responses call to Mistral is converted to a chat completion
+    Given a Mistral credential
+    When the gateway dispatches a /v1/responses call with a forced tool, streaming or not
+    Then Mistral receives a chat completion with messages, the developer turn as system, and only the forced tool
+    And the caller gets the tool call back as a Responses function_call with its usage
+    And a stream ends on the response.completed event
+
+  @unit
+  Scenario: A Responses call to Mistral keeps the caller's instructions
+    Given a Mistral credential
+    When the gateway dispatches a /v1/responses call with instructions
+    Then Mistral receives the instructions as the first system message, before the input turns
+
+  @unit
+  Scenario: A Responses call to Mistral refuses the fields a chat completion cannot carry
+    Given a Mistral credential
+    When a /v1/responses call sets previous_response_id, conversation, background true, max_tool_calls, a stored prompt, an item_reference input, a hosted tool, a hosted or allowed_tools tool_choice, or a named tool_choice that matches no tool
+    Then the gateway answers 400 unsupported_parameter naming the field, streaming or not
+    And the call never reaches Mistral
+
+  @unit
+  Scenario: A Responses call to Mistral keeps the caller's tool_choice mode
+    Given a Mistral credential
+    When a /v1/responses call sets tool_choice to auto, none or required, as a string or as an object
+    Then Mistral receives that mode as a string tool_choice
+
+  @unit
   Scenario: The credential check asks the models route the gateway will call
     Given a Mistral credential whose base URL is "https://mistral-proxy.internal"
     When the credential is checked

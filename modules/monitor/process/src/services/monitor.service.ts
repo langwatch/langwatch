@@ -1,5 +1,3 @@
-import { isDeepStrictEqual } from "node:util";
-
 import {
   resolveEvaluatorEffectiveSettings,
   resolveEvaluatorEngine,
@@ -13,7 +11,6 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   MonitorEvaluatorRequiredError,
   MonitorNotFoundError,
-  MonitorParametersUnusedError,
   MonitorQueryInvalidError,
   monitorCreateInputSchema,
   monitorEnabledGuardrailInputSchema,
@@ -22,7 +19,7 @@ import {
   monitorIdInputSchema,
   monitorMappingsInputSchema,
   monitorNameAvailabilityInputSchema,
-  monitorSettingsSchema,
+  monitorPreconditionsSchema,
   monitorReplicationInputSchema,
   monitorToggleInputSchema,
   monitorUpdateInputSchema,
@@ -43,17 +40,26 @@ import {
   type MonitorWithEvaluator,
   type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
-import { createLogger } from "@langwatch/observability";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
+import { monitorReadOf, storedPreconditionsOf } from "../rules/monitor-move.rules.ts";
 import { unreadableQuerySettingIssue } from "../rules/monitor-query.rules.ts";
 import { slugifyMonitorName } from "../rules/monitor-slug.rules.ts";
 import { MonitorEvaluatorInputsService } from "./monitor-evaluator-inputs.service.ts";
 import type { MonitorLifecycleFactsService } from "./monitor-lifecycle-facts.service.ts";
+import { MonitorParametersService } from "./monitor-parameters.service.ts";
 
 type MonitorUpdateWrite = MonitorUpdateInput &
-  Pick<Parameters<MonitorRepository["update"]>[0], "matchPlan" | "cappedUntil" | "systemCreated">;
+  Pick<
+    Parameters<MonitorRepository["update"]>[0],
+    | "matchPlan"
+    | "cappedUntil"
+    | "systemCreated"
+    | "preconditionsAfterQuery"
+    | "keepsCheckType"
+    | "read"
+  >;
 
 type MonitorServiceOptions = {
   repository: MonitorRepository;
@@ -68,15 +74,17 @@ type MonitorServiceOptions = {
   >;
 };
 
-const logger = createLogger("langwatch:monitor:service");
-
 /** Everything a monitor row is written and read through. */
 export class MonitorService {
   static create(options: MonitorServiceOptions): MonitorService {
     return new MonitorService(options);
   }
 
-  private constructor(private readonly options: MonitorServiceOptions) {}
+  private readonly parameters: MonitorParametersService;
+
+  private constructor(private readonly options: MonitorServiceOptions) {
+    this.parameters = MonitorParametersService.create(options);
+  }
 
   /** Every monitor; one pinned to a label carries that version's evaluator, as it runs. */
   async getAllForProject(input: { projectId: string }): Promise<MonitorWithEvaluator[]> {
@@ -107,7 +115,7 @@ export class MonitorService {
     const parsed = monitorEnabledGuardrailInputSchema.parse(input);
     const monitors = await this.options.repository.findEnabledGuardrails(parsed);
     if (monitors.length === 0) return [];
-    const recoveryDisabled = await this.readRecoveryDisabled();
+    const recoveryDisabled = await this.parameters.readRecoveryDisabled();
     const reads = new Map<string, Promise<Evaluator | undefined>>();
     const evaluatorOf = (id: string): Promise<Evaluator | undefined> => {
       const read =
@@ -255,7 +263,7 @@ export class MonitorService {
       id: parsed.evaluatorId,
       projectId: parsed.projectId,
     });
-    await this.assertParametersWillRun({ evaluator, parameters: parsed.parameters });
+    await this.parameters.assertWillRun({ evaluator, parameters: parsed.parameters });
     await MonitorEvaluatorInputsService.create(this.options).assertMapped(parsed);
     const name = await this.uniqueName(parsed.projectId, parsed.name);
     const id = parsed.id ?? this.options.generateId();
@@ -268,6 +276,8 @@ export class MonitorService {
       name,
       slug: `${slugifyMonitorName(name)}-${id.slice(-5)}`,
       mappings: monitorMappingsInputSchema.parse(parsed.mappings),
+      // A create always names its preconditions, so a query match answers to them (ADR-274).
+      preconditionsAfterQuery: true,
     });
   }
 
@@ -275,6 +285,9 @@ export class MonitorService {
     matchPlan,
     cappedUntil,
     systemCreated,
+    preconditionsAfterQuery,
+    keepsCheckType,
+    read,
     ...input
   }: MonitorUpdateWrite): Promise<Monitor> {
     const parsed = monitorUpdateInputSchema.parse(input);
@@ -293,79 +306,20 @@ export class MonitorService {
       ...(matchPlan === undefined ? {} : { matchPlan }),
       ...(cappedUntil === undefined ? {} : { cappedUntil }),
       ...(systemCreated === undefined ? {} : { systemCreated }),
-      slug: slugifyMonitorName(parsed.name),
-      mappings: monitorMappingsInputSchema.parse(parsed.mappings),
+      ...(preconditionsAfterQuery === undefined ? {} : { preconditionsAfterQuery }),
+      ...(keepsCheckType === undefined ? {} : { keepsCheckType }),
+      ...(read === undefined ? {} : { read }),
+      // Null keeps an evaluator's defaults; an empty mapping gives a custom one no input at all.
+      mappings: parsed.mappings === null ? null : monitorMappingsInputSchema.parse(parsed.mappings),
     });
   }
 
-  /**
-   * Checks a patch against the evaluator the monitor runs with afterwards: the
-   * one it moves to, else its own when the patch names parameters. A move
-   * re-checks the stored parameters too.
-   */
-  async assertPatchParametersWillRun(input: {
+  /** @see MonitorParametersService.assertPatchWillRun */
+  assertPatchParametersWillRun(input: {
     existing: MonitorWithEvaluator;
     changes: MonitorPatchInput["changes"];
   }): Promise<void> {
-    const { existing, changes } = input;
-    // Clearing the evaluator is refused by the update itself, ahead of any parameters.
-    if (changes.evaluatorId === null) return;
-    const scope = { projectId: existing.projectId };
-    let evaluator: Evaluator | undefined;
-
-    if (changes.evaluatorId) {
-      evaluator = await this.options.evaluators.getById({ ...scope, id: changes.evaluatorId });
-    } else if (changes.parameters !== undefined && existing.evaluatorId) {
-      evaluator = await this.options.evaluators.findById({ ...scope, id: existing.evaluatorId });
-    }
-    if (!evaluator) return;
-
-    const stored = monitorSettingsSchema.safeParse(existing.parameters);
-    await this.assertParametersWillRun({
-      evaluator,
-      parameters: changes.parameters ?? (stored.success ? stored.data : undefined),
-    });
-  }
-
-  /**
-   * Refuses `parameters` the run would never read: the runner hands the judge
-   * the evaluator's own settings whenever it has some, so parameters that
-   * disagree with them would read back as the configuration while never running.
-   */
-  private async assertParametersWillRun(input: {
-    evaluator: Pick<Evaluator, "id" | "type" | "config">;
-    parameters: Record<string, unknown> | undefined;
-  }): Promise<void> {
-    const { evaluator, parameters } = input;
-    if (!parameters || Object.keys(parameters).length === 0) return;
-
-    const { config } = evaluator;
-    const { settings, source } = resolveEvaluatorEffectiveSettings({
-      config:
-        config !== null && typeof config === "object" && !Array.isArray(config) ? config : null,
-      parameters,
-      evaluatorRecordType: evaluator.type,
-      recoveryDisabled: await this.readRecoveryDisabled(),
-    });
-    if (source === "monitor-parameters" || isDeepStrictEqual(settings, parameters)) return;
-
-    throw new MonitorParametersUnusedError(evaluator.id);
-  }
-
-  /** The operator's rollback switch; unreadable leaves recovery active, as the runner does. */
-  private async readRecoveryDisabled(): Promise<boolean> {
-    try {
-      return await this.options.featureFlags.isEnabled("ops_evaluator_settings_recovery_disabled", {
-        kind: "system",
-      });
-    } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "Settings-recovery rollback flag could not be read, leaving recovery active",
-      );
-
-      return false;
-    }
+    return this.parameters.assertPatchWillRun(input);
   }
 
   async delete(input: MonitorIdInput): Promise<{ success: true }> {
@@ -404,17 +358,42 @@ export class MonitorService {
     }
   }
 
-  async upsertForExperiment(input: MonitorExperimentUpsertInput): Promise<Monitor> {
+  /**
+   * Publishing again rewrites the preconditions and keeps the row's query, so the query-only mark
+   * is stored again from the query as read; a row changed since is read once more (ADR-274).
+   */
+  async upsertForExperiment(
+    input: MonitorExperimentUpsertInput,
+    { retried = false }: { retried?: boolean } = {},
+  ): Promise<Monitor> {
     const parsed = monitorExperimentUpsertInputSchema.parse(input);
+    const executionMode = monitorExecutionModeSchema.parse(parsed.executionMode);
+    const existing = (await this.options.repository.findAll({ projectId: parsed.projectId })).find(
+      (monitor) => monitor.experimentId === parsed.experimentId,
+    );
 
-    return this.options.repository.upsertForExperiment({
-      ...parsed,
-      // A monitor the experiment already owns keeps its id; the generator only
-      // answers for the row this call may have to create.
-      id: this.options.generateId(),
-      mappings: monitorMappingsInputSchema.parse(parsed.mappings),
-      executionMode: monitorExecutionModeSchema.parse(parsed.executionMode),
-    });
+    try {
+      return await this.options.repository.upsertForExperiment({
+        ...parsed,
+        // A monitor the experiment already owns keeps its id; the generator only
+        // answers for the row this call may have to create.
+        id: this.options.generateId(),
+        mappings: monitorMappingsInputSchema.parse(parsed.mappings),
+        executionMode,
+        preconditions: storedPreconditionsOf({
+          input: {
+            executionMode,
+            preconditions: monitorPreconditionsSchema.parse(parsed.preconditions),
+          },
+          columns: {},
+          existing,
+        }),
+        ...(existing ? { read: monitorReadOf(existing) } : {}),
+      });
+    } catch (error) {
+      if (!existing || retried || !(error instanceof MonitorNotFoundError)) throw error;
+      return this.upsertForExperiment(input, { retried: true });
+    }
   }
 
   async isNameAvailable(input: MonitorNameAvailabilityInput): Promise<{ available: boolean }> {
@@ -466,7 +445,6 @@ export class MonitorService {
       name,
       slug: `${slugifyMonitorName(name)}-${id.slice(-5)}`,
       enabled: false,
-      mappings: source.mappings ?? { mapping: {}, expansions: [] },
       cappedUntil: null,
     });
     // Automation copies the source's follow-up actions onto the replica from this fact.
