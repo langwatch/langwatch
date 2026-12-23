@@ -28,8 +28,8 @@ import {
 import type { LangWatchModelsSpendGroup } from "../repositories/gateway-langwatch-models-spend.repository.ts";
 
 /**
- * The request types the page counts: in-app calls, PII redaction, and model calls paid from
- * credits (LangWatch API keys). The customer's own decision model is not charged.
+ * The request types the page counts: in-app calls, PII redaction, and API calls to LangWatch
+ * models, paid from credits or invoiced. The customer's own decision model is not charged.
  */
 export const LANGWATCH_MODELS_REQUEST_TYPES: readonly string[] = [
   INSTANT_EVAL_REQUEST_TYPE,
