@@ -3,7 +3,10 @@ import { QueueStagingClosedError } from "@langwatch/group-queue";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { piiRedactionRequestIdKey } from "../../rules/pii-redaction-spend.rules.ts";
-import { PiiRedactionSpendService } from "../pii-redaction-spend.service.ts";
+import {
+  PiiRedactionSpendNotConnectedError,
+  PiiRedactionSpendService,
+} from "../pii-redaction-spend.service.ts";
 
 const ORGANIZATION_ID = "org_1";
 const PROJECT_ID = "project_1";
@@ -26,7 +29,7 @@ function setup({
   stagingClosed?: boolean;
   noKey?: boolean;
   /** Whether the outbox keeps a fact, refuses it as an unreachable database does, or hangs. */
-  outbox?: "keeps" | "refuses" | "stalls";
+  outbox?: "keeps" | "refuses" | "stalls" | "disconnected";
 } = {}) {
   const facts: PiiRedactionSpendPricedEventData[] = [];
   const attempts: PiiRedactionSpendPricedEventData[] = [];
@@ -57,6 +60,7 @@ function setup({
       keep: async ({ fact }) => {
         if (outbox === "stalls") return new Promise<void>(() => {});
         if (outbox === "refuses") throw new Error("timeout exceeded when trying to connect");
+        if (outbox === "disconnected") throw new PiiRedactionSpendNotConnectedError("off");
         kept.push(fact);
       },
     },
@@ -288,9 +292,18 @@ describe("PiiRedactionSpendService", () => {
       expect(errors).toEqual([]);
     });
 
+    /** @scenario "A priced fact whose outbox write is rejected may still land" */
+    it("reports that the fact may still land when the outbox rejects a write it may have stored", async () => {
+      const { spend, errors } = setup({ stagingClosed: true, outbox: "refuses" });
+
+      await expect(spend.record(call)).resolves.toEqual({ billed: false, mayLand: true });
+
+      expect(errors).toHaveLength(1);
+    });
+
     /** @scenario "A priced fact that cannot be recorded never fails the redaction" */
     it("logs the unbilled call at error when the outbox refuses it too", async () => {
-      const { spend, errors } = setup({ stagingClosed: true, outbox: "refuses" });
+      const { spend, errors } = setup({ stagingClosed: true, outbox: "disconnected" });
 
       await expect(spend.record(call)).resolves.toEqual({ billed: false, mayLand: false });
 

@@ -350,11 +350,20 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
     @unit @regression
     Scenario: A judge call whose spend cannot be recorded fails, never reporting a cost
       Given a judge call whose every spend append is refused before the queue stores it
-      And the outbox refuses to keep the fact too
+      And the outbox was never sent the fact, because its pipeline is not connected
       When the judge answers
       Then the append is tried three times under one request id, each within 500 ms
       And the call fails with instant_eval_spend_not_recorded, which a queued evaluation retries
       And the fact that could not be recorded is logged whole, with its request id
+
+    @unit @regression
+    Scenario: A judge call whose outbox write is rejected keeps its verdict, since the row may be stored
+      Given a judge call whose every spend append is refused before the queue stores it
+      And the outbox write is rejected after it may have reached the database
+      When the judge answers
+      Then the verdict and its price are returned, since the worker bills a row that was stored
+      And the call is not failed, so a caller's retry cannot charge it a second time
+      And the unconfirmed fact is logged whole, with its request id
 
     @unit @regression
     Scenario: A judge call whose spend append may have landed keeps its verdict, charged once

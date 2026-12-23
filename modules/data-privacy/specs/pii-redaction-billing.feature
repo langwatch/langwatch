@@ -109,6 +109,14 @@ Feature: A PII redaction model call is priced per character, written to the spen
       Then the batch's redacted texts are returned as usual
       And the failure is logged at error with both reasons and the whole fact, so it can be recorded by hand
 
+    @unit @regression
+    Scenario: A priced fact whose outbox write is rejected may still land
+      Given the queue refuses the priced fact before storing it
+      And the outbox write is rejected after it may have reached the database
+      When the model answers a strict batch
+      Then the call is reported as one whose fact may still land, never as free
+      And the failure is logged at error with the whole fact
+
     @unit @integration @regression
     Scenario: A priced fact whose write fails is recorded once the store is back, once
       Given the queue refuses every write of a priced fact for hours

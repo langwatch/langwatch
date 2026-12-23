@@ -184,7 +184,8 @@ export class InstantEvalJudgeSpendAppendService {
     } catch (outboxError) {
       return {
         kept: false,
-        mayLand: outboxError instanceof SpendAppendDeadlineError,
+        // A rejection can follow a committed row, so only a write that was never sent is a refusal.
+        mayLand: !(outboxError instanceof InstantEvalJudgeSpendNotConnectedError),
         reason: asError(outboxError),
       };
     }

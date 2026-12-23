@@ -211,7 +211,8 @@ export class PiiRedactionSpendService {
       );
       return {
         billed: false,
-        mayLand: mayLand || outboxError instanceof SpendWriteDeadlineError,
+        // A rejection can follow a committed row, so only a write that was never sent is a refusal.
+        mayLand: mayLand || !(outboxError instanceof PiiRedactionSpendNotConnectedError),
       };
     }
   }

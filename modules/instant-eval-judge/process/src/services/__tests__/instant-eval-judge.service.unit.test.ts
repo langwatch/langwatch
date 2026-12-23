@@ -50,7 +50,10 @@ import { instantEvalJudgeUnroutedWorstCaseNanoUsd } from "../../rules/instant-ev
 import { instantEvalJudgeSpendPricedOf } from "../../rules/instant-eval-judge-spend.rules.ts";
 import { InstantEvalJudgeFactsService } from "../instant-eval-judge-facts.service.ts";
 import { InstantEvalJudgeRouterService } from "../instant-eval-judge-router.service.ts";
-import type { InstantEvalJudgeSpendOutbox } from "../instant-eval-judge-spend-append.service.ts";
+import {
+  InstantEvalJudgeSpendNotConnectedError,
+  type InstantEvalJudgeSpendOutbox,
+} from "../instant-eval-judge-spend-append.service.ts";
 import { InstantEvalJudgeService } from "../instant-eval-judge.service.ts";
 
 const PROJECT_ID = "project-1";
@@ -909,8 +912,8 @@ describe("given a judge call the classifier answers", () => {
       stalls?: boolean;
       /** Each attempt's own refusal, by attempt number; overrides `refusal` where it names one. */
       refusals?: readonly (() => Error)[];
-      /** Whether the outbox keeps the fact, refuses it as a down database does, or hangs. */
-      outbox?: "keeps" | "refuses" | "stalls";
+      /** The outbox keeps the fact, rejects as a database does, hangs, or was never connected. */
+      outbox?: "keeps" | "refuses" | "stalls" | "disconnected";
     }) {
       const repositories = {
         ...MemoryInstantEvalJudgeRepositories.create(),
@@ -939,6 +942,7 @@ describe("given a judge call the classifier answers", () => {
           keep: async ({ fact }) => {
             if (outbox === "stalls") return new Promise<void>(() => {});
             if (outbox === "refuses") throw new Error("timeout exceeded when trying to connect");
+            if (outbox === "disconnected") throw new InstantEvalJudgeSpendNotConnectedError("off");
             kept.push(fact);
           },
         },
@@ -1037,10 +1041,11 @@ describe("given a judge call the classifier answers", () => {
     });
 
     /** @scenario "A judge call whose spend cannot be recorded fails, never reporting a cost" */
-    it("fails the call after three refused attempts and a refused outbox", async () => {
+    it("fails the call after three refused attempts and an outbox that was never sent it", async () => {
       const { service, attempts, lines } = failingAppend({
         failures: 3,
         refusal: () => new QueueStagingClosedError({ queueName: "judge-spend", operation: "send" }),
+        outbox: "disconnected",
       });
 
       await expect(service.judge(call)).rejects.toMatchObject({
@@ -1051,9 +1056,24 @@ describe("given a judge call the classifier answers", () => {
       const line = lines.findLine("error", "could not be recorded");
       expect(line?.requestId).toBe("minted");
       expect(line?.fact).toEqual(attempts[0]);
-      expect(line?.outboxError).toMatchObject({
-        message: "timeout exceeded when trying to connect",
+      expect(line?.outboxError).toMatchObject({ name: "InstantEvalJudgeSpendNotConnectedError" });
+    });
+
+    /** @scenario "A judge call whose outbox write is rejected keeps its verdict, since the row may be stored" */
+    it("answers the verdict when the outbox rejects a write it may already have stored", async () => {
+      const { service, attempts, lines } = failingAppend({
+        failures: 3,
+        refusal: () => new QueueStagingClosedError({ queueName: "judge-spend", operation: "send" }),
+        outbox: "refuses",
       });
+
+      const answer = await service.judge(call);
+
+      expect(answer.outcome).toBe("judged");
+      expect(attempts).toHaveLength(3);
+      const line = lines.findLine("error", "may still land");
+      expect(line?.requestId).toBe("minted");
+      expect(line?.fact).toEqual(attempts[0]);
     });
   });
 });
