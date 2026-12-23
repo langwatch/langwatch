@@ -293,6 +293,16 @@ describe("a batch window's run", () => {
     expect(await recorded()).toEqual([expect.objectContaining({ status: "judged", sent: 3 })]);
   });
 
+  /** @scenario "A check that calls no model is never stopped" */
+  it("sends every item of a rule check whose cap reads as spent", async () => {
+    monitor = monitorOf({ checkType: "langevals/exact_match", dailyCapUsd: 1 });
+    spentAfterPages = 0;
+
+    await run();
+
+    expect(sent).toHaveLength(3);
+  });
+
   /** @scenario "A window pages its items with keys passes" */
   it("pages 2,500 traces with keys passes of 1,000, each going on after the last trace", async () => {
     matching = traceIds(2_500);

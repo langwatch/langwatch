@@ -52,8 +52,8 @@ class PatchApiMonitorsByIdResponse200:
         end_rule (None | PatchApiMonitorsByIdResponse200EndRuleType0 | Unset):
         schedule (None | PatchApiMonitorsByIdResponse200ScheduleType0 | Unset):
         daily_cap_usd (float | None | Unset):
-        capped_until (None | str | Unset): When the online evaluation runs again after reaching its daily cap: the next
-            UTC midnight. Capped while in the future.
+        capped_until (None | str | Unset): When the online evaluation runs again after its daily cap or a budget
+            stopped it: the next UTC midnight at the latest. Stopped while in the future.
         match_plan (None | PatchApiMonitorsByIdResponse200MatchPlanType0 | Unset): Which conditions run on the arriving
             trace and which need the conversation or the window.
     """

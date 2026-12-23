@@ -15,7 +15,7 @@ export class MemoryProviderSpendChannel implements EvaluationProviderSpend {
   static create(
     input: {
       answer?: () => Promise<GatewayProviderUsageResult>;
-      check?: () => Promise<OnlineEvaluationBudgetCheck>;
+      check?: (input: OnlineEvaluationBudgetCheckInput) => Promise<OnlineEvaluationBudgetCheck>;
     } = {},
   ): MemoryProviderSpendChannel {
     return new MemoryProviderSpendChannel(
@@ -26,14 +26,16 @@ export class MemoryProviderSpendChannel implements EvaluationProviderSpend {
 
   private constructor(
     private readonly answer: () => Promise<GatewayProviderUsageResult>,
-    private readonly check: () => Promise<OnlineEvaluationBudgetCheck>,
+    private readonly check: (
+      input: OnlineEvaluationBudgetCheckInput,
+    ) => Promise<OnlineEvaluationBudgetCheck>,
   ) {}
 
   checkOnlineEvaluationBudget(
     input: OnlineEvaluationBudgetCheckInput,
   ): Promise<OnlineEvaluationBudgetCheck> {
     this.checked.push(input);
-    return this.check();
+    return this.check(input);
   }
 
   recordProviderUsage(input: GatewayProviderUsage): Promise<GatewayProviderUsageResult> {

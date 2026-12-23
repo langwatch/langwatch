@@ -23,20 +23,30 @@ export class BudgetReadingCacheService {
   async read({
     key,
     now,
+    isFresh = false,
     load,
   }: {
     key: string;
     now: number;
+    /** Reads now, whatever the age of the reading kept. */
+    isFresh?: boolean | undefined;
     load: () => Promise<readonly BudgetStanding[]>;
   }): Promise<readonly BudgetStanding[]> {
     const kept = this.#readings.get(key);
-    if (kept && now - kept.readAt < readingMaxAgeMsOf(kept.standings)) return kept.standings;
+    const isYoung = kept && now - kept.readAt < readingMaxAgeMsOf(kept.standings);
+    if (isYoung && !isFresh) return kept.standings;
     const running = this.#running.get(key);
     if (running) return running;
     const loading = load()
       .then((standings) => {
         this.#keep({ key, reading: { readAt: now, standings } });
         return standings;
+      })
+      .catch((error: unknown) => {
+        // The last reading stands for its normal age again, so a ledger that is down is not asked
+        // before every call.
+        if (kept) this.#keep({ key, reading: { ...kept, readAt: now } });
+        throw error;
       })
       .finally(() => this.#running.delete(key));
     this.#running.set(key, loading);

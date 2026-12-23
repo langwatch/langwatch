@@ -203,7 +203,7 @@ describe("a topic clustering window", () => {
     expect(costRows).toEqual([]);
   });
 
-  /** @scenario "Too few texts after a model change still counts the embeddings spent" */
+  /** @scenario "Too few texts after a model change writes the embeddings' cost" */
   it("writes the cost of the embeddings already spent when the skip comes after them", async () => {
     matching = traceIds(6);
     topics.answerWith(async () => ({
@@ -276,7 +276,7 @@ describe("a topic clustering window", () => {
     ]);
   });
 
-  /** @scenario "A topic window counts its spend even when the cost ledger write fails" */
+  /** @scenario "A topic window's cost row is written when the first write fails" */
   it("writes the cost row on a second try", async () => {
     ledgerFailures = 1;
 
@@ -307,7 +307,7 @@ describe("a topic clustering window", () => {
     });
   });
 
-  /** @scenario "A grouping that fails after its embeddings still counts what they cost" */
+  /** @scenario "A grouping that fails after its embeddings writes what they cost" */
   it("writes the cost of the embeddings spent, then fails the window with the reason", async () => {
     topics.answerWith(async () => ({
       kind: "failed",

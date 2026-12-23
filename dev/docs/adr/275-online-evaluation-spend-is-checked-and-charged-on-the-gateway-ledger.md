@@ -15,14 +15,14 @@
 
 ## Decision
 
-1. **Ask before the call.** `GatewayApi.checkOnlineEvaluationBudget` takes the project, the evaluation, its daily cap and the judge's model. It reads the evaluation's UTC-day bucket and every blocking project, team and organisation budget that covers the project, and answers go ahead or the budget that stops the evaluation longest.
+1. **Ask before the call.** `GatewayApi.checkOnlineEvaluationBudget` takes the project, the evaluation, its daily cap and the judge's model. It reads the evaluation's UTC-day bucket and every blocking project, team and organisation budget that covers the project, and answers go ahead or the budget that stops the evaluation longest. A topic clustering window is one unit: it is asked for once, before its first embedding call, and its later calls finish and are charged, because half a window has no topics to report. A built-in check that follows fixed rules or detects a language calls no model, so nothing is asked for it.
 2. **How old a reading may be.** One second once a bucket has spent half its limit, ten seconds below that and once the limit is spent. Each process keeps its own readings. A project's budgets are read once for all its evaluations, not once per evaluation.
 3. **A cap can be passed.** Nothing is reserved. Calls already running when the limit is reached finish and are charged, and so are calls that start before the ledger shows the last ones. The feature file, the customer docs and the help beside the cap field say so.
 4. **One row charges everything.** The row a judge call already writes gains the evaluation's id and name in its metadata and the label `online_evaluation`. No path writes a second row. Usage filters on the label.
 5. **The daily cap is a ledger bucket.** The debit writer also debits `(ONLINE_EVALUATION, evaluation id, DAY)` for a row that names an evaluation, whether or not it has a cap, so a cap set at noon counts the morning. The limit stays `Monitor.dailyCapUsd`; no `GatewayBudget` row mirrors it and it is not on the Budgets page. The scope is a string in ClickHouse and not a Postgres enum value, which the previous release could not read.
 6. **Who may name an evaluation.** Only a row without a virtual key charges an evaluation's day, so a caller's own request metadata cannot. A backfill's rows also carry a backfill id: they charge the budgets and not the evaluation's day. A PII model call is charged when an online evaluation made it; redacting a stored trace still charges no budget (ADR-201).
 7. **Guardrails are charged, never stopped.**
-8. **What a person sees.** A stopped run is a reported skip with one reason, `daily_cap_reached` or `budget_exceeded`, that says which limit and when it resets. The evaluation reads "Stopped until" that time, at most the end of the UTC day. One `online_evaluation_capped` fact is recorded per evaluation, day, limit and revision. A daily cap is announced by nurturing as before; a budget is announced only by its own crossing notice. Each later trace asks again, so a raised limit or a new period starts the evaluation with no job. Raising a budget changes no evaluation, so the "Stopped until" mark is ended by an `online_evaluation_resumed` fact, recorded once runs have been let through for ten seconds: as long as any reading is kept, so a reading from before the stop cannot end it. Skips count toward neither the error rate nor billing.
+8. **What a person sees.** A stopped run is a reported skip with one reason, `daily_cap_reached` or `budget_exceeded`, that says which limit and when it resets. The evaluation reads "Stopped until" that time, at most the end of the UTC day. One `online_evaluation_capped` fact is recorded per evaluation, day, limit and revision; a budget's stop is recorded again, at most once a minute, while the evaluation does not read as stopped, so an hourly budget spent twice in a day is marked twice. A daily cap is announced by nurturing as before; a budget is announced only by its own crossing notice. Each later trace asks again, so a raised limit or a new period starts the evaluation with no job. Raising a budget changes no evaluation, so the "Stopped until" mark is ended by an `online_evaluation_resumed` fact, recorded by the first run let through, in any process, once a ledger reading taken at that moment also has room: the reading it was let through on may be older than the stop. The check before a batch page names no model, so it never ends a mark. Skips count toward neither the error rate nor billing.
 9. **Failure.** When the ledger cannot be read, the last reading decides. When there is none, the run goes ahead and the failure is logged.
 10. **Behind the editor flag.** `release_online_evaluations_editor` gates the check, for caps and budgets alike. Spend is charged with the flag on or off. Staff can list the organisations already over a blocking budget with the ops function `orgs.over_blocking_budget`, which answers ids and a count.
 
@@ -30,14 +30,14 @@
 
 Measured on native services with one worker process debiting and 3 simulated pods checking, each with its own readings. Every cell is three runs. The figure is how far past the cap the day ended.
 
-| Judge call | Traces per second | Cap | Past the cap |
-| --- | --- | --- | --- |
-| Cheap: 0.00135 USD, 1.5 s | 1.5 | 1 USD | 0.003 to 0.004 USD |
-| Cheap | 10 | 1 USD | 0.034 to 0.041 USD |
-| Cheap | 10 | 5 USD | 0.030 to 0.037 USD |
-| Expensive: 0.05 USD, 4 s | 1.5 | 1 USD | 0.34 to 0.35 USD |
-| Expensive | 10 | 1 USD | 3.50 to 3.95 USD |
-| Expensive | 10 | 5 USD | 2.30 to 2.52 USD |
+| Judge call                | Traces per second | Cap   | Past the cap       |
+| ------------------------- | ----------------- | ----- | ------------------ |
+| Cheap: 0.00135 USD, 1.5 s | 1.5               | 1 USD | 0.003 to 0.004 USD |
+| Cheap                     | 10                | 1 USD | 0.034 to 0.041 USD |
+| Cheap                     | 10                | 5 USD | 0.030 to 0.037 USD |
+| Expensive: 0.05 USD, 4 s  | 1.5               | 1 USD | 0.34 to 0.35 USD   |
+| Expensive                 | 10                | 1 USD | 3.50 to 3.95 USD   |
+| Expensive                 | 10                | 5 USD | 2.30 to 2.52 USD   |
 
 The overshoot is an amount in USD, not a share of the cap: a larger cap is passed by about the same. Rate times call duration times price explains most of it, since those calls were running when the cap was reached. The rest is the time until the ledger shows a finished call, usually 0.3 to 1.6 seconds, and the age of the reading.
 
@@ -48,11 +48,14 @@ The dearest row is the exception. Ten expensive calls a second spend 0.50 USD a 
 ## Rolling out and back
 
 - **The day starts at zero once.** On the day of the upgrade the ledger holds no spend that names an evaluation, so each daily cap starts again from zero. Nothing is copied. Project, team and organisation budgets keep what they already counted.
-- **Old and new processes together.** During one rolling deploy the old processes count a cap in Redis and the new ones in the ledger. Each enforces the cap on its own spend, so that day can reach about two caps. Neither fails on the other's rows or facts: the new row's extra fields are dropped by the old schemas, and the old monitor module ignores a budget's stop because its limit is not the monitor's cap.
+- **Old and new processes together.** During one rolling deploy the old processes count a cap in Redis and the new ones in the ledger. Each enforces the cap on its own spend, so that day can reach about two caps. Neither fails on the other's rows or facts: the new row's extra fields are dropped by the old schemas, and the old monitor module ignores a budget's stop unless its limit equals the monitor's cap.
+- **What an old worker gets wrong during that deploy.** It debits a new spend row to the budgets and drops the evaluation's id, so that call is missing from the evaluation's day and the cap is reached later. It reads a budget's stop as a daily cap in nurturing, so members can get the "reached its daily cap" notice for a budget. It counts a `budget_exceeded` skip as a billable event. The last two need the editor flag on, a blocking budget spent and an old worker still running. All three end when the last old worker stops, and we accept them for the minutes a deploy takes.
 - **Rolling back keeps caps working.** The previous release seeds a missing Redis counter from the day's `Cost` rows that carry `extraInfo.daily_cap_day`. This release goes on writing that field for one more release, so a rolled-back process starts from what this one spent. If its counter for the day already existed, that day can again reach about two caps.
 - A run that was judged and paid, but whose report was lost, and that is retried after the cap is reached is recorded as skipped. ADR-241's claim let it through. This is rare.
 
 ## Consequences
+
+- When the evaluator is a workflow, the calls of its LLM nodes name the evaluation. An evaluator node or a nested workflow calls back the public API with the project's key, where a caller cannot be trusted to name an evaluation, so those calls are charged to the budgets and not to the evaluation's day. The previous release did not count them toward the cap either.
 
 - A blocking project, team or organisation budget now stops online evaluations. Until now they were only charged to it.
 - A budget limited to one model provider is asked only when the judge's settings name a model. A judge left on the project's default model, topic clustering, workflows and code evaluators, which may call several models, and the check before a batch page are charged to such a budget and not stopped by it.

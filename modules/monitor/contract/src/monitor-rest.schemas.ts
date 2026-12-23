@@ -163,7 +163,7 @@ const monitorRestResponseSchemaDefinition = z.object({
     .nullable()
     .optional()
     .describe(
-      "When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.",
+      "When the online evaluation runs again after its daily cap or a budget stopped it: the next UTC midnight at the latest. Stopped while in the future.",
     ),
   matchPlan: monitorMatchPlanSchema
     .nullable()

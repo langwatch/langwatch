@@ -12,6 +12,7 @@ import { EVALUATION_SPEND_SKIP_REASONS } from "@langwatch/evaluation-contract";
 import {
   evaluatorRunsQueryEngine,
   evaluatorRunsTopicClustering,
+  evaluatorTypeAliasOfVersion,
   QUERY_EVALUATOR_TYPE,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
@@ -29,6 +30,7 @@ import {
   topicWindowFailureOf,
   topicWindowFailureReasonOf,
 } from "./evaluation-topic-clustering.rules.ts";
+import { checkCallsNoModel } from "./online-evaluation-budget.rules.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -345,6 +347,16 @@ export function batchRunsQueryEngine(
       config: { evaluatorType: monitor.checkType, settings: monitor.parameters },
     },
   );
+}
+
+/** Whether a page of the monitor's items can spend: false for a query engine or a rule check. */
+export function batchCallsAModel(
+  monitor: Pick<MonitorWithEvaluator, "checkType" | "parameters" | "evaluator">,
+): boolean {
+  if (batchRunsQueryEngine(monitor)) return false;
+  if (!monitor.evaluator) return !checkCallsNoModel(monitor.checkType);
+  const alias = evaluatorTypeAliasOfVersion(monitor.evaluator);
+  return alias.kind !== "alias" || !checkCallsNoModel(alias.evaluatorType);
 }
 
 /**

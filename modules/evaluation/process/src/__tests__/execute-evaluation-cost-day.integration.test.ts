@@ -83,12 +83,16 @@ describe.skipIf(!databaseUrl)("an online run's cost row", () => {
   });
 
   afterAll(async () => {
-    await cleanupTestRows(database(), [
-      ["cost", { projectId }],
-      ["project", { id: projectId }],
-      ["team", { slug: namespace }],
-      ["organization", { slug: namespace }],
-    ]);
+    try {
+      await cleanupTestRows(database(), [
+        ["cost", { projectId }],
+        ["project", { id: projectId }],
+        ["team", { slug: namespace }],
+        ["organization", { slug: namespace }],
+      ]);
+    } finally {
+      await connection?.closeOnce();
+    }
   });
 
   /** The real outcome path for one monitor, its cost rows in Postgres. */

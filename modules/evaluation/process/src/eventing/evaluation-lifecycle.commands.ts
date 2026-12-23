@@ -163,8 +163,8 @@ export class RecordMonitorErrorRateExceededCommand implements CommandHandler<
 }
 
 /**
- * Records that an online evaluation reached its daily cap; one event per monitor, UTC day and cap,
- * however often it is sent (ADR-275). Keyed by the monitor and day.
+ * Records that an online evaluation was stopped; one event per monitor, UTC day and cap, or per
+ * budget, limit and minute, however often it is sent (ADR-275). Keyed by the monitor and day.
  */
 export class RecordOnlineEvaluationCappedCommand implements CommandHandler<
   Command<RecordOnlineEvaluationCappedCommandData>,
@@ -181,7 +181,8 @@ export class RecordOnlineEvaluationCappedCommand implements CommandHandler<
   ): EvaluationOnlineEvaluationCappedEvent[] {
     const data = command.data;
     const aggregateId = RecordOnlineEvaluationCappedCommand.getAggregateId(data);
-    const limit = data.budget ? `${data.budget.id}:${data.capUsd}` : `${data.capUsd}`;
+    const minute = Math.floor(data.occurredAt / 60_000);
+    const limit = data.budget ? `${data.budget.id}:${data.capUsd}:${minute}` : `${data.capUsd}`;
     return [
       EventUtils.createEvent<EvaluationOnlineEvaluationCappedEvent>({
         aggregateType: EVALUATION_LIFECYCLE_AGGREGATE_TYPE,

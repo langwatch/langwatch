@@ -28,7 +28,7 @@ import {
   batchFailureReasonOf,
   batchFirstWindowOf,
   batchItemIsSystemCreated,
-  batchRunsQueryEngine,
+  batchCallsAModel,
   batchRunsTopicClustering,
   BATCH_COUNT_LIMIT,
   BATCH_KEYS_PER_PASS,
@@ -309,7 +309,7 @@ export class EvaluationBatchRunService {
         isInstantEvalsEnabled: false,
       }).appFunctions,
       maxItems,
-      spends: !batchRunsQueryEngine(monitor),
+      spends: batchCallsAModel(monitor),
       onRow: async ({ row, conversations }) => {
         const item = this.itemOf({ batch, window, row, conversations });
         if (groupsTopics) {
@@ -402,7 +402,8 @@ export class EvaluationBatchRunService {
 
   private async isStopped(monitor: MonitorWithEvaluator): Promise<boolean> {
     const data = { tenantId: monitor.projectId, isGuardrail: false };
-    return (await this.deps.budgets.check({ data, monitor })).kind === "stopped";
+    const answer = await this.deps.budgets.check({ data, monitor, asksEveryBudget: false });
+    return answer.kind === "stopped";
   }
 
   private itemOf({

@@ -52,11 +52,13 @@ The full walkthrough, with the thread-level options and where the results show, 
 
 ## Daily cap and budgets
 
-An online evaluation can have a daily cap in USD. Once the evaluation has spent it, its next traces are recorded as skipped with the reason `daily_cap_reached`, and it evaluates again from 00:00 UTC or as soon as you raise the cap. Skipped results are not billed.
+An online evaluation can have a daily cap in USD. Once the evaluation has spent it, its next traces are recorded as skipped with the reason `daily_cap_reached`, and it evaluates again from 00:00 UTC or as soon as you raise the cap. Traces skipped by a cap or a budget are not billed.
 
-The cap is checked before each evaluation. Evaluations already running when it is reached still finish and are charged, so a day can end over the cap: by the cost of the calls running at that moment. An evaluation with an expensive judge and a lot of traffic can go further over than one with a cheap judge.
+The cap is checked before each evaluation. Evaluations already running when it is reached still finish and are charged, and so are the ones that start before the latest spend is read (up to 10 seconds, or 1 second once half of the cap is spent), so a day can end over the cap. An evaluation with an expensive judge and a lot of traffic can go further over than one with a cheap judge.
 
-Organization, team and project [budgets](/ai-gateway/budgets#online-evaluations) that block stop online evaluations the same way, with the reason `budget_exceeded`. [Guardrails](/evaluations/guardrails/overview) are charged to budgets and are never stopped by a cap or a budget.
+Organization, team and project [budgets](/ai-gateway/budgets#online-evaluations) that block stop online evaluations the same way, with the reason `budget_exceeded`. [Guardrails](/evaluations/guardrails/overview) are charged to budgets and are never stopped by a cap or a budget. Built-in checks that call no model, such as a format or exact match check, cost nothing and are never stopped either.
+
+When the evaluator is a workflow, the cap counts the calls of its LLM nodes. Calls made by the evaluator nodes and nested workflows inside it count toward budgets, not toward the cap.
 
 ## Add scores from your code
 

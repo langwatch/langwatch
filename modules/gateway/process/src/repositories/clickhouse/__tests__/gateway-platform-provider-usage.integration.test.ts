@@ -367,7 +367,12 @@ describe.skipIf(!enabled)("platform provider usage on the ledger (real ClickHous
     it("stops the evaluation at a cap the day has reached and lets it run under a higher one", async () => {
       expect(await check(0.156)).toMatchObject({
         decision: "stop",
-        stop: { budget: { kind: "daily_cap" }, limitUsd: 0.156, spentUsd: 0.156 },
+        stop: {
+          budget: { kind: "daily_cap" },
+          limitUsd: 0.156,
+          spentUsd: 0.156,
+          resumesAt: (Math.floor(Date.now() / 86_400_000) + 1) * 86_400_000,
+        },
       });
       expect(await check(0.157)).toEqual({ decision: "allow" });
     });

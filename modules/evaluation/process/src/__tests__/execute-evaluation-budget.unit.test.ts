@@ -68,21 +68,25 @@ const judged = expect.objectContaining({ data: expect.objectContaining({ status:
 describe("an online evaluation with a daily cap of 1.00 USD", () => {
   describe("when the gateway says it may run", () => {
     /** @scenario "An online evaluation with room is judged" */
-    it("judges it, having asked for its id, its cap and its judge's model", async () => {
-      const run = harness();
+    it.each([
+      [{ model: "openai/gpt-5-mini" }, "openai/gpt-5-mini"],
+      [{ embeddings_model: "openai/text-embedding-3-small" }, "openai/text-embedding-3-small"],
+      [{}, undefined],
+    ])(
+      "judges it, having asked for its id, its cap and the model %j names",
+      async (parameters, model) => {
+        const run = harness();
+        run.deps.monitors.getById.mockResolvedValue({ ...cappedMonitor(), parameters });
 
-      const events = await run.evaluate();
+        const events = await run.evaluate();
 
-      expect(events).toContainEqual(judged);
-      expect(run.channel.checked).toEqual([
-        expect.objectContaining({
-          projectId: PROJECT,
-          onlineEvaluationId: MONITOR,
-          dailyCapUsd: 1,
-        }),
-      ]);
-      expect(run.stops).toEqual([]);
-    });
+        expect(events).toContainEqual(judged);
+        expect(run.channel.checked).toEqual([
+          { projectId: PROJECT, onlineEvaluationId: MONITOR, dailyCapUsd: 1, model },
+        ]);
+        expect(run.stops).toEqual([]);
+      },
+    );
   });
 
   describe("when its daily cap is spent", () => {
@@ -194,7 +198,7 @@ describe("an online evaluation under a blocking budget that is spent", () => {
     expect(events).toEqual(
       skippedAs(
         "budget_exceeded",
-        'Skipped: the budget "Company AI" is spent. It evaluates again when the budget resets on 2027-01-01 UTC, or sooner if the budget is raised.',
+        'Skipped: the budget "Company AI" is spent. It evaluates again when the budget resets on 2027-01-01 00:00 UTC, or sooner if the budget is raised.',
       ),
     );
   });
@@ -212,6 +216,44 @@ describe("an online evaluation under a blocking budget that is spent", () => {
         resumesAt: spendDayOf(nowEpochMs()).endsAt,
       }),
     ]);
+  });
+
+  describe("when it is an hourly budget", () => {
+    const TODAY = Math.floor(nowEpochMs() / 86_400_000) * 86_400_000;
+    const at = (hours: number) => TODAY + hours * 3_600_000;
+
+    afterEach(() => vi.useRealTimers());
+
+    /** @scenario "A budget spent twice in one day marks the evaluation twice" */
+    it("records each hour it stops the evaluation in", async () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: at(10.5) });
+      const run = harness({ answer: budgetSpent({ resumesAt: at(11) }) });
+      await run.evaluate();
+      run.deps.monitors.getById.mockResolvedValue({
+        ...cappedMonitor(),
+        cappedUntil: new Date(at(11)),
+      });
+      vi.setSystemTime(at(11.5));
+      run.gateway.answer = budgetSpent({ resumesAt: at(12) });
+
+      await run.evaluate();
+
+      expect(run.stops.map((stop) => stop.resumesAt)).toEqual([at(11), at(12)]);
+    });
+
+    /** @scenario "A budget's stop is not recorded again while the evaluation reads as stopped" */
+    it("records nothing while the evaluation carries the mark", async () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: at(10.5) });
+      const run = harness({ answer: budgetSpent({ resumesAt: at(11) }) });
+      run.deps.monitors.getById.mockResolvedValue({
+        ...cappedMonitor(),
+        cappedUntil: new Date(at(11)),
+      });
+
+      await run.evaluate();
+
+      expect(run.stops).toEqual([]);
+    });
   });
 
   /** @scenario "A raised budget starts the evaluation again by itself" */
@@ -238,13 +280,9 @@ describe("an online evaluation under a blocking budget that is spent", () => {
     };
 
     /** @scenario "An evaluation let through again stops reading as stopped" */
-    it("records once that it runs again after ten seconds of room", async () => {
+    it("records that it runs again on the first run let through, in a process that saw no stop", async () => {
       const run = markedHarness();
 
-      await run.evaluate();
-      expect(run.resumed).toEqual([]);
-      vi.setSystemTime(cappedUntil.getTime() - 49_000);
-      await run.evaluate();
       await run.evaluate();
 
       expect(run.resumed).toEqual([
@@ -255,22 +293,44 @@ describe("an online evaluation under a blocking budget that is spent", () => {
           cappedUntil: cappedUntil.getTime(),
         }),
       ]);
+      expect(run.channel.checked.map(({ isFresh }) => isFresh ?? false)).toEqual([false, true]);
     });
 
     /** @scenario "A reading from before the stop does not end it" */
-    it("records nothing when a stop follows the run let through", async () => {
+    it("skips the run when a reading taken now says the budget is spent", async () => {
       const run = markedHarness();
-      await run.evaluate();
-      run.gateway.answer = budgetSpent();
-      await run.evaluate();
-      run.gateway.answer = { decision: "allow" };
-      vi.setSystemTime(cappedUntil.getTime() - 49_000);
+      run.gateway.fresh = budgetSpent();
 
-      await run.evaluate();
+      const events = await run.evaluate();
+
+      expect(events).toEqual(skippedAs("budget_exceeded", expect.any(String)));
+      expect(run.resumed).toEqual([]);
+    });
+
+    /** @scenario "A check that leaves out the judge's model ends no stop" */
+    it("records nothing for a check before a batch page", async () => {
+      const run = markedHarness();
+      const monitor = { ...cappedMonitor(), cappedUntil };
+
+      await run.budgets.check({ data: { tenantId: PROJECT }, monitor, asksEveryBudget: false });
 
       expect(run.resumed).toEqual([]);
     });
   });
+
+  /** @scenario "A check that calls no model is never stopped" */
+  it.each(["langevals/valid_format", "lingua/language_detection"])(
+    "runs %s without asking",
+    async (checkType) => {
+      const run = harness({ answer: budgetSpent() });
+      run.deps.monitors.getById.mockResolvedValue({ ...cappedMonitor(), checkType });
+
+      await run.evaluate();
+
+      expect(run.judge).toHaveBeenCalledTimes(1);
+      expect(run.channel.checked).toEqual([]);
+    },
+  );
 
   /** @scenario "A guardrail is charged but never stopped" */
   it("judges a guardrail without asking", async () => {

@@ -8,6 +8,7 @@ import {
   EVALUATION_DAILY_CAP_SKIP_REASON,
   type ExecuteEvaluationCommandData,
 } from "@langwatch/evaluation-contract";
+import { RULE_BASED_EVALUATOR_TYPES } from "@langwatch/evaluator-contract";
 import type {
   OnlineEvaluationBudgetStop,
   OnlineEvaluationSpendReference,
@@ -29,6 +30,10 @@ function utcDayOf(ms: number): string {
   return Temporal.Instant.fromEpochMilliseconds(ms).toString().slice(0, 10);
 }
 
+function utcMinuteOf(ms: number): string {
+  return Temporal.Instant.fromEpochMilliseconds(ms).toString().slice(0, 16).replace("T", " ");
+}
+
 /** What a judge call's spend row says it was made for; every engine's call names it this way. */
 export function onlineEvaluationSpendReferenceOf({
   monitor,
@@ -40,11 +45,18 @@ export function onlineEvaluationSpendReferenceOf({
   return { id: monitor.id, name: monitor.name || data.evaluatorName || monitor.id };
 }
 
+/** Whether a built-in check calls no model: it costs nothing, so no cap or budget stops it. */
+export function checkCallsNoModel(evaluatorType: string): boolean {
+  return (
+    RULE_BASED_EVALUATOR_TYPES.has(evaluatorType) || evaluatorType === "lingua/language_detection"
+  );
+}
+
 /** The provider-prefixed model the evaluator's settings name; none when they leave it out. */
 export function judgeModelOf(settings: Record<string, unknown> | null | undefined): {
   model?: string;
 } {
-  const model = settings?.model;
+  const model = settings?.model ?? settings?.embeddings_model;
   return typeof model === "string" && model.includes("/") ? { model } : {};
 }
 
@@ -63,7 +75,7 @@ export function budgetStopSkipOf(stop: OnlineEvaluationBudgetStop): {
   const resumes =
     stop.resumesAt === null
       ? "It evaluates again once the budget is raised or reset."
-      : `It evaluates again when the budget resets on ${utcDayOf(stop.resumesAt)} UTC, or sooner if the budget is raised.`;
+      : `It evaluates again when the budget resets on ${utcMinuteOf(stop.resumesAt)} UTC, or sooner if the budget is raised.`;
   return {
     reason: EVALUATION_BUDGET_SKIP_REASON,
     details: `Skipped: the budget "${stop.budget.name}" is spent. ${resumes}`,
