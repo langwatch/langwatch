@@ -173,6 +173,21 @@ def test_a_gateway_call_does_not_take_an_unprefixed_key_from_the_request(gateway
 
 
 # @scenario "A gateway call takes no key named for another call"
+def test_a_gateway_given_as_call_arguments_does_not_take_an_unprefixed_request_key(gateway):
+    with request_env({"AZURE_API_KEY": "server-azure-dummy"}):
+        with pytest.raises(RequestEndpointWithoutKeyError):
+            litellm.completion(
+                model="azure/gpt-4o",
+                messages=MESSAGES,
+                api_base=gateway.url,
+                use_azure_gateway="true",
+                api_version="2024-06-01",
+            )
+
+    assert gateway.requests == []
+
+
+# @scenario "A gateway call takes no key named for another call"
 def test_a_gateway_call_with_its_own_key_ignores_an_unprefixed_one(gateway):
     env = {**gateway_env(gateway.url, REQUEST_KEY), "AZURE_OPENAI_API_KEY": "server-azure-dummy"}
     with request_env(env):

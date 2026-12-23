@@ -785,6 +785,8 @@ def _patch_litellm_params(kwargs, is_async: bool = False) -> tuple[dict, Fence]:
 
     request_env = current_request_env()
 
+    # Read before request_credentials fills the key from the request's env.
+    call_api_key = kwargs.get("api_key")
     request_credentials(kwargs)
     refuse_vertex_credentials_other_than_a_service_account_key(
         kwargs, request_env, "X_LITELLM_"
@@ -817,8 +819,9 @@ def _patch_litellm_params(kwargs, is_async: bool = False) -> tuple[dict, Fence]:
 
     if "extra_headers" in kwargs and isinstance(kwargs["extra_headers"], str):
         kwargs["extra_headers"] = json.loads(kwargs["extra_headers"])
-    # A request's gateway call takes only the key the request named for it.
-    if request_env.get("X_LITELLM_use_azure_gateway") and not request_env.get("X_LITELLM_api_key"):
+    # A gateway call takes only the key named for it, never one the env filled in.
+    gateway_call = request_env.get("X_LITELLM_use_azure_gateway") or kwargs.get("use_azure_gateway")
+    if gateway_call and call_api_key is None and not request_env.get("X_LITELLM_api_key"):
         kwargs.pop("api_key", None)
     refuse_request_endpoint_without_key(kwargs, request_env)
     # Before the azure rewrite below, which moves api_base into a client object.
