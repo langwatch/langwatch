@@ -6,11 +6,12 @@
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { MODEL_CREDITS_FLAG } from "@langwatch/enterprise-billing-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type {
-  GatewayApi,
-  GatewayBudgetCheckResult,
-  GatewayVirtualKeyRecord,
-  PlaygroundRunInput,
+import {
+  budgetAppliesToProvider,
+  type GatewayApi,
+  type GatewayBudgetCheckResult,
+  type GatewayVirtualKeyRecord,
+  type PlaygroundRunInput,
 } from "@langwatch/gateway-contract";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import {
@@ -346,6 +347,22 @@ describe("LangwatchModelsPlaygroundService.run", () => {
       },
     );
 
+    /** @scenario "A budget that does not bind the run never refuses it" */
+    it("a spent budget on one provider lets the run reach the door", async () => {
+      const providerBudget = { providerKey: "openai" };
+      const { playground, answer } = playgroundOver({
+        budget: async (input) =>
+          budgetAppliesToProvider(providerBudget, input.providerKey)
+            ? spentBudget("project")
+            : WITHIN_BUDGET,
+      });
+
+      await playground.run(PII_RUN);
+
+      expect(answer).toHaveBeenCalledTimes(1);
+    });
+
+    /** @scenario "A budget that does not bind the run never refuses it" */
     it("a budget that only warns lets the run reach the door", async () => {
       const { playground, answer } = playgroundOver({
         budget: async () => ({ ...WITHIN_BUDGET, decision: "soft_warn" }),
