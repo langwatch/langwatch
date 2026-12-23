@@ -143,18 +143,25 @@ describe("the personal project rule", () => {
       const decision = ask({
         asker: { keyGrants: mia },
         switches: OFF,
-        permission: "project:manage",
+        permission: "team:manage",
       });
       expect(decision).toMatchObject({ allowed: false, denialReason: "no-grant" });
     });
 
-    it.each(["project:view", "project:delete", "virtualKeys:create", "virtualKeys:manage"])(
-      "does not keep %s",
-      (permission) => {
-        const decision = ask({ asker: { keyGrants: adam }, switches: OFF, permission });
-        expect(decision.allowed).toBe(false);
-      },
-    );
+    /** @scenario "PP57b An overseer changes no setting of a personal project" */
+    it.each([
+      "project:view",
+      "project:update",
+      "project:manage",
+      "project:delete",
+      "virtualKeys:create",
+      "virtualKeys:manage",
+    ])("does not keep %s", (permission) => {
+      for (const [, switches] of STATES) {
+        const isLook = switches.isOpen && PERSONAL_PROJECT_VIEWER_PERMISSIONS.has(permission);
+        expect(ask({ asker: { keyGrants: adam }, switches, permission }).allowed).toBe(isLook);
+      }
+    });
   });
 
   describe("when an overseer asks for more than a look", () => {
@@ -174,14 +181,16 @@ describe("the personal project rule", () => {
           keyOrigin: madeBy({ userId: ADAM, createdByUserId: ADAM }),
         },
       ],
-    ])("lets %s look and run the project, and change nothing inside", (_who, asker) => {
+    ])("lets %s look, and change no setting and nothing inside", (_who, asker) => {
       for (const ownerUserId of [OLIVE, null]) {
         const allowed = ALL_PERMISSIONS.filter(
           (permission) => ask({ asker, switches: ON, permission, ownerUserId }).allowed,
         );
         expect(allowed.filter((permission) => !LOOKS_OR_KEPT.includes(permission))).toEqual([]);
         expect(allowed).toEqual(expect.arrayContaining([...PERSONAL_PROJECT_VIEWER_PERMISSIONS]));
-        expect(allowed).toContain("project:update");
+        expect(allowed).toContain("team:manage");
+        expect(allowed).not.toContain("project:update");
+        expect(allowed).not.toContain("project:manage");
       }
     });
 
@@ -197,6 +206,7 @@ describe("the personal project rule", () => {
       for (const [, switches] of STATES) {
         const asked = { asker: { keyGrants: olive }, switches };
         expect(ask({ ...asked, permission: "prompts:manage" }).allowed).toBe(true);
+        expect(ask({ ...asked, permission: "project:manage" }).allowed).toBe(true);
         expect(ask({ ...asked, permission: "triggers:manage" }).allowed).toBe(true);
       }
     });

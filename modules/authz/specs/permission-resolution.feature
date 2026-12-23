@@ -263,7 +263,7 @@ Feature: Permission resolution
     Given overseer access is on for the organization
     When people and keys with every kind of role and grant ask for any permission in a personal workspace
     Then its owner holds all that their grants give in a shared one
-    And an organization admin holds the views as well as what runs the workspace, and nothing that changes it
+    And an organization admin holds the views as well as what they hold with it off, and nothing that changes the workspace
     And everybody else holds what they hold with overseer access off
 
   Scenario: Every grant an owner holds counts in their own personal workspace
@@ -299,12 +299,12 @@ Feature: Permission resolution
     When a key with no user, or the key of a member with an organization-wide role asks
     Then the request is refused, with overseer access on or off
 
-  Scenario: An organization-wide role runs a personal workspace
+  Scenario: An organization-wide role keeps budgets and keys in a personal workspace
     Given a member whose organization-wide role carries budgets, virtual keys and project settings
     And overseer access is off
-    When they use those permissions on a personal project
-    Then each is allowed
-    And reading the project itself is refused
+    When they use those permissions on somebody else's personal project
+    Then the ones for budgets and virtual keys are allowed
+    And changing the project's settings, and reading the project itself, are refused
 
   Scenario: A permission only the organization confers is kept in a personal workspace
     Given a member, a Billing-role holder and someone whose custom role lists "sso:view"
@@ -318,7 +318,7 @@ Feature: Permission resolution
     When someone asks for what is inside
     Then the workspace is looked up before the decision
     And it counts as a personal one with no owner when nothing answers
-    And nothing is looked up for a permission that only runs the workspace or belongs to the organization
+    And nothing is looked up for a permission that a grant keeps there or that belongs to the organization
 
   # ==========================================================================
   # Carrying the verdict into a request

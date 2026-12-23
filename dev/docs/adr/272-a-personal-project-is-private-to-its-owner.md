@@ -28,7 +28,7 @@ counts in every project below it. A personal project needs a rule of its own.
 Two needs pull on that rule. People must be able to trust that their project is theirs. Some
 organisations must be able to look, for compliance, and must be able to show who looked.
 
-An admin also has work to do on a personal project without seeing inside it: retention, budgets,
+An admin also has work to do on a personal project without seeing inside it: budgets, keys,
 offboarding, erasure requests.
 
 ## Decision
@@ -85,22 +85,25 @@ offboarding, erasure requests.
    `organization:manage`, keys and the directory included, can take it away, also once overseer
    access is off. Editing a role that somebody holds never adds or removes it. Giving and
    taking each write an audit row: `personal_project.right_given` and `personal_project.right_taken`.
-4. **An admin still runs the project.** These permissions keep working on a closed project:
-   `team:view`, `team:manage`, `project:update`, `project:manage`, `auditLog:view`,
-   `virtualKeys:view`, `virtualKeys:viewOtherPersonal`, `virtualKeys:rotate`, `virtualKeys:delete`,
-   `virtualKeys:update`, every `gatewayBudgets` action, `gatewayUsage:view`, `traces:create` and
-   `traces:delete`. They open settings, never content. A permission only the organisation confers,
-   such as `organization:view`, is not about the project and is not changed by it.
+4. **An admin works from outside, and changes none of its settings.** These permissions keep working
+   on somebody else's personal project, with overseer access on or off: `team:view`, `team:manage`,
+   `auditLog:view`, `virtualKeys:view`, `virtualKeys:viewOtherPersonal`, `virtualKeys:rotate`,
+   `virtualKeys:delete`, `virtualKeys:update`, every `gatewayBudgets` action, `gatewayUsage:view`,
+   `traces:create` and `traces:delete`. They never open content. A permission only the organisation
+   confers, such as `organization:view`, is not about the project and is not changed by it.
 
-   In a personal project, a route that asks one of them and touches content asks a content permission
-   too. Creating, updating or replacing an agent, uploading, confirming or deleting a file, pinning a
-   trace and changing a Slack connection ask `project:view`. Archiving, restoring or erasing chosen
-   traces asks `traces:view`. An overseer's look does not answer these, so the routes let in the owner
-   alone, with overseer access on or off. Model providers and default models decide where the owner's
-   prompts go, so there too they are the owner's to set. Switching trace sharing on asks
-   `traces:share`, so it is the owner's alone, and an admin can still switch it off. In a shared
-   project the route's own permission is enough. A check lists the routes that ask one of these
-   permissions and fails on a new one.
+   `project:update` and `project:manage` are not among them: looking stays looking. The project's
+   name, retention, privacy rule, trace sharing, topics and project key are its owner's to change. A
+   rule set on the organisation, a department or a team still applies to the project.
+
+   A route whose own permission does not settle who may touch content asks a content permission too.
+   In a personal project, creating, updating or replacing an agent, uploading, confirming or deleting
+   a file, pinning a trace and changing a Slack connection ask `project:view`. Archiving, restoring
+   or erasing chosen traces asks `traces:view`. An overseer's look does not answer these, so the
+   routes let in the owner alone, with overseer access on or off. Model providers and default models
+   decide where the owner's prompts go, so there too they are the owner's to set. In a shared project
+   the route's own permission is enough. A check lists the routes that ask one of the permissions
+   that keep working, and fails on a new one.
 
 5. **One switch, off by default, held by our operators.** `personal_projects_overseer` is a system
    flag with rules per organisation. An organisation cannot set it. An admin requests it in Settings.
@@ -157,11 +160,9 @@ offboarding, erasure requests.
      by an overseer goes out only while overseer access is on. One saved by anybody else is held in
      both states. A held one stays as it is and sends nothing until the owner saves it, or, where an
      overseer saved it, until overseer access is on. Where nobody is on record as saving it, the
-     audit log answers. With no save there either, it counts as the owner's, and goes out to every
-     destination, when nobody else holds a grant on the project or its team and nobody else has a
-     save of an automation there on record (scenario OH14). Access on the whole organisation is not
-     considered. In any other case only an email to the owner's address alone goes out. While the
-     answer cannot be read, nothing is sent and the delivery is tried again
+     audit log answers. With no save there either, an automation of a project that only its owner was
+     ever in counts as the owner's, and of any other only an email to the owner's address alone goes
+     out. While the answer cannot be read, nothing is sent and the delivery is tried again
      ([personal-project-owner-hold.feature](../../../modules/automation/specs/personal-project-owner-hold.feature));
    - only someone a role or grant would otherwise let in is told that the project is private. An
      address that opens nothing for anybody else is answered as one no project has.
@@ -170,9 +171,7 @@ offboarding, erasure requests.
    - a braid out of it works, and a public link into it opens, only when its owner made it (ADR-201);
    - only the owner rotates their own key, and an admin can still revoke it;
    - a member's gateway key can be renamed, budgeted, enabled and disabled, and not pointed elsewhere;
-   - the legacy project key only sends. One route that identifies the caller still answers it:
-     `POST /api/auth/validate` gives the project's slug and nothing from inside, for SDKs check there
-     a key that may still send;
+   - the legacy project key only sends;
    - an email about a monitor that paused itself quotes the error to the owner alone, and a webhook
      carries no details of the project's agents, for neither leaves a record of a look;
    - the email that an automation reached its daily limit goes to the owner alone, and to nobody where

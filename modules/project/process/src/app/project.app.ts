@@ -229,7 +229,6 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
       projects,
       storageSettings: repositories.storageSettings,
       auditLog: dependencies.auditLog,
-      authorization: dependencies.authorization,
       lifecycle,
       logger,
     });

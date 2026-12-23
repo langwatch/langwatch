@@ -351,9 +351,9 @@ Feature: What reads across an organisation keeps personal projects private
       When the access of an agent's open connection cannot be checked
       Then the connection goes on, and its access is asked again later
 
-  Rule: What stands behind the settings an admin keeps follows the project
+  Rule: What stands behind the permissions an admin keeps follows the project
 
-    # An admin keeps the permissions that run a project: its settings, limits, members and keys.
+    # An admin keeps budgets, keys, members, the audit log and erasure, and no setting of the project.
     # Hugo is a member with a grant on the team of a personal project whose owner is not clear.
 
     @integration
@@ -429,14 +429,6 @@ Feature: What reads across an organisation keeps personal projects private
       When "Acme" is open
       Then only Olive's link opens, and Adam is refused to pin and unpin the trace
 
-    @unit
-    Scenario: PP62 Only the owner switches trace sharing on in a personal project
-      Given trace sharing is off in Olive's project
-      Then whether "Acme" is closed or open, Adam is refused to switch it on, and nothing he sent with it is saved
-      And Olive can switch it on
-      But Adam can switch it off, and can save the project's other settings while it is on
-      And in the shared project "Shop" Adam can switch it on
-
     # The right is one to look: Ada and Vera hold it. A few routes ask only a view permission and yet
     # change the project, so they ask once more.
 
@@ -466,10 +458,17 @@ Feature: What reads across an organisation keeps personal projects private
     # What the routes do once an admin is let through: personal-project-privacy.feature, PP04 to PP04c.
 
     @unit
-    Scenario: PP57 An admin keeps the permissions that run a personal project
-      Then whatever the switch says, Adam holds on Olive's project what is asked to change how long it keeps data and to erase a person's traces
+    Scenario: PP57 An admin keeps what works from outside a personal project
+      Then whatever the switch says, Adam holds on Olive's project what is asked to change its budget and to erase a person's traces
       And he holds on "Acme" what is asked to filter the audit log and to remove a member
       And a key with no user can still send a trace into Olive's project
+
+    @unit
+    Scenario: PP57b An overseer changes no setting of a personal project
+      Then whatever the switch says, Adam, Ada, Vera and a key that is not Olive's own hold neither "project:update" nor "project:manage" on her project
+      And Olive holds both
+      And no route that changes only a project's own settings asks for a permission an admin keeps
+      # A rule set on the organisation or on a team still applies to the project.
 
     @unit
     Scenario: PP58 Only the owner sets up an automation in a closed personal project

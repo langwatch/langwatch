@@ -129,11 +129,16 @@ Feature: A personal project is private to its owner
       # Missing: a live test that brings a schedule forward and catches the message it sends.
 
     @integration
-    Scenario: PP04 An admin still runs a closed personal project from outside
+    Scenario: PP04 An admin acts on a closed personal project from outside
       Given "Acme" is closed
-      Then Adam can change how long her project keeps data
-      And he can filter the audit log by her project
+      Then Adam can filter the audit log by her project
       And he can remove Olive from the organisation
+
+    @integration
+    Scenario: PP04d An admin changes no setting of a personal project
+      Given "Acme" is closed
+      When Adam asks to change how long Olive's project keeps data, or its name
+      Then each is refused and her project stays as it was
 
     @integration
     Scenario: PP04b Traces are still sent into a closed personal project

@@ -961,13 +961,16 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
   });
 
   // Last: it takes Olive out of the organization.
-  describe("when Adam runs Olive's closed project from outside", () => {
+  describe("when Adam acts on Olive's closed project from outside", () => {
     beforeAll(() => turnAcme("closed"), 30_000);
 
-    /** @scenario "PP04 An admin still runs a closed personal project from outside" */
-    it("changes how long it keeps data", async () => {
+    /** @scenario "PP04d An admin changes no setting of a personal project" */
+    it("is refused how long it keeps data and its name", async () => {
       const { id } = world.projects.olives;
-      const changed = await callTrpc({
+      const nameOf = () =>
+        prisma.project.findUniqueOrThrow({ where: { id }, select: { name: true } });
+      const before = await nameOf();
+      const retention = await callTrpc({
         api,
         path: "dataRetention.setForScope",
         kind: "mutation",
@@ -980,11 +983,13 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
         session: sessions.adam,
       });
 
-      expect(changed.status, changed.body).toBe(200);
-      expect(changed.data).toMatchObject({ scopeId: id, retentionDays: 63 });
+      const renamed = await change("adam", "project.update", { projectId: id, name: "Not hers" });
+
+      expectStatus({ answers: { retention, renamed }, status: 403 });
+      expect(await nameOf()).toEqual(before);
     });
 
-    /** @scenario "PP04 An admin still runs a closed personal project from outside" */
+    /** @scenario "PP04 An admin acts on a closed personal project from outside" */
     it("filters the audit log by it", async () => {
       const { olives, shop } = world.projects;
       const row = { organizationId: world.acmeId, userId: world.idOf("olive") };
@@ -1003,7 +1008,7 @@ describe.skipIf(!liveStoresConfigured)("given Acme and Birch, with a personal pr
       expect(answer.body).not.toContain(shop.id);
     });
 
-    /** @scenario "PP04 An admin still runs a closed personal project from outside" */
+    /** @scenario "PP04 An admin acts on a closed personal project from outside" */
     it("removes Olive from the organisation", async () => {
       const member = { organizationId: world.acmeId, userId: world.idOf("olive") };
       const removed = await callTrpc({

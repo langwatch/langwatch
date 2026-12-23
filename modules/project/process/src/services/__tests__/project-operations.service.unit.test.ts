@@ -1,5 +1,4 @@
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
-import type { AuthzApi } from "@langwatch/authz-contract";
 import type { Project, ProjectWithTeam } from "@langwatch/project-contract";
 /**
  * @vitest-environment node
@@ -113,7 +112,6 @@ function characterizationOperations(options: {
   storageSettings?: ProjectStorageSettingsRepository["update"];
   presenceChanges?: PresenceSettingChange[];
   sharingDisabled?: TraceSharingDisabled[];
-  getDecision?: AuthzApi["getDecision"];
 }): ProjectOperationsService {
   return ProjectOperationsService.create({
     projects: new CharacterizationProjectDirectory(options.projects),
@@ -123,11 +121,6 @@ function characterizationOperations(options: {
     auditLog: createApiFixture<AuditLogApi>({
       record: async () => ({ id: "audit", occurredAt: 0 }),
     }),
-    // Left out, any question put to it fails the test: a shared project's switch asks none.
-    authorization: createApiFixture<AuthzApi>(
-      options.getDecision ? { getDecision: options.getDecision } : {},
-      "authorization",
-    ),
     lifecycle: {
       legacyKeyRevoked: async () => undefined,
       presenceSettingChanged: async (change) => {
@@ -215,143 +208,6 @@ describe("ProjectOperationsService", () => {
       });
 
       expect(sharingDisabled).toEqual([]);
-    });
-  });
-
-  describe("given a project whose trace sharing somebody switches", () => {
-    const OLIVE = { id: "user_olive" };
-    const ADAM = { id: "user_adam" };
-    const switchedOn = {
-      projectId: "project_123",
-      enabled: true,
-      revokeExistingLinks: true,
-    };
-
-    /** The row as the directory holds it, and an authz that lets Olive alone share from it. */
-    function sharingHarness({
-      isPersonal,
-      traceSharingEnabled,
-    }: {
-      isPersonal: boolean;
-      traceSharingEnabled: boolean;
-    }) {
-      const base = characterizationProject(traceSharingEnabled);
-      const ownerUserId = isPersonal ? OLIVE.id : null;
-      let row: ProjectWithTeam = {
-        ...base,
-        isPersonal,
-        ownerUserId,
-        team: { ...base.team, isPersonal, ownerUserId },
-      };
-      const before = row;
-      const asked: Parameters<AuthzApi["getDecision"]>[0][] = [];
-      const operations = characterizationOperations({
-        projects: {
-          findWithTeam: async () => row,
-          update: async ({ data }) => {
-            const sent = Object.entries(data).filter(([, value]) => value !== undefined);
-            row = { ...row, ...Object.fromEntries(sent) };
-            return row;
-          },
-        },
-        getDecision: async (question) => {
-          asked.push(question);
-          return question.userId === OLIVE.id
-            ? { permitted: true, organizationRole: null }
-            : {
-                permitted: false,
-                organizationRole: null,
-                denialReason: "personal-project-private",
-              };
-        },
-      });
-
-      return { operations, asked, before, row: () => row };
-    }
-
-    /** @scenario "PP62 Only the owner switches trace sharing on in a personal project" */
-    it("lets the owner of a personal project switch it on", async () => {
-      const { operations, asked, row } = sharingHarness({
-        isPersonal: true,
-        traceSharingEnabled: false,
-      });
-
-      await operations.setTraceSharing({ ...switchedOn, by: OLIVE });
-
-      expect(row().traceSharingEnabled).toBe(true);
-      expect(asked).toEqual([
-        {
-          userId: OLIVE.id,
-          permission: "traces:share",
-          scope: { tier: "project", id: "project_123" },
-        },
-      ]);
-    });
-
-    /** @scenario "PP62 Only the owner switches trace sharing on in a personal project" */
-    it("refuses an admin who switches it on there, and leaves the row as it was", async () => {
-      const { operations, before, row } = sharingHarness({
-        isPersonal: true,
-        traceSharingEnabled: false,
-      });
-      const refusal = {
-        code: "permission_denied",
-        httpStatus: 403,
-        meta: { permission: "traces:share", denialReason: "personal-project-private" },
-      };
-
-      const switching = operations.setTraceSharing({ ...switchedOn, by: ADAM });
-      await expect(switching).rejects.toMatchObject(refusal);
-      await expect(
-        operations.updateSettings(
-          { projectId: "project_123", name: "Renamed", traceSharingEnabled: true },
-          ADAM,
-        ),
-      ).rejects.toMatchObject(refusal);
-
-      expect(row()).toBe(before);
-    });
-
-    /** @scenario "PP62 Only the owner switches trace sharing on in a personal project" */
-    it("lets an admin switch it off there, and asks nothing more", async () => {
-      const { operations, asked, row } = sharingHarness({
-        isPersonal: true,
-        traceSharingEnabled: true,
-      });
-
-      await operations.setTraceSharing({ ...switchedOn, enabled: false, by: ADAM });
-
-      expect(row().traceSharingEnabled).toBe(false);
-      expect(asked).toEqual([]);
-    });
-
-    /** @scenario "PP62 Only the owner switches trace sharing on in a personal project" */
-    it("lets an admin save a name with the switch sent as it already is", async () => {
-      const { operations, asked, row } = sharingHarness({
-        isPersonal: true,
-        traceSharingEnabled: true,
-      });
-
-      await operations.updateSettings(
-        { projectId: "project_123", name: "Renamed", traceSharingEnabled: true },
-        ADAM,
-      );
-
-      expect(row()).toMatchObject({ name: "Renamed", traceSharingEnabled: true });
-      expect(asked).toEqual([]);
-    });
-
-    /** @scenario "PP62 Only the owner switches trace sharing on in a personal project" */
-    it("lets an admin switch it on in a shared project, and asks nothing more", async () => {
-      const { operations, asked, row } = sharingHarness({
-        isPersonal: false,
-        traceSharingEnabled: false,
-      });
-
-      await operations.setTraceSharing({ ...switchedOn, by: ADAM });
-
-      expect(row().traceSharingEnabled).toBe(true);
-      expect(asked).toEqual([]);
     });
   });
 
@@ -571,7 +427,6 @@ describe("ProjectOperationsService.revokeLegacyApiKeysForSuspension", () => {
         },
       }),
       storageSettings: { update: async ({ settings }) => settings },
-      authorization: createApiFixture<AuthzApi>({}, "authorization"),
       auditLog: createApiFixture<AuditLogApi>({
         record: async (entry) => {
           audited.push(entry);

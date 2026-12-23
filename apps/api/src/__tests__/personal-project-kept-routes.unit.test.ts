@@ -16,20 +16,6 @@ import { z } from "zod";
 
 import { processModules } from "../process-modules.generated.ts";
 
-/** Asks `project:view` as well in a closed personal project. */
-const ASKS_PROJECT_VIEW = [
-  "PATCH agents.updateAgent",
-  "POST agents.createAgent",
-  "PUT agents.replaceAgent",
-  "DELETE stored-objects.deleteStoredObject",
-  "POST stored-objects.confirmStoredObjectUpload",
-  "POST stored-objects.createStoredObjectUpload",
-  "pinnedTrace.pin",
-  "pinnedTrace.unpin",
-  "storedObjects.confirmUpload",
-  "storedObjects.createUpload",
-];
-
 /** Asks `traces:view` as well in a closed personal project. */
 const ASKS_TRACES_VIEW = [
   "traceRemoval.archive",
@@ -39,14 +25,7 @@ const ASKS_TRACES_VIEW = [
 
 /** Decides where the owner's prompts go: the owner's alone, whatever permission the asker holds. */
 const OWNER_ONLY = [
-  "DELETE model-defaults.deleteApiModelDefaultsById",
   "PATCH gateway.patchApiGatewayV1VirtualKeysById",
-  "POST model-defaults.postApiModelDefaults",
-  "PUT model-defaults.putApiModelDefaultsById",
-  "PUT model-providers.putApiModelProvidersByProvider",
-  "modelProvider.codexApplyCodingDefaults",
-  "modelProvider.codexSignInPoll",
-  "modelProvider.codexSignInStart",
   "modelProvider.delete",
   "modelProvider.deleteDefaultModelsConfig",
   "modelProvider.saveDefaultModelsConfig",
@@ -54,15 +33,13 @@ const OWNER_ONLY = [
   "modelProvider.setRoleAssignmentForScope",
   "modelProvider.testConnection",
   "modelProvider.update",
-  "modelProvider.validateApiKey",
-  "modelProvider.validateKeyWithCustomUrl",
   "virtualKeys.update",
 ];
 
 /** Answers with the rows, and leaves the details of a closed project out of them. */
 const LEAVES_DETAILS_OUT = ["organization.getAuditLogs"];
 
-/** Settings, limits, membership, counts, or sending: answers with nothing from the project. */
+/** Limits, keys, members, counts, sending, a wider rule: answers with nothing from the project. */
 const ANSWERS_NO_CONTENT = [
   "DELETE data-privacy.deleteDataPrivacyRule",
   "DELETE gateway.deleteApiGatewayV1BudgetsById",
@@ -78,9 +55,7 @@ const ANSWERS_NO_CONTENT = [
   "GET teams.listTeamProjects",
   "GET teams.listTeams",
   "PATCH gateway.patchApiGatewayV1BudgetsById",
-  "PATCH projects.updateProject",
   "PATCH teams.updateTeam",
-  "POST api-keys.createFullAccessApiKey",
   "POST api-keys.createIngestionApiKey",
   "POST demo.runHotelBot",
   "POST events.trackEvent",
@@ -100,14 +75,11 @@ const ANSWERS_NO_CONTENT = [
   "dataPrivacy.removeForScope",
   "dataPrivacy.setForOrganizationScope",
   "dataPrivacy.setForScope",
-  "dataPrivacy.turnOnPiiRedaction",
   "dataRetention.applyScopeRetentionToStoredData",
   "dataRetention.getStoredPastRetention",
-  "dataRetention.killMutation",
   "dataRetention.previewScopeRemoval",
   "dataRetention.removeForScope",
   "dataRetention.setForScope",
-  "dataRetention.triggerRetroactiveUpdate",
   "gatewayBudgets.archive",
   "gatewayBudgets.create",
   "gatewayBudgets.get",
@@ -120,19 +92,11 @@ const ANSWERS_NO_CONTENT = [
   "gatewayUsage.langwatchModels",
   "gatewayUsage.summary",
   "gatewayUsage.summaryForVirtualKey",
-  "integrationsChecks.getCheckStatus",
   "llmModelCost.createOrUpdate",
   "llmModelCost.delete",
-  "project.getLegacyKeyStatus",
-  "project.legacyKeys",
-  "project.revokeProjectApiKey",
-  "project.update",
-  "share.countTraceShares",
-  "share.revokeAllTraceShares",
   "team.archiveById",
   "team.removeMember",
   "team.update",
-  "topics.triggerTopicClustering",
   // By person, not by trace: how many traces, and the record of an erasure request.
   "traceRemoval.getErasureRequest",
   "traceRemoval.listErasureRequests",
@@ -149,13 +113,7 @@ const ANSWERS_NO_CONTENT = [
   "virtualKeys.spendThisMonth",
 ];
 
-const REVIEWED = [
-  ...ASKS_PROJECT_VIEW,
-  ...ASKS_TRACES_VIEW,
-  ...OWNER_ONLY,
-  ...LEAVES_DETAILS_OUT,
-  ...ANSWERS_NO_CONTENT,
-];
+const REVIEWED = [...ASKS_TRACES_VIEW, ...OWNER_ONLY, ...LEAVES_DETAILS_OUT, ...ANSWERS_NO_CONTENT];
 
 /** Changes the project, so it asks a second time, and the right to look is not an answer. */
 const REFUSED_TO_LOOKING = [
@@ -353,12 +311,31 @@ describe("given every installed route that names a permission an admin keeps", (
       .withVersion(MANAGEMENT_API_VERSION)
       .withCredential("project")
       .get("/", "readPlanted")
-      .withPermission("project:update")
+      .withPermission("team:manage")
       .withOutput(z.object({ text: z.string() }))
       .handle(({ app }) => app.read())
       .build();
 
     expect(unreviewed([...installed, planted])).toEqual(["GET planted.readPlanted"]);
+  });
+});
+
+describe("given the routes that change a project's own settings", () => {
+  /** @scenario "PP57b An overseer changes no setting of a personal project" */
+  it("names no kept permission in any of them", () => {
+    const kept = keptRoutesOf(installed);
+    const settings = [
+      "PATCH projects.updateProject",
+      "dataPrivacy.turnOnPiiRedaction",
+      "dataRetention.triggerRetroactiveUpdate",
+      "project.revokeProjectApiKey",
+      "project.update",
+      "share.revokeAllTraceShares",
+      "topics.triggerTopicClustering",
+    ];
+
+    expect(namesOf(routesOf(installed))).toEqual(expect.arrayContaining(settings));
+    expect(settings.filter((name) => kept.includes(name))).toEqual([]);
   });
 });
 

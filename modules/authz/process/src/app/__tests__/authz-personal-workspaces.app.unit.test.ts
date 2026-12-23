@@ -537,7 +537,7 @@ describe("what a decision on a shared project looks up", () => {
     async (who) => {
       const { authz, lineageReads } = world();
       const scope = byHand(SHARED);
-      for (const kept of ["project:manage", "organization:view"] as const) {
+      for (const kept of ["team:manage", "organization:view"] as const) {
         await authz.can({ principal: user(who), permission: kept, scope });
       }
       expect(lineageReads).toEqual([]);

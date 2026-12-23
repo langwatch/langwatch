@@ -36,11 +36,9 @@ const trace = {
   ...IN_PROJECT,
 } as const satisfies AuthzScopeRef;
 
-const RUNS_THE_WORKSPACE = [
+const KEPT_IN_THE_WORKSPACE = [
   "team:view",
   "team:manage",
-  "project:update",
-  "project:manage",
   "auditLog:view",
   "virtualKeys:view",
   "virtualKeys:viewOtherPersonal",
@@ -228,22 +226,22 @@ describe("given a scope in Olive's personal workspace", () => {
     expect(allowed(OVERSEEN)).toBe(on);
   });
 
-  /** @scenario "An organization-wide role runs a personal workspace" */
-  it("keeps the permissions that run the project, and not the read they imply", () => {
+  /** @scenario "An organization-wide role keeps budgets and keys in a personal workspace" */
+  it("keeps budgets, keys and sending, and neither the settings nor a read", () => {
     const runner = person([organizationWide("custom:runner")]);
     const held = (permission: AuthzPermission) =>
       allows({ grants: runner, scope: project, permission });
 
-    expect(held("project:update")).toBe(true);
-    expect(held("project:manage")).toBe(true);
     expect(held("gatewayBudgets:update")).toBe(true);
     expect(held("virtualKeys:view")).toBe(true);
     expect(held("traces:create")).toBe(true);
     expect(held("project:view")).toBe(false);
+    expect(held("project:update")).toBe(false);
+    expect(held("project:manage")).toBe(false);
     expect(held("project:delete")).toBe(false);
   });
 
-  /** @scenario "An organization-wide role runs a personal workspace" */
+  /** @scenario "An organization-wide role keeps budgets and keys in a personal workspace" */
   /** @scenario "A permission only the organization confers is kept in a personal workspace" */
   it("keeps those and every permission only the organization confers, and no other", () => {
     const grants = person([organizationWide("custom:everything")]);
@@ -252,7 +250,7 @@ describe("given a scope in Olive's personal workspace", () => {
     );
 
     expect(kept.toSorted()).toEqual(
-      [...RUNS_THE_WORKSPACE, ...ALL_BUT_ADMIN.filter(isOrgScopedPermission)].toSorted(),
+      [...KEPT_IN_THE_WORKSPACE, ...ALL_BUT_ADMIN.filter(isOrgScopedPermission)].toSorted(),
     );
   });
 });

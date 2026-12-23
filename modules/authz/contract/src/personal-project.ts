@@ -27,8 +27,6 @@ export const PERSONAL_PROJECT_VIEWER_PERMISSIONS: ReadonlySet<string> = new Set(
 const RUNNING_PERMISSIONS = [
   "team:view",
   "team:manage",
-  "project:update",
-  "project:manage",
   "auditLog:view",
   "virtualKeys:view",
   "virtualKeys:viewOtherPersonal",
@@ -46,8 +44,8 @@ const RUNNING_PERMISSIONS = [
 ] as const satisfies readonly AuthzPermission[];
 
 /**
- * What a grant still confers on another person's personal project: running it, never reading it. A
- * route that asks one of these and answers with content must ask a content permission as well.
+ * What a grant still confers on another person's personal project: neither its settings nor what is
+ * inside. A route that asks one of these and touches content must ask a content permission as well.
  */
 export const PERSONAL_PROJECT_KEPT_PERMISSIONS: ReadonlySet<string> = new Set(RUNNING_PERMISSIONS);
 

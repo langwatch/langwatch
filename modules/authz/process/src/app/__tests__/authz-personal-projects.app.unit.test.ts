@@ -165,8 +165,10 @@ describe("given Olive's personal project", () => {
       scope: { type: "project", id: OLIVES.projectId, teamId: OLIVES.teamId, organizationId: ORG },
     });
 
-    expect(held).toEqual(expect.arrayContaining(["project:manage", "traces:create"]));
-    expect(held).not.toContain("project:view");
+    expect(held).toEqual(expect.arrayContaining(["team:manage", "traces:create"]));
+    for (const refused of ["project:view", "project:update", "project:manage"]) {
+      expect(held).not.toContain(refused);
+    }
   });
 });
 
@@ -258,14 +260,14 @@ describe("given a change asked for behind a view permission", () => {
   });
 });
 
-describe("given someone who runs Olive's project from outside", () => {
-  /** @scenario "PP57 An admin keeps the permissions that run a personal project" */
-  it.each(STATES)("keeps an admin what running it asks while %s", async (state) => {
+describe("given someone who acts on Olive's project from outside", () => {
+  /** @scenario "PP57 An admin keeps what works from outside a personal project" */
+  it.each(STATES)("keeps an admin budgets, erasure, audit and members while %s", async (state) => {
     const { authz } = worldIn(state);
     const { projectId } = OLIVES;
     const adam = user("adam");
 
-    for (const kept of ["project:update", "traces:delete"] as const) {
+    for (const kept of ["gatewayBudgets:update", "traces:delete"] as const) {
       const { allowed } = await authz.checkByIds({ principal: adam, permission: kept, projectId });
       expect(allowed, kept).toBe(true);
     }
@@ -275,6 +277,26 @@ describe("given someone who runs Olive's project from outside", () => {
     }
     const sending = { principal: key("key-service"), permission: "traces:create" } as const;
     expect((await authz.checkByIds({ ...sending, projectId })).allowed).toBe(true);
+  });
+
+  /** @scenario "PP57b An overseer changes no setting of a personal project" */
+  it.each(STATES)("lets nobody but her change its settings while %s", async (state) => {
+    const { authz } = worldIn(state);
+    const { projectId } = OLIVES;
+    const maySet = async (principal: AuthzPrincipalRef) =>
+      Promise.all(
+        (["project:update", "project:manage"] as const).map(
+          async (asked) =>
+            (await authz.checkByIds({ principal, permission: asked, projectId })).allowed,
+        ),
+      );
+
+    expect(await maySet(user("olive"))).toEqual([true, true]);
+    const others = [
+      ...["adam", "ada", "vera", "tess"].map(user),
+      ...["key-adam", "key-ada", "key-service"].map(key),
+    ];
+    for (const other of others) expect(await maySet(other), other.id).toEqual([false, false]);
   });
 
   const mayAutomate = async (authz: AuthzModule, principal: AuthzPrincipalRef) => {

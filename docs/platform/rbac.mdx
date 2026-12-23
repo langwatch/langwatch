@@ -220,6 +220,8 @@ custom team role keeps the Admin access.
 
 A personal project is private to its owner. Unless [overseer access](#overseer-access) is on, nobody else in the organization can see inside it, organization admins included. When a project has no clear owner, people given access directly to that project or its team count as its owner, as far as that access allows.
 
+Only the owner changes the settings of a personal project, such as its name and data retention, with overseer access on or off. Rules set on the organization or a team still apply to it. Admins keep budgets, gateway key revocation and erasure requests.
+
 An API key counts as the owner's when the owner made it and every key it was made through, and nobody else has rotated any of them. An older key with no maker on record counts too. Every key reads only what its own permissions allow.
 
 #### Overseer access
