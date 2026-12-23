@@ -266,11 +266,11 @@ describe("given a Strict rule", () => {
     });
 
     /** @scenario "A project that redacts around patterns never reaches the rule-based analysis" */
-    it.each<[string, Parameters<typeof project>[0], number]>([
-      ["the monthly cap is reached", { monthCostUsd: 31 }, 0],
-      ["no admin accepted the price", { isFree: false }, 0],
-      ["the model fails", { isModelFailing: true }, 1],
-    ])("masks likely names when %s", async (_, given, leastSent) => {
+    it.each([
+      { reason: "the monthly cap is reached", given: { monthCostUsd: 31 }, leastSent: 0 },
+      { reason: "no admin accepted the price", given: { isFree: false }, leastSent: 0 },
+      { reason: "the model fails", given: { isModelFailing: true }, leastSent: 1 },
+    ])("masks likely names when $reason", async ({ given, leastSent }) => {
       const acme = await project({ mode: "redact", ...given });
       const [stored] = await acme.store(LETTER);
 
