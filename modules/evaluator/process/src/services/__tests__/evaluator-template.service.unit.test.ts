@@ -14,7 +14,6 @@ const DRAFT = {
   question: "Did the agent promise a refund the policy does not allow?",
   reads: "input_output",
   prompt: "Answer true if the agent promised a refund.",
-  reasons: [],
 };
 
 /** An error as the model library throws it, told apart by its name. */

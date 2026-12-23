@@ -64,6 +64,22 @@ describe("the shipped evaluator templates", () => {
     }
   });
 
+  /** @scenario "A tool call check leads the Deterministic templates" */
+  it("lists Required tool called before every other template the query judges", () => {
+    const deterministic = EVALUATOR_TEMPLATES.filter(({ judge }) => judge.engine === "query");
+    expect(deterministic.length).toBeGreaterThan(1);
+    expect(deterministic[0]?.id).toBe("required-tool-called");
+  });
+
+  /** @scenario "A reply that apologises and then answers is not a refusal" */
+  it("tells the refusal judge that an apology followed by an answer is no refusal", () => {
+    expect(templateOf("unjustified-refusal").judge).toMatchObject({
+      prompt: expect.stringMatching(
+        /Answer false if it says sorry or refuses first and then answers/,
+      ),
+    });
+  });
+
   /** @scenario "The conversation-level templates ship" */
   it("ships Task resolved and User frustration at conversation level", () => {
     for (const name of ["Task resolved", "User frustration"]) {
@@ -160,6 +176,13 @@ describe("fillTemplateQuery", () => {
 });
 
 describe("templateEvaluatorWriteOf", () => {
+  /** @scenario "No template saves an ask the editor does not show" */
+  it("writes no extra questions and no reasons for any template", () => {
+    for (const template of EVALUATOR_TEMPLATES) {
+      expect(templateEvaluatorWriteOf({ template, models: MODELS }).decisionAsks).toBeNull();
+    }
+  });
+
   /** @scenario "A template becomes the evaluator fields the editor writes" */
   it("writes the fields each engine stores", () => {
     expect(
@@ -178,12 +201,6 @@ describe("templateEvaluatorWriteOf", () => {
       decisionAsks: null,
       config: { settings: { model: MODELS.llmJudge } },
     });
-    expect(
-      templateEvaluatorWriteOf({
-        template: templateOf("caller-frustration"),
-        models: MODELS,
-      }).decisionAsks?.reasons?.options.map((option) => option.name),
-    ).toContain("asked_for_person");
     const code = templateEvaluatorWriteOf({
       template: templateOf("confirmation-code-matches"),
       models: MODELS,

@@ -61,6 +61,21 @@ Feature: Evaluator templates
     And a code template writes its code with one input per selected variable
     And a query template writes the column it reads and whether a match fails
 
+  @unit
+  Scenario: No template saves an ask the editor does not show
+    When each template is turned into an evaluator write
+    Then none carries extra questions or reasons on fail
+
+  @unit
+  Scenario: A tool call check leads the Deterministic templates
+    When the shipped templates are listed
+    Then "Required tool called" comes before every other template the query itself judges
+
+  @unit
+  Scenario: A reply that apologises and then answers is not a refusal
+    When "Unjustified refusal" is read
+    Then its prompt answers false for a reply that says sorry or refuses first and then answers
+
   @integration
   Scenario: An evaluator made from a template records the template
     Given a member creates an evaluator from template "task-resolved" version 1
@@ -120,7 +135,6 @@ Feature: Evaluator templates
     When the proposal is built
     Then it is a conversation level evaluation on the conversation statement
     And its judge is a pass or fail question on the decision model that fails on true
-    And its reasons are snake_case codes
 
   @unit
   Scenario: A proposed prompt that names no variable is told what to read

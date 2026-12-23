@@ -23,25 +23,14 @@ export const evaluatorProposalDraftSchema = z.object({
   question: z.string().trim().min(1).max(300),
   reads: z.enum(["input_output", "whole_trace", "conversation"]),
   prompt: z.string().trim().min(1).max(4000),
-  reasons: z.array(z.string().min(1).max(64)).max(8),
 });
 export type EvaluatorProposalDraft = z.infer<typeof evaluatorProposalDraftSchema>;
-
-/** A reason as a code: lowercase words joined by underscores. */
-function reasonCodeOf(reason: string): string {
-  return reason
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 64);
-}
 
 /** The draft as an evaluation: a yes or no question on the decision model, true failing. */
 export function proposalOfDraft(draft: EvaluatorProposalDraft): EvaluatorProposal {
   const reads = READS[draft.reads];
   const named = reads.variables.some((variable) => draft.prompt.includes(`{{${variable}}}`));
   const lead = `Read ${reads.variables.map((variable) => `{{${variable}}}`).join(" and ")}.`;
-  const reasons = [...new Set(draft.reasons.map(reasonCodeOf).filter((code) => code.length > 0))];
   return {
     name: draft.name,
     question: draft.question,
@@ -52,7 +41,6 @@ export function proposalOfDraft(draft: EvaluatorProposalDraft): EvaluatorProposa
       resultType: "pass_fail",
       prompt: named ? draft.prompt : `${lead}\n${draft.prompt}`,
       failOn: ["true"],
-      ...(reasons.length > 0 ? { reasons } : {}),
     },
   };
 }
@@ -75,7 +63,7 @@ export function proposalSystemPrompt(): string {
     "reads: input_output reads {{input}} and {{output}} of one call; whole_trace reads {{trace}}, the",
     "whole trace with its tool calls; conversation reads {{conversation}}, every turn of a conversation.",
     "prompt: start with 'Read {{variable}}.', then 'Answer true if' the bad case, then 'Answer false if'.",
-    "A true answer fails the evaluation. reasons: up to 5 short snake_case codes for why it failed.",
+    "A true answer fails the evaluation.",
     "name: at most 5 words, sentence case. question: one plain question a reader understands.",
     "Write in British English, without dashes as punctuation. Examples:",
     ...examples,

@@ -12,13 +12,12 @@ import { INPUT_OUTPUT_QUERY } from "../trace-templates.rules.ts";
 
 describe("proposalOfDraft()", () => {
   /** @scenario "A description becomes a yes or no evaluation on what it reads" */
-  it("builds a conversation evaluation that fails on true, with code reasons", () => {
+  it("builds a conversation evaluation that fails on true", () => {
     const proposal = proposalOfDraft({
       name: "Wrong opening hours",
       question: "Did the agent give opening hours the store does not have?",
       reads: "conversation",
       prompt: "Read {{conversation}}.\nAnswer true if the agent made up opening hours.",
-      reasons: ["Made up hours", "made up hours", "Wrong day!"],
     });
 
     expect(evaluatorProposalSchema.parse(proposal)).toEqual(proposal);
@@ -29,7 +28,6 @@ describe("proposalOfDraft()", () => {
       resultType: "pass_fail",
       prompt: "Read {{conversation}}.\nAnswer true if the agent made up opening hours.",
       failOn: ["true"],
-      reasons: ["made_up_hours", "wrong_day"],
     });
   });
 
@@ -40,7 +38,6 @@ describe("proposalOfDraft()", () => {
       question: "Did the agent promise a refund?",
       reads: "input_output",
       prompt: "Answer true if the agent promised a refund.",
-      reasons: [],
     });
 
     expect(proposal.level).toBe("trace");

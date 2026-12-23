@@ -80,7 +80,6 @@ export const userFrustrationTemplate: EvaluatorTemplate = {
 Answer true if the user got frustrated: they repeat the same request, correct the agent more than once, complain, or ask for a person.
 Answer false if the conversation stays calm.`,
     failOn: ["true"],
-    reasons: ["repeated_request", "corrected_agent", "asked_for_person", "complained"],
   },
 };
 

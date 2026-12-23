@@ -141,7 +141,7 @@ export function DescribeEvaluation({
                   Langy is proposing it
                 </Text>
                 <Text textStyle="xs" color="fg.muted">
-                  Picking what to read, wording the question and the reasons it can fail.
+                  Picking what to read and wording the question.
                 </Text>
               </VStack>
             </HStack>

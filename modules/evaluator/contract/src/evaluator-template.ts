@@ -69,8 +69,6 @@ const evaluatorTemplateJudgeSchemaDefinition = z.discriminatedUnion("engine", [
       prompt: z.string().min(1),
       categories: z.array(templateCategorySchema).optional(),
       failOn: z.array(z.string().min(1)).optional(),
-      /** The reason codes asked when a run fails (ADR-240). */
-      reasons: z.array(z.string().min(1).max(64)).max(12).optional(),
     })
     .strict(),
   z.object({ engine: z.literal("code"), code: z.string().min(1) }).strict(),
@@ -215,20 +213,11 @@ export function templateEvaluatorWriteOf({
     prompt: judge.prompt,
     ...(judge.resultType === "category" ? { categories: judge.categories ?? [] } : {}),
   };
-  const reasons = judge.engine === "decision" ? (judge.reasons ?? []) : [];
   return {
     type: "evaluator",
     config: { evaluatorType, settings },
     failOn: judge.resultType === "score" ? null : (judge.failOn ?? ["false"]),
-    decisionAsks:
-      reasons.length > 0
-        ? {
-            reasons: {
-              options: reasons.map((name) => ({ name, description: "" })),
-              askWhen: "fail",
-            },
-          }
-        : null,
+    decisionAsks: null,
     evaluatorType,
   };
 }
