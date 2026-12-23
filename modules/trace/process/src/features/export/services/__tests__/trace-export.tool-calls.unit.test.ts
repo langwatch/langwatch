@@ -20,6 +20,10 @@ import {
 } from "../../../../eventing/__tests__/trace-summary-test.fixtures.ts";
 import { MemoryTraceEditOverlayRepository } from "../../../../repositories/memory/memory.trace-edit-overlay.repository.ts";
 import { MemoryTraceEvaluationRunsRepository } from "../../../../repositories/memory/memory.trace-evaluation-runs.repository.ts";
+import {
+  MARKED_SETTINGS,
+  ORDINARY_SETTINGS,
+} from "../../../../rules/__tests__/trace-tool-step.fixtures.ts";
 import { TraceEditOverlayService } from "../../../edit-overlay/services/trace-edit-overlay.service.ts";
 import type { TraceLegacyReadRepository } from "../../../legacy/repositories/trace-legacy-read.repository.ts";
 import { LegacyTraceMappingService } from "../../../legacy/services/legacy-trace-mapping.service.ts";
@@ -30,6 +34,8 @@ const PROJECT_ID = "project-1";
 const TRACE_ID = "trace-1";
 const QUESTION = "What is my balance?";
 const SECRET = "912.40 on account 4471";
+const STEP_QUESTION = "How long do refunds take?";
+const STEP_ANSWER = "Refunds take five days.";
 const PLACEHOLDER = "[REDACTED] (visible to Admins)";
 const authorization = ownProof({ projectId: PROJECT_ID });
 const visible: CategoryVisibility = { canSee: true, restrictVisibleTo: null };
@@ -106,14 +112,14 @@ const summary = {
   errorMessage: `could not format ${SECRET}`,
 };
 
-function exportService(): TraceExportService {
+function exportService(stored: NormalizedSpan[]): TraceExportService {
   const traceCanonicalisation = TraceCanonicalisationService.create();
   const repository = createApiFixture<TraceLegacyReadRepository>(
     {
       listAllTracesForProject: async () => ({
         summaries: [summary],
         totalHits: 1,
-        spans: new Map([[TRACE_ID, { summary, spans }]]),
+        spans: new Map([[TRACE_ID, { summary, spans: stored }]]),
         evaluations: [],
       }),
     },
@@ -135,8 +141,12 @@ function exportService(): TraceExportService {
 
 async function exported({
   canSee,
+  stored = spans,
   ...kind
-}: Pick<ExportRequest, "mode" | "format"> & { canSee: boolean }): Promise<string> {
+}: Pick<ExportRequest, "mode" | "format"> & {
+  canSee: boolean;
+  stored?: NormalizedSpan[];
+}): Promise<string> {
   const request: ExportRequest = {
     projectId: PROJECT_ID,
     filters: {},
@@ -145,7 +155,7 @@ async function exported({
     ...kind,
   };
   let payload = "";
-  for await (const { chunk } of exportService().exportTraces({
+  for await (const { chunk } of exportService(stored).exportTraces({
     request,
     protections: viewerWith(canSee),
     authorization,
@@ -178,6 +188,42 @@ describe("given a trace whose model call, tool call and agent step hold a tool's
 
       expect(payload).toContain(SECRET);
       expect(payload).not.toContain(PLACEHOLDER);
+    });
+  });
+});
+
+/** A model step whose own text is not the trace's, so finding it proves the step was shown. */
+const stepWith = (attributes: Record<string, unknown>): NormalizedSpan[] => [
+  createTestSpan({
+    spanAttributes: {
+      "langwatch.span.type": "llm",
+      "langwatch.input": STEP_QUESTION,
+      "langwatch.output": STEP_ANSWER,
+      ...attributes,
+    },
+  }),
+];
+
+describe("given a model step whose settings have tool words in them", () => {
+  describe.each<Pick<ExportRequest, "mode" | "format">>([
+    { mode: "full", format: "csv" },
+    { mode: "full", format: "json" },
+  ])("when it is exported as $mode $format without sight of tool calls", (kind) => {
+    /** @scenario "A step that only mentions a tool still shows its text" */
+    it.each(ORDINARY_SETTINGS)("holds its question and answer with %s", async (_what, settings) => {
+      const payload = await exported({ ...kind, canSee: false, stored: stepWith(settings) });
+
+      expect(payload).toContain(STEP_QUESTION);
+      expect(payload).toContain(STEP_ANSWER);
+    });
+
+    /** @scenario "A step that names its tool is a tool call whatever its type" */
+    it.each(MARKED_SETTINGS)("holds neither with %s", async (_what, settings) => {
+      const payload = await exported({ ...kind, canSee: false, stored: stepWith(settings) });
+
+      expect(payload).toContain(PLACEHOLDER);
+      expect(payload).not.toContain(STEP_QUESTION);
+      expect(payload).not.toContain(STEP_ANSWER);
     });
   });
 });

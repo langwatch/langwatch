@@ -6,6 +6,10 @@ import type { CategoryVisibility, Protections, Span, Trace } from "@langwatch/tr
 import { describe, expect, it } from "vitest";
 
 import { createTestSpan } from "../../../../eventing/__tests__/trace-summary-test.fixtures.ts";
+import {
+  MARKED_SETTINGS,
+  ORDINARY_SETTINGS,
+} from "../../../../rules/__tests__/trace-tool-step.fixtures.ts";
 import { traceReadMapperPorts } from "../../../../rules/trace-read-mapper-ports.rules.ts";
 import { mapSpansToDetailDtos } from "../../../../rules/trace-read-mappers.rules.ts";
 import { mapNormalizedSpanToSpan } from "../../../legacy/rules/trace-legacy-span-mapping.rules.ts";
@@ -101,6 +105,7 @@ const TOOL_MARKS: [mark: string, params: Record<string, unknown>][] = [
   ["a vendor never seen, nested", { acme: { agent: { toolName: "neverSeen" } } }],
   ["a vendor's own kind", { "acme.step.kind": "acme_tool_call" }],
   ["a numbered argument", { "acme.tool_args_0": "4" }],
+  ...MARKED_SETTINGS,
 ];
 
 describe("given a step that returned plain text and is not typed as a tool", () => {
@@ -147,13 +152,18 @@ describe("given a step that returned plain text and is not typed as a tool", () 
     ["Vercel AI's telemetry name", { "ai.telemetry.functionId": "support-tool" }],
     ["a tool it could not find", { "error.type": "unknown_tool" }],
     ["the word tool in another key", { "acme.toolRunner": "v2", "acme.toolkit.name": "bank" }],
+    ...ORDINARY_SETTINGS,
   ])("when its attributes hold %s", (_what, params) => {
     /** @scenario "A step that only mentions a tool still shows its text" */
     it("shows the text to a viewer who cannot see tool calls", () => {
-      const shown = applyTraceProtections(traceOf({ type: "llm", params }), outsider);
+      const trace = traceOf({ type: "llm", params });
+      const shown = applyTraceProtections(trace, outsider);
 
+      expect(shown.spans?.[0]?.input).toEqual({ type: "text", value: SECRET });
       expect(shown.spans?.[0]?.output).toEqual({ type: "text", value: SECRET });
+      expect(shown.input).toEqual({ value: SECRET });
       expect(shown.output).toEqual({ value: SECRET });
+      expect(detailRead(trace, outsider)).toMatchObject({ input: SECRET, output: SECRET });
     });
   });
 });

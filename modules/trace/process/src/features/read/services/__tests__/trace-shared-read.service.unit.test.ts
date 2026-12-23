@@ -16,6 +16,10 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { ownProofAuthorizer } from "../../../../__tests__/support/authorization-proofs.fixture.ts";
+import {
+  MARKED_SETTINGS,
+  ORDINARY_SETTINGS,
+} from "../../../../rules/__tests__/trace-tool-step.fixtures.ts";
 import { traceReadMapperPorts } from "../../../../rules/trace-read-mapper-ports.rules.ts";
 import { TraceSharedReadService } from "../trace-shared-read.service.ts";
 
@@ -230,6 +234,25 @@ const STEP_LAYOUTS: [layout: string, text: string][] = [
   ["labels on one line", "Action: lookup Action Input: acct 4471"],
   ["no input", "Action: lookup\nObservation: acct 4471"],
 ];
+
+/** A share, for a viewer who cannot see tool calls, of one model step with these attributes. */
+async function sharedStep(params: Record<string, unknown>) {
+  const { service } = setup({
+    canSeeToolCalls: false,
+    spans: [
+      {
+        ...span(0),
+        type: "llm",
+        input: { type: "text", value: "the question" },
+        output: { type: "text", value: "the answer" },
+        params,
+      },
+    ],
+  });
+  const { header, spansFull } = await service.getSharedTrace(ANONYMOUS);
+
+  return { header, step: spansFull[0] };
+}
 
 const ANONYMOUS = { token: "token-1", viewerUserId: null, clientIp: "10.0.0.1", userAgent: "ua" };
 
@@ -518,6 +541,21 @@ describe("TraceSharedReadService", () => {
 
       expect(payload.header.output).toBe(text);
       expect(payload.spansFull[0]?.output).toBe(text);
+    });
+
+    /** @scenario "A step that only mentions a tool still shows its text" */
+    it.each(ORDINARY_SETTINGS)("shows the text of a step with %s", async (_what, params) => {
+      const shown = { input: "the question", output: "the answer" };
+
+      expect(await sharedStep(params)).toMatchObject({ header: shown, step: shown });
+    });
+
+    /** @scenario "A step that names its tool is a tool call whatever its type" */
+    it.each(MARKED_SETTINGS)("hides the text of a step with %s", async (_what, params) => {
+      const placeholder = "[REDACTED] (visible to Admins)";
+      const hidden = { input: placeholder, output: placeholder };
+
+      expect(await sharedStep(params)).toMatchObject({ header: hidden, step: hidden });
     });
 
     /** @scenario A very large trace shares its timeline without every step's detail */

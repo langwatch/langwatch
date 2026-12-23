@@ -20,6 +20,10 @@ import { describe, expect, it, vi } from "vitest";
 import { ownProof } from "../../../../__tests__/support/authorization-proofs.fixture.ts";
 import { createInitState } from "../../../../eventing/__tests__/trace-summary-test.fixtures.ts";
 import { MAX_DERIVATION_SPANS } from "../../../../repositories/span-storage.repository.ts";
+import {
+  MARKED_SETTINGS,
+  ORDINARY_SETTINGS,
+} from "../../../../rules/__tests__/trace-tool-step.fixtures.ts";
 import { traceReadMapperPorts } from "../../../../rules/trace-read-mapper-ports.rules.ts";
 import { MemoryNullTraceBraidReadsRepository } from "../../../braid/repositories/memory/memory.null-trace-braid-reads.repository.ts";
 import { TraceBraidDetailService } from "../trace-braid-detail.service.ts";
@@ -529,6 +533,37 @@ describe("the drawer's views of a braided trace", () => {
         output: ANSWER,
         inputRedacted: false,
         outputRedacted: false,
+      });
+    });
+
+    describe("and a step's settings have tool words in them", () => {
+      const plainStep = step({
+        input: { type: "text", value: QUESTION },
+        output: { type: "text", value: ANSWER },
+      });
+
+      /** @scenario "A step that only mentions a tool still shows its text" */
+      it.each(ORDINARY_SETTINGS)("shows its question and answer with %s", async (_what, params) => {
+        const { reads, service, view } = drawer({ reader: withTools(false) });
+        reads.readSpans.mockResolvedValue([{ ...plainStep, params }]);
+
+        const header = await service.header(view);
+        const [shown] = await service.spansFull(view);
+
+        expect(shown).toMatchObject({ input: QUESTION, output: ANSWER });
+        expect(header).toMatchObject({ input: QUESTION, output: ANSWER });
+      });
+
+      /** @scenario "A step that names its tool is a tool call whatever its type" */
+      it.each(MARKED_SETTINGS)("hides them with %s", async (_what, params) => {
+        const { reads, service, view } = drawer({ reader: withTools(false) });
+        reads.readSpans.mockResolvedValue([{ ...plainStep, params }]);
+
+        const header = await service.header(view);
+        const [shown] = await service.spansFull(view);
+
+        expect(shown).toMatchObject({ input: PLACEHOLDER, output: PLACEHOLDER });
+        expect(header).toMatchObject({ input: PLACEHOLDER, output: PLACEHOLDER });
       });
     });
 

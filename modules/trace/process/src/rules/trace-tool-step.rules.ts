@@ -13,7 +13,7 @@ const DETAILS = [
 const ONE_DETAIL = String.raw`${GAP}(?:${DETAILS})(?: (?:json|schema|\d+))*`;
 
 /** A key that is the tool or its call itself: `tool`, `gen_ai.tool.call`, `mcp_tool`. */
-const TOOL_KEY = new RegExp(String.raw`(?:^| \. )${ONE_TOOL}(?:${ONE_CALL})?$`);
+const TOOL_KEY = new RegExp(String.raw`(?<=^| \. )${ONE_TOOL}(?:${ONE_CALL})?$`);
 
 /**
  * A key for one detail of the tool or its call: `tool.name`, `toolCallId`, `tool_args_0`. Nothing
@@ -23,9 +23,15 @@ const TOOL_DETAIL_KEY = new RegExp(
   String.raw`(?:^| )${ONE_TOOL}(?:${ONE_CALL})?${ONE_DETAIL}(?= \. |$)`,
 );
 
-/** What comes before a tool that was only chosen, or is one in a list: offered, or in a message. */
-const LISTS = "tools|functions|calls|definitions|messages|choices|prompts?|completions?|candidates";
-const NOT_RUN_HERE = new RegExp(String.raw`(?:^| )(?:choice|(?:${LISTS}) \. \d+)(?: |$)`);
+/**
+ * What comes before a tool that did not run here: one that was chosen, one in a list, offered or in
+ * a message, and a name inside a schema or definition, which says what a value may look like.
+ */
+const LISTS = "tools|functions|calls|messages|choices|prompts?|completions?|candidates";
+const DESCRIBES = "schema|definitions|response format";
+const NOT_RUN_HERE = new RegExp(
+  String.raw`(?:^| )(?:choice|(?:${LISTS}) \. \d+|(?:${DESCRIBES}) \.)(?: |$)`,
+);
 
 /**
  * Keys spelt like a tool's on ordinary steps: OpenTelemetry's source location, OpenInference's
@@ -71,8 +77,31 @@ const CONVERSATION_KEYS: readonly string[] = [
   ...CONTENT_KEY_CATALOG.system,
 ].filter((key) => key !== "input" && key !== "output");
 
-const isConversation = (path: string): boolean =>
-  CONVERSATION_KEYS.some((key) => path === key || path.startsWith(`${key}.`));
+const REQUEST_KEYS: readonly string[] = [
+  "ai.settings",
+  "gen_ai.request",
+  "langwatch.params",
+  "llm.invocation_parameters",
+  "llm.request",
+];
+
+/**
+ * What a request offered a model and the variables its prompt was filled with. Named, as they are
+ * spelt like real marks: `tools.weatherTool.id` beside `mcp.tools.call.tool.name`. The rest of a
+ * request is read: any step can record `langwatch.params`, so a tool named there counts.
+ */
+const REQUEST_CONTENT_KEYS: readonly string[] = [
+  ...REQUEST_KEYS.flatMap((key) => [`${key}.tools`, `${key}.functions`, `${key}.function_call`]),
+  "gen_ai.request.structured_output",
+  "langwatch.prompt.variables",
+  "llm.prompt_template.variables",
+];
+
+const UNREAD_KEYS: readonly string[] = [...CONVERSATION_KEYS, ...REQUEST_CONTENT_KEYS];
+
+/** Whether a key holds what was said to or offered a model, and so nothing about the step. */
+const isUnread = (path: string): boolean =>
+  UNREAD_KEYS.some((key) => path === key || path.startsWith(`${key}.`));
 
 /** The words of a name in lower case, its dots apart: `ai.toolCall.id` is `ai . tool call . id`. */
 function wordsOf(name: string): string {
@@ -98,11 +127,11 @@ const MAY_BE_MARK = /tool|function|type|kind|operation|method/i;
 
 /** Whether one attribute says that its step is a tool's, whoever wrote it. */
 function isToolMark({ path, value }: { path: string; value: unknown }): boolean {
-  if (!MAY_BE_MARK.test(path) || isConversation(path)) return false;
+  if (!MAY_BE_MARK.test(path) || isUnread(path)) return false;
   const words = wordsOf(path);
   if (ORDINARY_KEY.test(words)) return false;
   const isKind = KIND_KEY.test(words) && !ERROR_TYPE_KEY.test(words) && isToolKind(value);
-  if (isKind) return !NOT_RUN_HERE.test(words);
+  if (isKind && !NOT_RUN_HERE.test(words)) return true;
   const isNamed = typeof value === "string" && !NAMES_NO_TOOL.has(value.trim().toLowerCase());
   const mark = TOOL_DETAIL_KEY.exec(words) ?? (isNamed ? TOOL_KEY.exec(words) : null);
 
@@ -127,9 +156,7 @@ function holdsToolMark({
       return isToolMark({ path, value });
     }
 
-    return (
-      !isConversation(path) && holdsToolMark({ node: value, prefix: `${path}.`, depth: depth + 1 })
-    );
+    return !isUnread(path) && holdsToolMark({ node: value, prefix: `${path}.`, depth: depth + 1 });
   });
 }
 
@@ -137,9 +164,9 @@ function holdsToolMark({
 const toolStepAttributes = new WeakSet<object>();
 
 /**
- * Whether a step's attributes, flat or nested, say that the step is a tool or a tool's result:
- * by its kind, or by naming the one tool it ran or a detail of that call, under any prefix. Tools
- * offered to a model, its choice of one, counts, and calls inside messages are none.
+ * Whether attributes, flat or nested, are a tool step's: by kind, or by naming the one tool it ran
+ * or a detail of that call, under any prefix. Tools offered or chosen, counts, calls in messages,
+ * and names in a schema or a prompt's variables are none.
  */
 export function declaresToolStep(attributes: unknown): boolean {
   if (!isPlainObject(attributes)) return false;

@@ -298,7 +298,7 @@ Scenario: A failed group membership read hides group-restricted trace content
   @unit
   Scenario: A step that only mentions a tool still shows its text
     Given "dave" cannot see tool calls, which are restricted to "Admins"
-    When "dave" reads a step that lists the tools offered to a model, its choice of one, how many it called, or messages that hold calls
+    When "dave" reads a step that lists the tools offered to a model, its choice of one, how many it called, messages that hold calls, or a tool's word in its answer format, schema or prompt variables
     Then its question and answer are still visible to "dave"
     And so are those of a step with the word "tool" in its own name, or in a key that describes no tool
 
