@@ -8,6 +8,7 @@ import {
   type GatewayBudgetLedgerStatus,
   type GatewayBudgetResource,
   type GatewayBudgetWindow,
+  type GatewayLedgerScope,
 } from "@langwatch/gateway-contract";
 import { nowInstant, Temporal, type Instant } from "@langwatch/time";
 
@@ -388,7 +389,7 @@ function spentFromNano(nano: bigint): { spentNanoUsd: number; spentUsd: string }
 }
 
 /** The ledger's spelling of a budget scope. */
-function scopeOf(scope: GatewayBudgetResource["scopeType"]): string {
+function scopeOf(scope: GatewayLedgerScope): string {
   switch (scope) {
     case "ORGANIZATION":
       return "org";

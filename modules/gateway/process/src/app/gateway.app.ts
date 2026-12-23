@@ -117,6 +117,8 @@ import {
   type UpdateGatewayCacheRuleInput,
   type UpdateGatewayGuardrailInput,
   type GatewayApi,
+  type OnlineEvaluationBudgetCheck,
+  type OnlineEvaluationBudgetCheckInput,
   type GatewaySpendEventEnvelope,
   gatewaySpendEventEnvelopeSchema,
   type GatewayUsageCount,
@@ -225,6 +227,7 @@ import { GatewayApplicableBudgetsService } from "../features/budget/services/gat
 import { GatewayBudgetChangeDedupeService } from "../features/budget/services/gateway-budget-change-dedupe.service.ts";
 import { GatewayBudgetCrossingService } from "../features/budget/services/gateway-budget-crossing.service.ts";
 import { GatewayBudgetLedgerService } from "../features/budget/services/gateway-budget-ledger.service.ts";
+import { GatewayOnlineEvaluationBudgetService } from "../features/budget/services/gateway-online-evaluation-budget.service.ts";
 import { BudgetOverviewService } from "../features/budget/services/gateway-budget-overview.service.ts";
 /**
  * The gateway feature's application: the one typed thing every door is given. A caller arrives
@@ -557,6 +560,7 @@ interface GatewayAppDependencies extends GatewayRestInfrastructure {
    * copies of the same tables, so a rule written through one was invisible to the other.
    */
   budgetDecisions: GatewayService;
+  onlineEvaluationBudgets: GatewayOnlineEvaluationBudgetService;
   /** The A2A target registry the `/a2a/{name}` proxy reads through the config bundle. */
   a2aTargets: GatewayA2aTargetService;
   /**
@@ -943,6 +947,11 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
   return {
     virtualKeys,
     budgetDecisions,
+    onlineEvaluationBudgets: GatewayOnlineEvaluationBudgetService.create({
+      projects,
+      budgets: budgetDecisions,
+      spend: budgetSpend,
+    }),
     a2aTargets: GatewayA2aTargetService.create({
       repository: repositories.a2aTargets,
       changeEvents: changes,
@@ -2972,6 +2981,12 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
 
   checkBudget(input: GatewayBudgetCheckInput): Promise<GatewayBudgetCheckResult> {
     return this.#dependencies.budgetDecisions.checkBudget(input);
+  }
+
+  checkOnlineEvaluationBudget(
+    input: OnlineEvaluationBudgetCheckInput,
+  ): Promise<OnlineEvaluationBudgetCheck> {
+    return this.#dependencies.onlineEvaluationBudgets.check(input);
   }
 
   insertSpendDebit(rows: readonly GatewayBudgetDebitRow[]): Promise<void> {

@@ -1,4 +1,5 @@
 import { PII_REDACTION_REQUEST_TYPE } from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import { z } from "zod";
 
 import type { WriteGatewayDebitsPayload } from "../eventing/gateway-debit.intent.ts";
 import type {
@@ -41,6 +42,28 @@ export function attributionOfOutcome({ data }: SpendOutcome): DebitAttribution {
   };
 }
 
+/**
+ * The online evaluation whose day a platform call is charged to. A key's own metadata never
+ * counts, and neither does a backfill's call.
+ */
+function onlineEvaluationIdOf({
+  data,
+  attribution,
+}: {
+  data: Pick<ConfirmSpendCommandData, "metadata">;
+  attribution: DebitAttribution;
+}): string {
+  if (attribution.virtual_key_id || !data.metadata) return "";
+  const parsed = z
+    .object({
+      online_evaluation_id: z.string(),
+      online_evaluation_backfill_id: z.string().optional(),
+    })
+    .safeParse(JSON.parse(data.metadata) as unknown);
+  if (!parsed.success || parsed.data.online_evaluation_backfill_id) return "";
+  return parsed.data.online_evaluation_id;
+}
+
 /** The debit one outcome writes, charged to `attribution`. */
 export function debitOfOutcome({
   attribution,
@@ -56,6 +79,7 @@ export function debitOfOutcome({
     gateway_request_id: data.gateway_request_id,
     project_id: projectId,
     ...attribution,
+    online_evaluation_id: onlineEvaluationIdOf({ data, attribution }),
     model: data.model,
     model_provider_id: data.model_provider_id,
     usage: data.usage,
