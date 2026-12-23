@@ -147,7 +147,7 @@ export function matchedVariablesOf({
   plan: MonitorMatchPlan;
 }): NonNullable<ExecuteEvaluationCommandData["microbatch"]> {
   if (plan.variables.length === 0) return { variables: null };
-  // A value the row lacks is carried as null: a run reads its variables' names from what it carries.
+  // A value the row lacks is carried as null: the names carried are the names the run can read.
   const variables = Object.fromEntries(
     Object.entries(draftVariablesOf({ row, plan })).map(([name, value]) => [name, value ?? null]),
   );

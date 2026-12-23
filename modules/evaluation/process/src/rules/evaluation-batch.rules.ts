@@ -106,9 +106,8 @@ export function getLatestClosedBatchWindow({
 
 /**
  * Windows due at `nowMs`, oldest first: the latest closed one, or every slot since the last run
- * (at most {@link BATCH_CATCH_UP_WINDOWS}). With a first window start, the time from it that no
- * recorded window covers comes first, owed; no window reads before that start (ADR-266). After a
- * moved hour, a window goes on from the last one's end; only a `windowDays` window reads twice.
+ * (at most {@link BATCH_CATCH_UP_WINDOWS}). With a first window start, uncovered time from it
+ * comes first, owed. None reads before that start or, without `windowDays`, twice (ADR-266).
  */
 export function dueBatchWindows({
   schedule,
