@@ -20,6 +20,8 @@ type Conversion = "fromUnixTimestamp64Milli";
 export type Binding = {
   readonly paramType: string;
   readonly conversion?: Conversion;
+  /** A DateTime64's scale, so a date set is built at the column's own precision. */
+  readonly precision?: number;
   readonly element?: Binding;
 };
 
@@ -57,6 +59,7 @@ export function bindingOf(type: Binding): Binding {
   return {
     paramType: type.paramType,
     ...(type.conversion === undefined ? {} : { conversion: type.conversion }),
+    ...(type.precision === undefined ? {} : { precision: type.precision }),
     ...(type.element === undefined ? {} : { element: bindingOf(type.element) }),
   };
 }
@@ -136,6 +139,7 @@ export const column = {
       clickhouse: `DateTime64(${precision})`,
       paramType: "Int64",
       conversion: "fromUnixTimestamp64Milli",
+      precision,
     }),
   dateTime: () =>
     columnType<EpochMs>({
@@ -514,10 +518,11 @@ function oneOf(left: Expression<unknown, string>, set: unknown): Condition {
   };
   if (conversion === undefined)
     return expression<boolean>({ kind: "in", left: left.node, set: bound });
-  // A set subquery, as `IN arrayMap(…)` reads as has() and prunes nothing; at precision 9, as a
-  // DateTime64(3) set would cut a finer column to the millisecond.
+  // A set subquery, as `IN arrayMap(…)` reads as has() and prunes nothing; at the column's own
+  // scale, never under 3: a coarser set cuts a finer column, a finer one overflows a far date.
+  const scale = Math.max(3, left.binding.precision ?? 3);
   const render = (context: RenderContext) =>
-    `(SELECT toDateTime64(${conversion}(arrayJoin(${slotOf({ node: bound, context })})), 9))`;
+    `(SELECT toDateTime64(${conversion}(arrayJoin(${slotOf({ node: bound, context })})), ${scale}))`;
   return expression<boolean>({ kind: "in", left: left.node, set: { kind: "scalar", render } });
 }
 

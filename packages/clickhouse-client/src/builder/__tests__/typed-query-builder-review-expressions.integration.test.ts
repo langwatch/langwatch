@@ -101,6 +101,13 @@ const datedRows = defineClickHouseTable({
   columns: { TenantId: column.string(), At64: column.dateTime64({ precision: 3 }) },
 });
 const MONTH_BEFORE = Date.UTC(2026, 10, 23, 12, 0, 0);
+/** Past DateTime64(9)'s last instant (2262-04-11), still inside DateTime64(3)'s range. */
+const FAR = Date.UTC(2290, 0, 1);
+
+const datedRead = () =>
+  clickhouseRead({ scope: tenantScope.single({ tenantId: A }) })
+    .from(datedRows)
+    .select({ At64: datedRows.At64 });
 
 const read = () =>
   clickhouseRead({ scope: tenantScope.single({ tenantId: A }) })
@@ -142,7 +149,7 @@ describe("given the expression layer's reads sent as a reader on ClickHouse 26.8
     });
     await admin.insert({
       table: `${DATABASE}.dated_rows`,
-      values: [NOON, MONTH_BEFORE].map((ms) => ({ TenantId: A, At64: at(ms) })),
+      values: [NOON, MONTH_BEFORE, FAR].map((ms) => ({ TenantId: A, At64: at(ms) })),
       format: "JSONEachRow",
     });
     reader = createClient({
@@ -252,6 +259,18 @@ describe("given the expression layer's reads sent as a reader on ClickHouse 26.8
       const request = { sql: built.sql, params: { ...built.params } };
       expect(await partsAfterPartitionPruning({ query, request })).toBe(1);
       expect(await query(built.sql, request.params)).toHaveLength(1);
+    });
+
+    /** @scenario "A date's membership and equality agree below the millisecond" */
+    it("matches a DateTime64(3) date past the nanosecond range, as eq does", async () => {
+      const listed = datedRead()
+        .where(({ oneOf }) => oneOf(datedRows.At64, [FAR]))
+        .build();
+      const equal = datedRead()
+        .where(({ eq }) => eq(datedRows.At64, FAR))
+        .build();
+      expect(await rowsOf(listed)).toHaveLength(1);
+      expect(await rowsOf(equal)).toHaveLength(1);
     });
 
     it("still matches a DateTime64 column to the millisecond", async () => {
