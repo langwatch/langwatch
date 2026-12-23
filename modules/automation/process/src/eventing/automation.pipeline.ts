@@ -490,11 +490,15 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
     .withPeerSubscriber("traceOriginTriggerMatch", {
       eventType: ORIGIN_RESOLVED_EVENT_TYPE,
       data: originResolvedEventDataSchema,
-      options: settlePerAggregate({
-        lane: "traceOriginTriggerMatch",
-        delay: TRACE_MATCH_SETTLE_MS,
-        ttlMs: TRACE_MATCH_SETTLE_MS,
-      }),
+      options: {
+        ...settlePerAggregate({
+          lane: "traceOriginTriggerMatch",
+          delay: TRACE_MATCH_SETTLE_MS,
+          ttlMs: TRACE_MATCH_SETTLE_MS,
+        }),
+        // Dated at its trace's start (ADR-087): the settle window counts from when it was written.
+        scoreFn: (event) => event.createdAt,
+      },
       handle: (data, context) =>
         deps.peerReactions.handleTraceActivity({
           projectId: context.tenantId,

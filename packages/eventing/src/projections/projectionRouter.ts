@@ -396,6 +396,7 @@ export class ProjectionRouter<
         options: {
           eventTypes: readonly string[];
           delay?: number;
+          scoreFn?: (event: EventType) => number;
           deduplication?: DeduplicationStrategy<EventType>;
           groupKeyFn?: (event: EventType) => string;
           coalesceMaxBatch?: number;
@@ -414,6 +415,7 @@ export class ProjectionRouter<
         options: {
           eventTypes: subscriber.eventTypes,
           delay: subscriber.options?.delay,
+          scoreFn: subscriber.options?.scoreFn,
           deduplication: subscriber.options?.deduplication,
           groupKeyFn: subscriber.options?.groupKeyFn,
           coalesceMaxBatch: subscriber.options?.coalesceMaxBatch,
