@@ -217,13 +217,12 @@ export class EvaluationDraftTestService {
     const read = await bounded(
       this.readOf({ projectId, level, query, schedule, userId, hasMappings }),
     );
-    const sql = query;
     const matched =
       wanted === undefined
         ? await bounded(
             this.matchedTraceIds({
               read,
-              sql,
+              sql: query,
               want: limit + 1,
               signal,
               byConversation: draftReadsByConversation({ level, query }),
@@ -245,8 +244,8 @@ export class EvaluationDraftTestService {
       const page = await bounded(
         this.deps.analytics.hydrateLangWatchQLTextPage({
           ...this.passCaller(read),
-          sql,
-          calls: this.callsOf({ projectId, sql, read }),
+          sql: query,
+          calls: this.callsOf({ projectId, sql: query, read }),
           traceIds: pending,
           ...draftPageConversationIdsOf({
             level,
@@ -275,7 +274,6 @@ export class EvaluationDraftTestService {
         variables: draftVariablesOf({ row: byTrace.get(traceId), plan: read.plan }),
       };
     });
-    const hasVariables = read.plan.variables.length > 0;
     const built = await bounded(
       withMappedInputs({
         deps: this.deps,
@@ -283,7 +281,7 @@ export class EvaluationDraftTestService {
         userId,
         level,
         mapped,
-        hasVariables,
+        hasVariables: read.plan.variables.length > 0,
         traces,
       }),
     );
