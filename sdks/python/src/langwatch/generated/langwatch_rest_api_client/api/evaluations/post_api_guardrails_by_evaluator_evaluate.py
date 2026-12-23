@@ -187,8 +187,9 @@ def sync_detailed(
 
      Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail`
     set: every outcome carries `passed`, so an evaluator that skips or fails does not block the request
-    it was guarding. PII detection is the exception: a check that could not run answers `passed: false`.
-    Check `passed` and let the request through when it is true.
+    it was guarding. PII detection is the exception: a check that failed answers `passed: false`. A PII
+    check with no payer is `skipped` with `passed: true`, and its text goes through unchecked, so read
+    `status` as well. Check `passed` and let the request through when it is true.
 
     Args:
         evaluator (str):
@@ -235,8 +236,9 @@ def sync(
 
      Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail`
     set: every outcome carries `passed`, so an evaluator that skips or fails does not block the request
-    it was guarding. PII detection is the exception: a check that could not run answers `passed: false`.
-    Check `passed` and let the request through when it is true.
+    it was guarding. PII detection is the exception: a check that failed answers `passed: false`. A PII
+    check with no payer is `skipped` with `passed: true`, and its text goes through unchecked, so read
+    `status` as well. Check `passed` and let the request through when it is true.
 
     Args:
         evaluator (str):
@@ -277,8 +279,9 @@ async def asyncio_detailed(
 
      Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail`
     set: every outcome carries `passed`, so an evaluator that skips or fails does not block the request
-    it was guarding. PII detection is the exception: a check that could not run answers `passed: false`.
-    Check `passed` and let the request through when it is true.
+    it was guarding. PII detection is the exception: a check that failed answers `passed: false`. A PII
+    check with no payer is `skipped` with `passed: true`, and its text goes through unchecked, so read
+    `status` as well. Check `passed` and let the request through when it is true.
 
     Args:
         evaluator (str):
@@ -323,8 +326,9 @@ async def asyncio(
 
      Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail`
     set: every outcome carries `passed`, so an evaluator that skips or fails does not block the request
-    it was guarding. PII detection is the exception: a check that could not run answers `passed: false`.
-    Check `passed` and let the request through when it is true.
+    it was guarding. PII detection is the exception: a check that failed answers `passed: false`. A PII
+    check with no payer is `skipped` with `passed: true`, and its text goes through unchecked, so read
+    `status` as well. Check `passed` and let the request through when it is true.
 
     Args:
         evaluator (str):
