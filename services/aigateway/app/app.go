@@ -118,6 +118,7 @@ func (a *App) buildInterceptors() []pipeline.Interceptor {
 			checkModel = a.policy.CheckModel
 		}
 		chain = append(chain, pipeline.ModelResolve(a.models.Resolve, checkModel))
+		chain = append(chain, pipeline.PreOnly("langwatch_models_retry", refuseForwardedLangWatchRetry))
 	}
 	if a.cache != nil {
 		chain = append(chain, pipeline.Cache(a.evaluateCache))

@@ -214,6 +214,38 @@ Feature: LangWatch as an upstream provider for a self-hosted gateway
       | Responses        |
 
   @unit
+  Scenario Outline: The install refuses a retry key on an alias for a LangWatch model
+    Given the virtual key holds the "langwatch" provider
+    And its alias "my-judge" names "langwatch/evals-preview"
+    When a <route> call for model "my-judge" arrives with an Idempotency-Key
+    Then the install refuses it with the same 400 "operation_unsupported" as the full name
+    And nothing is sent to LangWatch, so a retry is never charged twice
+    But a call naming an alias for a provider's model keeps its Idempotency-Key and is forwarded
+
+    Examples:
+      | route                     |
+      | chat completions          |
+      | chat completions streamed |
+      | Responses                 |
+      | Responses streamed        |
+      | Messages                  |
+      | System One                |
+      | Decisions                 |
+
+  @unit
+  Scenario Outline: The install forwards a call named by an alias of a LangWatch model
+    Given the virtual key holds the "langwatch" provider
+    And its alias "my-judge" names "langwatch/evals-preview"
+    When a <route> call for model "my-judge" arrives
+    Then it is forwarded to LangWatch, as the full name is
+    And the install's own models door is not asked
+
+    Examples:
+      | route      |
+      | System One |
+      | Decisions  |
+
+  @unit
   Scenario: Without the langwatch provider a System One call stays on the install
     Given the virtual key holds no "langwatch" provider
     When a System One call for model "langwatch/instant-preview" arrives at the self-hosted gateway
