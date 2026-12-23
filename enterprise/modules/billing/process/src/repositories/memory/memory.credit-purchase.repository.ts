@@ -2,7 +2,11 @@
 import { generate } from "@langwatch/ksuid";
 import type { Instant } from "@langwatch/time";
 
-import { creditPurchaseStateOf, disputeWonAt } from "../../rules/credit-dispute.rules.ts";
+import {
+  creditPurchaseStateOf,
+  disputeWriteOf,
+  type DisputeWritten,
+} from "../../rules/credit-dispute.rules.ts";
 import {
   CreditPurchaseRepository,
   type CreditDisputesMark,
@@ -70,77 +74,28 @@ export class MemoryCreditPurchaseRepository extends CreditPurchaseRepository {
   }: CreditDisputesMark): Promise<CreditPurchaseRecord[]> {
     return this.eachOf(stripePaymentIntentId, (row) => {
       let next: StoredPurchase | null = null;
-      for (const { stripeDisputeId, won } of disputes) {
+      for (const mark of disputes) {
         const current: StoredPurchase = next ?? row;
-        const stamped: StoredPurchase | null = won
-          ? this.wonOn({ row: current, stripeDisputeId, at })
-          : this.openedOn({ row: current, stripeDisputeId, at });
-        next = stamped ?? next;
+        const write = disputeWriteOf({
+          purchase: current,
+          disputes: this.disputesOf(row.id),
+          mark,
+          at,
+        });
+        if (write.outcome === "written") next = this.applied({ row: current, write });
       }
       return next;
     });
   }
 
-  private openedOn({
-    row,
-    stripeDisputeId,
-    at,
-  }: {
-    row: StoredPurchase;
-    stripeDisputeId: string;
-    at: Instant;
-  }): StoredPurchase | null {
-    if (this.disputeOf(row.id, stripeDisputeId)) return null;
-    this.store.creditPurchaseDisputes.push({
-      creditPurchaseId: row.id,
-      stripeDisputeId,
-      disputedAt: at,
-      keptAt: null,
-    });
-    return {
-      ...row,
-      ...(row.disputedAt ? {} : { disputedAt: at }),
-      ...(row.refundedAt ? {} : { state: "disputed" as const }),
-    };
-  }
-
-  private wonOn({
-    row,
-    stripeDisputeId,
-    at,
-  }: {
-    row: StoredPurchase;
-    stripeDisputeId: string;
-    at: Instant;
-  }): StoredPurchase | null {
-    if (row.refundedAt) return null;
-    const dispute = this.disputeOf(row.id, stripeDisputeId);
-    if (dispute?.keptAt) return null;
-    if (dispute) {
-      const index = this.store.creditPurchaseDisputes.indexOf(dispute);
-      const keptAt = disputeWonAt({
-        disputedAt: dispute.disputedAt,
-        purchaseKeptAt: row.keptAt,
-        at,
-      });
-      this.store.creditPurchaseDisputes[index] = { ...dispute, keptAt };
-    } else {
-      // A win seen before its dispute opened: a dispute of no length, so the later opening is inert.
-      this.store.creditPurchaseDisputes.push({
-        creditPurchaseId: row.id,
-        stripeDisputeId,
-        disputedAt: at,
-        keptAt: at,
-      });
-    }
-    const open = this.disputesOf(row.id).some(({ keptAt }) => keptAt === null);
-    if (open) return row;
-    return {
-      ...row,
-      disputedAt: row.disputedAt ?? at,
-      keptAt: row.keptAt ?? at,
-      state: "kept" as const,
-    };
+  /** Writes one dispute mark's row and purchase patch, as `disputeWriteOf` decided them. */
+  private applied({ row, write }: { row: StoredPurchase; write: DisputeWritten }): StoredPurchase {
+    const stored = { ...write.dispute, creditPurchaseId: row.id };
+    const seen = this.disputeOf(row.id, write.dispute.stripeDisputeId);
+    const index = seen ? this.store.creditPurchaseDisputes.indexOf(seen) : -1;
+    if (index < 0) this.store.creditPurchaseDisputes.push(stored);
+    else this.store.creditPurchaseDisputes[index] = stored;
+    return write.purchase ? { ...row, ...write.purchase } : row;
   }
 
   async markRefunded({

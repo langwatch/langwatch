@@ -16,6 +16,7 @@ import {
   onlineEvaluationTestPreviewInputSchema,
   OnlineEvaluationTestUnavailableError,
   type OnlineEvaluationTestInput,
+  type OnlineEvaluationTestPreviewInput,
 } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import {
@@ -30,6 +31,7 @@ import { describe, expect, it } from "vitest";
 
 import { DRAFT_TEST_WINDOW_MS } from "../../../../rules/evaluation-draft-test.rules.ts";
 import { EvaluationDraftTestService } from "../evaluation-draft-test.service.ts";
+import type { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import type { EvaluationVerdictRunService } from "../evaluation-verdict-run.service.ts";
 
 const PROJECT_ID = "proj-1";
@@ -94,7 +96,13 @@ function harness({
   quotaCheckMs = 0,
   canSeeCosts = true,
   pageRowCap = Number.POSITIVE_INFINITY,
+  mapped = {},
+  droppedCategories = [],
 }: {
+  /** What every trace lost at ingestion. */
+  droppedCategories?: string[];
+  /** What the draft's own mappings build for each trace; a trace left out gives a skip. */
+  mapped?: Record<string, Record<string, unknown>>;
   traces?: Record<string, Record<string, unknown>>;
   flag?: boolean;
   canSeeCosts?: boolean;
@@ -116,6 +124,7 @@ function harness({
   const keyPasses: LangWatchQLPassInput[] = [];
   const pages: LangWatchQLTextHydrationInput[] = [];
   const runs: DraftRun[] = [];
+  const inputReads: Parameters<EvaluationExecutionService["readInputs"]>[0][] = [];
   const analytics = createApiFixture<AnalyticsApi>({
     resolveRunCaller: async () => ({
       project: { id: PROJECT_ID, lwqlKey: "key" },
@@ -183,6 +192,15 @@ function harness({
         return run(input);
       },
     },
+    execution: {
+      readInputs: async (input) => {
+        inputReads.push(input);
+        const data = mapped[input.traceId];
+        if (data === undefined) return { kind: "skipped", details: "Nothing to read" };
+        const lost = { droppedCategories, systemInstructions: "" };
+        return { kind: "built", data: { type: "default", data }, ...lost };
+      },
+    },
     costs: {
       recordEntry: async (entry) => {
         costs.push(entry);
@@ -194,15 +212,29 @@ function harness({
     now: () => NOW,
     ...(deadlineMs === undefined ? {} : { deadlineMs }),
   });
-  return { service, keyPasses, pages, runs, costs, counted, described, describedSchedules };
+  return {
+    service,
+    keyPasses,
+    pages,
+    runs,
+    inputReads,
+    costs,
+    counted,
+    described,
+    describedSchedules,
+  };
 }
 
-function previewOf(limit = 5, at: { level?: string; query?: string } = {}) {
+function previewOf(
+  limit = 5,
+  at: { level?: string; query?: string; mapped?: OnlineEvaluationTestPreviewInput["mapped"] } = {},
+) {
   return onlineEvaluationTestPreviewInputSchema.parse({
     projectId: PROJECT_ID,
     query: at.query ?? QUERY,
     limit,
     ...(at.level === undefined ? {} : { level: at.level }),
+    ...(at.mapped === undefined ? {} : { mapped: at.mapped }),
   });
 }
 
@@ -803,6 +835,125 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect((error as MonitorQueryInvalidError).issues).toEqual([
         expect.objectContaining({ code: "no_variables" }),
       ]);
+    });
+  });
+
+  describe("given an evaluation whose query selects no variables, sent with its mappings", () => {
+    const MAPPINGS = {
+      mapping: { input: { source: "input" }, output: { source: "output" } },
+      expansions: [],
+    };
+    const withoutVariables = {
+      description: {
+        valid: true,
+        matchPlan: { ...PLAN, variables: [] },
+      } as MonitorQueryDescription,
+      traces: { "trace-a": {}, "trace-b": {} },
+      mapped: { "trace-a": { input: "hi", output: "hello" } },
+    };
+
+    /** @scenario "A draft without variables is judged on the evaluation's own mappings" */
+    it.each([
+      { level: "trace" as const, readAt: "trace" },
+      { level: "conversation" as const, readAt: "thread" },
+    ])("judges what the mappings build at $level level", async ({ level, readAt }) => {
+      const { service, runs, inputReads } = harness(withoutVariables);
+
+      const result = await service.test({
+        input: inputOf({ level, mappings: MAPPINGS }),
+        by: USER,
+      });
+
+      expect(inputReads).toHaveLength(2);
+      expect(inputReads[0]).toMatchObject({
+        traceId: "trace-a",
+        evaluatorType: "langevals/llm_boolean",
+        mappings: MAPPINGS,
+        level: readAt,
+        protections: { canSeeCosts: true },
+      });
+      expect(runs.map((run) => run.data)).toEqual([
+        { type: "default", data: { input: "hi", output: "hello" } },
+      ]);
+      expect(result.traces).toEqual([
+        expect.objectContaining({
+          traceId: "trace-a",
+          status: "processed",
+          variables: { input: "hi", output: "hello" },
+        }),
+        expect.objectContaining({
+          traceId: "trace-b",
+          status: "skipped",
+          details: "Nothing to read",
+          variables: {},
+        }),
+      ]);
+    });
+
+    /** @scenario "A draft on a trace that lost content at ingestion is judged with what it lost" */
+    it("names what the trace lost to the run", async () => {
+      const { service, runs } = harness({
+        ...withoutVariables,
+        droppedCategories: ["input"],
+      });
+
+      await service.test({ input: inputOf({ mappings: MAPPINGS }), by: USER });
+
+      expect(runs.map((run) => run.droppedCategories)).toEqual([["input"]]);
+    });
+
+    /** @scenario "A preview without variables lists the data the mappings give" */
+    it("lists the data and judges nothing", async () => {
+      const { service, runs, inputReads } = harness(withoutVariables);
+
+      const preview = await service.preview({
+        input: previewOf(5, {
+          mapped: {
+            evaluatorType: "langevals/llm_boolean",
+            mappings: null,
+            settings: { max_tokens: 4000 },
+          },
+        }),
+        by: USER,
+      });
+
+      expect(inputReads[0]).toMatchObject({ mappings: null, settings: { max_tokens: 4000 } });
+      expect(preview.traces).toEqual([
+        { traceId: "trace-a", variables: { input: "hi", output: "hello" } },
+        { traceId: "trace-b", variables: {} },
+      ]);
+      expect(runs).toEqual([]);
+    });
+
+    /** @scenario "The query's variables win over the mappings sent with them" */
+    it("reads no mapping when the query selects variables", async () => {
+      const { service, runs, inputReads } = harness({ mapped: withoutVariables.mapped });
+
+      await service.test({ input: inputOf({ mappings: MAPPINGS }), by: USER });
+
+      expect(inputReads).toEqual([]);
+      expect(runs[0]?.data.data).toMatchObject({ input: "hi", output: "hello" });
+    });
+
+    /** @scenario "A query that selects no named variable is refused" */
+    it("still asks a batch for a variable, whose judge reads the query alone", async () => {
+      const { service, inputReads } = harness(withoutVariables);
+
+      const error = await refusalOf(
+        service.test({
+          input: inputOf({
+            level: "batch",
+            mappings: MAPPINGS,
+            schedule: { cron: "0 0 * * *", timezone: "UTC" },
+          }),
+          by: USER,
+        }),
+      );
+
+      expect((error as MonitorQueryInvalidError).issues).toEqual([
+        expect.objectContaining({ code: "no_variables" }),
+      ]);
+      expect(inputReads).toEqual([]);
     });
   });
 

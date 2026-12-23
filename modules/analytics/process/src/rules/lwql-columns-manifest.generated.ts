@@ -219,6 +219,7 @@ export interface LwqlClickHouseRows {
     readonly AgentReportedCostUsd: "Float64";
     readonly Auxiliary: "Bool";
     readonly UsageByContext: "Array(Tuple(String, String, String, String, UInt64, UInt64, UInt64, UInt64, Float64))";
+    readonly GitBranchRepositories: "Array(Tuple(String, String, String, String))";
   };
   readonly coding_agent_sessions_id_index: {
     readonly TenantId: "String";
