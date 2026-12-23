@@ -45,6 +45,8 @@ describe("given a chat provider", () => {
       const row = (id: string) => ({ provider: "openai", customModels: [chatModel(id)] });
       expect(findPingModels(row(bare))).toEqual([bare]);
       expect(findPingModels(row(`openai/${bare}`))).toEqual([bare]);
+      expect(findPingModels(row("gpt-5"))).toEqual(["gpt-5"]);
+      expect(findPingModels(row("openai/gpt-5"))).toEqual(["gpt-5"]);
     });
 
     /** @scenario "The connection test never pings a model that answers in audio or images" */

@@ -4,7 +4,7 @@
  * (`~/components/llmPromptConfigs/constants`) still keeps eleven non-family callers.
  */
 
-import { Box, HStack, Text } from "@langwatch/design-system/primitives";
+import { Box, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { modelProviderIcons } from "@langwatch/design-system/provider-icons";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import {
@@ -136,6 +136,16 @@ export function ModelChip({
   const aliasResolved = isLatestAlias(model) ? (findAliasTarget(model)[0] ?? null) : null;
   const aliasLabel = aliasKindLabel(model);
 
+  const label = aliasLabel ? (
+    <AliasLabel
+      aliasLabel={aliasLabel}
+      aliasResolved={aliasResolved}
+      fontSize={fontSize}
+      invalid={invalid}
+    />
+  ) : (
+    <ModelLabel fontSize={fontSize} invalid={invalid} label={family || model} />
+  );
   const chip = (
     <HStack
       gap={2}
@@ -149,17 +159,14 @@ export function ModelChip({
           {icon}
         </Box>
       )}
-      {aliasLabel ? (
-        <AliasLabel
-          aliasLabel={aliasLabel}
-          aliasResolved={aliasResolved}
-          fontSize={fontSize}
-          invalid={invalid}
-        />
+      {invalid ? (
+        <VStack align="start" gap={0} minWidth={0}>
+          {label}
+          <UnavailableBadge mark={unavailableModelMark({ model })} size={size} />
+        </VStack>
       ) : (
-        <ModelLabel fontSize={fontSize} invalid={invalid} label={family || model} />
+        label
       )}
-      {invalid && <UnavailableBadge mark={unavailableModelMark({ model })} size={size} />}
     </HStack>
   );
 

@@ -109,11 +109,19 @@ export function modelDisplayLabel({
   return displayNames?.[fullModelId] || fullModelId.split("/").slice(1).join("/");
 }
 
-/** The label of a saved model its picker does not list, saying when its provider shut it down. */
-export function unlistedModelLabel(input: {
+/** The label of a saved or inherited model, saying so when its provider shut it down. */
+export function savedModelLabel({
+  fullModelId,
+  displayNames,
+  offered,
+}: {
   fullModelId: string;
   displayNames?: Record<string, string>;
+  /** The ids the picker lists: a custom model stays offered whatever its shutdown date. */
+  offered: readonly string[];
 }): string {
-  const label = modelDisplayLabel(input);
-  return isShutDownModel(input.fullModelId) ? `${label} (no longer offered)` : label;
+  const label = modelDisplayLabel({ fullModelId, displayNames });
+  return isShutDownModel(fullModelId) && !offered.includes(fullModelId)
+    ? `${label} (no longer offered)`
+    : label;
 }

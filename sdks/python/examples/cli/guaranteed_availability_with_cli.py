@@ -124,9 +124,9 @@ def main():
             ), f"Prompt handle should be {prompt_name}"
 
             print(f"   Model: {prompt.model}")  # from the prompt data itself
-            assert prompt.model.startswith(
-                "openai/"
-            ), f"Prompt model should be the langwatch CLI's OpenAI default, got {prompt.model!r}"
+            assert (
+                prompt.model in prompt_file.read_text()
+            ), f"Prompt model should be the one in {prompt_file}, got {prompt.model!r}"
 
             # 5. Test compile the prompt
             print("\n5️⃣ Test compile the prompt")

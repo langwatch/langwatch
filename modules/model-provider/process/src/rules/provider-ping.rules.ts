@@ -34,29 +34,31 @@ function bareModelId(id: string): string {
  * Empty when neither names one. Spec: specs/model-providers/credential-validation.feature
  */
 export function findPingModels(row: Pick<ModelProvider, "provider" | "customModels">): string[] {
-  const named = row.customModels.map((model) => model.id);
+  const prefix = `${row.provider}/`;
+  const named = row.customModels.map(({ id }) =>
+    id.startsWith(prefix) ? id.slice(prefix.length) : id,
+  );
   const chatModels = getModelsForProvider(row.provider).filter((model) => model.mode === "chat");
   const answersInMedia = new Set(
     chatModels
       .filter((model) => model.supportsAudioOutput || model.supportsImageOutput)
-      .flatMap((model) => [model.id, bareModelId(model.id)]),
+      .map((model) => bareModelId(model.id)),
   );
   const catalogued = chatModels
-    .filter((model) => !answersInMedia.has(model.id) && isPickableCatalogModel(model.id))
     .filter(
-      (model) =>
-        named.length === 0 || named.includes(bareModelId(model.id)) || named.includes(model.id),
+      (model) => !answersInMedia.has(bareModelId(model.id)) && isPickableCatalogModel(model.id),
     )
+    .filter((model) => named.length === 0 || named.includes(bareModelId(model.id)))
     .toSorted(
       (a, b) =>
         (a.pricing.inputCostPerToken ?? Number.POSITIVE_INFINITY) -
         (b.pricing.inputCostPerToken ?? Number.POSITIVE_INFINITY),
     );
-  const matched = new Set(catalogued.flatMap((model) => [model.id, bareModelId(model.id)]));
+  const matched = new Set(catalogued.map((model) => bareModelId(model.id)));
 
   return [
     ...catalogued.map((model) => bareModelId(model.id)),
-    ...named.filter((id) => !matched.has(id) && !answersInMedia.has(id)),
+    ...new Set(named.filter((id) => !matched.has(id) && !answersInMedia.has(id))),
   ];
 }
 

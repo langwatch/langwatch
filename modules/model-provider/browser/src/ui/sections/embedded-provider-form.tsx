@@ -145,9 +145,12 @@ function EmbeddedDefaultModelField({
 }) {
   const providerKey = provider.provider;
   const wellKnown = hasWellKnownModels(providerKey);
-  const options = wellKnown
-    ? getPickableProviderModelOptions(providerKey, "chat")
-    : state.customModels.map((model) => ({ value: model.modelId, label: model.displayName }));
+  const custom = state.customModels
+    .filter((model) => !wellKnown || model.mode === "chat")
+    .map((model) => ({ value: model.modelId, label: model.displayName }));
+  const customIds = new Set(custom.map((model) => model.value));
+  const registry = wellKnown ? getPickableProviderModelOptions(providerKey, "chat") : [];
+  const options = [...custom, ...registry.filter((model) => !customIds.has(model.value))];
 
   const pick = (value: string) => {
     actions.setUseAsDefaultProvider(Boolean(value));

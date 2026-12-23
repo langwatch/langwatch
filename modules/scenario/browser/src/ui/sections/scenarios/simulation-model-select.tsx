@@ -15,7 +15,7 @@ import {
   LATEST_ALIAS_PROVIDERS,
   modelPickerOption,
   modelSelectorOptions,
-  unlistedModelLabel,
+  savedModelLabel,
 } from "@langwatch/model-provider-contract";
 import { useMemo } from "react";
 
@@ -125,7 +125,7 @@ export function SimulationModelSelect({
       <ProviderModelSelector
         model={value ?? ""}
         query={query}
-        labelFor={(fullModelId) => unlistedModelLabel({ fullModelId, displayNames })}
+        labelFor={(fullModelId) => savedModelLabel({ fullModelId, displayNames, offered: options })}
         size={size}
         onChange={(model) => onChange(model === INHERIT_SENTINEL ? null : model)}
         inheritOption={inheritModel ? { model: inheritModel, label: "Default model" } : undefined}

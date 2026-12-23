@@ -55,12 +55,20 @@ import {
   type AnchorScope,
 } from "../../model/default-model-cascade.ts";
 import { useModelProviderHost } from "../../model/model-provider-host.ts";
-import type { ScopeFilterValue, ScopeHierarchy } from "../../model/provider-scope-filter.ts";
-import { filterRowsByScope } from "../../model/provider-scope-filter.ts";
+import {
+  filterRowsByScope,
+  isCustomModelInScopes,
+  type ScopedCustomModel,
+  type ScopeFilterValue,
+  type ScopeHierarchy,
+} from "../../model/provider-scope-filter.ts";
 import { ModelChip } from "../elements/model-chip.tsx";
 
 /** A saved default as the browser holds one: its instants are ISO strings. */
 type ConfigRow = WireOf<ModelDefaultConfigSnapshot>;
+
+/** Whether the project cannot run a model a default names at these scopes. */
+type UnavailableAtScopes = (input: { model: string; scopes: ConfigRow["scopes"] }) => boolean;
 
 interface DefaultModelsSectionProps {
   /** The page header's filter, which narrows this table and the one above it. */
@@ -78,8 +86,8 @@ interface DefaultModelsSectionProps {
   hierarchy: ScopeHierarchy;
   /** Configured custom-model display names, keyed by `<provider>/<modelId>`. */
   displayNames: Record<string, string>;
-  /** Ids an admin added as custom models: offered even where the provider shut the model down. */
-  customModelIds?: ReadonlySet<string>;
+  /** Models an admin added by hand: offered in their scopes whatever their shutdown date. */
+  customModels?: readonly ScopedCustomModel[];
 }
 
 export function DefaultModelsSection({
@@ -88,11 +96,13 @@ export function DefaultModelsSection({
   noProvidersConfigured,
   hierarchy,
   displayNames,
-  customModelIds,
+  customModels = [],
 }: DefaultModelsSectionProps) {
-  const isUnavailable = (model: string): boolean => {
+  const isUnavailable: UnavailableAtScopes = ({ model, scopes }) => {
     if (enabledProviderKeys && !enabledProviderKeys.has(model.split("/")[0] ?? "")) return true;
-    return isShutDownModel(model) && !customModelIds?.has(model);
+    return (
+      isShutDownModel(model) && !isCustomModelInScopes({ model, scopes, customModels, hierarchy })
+    );
   };
   const host = useModelProviderHost();
   const { projectId, teamId } = host.scope();
@@ -232,7 +242,7 @@ function AllConfigsView({
   onEdit: (config: ConfigRow) => void;
   onDelete: (config: ConfigRow) => void;
   onAdd: () => void;
-  isUnavailable: (model: string) => boolean;
+  isUnavailable: UnavailableAtScopes;
   displayNames: Record<string, string>;
   isHostedOffered: boolean;
 }) {
@@ -289,7 +299,7 @@ function AllConfigsView({
                   anchorScope={mostSpecificScope(config.scopes)}
                   hierarchy={hierarchy}
                   onEdit={() => onEdit(config)}
-                  isUnavailable={isUnavailable}
+                  isUnavailable={(model) => isUnavailable({ model, scopes: config.scopes })}
                   displayNames={displayNames}
                   isHostedOffered={isHostedOffered}
                 />

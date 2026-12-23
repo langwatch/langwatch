@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 
 import { allModelOptions } from "../../model-options.ts";
-import { unlistedModelLabel } from "../../model-provider-display-names.ts";
+import { savedModelLabel } from "../../model-provider-display-names.ts";
 import {
   modelSelectionFrom,
   unavailableModelMark,
@@ -76,8 +76,11 @@ describe("given a model its provider shut down", () => {
       expect(unavailableModelReason({ model: "openai/gpt-5" })).toBe(
         "OpenAI shut this model down on 11 December 2026. Pick a different model.",
       );
-      expect(unlistedModelLabel({ fullModelId: "openai/gpt-5" })).toBe("gpt-5 (no longer offered)");
-      expect(unlistedModelLabel({ fullModelId: "openai/gpt-6-luna" })).toBe("gpt-6-luna");
+      const label = (fullModelId: string, offered: string[] = []) =>
+        savedModelLabel({ fullModelId, offered });
+      expect(label("openai/gpt-5")).toBe("gpt-5 (no longer offered)");
+      expect(label("openai/gpt-5", ["openai/gpt-5"])).toBe("gpt-5");
+      expect(label("openai/gpt-6-luna")).toBe("gpt-6-luna");
     });
   });
 });

@@ -30,7 +30,7 @@ import {
   MODEL_ROLES,
   modelPickerOption,
   modelSelectorOptions,
-  unlistedModelLabel,
+  savedModelLabel,
   type ModelDefaultInheritedValues,
   type ModelDefaultSnapshot,
   type ModelPickerOption,
@@ -712,7 +712,11 @@ function RoleRow({
             inheritOption={unsetDefault && !current ? undefined : roleInherit}
             disabled={unsupportedAtScope}
             labelFor={(fullModelId) =>
-              unlistedModelLabel({ fullModelId: canonicalModelId(fullModelId), displayNames })
+              savedModelLabel({
+                fullModelId: canonicalModelId(fullModelId),
+                displayNames,
+                offered: modelOptions,
+              })
             }
           />
         </Box>
@@ -848,7 +852,11 @@ function FeatureRow({
           onChange={(m) => onSetOverride(feature.key, m)}
           inheritOption={unsetDefault && !override ? undefined : inheritOption}
           labelFor={(fullModelId) =>
-            unlistedModelLabel({ fullModelId: canonicalModelId(fullModelId), displayNames })
+            savedModelLabel({
+              fullModelId: canonicalModelId(fullModelId),
+              displayNames,
+              offered: modelOptions,
+            })
           }
         />
       </Box>

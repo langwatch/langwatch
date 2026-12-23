@@ -364,14 +364,13 @@ export default function ModelProvidersScreen() {
     () => buildCustomModelDisplayNames(allProvidersList),
     [allProvidersList],
   );
-  const customModelIds = useMemo(
+  const customModels = useMemo(
     () =>
-      new Set(
-        allEnabledProviders.flatMap((row) =>
-          [...(row.customModels ?? []), ...(row.customEmbeddingsModels ?? [])].map(
-            (model) => `${row.provider}/${model.modelId}`,
-          ),
-        ),
+      allEnabledProviders.flatMap((row) =>
+        [...(row.customModels ?? []), ...(row.customEmbeddingsModels ?? [])].map((model) => ({
+          model: `${row.provider}/${model.modelId}`,
+          scopes: row.scopes ?? [],
+        })),
       ),
     [allEnabledProviders],
   );
@@ -497,7 +496,7 @@ export default function ModelProvidersScreen() {
             noProvidersConfigured={!isLoading && enabledProviders.length === 0}
             hierarchy={hierarchy}
             displayNames={defaultModelsDisplayNames}
-            customModelIds={customModelIds}
+            customModels={customModels}
           />
         )}
 

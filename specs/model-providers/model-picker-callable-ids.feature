@@ -75,6 +75,13 @@ Feature: Model pickers offer only ids a call can name
     Then GPT-5 is marked "Model no longer offered"
     And it is not marked where an admin added GPT-5 as a custom model
 
+  @integration
+  Scenario: Another project's custom model does not unmark a default that was shut down
+    Given the organization's Default model is GPT-5 on OpenAI
+    And one project added GPT-5 as a custom model on its own provider
+    When the Default models table is shown
+    Then the organization's GPT-5 is marked "Model no longer offered"
+
   @unit
   Scenario: A virtual key's provider does not count a model that was shut down
     Given an OpenAI provider that lists GPT-5 and GPT-6 Luna

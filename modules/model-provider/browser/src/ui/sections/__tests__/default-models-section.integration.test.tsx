@@ -6,6 +6,7 @@
  */
 
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FakeModelProviderHost, renderWithModelProviderHost } from "../../../testing.tsx";
@@ -118,11 +119,11 @@ const CUSTOM_MODEL_CONFIG_ROW = {
 
 function renderSection({
   displayNames = {},
-  customModelIds,
+  customModels,
   host = new FakeModelProviderHost(),
 }: {
   displayNames?: Record<string, string>;
-  customModelIds?: ReadonlySet<string>;
+  customModels?: ComponentProps<typeof DefaultModelsSection>["customModels"];
   host?: FakeModelProviderHost;
 } = {}) {
   return renderWithModelProviderHost(
@@ -132,7 +133,7 @@ function renderSection({
       noProvidersConfigured={false}
       hierarchy={HIERARCHY}
       displayNames={displayNames}
-      {...(customModelIds ? { customModelIds } : {})}
+      {...(customModels ? { customModels } : {})}
     />,
     host,
   );
@@ -197,8 +198,27 @@ describe("given the Default Models table", () => {
 
     /** @scenario A default model that was shut down is marked in the Default models table */
     it("leaves one an admin added as a custom model unmarked", () => {
-      renderSection({ customModelIds: new Set(["openai/gpt-5"]) });
+      renderSection({
+        customModels: [
+          { model: "openai/gpt-5", scopes: [{ scopeType: "ORGANIZATION", scopeId: "org-1" }] },
+        ],
+      });
       expect(chip()).not.toHaveTextContent("Model no longer offered");
+    });
+
+    /** @scenario Another project's custom model does not unmark a default that was shut down */
+    it("keeps the mark when only one project added it as a custom model", () => {
+      const scopes = [{ type: "ORGANIZATION", id: "org-1", name: "Acme" }];
+      mockGetDefaultModels.mockReturnValue({
+        data: { ...FAKE_PAYLOAD, configs: [{ ...RETIRED_ROW, scopes }] },
+        isLoading: false,
+      });
+      renderSection({
+        customModels: [
+          { model: "openai/gpt-5", scopes: [{ scopeType: "PROJECT", scopeId: "proj-1" }] },
+        ],
+      });
+      expect(chip()).toHaveTextContent("Model no longer offered");
     });
   });
 
