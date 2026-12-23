@@ -56,6 +56,23 @@ describe("WorkflowEvaluationService.run", () => {
     });
   });
 
+  describe("given an online evaluation runs the workflow", () => {
+    /** @scenario "A judge call's spend row names the online evaluation it was made for" */
+    it("names the evaluation to the workflow module, which writes its nodes' spend", async () => {
+      const onlineEvaluation = { id: "monitor-1", name: "Tone of voice" };
+      const run = vi.fn().mockResolvedValue({ result: { status: "processed" }, status: "success" });
+
+      await WorkflowEvaluationService.create(stubWorkflows(run)).run({
+        workflowId: "workflow-1",
+        projectId: "project-1",
+        inputs: {},
+        onlineEvaluation,
+      });
+
+      expect(run).toHaveBeenCalledWith(expect.anything(), { onlineEvaluation });
+    });
+  });
+
   describe("given the workflow fails with an error carrying a stack trace", () => {
     describe("when the failure is mapped for the caller", () => {
       /** @scenario "A workflow evaluation failure returns no server stack trace" */

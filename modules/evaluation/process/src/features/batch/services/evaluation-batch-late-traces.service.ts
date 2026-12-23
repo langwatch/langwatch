@@ -20,6 +20,7 @@ import {
   batchTimeWindowOf,
   batchTraceConversationsQueryOf,
   type BatchWindow,
+  type BatchWindowStatus,
 } from "../../../rules/evaluation-batch.rules.ts";
 import {
   BatchWindowHaltedError,
@@ -28,6 +29,9 @@ import {
 } from "./evaluation-batch-page.service.ts";
 
 const logger = createLogger("langwatch:evaluation:batch-late-traces");
+
+/** A window read to its end or its limit; any other is running or stopped part way. */
+const READ_STATUSES: readonly BatchWindowStatus[] = ["judged", "capped", "limited"];
 
 type EvaluationBatchLateTracesDeps = Readonly<{
   windows: Pick<EvaluationBatchWindowRepository, "findEndingAfter" | "addItems">;
@@ -51,7 +55,7 @@ export type LateTracesInput = Readonly<{
   latestEndMs: number;
   /** The caller, within the project's per-minute LangWatchQL limit. */
   admit: () => Promise<LangWatchQLRunCaller>;
-  /** Whether the evaluation has spent what it may today. */
+  /** Whether a spent daily cap or budget stops the evaluation. */
   isSpent: () => Promise<boolean>;
   send: (input: {
     window: BatchWindow;
@@ -102,7 +106,7 @@ export class EvaluationBatchLateTracesService {
       monitorId: monitor.id,
       afterMs: latestEndMs - LATE_TRACE_LIMIT_MS,
     });
-    const read = recorded.filter(({ status }) => status !== "running" && status !== "failed");
+    const read = recorded.filter(({ status }) => READ_STATUSES.includes(status));
     const open = read.filter(({ sent }) => sent < BATCH_MAX_ITEMS);
     if (open.length === 0) return;
     const arrivals = await this.arrivalsOf({ projectId: monitor.projectId, read, open });

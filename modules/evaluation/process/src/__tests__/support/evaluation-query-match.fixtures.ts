@@ -199,7 +199,7 @@ export async function prepare(input: {
   attempt?: number;
   traceId?: string;
   overrides?: Partial<ExecuteEvaluationCommandData>;
-  dailyCap?: ExecuteEvaluationCommandDeps["dailyCap"];
+  budgets?: ExecuteEvaluationCommandDeps["budgets"];
   resultColumns?: ExecuteEvaluationCommandDeps["resultColumns"];
   evaluatorVersions?: EvaluationExecutionFixtureOptions["evaluatorVersions"];
   monitorErrorRates?: ExecuteEvaluationCommandDeps["monitorErrorRates"];
@@ -211,7 +211,7 @@ export async function prepare(input: {
       ...(input.evaluatorVersions ? { evaluatorVersions: input.evaluatorVersions } : {}),
     }),
     queryMatch: input.harness.queryMatch,
-    ...(input.dailyCap ? { dailyCap: input.dailyCap } : {}),
+    ...(input.budgets ? { budgets: input.budgets } : {}),
     ...(input.resultColumns ? { resultColumns: input.resultColumns } : {}),
     ...(input.monitorErrorRates ? { monitorErrorRates: input.monitorErrorRates } : {}),
     ...(input.evaluators ? { evaluators: input.evaluators } : {}),

@@ -19,7 +19,6 @@ import {
   deleteSeededTenantRows,
   startMigratedClickHouse,
 } from "../../../__tests__/support/monitor-performance.fixtures.ts";
-import { DAILY_CAP_SKIP } from "../../../rules/evaluation-daily-cap.rules.ts";
 import { ClickHouseEvaluationSession } from "../clickhouse.evaluation-session.store.ts";
 import { ClickHouseOnlineEvaluationResultsRepository } from "../online-evaluation-results.repository.ts";
 
@@ -97,7 +96,7 @@ const SEEDS: Seed[] = [
     traceId: "trace-e",
     periodEndMs: SECOND_END,
     status: "skipped",
-    reason: DAILY_CAP_SKIP.reason,
+    reason: "daily_cap_reached",
   },
   // Never counted: another evaluation's run and another project's run in the same window.
   { traceId: "trace-f", periodEndMs: FIRST_END, status: "processed", evaluatorId: OTHER_MONITOR },
