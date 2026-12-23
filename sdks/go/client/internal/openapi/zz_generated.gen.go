@@ -24810,6 +24810,24 @@ func (e PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault) Valid() bo
 	}
 }
 
+// Defines values for GetApiInsights200JSONResponseBodyAudience.
+const (
+	GetApiInsights200JSONResponseBodyAudiencePerson GetApiInsights200JSONResponseBodyAudience = "person"
+	GetApiInsights200JSONResponseBodyAudienceTeam   GetApiInsights200JSONResponseBodyAudience = "team"
+)
+
+// Valid indicates whether the value is a known member of the GetApiInsights200JSONResponseBodyAudience enum.
+func (e GetApiInsights200JSONResponseBodyAudience) Valid() bool {
+	switch e {
+	case GetApiInsights200JSONResponseBodyAudiencePerson:
+		return true
+	case GetApiInsights200JSONResponseBodyAudienceTeam:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiInsights200JSONResponseBodyFiledVia.
 const (
 	GetApiInsights200JSONResponseBodyFiledViaChat GetApiInsights200JSONResponseBodyFiledVia = "chat"
@@ -24849,6 +24867,39 @@ func (e GetApiInsights200JSONResponseBodyTone) Valid() bool {
 	}
 }
 
+// Defines values for GetApiInsights200JSONResponseBodyTurnSource0Kind.
+const (
+	GetApiInsights200JSONResponseBodyTurnSource0KindEvaluationInvestigation GetApiInsights200JSONResponseBodyTurnSource0Kind = "evaluation_investigation"
+)
+
+// Valid indicates whether the value is a known member of the GetApiInsights200JSONResponseBodyTurnSource0Kind enum.
+func (e GetApiInsights200JSONResponseBodyTurnSource0Kind) Valid() bool {
+	switch e {
+	case GetApiInsights200JSONResponseBodyTurnSource0KindEvaluationInvestigation:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiInsightsById200JSONResponseBodyAudience.
+const (
+	GetApiInsightsById200JSONResponseBodyAudiencePerson GetApiInsightsById200JSONResponseBodyAudience = "person"
+	GetApiInsightsById200JSONResponseBodyAudienceTeam   GetApiInsightsById200JSONResponseBodyAudience = "team"
+)
+
+// Valid indicates whether the value is a known member of the GetApiInsightsById200JSONResponseBodyAudience enum.
+func (e GetApiInsightsById200JSONResponseBodyAudience) Valid() bool {
+	switch e {
+	case GetApiInsightsById200JSONResponseBodyAudiencePerson:
+		return true
+	case GetApiInsightsById200JSONResponseBodyAudienceTeam:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiInsightsById200JSONResponseBodyFiledVia.
 const (
 	GetApiInsightsById200JSONResponseBodyFiledViaChat GetApiInsightsById200JSONResponseBodyFiledVia = "chat"
@@ -24882,6 +24933,60 @@ func (e GetApiInsightsById200JSONResponseBodyTone) Valid() bool {
 	case GetApiInsightsById200JSONResponseBodyToneGood:
 		return true
 	case GetApiInsightsById200JSONResponseBodyToneWatch:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiInsightsById200JSONResponseBodyTurnSource0Kind.
+const (
+	GetApiInsightsById200JSONResponseBodyTurnSource0KindEvaluationInvestigation GetApiInsightsById200JSONResponseBodyTurnSource0Kind = "evaluation_investigation"
+)
+
+// Valid indicates whether the value is a known member of the GetApiInsightsById200JSONResponseBodyTurnSource0Kind enum.
+func (e GetApiInsightsById200JSONResponseBodyTurnSource0Kind) Valid() bool {
+	switch e {
+	case GetApiInsightsById200JSONResponseBodyTurnSource0KindEvaluationInvestigation:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiInsightsByIdReactions200JSONResponseBodyMembersActionKind.
+const (
+	Action  GetApiInsightsByIdReactions200JSONResponseBodyMembersActionKind = "action"
+	Comment GetApiInsightsByIdReactions200JSONResponseBodyMembersActionKind = "comment"
+)
+
+// Valid indicates whether the value is a known member of the GetApiInsightsByIdReactions200JSONResponseBodyMembersActionKind enum.
+func (e GetApiInsightsByIdReactions200JSONResponseBodyMembersActionKind) Valid() bool {
+	switch e {
+	case Action:
+		return true
+	case Comment:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiInsightsByIdReactions200JSONResponseBodyMembersReaction.
+const (
+	GetApiInsightsByIdReactions200JSONResponseBodyMembersReactionDone      GetApiInsightsByIdReactions200JSONResponseBodyMembersReaction = "done"
+	GetApiInsightsByIdReactions200JSONResponseBodyMembersReactionKept      GetApiInsightsByIdReactions200JSONResponseBodyMembersReaction = "kept"
+	GetApiInsightsByIdReactions200JSONResponseBodyMembersReactionPostponed GetApiInsightsByIdReactions200JSONResponseBodyMembersReaction = "postponed"
+)
+
+// Valid indicates whether the value is a known member of the GetApiInsightsByIdReactions200JSONResponseBodyMembersReaction enum.
+func (e GetApiInsightsByIdReactions200JSONResponseBodyMembersReaction) Valid() bool {
+	switch e {
+	case GetApiInsightsByIdReactions200JSONResponseBodyMembersReactionDone:
+		return true
+	case GetApiInsightsByIdReactions200JSONResponseBodyMembersReactionKept:
+		return true
+	case GetApiInsightsByIdReactions200JSONResponseBodyMembersReactionPostponed:
 		return true
 	default:
 		return false
@@ -47918,22 +48023,22 @@ func (e PatchApiWebhooksV1EndpointsById200JSONResponseBodyData1Status) Valid() b
 
 // Defines values for GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome.
 const (
-	Pending   GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "pending"
-	Retryable GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "retryable"
-	Success   GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "success"
-	Terminal  GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "terminal"
+	GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomePending   GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "pending"
+	GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeRetryable GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "retryable"
+	GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeSuccess   GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "success"
+	GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeTerminal  GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "terminal"
 )
 
 // Valid indicates whether the value is a known member of the GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome enum.
 func (e GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome) Valid() bool {
 	switch e {
-	case Pending:
+	case GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomePending:
 		return true
-	case Retryable:
+	case GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeRetryable:
 		return true
-	case Success:
+	case GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeSuccess:
 		return true
-	case Terminal:
+	case GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeTerminal:
 		return true
 	default:
 		return false
@@ -61886,6 +61991,9 @@ type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody struct {
 // PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault defines parameters for PostApiGuardrailsByEvaluatorEvaluate.
 type PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault string
 
+// GetApiInsights200JSONResponseBodyAudience defines parameters for GetApiInsights.
+type GetApiInsights200JSONResponseBodyAudience string
+
 // GetApiInsights200JSONResponseBodyFiledVia defines parameters for GetApiInsights.
 type GetApiInsights200JSONResponseBodyFiledVia string
 
@@ -61906,6 +62014,26 @@ type GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalProperties st
 // GetApiInsights200JSONResponseBodyTone defines parameters for GetApiInsights.
 type GetApiInsights200JSONResponseBodyTone string
 
+// GetApiInsights200JSONResponseBodyTurnSource0 defines parameters for GetApiInsights.
+type GetApiInsights200JSONResponseBodyTurnSource0 struct {
+	Kind GetApiInsights200JSONResponseBodyTurnSource0Kind `json:"kind"`
+	Ref  struct {
+		IdempotencyKey string `json:"idempotencyKey"`
+		MonitorId      string `json:"monitorId"`
+	} `json:"ref"`
+}
+
+// GetApiInsights200JSONResponseBodyTurnSource0Kind defines parameters for GetApiInsights.
+type GetApiInsights200JSONResponseBodyTurnSource0Kind string
+
+// GetApiInsights200JSONResponseBody_TurnSource defines parameters for GetApiInsights.
+type GetApiInsights200JSONResponseBody_TurnSource struct {
+	union json.RawMessage
+}
+
+// GetApiInsightsById200JSONResponseBodyAudience defines parameters for GetApiInsightsById.
+type GetApiInsightsById200JSONResponseBodyAudience string
+
 // GetApiInsightsById200JSONResponseBodyFiledVia defines parameters for GetApiInsightsById.
 type GetApiInsightsById200JSONResponseBodyFiledVia string
 
@@ -61925,6 +62053,29 @@ type GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalPropertie
 
 // GetApiInsightsById200JSONResponseBodyTone defines parameters for GetApiInsightsById.
 type GetApiInsightsById200JSONResponseBodyTone string
+
+// GetApiInsightsById200JSONResponseBodyTurnSource0 defines parameters for GetApiInsightsById.
+type GetApiInsightsById200JSONResponseBodyTurnSource0 struct {
+	Kind GetApiInsightsById200JSONResponseBodyTurnSource0Kind `json:"kind"`
+	Ref  struct {
+		IdempotencyKey string `json:"idempotencyKey"`
+		MonitorId      string `json:"monitorId"`
+	} `json:"ref"`
+}
+
+// GetApiInsightsById200JSONResponseBodyTurnSource0Kind defines parameters for GetApiInsightsById.
+type GetApiInsightsById200JSONResponseBodyTurnSource0Kind string
+
+// GetApiInsightsById200JSONResponseBody_TurnSource defines parameters for GetApiInsightsById.
+type GetApiInsightsById200JSONResponseBody_TurnSource struct {
+	union json.RawMessage
+}
+
+// GetApiInsightsByIdReactions200JSONResponseBodyMembersActionKind defines parameters for GetApiInsightsByIdReactions.
+type GetApiInsightsByIdReactions200JSONResponseBodyMembersActionKind string
+
+// GetApiInsightsByIdReactions200JSONResponseBodyMembersReaction defines parameters for GetApiInsightsByIdReactions.
+type GetApiInsightsByIdReactions200JSONResponseBodyMembersReaction string
 
 // ListInstantEvalRunsParams defines parameters for ListInstantEvalRuns.
 type ListInstantEvalRunsParams struct {
@@ -124416,6 +124567,42 @@ func (t *GetApiInsights200JSONResponseBody_Replay_Parameters_AdditionalPropertie
 	return err
 }
 
+// AsGetApiInsights200JSONResponseBodyTurnSource0 returns the union data inside the GetApiInsights200JSONResponseBody_TurnSource as a GetApiInsights200JSONResponseBodyTurnSource0
+func (t GetApiInsights200JSONResponseBody_TurnSource) AsGetApiInsights200JSONResponseBodyTurnSource0() (GetApiInsights200JSONResponseBodyTurnSource0, error) {
+	var body GetApiInsights200JSONResponseBodyTurnSource0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiInsights200JSONResponseBodyTurnSource0 overwrites any union data inside the GetApiInsights200JSONResponseBody_TurnSource as the provided GetApiInsights200JSONResponseBodyTurnSource0
+func (t *GetApiInsights200JSONResponseBody_TurnSource) FromGetApiInsights200JSONResponseBodyTurnSource0(v GetApiInsights200JSONResponseBodyTurnSource0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiInsights200JSONResponseBodyTurnSource0 performs a merge with any union data inside the GetApiInsights200JSONResponseBody_TurnSource, using the provided GetApiInsights200JSONResponseBodyTurnSource0
+func (t *GetApiInsights200JSONResponseBody_TurnSource) MergeGetApiInsights200JSONResponseBodyTurnSource0(v GetApiInsights200JSONResponseBodyTurnSource0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiInsights200JSONResponseBody_TurnSource) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiInsights200JSONResponseBody_TurnSource) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsGetApiInsightsById200JSONResponseBodyReplayParameters0 returns the union data inside the GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties as a GetApiInsightsById200JSONResponseBodyReplayParameters0
 func (t GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties) AsGetApiInsightsById200JSONResponseBodyReplayParameters0() (GetApiInsightsById200JSONResponseBodyReplayParameters0, error) {
 	var body GetApiInsightsById200JSONResponseBodyReplayParameters0
@@ -124500,6 +124687,42 @@ func (t GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProper
 }
 
 func (t *GetApiInsightsById200JSONResponseBody_Replay_Parameters_AdditionalProperties) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGetApiInsightsById200JSONResponseBodyTurnSource0 returns the union data inside the GetApiInsightsById200JSONResponseBody_TurnSource as a GetApiInsightsById200JSONResponseBodyTurnSource0
+func (t GetApiInsightsById200JSONResponseBody_TurnSource) AsGetApiInsightsById200JSONResponseBodyTurnSource0() (GetApiInsightsById200JSONResponseBodyTurnSource0, error) {
+	var body GetApiInsightsById200JSONResponseBodyTurnSource0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiInsightsById200JSONResponseBodyTurnSource0 overwrites any union data inside the GetApiInsightsById200JSONResponseBody_TurnSource as the provided GetApiInsightsById200JSONResponseBodyTurnSource0
+func (t *GetApiInsightsById200JSONResponseBody_TurnSource) FromGetApiInsightsById200JSONResponseBodyTurnSource0(v GetApiInsightsById200JSONResponseBodyTurnSource0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiInsightsById200JSONResponseBodyTurnSource0 performs a merge with any union data inside the GetApiInsightsById200JSONResponseBody_TurnSource, using the provided GetApiInsightsById200JSONResponseBodyTurnSource0
+func (t *GetApiInsightsById200JSONResponseBody_TurnSource) MergeGetApiInsightsById200JSONResponseBodyTurnSource0(v GetApiInsightsById200JSONResponseBodyTurnSource0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiInsightsById200JSONResponseBody_TurnSource) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiInsightsById200JSONResponseBody_TurnSource) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -156183,6 +156406,9 @@ type ClientInterface interface {
 	// GetApiInsightsById request
 	GetApiInsightsById(ctx context.Context, insightId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetApiInsightsByIdReactions request
+	GetApiInsightsByIdReactions(ctx context.Context, insightId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListInstantEvalRuns request
 	ListInstantEvalRuns(ctx context.Context, params *ListInstantEvalRunsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -161323,6 +161549,18 @@ func (c *Client) GetApiInsights(ctx context.Context, reqEditors ...RequestEditor
 
 func (c *Client) GetApiInsightsById(ctx context.Context, insightId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetApiInsightsByIdRequest(c.Server, insightId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetApiInsightsByIdReactions(ctx context.Context, insightId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetApiInsightsByIdReactionsRequest(c.Server, insightId)
 	if err != nil {
 		return nil, err
 	}
@@ -176857,6 +177095,40 @@ func NewGetApiInsightsByIdRequest(server string, insightId string) (*http.Reques
 	return req, nil
 }
 
+// NewGetApiInsightsByIdReactionsRequest generates requests for GetApiInsightsByIdReactions
+func NewGetApiInsightsByIdReactionsRequest(server string, insightId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "insightId", insightId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/insights/%s/reactions", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListInstantEvalRunsRequest generates requests for ListInstantEvalRuns
 func NewListInstantEvalRunsRequest(server string, params *ListInstantEvalRunsParams) (*http.Request, error) {
 	var err error
@@ -187367,6 +187639,9 @@ type ClientWithResponsesInterface interface {
 
 	// GetApiInsightsByIdWithResponse request
 	GetApiInsightsByIdWithResponse(ctx context.Context, insightId string, reqEditors ...RequestEditorFn) (*GetApiInsightsByIdResponse, error)
+
+	// GetApiInsightsByIdReactionsWithResponse request
+	GetApiInsightsByIdReactionsWithResponse(ctx context.Context, insightId string, reqEditors ...RequestEditorFn) (*GetApiInsightsByIdReactionsResponse, error)
 
 	// ListInstantEvalRunsWithResponse request
 	ListInstantEvalRunsWithResponse(ctx context.Context, params *ListInstantEvalRunsParams, reqEditors ...RequestEditorFn) (*ListInstantEvalRunsResponse, error)
@@ -207805,7 +208080,8 @@ type GetApiInsightsResponse struct {
 			Label  string `json:"label"`
 			Prompt string `json:"prompt"`
 		} `json:"actions"`
-		ArchivedAt *int64 `json:"archivedAt"`
+		ArchivedAt *int64                                    `json:"archivedAt"`
+		Audience   GetApiInsights200JSONResponseBodyAudience `json:"audience"`
 		Board      *struct {
 			Id     string `json:"id"`
 			Name   string `json:"name"`
@@ -207843,10 +208119,11 @@ type GetApiInsightsResponse struct {
 			ConversationId string `json:"conversationId"`
 			MessageId      string `json:"messageId"`
 		} `json:"source"`
-		Title     string                                `json:"title"`
-		Tone      GetApiInsights200JSONResponseBodyTone `json:"tone"`
-		Topic     *string                               `json:"topic"`
-		ValidDays int                                   `json:"validDays"`
+		Title      string                                        `json:"title"`
+		Tone       GetApiInsights200JSONResponseBodyTone         `json:"tone"`
+		Topic      *string                                       `json:"topic"`
+		TurnSource *GetApiInsights200JSONResponseBody_TurnSource `json:"turnSource"`
+		ValidDays  int                                           `json:"validDays"`
 	}
 }
 
@@ -207883,7 +208160,8 @@ type GetApiInsightsByIdResponse struct {
 			Label  string `json:"label"`
 			Prompt string `json:"prompt"`
 		} `json:"actions"`
-		ArchivedAt *int64 `json:"archivedAt"`
+		ArchivedAt *int64                                        `json:"archivedAt"`
+		Audience   GetApiInsightsById200JSONResponseBodyAudience `json:"audience"`
 		Board      *struct {
 			Id     string `json:"id"`
 			Name   string `json:"name"`
@@ -207921,10 +208199,11 @@ type GetApiInsightsByIdResponse struct {
 			ConversationId string `json:"conversationId"`
 			MessageId      string `json:"messageId"`
 		} `json:"source"`
-		Title     string                                    `json:"title"`
-		Tone      GetApiInsightsById200JSONResponseBodyTone `json:"tone"`
-		Topic     *string                                   `json:"topic"`
-		ValidDays int                                       `json:"validDays"`
+		Title      string                                            `json:"title"`
+		Tone       GetApiInsightsById200JSONResponseBodyTone         `json:"tone"`
+		Topic      *string                                           `json:"topic"`
+		TurnSource *GetApiInsightsById200JSONResponseBody_TurnSource `json:"turnSource"`
+		ValidDays  int                                               `json:"validDays"`
 	}
 }
 
@@ -207946,6 +208225,48 @@ func (r GetApiInsightsByIdResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetApiInsightsByIdResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetApiInsightsByIdReactionsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		InsightId string `json:"insightId"`
+		Members   []struct {
+			ActedAt        *int64                                                           `json:"actedAt"`
+			ActionId       *string                                                          `json:"actionId"`
+			ActionKind     *GetApiInsightsByIdReactions200JSONResponseBodyMembersActionKind `json:"actionKind"`
+			OpenedAt       *int64                                                           `json:"openedAt"`
+			PostponedUntil *int64                                                           `json:"postponedUntil"`
+			ReactedAt      *int64                                                           `json:"reactedAt"`
+			Reaction       *GetApiInsightsByIdReactions200JSONResponseBodyMembersReaction   `json:"reaction"`
+			UserId         string                                                           `json:"userId"`
+		} `json:"members"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetApiInsightsByIdReactionsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetApiInsightsByIdReactionsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetApiInsightsByIdReactionsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -224543,6 +224864,15 @@ func (c *ClientWithResponses) GetApiInsightsByIdWithResponse(ctx context.Context
 		return nil, err
 	}
 	return ParseGetApiInsightsByIdResponse(rsp)
+}
+
+// GetApiInsightsByIdReactionsWithResponse request returning *GetApiInsightsByIdReactionsResponse
+func (c *ClientWithResponses) GetApiInsightsByIdReactionsWithResponse(ctx context.Context, insightId string, reqEditors ...RequestEditorFn) (*GetApiInsightsByIdReactionsResponse, error) {
+	rsp, err := c.GetApiInsightsByIdReactions(ctx, insightId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetApiInsightsByIdReactionsResponse(rsp)
 }
 
 // ListInstantEvalRunsWithResponse request returning *ListInstantEvalRunsResponse
@@ -249112,7 +249442,8 @@ func ParseGetApiInsightsResponse(rsp *http.Response) (*GetApiInsightsResponse, e
 				Label  string `json:"label"`
 				Prompt string `json:"prompt"`
 			} `json:"actions"`
-			ArchivedAt *int64 `json:"archivedAt"`
+			ArchivedAt *int64                                    `json:"archivedAt"`
+			Audience   GetApiInsights200JSONResponseBodyAudience `json:"audience"`
 			Board      *struct {
 				Id     string `json:"id"`
 				Name   string `json:"name"`
@@ -249150,10 +249481,11 @@ func ParseGetApiInsightsResponse(rsp *http.Response) (*GetApiInsightsResponse, e
 				ConversationId string `json:"conversationId"`
 				MessageId      string `json:"messageId"`
 			} `json:"source"`
-			Title     string                                `json:"title"`
-			Tone      GetApiInsights200JSONResponseBodyTone `json:"tone"`
-			Topic     *string                               `json:"topic"`
-			ValidDays int                                   `json:"validDays"`
+			Title      string                                        `json:"title"`
+			Tone       GetApiInsights200JSONResponseBodyTone         `json:"tone"`
+			Topic      *string                                       `json:"topic"`
+			TurnSource *GetApiInsights200JSONResponseBody_TurnSource `json:"turnSource"`
+			ValidDays  int                                           `json:"validDays"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -249186,7 +249518,8 @@ func ParseGetApiInsightsByIdResponse(rsp *http.Response) (*GetApiInsightsByIdRes
 				Label  string `json:"label"`
 				Prompt string `json:"prompt"`
 			} `json:"actions"`
-			ArchivedAt *int64 `json:"archivedAt"`
+			ArchivedAt *int64                                        `json:"archivedAt"`
+			Audience   GetApiInsightsById200JSONResponseBodyAudience `json:"audience"`
 			Board      *struct {
 				Id     string `json:"id"`
 				Name   string `json:"name"`
@@ -249224,10 +249557,49 @@ func ParseGetApiInsightsByIdResponse(rsp *http.Response) (*GetApiInsightsByIdRes
 				ConversationId string `json:"conversationId"`
 				MessageId      string `json:"messageId"`
 			} `json:"source"`
-			Title     string                                    `json:"title"`
-			Tone      GetApiInsightsById200JSONResponseBodyTone `json:"tone"`
-			Topic     *string                                   `json:"topic"`
-			ValidDays int                                       `json:"validDays"`
+			Title      string                                            `json:"title"`
+			Tone       GetApiInsightsById200JSONResponseBodyTone         `json:"tone"`
+			Topic      *string                                           `json:"topic"`
+			TurnSource *GetApiInsightsById200JSONResponseBody_TurnSource `json:"turnSource"`
+			ValidDays  int                                               `json:"validDays"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetApiInsightsByIdReactionsResponse parses an HTTP response from a GetApiInsightsByIdReactionsWithResponse call
+func ParseGetApiInsightsByIdReactionsResponse(rsp *http.Response) (*GetApiInsightsByIdReactionsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetApiInsightsByIdReactionsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			InsightId string `json:"insightId"`
+			Members   []struct {
+				ActedAt        *int64                                                           `json:"actedAt"`
+				ActionId       *string                                                          `json:"actionId"`
+				ActionKind     *GetApiInsightsByIdReactions200JSONResponseBodyMembersActionKind `json:"actionKind"`
+				OpenedAt       *int64                                                           `json:"openedAt"`
+				PostponedUntil *int64                                                           `json:"postponedUntil"`
+				ReactedAt      *int64                                                           `json:"reactedAt"`
+				Reaction       *GetApiInsightsByIdReactions200JSONResponseBodyMembersReaction   `json:"reaction"`
+				UserId         string                                                           `json:"userId"`
+			} `json:"members"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
