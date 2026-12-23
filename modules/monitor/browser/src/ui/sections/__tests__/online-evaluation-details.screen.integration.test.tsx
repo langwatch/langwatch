@@ -954,7 +954,26 @@ describe("given an evaluation's latest results", () => {
     expect(screen.getByText("Nothing to judge")).toBeInTheDocument();
   });
 
-  /** @scenario "A window without results lists none, and a failed latest read offers a retry" */
+  /** @scenario "A window where everything was skipped lists the skipped results" */
+  it("lists the skipped results under an all-skipped window, and nothing where nothing ran", () => {
+    state.results = versionedResults({
+      metric: null,
+      totals: totals({ skipped: 4 }),
+      series: [],
+      versions: [],
+    });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    expect(screen.getByText("All 4 traces skipped")).toBeInTheDocument();
+    expect(screen.getByText("Latest results")).toBeInTheDocument();
+    cleanup();
+
+    state.results = versionedResults({ metric: null, totals: totals(), series: [], versions: [] });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    expect(screen.getByText("Nothing judged in this window")).toBeInTheDocument();
+    expect(screen.queryByText("Latest results")).toBeNull();
+  });
+
+  /** @scenario "A latest read that lists nothing says so, and one that failed offers a retry" */
   it("says nothing was judged, and offers a retry when the read failed with the rest still shown", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());

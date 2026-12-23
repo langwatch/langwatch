@@ -8,11 +8,11 @@ import { describe, expect, it } from "vitest";
 import {
   labelStripOf,
   modelNameOf,
-  resultLinesOf,
   topicsResultOf,
   trendOf,
   trendPointsOf,
 } from "../online-evaluation-list-row.ts";
+import { resultWords } from "../online-evaluation-results-words.ts";
 import { reasonTextOf, skipReasonWordsOf } from "../online-evaluation-skip-words.ts";
 
 describe("skipReasonWordsOf", () => {
@@ -75,18 +75,17 @@ describe("labelStripOf", () => {
   });
 });
 
-describe("resultLinesOf", () => {
-  it("leads with the first clause and puts the rest under it", () => {
-    expect(resultLinesOf({ text: "94% pass, 841 of 14,020 failed", runs: 14_020 })).toEqual({
+describe("resultWords", () => {
+  it("reads its two lines as one, and keeps a comma that is in a line", () => {
+    expect(resultWords({ headline: "94% pass", detail: "841 of 14,020 failed" })).toEqual({
+      text: "94% pass, 841 of 14,020 failed",
       headline: "94% pass",
       detail: "841 of 14,020 failed",
     });
-  });
-
-  it("puts how many it judged under a result that says it all in one clause", () => {
-    expect(resultLinesOf({ text: "resolved 79%", runs: 10_000 })).toEqual({
-      headline: "resolved 79%",
-      detail: "10,000 judged",
+    expect(resultWords({ headline: "late, but refunded 79%" })).toEqual({
+      text: "late, but refunded 79%",
+      headline: "late, but refunded 79%",
+      detail: null,
     });
   });
 });

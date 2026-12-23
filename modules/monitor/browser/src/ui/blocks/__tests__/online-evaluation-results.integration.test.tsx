@@ -135,6 +135,26 @@ describe("OnlineEvaluationResultsBody pass rate bars", () => {
     expect(bars[2]).toHaveStyle({ background: "var(--chakra-colors-green-solid)" });
     expect(screen.getByText("per hour, click a bar to open those traces")).toBeInTheDocument();
   });
+
+  /** @scenario "A window where everything failed still draws a bar" */
+  it("keeps a bar for 0%, and none for an hour that judged nothing", () => {
+    const base = resultsOf({ overrides: {} });
+    const nothing = totals({ runs: 0, passed: 0, passCount: 0, passRate: null });
+    const results: OnlineEvaluationResults = {
+      ...base,
+      series: [
+        { ...totals({ passed: 0, passRate: 0 }), start: DAY_ONE },
+        { ...nothing, start: DAY_ONE + HOUR_MS },
+      ],
+    };
+    renderBody({ results, drillsDown: true });
+
+    const bars = within(screen.getByTestId("results-chart")).getAllByTestId("daily-bar");
+    expect(bars[0]).not.toHaveAttribute("data-empty");
+    expect(bars[0]).toHaveAttribute("title", expect.stringMatching(/: 0%$/));
+    expect(bars[0]).toHaveStyle({ background: "var(--chakra-colors-orange-solid)" });
+    expect(bars[1]).toHaveAttribute("data-empty", "true");
+  });
 });
 
 describe("OnlineEvaluationResultsBody traces behind the results", () => {

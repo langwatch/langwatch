@@ -150,18 +150,11 @@ const MESSAGE_COLUMN = `multiIf(
           CAST(NULL AS Nullable(String))
         ) AS Message`;
 
-/** What a listed result says: its error text when it errored, its details otherwise. */
-const RESULT_TEXT_COLUMN = `if(${RUNS}.Status = 'error', ${RUNS}.Error, ${RUNS}.Details) AS Message`;
-
-/** The columns a read adds past the counted ones: none, why it failed, or a listed result's. */
-type RunExtras = "none" | "message" | "result";
+/** The columns a read adds past the counted ones: none, or why a run failed. */
+type RunExtras = "none" | "message";
 const RUN_EXTRAS: Record<RunExtras, readonly { name: string; column: string }[]> = {
   none: [],
   message: [{ name: "Message", column: MESSAGE_COLUMN }],
-  result: [
-    { name: "TraceId", column: `${RUNS}.TraceId AS TraceId` },
-    { name: "Message", column: RESULT_TEXT_COLUMN },
-  ],
 };
 
 /**
@@ -184,22 +177,48 @@ const failureReasonsSql = (late: string): string => `
   LIMIT {limit:UInt32} BY Status
 `;
 
-/** The counted results, newest first, up to the limit. */
+/** The counted results, newest first, up to the limit, without the text each one carries. */
 const latestResultsSql = (late: string): string => `
   SELECT
     EvaluationId,
-    TraceId,
     ConversationId,
     toUnixTimestamp64Milli(ScheduledAt) AS ScheduledAtMs,
     Status,
     Passed,
     Score,
-    Label,
-    Message
-  FROM (${countedRunsSql(late, "result")})
+    Label
+  FROM (${countedRunsSql(late)})
   WHERE Counted AND Status IN ('processed', 'error', 'skipped')
   ORDER BY ScheduledAt DESC, EvaluationId DESC
   LIMIT {limit:UInt32}
+`;
+
+/**
+ * The trace and text of the listed results alone, each at its latest revision: error text for
+ * an error, details otherwise. Heavy columns never pass through the window's own dedup.
+ */
+// ID_BOUND_SKIP: at most 50 ids on the sorting key, inside the caller's own ScheduledAt window.
+const LATEST_RESULT_TEXTS_SQL = `
+  SELECT
+    EvaluationId,
+    TraceId,
+    if(Status = 'error', Error, Details) AS Message
+  FROM ${TABLE_NAME}
+  WHERE TenantId = {tenantId:String}
+    AND EvaluatorId = {monitorId:String}
+    AND EvaluationId IN {evaluationIds:Array(String)}
+    AND ScheduledAt >= {start:DateTime64(3)}
+    AND ScheduledAt < {end:DateTime64(3)}
+    AND (EvaluationId, UpdatedAt) IN (
+      SELECT EvaluationId, max(UpdatedAt)
+      FROM ${TABLE_NAME}
+      WHERE TenantId = {tenantId:String}
+        AND EvaluatorId = {monitorId:String}
+        AND EvaluationId IN {evaluationIds:Array(String)}
+        AND ScheduledAt >= {start:DateTime64(3)}
+        AND ScheduledAt < {end:DateTime64(3)}
+      GROUP BY EvaluationId
+    )
 `;
 
 const bucketsSql = ({
@@ -413,13 +432,17 @@ const topicCountsSql = ({ late, withOutcome }: { late: string; withOutcome: bool
 
 type ClickHouseLatestResultRow = {
   EvaluationId: string;
-  TraceId: string | null;
   ConversationId: string | null;
   ScheduledAtMs: number | string;
   Status: StoredLatestResult["status"];
   Passed: number | boolean | null;
   Score: number | null;
   Label: string | null;
+};
+
+type ClickHouseLatestResultText = {
+  EvaluationId: string;
+  TraceId: string | null;
   Message: string | null;
 };
 
@@ -730,17 +753,43 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
         limit: input.limit,
       },
     });
+    const texts = await this.latestResultTexts({
+      input,
+      evaluationIds: rows.map((row) => row.EvaluationId),
+    });
     return rows.map((row) => ({
       evaluationId: row.EvaluationId,
-      traceId: row.TraceId ?? "",
+      traceId: texts.get(row.EvaluationId)?.TraceId ?? "",
       conversationId: row.ConversationId || null,
       scheduledAt: Number(row.ScheduledAtMs),
       status: row.Status,
       passed: row.Passed === null ? null : Boolean(Number(row.Passed)),
       score: row.Score === null ? null : Number(row.Score),
       label: row.Label,
-      text: row.Message,
+      text: texts.get(row.EvaluationId)?.Message ?? null,
     }));
+  }
+
+  private async latestResultTexts({
+    input,
+    evaluationIds,
+  }: {
+    input: OnlineEvaluationLatestResultQuery;
+    evaluationIds: string[];
+  }): Promise<Map<string, ClickHouseLatestResultText>> {
+    if (evaluationIds.length === 0) return new Map();
+    const rows = await this.read<ClickHouseLatestResultText>({
+      tenantId: input.tenantId,
+      monitorCount: 1,
+      query: LATEST_RESULT_TEXTS_SQL,
+      params: {
+        monitorId: input.monitorId,
+        evaluationIds,
+        start: clickHouseMomentOf(input.startMs),
+        end: clickHouseMomentOf(input.endMs),
+      },
+    });
+    return new Map(rows.map((row) => [row.EvaluationId, row]));
   }
 
   private topicWindowParams(input: OnlineEvaluationTopicWindow): Record<string, unknown> {

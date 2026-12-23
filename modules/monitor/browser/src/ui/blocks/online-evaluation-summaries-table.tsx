@@ -25,7 +25,6 @@ import { autoPausedWordsOf } from "../../model/auto-paused-words.ts";
 import {
   idleWordsOf,
   judgedWordsOf,
-  resultLinesOf,
   rowResultOf,
   trendOf,
   trendPointsOf,
@@ -40,6 +39,7 @@ import {
   engineBadgeOf,
   evaluationModelsOf,
   matchReadingOf,
+  resultsLevelOf,
   type OnlineEvaluationSummaryRow,
   type WeekResult,
 } from "../../model/online-evaluation-results-words.ts";
@@ -93,13 +93,13 @@ function ranThisWeek({ summary }: OnlineEvaluationSummaryRow): boolean {
 /** The week as the row reads it: topics for topic clustering, each label's share for labels. */
 function weekResultOf(row: OnlineEvaluationSummaryRow): WeekResult {
   const summary = row.summary;
-  const idle = { text: idleWordsOf(row), bar: [], waiting: true };
+  const idle = { ...idleWordsOf(row), bar: [], waiting: true };
   if (!summary) return idle;
   const result = rowResultOf({
     metric: summary.metric,
     totals: summary.totals,
     matches: matchReadingOf(row.evaluator),
-    level: row.level,
+    level: resultsLevelOf({ level: row.level, query: row.query }),
     isTopics: isTopicClusteringEvaluator(row.evaluator),
   });
   return result.waiting ? idle : result;
@@ -156,13 +156,12 @@ function WeekCell({
     : null;
   const result = weekResultOf(row);
   const runs = summary?.totals.runs ?? 0;
-  const lines = resultLinesOf({ text: result.text, runs });
   return (
     <VStack align="start" gap={1} minWidth={0}>
       <WeekTrend
         graph={result.waiting ? null : <WeekGraph row={row} result={result} />}
-        headline={lines.headline}
-        detail={lines.detail}
+        headline={result.headline}
+        detail={result.detail ?? judgedWordsOf(runs)}
         waiting={result.waiting}
         title={`${result.text}. ${judgedWordsOf(runs)} in the last 7 days.`}
         testId={`monitor-result-${row.id}`}
@@ -200,7 +199,7 @@ function CreatedCell({ row, timeZone }: { row: OnlineEvaluationSummaryRow; timeZ
   );
 }
 
-/** When it last ran. */
+/** When it last ran; a read that failed does not say it ran no more this week. */
 function LastRunCell({
   row,
   now,
@@ -220,7 +219,7 @@ function LastRunCell({
       whiteSpace="nowrap"
       data-testid={`monitor-last-run-${row.id}`}
     >
-      {ago ?? "Not this week"}
+      {ago ?? (summariesState === "failed" ? "Unavailable" : "Not this week")}
     </Text>
   );
 }

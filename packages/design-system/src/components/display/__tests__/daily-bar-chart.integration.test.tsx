@@ -70,6 +70,29 @@ describe("DailyBarChart", () => {
     expect(bars[2]).toHaveAttribute("data-empty", "true");
   });
 
+  /** @scenario "A rate of 0 draws a sliver, a day without a rate draws nothing" */
+  it("keeps a bar for a 0 that is a result, and it can be opened", () => {
+    const onBarClick = vi.fn();
+    renderWithDesignSystem(
+      <DailyBarChart
+        bars={[
+          { value: 0, title: "10:00: 0%", color: "orange.solid", isResult: true },
+          { value: 0, title: "11:00: nothing judged" },
+        ]}
+        axis={["10:00", "11:00"]}
+        summary="Pass rate per hour"
+        max={1}
+        onBarClick={onBarClick}
+      />,
+    );
+    const bars = screen.getAllByTestId("daily-bar");
+    expect(Number(bars[0]?.getAttribute("data-share"))).toBeGreaterThan(0);
+    expect(bars[0]).not.toHaveAttribute("data-empty");
+    expect(bars[1]).toHaveAttribute("data-empty", "true");
+    fireEvent.click(screen.getByRole("button", { name: "10:00: 0%" }));
+    expect(onBarClick).toHaveBeenCalledWith({ index: 0 });
+  });
+
   /** @scenario "A marked bar shows its mark and a clickable bar opens what it counts" */
   it("marks a bar and opens the clicked one", () => {
     const onBarClick = vi.fn();

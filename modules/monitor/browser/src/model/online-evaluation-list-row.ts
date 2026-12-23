@@ -16,6 +16,7 @@ import {
   formatCount,
   formatPercent,
   resultOf,
+  resultWords,
   type MatchReading,
   type ResultMetric,
   type WeekResult,
@@ -47,7 +48,10 @@ export function topicsResultOf(labels: Labels): WeekResult | null {
   const more = labels.some((entry) => entry.grouped);
   const topics = `${more ? "Over " : ""}${formatCount(named.length)} ${named.length === 1 && !more ? "topic" : "topics"}`;
   return {
-    text: `${topics}, largest ${leading.label} (${formatPercent(leading.share)})`,
+    ...resultWords({
+      headline: topics,
+      detail: `largest ${leading.label} (${formatPercent(leading.share)})`,
+    }),
     bar: labelStripOf(labels),
     waiting: false,
   };
@@ -88,9 +92,12 @@ export function idleWordsOf({
 }: {
   enabled: boolean;
   autoPausedReason: string | null;
-}): string {
-  if (enabled) return "Waiting for traces";
-  return `${autoPausedReason ? "Paused" : "Off"}, no results in the last 7 days`;
+}): Pick<WeekResult, "text" | "headline" | "detail"> {
+  if (enabled) return resultWords({ headline: "Waiting for traces" });
+  return resultWords({
+    headline: autoPausedReason ? "Paused" : "Off",
+    detail: "no results in the last 7 days",
+  });
 }
 
 /** A row's result: its topics for topic clustering, each label's share for any other labels. */
@@ -116,18 +123,6 @@ export function rowResultOf({
     return { ...result, bar: labelStripOf(totals.labels) };
   }
   return result;
-}
-
-/**
- * The two lines a row reads: the result's first clause ("94% pass"), then the rest of it
- * ("841 of 14,020 failed"), or how many it judged when the first clause says it all.
- */
-export function resultLinesOf({ text, runs }: { text: string; runs: number }): {
-  headline: string;
-  detail: string;
-} {
-  const [headline = text, ...rest] = text.split(", ");
-  return { headline, detail: rest.length > 0 ? rest.join(", ") : judgedWordsOf(runs) };
 }
 
 export type Trend = "up" | "down" | "neutral";

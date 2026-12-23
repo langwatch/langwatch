@@ -1,7 +1,7 @@
 /**
  * One bar per day (or any period), as tall as its share of the busiest or of `max`, over axis
- * labels. An empty day draws no bar, a small one a sliver; a bar may carry a colour, a mark and a
- * click. Spec: specs/daily-bar-chart.feature.
+ * labels. An empty day draws no bar, a small one a sliver, and so does a 0 that is a result; a bar
+ * may carry a colour, a mark and a click. Spec: specs/daily-bar-chart.feature.
  */
 import { Box, HStack, Text, VStack, VisuallyHidden } from "@chakra-ui/react";
 
@@ -13,6 +13,8 @@ export interface DailyBar {
   color?: string;
   /** A short name marked at this bar's left edge with a dashed line, such as "v8". */
   marker?: string;
+  /** True for a rate or a score, where 0 is an answer: it draws a sliver, not an empty day. */
+  isResult?: boolean;
 }
 
 export interface DailyBarChartProps {
@@ -90,7 +92,9 @@ export function DailyBarChart({
         borderColor="border"
       >
         {bars.map((bar, index) => {
-          const share = shares[index] ?? 0;
+          const share = bar.isResult
+            ? Math.max(SMALLEST_VISIBLE_SHARE, shares[index] ?? 0)
+            : (shares[index] ?? 0);
           return (
             <Box
               // A day's position is its identity: one bar per day.

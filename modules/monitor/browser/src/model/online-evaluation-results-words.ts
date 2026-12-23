@@ -33,6 +33,8 @@ export type OnlineEvaluationSummaryRow = {
   name: string;
   checkType: string;
   level: string;
+  /** The stored query, which says what a batch judges; absent when it has none. */
+  query?: string | null | undefined;
   enabled: boolean;
   autoPausedReason: string | null;
   executionMode: string;
@@ -251,12 +253,28 @@ export type ResultMetric = "pass_rate" | "score" | "label" | null;
 export type ResultBarPart = { ratio: number; color: string };
 
 export type WeekResult = {
+  /** The whole result in one line, as the By version table and hover read it. */
   text: string;
+  /** Its first line in the list; the whole text when it has no detail of its own. */
+  headline: string;
+  /** Its second line in the list; null reads the judged count there. */
+  detail: string | null;
   /** Empty when the result has no bar: nothing judged yet, or a score off a 0 to 1 scale. */
   bar: ResultBarPart[];
   /** True while the evaluation has judged nothing in the window. */
   waiting: boolean;
 };
+
+/** The result in its two lines and in one, so a label with a comma is never cut at it. */
+export function resultWords({
+  headline,
+  detail = null,
+}: {
+  headline: string;
+  detail?: string | null;
+}): Pick<WeekResult, "text" | "headline" | "detail"> {
+  return { text: detail === null ? headline : `${headline}, ${detail}`, headline, detail };
+}
 
 /** Labels have no verdict, so one neutral colour; red is kept for answers marked as failing. */
 const NEUTRAL = "fg.subtle";
@@ -286,7 +304,7 @@ function scoreOrLabelOf({
   if (metric === "score" && totals.meanScore !== null) {
     const inRange = totals.meanScore >= 0 && totals.meanScore <= 1;
     return {
-      text: `Mean score ${formatScore(totals.meanScore)}`,
+      ...resultWords({ headline: `Mean score ${formatScore(totals.meanScore)}` }),
       bar: inRange ? [{ ratio: totals.meanScore, color: "blue.solid" }] : [],
       waiting: false,
     };
@@ -294,22 +312,34 @@ function scoreOrLabelOf({
   const leading = totals.labels[0];
   if (metric === "label" && leading) {
     return {
-      text: `${leading.grouped ? "Other labels" : leading.label} ${percent(leading.share)}`,
+      ...resultWords({
+        headline: `${leading.grouped ? "Other labels" : leading.label} ${percent(leading.share)}`,
+      }),
       bar: [{ ratio: leading.share, color: NEUTRAL }],
       waiting: false,
     };
   }
   if (totals.errors > 0) {
     return {
-      text: `${judgedCountOf({ value: totals.errors, level })} failed with an error`,
+      ...resultWords({
+        headline: `${judgedCountOf({ value: totals.errors, level })} failed with an error`,
+      }),
       bar: [],
       waiting: false,
     };
   }
-  if (totals.skipped > 0) {
-    return { text: allSkippedWordsOf({ skipped: totals.skipped, level }), bar: [], waiting: false };
+  if (totals.runs > 0) {
+    // An evaluator that returns only details judged them, without anything to sum up.
+    return { ...resultWords({ headline: "No verdict or score" }), bar: [], waiting: false };
   }
-  return { text: "Waiting for traces", bar: [], waiting: true };
+  if (totals.skipped > 0) {
+    return {
+      ...resultWords({ headline: allSkippedWordsOf({ skipped: totals.skipped, level }) }),
+      bar: [],
+      waiting: false,
+    };
+  }
+  return { ...resultWords({ headline: "Waiting for traces" }), bar: [], waiting: true };
 }
 
 /**
@@ -332,7 +362,7 @@ export function resultOf({
   if (metric === "pass_rate" && reading) {
     const matched = totals.matched;
     return {
-      text: `${count(matched)} matched of ${count(totals.passCount)}`,
+      ...resultWords({ headline: `${count(matched)} matched of ${count(totals.passCount)}` }),
       bar: [
         {
           ratio: matched / totals.passCount,
@@ -345,7 +375,10 @@ export function resultOf({
   if (metric === "pass_rate" && totals.passRate !== null && totals.passCount > 0) {
     const failed = totals.passCount - totals.passed;
     return {
-      text: `${percent(totals.passRate)} pass, ${count(failed)} of ${count(totals.passCount)} failed`,
+      ...resultWords({
+        headline: `${percent(totals.passRate)} pass`,
+        detail: `${count(failed)} of ${count(totals.passCount)} failed`,
+      }),
       bar: [
         { ratio: totals.passed / totals.passCount, color: "green.solid" },
         { ratio: failed / totals.passCount, color: "red.solid" },

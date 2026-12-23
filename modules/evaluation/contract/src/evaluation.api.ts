@@ -145,6 +145,7 @@ export interface EvaluationApi {
   /** One online evaluation's newest results in a window, newest first (ADR-245). */
   listOnlineEvaluationLatestResults(
     input: OnlineEvaluationLatestResultsInput,
+    by: Readonly<{ id: string }>,
   ): Promise<OnlineEvaluationLatestResults>;
   /** A batch-level online evaluation's windows, newest first, with N of M judged (ADR-261). */
   listOnlineEvaluationBatches(

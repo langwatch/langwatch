@@ -28,6 +28,13 @@ Feature: Daily bar chart
     And each bar carries its own colour
 
   @integration
+  Scenario: A rate of 0 draws a sliver, a day without a rate draws nothing
+    Given bars for a rate of 0% and for a day with no rate, drawn against a top of 1
+    When the chart is drawn
+    Then the 0% bar keeps a visible sliver in its own colour
+    And the day with no rate draws no bar
+
+  @integration
   Scenario: A marked bar shows its mark and a clickable bar opens what it counts
     Given a chart whose second bar is marked "v8" and whose bars open on click
     When the viewer clicks the second bar

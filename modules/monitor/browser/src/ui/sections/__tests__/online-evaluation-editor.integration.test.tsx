@@ -158,6 +158,8 @@ const store = vi.hoisted(() => ({
     | undefined,
   turnOnRefusal: undefined as unknown,
   invalidated: [] as string[],
+  listReads: [] as { filters: unknown }[],
+  listReadFails: false,
 }));
 
 /** The selections between SELECT and FROM. */
@@ -305,6 +307,12 @@ function dataPrivacyFixture() {
   );
 }
 
+/** The list's cache read again after a save, which can fail. */
+async function readListAgain(_input: unknown, filters: unknown): Promise<void> {
+  store.listReads.push({ filters });
+  if (store.listReadFails) throw new Error("offline");
+}
+
 vi.mock("../../../behavior/monitor-api.ts", () => {
   const invalidate = { invalidate: () => Promise.resolve() };
   const mutation = (procedure: string, answer: (input: Record<string, unknown>) => unknown) => ({
@@ -336,7 +344,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
     monitorApi: createApiFixture<MonitorApiMap & { useUtils: unknown }>(
       {
         useUtils: (() => ({
-          monitors: { getAllForProject: invalidate, getById: invalidate },
+          monitors: {
+            getAllForProject: { invalidate: readListAgain },
+            getById: invalidate,
+          },
           evaluators: { listVersions: invalidate },
           dataPrivacy: Object.fromEntries(
             ["getPiiRedactionLevel", "getSnapshot", "getOrganizationSnapshot"].map((read) => [
@@ -576,6 +587,8 @@ beforeEach(() => {
   store.piiUnavailable = undefined;
   store.turnOnRefusal = undefined;
   store.invalidated = [];
+  store.listReads = [];
+  store.listReadFails = false;
 });
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
@@ -772,6 +785,29 @@ describe("given a new online evaluation", () => {
     expect(screen.getByTestId("no-decision-models")).toHaveTextContent(
       "This project has no decision model yet",
     );
+  });
+
+  /** @scenario "The judge editor never shows a saved model it does not offer by its raw id" */
+  it("keeps a saved model that is no longer offered selectable when nothing else is offered", () => {
+    store.decision = { kind: "ready", own: [], hosted: false };
+    store.saved = {
+      kind: "found",
+      monitor: savedMonitor({
+        evaluator: {
+          ...SAVED_JUDGE,
+          config: {
+            evaluatorType: "langevals/llm_boolean",
+            settings: { model: "typesafe/decisions:jev-1.14.0", prompt: "Is {{output}} polite?" },
+          },
+        },
+      }),
+    };
+    renderEdit();
+
+    expect(screen.queryByTestId("no-decision-models")).not.toBeInTheDocument();
+    const select = screen.getByLabelText("Decision model") as HTMLSelectElement;
+    expect(select.value).toBe("typesafe/decisions:jev-1.14.0");
+    expect(select.selectedOptions[0]?.textContent).toBe("Model no longer offered");
   });
 
   /** @scenario "The decision models that fail to load can be retried" */
@@ -1238,6 +1274,29 @@ describe("given Save on a new evaluation", () => {
     });
     expect(host.successes).toEqual([{ title: "Online evaluation saved" }]);
     expect(host.navigations).toEqual(["/web-app/online-evaluations"]);
+  });
+
+  /** @scenario "The list opens with the evaluation just saved" */
+  it.each([
+    ["is read again", false],
+    ["cannot be read", true],
+  ])("opens the list after the save when it %s", async (_case, fails) => {
+    store.listReadFails = fails;
+    const { host } = renderNew();
+    const readsAtOpen: number[] = [];
+    const navigate = host.navigate.bind(host);
+    host.navigate = (href) => {
+      readsAtOpen.push(store.listReads.length);
+      navigate(href);
+    };
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+
+    await waitFor(() => expect(host.navigations).toEqual(["/web-app/online-evaluations"]));
+    expect(readsAtOpen).toEqual([1]);
+    expect(store.listReads).toEqual([{ filters: { refetchType: "all" } }]);
+    expect(host.failures).toEqual([]);
   });
 
   /** @scenario "The Sample slider sets the share of matches judged" */

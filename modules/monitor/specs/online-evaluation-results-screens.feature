@@ -137,6 +137,25 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then it reads "1 conversation failed with an error"
 
     @integration
+    Scenario: A batch over conversations counts conversations in the list too
+      Given a batch evaluation that judges conversations and skipped all 12 this week
+      When the viewer opens the online evaluations list
+      Then its last seven days read "All 12 conversations skipped", as its Results tab does
+
+    @integration
+    Scenario: A label with a comma stays whole in the list
+      Given an evaluation whose leading label this week is "late, but refunded"
+      When the viewer opens the online evaluations list
+      Then the whole label and its share are on the first line, over how many it judged
+
+    @unit
+    Scenario: Traces judged without a verdict are not read as skipped or waiting
+      Given an evaluation that judged traces this week without a verdict, a score or a label
+      And that skipped others
+      When its week is read
+      Then it reads "No verdict or score", not skipped or waiting for traces
+
+    @integration
     Scenario: A capped evaluation reads as capped until tomorrow
       Given an evaluation that reached its daily cap and runs again at midnight
       When the viewer opens the online evaluations list
@@ -230,6 +249,7 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens the online evaluations list
       Then every evaluation still shows as a row
       And its last seven days read "Results unavailable"
+      And Last ran reads "Unavailable", not that it did not run this week
 
     @integration
     Scenario: The list offers a retry when the seven-day results cannot be read
@@ -283,6 +303,13 @@ Feature: The online evaluations list and an evaluation's Results tab
       And the chart says a click on a bar opens those traces
 
     @integration
+    Scenario: A window where everything failed still draws a bar
+      Given an hour whose pass rate read 0% and an hour that judged nothing
+      When the viewer opens its Results tab
+      Then the 0% hour draws a sliver of a bar that opens its traces
+      And the hour that judged nothing draws no bar
+
+    @integration
     Scenario: A click on a bar opens the traces of that window
       Given a window charted by hour
       When the viewer clicks the second bar
@@ -315,8 +342,15 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then they read "billing", "0.82" and "Skipped" with "Nothing to judge" under it
 
     @integration
-    Scenario: A window without results lists none, and a failed latest read offers a retry
-      Given a window whose latest results read none
+    Scenario: A window where everything was skipped lists the skipped results
+      Given a window where 4 traces were skipped and nothing was judged
+      When the viewer opens its Results tab
+      Then it says all 4 traces were skipped, with the latest results under it
+      And a window where nothing ran says so once, without a latest results list
+
+    @integration
+    Scenario: A latest read that lists nothing says so, and one that failed offers a retry
+      Given a window with results whose traces were all removed
       Then the Latest results list says nothing was judged in this window
       And when the latest results cannot be read the list says so and offers a retry, the rest of the tab still shown
 

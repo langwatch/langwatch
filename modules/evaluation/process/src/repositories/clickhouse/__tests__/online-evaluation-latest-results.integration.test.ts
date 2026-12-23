@@ -164,7 +164,11 @@ function listLatestResults({
       },
     }),
     traces: createApiFixture<TraceApi>({
-      resolveViewerProtections: async () => ({ canSeeCosts: true }),
+      resolveViewerProtections: async () => ({
+        canSeeCosts: true,
+        canSeeCapturedInput: true,
+        canSeeCapturedOutput: true,
+      }),
       findTraceHeadlines: async () => [],
     }),
     editorFlag: EvaluationEditorFlagService.create({
@@ -172,13 +176,16 @@ function listLatestResults({
       projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization_1" }),
     }),
   });
-  return service.listLatestResults({
-    projectId: tenantId,
-    monitorId,
-    start: nowMs - 2 * DAY_MS,
-    end: nowMs + 60_000,
-    limit: 10,
-  });
+  return service.listLatestResults(
+    {
+      projectId: tenantId,
+      monitorId,
+      start: nowMs - 2 * DAY_MS,
+      end: nowMs + 60_000,
+      limit: 10,
+    },
+    { id: "user_1" },
+  );
 }
 
 describe.skipIf(!clickHouseUrl)("online evaluation latest results on ClickHouse", () => {

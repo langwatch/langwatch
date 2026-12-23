@@ -91,6 +91,7 @@ async function serviceOver({
   monitors,
   editorOn = true,
   canSeeCosts = true,
+  canSeeContent = true,
   headlines = [],
 }: {
   runs: EvaluationRunData[];
@@ -100,6 +101,7 @@ async function serviceOver({
   /** "unreadable": the flag lookup itself fails. */
   editorOn?: boolean | "unreadable";
   canSeeCosts?: boolean;
+  canSeeContent?: boolean;
 }) {
   const repositories = MemoryEvaluationRepositories.create();
   for (const data of runs) await repositories.runs.upsert({ tenantId: PROJECT, data });
@@ -117,7 +119,11 @@ async function serviceOver({
       },
     }),
     traces: createApiFixture<TraceApi>({
-      resolveViewerProtections: async () => ({ canSeeCosts }),
+      resolveViewerProtections: async () => ({
+        canSeeCosts,
+        canSeeCapturedInput: canSeeContent,
+        canSeeCapturedOutput: canSeeContent,
+      }),
       findTraceHeadlines: async (request) => {
         headlineRequests.push(request);
         return headlines.filter((headline) => request.traceIds.includes(headline.traceId));
@@ -138,7 +144,7 @@ async function serviceOver({
     listSummaries: (input: OnlineEvaluationSummariesInput) => service.listSummaries(input, VIEWER),
     getResults: (input: OnlineEvaluationResultsInput) => service.getResults(input, VIEWER),
     listLatestResults: (input: Omit<OnlineEvaluationLatestResultsInput, "limit">) =>
-      service.listLatestResults({ ...input, limit: 10 }),
+      service.listLatestResults({ ...input, limit: 10 }, VIEWER),
   };
   return { service: reads, findBuckets, repository, headlineRequests };
 }
@@ -508,6 +514,25 @@ describe("OnlineEvaluationResultsService", () => {
       expect(JSON.stringify(results.failureReasons)).not.toContain(fakeKey);
     });
 
+    /** @scenario "A caller who may not read captured content reads no failure reasons" */
+    it("leaves the reasons out, and keeps the counts, for a caller whose content is hidden", async () => {
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [run({ evaluatorId: "judge", status: "error", error: "Could not parse: my card" })],
+        canSeeContent: false,
+      });
+
+      const results = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "judge",
+        start: NOW_MS - DAY_MS,
+        end: NOW_MS,
+      });
+
+      expect(results).not.toHaveProperty("failureReasons");
+      expect(results.totals.errors).toBe(1);
+    });
+
     it("reads the rest of the tab when the failure reasons cannot be read", async () => {
       const { service, repository } = await serviceOver({
         monitors: [monitor({ id: "judge" })],
@@ -640,6 +665,42 @@ describe("OnlineEvaluationResultsService", () => {
       expect(results[0]?.details).toBe(`${long.slice(0, 200)}…`);
       expect(results[1]?.details).toContain("Incorrect API key provided");
       expect(JSON.stringify(results)).not.toContain(fakeKey);
+    });
+
+    /** @scenario "A caller who may not read captured content reads no details" */
+    it("reads verdicts and trace names, but no text, for a caller whose content is hidden", async () => {
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [
+          run({
+            evaluatorId: "judge",
+            traceId: "trace_named",
+            passed: false,
+            details: "The caller said her postcode was 1018 XK.",
+            scheduledAt: NOW_MS - HOUR_MS,
+          }),
+          run({
+            evaluatorId: "judge",
+            status: "error",
+            error: "Could not parse: my card number is on file",
+            scheduledAt: NOW_MS - 2 * HOUR_MS,
+          }),
+        ],
+        headlines: [{ traceId: "trace_named", name: "Reschedule", durationMs: 192_000 }],
+        canSeeContent: false,
+      });
+
+      const { results } = await service.listLatestResults({
+        projectId: PROJECT,
+        monitorId: "judge",
+        start: NOW_MS - DAY_MS,
+        end: NOW_MS,
+      });
+
+      expect(results.map((result) => result.details)).toEqual([null, null]);
+      expect(results[0]).toMatchObject({ status: "processed", passed: false });
+      expect(results[0]?.traceName).toBe("Reschedule");
+      expect(results[1]?.status).toBe("error");
     });
   });
 

@@ -167,7 +167,7 @@ getOnlineEvaluationResults(input: OnlineEvaluationResultsInput, by: Readonly<{ i
 One online evaluation's newest results in a window, newest first (ADR-245).
 
 ```typescript
-listOnlineEvaluationLatestResults(input: OnlineEvaluationLatestResultsInput): Promise<OnlineEvaluationLatestResults>;
+listOnlineEvaluationLatestResults(input: OnlineEvaluationLatestResultsInput, by: Readonly<{ id: string }>): Promise<OnlineEvaluationLatestResults>;
 ```
 
 #### `listOnlineEvaluationBatches`

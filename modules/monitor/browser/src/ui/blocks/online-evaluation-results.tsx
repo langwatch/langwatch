@@ -146,7 +146,10 @@ function markersOf({
 /** A pass rate at or above this held, and its bar is green; below it dropped, and it is orange. */
 const HELD_PASS_RATE = 0.9;
 
-/** One bar per bucket of the window: its value, what hover reads, its colour and version mark. */
+/**
+ * One bar per bucket of the window: its value, what hover reads, its colour and version mark. A
+ * pass rate or score of 0 is a result, so it draws a sliver that opens; nothing judged draws none.
+ */
 function barsOf({
   results,
   chart,
@@ -166,6 +169,7 @@ function barsOf({
     const held = value !== undefined && value >= HELD_PASS_RATE;
     return {
       value: value ?? 0,
+      isResult: value !== undefined && results.metric !== "label" && results.metric !== null,
       title:
         value === undefined
           ? `${label}: nothing judged`
@@ -458,11 +462,19 @@ function Versions({
 }
 
 /** What a window without a result says: everything in it was skipped, or nothing ran. */
-function emptyWordsOf({ skipped, level }: { skipped: number; level: string | undefined }) {
+function emptyWordsOf({
+  skipped,
+  level,
+  hasReasons,
+}: {
+  skipped: number;
+  level: string | undefined;
+  hasReasons: boolean;
+}) {
   if (skipped > 0) {
     return {
       title: allSkippedWordsOf({ skipped, level }),
-      description: "This evaluation judged nothing in this window. The reasons are below.",
+      description: `This evaluation judged nothing in this window.${hasReasons ? " The reasons are below." : ""}`,
     };
   }
   return {
@@ -542,8 +554,12 @@ export function OnlineEvaluationResultsBody({
     return (
       <VStack align="stretch" gap={4}>
         <Card padding="lg" data-testid="results-empty">
-          <ChartEmptyState {...emptyWordsOf({ skipped: totals.skipped, level })} height="220px" />
+          <ChartEmptyState
+            {...emptyWordsOf({ skipped: totals.skipped, level, hasReasons: reasonRows.length > 0 })}
+            height="220px"
+          />
         </Card>
+        {totals.skipped > 0 && afterChart}
         {failureReasons}
       </VStack>
     );

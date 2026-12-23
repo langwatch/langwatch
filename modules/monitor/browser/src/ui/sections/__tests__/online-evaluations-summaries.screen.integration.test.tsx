@@ -483,6 +483,32 @@ describe("given the online evaluations editor is on", () => {
       expect(within(rowOf("mon_judge")).getByText("All 12 conversations skipped")).toBeVisible();
     });
 
+    /** @scenario A batch over conversations counts conversations in the list too */
+    it("names conversations for a batch that judges conversations", () => {
+      state.monitors = [
+        monitor({ level: "batch", query: "SELECT ConversationId FROM conversations" }),
+      ];
+      state.summaries = [summary({ metric: null, totals: totals({ skipped: 12 }) })];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      expect(within(rowOf("mon_judge")).getByText("All 12 conversations skipped")).toBeVisible();
+    });
+
+    /** @scenario A label with a comma stays whole in the list */
+    it("keeps a label with a comma on the first line", () => {
+      const labels = [{ label: "late, but refunded", count: 79, share: 0.79, grouped: false }];
+      state.summaries = [summary({ metric: "label", totals: totals({ runs: 100, labels }) })];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      const row = rowOf("mon_judge");
+      expect(within(row).getByTestId("monitor-result-mon_judge-headline")).toHaveTextContent(
+        "late, but refunded 79%",
+      );
+      expect(within(row).getByTestId("monitor-result-mon_judge-detail")).toHaveTextContent(
+        "100 judged",
+      );
+    });
+
     /** @scenario An evaluation whose runs all errored says so instead of waiting for traces */
     it("says how many traces failed with an error", () => {
       state.summaries = [summary({ metric: null, totals: totals({ errors: 8 }) })];
@@ -606,6 +632,8 @@ describe("given the online evaluations editor is on", () => {
 
       expect(within(rowOf("mon_judge")).getByText("Results unavailable")).toBeInTheDocument();
       expect(within(rowOf("mon_judge")).getByText("Refund within policy")).toBeInTheDocument();
+      expect(within(rowOf("mon_judge")).getByText("Unavailable")).toBeInTheDocument();
+      expect(within(rowOf("mon_judge")).queryByText("Not this week")).toBeNull();
     });
 
     /** @scenario The list offers a retry when the seven-day results cannot be read */
@@ -748,6 +776,17 @@ describe("given the online evaluations editor is on", () => {
 
       await user.click(screen.getByRole("checkbox", { name: "Pause Refund within policy" }));
       expect(host.navigations).toEqual(["/web-app/online-evaluations/mon_judge"]);
+    });
+
+    /** @scenario A click on an evaluation opens its details page */
+    it("stays on the list for a click on its actions menu or an item in it", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      const { host } = renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      await user.click(screen.getByRole("button", { name: /Actions for Refund within policy/ }));
+      await user.click(await screen.findByText("Delete"));
+
+      expect(host.navigations).toEqual([]);
     });
   });
 });

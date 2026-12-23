@@ -259,6 +259,16 @@ Feature: Online evaluation results in the list and the Results tab
     from the whole stored text, which is then cut at 200 characters; texts that
     read the same once cut are one reason with their counts summed. The field is
     optional on the wire, so a browser of the previous release still reads it.
+    The texts can quote what was judged, so a caller who may not read captured
+    content reads none.
+
+    @unit
+    Scenario: A caller who may not read captured content reads no failure reasons
+      Given an evaluation with a result that failed with an error
+      And a caller whose captured content is hidden
+      When the caller reads the evaluation's results
+      Then the failed result is counted
+      And no failure reason is read
 
     @integration
     Scenario: The Results tab reads the most frequent error and skip reasons with their counts
@@ -311,7 +321,9 @@ Feature: Online evaluation results in the list and the Results tab
     details with key and token text redacted and cut at 200 characters. Each
     also carries its trace's name and duration, asked of TraceApi
     findTraceHeadlines for the listed traces only. A trace with no name reads
-    no name, and a trace the trace module does not return reads neither.
+    no name, and a trace the trace module does not return reads neither. Details
+    and error text quote what was judged, so a caller who may not read captured
+    content reads none; the verdict and the trace's name stay, as in the trace list.
 
     @integration
     Scenario: The latest results read newest first, up to the limit
@@ -343,6 +355,14 @@ Feature: Online evaluation results in the list and the Results tab
       Given a result whose details carry a key-shaped string and run past 200 characters
       When the Results tab reads its latest results
       Then the key value is redacted and the details are cut at 200 characters
+
+    @unit
+    Scenario: A caller who may not read captured content reads no details
+      Given a judged result and a result that failed with an error, both with text
+      And a caller whose captured content is hidden
+      When the caller reads the evaluation's latest results
+      Then each result reads its status, verdict and trace name
+      And neither reads its details or error text
 
     @integration
     Scenario: The latest results are refused while the editor is off

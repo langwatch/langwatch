@@ -219,7 +219,6 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
     if (traceIds.length === 0) return [];
     const client = await this.resolveClient(projectId);
     const result = await client.query({
-      // ID_BOUND_SKIP: at most 50 ids on the sorting key's prefix (TenantId, TraceId).
       query: `
           SELECT
             TraceId,
@@ -228,11 +227,14 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
           FROM trace_summaries
           WHERE TenantId = {tenantId:String}
             AND TraceId IN ({traceIds:Array(String)})
+            {{idBound:trace_summaries.TraceId:traceIds}}
             AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
           GROUP BY TraceId
         `,
       query_params: { tenantId: projectId, traceIds: [...traceIds] },
       format: "JSONEachRow",
+      // A ready index's miss means the trace is absent, so it has no headline.
+      idBound: { onMiss: "none" },
     });
     return traceHeadlineRowsSchema.parse(await result.json()).map((row) => ({
       traceId: row.TraceId,

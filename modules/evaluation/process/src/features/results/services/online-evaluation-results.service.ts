@@ -17,7 +17,7 @@ import {
 import { type MonitorApi, MonitorNotFoundError } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import { type Instant, nowInstant } from "@langwatch/time";
-import type { TraceApi } from "@langwatch/trace-contract";
+import { canReadCapturedContent, type TraceApi } from "@langwatch/trace-contract";
 
 import type {
   OnlineEvaluationResultBucket,
@@ -54,7 +54,7 @@ import type { EvaluationEditorFlagService } from "../../execution/services/evalu
 type OnlineEvaluationResultsDeps = Readonly<{
   repository: OnlineEvaluationResultsRepository;
   monitors: Pick<MonitorApi, "list" | "getById">;
-  /** Whether the caller holds `cost:view`, through the same protections trace reads use. */
+  /** What the caller may see of cost and content, through the protections trace reads use. */
   traces: Pick<TraceApi, "resolveViewerProtections" | "findTraceHeadlines">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   now?: () => Instant;
@@ -147,16 +147,23 @@ export class OnlineEvaluationResultsService {
     };
   }
 
-  /** One monitor over the window, its chart split by version and its score spread. */
+  /**
+   * One monitor over the window, its chart split by version and its score spread. The failure
+   * reasons quote stored text, so only a caller who may read captured content gets them.
+   */
   async getResults(
     input: OnlineEvaluationResultsInput,
     by: Readonly<{ id: string }>,
   ): Promise<OnlineEvaluationResults> {
     await this.assertEditorOn(input.projectId);
-    const results = await this.readResults(input);
-    return (await this.canSeeCosts({ projectId: input.projectId, by }))
-      ? results
-      : withoutCostResults(results);
+    const [{ failureReasons, ...results }, protections] = await Promise.all([
+      this.readResults(input),
+      this.protectionsOf({ projectId: input.projectId, by }),
+    ]);
+    return {
+      ...(protections.canSeeCosts === true ? results : withoutCostResults(results)),
+      ...(failureReasons && canReadCapturedContent(protections) ? { failureReasons } : {}),
+    };
   }
 
   private async readResults(input: OnlineEvaluationResultsInput): Promise<OnlineEvaluationResults> {
@@ -229,9 +236,13 @@ export class OnlineEvaluationResultsService {
     };
   }
 
-  /** One monitor's newest counted results, each one's text redacted and cut as a failure reason. */
+  /**
+   * One monitor's newest counted results. Details and error text quote what was judged, so only a
+   * caller who may read captured content gets them, redacted and cut as a failure reason.
+   */
   async listLatestResults(
     input: OnlineEvaluationLatestResultsInput,
+    by: Readonly<{ id: string }>,
   ): Promise<OnlineEvaluationLatestResults> {
     await this.assertEditorOn(input.projectId);
     const monitor = await this.deps.monitors.getById({
@@ -247,19 +258,21 @@ export class OnlineEvaluationResultsService {
       byConversation: countsLatestPerConversation(monitor),
     });
     const traceIds = [...new Set(stored.map((result) => result.traceId).filter(Boolean))];
-    const headlines = new Map(
-      (traceIds.length === 0
+    const [protections, found] = await Promise.all([
+      this.protectionsOf({ projectId: input.projectId, by }),
+      traceIds.length === 0
         ? []
-        : await this.deps.traces.findTraceHeadlines({ projectId: input.projectId, traceIds })
-      ).map((headline) => [headline.traceId, headline]),
-    );
+        : this.deps.traces.findTraceHeadlines({ projectId: input.projectId, traceIds }),
+    ]);
+    const headlines = new Map(found.map((headline) => [headline.traceId, headline]));
+    const showsText = canReadCapturedContent(protections);
     return {
       results: stored.map(({ scheduledAt, text, ...result }) => ({
         ...result,
         traceName: headlines.get(result.traceId)?.name ?? null,
         durationMs: headlines.get(result.traceId)?.durationMs ?? null,
         occurredAt: scheduledAt,
-        details: text === null ? null : failureReasonTextOf(text) || null,
+        details: showsText && text !== null ? failureReasonTextOf(text) || null : null,
       })),
     };
   }
@@ -297,18 +310,15 @@ export class OnlineEvaluationResultsService {
     return { monitorId: input.monitorId, ...topicsOf(counts), outcome, outcomes };
   }
 
-  private async canSeeCosts({
-    projectId,
-    by,
-  }: {
+  private protectionsOf({ projectId, by }: { projectId: string; by: Readonly<{ id: string }> }) {
+    return this.deps.traces.resolveViewerProtections({ projectId, userId: by.id });
+  }
+
+  private async canSeeCosts(caller: {
     projectId: string;
     by: Readonly<{ id: string }>;
   }): Promise<boolean> {
-    const protections = await this.deps.traces.resolveViewerProtections({
-      projectId,
-      userId: by.id,
-    });
-    return protections.canSeeCosts === true;
+    return (await this.protectionsOf(caller)).canSeeCosts === true;
   }
 
   private async assertEditorOn(projectId: string): Promise<void> {
