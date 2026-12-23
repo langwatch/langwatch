@@ -107,6 +107,7 @@ function WeekCell({
         totals: summary.totals,
         matches: matchReadingOf(row.evaluator),
         level: row.level,
+        skipReason: summary.topSkipReason,
       })
     : { text: "Waiting for traces", bar: [], waiting: true };
   const capped = summary
