@@ -186,7 +186,7 @@ describe("given the virtual key of a personal project", () => {
       actor: ACTOR,
       permission: "virtualKeys:update",
     });
-    expect((await app.disableVirtualKey(write)).status).toBe("DISABLED");
+    expect((await app.disableVirtualKey({ ...write, reason: null })).status).toBe("DISABLED");
     expect((await app.enableVirtualKey(write)).status).toBe("ACTIVE");
   });
 });

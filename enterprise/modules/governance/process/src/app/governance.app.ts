@@ -565,6 +565,7 @@ interface GovernanceAppDependencies {
     AuthzApi,
     | "getDecision"
     | "findClosedPersonalProjects"
+    | "recordPersonalProjectLooks"
     | "findLiveSharedProjectGrants"
     | "attachSharedProjectGrant"
     | "awaitSharedProjectGrants"
