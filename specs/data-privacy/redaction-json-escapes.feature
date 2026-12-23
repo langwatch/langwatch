@@ -10,7 +10,8 @@ Feature: Redacting values that follow an escape in JSON text
   # backslash and broke the JSON. They now match on the decoded text, and each
   # edit covers whole escapes of the text as sent.
   #
-  # Bindings: packages/redaction/src/__tests__/jsonEscapes.unit.test.ts
+  # Bindings: packages/redaction/src/__tests__/jsonEscapes.unit.test.ts and
+  # packages/redaction/src/__tests__/jsonEscapes.asSent.unit.test.ts
 
   @unit
   Scenario: Every kind of personal data is redacted after any JSON escape
@@ -34,10 +35,19 @@ Feature: Redacting values that follow an escape in JSON text
     And so is one in a quoted path that parses as JSON itself
 
   @unit
+  Scenario: Whatever a scan of the text as sent masks stays masked
+    When traces are ingested or session reports written whose texts are plain,
+      JSON, nested JSON, cut-off JSON or JSON inside prose
+    Then every value found without decoding the text is redacted
+    And an evaluator that looks for positions reports it
+
+  @unit
   Scenario: A value that decoding would hide is still redacted
     When a trace is ingested, or a session report written, whose text is JSON
       with a phone number before an escaped line break and a date
     Then the phone number is redacted
+    And so are a password named on the line after "credentials:"
+    And the card numbers of a numbered list
 
   @unit
   Scenario: Values in JSON nested inside a JSON string are redacted

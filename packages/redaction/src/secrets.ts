@@ -1,8 +1,9 @@
 /** In-process credential redaction: scrubs API keys, JWTs, tokens from free text. */
 import {
-  asWrittenReading,
+  allReadings,
+  type JsonReading,
   mayHoldJson,
-  readJsonText,
+  mergeRanges,
   type ReplaceRule,
   replaceInText,
   sourceRange,
@@ -988,13 +989,11 @@ function redactJsonText(
     regex: rule.regex,
     replacementOf: (groups) => replacementFor(rule, groups),
     mayMatch: rule.precondition,
-    asWritten: "missed",
     windowsOf: scanWindows,
   }));
   const custom = customPatterns.map((regex): ReplaceRule => ({
     regex,
     replacementOf: customReplacementFor,
-    asWritten: "all",
     windowsOf: scanWindows,
   }));
   return replaceInText({ text, rules: [...builtIn, ...custom] });
@@ -1076,21 +1075,22 @@ export function detectSecretsInText({
   }
 
   const skipped = toSkipSet(skipRuleIds);
-  const [first, ...others] = readJsonText(text);
-  const readings = [first!, ...others, ...(first!.starts ? [asWrittenReading(first!)] : [])];
-  const matchesIn = (find: (view: string) => SecretMatch[]): SecretMatch[] =>
-    readings.flatMap((reading) =>
-      find(reading.view).map((match) => ({ ...match, ...sourceRange(reading, match) })),
-    );
-  const matches: SecretMatch[] = [];
-  for (const rule of VALUE_RULES) {
-    if (skipped?.has(rule.id)) continue;
-    matches.push(...matchesIn((view) => matchesOfRule(rule, view)));
-  }
-  for (const pattern of customPatterns) {
-    matches.push(...matchesIn((view) => matchesOfCustomPattern(pattern, view)));
-  }
-  return withoutOverlaps(matches);
+  const rules = VALUE_RULES.filter((rule) => !skipped?.has(rule.id));
+  const matchesIn = (readings: readonly JsonReading[]): SecretMatch[] => {
+    const scan = (find: (view: string) => SecretMatch[]): SecretMatch[] =>
+      readings.flatMap((reading) =>
+        find(reading.view).map((match) => ({ ...match, ...sourceRange(reading, match) })),
+      );
+    return withoutOverlaps([
+      ...rules.flatMap((rule) => scan((view) => matchesOfRule(rule, view))),
+      ...customPatterns.flatMap((regex) => scan((view) => matchesOfCustomPattern(regex, view))),
+    ]);
+  };
+  // Apart, as in redaction: a match in a decoded reading may cover only part of one as written.
+  const readings = allReadings(text);
+  const decoded = matchesIn(readings.filter(({ boundaries }) => boundaries === undefined));
+  const asWritten = matchesIn(readings.filter(({ boundaries }) => boundaries !== undefined));
+  return mergeRanges([...decoded, ...asWritten]);
 }
 
 /** Every span one built-in rule claims in `text`, after its own accept test. */

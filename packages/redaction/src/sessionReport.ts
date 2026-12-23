@@ -148,7 +148,6 @@ const PII_PATTERNS: readonly {
 const PII_RULES = PII_PATTERNS.map(({ regex, marker, accept }): ReplaceRule => ({
   regex,
   replacementOf: ([match = ""]) => (accept && !accept(match) ? null : marker),
-  asWritten: "missedWhole",
 }));
 
 function scrubEnvLiterals(text: string, envValues: readonly string[]): SessionRedactionResult {

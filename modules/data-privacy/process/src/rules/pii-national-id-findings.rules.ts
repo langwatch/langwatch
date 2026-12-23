@@ -7,11 +7,12 @@ import type { PiiModelFinding } from "@langwatch/data-privacy-contract";
 import { NATIONAL_ID_PII_ENTITIES } from "@langwatch/redaction";
 import {
   aadhaarValid,
+  allReadings,
   applyEdits,
   cpfValid,
   findEssentialPii,
+  mergeRanges,
   NATIONAL_ID_VALIDATORS,
-  readJsonText,
   sourceRange,
 } from "@langwatch/redaction/pii";
 
@@ -104,14 +105,14 @@ function touchesCutEdge({
 /** Every check-digit-valid national ID in `text`, in UTF-16 offsets, however its JSON is read. */
 function findNationalIds({ text, wanted }: { text: string; wanted: readonly string[] }): FoundId[] {
   const byStart = new Map<number, FoundId>();
-  for (const reading of readJsonText(text)) {
+  for (const reading of allReadings(text)) {
     for (const found of findInView({ text: reading.view, wanted })) {
       const { start, end } = sourceRange(reading, found);
       const isEscaped = text.slice(start, end) !== found.raw;
       byStart.set(start, { ...found, start, end, isEscaped });
     }
   }
-  return [...byStart.values()].toSorted((a, b) => a.start - b.start);
+  return mergeRanges([...byStart.values()]);
 }
 
 /**

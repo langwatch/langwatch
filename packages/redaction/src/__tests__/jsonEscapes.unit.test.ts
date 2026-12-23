@@ -144,12 +144,6 @@ function nestedQuotes(length: number): string {
 const isGone = ({ text, value }: { text: string; value: string }) =>
   !text.includes(value) && /\[[A-Z_]+\]/.test(text);
 
-/** Whether a text is masked as expected, or masks a value that was left in the decoded text. */
-function masksAtLeast(sample: { text: string; expected: string; content: string; value: string }) {
-  if (sample.text === sample.expected) return true;
-  return sample.expected === sample.content && isGone(sample);
-}
-
 /** Where redacting the JSON text and redacting its decoded content disagree on what to mask. */
 function disagreements({
   samples,
@@ -169,7 +163,10 @@ function disagreements({
       if (LINE_BREAKS.includes(escape) && !isRedacted({ text: expected, value })) {
         found.push(`${name} kept ${escape}`);
       }
-      const isAsExpected = (text: string) => masksAtLeast({ text, expected, content, value });
+      // The text as sent, scanned without decoding, may hide more, and what it hides stays hidden.
+      const isGoneAsSent = isGone({ text: redact(sent.replaceAll('"', "'")), value });
+      const isAsExpected = (text: string) =>
+        text === expected || (isGoneAsSent && isGone({ text, value }));
       const { content: redacted } = JSON.parse(redact(sent));
       if (!isAsExpected(redacted)) found.push(`${name} ${escape}`);
       const nested = JSON.stringify([{ function: { name: "send", arguments: sent } }]);
@@ -287,6 +284,15 @@ describe("redaction of JSON text", () => {
         text: String.raw`{"content":"x\n[SECRET] ACME-2"}`,
         redactedCount: 1,
       });
+    });
+
+    it("keeps the one match a pattern without the global flag has in the text as sent", () => {
+      const { text } = redactSecretsInText({
+        text: String.raw`{"content":"x\nACME-1 ACME-2"}`,
+        customPatterns: [/\bACME-\d+/],
+      });
+
+      expect(text).toBe(String.raw`{"content":"x\n[SECRET] [SECRET]"}`);
     });
 
     it("does not match a marker it just wrote", () => {
@@ -449,6 +455,36 @@ describe("redaction of JSON text", () => {
   describe("given a phone number before an escaped line break and a date", () => {
     const text = String.raw`{"contact":"Call +31 6 12345678\n2026-12-23 14:05 done"}`;
     const redacted = String.raw`{"contact":"Call [PHONE_NUMBER]\n2026-12-23 14:05 done"}`;
+
+    /** @scenario "A value that decoding would hide is still redacted" */
+    it.each([
+      String.raw`credentials:\n  postgres_password: @`,
+      String.raw`Token type: Bearer\nclient_secret: @`,
+      String.raw`x\nre_${"b".repeat(36)}postgres://app:@@db.internal:5432/x`,
+    ])("redacts the password in %s, nested too", (content) => {
+      const password = "a8Kd0fLq2Zx7Vb5Nm3Rt9Yw1Pc6Hj4Gs";
+      const plain = `{"content":"${content.replace("@", password)}"}`;
+
+      for (const sent of [plain, JSON.stringify({ arguments: plain })]) {
+        expect(secrets(sent)).not.toContain(password);
+        expect(redactReportText({ text: sent }).text).not.toContain(password);
+        const reported = detectSecretsInText({ text: sent }).map(({ start, end }) =>
+          sent.slice(start, end),
+        );
+        expect(reported.join(" ")).toContain(password);
+      }
+    });
+
+    /** @scenario "A value that decoding would hide is still redacted" */
+    it("redacts the cards in a numbered list", () => {
+      const cards = ["4111111111111111", "5500005555555559"];
+      const sent = JSON.stringify([
+        { role: "user", content: `Cards on file:\n1 ${cards[0]}\n2 ${cards[1]}` },
+      ]);
+
+      expect(findEssentialPii({ text: sent })).toHaveLength(2);
+      for (const card of cards) expect(pii(sent)).not.toContain(card);
+    });
 
     /** @scenario "A value that decoding would hide is still redacted" */
     it("redacts it at ingest and in a session report", () => {

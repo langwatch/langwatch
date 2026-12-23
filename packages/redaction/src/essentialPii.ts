@@ -6,12 +6,10 @@ import { isBitcoinAddress } from "./bitcoinAddress.ts";
 import { isIdentifierShapedValue, MAX_IDENTIFIER_LENGTH } from "./identifierHoldout.ts";
 import {
   applyEdits,
-  asWrittenReading,
-  coversWholeEscapes,
+  allReadings,
+  beyondDecoded,
   type JsonReading,
   mergeRanges,
-  rangesApartFrom,
-  readJsonText,
   sourceRange,
 } from "./jsonEscapes.ts";
 import { formatPiiMarker } from "./markers.ts";
@@ -27,7 +25,6 @@ import { scanNationalIds } from "./nationalIdScan.ts";
 
 const MAX_SCAN_LENGTH = 250_000;
 const CONTEXT_WINDOW = 50;
-const ESCAPED_SLASH = "\\/";
 
 export { ESSENTIAL_PII_ENTITIES } from "./piiEntities.ts";
 
@@ -898,6 +895,17 @@ function collectNationalFormatPhoneSpans({
 }
 
 /** International numbers (`+31 ...`, `011 ...`) and US numbers written without a country code. */
+/**
+ * The text with every part between backslashes that is too short of digits for a number blanked:
+ * no number runs over a backslash, and the phone library is slow on text it need not read.
+ */
+function withoutPhonelessParts(text: string): string {
+  if (!text.includes("\\")) return text;
+  return text.replace(/[^\\]+/g, (part) =>
+    ENOUGH_DIGITS_FOR_A_NUMBER.test(part) ? part : " ".repeat(part.length),
+  );
+}
+
 function collectInternationalOrUsPhoneSpans({
   text,
   excepted,
@@ -907,7 +915,8 @@ function collectInternationalOrUsPhoneSpans({
   excepted: (span: Span) => boolean;
   spans: Span[];
 }): void {
-  for (const phone of findPhoneNumbersInText(text, { defaultCountry: "US" })) {
+  const searched = withoutPhonelessParts(text);
+  for (const phone of findPhoneNumbersInText(searched, { defaultCountry: "US" })) {
     const span: Span = {
       start: phone.startsAt,
       end: phone.endsAt,
@@ -979,9 +988,9 @@ function collectCandidateSpans({
 }
 
 /**
- * The spans to mask in the text as sent: those of every reading of it, and those only the text
- * as written shows, since a decoded slash can make a number look like part of a path. An
- * exception found in one reading holds for the others, so excepted text is kept in all of them.
+ * The spans to mask in the text as sent: those of every reading of it, the text as written
+ * included, since a decoded line break or slash can join a number to its neighbour. An exception
+ * found in one reading holds for the others, so excepted text is kept in all of them.
  */
 function spansAsSent({
   text,
@@ -994,6 +1003,7 @@ function spansAsSent({
   exceptPatterns: readonly RegExp[] | undefined;
   isIdentifierShaped: boolean;
 }): Span[] {
+  const spans: Span[] = [];
   const excepted: ProtectedRange[] = [];
   const spansIn = (reading: JsonReading): Span[] => {
     const protectedRanges: ProtectedRange[] = [];
@@ -1005,15 +1015,12 @@ function spansAsSent({
       isIdentifierShaped,
     });
     excepted.push(...protectedRanges.map((range) => sourceRange(reading, range)));
-    if (reading.boundaries) return kept.filter((span) => coversWholeEscapes(reading, span));
+    if (reading.boundaries) {
+      return beyondDecoded({ asWritten: reading, matches: kept, found: [...spans, ...excepted] });
+    }
     return kept.map((span) => ({ ...span, ...sourceRange(reading, span) }));
   };
-  const readings = readJsonText(text);
-  const spans = readings.flatMap(spansIn);
-  if (readings[0]!.starts !== null && text.includes(ESCAPED_SLASH)) {
-    const ranges = spansIn(asWrittenReading(readings[0]!));
-    spans.push(...rangesApartFrom({ ranges, taken: spans }));
-  }
+  for (const reading of allReadings(text)) spans.push(...spansIn(reading));
   return mergeRanges(spans).flatMap((span) =>
     subtractProtectedRanges(span, excepted).map((part) => ({ ...part, entity: span.entity })),
   );
