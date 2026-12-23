@@ -305,7 +305,25 @@ describe("given the online evaluations editor is on", () => {
 
       const row = rowOf("mon_judge");
       expect(within(row).getByText("8 traces failed with an error")).toBeInTheDocument();
+      expect(within(row).getByTestId("monitor-failed-mon_judge")).toHaveTextContent("Not judging");
       expect(within(row).queryByText("Waiting for traces")).toBeNull();
+    });
+
+    /** @scenario An evaluation that started failing this week warns beside its pass rate */
+    it("warns about failed traces beside a week that otherwise passed", () => {
+      state.summaries = [
+        summary({
+          metric: "pass_rate",
+          totals: totals({ runs: 40, passCount: 40, passed: 40, passRate: 1, errors: 8 }),
+        }),
+      ];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      const row = rowOf("mon_judge");
+      expect(within(row).getByText(/100% pass/)).toBeInTheDocument();
+      expect(within(row).getByTestId("monitor-failed-mon_judge")).toHaveTextContent(
+        "8 traces failed with an error",
+      );
     });
 
     /** @scenario A capped evaluation reads as capped until tomorrow */

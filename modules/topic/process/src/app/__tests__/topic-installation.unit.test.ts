@@ -11,6 +11,7 @@ import { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { TopicApi } from "@langwatch/topic-contract";
 import { TraceApi } from "@langwatch/trace-contract";
+import { isDeclaredMigrationStep } from "@langwatch/upgrade/step";
 import { describe, expect, it } from "vitest";
 
 import { topicProcessModule } from "../../topic.module.ts";
@@ -18,7 +19,7 @@ function process(role: "api" | "worker") {
   return bootInstalledProcess({
     role,
     modules: [topicProcessModule],
-    config: {},
+    config: { topic: { nlpServiceUrl: undefined } },
     stores: memoryStores(),
     peers: [
       testPeer({ token: DataRetentionApi, instance: createApiFixture<DataRetentionApi>({}) }),
@@ -47,6 +48,24 @@ describe("topic app installation", () => {
       ).resolves.toEqual(new Map());
       await expect(app.getClusteringRunHistory({ projectId: "project-1" })).resolves.toEqual([]);
       await expect(app.findDefaultEvaluations({ projectId: "project-1" })).resolves.toEqual([]);
+    } finally {
+      await runtime.stop();
+    }
+  });
+
+  /** @scenario The move waits until every process of the previous release is gone */
+  it("declares the move to a topic evaluation as a step that waits for older workers", async () => {
+    const runtime = await process("worker");
+    try {
+      const step = runtime
+        .migrationSteps(isDeclaredMigrationStep)
+        .find(({ id }) => id === "topic:move-daily-to-evaluation");
+      expect(step).toMatchObject({
+        kind: "tenant",
+        needsOldWritersGone: true,
+        runsAutomaticallyOnSelfHosted: true,
+        enrolledAutomatically: true,
+      });
     } finally {
       await runtime.stop();
     }

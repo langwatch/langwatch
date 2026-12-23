@@ -32,8 +32,10 @@ daily clustering and langevals can be removed later (row 9.3).
    only when the project's organization has `release_online_evaluations_editor` on; otherwise the
    project is held (`person`) and the hourly passes move it once the flag turns on. An unreadable
    flag holds it as `pending`. Cloud and self-hosted both run it automatically from the second
-   release; a self-hosted project stays held, on the daily clustering, until an operator turns the
-   flag on (`FEATURE_FLAG_FORCE_ENABLE`) or the release that removes the daily clustering does.
+   release. The flag is on by default, so every project with topics moves after the upgrade; one
+   whose flag an operator turned off stays held, on the daily clustering. So does every project of
+   an install with no NLP service configured (`nlp_service_not_configured`): the daily clustering
+   runs on langevals, while the evaluation's embeddings and names go through the NLP service.
 3. **Through the owners' APIs.** The evaluator (`langwatch/topic_clustering`, slug
    `topics-from-daily-clustering`) is created through `EvaluatorApi` as the `system` caller, which
    the plan's custom-evaluator cap does not count against. The evaluation is created through
@@ -128,6 +130,14 @@ daily clustering and langevals can be removed later (row 9.3).
    The move finishes once every result is accepted by the queue; evaluation's report jobs carry
    their own retries. A result's id is a hash of the evaluation and the trace, so a page
    sent twice records each result once.
+   An installation sends at most 1,500 results a minute, whatever the number of projects and
+   workers (`TOPIC_MOVE_RESULTS_PER_MINUTE`): each page first claims one shared Redis key, which
+   expires after the time its results take at that rate. Passes do overlap: every worker runs one
+   after it starts, and the hourly wake can reach a second worker while a long pass runs. The
+   runner already holds a pass while more than 5,000 of its own jobs wait, but that bounds the
+   depth, not the rate, and those jobs run ahead of the backlog. A result costs about 9 queue
+   jobs and 4 ClickHouse rows (event, run, analytics row, rollup), so the history adds about 225
+   jobs a second and 6,000 rows a minute. A million labelled traces take about 11 hours.
    The history is best effort over the assignments that exist when a page is read: the daily
    clustering keeps writing until the release that removes it, and a trace labelled after the
    scan gets its result from the evaluation's own daily run instead.
@@ -143,8 +153,8 @@ daily clustering and langevals can be removed later (row 9.3).
    guards in rule 8 may roll back to the release before it, which has no guards. On LangWatch
    Cloud the guards were serving before the first backfill result was written, so the editor flag
    alone gates the writes. A self-hosted install gets the guards and the writes in one release,
-   but `release_online_evaluations_editor` is off by default there: nothing moves until an
-   operator turns it on, after the release serves. The backfill calls no model, so it costs
+   so the step sets `needsOldWritersGone`: it runs only once every live process ships it, and no
+   older worker meets a backfill result during the upgrade. The backfill calls no model, so it costs
    nothing on any install; it only reports topics the daily clustering already assigned.
 
 10. **The readers switch by projection, not by rewrite.** Every topic reader (the topics page, the
@@ -201,8 +211,8 @@ this release is upgraded to again, the clock sees the earliest recorded window s
 release does not know `origin: backfill` is
 history, so it must never meet one: on LangWatch Cloud backfill results were first written after
 a release with the guards served everywhere, so a rollback lands on a release that has the
-guards. A self-hosted operator who turns the editor flag on and then rolls back past the guards
-release may see report jobs still queued at the rollback handled as ordinary results; results
+guards. A self-hosted operator who rolls back past the guards release after the move started
+may see report jobs still queued at the rollback handled as ordinary results; results
 already handled stay history.
 
 After the second release ran, the previous release (the first) sees the same read model: every

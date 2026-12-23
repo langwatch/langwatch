@@ -82,6 +82,7 @@ export async function matrixJudge({
     evaluators: createApiFixture<EvaluatorApi>({
       augmentResult: ({ result }) => result,
     }),
+    nlpServiceUrl: "http://nlp:5561",
   });
   return { judge, models, stop };
 }

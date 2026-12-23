@@ -33,6 +33,7 @@ import type { TopicClusteringSeedTopicRow } from "../../repositories/topic-clust
 import type { TopicDefaultEvaluationRepository } from "../../repositories/topic-default-evaluation.repository.ts";
 import { topicMoveFirstWindowStartMs, topicMoveObjectId } from "../../rules/topic-move.rules.ts";
 import { TopicMoveBackfillService } from "../topic-move-backfill.service.ts";
+import { TopicMovePaceService } from "../topic-move-pace.service.ts";
 import { TopicMoveProvisioningService } from "../topic-move-provisioning.service.ts";
 import { TopicMoveService } from "../topic-move.service.ts";
 
@@ -119,6 +120,8 @@ function monitorOf({ id, input }: { id: string; input: MonitorCreateInput }): Mo
 
 type Setup = {
   flag?: "on" | "off" | "unreadable";
+  /** An install without the NLP service passes null. */
+  nlpServiceUrl?: string | null;
   topics?: TopicClusteringSeedTopicRow[];
   traces?: TraceTopicLabelledTrace[];
   hasConversations?: boolean;
@@ -346,7 +349,13 @@ function serviceOf({
       resolveEnabledState: async () => state.flag,
     }),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "org_1" }),
-    backfill: TopicMoveBackfillService.create({ traces, evaluations }),
+    backfill: TopicMoveBackfillService.create({
+      traces,
+      evaluations,
+      pace: TopicMovePaceService.create({ claims: { claim: async () => true } }),
+    }),
+    nlpServiceUrl:
+      setup.nlpServiceUrl === null ? undefined : (setup.nlpServiceUrl ?? "http://nlp:5561"),
   });
 }
 

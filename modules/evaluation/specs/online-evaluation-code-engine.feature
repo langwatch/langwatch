@@ -7,11 +7,12 @@ Feature: An online evaluation runs inline code as its code engine, with named va
 
   A code evaluator's program is stored inline on its evaluator version, with the variables it
   reads named as its inputs. While a project has release_online_evaluations_editor on, an online
-  evaluation whose resolved evaluator version is inline code (the code engine, ADR-234) runs it
+  evaluation whose resolved evaluator version stores the inline code engine (ADR-234) runs it
   with the code engine's checks (ADR-242): every variable the code names must have a value on the
   run (empty text, 0 and None are values), the code runs in the code sandbox of the NLP engine and is stopped after 30
-  seconds, and each field it returns must have its type. Off, unreadable, a guardrail, the
-  evaluate API or a workflow evaluator run as before: a missing variable reads as empty text and
+  seconds, and each field it returns must have its type. A version saved before
+  engines were stored, the flag off or unreadable, a guardrail, the evaluate API or a workflow
+  evaluator run as before: a missing variable reads as empty text and
   the returned fields are coerced. A template's code is always inline: a workflow evaluator runs
   its workflow's latest version, which a template cannot pin.
 
@@ -42,6 +43,14 @@ Feature: An online evaluation runs inline code as its code engine, with named va
     Given a project with release_online_evaluations_editor on
     When a guardrail, a run with no monitor, or a monitor whose version is workflow code runs a code evaluator
     Then it runs without the code engine's checks
+
+  @unit
+  Scenario: Code saved before engines were stored keeps running as before
+    Given a project with release_online_evaluations_editor on
+    And a monitor whose code evaluator version stores no engine
+    When an evaluation runs for a trace
+    Then the code evaluator runs without the code engine's checks
+    And a version that stores its engine runs with them
 
   # --- Variables ---
 

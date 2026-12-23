@@ -194,6 +194,24 @@ export function notJudgedWordsOf({
   return parts.length > 0 ? parts.join(", ") : undefined;
 }
 
+/** The list's warning on a week with failed runs, so a broken evaluation never reads as healthy. */
+export type FailedRunsWarning = { text: string; judgesNothing: boolean };
+
+export function failedRunsWarningOf({
+  totals,
+  level,
+}: {
+  totals: OnlineEvaluationResultTotals;
+  level?: string | undefined;
+}): FailedRunsWarning | null {
+  if (totals.errors === 0) return null;
+  if (totals.runs === 0) return { text: "Not judging", judgesNothing: true };
+  return {
+    text: `${judgedCountOf({ value: totals.errors, level })} failed with an error`,
+    judgesNothing: false,
+  };
+}
+
 export type FailureReasonRow = {
   status: "error" | "skipped";
   /** The chip: "Error" or "Skipped". */

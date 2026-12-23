@@ -25,6 +25,7 @@ import {
   cappedWordsOf,
   engineBadgeOf,
   evaluationModelsOf,
+  failedRunsWarningOf,
   matchReadingOf,
   formatCount,
   levelNameOf,
@@ -117,10 +118,20 @@ function WeekCell({
         timeZone,
       })
     : null;
+  const failed = summary ? failedRunsWarningOf({ totals: summary.totals, level: row.level }) : null;
   return (
     <VStack align="start" gap={1} minWidth={0}>
       <ResultBar result={result} testId={`monitor-result-${row.id}`} />
       <LastRunWords row={row} now={now} />
+      {failed && (
+        <Badge
+          colorPalette={failed.judgesNothing ? "red" : "orange"}
+          variant="subtle"
+          data-testid={`monitor-failed-${row.id}`}
+        >
+          {failed.text}
+        </Badge>
+      )}
       {capped && (
         <Badge colorPalette="orange" variant="subtle" data-testid={`monitor-capped-${row.id}`}>
           {capped}

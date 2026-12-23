@@ -310,7 +310,7 @@ import type {
 } from "@langwatch/system-migrations";
 import { type Instant, nowInstant } from "@langwatch/time";
 import { TraceApi } from "@langwatch/trace-contract";
-import { SERVING_ROSTER_TIMING } from "@langwatch/upgrade/gate";
+import { SERVING_ROSTER_PRE_ROSTER_GRACE_MS, SERVING_ROSTER_TIMING } from "@langwatch/upgrade/gate";
 import { isTenantMigrationStep } from "@langwatch/upgrade/step";
 import { TenantStepSettleService } from "@langwatch/upgrade/step/tenant-state";
 import { UserApi, type UserApi as UserApiContract } from "@langwatch/user-contract";
@@ -389,6 +389,7 @@ import {
   type OrganizationSsoRouting,
 } from "../services/instance-admin.service.ts";
 import { ManagerExplorerService } from "../services/manager-explorer.service.ts";
+import { OldWritersGoneService } from "../services/old-writers-gone.service.ts";
 import { OpsHealthService } from "../services/ops-health.service.ts";
 import { OpsUpgradeService } from "../services/ops-upgrade.service.ts";
 import { OpsService } from "../services/ops.service.ts";
@@ -2847,13 +2848,12 @@ function buildOpsInfrastructure(input: {
             state: repositories.tenantStepState,
             ledger: repositories.tenantStepLedger,
           }),
-          // As credentials-reseal reads it: gone once every live process ships the step.
-          oldWritersGoneFor: async ({ stepId }) =>
-            (
-              await repositories.upgradeLedger.findLiveRoster({
-                staleAfterMs: SERVING_ROSTER_TIMING.staleAfterMs,
-              })
-            ).every((row) => row.steps.includes(stepId)),
+          oldWritersGoneFor: ({ stepId }) =>
+            OldWritersGoneService.create({
+              ledger: repositories.upgradeLedger,
+              staleAfterMs: SERVING_ROSTER_TIMING.staleAfterMs,
+              graceMs: SERVING_ROSTER_PRE_ROSTER_GRACE_MS,
+            }).isGoneFor({ stepId }),
         },
       }),
     bugReportNotifier: input.bugReportNotifier,

@@ -96,6 +96,24 @@ Feature: Resolve a feature flag, roll it out, and let people opt into experiment
       When the browser reads its flags for a project, on LangWatch Cloud or a self-hosted install
       Then release_dashboards_in_every_product is on
 
+    @unit
+    Scenario: The online evaluations editor is on by default, on LangWatch Cloud and self-hosted
+      Given no environment override, force-enable entry or operator row sets release_online_evaluations_editor
+      When a project resolves it, on LangWatch Cloud or a self-hosted install
+      Then release_online_evaluations_editor is on
+
+    @unit
+    Scenario: An operator turns the online evaluations editor off for the whole installation
+      Given RELEASE_ONLINE_EVALUATIONS_EDITOR is set to 0
+      When a project resolves release_online_evaluations_editor, on LangWatch Cloud or a self-hosted install
+      Then release_online_evaluations_editor is off, whatever the operator row says
+
+    @unit
+    Scenario: A targeting rule turns the online evaluations editor off for one organization
+      Given an operator rule turns release_online_evaluations_editor off for one organization
+      When projects of that organization and of another resolve it
+      Then it is off for the organization the rule names and on for the other
+
   Rule: A self-hosted install gets the features it can run without being switched on
 
     @unit

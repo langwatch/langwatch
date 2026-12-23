@@ -21,6 +21,7 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { generate } from "@langwatch/ksuid";
 import {
   AiCallFailedError,
+  EvaluatorConfigError,
   type JudgeUsage,
   type ModelProviderApi,
 } from "@langwatch/model-provider-contract";
@@ -30,6 +31,8 @@ import type { Trace } from "@langwatch/trace-contract";
 
 import { withJudgeTokens } from "../../../rules/evaluation-judge-tokens.rules.ts";
 import {
+  llmJudgeOwnVariablesOf,
+  llmJudgeReadsImage,
   llmJudgeRequestOf,
   llmJudgeResultOf,
   llmJudgeSettingsOf,
@@ -116,12 +119,30 @@ type EvaluationLlmJudgeDeps = Readonly<{
   evaluators: Pick<EvaluatorApi, "augmentResult">;
   /** Whether a monitor's stable block repeats; without it, no cache marker is sent. */
   stableBlocks?: Pick<MonitorErrorRateService, "stableBlockRepeats" | "stableBlockSent">;
+  /** The NLP service judge calls go through; absent, langevals judges what it can (ADR-238). */
+  nlpServiceUrl: string | undefined;
 }>;
 
 /** The run judged here, or handed on to the path it took before ADR-238. */
 export type LlmJudgeHere =
   | { kind: "judged"; result: SingleEvaluationResult }
   | { kind: "elsewhere" };
+
+/** What a judge langevals cannot run fails with where no NLP service is configured. */
+function nlpServiceMissing({
+  evaluatorType,
+  variables,
+}: {
+  evaluatorType: string;
+  variables: readonly string[];
+}): EvaluatorConfigError {
+  const named = variables.map((name) => `{{${name}}}`).join(", ");
+  return new EvaluatorConfigError(
+    `This LLM judge reads ${named}, which needs the NLP service (langwatch_nlp), and this LangWatch install has none configured. ` +
+      "Deploy langwatch_nlp and set LANGWATCH_NLP_SERVICE to its address, or use only the input, output and contexts in the judge.",
+    { meta: { evaluatorType, missingService: "langwatch_nlp" } },
+  );
+}
 
 const ELSEWHERE: LlmJudgeHere = { kind: "elsewhere" };
 
@@ -198,6 +219,13 @@ export class EvaluationLlmJudgeService {
       spans: trace?.spans,
     });
     const judged = { ...data.placeholders, ...stable.values, ...data.data };
+    const { prompt } = llmJudgeSettingsOf({ resultType: engine.resultType, settings });
+    if (llmJudgeReadsImage({ prompt, data: judged })) return ELSEWHERE;
+    if (!this.deps.nlpServiceUrl) {
+      const own = llmJudgeOwnVariablesOf({ prompt, data: judged, stable });
+      if (own.length === 0) return ELSEWHERE;
+      throw nlpServiceMissing({ evaluatorType, variables: own });
+    }
     const args = { projectId, evaluatorType, engine, settings, data: judged, signal };
     const monitorId = monitor?.id === undefined ? {} : { monitorId: monitor.id };
     const queued = monitor?.queued === true ? { queued: true } : {};

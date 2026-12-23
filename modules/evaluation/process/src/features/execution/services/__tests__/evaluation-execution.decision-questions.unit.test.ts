@@ -127,6 +127,7 @@ function buildService({
       flags,
       projects,
       evaluators,
+      nlpServiceUrl: undefined,
     }),
   });
   return { service, calls, results };
