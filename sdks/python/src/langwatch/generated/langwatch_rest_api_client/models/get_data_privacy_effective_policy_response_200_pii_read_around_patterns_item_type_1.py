@@ -1,13 +1,10 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar, cast
 
 from attrs import define as _attrs_define
 
-from ..models.get_data_privacy_effective_policy_response_200_pii_read_around_patterns_item_type_1_unit import (
-    GetDataPrivacyEffectivePolicyResponse200PiiReadAroundPatternsItemType1Unit,
-)
 from ..types import UNSET, Unset
 
 T = TypeVar("T", bound="GetDataPrivacyEffectivePolicyResponse200PiiReadAroundPatternsItemType1")
@@ -18,7 +15,7 @@ class GetDataPrivacyEffectivePolicyResponse200PiiReadAroundPatternsItemType1:
     """
     Attributes:
         pattern (str):
-        unit (GetDataPrivacyEffectivePolicyResponse200PiiReadAroundPatternsItemType1Unit):
+        unit (Literal['characters']):
         before (int):
         after (int):
         label (str | Unset):
@@ -26,7 +23,7 @@ class GetDataPrivacyEffectivePolicyResponse200PiiReadAroundPatternsItemType1:
     """
 
     pattern: str
-    unit: GetDataPrivacyEffectivePolicyResponse200PiiReadAroundPatternsItemType1Unit
+    unit: Literal["characters"]
     before: int
     after: int
     label: str | Unset = UNSET
@@ -35,7 +32,7 @@ class GetDataPrivacyEffectivePolicyResponse200PiiReadAroundPatternsItemType1:
     def to_dict(self) -> dict[str, Any]:
         pattern = self.pattern
 
-        unit = self.unit.value
+        unit = self.unit
 
         before = self.before
 
@@ -67,7 +64,9 @@ class GetDataPrivacyEffectivePolicyResponse200PiiReadAroundPatternsItemType1:
         d = dict(src_dict)
         pattern = d.pop("pattern")
 
-        unit = GetDataPrivacyEffectivePolicyResponse200PiiReadAroundPatternsItemType1Unit(d.pop("unit"))
+        unit = cast(Literal["characters"], d.pop("unit"))
+        if unit != "characters":
+            raise ValueError(f"unit must match const 'characters', got '{unit}'")
 
         before = d.pop("before")
 

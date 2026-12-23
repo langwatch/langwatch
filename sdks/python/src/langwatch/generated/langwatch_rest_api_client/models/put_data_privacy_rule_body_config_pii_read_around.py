@@ -16,6 +16,9 @@ if TYPE_CHECKING:
     from ..models.put_data_privacy_rule_body_config_pii_read_around_patterns_item_type_1 import (
         PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType1,
     )
+    from ..models.put_data_privacy_rule_body_config_pii_read_around_patterns_item_type_2 import (
+        PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType2,
+    )
 
 
 T = TypeVar("T", bound="PutDataPrivacyRuleBodyConfigPiiReadAround")
@@ -27,18 +30,23 @@ class PutDataPrivacyRuleBodyConfigPiiReadAround:
     Attributes:
         mode (PutDataPrivacyRuleBodyConfigPiiReadAroundMode):
         patterns (list[PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType0 |
-            PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType1]):
+            PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType1 |
+            PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType2]):
     """
 
     mode: PutDataPrivacyRuleBodyConfigPiiReadAroundMode
     patterns: list[
         PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType0
         | PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType1
+        | PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType2
     ]
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.put_data_privacy_rule_body_config_pii_read_around_patterns_item_type_0 import (
             PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType0,
+        )
+        from ..models.put_data_privacy_rule_body_config_pii_read_around_patterns_item_type_1 import (
+            PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType1,
         )
 
         mode = self.mode.value
@@ -47,6 +55,8 @@ class PutDataPrivacyRuleBodyConfigPiiReadAround:
         for patterns_item_data in self.patterns:
             patterns_item: dict[str, Any]
             if isinstance(patterns_item_data, PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType0):
+                patterns_item = patterns_item_data.to_dict()
+            elif isinstance(patterns_item_data, PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType1):
                 patterns_item = patterns_item_data.to_dict()
             else:
                 patterns_item = patterns_item_data.to_dict()
@@ -72,6 +82,9 @@ class PutDataPrivacyRuleBodyConfigPiiReadAround:
         from ..models.put_data_privacy_rule_body_config_pii_read_around_patterns_item_type_1 import (
             PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType1,
         )
+        from ..models.put_data_privacy_rule_body_config_pii_read_around_patterns_item_type_2 import (
+            PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType2,
+        )
 
         d = dict(src_dict)
         mode = PutDataPrivacyRuleBodyConfigPiiReadAroundMode(d.pop("mode"))
@@ -85,6 +98,7 @@ class PutDataPrivacyRuleBodyConfigPiiReadAround:
             ) -> (
                 PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType0
                 | PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType1
+                | PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType2
             ):
                 try:
                     if not isinstance(data, dict):
@@ -94,11 +108,19 @@ class PutDataPrivacyRuleBodyConfigPiiReadAround:
                     return patterns_item_type_0
                 except (TypeError, ValueError, AttributeError, KeyError):
                     pass
+                try:
+                    if not isinstance(data, dict):
+                        raise TypeError()
+                    patterns_item_type_1 = PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType1.from_dict(data)
+
+                    return patterns_item_type_1
+                except (TypeError, ValueError, AttributeError, KeyError):
+                    pass
                 if not isinstance(data, dict):
                     raise TypeError()
-                patterns_item_type_1 = PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType1.from_dict(data)
+                patterns_item_type_2 = PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType2.from_dict(data)
 
-                return patterns_item_type_1
+                return patterns_item_type_2
 
             patterns_item = _parse_patterns_item(patterns_item_data)
 

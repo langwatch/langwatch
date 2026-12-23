@@ -1,13 +1,10 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar, cast
 
 from attrs import define as _attrs_define
 
-from ..models.list_data_privacy_rules_response_200_rules_item_config_pii_read_around_patterns_item_type_1_unit import (
-    ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType1Unit,
-)
 from ..types import UNSET, Unset
 
 T = TypeVar("T", bound="ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType1")
@@ -18,7 +15,7 @@ class ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemTyp
     """
     Attributes:
         pattern (str):
-        unit (ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType1Unit):
+        unit (Literal['characters']):
         before (int):
         after (int):
         label (str | Unset):
@@ -26,7 +23,7 @@ class ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemTyp
     """
 
     pattern: str
-    unit: ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType1Unit
+    unit: Literal["characters"]
     before: int
     after: int
     label: str | Unset = UNSET
@@ -35,7 +32,7 @@ class ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemTyp
     def to_dict(self) -> dict[str, Any]:
         pattern = self.pattern
 
-        unit = self.unit.value
+        unit = self.unit
 
         before = self.before
 
@@ -67,7 +64,9 @@ class ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemTyp
         d = dict(src_dict)
         pattern = d.pop("pattern")
 
-        unit = ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType1Unit(d.pop("unit"))
+        unit = cast(Literal["characters"], d.pop("unit"))
+        if unit != "characters":
+            raise ValueError(f"unit must match const 'characters', got '{unit}'")
 
         before = d.pop("before")
 

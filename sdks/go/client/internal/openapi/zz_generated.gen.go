@@ -15588,7 +15588,6 @@ func (e GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns0Na
 // Defines values for GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns1Unit.
 const (
 	GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns1UnitCharacters GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns1Unit = "characters"
-	GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns1UnitLines      GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns1Unit = "lines"
 )
 
 // Valid indicates whether the value is a known member of the GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns1Unit enum.
@@ -15596,7 +15595,20 @@ func (e GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns1Un
 	switch e {
 	case GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns1UnitCharacters:
 		return true
-	case GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns1UnitLines:
+	default:
+		return false
+	}
+}
+
+// Defines values for GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns2Unit.
+const (
+	GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns2UnitLines GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns2Unit = "lines"
+)
+
+// Valid indicates whether the value is a known member of the GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns2Unit enum.
+func (e GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns2Unit) Valid() bool {
+	switch e {
+	case GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns2UnitLines:
 		return true
 	default:
 		return false
@@ -15843,7 +15855,6 @@ func (e ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns0
 // Defines values for ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns1Unit.
 const (
 	ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns1UnitCharacters ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns1Unit = "characters"
-	ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns1UnitLines      ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns1Unit = "lines"
 )
 
 // Valid indicates whether the value is a known member of the ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns1Unit enum.
@@ -15851,7 +15862,20 @@ func (e ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns1
 	switch e {
 	case ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns1UnitCharacters:
 		return true
-	case ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns1UnitLines:
+	default:
+		return false
+	}
+}
+
+// Defines values for ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns2Unit.
+const (
+	ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns2UnitLines ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns2Unit = "lines"
+)
+
+// Valid indicates whether the value is a known member of the ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns2Unit enum.
+func (e ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns2Unit) Valid() bool {
+	switch e {
+	case ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns2UnitLines:
 		return true
 	default:
 		return false
@@ -16083,7 +16107,6 @@ func (e PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns0Named) Valid() boo
 // Defines values for PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns1Unit.
 const (
 	PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns1UnitCharacters PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns1Unit = "characters"
-	PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns1UnitLines      PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns1Unit = "lines"
 )
 
 // Valid indicates whether the value is a known member of the PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns1Unit enum.
@@ -16091,7 +16114,20 @@ func (e PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns1Unit) Valid() bool
 	switch e {
 	case PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns1UnitCharacters:
 		return true
-	case PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns1UnitLines:
+	default:
+		return false
+	}
+}
+
+// Defines values for PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns2Unit.
+const (
+	PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns2UnitLines PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns2Unit = "lines"
+)
+
+// Valid indicates whether the value is a known member of the PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns2Unit enum.
+func (e PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns2Unit) Valid() bool {
+	switch e {
+	case PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns2UnitLines:
 		return true
 	default:
 		return false
@@ -16323,7 +16359,6 @@ func (e PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns0Named) 
 // Defines values for PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns1Unit.
 const (
 	PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns1UnitCharacters PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns1Unit = "characters"
-	PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns1UnitLines      PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns1Unit = "lines"
 )
 
 // Valid indicates whether the value is a known member of the PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns1Unit enum.
@@ -16331,7 +16366,20 @@ func (e PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns1Unit) V
 	switch e {
 	case PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns1UnitCharacters:
 		return true
-	case PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns1UnitLines:
+	default:
+		return false
+	}
+}
+
+// Defines values for PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns2Unit.
+const (
+	PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns2UnitLines PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns2Unit = "lines"
+)
+
+// Valid indicates whether the value is a known member of the PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns2Unit enum.
+func (e PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns2Unit) Valid() bool {
+	switch e {
+	case PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns2UnitLines:
 		return true
 	default:
 		return false
@@ -58933,6 +58981,19 @@ type GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns1 stru
 // GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns1Unit defines parameters for GetDataPrivacyEffectivePolicy.
 type GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns1Unit string
 
+// GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns2 defines parameters for GetDataPrivacyEffectivePolicy.
+type GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns2 struct {
+	After      int                                                                        `json:"after"`
+	Before     int                                                                        `json:"before"`
+	IgnoreCase *bool                                                                      `json:"ignoreCase,omitempty"`
+	Label      *string                                                                    `json:"label,omitempty"`
+	Pattern    string                                                                     `json:"pattern"`
+	Unit       GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns2Unit `json:"unit"`
+}
+
+// GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns2Unit defines parameters for GetDataPrivacyEffectivePolicy.
+type GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns2Unit string
+
 // GetDataPrivacyEffectivePolicy200JSONResponseBody_Pii_ReadAround_Patterns_Item defines parameters for GetDataPrivacyEffectivePolicy.
 type GetDataPrivacyEffectivePolicy200JSONResponseBody_Pii_ReadAround_Patterns_Item struct {
 	union json.RawMessage
@@ -58998,6 +59059,19 @@ type ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns1 st
 
 // ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns1Unit defines parameters for ListDataPrivacyRules.
 type ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns1Unit string
+
+// ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns2 defines parameters for ListDataPrivacyRules.
+type ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns2 struct {
+	After      int                                                                          `json:"after"`
+	Before     int                                                                          `json:"before"`
+	IgnoreCase *bool                                                                        `json:"ignoreCase,omitempty"`
+	Label      *string                                                                      `json:"label,omitempty"`
+	Pattern    string                                                                       `json:"pattern"`
+	Unit       ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns2Unit `json:"unit"`
+}
+
+// ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns2Unit defines parameters for ListDataPrivacyRules.
+type ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns2Unit string
 
 // ListDataPrivacyRules200JSONResponseBody_Rules_Config_Pii_ReadAround_Patterns_Item defines parameters for ListDataPrivacyRules.
 type ListDataPrivacyRules200JSONResponseBody_Rules_Config_Pii_ReadAround_Patterns_Item struct {
@@ -59143,6 +59217,19 @@ type PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns1 struct {
 // PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns1Unit defines parameters for PutDataPrivacyRule.
 type PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns1Unit string
 
+// PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns2 defines parameters for PutDataPrivacyRule.
+type PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns2 struct {
+	After      int                                                        `json:"after"`
+	Before     int                                                        `json:"before"`
+	IgnoreCase *bool                                                      `json:"ignoreCase,omitempty"`
+	Label      *string                                                    `json:"label,omitempty"`
+	Pattern    string                                                     `json:"pattern"`
+	Unit       PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns2Unit `json:"unit"`
+}
+
+// PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns2Unit defines parameters for PutDataPrivacyRule.
+type PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns2Unit string
+
 // PutDataPrivacyRuleJSONBody_Config_Pii_ReadAround_Patterns_Item defines parameters for PutDataPrivacyRule.
 type PutDataPrivacyRuleJSONBody_Config_Pii_ReadAround_Patterns_Item struct {
 	union json.RawMessage
@@ -59195,6 +59282,19 @@ type PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns1 struct {
 
 // PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns1Unit defines parameters for PutDataPrivacyRule.
 type PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns1Unit string
+
+// PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns2 defines parameters for PutDataPrivacyRule.
+type PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns2 struct {
+	After      int                                                                   `json:"after"`
+	Before     int                                                                   `json:"before"`
+	IgnoreCase *bool                                                                 `json:"ignoreCase,omitempty"`
+	Label      *string                                                               `json:"label,omitempty"`
+	Pattern    string                                                                `json:"pattern"`
+	Unit       PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns2Unit `json:"unit"`
+}
+
+// PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns2Unit defines parameters for PutDataPrivacyRule.
+type PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns2Unit string
 
 // PutDataPrivacyRule200JSONResponseBody_Config_Pii_ReadAround_Patterns_Item defines parameters for PutDataPrivacyRule.
 type PutDataPrivacyRule200JSONResponseBody_Config_Pii_ReadAround_Patterns_Item struct {
@@ -121192,6 +121292,32 @@ func (t *GetDataPrivacyEffectivePolicy200JSONResponseBody_Pii_ReadAround_Pattern
 	return err
 }
 
+// AsGetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns2 returns the union data inside the GetDataPrivacyEffectivePolicy200JSONResponseBody_Pii_ReadAround_Patterns_Item as a GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns2
+func (t GetDataPrivacyEffectivePolicy200JSONResponseBody_Pii_ReadAround_Patterns_Item) AsGetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns2() (GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns2, error) {
+	var body GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns2 overwrites any union data inside the GetDataPrivacyEffectivePolicy200JSONResponseBody_Pii_ReadAround_Patterns_Item as the provided GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns2
+func (t *GetDataPrivacyEffectivePolicy200JSONResponseBody_Pii_ReadAround_Patterns_Item) FromGetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns2(v GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns2 performs a merge with any union data inside the GetDataPrivacyEffectivePolicy200JSONResponseBody_Pii_ReadAround_Patterns_Item, using the provided GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns2
+func (t *GetDataPrivacyEffectivePolicy200JSONResponseBody_Pii_ReadAround_Patterns_Item) MergeGetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns2(v GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiReadAroundPatterns2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t GetDataPrivacyEffectivePolicy200JSONResponseBody_Pii_ReadAround_Patterns_Item) MarshalJSON() ([]byte, error) {
 	b, err := t.union.MarshalJSON()
 	return b, err
@@ -121244,6 +121370,32 @@ func (t *ListDataPrivacyRules200JSONResponseBody_Rules_Config_Pii_ReadAround_Pat
 
 // MergeListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns1 performs a merge with any union data inside the ListDataPrivacyRules200JSONResponseBody_Rules_Config_Pii_ReadAround_Patterns_Item, using the provided ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns1
 func (t *ListDataPrivacyRules200JSONResponseBody_Rules_Config_Pii_ReadAround_Patterns_Item) MergeListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns1(v ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns2 returns the union data inside the ListDataPrivacyRules200JSONResponseBody_Rules_Config_Pii_ReadAround_Patterns_Item as a ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns2
+func (t ListDataPrivacyRules200JSONResponseBody_Rules_Config_Pii_ReadAround_Patterns_Item) AsListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns2() (ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns2, error) {
+	var body ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns2 overwrites any union data inside the ListDataPrivacyRules200JSONResponseBody_Rules_Config_Pii_ReadAround_Patterns_Item as the provided ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns2
+func (t *ListDataPrivacyRules200JSONResponseBody_Rules_Config_Pii_ReadAround_Patterns_Item) FromListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns2(v ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns2 performs a merge with any union data inside the ListDataPrivacyRules200JSONResponseBody_Rules_Config_Pii_ReadAround_Patterns_Item, using the provided ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns2
+func (t *ListDataPrivacyRules200JSONResponseBody_Rules_Config_Pii_ReadAround_Patterns_Item) MergeListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns2(v ListDataPrivacyRules200JSONResponseBodyRulesConfigPiiReadAroundPatterns2) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -121316,6 +121468,32 @@ func (t *PutDataPrivacyRuleJSONBody_Config_Pii_ReadAround_Patterns_Item) MergePu
 	return err
 }
 
+// AsPutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns2 returns the union data inside the PutDataPrivacyRuleJSONBody_Config_Pii_ReadAround_Patterns_Item as a PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns2
+func (t PutDataPrivacyRuleJSONBody_Config_Pii_ReadAround_Patterns_Item) AsPutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns2() (PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns2, error) {
+	var body PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns2 overwrites any union data inside the PutDataPrivacyRuleJSONBody_Config_Pii_ReadAround_Patterns_Item as the provided PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns2
+func (t *PutDataPrivacyRuleJSONBody_Config_Pii_ReadAround_Patterns_Item) FromPutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns2(v PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns2 performs a merge with any union data inside the PutDataPrivacyRuleJSONBody_Config_Pii_ReadAround_Patterns_Item, using the provided PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns2
+func (t *PutDataPrivacyRuleJSONBody_Config_Pii_ReadAround_Patterns_Item) MergePutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns2(v PutDataPrivacyRuleJSONBodyConfigPiiReadAroundPatterns2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t PutDataPrivacyRuleJSONBody_Config_Pii_ReadAround_Patterns_Item) MarshalJSON() ([]byte, error) {
 	b, err := t.union.MarshalJSON()
 	return b, err
@@ -121368,6 +121546,32 @@ func (t *PutDataPrivacyRule200JSONResponseBody_Config_Pii_ReadAround_Patterns_It
 
 // MergePutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns1 performs a merge with any union data inside the PutDataPrivacyRule200JSONResponseBody_Config_Pii_ReadAround_Patterns_Item, using the provided PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns1
 func (t *PutDataPrivacyRule200JSONResponseBody_Config_Pii_ReadAround_Patterns_Item) MergePutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns1(v PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns2 returns the union data inside the PutDataPrivacyRule200JSONResponseBody_Config_Pii_ReadAround_Patterns_Item as a PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns2
+func (t PutDataPrivacyRule200JSONResponseBody_Config_Pii_ReadAround_Patterns_Item) AsPutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns2() (PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns2, error) {
+	var body PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns2 overwrites any union data inside the PutDataPrivacyRule200JSONResponseBody_Config_Pii_ReadAround_Patterns_Item as the provided PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns2
+func (t *PutDataPrivacyRule200JSONResponseBody_Config_Pii_ReadAround_Patterns_Item) FromPutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns2(v PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns2 performs a merge with any union data inside the PutDataPrivacyRule200JSONResponseBody_Config_Pii_ReadAround_Patterns_Item, using the provided PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns2
+func (t *PutDataPrivacyRule200JSONResponseBody_Config_Pii_ReadAround_Patterns_Item) MergePutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns2(v PutDataPrivacyRule200JSONResponseBodyConfigPiiReadAroundPatterns2) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err

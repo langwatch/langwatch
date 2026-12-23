@@ -16,6 +16,9 @@ if TYPE_CHECKING:
     from ..models.list_data_privacy_rules_response_200_rules_item_config_pii_read_around_patterns_item_type_1 import (
         ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType1,
     )
+    from ..models.list_data_privacy_rules_response_200_rules_item_config_pii_read_around_patterns_item_type_2 import (
+        ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType2,
+    )
 
 
 T = TypeVar("T", bound="ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAround")
@@ -27,18 +30,23 @@ class ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAround:
     Attributes:
         mode (ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundMode):
         patterns (list[ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType0 |
-            ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType1]):
+            ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType1 |
+            ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType2]):
     """
 
     mode: ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundMode
     patterns: list[
         ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType0
         | ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType1
+        | ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType2
     ]
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.list_data_privacy_rules_response_200_rules_item_config_pii_read_around_patterns_item_type_0 import (
             ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType0,
+        )
+        from ..models.list_data_privacy_rules_response_200_rules_item_config_pii_read_around_patterns_item_type_1 import (
+            ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType1,
         )
 
         mode = self.mode.value
@@ -48,6 +56,10 @@ class ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAround:
             patterns_item: dict[str, Any]
             if isinstance(
                 patterns_item_data, ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType0
+            ):
+                patterns_item = patterns_item_data.to_dict()
+            elif isinstance(
+                patterns_item_data, ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType1
             ):
                 patterns_item = patterns_item_data.to_dict()
             else:
@@ -74,6 +86,9 @@ class ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAround:
         from ..models.list_data_privacy_rules_response_200_rules_item_config_pii_read_around_patterns_item_type_1 import (
             ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType1,
         )
+        from ..models.list_data_privacy_rules_response_200_rules_item_config_pii_read_around_patterns_item_type_2 import (
+            ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType2,
+        )
 
         d = dict(src_dict)
         mode = ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundMode(d.pop("mode"))
@@ -87,6 +102,7 @@ class ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAround:
             ) -> (
                 ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType0
                 | ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType1
+                | ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType2
             ):
                 try:
                     if not isinstance(data, dict):
@@ -98,13 +114,23 @@ class ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAround:
                     return patterns_item_type_0
                 except (TypeError, ValueError, AttributeError, KeyError):
                     pass
+                try:
+                    if not isinstance(data, dict):
+                        raise TypeError()
+                    patterns_item_type_1 = (
+                        ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType1.from_dict(data)
+                    )
+
+                    return patterns_item_type_1
+                except (TypeError, ValueError, AttributeError, KeyError):
+                    pass
                 if not isinstance(data, dict):
                     raise TypeError()
-                patterns_item_type_1 = (
-                    ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType1.from_dict(data)
+                patterns_item_type_2 = (
+                    ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType2.from_dict(data)
                 )
 
-                return patterns_item_type_1
+                return patterns_item_type_2
 
             patterns_item = _parse_patterns_item(patterns_item_data)
 

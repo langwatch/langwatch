@@ -16,6 +16,9 @@ if TYPE_CHECKING:
     from ..models.put_data_privacy_rule_response_200_config_pii_read_around_patterns_item_type_1 import (
         PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType1,
     )
+    from ..models.put_data_privacy_rule_response_200_config_pii_read_around_patterns_item_type_2 import (
+        PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType2,
+    )
 
 
 T = TypeVar("T", bound="PutDataPrivacyRuleResponse200ConfigPiiReadAround")
@@ -27,18 +30,23 @@ class PutDataPrivacyRuleResponse200ConfigPiiReadAround:
     Attributes:
         mode (PutDataPrivacyRuleResponse200ConfigPiiReadAroundMode):
         patterns (list[PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType0 |
-            PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType1]):
+            PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType1 |
+            PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType2]):
     """
 
     mode: PutDataPrivacyRuleResponse200ConfigPiiReadAroundMode
     patterns: list[
         PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType0
         | PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType1
+        | PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType2
     ]
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.put_data_privacy_rule_response_200_config_pii_read_around_patterns_item_type_0 import (
             PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType0,
+        )
+        from ..models.put_data_privacy_rule_response_200_config_pii_read_around_patterns_item_type_1 import (
+            PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType1,
         )
 
         mode = self.mode.value
@@ -47,6 +55,8 @@ class PutDataPrivacyRuleResponse200ConfigPiiReadAround:
         for patterns_item_data in self.patterns:
             patterns_item: dict[str, Any]
             if isinstance(patterns_item_data, PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType0):
+                patterns_item = patterns_item_data.to_dict()
+            elif isinstance(patterns_item_data, PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType1):
                 patterns_item = patterns_item_data.to_dict()
             else:
                 patterns_item = patterns_item_data.to_dict()
@@ -72,6 +82,9 @@ class PutDataPrivacyRuleResponse200ConfigPiiReadAround:
         from ..models.put_data_privacy_rule_response_200_config_pii_read_around_patterns_item_type_1 import (
             PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType1,
         )
+        from ..models.put_data_privacy_rule_response_200_config_pii_read_around_patterns_item_type_2 import (
+            PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType2,
+        )
 
         d = dict(src_dict)
         mode = PutDataPrivacyRuleResponse200ConfigPiiReadAroundMode(d.pop("mode"))
@@ -85,6 +98,7 @@ class PutDataPrivacyRuleResponse200ConfigPiiReadAround:
             ) -> (
                 PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType0
                 | PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType1
+                | PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType2
             ):
                 try:
                     if not isinstance(data, dict):
@@ -96,11 +110,21 @@ class PutDataPrivacyRuleResponse200ConfigPiiReadAround:
                     return patterns_item_type_0
                 except (TypeError, ValueError, AttributeError, KeyError):
                     pass
+                try:
+                    if not isinstance(data, dict):
+                        raise TypeError()
+                    patterns_item_type_1 = PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType1.from_dict(
+                        data
+                    )
+
+                    return patterns_item_type_1
+                except (TypeError, ValueError, AttributeError, KeyError):
+                    pass
                 if not isinstance(data, dict):
                     raise TypeError()
-                patterns_item_type_1 = PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType1.from_dict(data)
+                patterns_item_type_2 = PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType2.from_dict(data)
 
-                return patterns_item_type_1
+                return patterns_item_type_2
 
             patterns_item = _parse_patterns_item(patterns_item_data)
 

@@ -50720,10 +50720,7 @@
                                                 },
                                                 "unit": {
                                                   "type": "string",
-                                                  "enum": [
-                                                    "characters",
-                                                    "lines"
-                                                  ]
+                                                  "const": "characters"
                                                 },
                                                 "before": {
                                                   "type": "integer",
@@ -50734,6 +50731,45 @@
                                                   "type": "integer",
                                                   "minimum": 0,
                                                   "maximum": 1000
+                                                }
+                                              },
+                                              "required": [
+                                                "pattern",
+                                                "unit",
+                                                "before",
+                                                "after"
+                                              ],
+                                              "additionalProperties": false
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "label": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 40
+                                                },
+                                                "pattern": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 1000
+                                                },
+                                                "ignoreCase": {
+                                                  "type": "boolean"
+                                                },
+                                                "unit": {
+                                                  "type": "string",
+                                                  "const": "lines"
+                                                },
+                                                "before": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 20
+                                                },
+                                                "after": {
+                                                  "type": "integer",
+                                                  "minimum": 0,
+                                                  "maximum": 20
                                                 }
                                               },
                                               "required": [
@@ -51243,10 +51279,7 @@
                                           },
                                           "unit": {
                                             "type": "string",
-                                            "enum": [
-                                              "characters",
-                                              "lines"
-                                            ]
+                                            "const": "characters"
                                           },
                                           "before": {
                                             "type": "integer",
@@ -51257,6 +51290,45 @@
                                             "type": "integer",
                                             "minimum": 0,
                                             "maximum": 1000
+                                          }
+                                        },
+                                        "required": [
+                                          "pattern",
+                                          "unit",
+                                          "before",
+                                          "after"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "label": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 40
+                                          },
+                                          "pattern": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 1000
+                                          },
+                                          "ignoreCase": {
+                                            "type": "boolean"
+                                          },
+                                          "unit": {
+                                            "type": "string",
+                                            "const": "lines"
+                                          },
+                                          "before": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 20
+                                          },
+                                          "after": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 20
                                           }
                                         },
                                         "required": [
@@ -51761,10 +51833,7 @@
                                         },
                                         "unit": {
                                           "type": "string",
-                                          "enum": [
-                                            "characters",
-                                            "lines"
-                                          ]
+                                          "const": "characters"
                                         },
                                         "before": {
                                           "type": "integer",
@@ -51775,6 +51844,45 @@
                                           "type": "integer",
                                           "minimum": 0,
                                           "maximum": 1000
+                                        }
+                                      },
+                                      "required": [
+                                        "pattern",
+                                        "unit",
+                                        "before",
+                                        "after"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "label": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 40
+                                        },
+                                        "pattern": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 1000
+                                        },
+                                        "ignoreCase": {
+                                          "type": "boolean"
+                                        },
+                                        "unit": {
+                                          "type": "string",
+                                          "const": "lines"
+                                        },
+                                        "before": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 20
+                                        },
+                                        "after": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 20
                                         }
                                       },
                                       "required": [
@@ -52342,10 +52450,7 @@
                                       },
                                       "unit": {
                                         "type": "string",
-                                        "enum": [
-                                          "characters",
-                                          "lines"
-                                        ]
+                                        "const": "characters"
                                       },
                                       "before": {
                                         "type": "integer",
@@ -52356,6 +52461,45 @@
                                         "type": "integer",
                                         "minimum": 0,
                                         "maximum": 1000
+                                      }
+                                    },
+                                    "required": [
+                                      "pattern",
+                                      "unit",
+                                      "before",
+                                      "after"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 40
+                                      },
+                                      "pattern": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 1000
+                                      },
+                                      "ignoreCase": {
+                                        "type": "boolean"
+                                      },
+                                      "unit": {
+                                        "type": "string",
+                                        "const": "lines"
+                                      },
+                                      "before": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 20
+                                      },
+                                      "after": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 20
                                       }
                                     },
                                     "required": [
