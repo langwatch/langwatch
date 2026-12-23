@@ -735,6 +735,96 @@ describe("given the Stripe callback with credits composed", () => {
       expect(purchase?.disputes).toHaveLength(2);
     });
 
+    /** A purchase the previous release disputed and won: first-dispute stamps, no dispute rows. */
+    async function disputedBeforeRows() {
+      await webhook().handleEvent(checkoutEvent());
+      store.creditPurchases[0] = {
+        ...store.creditPurchases[0]!,
+        state: "kept",
+        disputedAt: at(5),
+        keptAt: at(9),
+      };
+    }
+    const alertsAfter = async (event: () => Stripe.Event) => {
+      const before = host.creditsAlerts.length;
+      await webhook().handleEvent(event());
+      return host.creditsAlerts.slice(before).map((alert) => alert.event);
+    };
+
+    /** @scenario "A won event sent again for a purchase disputed before disputes were kept apart is not announced again" */
+    it("records the re-sent win of an older dispute without announcing it again", async () => {
+      await disputedBeforeRows();
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: { refunded: false, disputes: [{ id: "dp_1", status: "won" }] },
+      });
+      clock = at(20);
+
+      const alerts = await alertsAfter(() => closed("dp_1", "won"));
+
+      expect(alerts).toEqual([]);
+      expect(timesOf(await stored())).toEqual([
+        {
+          stripeDisputeId: "dp_1",
+          disputedAt: "2027-01-03T10:05:00Z",
+          keptAt: "2027-01-03T10:05:00Z",
+        },
+      ]);
+    });
+
+    /** @scenario "A win whose opening was never seen is announced once on a purchase whose disputes are kept apart" */
+    it("announces once a win whose opening was never seen on a purchase with dispute rows", async () => {
+      await firstDisputeWon();
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: {
+          refunded: false,
+          disputes: [
+            { id: "dp_2", status: "won" },
+            { id: "dp_1", status: "won" },
+          ],
+        },
+      });
+      clock = at(20);
+
+      expect(await alertsAfter(() => closed("dp_2", "won"))).toEqual(["dispute_won"]);
+    });
+
+    /** @scenario "The win of a dispute the previous release left open is announced" */
+    it("announces the win of a dispute the previous release left open", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      store.creditPurchases[0] = {
+        ...store.creditPurchases[0]!,
+        state: "disputed",
+        disputedAt: at(5),
+      };
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: { refunded: false, disputes: [{ id: "dp_1", status: "won" }] },
+      });
+      clock = at(20);
+
+      expect(await alertsAfter(() => closed("dp_1", "won"))).toEqual(["dispute_won"]);
+    });
+
+    /** @scenario "A chargeback the previous release dropped is announced once when a won event is sent again" */
+    it("announces once a dropped chargeback found by a re-sent win, and not the win", async () => {
+      await disputedBeforeRows();
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: {
+          refunded: false,
+          disputes: [
+            { id: "dp_2", status: "needs_response" },
+            { id: "dp_1", status: "won" },
+          ],
+        },
+      });
+      clock = at(20);
+
+      expect(await alertsAfter(() => closed("dp_1", "won"))).toEqual(["dispute_opened"]);
+    });
+
     /** @scenario "A win the previous release recorded during the rollout is read again from Stripe" */
     it("keeps the win the previous release recorded, so spend it paid from then stays paid", async () => {
       await webhook().handleEvent(checkoutEvent());

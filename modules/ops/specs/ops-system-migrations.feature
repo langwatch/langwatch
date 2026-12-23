@@ -140,6 +140,30 @@ Feature: Ops runs the system migration passes and names their cohorts
     When an operator runs it for an organization
     Then the run migrates nobody
 
+  # A release older than the serving roster never heartbeats, so the roster alone cannot see it.
+  @unit
+  Scenario: A tenant step waits for a release too old to announce itself
+    Given an installation that upgraded from a release older than the serving roster
+    And a declared step that needs old writers gone
+    When a pass runs within 30 minutes of the upgrade
+    Then the step migrates nobody
+    And after that it runs once every live process ships the step
+
+  @unit
+  Scenario: An operator's run is refused with the reason while an older release may run
+    Given a declared step that needs old writers gone while an older release may be running
+    When an operator runs it for an organization
+    Then the run is refused and says an older version is still running
+    And it says until when a release too old to announce itself counts as running
+
+  # Enrolment writes no tenant state, so the skipped step itself has to wake the hourly pass.
+  @unit
+  Scenario: The hourly pass on Cloud starts a step that waited for an older release
+    Given Cloud, and a pass that skipped a step because an older image was live
+    When the older image is gone
+    Then the next hourly pass drives the step
+    And with nothing else waiting the hourly passes stop
+
   @unit
   Scenario: An operator's rollback pins the tenant on the step's own state
     Given organization "acme" finalized the authorization engine step
@@ -165,6 +189,6 @@ Feature: Ops runs the system migration passes and names their cohorts
   # The unbatched tRPC link sends no body for a mutation without input, which the door refuses (WEB-9800).
   @unit
   Scenario: An operator's "Run a pass now" is accepted with an empty input
-    Given an operator on Ops > Upgrades, Tenant migrations
+    Given an operator on Ops > Upgrades, Organizations
     When they choose "Run a pass now" and the client sends an empty object
     Then the door accepts it and answers that the pass started

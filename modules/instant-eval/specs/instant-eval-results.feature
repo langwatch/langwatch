@@ -268,6 +268,12 @@ Feature: Every trace-linked Instant Evals result is kept, and recalled before ju
     Then the kept verdict is answered under the question asked now
 
   @unit
+  Scenario: A monitor's recall key changes when a variable its prompt names changes
+    Given a kept monitor judgment whose prompt names {{conversation}}
+    When the same trace is asked again with a different conversation
+    Then the kept verdict is not recalled and the trace is judged again
+
+  @unit
   Scenario: With release_instant_eval_results off a monitor's judgment is neither read nor written
     Given a project without the flag
     When a monitor's judgment is recalled and kept

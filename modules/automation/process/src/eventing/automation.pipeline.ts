@@ -234,8 +234,8 @@ function settlePerAggregate(input: { lane: string; delay: number; ttlMs: number 
   };
 }
 
-/** Evaluation matching settles per trace: K settled evaluations of one trace wake it once. */
-function settlePerTrace(input: { lane: string; delay: number; ttlMs: number }) {
+/** Evaluation matching reads every settled result, one at a time per trace. */
+function settlePerResult(input: { lane: string; delay: number; ttlMs: number }) {
   return {
     delay: input.delay,
     deduplication: {
@@ -517,7 +517,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
         costUsd: true,
         conversationId: true,
       }),
-      options: settlePerTrace({
+      options: settlePerResult({
         lane: "evaluationCompletedTriggerMatch",
         delay: EVALUATION_MATCH_DELAY_MS,
         ttlMs: EVALUATION_MATCH_DEDUP_TTL_MS,
@@ -550,7 +550,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
         costUsd: true,
         conversationId: true,
       }),
-      options: settlePerTrace({
+      options: settlePerResult({
         lane: "evaluationReportedTriggerMatch",
         delay: EVALUATION_MATCH_DELAY_MS,
         ttlMs: EVALUATION_MATCH_DEDUP_TTL_MS,
