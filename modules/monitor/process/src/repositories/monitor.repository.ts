@@ -122,6 +122,8 @@ export interface MonitorRepository {
       id: string;
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
+      /** The published row as the caller read it; one gone or changed since refuses. */
+      read?: MonitorRead;
     },
   ): Promise<Monitor>;
   /** The usage report's count; the caller never passes an empty project list. */

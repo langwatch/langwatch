@@ -82,7 +82,6 @@ export function parseQueuedTrace(raw: string): MicrobatchStoredEntry {
   }
 }
 
-/** What the queue keeps of an arriving run: no captured input or output, no attempt. */
 /** Whether stored preconditions read the trace's input or output, which the queue leaves out. */
 export function preconditionsReadContent(preconditions: unknown): boolean {
   if (!Array.isArray(preconditions)) return false;
@@ -93,6 +92,7 @@ export function preconditionsReadContent(preconditions: unknown): boolean {
   });
 }
 
+/** What the queue keeps of an arriving run: no captured input or output, no attempt. */
 export function queuedTraceOf(data: ExecuteEvaluationCommandData): MicrobatchQueuedTrace {
   const {
     computedInput: _input,
