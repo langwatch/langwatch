@@ -88,7 +88,7 @@ const ATOMS = [
   ["\\n", "\\w", "\\s", "\\d", "\\.", "[\\s\\S]", "\\p{Lu}"],
 ].flat();
 const REPEATS = ["*", "+", "?", "*?", "+?", "{2}", "{1,3}", "{0,2}?", "{2,}"];
-const LETTERS = Array.from("abcAB \n\r.éÉ1-_");
+const LETTERS = Array.from("abcAB \n\r.éÉ1-_\u212A\u017F\u{1F600}");
 
 function patternFrom(next: (limit: number) => number, depth = 2): string {
   const item = (): string => {
@@ -152,6 +152,9 @@ describe("LinearPattern", () => {
     ["(?i:name): [A-Z]", "NAME: a Name: B", ["8-15"]],
     ["(?m)^b$", "a\nb\nc", ["2-3"]],
     ["<q>[\\s\\S]*?</q>", "<q>a\n</q> <q></q>", ["0-9", "10-17"]],
+    ["(?i:\\bk\\b)", "a \u212A", ["2-3"]],
+    ["\\b\u212A\\b", "\u212A", []],
+    [".", "\u{1F600}a", ["0-2", "2-3"]],
   ])("reads %s", (source, text, expected) => {
     const pattern = LinearPattern.compile({ source, ignoreCase: false });
 

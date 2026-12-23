@@ -12,7 +12,7 @@ export type AssertionType = "line_start" | "line_end" | "word_edge" | "no_word_e
 export type PatternNode =
   | Readonly<{ kind: "atom"; atom: PatternAtom }>
   | Readonly<{ kind: "sequence" | "either"; items: readonly PatternNode[] }>
-  | Readonly<{ kind: "assertion"; type: AssertionType }>
+  | Readonly<{ kind: "assertion"; type: AssertionType; ignoreCase: boolean }>
   | Readonly<{ kind: "repeat"; item: PatternNode; least: number; most: number; isLazy: boolean }>;
 
 /** A pattern that cannot be run, with a sentence for the person who wrote it. */
@@ -96,7 +96,7 @@ class SyntaxReader {
       case "^":
       case "$":
         this.#at += 1;
-        return { kind: "assertion", type: character === "^" ? "line_start" : "line_end" };
+        return this.#assertion(character === "^" ? "line_start" : "line_end");
       case ".":
         this.#at += 1;
         return this.#atom(this.#dotReadsLineBreaks ? String.raw`[\s\S]` : ".");
@@ -113,6 +113,10 @@ class SyntaxReader {
 
   #atom(source: string): PatternNode {
     return { kind: "atom", atom: { source, ignoreCase: this.#ignoreCase } };
+  }
+
+  #assertion(type: AssertionType): PatternNode {
+    return { kind: "assertion", type, ignoreCase: this.#ignoreCase };
   }
 
   #group(): PatternNode {
@@ -151,7 +155,7 @@ class SyntaxReader {
     const assertion = ASSERTION_ESCAPES.get(this.#source.charAt(this.#at + 1));
     if (assertion) {
       this.#at += 2;
-      return { kind: "assertion", type: assertion };
+      return this.#assertion(assertion);
     }
     const [escape] = ESCAPE.exec(this.#rest()) ?? [];
     if (escape === undefined) {

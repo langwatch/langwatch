@@ -8,6 +8,7 @@ import type {
   PiiEvaluationOnModelInput,
 } from "./data-privacy.pii-evaluation.ts";
 import type { PiiModelKeptFree, PiiModelKeptFreeWrite } from "./data-privacy.pii-financing.ts";
+import type { PiiReadAroundEstimate } from "./data-privacy.pii-read-around.ts";
 import type { DataPrivacySnapshot } from "./data-privacy.snapshot.ts";
 import type {
   DataPrivacyConfig,
@@ -146,11 +147,21 @@ export interface DataPrivacyApi {
    */
   getPiiModelScope(input: { organizationId: string; projectId: string }): Promise<PiiModelScope>;
   /**
-   * Sets the model fields and skipped categories on one existing Strict or Custom rule above the
-   * project, keeping every other field, and answers the project's scope after (ADR-202).
+   * Sets the model fields, skipped categories and patterns on one existing Strict or Custom rule
+   * above the project, keeping every other field, and answers the project's scope after (ADR-202).
    * @throws {PiiModelScopeNeedsStrictError} when that rule sets no Strict or Custom level
    */
   setPiiModelScope(input: PiiModelScopeWrite): Promise<PiiModelScope>;
+  /**
+   * What reading around the project's patterns would have read and cost on each of the last `days`
+   * UTC days, counted while its rule is in count mode; for a staff session (ADR-202, ADR-275).
+   * @throws {ProjectNotFoundError} for a project of another organization, as for none
+   */
+  findPiiReadAroundEstimates(input: {
+    organizationId: string;
+    projectId: string;
+    days: number;
+  }): Promise<PiiReadAroundEstimate[]>;
   /**
    * Staff only (ADR-202): keeps LangWatch paying the PII model for the organization whatever its
    * admins change, up to the monthly cap, or stops that.

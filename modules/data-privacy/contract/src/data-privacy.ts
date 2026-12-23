@@ -2,6 +2,8 @@ import type { Named } from "@langwatch/module";
 import { REDACTION_MARKER_ENTITIES, SECRET_MARKER_ENTITY } from "@langwatch/redaction";
 import { z } from "zod";
 
+import { type PiiReadAround, piiReadAroundSchema } from "./data-privacy.pii-read-around.ts";
+
 export const DATA_PRIVACY_FEATURE_ID = "data-privacy" as const;
 export const CONTENT_CATEGORIES = ["input", "output", "system", "tools"] as const;
 export type ContentCategory = (typeof CONTENT_CATEGORIES)[number];
@@ -88,9 +90,18 @@ const dataPrivacyConfigSchemaDefinition = z
           .array(z.enum(CONTENT_CATEGORIES))
           .max(CONTENT_CATEGORIES.length)
           .optional(),
+        /** The model reads only the text around these patterns (ADR-275); Strict only. */
+        readAround: piiReadAroundSchema.optional(),
       })
       .strict()
       .superRefine((pii, ctx) => {
+        if (pii.readAround && pii.level !== "strict") {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: "Reading around patterns needs the strict PII level",
+            path: ["readAround"],
+          });
+        }
         if (pii.level === "custom" && (!pii.entities || pii.entities.length === 0)) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
@@ -190,6 +201,7 @@ const resolvedDataPrivacySchemaDefinition = z
         /** Absent when every text goes to the model whole, as with no field rule. */
         fields: z.array(z.string()).optional(),
         skipCategories: z.array(z.enum(CONTENT_CATEGORIES)).optional(),
+        readAround: piiReadAroundSchema.optional(),
       })
       .strict(),
     secrets: z.object({ enabled: z.boolean(), customPatterns: z.array(z.string()) }).strict(),
@@ -377,6 +389,8 @@ const piiModelScopeSchemaDefinition = z
     level: z.enum(PII_LEVELS),
     fields: z.array(z.string()),
     skipCategories: z.array(z.enum(CONTENT_CATEGORIES)),
+    /** Absent when the model reads whole texts. */
+    readAround: piiReadAroundSchema.optional(),
     /** Null when no rule sets PII and the platform default applies. */
     setAt: z.enum(DATA_PRIVACY_SCOPE_TYPES).nullable(),
     /** Whether that rule is the tier's personal-projects-only rule. */
@@ -397,4 +411,6 @@ export type PiiModelScopeWrite = Readonly<{
   /** Empty clears the field rule, so every text goes to the model whole again. */
   fields: readonly string[];
   skipCategories: readonly ContentCategory[];
+  /** Left out, the rule keeps the one it has; null takes it away. */
+  readAround?: PiiReadAround | null | undefined;
 }>;

@@ -1,7 +1,7 @@
 /**
  * A regular expression matcher whose time grows with the text and never with how the two meet: a
  * lazily built automaton over the parsed pattern, as RE2 does it. Matches are the ones JavaScript
- * finds. ADR-273 decision 5; spec: modules/data-privacy/specs/pii-read-around-patterns.feature
+ * finds. ADR-275 decision 6; spec: modules/data-privacy/specs/pii-read-around-patterns.feature
  */
 import {
   type AssertionType,
@@ -21,14 +21,20 @@ const LINE_BREAK = /^(?!.)/;
 /** Automaton states kept before they are built anew, so memory stays bounded. */
 const MAX_STATES = 2_000;
 
+/** Classes remembered for characters above U+FFFF, before they are learnt anew. */
+const MAX_RARE_CHARACTERS = 5_000;
+
 type Step =
   | { kind: "read"; atom: number; next: number }
   | { kind: "fork"; first: number; second: number }
-  | { kind: "assert"; type: AssertionType; next: number }
+  | { kind: "assert"; type: AssertionType; ignoreCase: boolean; next: number }
   | { kind: "found" };
 
-/** What stands beside a position, which is all an edge depends on. */
-const SIDE = { edge: 0, lineBreak: 1, word: 2, other: 3 } as const;
+/**
+ * What stands beside a position, which is all an edge depends on. `foldedWord`: a character `\w`
+ * reads only when case is ignored, such as the Kelvin sign.
+ */
+const SIDE = { edge: 0, lineBreak: 1, word: 2, other: 3, foldedWord: 4 } as const;
 type Side = (typeof SIDE)[keyof typeof SIDE];
 
 /** Characters no atom tells apart: which atoms read them, and their side. */
@@ -51,6 +57,7 @@ class Alphabet {
   readonly #classes: CharacterClass[] = [{ id: 0, side: SIDE.edge, atoms: new Set() }];
   readonly #ids = new Map<string, number>();
   readonly #known = new Uint16Array(0x1_0000);
+  readonly #rare = new Map<number, number>();
 
   constructor(atoms: readonly PatternAtom[]) {
     this.#atoms = atoms.map(({ source, ignoreCase }) => {
@@ -73,12 +80,14 @@ class Alphabet {
     return found;
   }
 
+  /** The class of a code point; `NO_CHARACTER` is the edge. */
   idOf(code: number): number {
-    return this.#known[code] || this.#learn(code);
+    if (code === NO_CHARACTER) return 0;
+    return (code > 0xffff ? this.#rare.get(code) : this.#known[code]) || this.#learn(code);
   }
 
   #learn(code: number): number {
-    const character = String.fromCharCode(code);
+    const character = String.fromCodePoint(code);
     const atoms = this.#atoms.flatMap((atom, index) => (atom.test(character) ? [index] : []));
     const side = sideOf(character);
     const key = `${side}:${atoms.join()}`;
@@ -88,14 +97,38 @@ class Alphabet {
       this.#ids.set(key, id);
       this.#classes.push({ id, side, atoms: new Set(atoms) });
     }
-    this.#known[code] = id;
+    if (code <= 0xffff) this.#known[code] = id;
+    else {
+      if (this.#rare.size >= MAX_RARE_CHARACTERS) this.#rare.clear();
+      this.#rare.set(code, id);
+    }
     return id;
   }
 }
 
 function sideOf(character: string): Side {
   if (LINE_BREAK.test(character)) return SIDE.lineBreak;
-  return /\w/.test(character) ? SIDE.word : SIDE.other;
+  if (/\w/.test(character)) return SIDE.word;
+  return /\w/iu.test(character) ? SIDE.foldedWord : SIDE.other;
+}
+
+/** Stands for the code before the first and after the last character. */
+const NO_CHARACTER = -1;
+
+/** The code point that starts at `at`. */
+function codeAfter(text: string, at: number): number {
+  return at < 0 ? NO_CHARACTER : (text.codePointAt(at) ?? NO_CHARACTER);
+}
+
+/** The code point that ends at `at`. */
+function codeBefore(text: string, at: number): number {
+  if (at <= 0) return NO_CHARACTER;
+  const code = text.codePointAt(at - 2) ?? 0;
+  return at > 1 && code > 0xffff ? code : text.charCodeAt(at - 1);
+}
+
+function widthOf(code: number): number {
+  return code > 0xffff ? 2 : 1;
 }
 
 /** The steps of a pattern read in one direction, with where they start. */
@@ -132,7 +165,12 @@ class Program {
       case "atom":
         return this.#add({ kind: "read", atom: this.#atomIndex(node.atom), next });
       case "assertion":
-        return this.#add({ kind: "assert", type: node.type, next });
+        return this.#add({
+          kind: "assert",
+          type: node.type,
+          ignoreCase: node.ignoreCase,
+          next,
+        });
       case "sequence": {
         const items = this.#isBackwards ? node.items : node.items.toReversed();
         return items.reduce((following, item) => this.#build(item, following), next);
@@ -192,16 +230,18 @@ class Automaton {
   endOfFirst({ text, from }: { text: string; from: number }): number {
     let state = this.#state({
       steps: [],
-      side: this.#alphabet.at(this.#classAt(text, from - 1)).side,
+      side: this.#sideOf(codeBefore(text, from)),
       isSearching: true,
     });
     let found = -1;
-    for (let at = from; at <= text.length; at += 1) {
-      const id = this.#classAt(text, at);
+    for (let at = from; at <= text.length;) {
+      const code = codeAfter(text, at);
+      const id = this.#alphabet.idOf(code);
       const move = state.moves[id] ?? this.#move(state, id);
       if (move.isFound) found = at;
       if (move.isOver) break;
       state = move.to;
+      at += widthOf(code);
     }
     return found;
   }
@@ -210,22 +250,24 @@ class Automaton {
   startOf({ text, from, end }: { text: string; from: number; end: number }): number {
     let state = this.#state({
       steps: [this.#program.start],
-      side: this.#alphabet.at(this.#classAt(text, end)).side,
+      side: this.#sideOf(codeAfter(text, end)),
       isSearching: false,
     });
     let found = end;
-    for (let at = end; at >= from; at -= 1) {
-      const id = this.#classAt(text, at - 1);
+    for (let at = end; at >= from;) {
+      const code = codeBefore(text, at);
+      const id = this.#alphabet.idOf(code);
       const move = state.moves[id] ?? this.#move(state, id);
       if (move.isFound) found = at;
       if (move.isOver) break;
       state = move.to;
+      at -= widthOf(code);
     }
     return found;
   }
 
-  #classAt(text: string, at: number): number {
-    return at < 0 || at >= text.length ? 0 : this.#alphabet.idOf(text.charCodeAt(at));
+  #sideOf(code: number): Side {
+    return this.#alphabet.at(this.#alphabet.idOf(code)).side;
   }
 
   #state(state: Omit<State, "moves">): State {
@@ -272,29 +314,41 @@ class Automaton {
       else if (step.kind === "found") {
         isFound = true;
         if (!this.#isBackwards) break;
-      } else if (this.#holds({ type: step.type, side: state.side, following })) {
+      } else if (this.#holds({ step, side: state.side, following })) {
         waiting.push(step.next);
       }
     }
     return { reading, isFound };
   }
 
-  #holds({ type, side, following }: { type: AssertionType; side: Side; following: Side }): boolean {
+  #holds({
+    step: { type, ignoreCase },
+    side,
+    following,
+  }: {
+    step: Extract<Step, { kind: "assert" }>;
+    side: Side;
+    following: Side;
+  }): boolean {
     const [left, right] = this.#isBackwards ? [following, side] : [side, following];
+    const isWord = (one: Side) => one === SIDE.word || (ignoreCase && one === SIDE.foldedWord);
     switch (type) {
       case "line_start":
         return left === SIDE.edge || left === SIDE.lineBreak;
       case "line_end":
         return right === SIDE.edge || right === SIDE.lineBreak;
       case "word_edge":
-        return (left === SIDE.word) !== (right === SIDE.word);
+        return isWord(left) !== isWord(right);
       case "no_word_edge":
-        return (left === SIDE.word) === (right === SIDE.word);
+        return isWord(left) === isWord(right);
     }
   }
 }
 
-/** Finds a pattern's matches in linear time, one after another. */
+/**
+ * Finds one match after another, each in time linear in the text. A pattern whose every match
+ * reads on to the end takes that time per match, which a caller bounds with a budget of its own.
+ */
 export class LinearPattern {
   readonly #forwards: Automaton;
   readonly #backwards: Automaton;

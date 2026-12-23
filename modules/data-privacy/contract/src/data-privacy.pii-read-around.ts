@@ -20,10 +20,10 @@ export const PII_NAMED_PATTERNS = [
 export type PiiNamedPattern = (typeof PII_NAMED_PATTERNS)[number];
 
 /**
- * What a rule's patterns do: `redact` replaces the analysis of whole texts, `compare` runs beside
- * it and counts how they differ, `count` calls no model and counts what `redact` would read.
+ * What a rule's patterns do: `redact` replaces the analysis of whole texts; `count` leaves it as it
+ * is, calls no model of its own and counts what `redact` would read.
  */
-export const PII_READ_AROUND_MODES = ["redact", "compare", "count"] as const;
+export const PII_READ_AROUND_MODES = ["redact", "count"] as const;
 
 export const PII_READ_AROUND_LIMITS = {
   patterns: 20,
@@ -95,3 +95,24 @@ export type PiiReadAround = z.infer<typeof piiReadAroundSchema>;
 
 /** One entry of the setting: a named pattern, or a regular expression with its reach. */
 export type PiiReadAroundPattern = PiiReadAround["patterns"][number];
+
+/** The most UTC days a staff session reads estimates of. */
+export const PII_READ_AROUND_ESTIMATE_DAYS_MAX = 30;
+
+/** What `redact` would have read of one project on one UTC day, and cost; numbers only. */
+export type PiiReadAroundEstimate = Readonly<{
+  /** The UTC day, as `2026-12-22`. */
+  day: string;
+  /** Characters of the whole texts, read without the setting. */
+  wholeCharacters: number;
+  windows: number;
+  /** Characters around the matches, repeats included: what the customer is billed. */
+  characters: number;
+  /** Of those, the ones a batch holds once: the most the model is called on. */
+  distinctCharacters: number;
+  /** Characters of texts the search had no time for, masked without the model. */
+  unsearchedCharacters: number;
+  ourCostLowNanoUsd: number;
+  ourCostHighNanoUsd: number;
+  customerPriceNanoUsd: number;
+}>;

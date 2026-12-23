@@ -55,11 +55,25 @@ export type PiiModelKeptFree = Readonly<{ keptFree: boolean; onFreeList: boolean
 
 type PiiSettings = DataPrivacyConfig["pii"];
 
+/** Postgres gives a stored object its keys in an order of its own. */
+function withSortedKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withSortedKeys);
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .toSorted(([a], [b]) => a.localeCompare(b))
+      .map(([name, inner]) => [name, withSortedKeys(inner)]),
+  );
+}
+
 function piiSettingsKey(pii: PiiSettings): string {
   if (!pii) return "inherited";
   const settings = Object.entries(pii)
     .filter(([, value]) => value !== undefined && !(Array.isArray(value) && value.length === 0))
-    .map(([name, value]) => [name, Array.isArray(value) ? [...value].toSorted() : value])
+    .map(([name, value]) => [
+      name,
+      Array.isArray(value) ? [...value].toSorted() : withSortedKeys(value),
+    ])
     .toSorted(([a], [b]) => String(a).localeCompare(String(b)));
   return JSON.stringify(settings);
 }

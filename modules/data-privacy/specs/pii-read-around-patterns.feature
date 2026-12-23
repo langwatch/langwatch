@@ -10,7 +10,7 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
   A pattern is one of the ready-made ones (sign_off, mail_header, greeting,
   contact_person, initials, full_name) or a regular expression with the characters
   or lines to read before and after it. An organization with such a rule costs at
-  most 0.90 USD of model time a UTC day. ADR-273.
+  most 0.90 USD of model time a UTC day. ADR-275.
 
   # The setting
 
@@ -240,15 +240,6 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
     Then only as many calls are reserved as the limit holds
     And the count expires after the day
 
-  # Comparison
-
-  @unit
-  Scenario: Compare mode answers with counts only
-    Given a rule in compare mode beside today's redaction
-    When a text is compared
-    Then the answer counts the ranges both mask, and those only one masks
-    And it holds no text
-
   # Counting before switching
 
   @unit
@@ -277,3 +268,102 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
     Given an Australian company or Medicare number, or an Indian vehicle, voter or passport number
     When it stands near a word that names it
     Then a native pattern finds it, and a wrong check digit is left
+
+  @unit
+  Scenario: Identifiers only the analyzer found are masked with a word that names them
+    Given a project that redacts around patterns
+    When a text holds an Australian company number after "ACN"
+    Then it is masked without a model call
+    And the same number without such a word near it is left
+
+  @unit
+  Scenario: A project that redacts around patterns never reaches the rule-based analysis
+    Given a project that redacts around patterns
+    When the daily limit or the monthly cap is reached, the day's spend cannot be read, no admin accepted the price or the model fails
+    Then likely names around the patterns are masked and nothing is stored as it was
+    And neither Presidio nor Google DLP is called
+
+  @unit
+  Scenario: An organization the model may not be asked for has likely names masked
+    Given an organization whose calls are refused before any is made
+    When personal data is looked for
+    Then nothing is reserved or sent, and kept answers still mask
+
+  @unit
+  Scenario: An answer that cannot be placed masks likely names and is not kept
+    Given the model answers a stretch with places that do not index it
+    When personal data is looked for
+    Then likely names of that stretch are masked, it is not billed, and it is asked again next time
+
+  # The setting in force
+
+  @unit
+  Scenario: A rule without patterns redacts as before
+    Given a Strict rule without patterns
+    When a trace comes in
+    Then its whole texts go to the model, or to Presidio when the model is refused
+
+  @unit
+  Scenario: Count mode leaves the redaction as it was
+    Given two projects with the same Strict rule, one with patterns in count mode
+    When the same trace comes in to both
+    Then both store the same text, send the same texts to the model and are billed the same
+    And the counted project answers the day's numbers to staff
+
+  @unit
+  Scenario: Only the stretches of a project's spans reach the model
+    Given a project that redacts around patterns
+    When spans come in together
+    Then the model is sent their stretches once and each span is billed for its own
+
+  @unit
+  Scenario: A name found in one span is masked in the others of the batch
+    Given two spans redacted together, one with a contact line and one that names the same person elsewhere
+    When the model finds the name in the contact line
+    Then it is masked in both
+
+  @unit
+  Scenario: Logs and metrics are read around the patterns too
+    Given a project that redacts around patterns
+    When a log record or a metric attribute holds a contact line
+    Then the person is masked in all of it, and Presidio is not called
+
+  @unit
+  Scenario: A value right after an escape is masked and the JSON still parses
+    Given a name or an identifier right after an escaped line break, tab, carriage return or unicode escape
+    And the JSON it stands in is itself a string in other JSON
+    When it is redacted, by the model's answer or by the local rule
+    Then the value is masked and the JSON parses at every depth
+
+  @unit
+  Scenario: A rule's patterns are compiled once
+    Given a rule whose patterns were compiled for an earlier batch
+    When another batch comes in
+    Then the compiled patterns are used again, for the last 1,000 patterns
+
+  # Setting it
+
+  @unit
+  Scenario: Staff set the patterns without the paid-model question
+    Given an organization LangWatch pays the model for
+    When staff set patterns on its Strict rule, leave them out of a later write, and take them away
+    Then they are set, kept and removed, and the organization stays free
+
+  @unit
+  Scenario: An admin's save that changes the patterns asks for the price first
+    Given an organization LangWatch pays the model for, with patterns on its rule
+    When an admin saves the rule without them
+    Then the save is refused until the price is accepted
+    And a save that keeps them is taken
+
+  @unit @integration
+  Scenario: Saving another setting in the drawer keeps the patterns
+    Given a rule with patterns staff set
+    When an admin edits another setting in the rule drawer and saves
+    Then the drawer shows the patterns read-only and the saved rule holds them unchanged
+
+  @integration
+  Scenario: A rule without patterns shows none in the drawer
+    Given a Strict rule without patterns
+    When an admin opens it in the drawer
+    Then no patterns are named
