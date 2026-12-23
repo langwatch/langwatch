@@ -132,7 +132,7 @@ export class NurturingEmailVerifiedSyncService {
     now,
     counts,
   }: Readonly<{ now: number; counts: RunCounts }>): Promise<RunEnd> {
-    const { users, progress, settings } = this.dependencies;
+    const { progress, settings } = this.dependencies;
     const stored = await progress.getProgress();
     const passStartedAt = stored.passStartedAt ?? now;
     let after: Position | undefined = stored.passStartedAt === undefined ? undefined : stored.after;
@@ -141,15 +141,9 @@ export class NurturingEmailVerifiedSyncService {
     let read = 0;
     while (read < settings.maxPerRun) {
       const limit = Math.min(EMAIL_VERIFIED_SYNC_PAGE_SIZE, settings.maxPerRun - read);
-      const page = await users.listEmailVerifications({ ...(after ? { after } : {}), upTo, limit });
-      const sent = await this.send({ people: page, pageStart: after, streak, counts });
-      streak = sent.streak;
-      after = sent.handledUpTo;
-      // A stop on refusals in a row may move the place back, before a streak an earlier page saved.
-      if (after || sent.stopped) await progress.saveProgress({ after, passStartedAt });
-      // After the save: a failed save retries the run, which must not have alarmed already.
-      if (sent.alarm) this.alarm(sent.alarm);
-      if (sent.stopped) return sent.stopped;
+      const page = await this.walkPage({ after, upTo, limit, passStartedAt, streak, counts });
+      if (page.stopped) return page.stopped;
+      ({ after, streak } = page);
       read += page.length;
       if (page.length < limit) {
         if (now - passStartedAt >= EMAIL_VERIFIED_SYNC_FULL_PASS_MS)
@@ -158,6 +152,33 @@ export class NurturingEmailVerifiedSyncService {
       }
     }
     return "none";
+  }
+
+  /** Reads and sends one page, saving the place before any alarm it owes. */
+  private async walkPage({
+    after,
+    upTo,
+    limit,
+    passStartedAt,
+    streak,
+    counts,
+  }: Readonly<{
+    after: Position | undefined;
+    upTo: number;
+    limit: number;
+    passStartedAt: number;
+    streak: Streak;
+    counts: RunCounts;
+  }>) {
+    const { users, progress } = this.dependencies;
+    const page = await users.listEmailVerifications({ ...(after ? { after } : {}), upTo, limit });
+    const sent = await this.send({ people: page, pageStart: after, streak, counts });
+    const place = sent.handledUpTo;
+    // A stop on refusals in a row may move the place back, before a streak an earlier page saved.
+    if (place || sent.stopped) await progress.saveProgress({ after: place, passStartedAt });
+    // After the save: a failed save retries the run, which must not have alarmed already.
+    if (sent.alarm) this.alarm(sent.alarm);
+    return { after: place, streak: sent.streak, stopped: sent.stopped, length: page.length };
   }
 
   /**
@@ -213,15 +234,15 @@ export class NurturingEmailVerifiedSyncService {
     person: UserEmailVerification;
     counts: RunCounts;
   }): Promise<SendFailure | undefined> {
-    const emailVerified = emailVerifiedTraitOf(person);
-    if (emailVerified === undefined) {
+    const trait = emailVerifiedTraitOf(person);
+    if (trait === "unknown") {
       counts.skipped += 1;
       return undefined;
     }
     try {
       await this.dependencies.updatePerson({
         userId: person.userId,
-        traits: { email_verified: emailVerified },
+        traits: { email_verified: trait === "verified" },
       });
       counts.sent += 1;
       return undefined;

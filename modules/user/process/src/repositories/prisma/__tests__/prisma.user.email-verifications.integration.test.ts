@@ -78,7 +78,7 @@ describe.skipIf(!databaseUrl)("Prisma accounts' address confirmation, page by pa
     const read: UserEmailVerificationRow[] = [];
     let after: { updatedAt: number; userId: string } | undefined;
     for (;;) {
-      const page = await users.listEmailVerifications({
+      const page = await users.findEmailVerifications({
         after,
         upTo: AT + 1_000,
         limit: PAGE,

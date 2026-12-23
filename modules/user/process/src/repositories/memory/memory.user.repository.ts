@@ -133,7 +133,7 @@ export class MemoryUserRepository implements UserRepository {
   }
 
   /** Ordered as Postgres orders it: change time, then id. */
-  async listEmailVerifications({
+  async findEmailVerifications({
     after,
     upTo,
     limit,

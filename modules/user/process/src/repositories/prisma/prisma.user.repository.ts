@@ -248,7 +248,7 @@ export class PrismaUserRepository
   }
 
   /** Keyset on (updatedAt, id): rows sharing a change time page by id, so none falls between. */
-  async listEmailVerifications({
+  async findEmailVerifications({
     after,
     upTo,
     limit,

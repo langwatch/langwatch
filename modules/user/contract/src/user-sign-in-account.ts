@@ -60,3 +60,19 @@ export interface UserEmailVerificationSchema extends Named<
 export const userEmailVerificationSchema: UserEmailVerificationSchema =
   userEmailVerificationSchemaDefinition;
 export type UserEmailVerification = z.infer<typeof userEmailVerificationSchema>;
+
+/** One page of that read: strictly after `after`, changed at or before `upTo` (epoch ms). */
+const userEmailVerificationsInputSchemaDefinition = z
+  .object({
+    after: userEmailVerificationPositionSchema.optional(),
+    upTo: z.number().int(),
+    limit: z.number().int(),
+    userIds: z.array(z.string()).readonly().optional(),
+  })
+  .strict();
+export interface UserEmailVerificationsInputSchema extends Named<
+  typeof userEmailVerificationsInputSchemaDefinition
+> {}
+export const userEmailVerificationsInputSchema: UserEmailVerificationsInputSchema =
+  userEmailVerificationsInputSchemaDefinition;
+export type UserEmailVerificationsInput = z.infer<typeof userEmailVerificationsInputSchema>;

@@ -58,7 +58,7 @@ export type UserDeactivationOutcome =
   | Readonly<{ outcome: "deactivated"; user: UserProfile }>
   | Readonly<{ outcome: "none_active" }>;
 
-/** An active account's confirmation flag and the providers it links, as nurturing's sync reads it. */
+/** An active account's confirmation flag and linked providers, as nurturing's sync reads it. */
 export type UserEmailVerificationRow = Readonly<{
   id: string;
   updatedAt: number;
@@ -208,7 +208,7 @@ export interface UserRepository {
    * Active accounts by (updatedAt, id), strictly after `after`, changed at or before `upTo`
    * (epoch ms), `userIds` narrowing; `limit` already clamped. Install-wide on purpose.
    */
-  listEmailVerifications(input: {
+  findEmailVerifications(input: {
     after?: UserEmailVerificationPosition;
     upTo: number;
     limit: number;

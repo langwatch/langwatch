@@ -256,6 +256,7 @@
     "CustomRoleIdRequiredError",
     "CustomRoleNotAssignableError",
     "CustomerCreationRaceError",
+    "CustomerIoCallError",
     "DOMException",
     "DashboardDataFromRefusedError",
     "DashboardHomeNeedsOrgScopeError",

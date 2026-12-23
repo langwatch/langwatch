@@ -95,9 +95,9 @@ function customerIo({
   const requests: SentRequest[] = [];
   const fetchFn = vi.fn<typeof fetch>(async (url, init) => {
     const request = {
-      url: String(url),
+      url: url instanceof Request ? url.url : url.toString(),
       method: init?.method ?? "GET",
-      body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+      body: JSON.parse(typeof init?.body === "string" ? init.body : "") as Record<string, unknown>,
     };
     requests.push(request);
     const answer = failWith?.(request);

@@ -44,6 +44,7 @@ import type {
   UserProfile,
   UserSignInAccount,
   UserEmailVerification,
+  UserEmailVerificationsInput,
   UserProfilesInput,
   UserSsoStatus,
   UserTourPreference,
@@ -347,9 +348,7 @@ export class UserModule implements UserApi {
     return this.#signInAccounts.findByEmail(input);
   }
 
-  listEmailVerifications(
-    input: Parameters<UserApi["listEmailVerifications"]>[0],
-  ): Promise<UserEmailVerification[]> {
+  listEmailVerifications(input: UserEmailVerificationsInput): Promise<UserEmailVerification[]> {
     return this.#signInAccounts.listEmailVerifications(input);
   }
 

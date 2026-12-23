@@ -2,7 +2,7 @@ import {
   userEmailInputSchema,
   type InboxHolder,
   type UserEmailVerification,
-  type UserEmailVerificationPosition,
+  type UserEmailVerificationsInput,
   type UserProfile,
   type UserSignInAccount,
 } from "@langwatch/user-contract";
@@ -16,7 +16,7 @@ type SignInAccountReads =
   | "findByEmailAnyCase"
   | "findPasskeyNudgeStatus"
   | "findInboxHolders"
-  | "listEmailVerifications";
+  | "findEmailVerifications";
 
 const EMAIL_VERIFICATION_PAGE_MAX = 500;
 
@@ -53,15 +53,10 @@ export class UserSignInAccountService {
 
   /** A page of active accounts' confirmation flags, each with its method codes. */
   async listEmailVerifications(
-    input: Readonly<{
-      after?: UserEmailVerificationPosition;
-      upTo: number;
-      limit: number;
-      userIds?: readonly string[];
-    }>,
+    input: UserEmailVerificationsInput,
   ): Promise<UserEmailVerification[]> {
     const limit = Math.min(Math.max(Math.trunc(input.limit), 1), EMAIL_VERIFICATION_PAGE_MAX);
-    const rows = await this.options.users.listEmailVerifications({ ...input, limit });
+    const rows = await this.options.users.findEmailVerifications({ ...input, limit });
     return rows.map((row) => ({
       userId: row.id,
       updatedAt: row.updatedAt,

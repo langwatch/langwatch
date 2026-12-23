@@ -159,7 +159,7 @@ findSignInAccounts(input: Readonly<{ email: string }>): Promise<UserSignInAccoun
 A page of active accounts' address confirmation, by last change then id: strictly after `after`, changed at or before `upTo` (epoch ms), `userIds` narrowing it. Ties page by id, so a walk skips nobody. `limit` is clamped to 1..500.
 
 ```typescript
-listEmailVerifications(input: Readonly<{ after?: UserEmailVerificationPosition; upTo: number; limit: number; userIds?: readonly string[]; }>): Promise<UserEmailVerification[]>;
+listEmailVerifications(input: UserEmailVerificationsInput): Promise<UserEmailVerification[]>;
 ```
 
 #### `create`
