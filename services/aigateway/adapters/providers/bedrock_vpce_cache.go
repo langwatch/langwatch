@@ -84,13 +84,10 @@ func bedrockCachePoint(cache *bfschemas.CacheControl, policy converseCache) *brt
 	return point
 }
 
-// markerOn is the cache marker of an attachment, nil when the model refuses one
-// there.
-func (c converseCache) markerOn(part conversePart, marker *bfschemas.CacheControl) *bfschemas.CacheControl {
-	if c.textOnly && (part.image != nil || part.document != nil) {
-		return nil
-	}
-	return marker
+// after is what the model takes right after a part.
+func (c converseCache) after(part *bfschemas.ChatContentBlock) converseCache {
+	c.points = c.points && (isTextPart(part) || !c.textOnly)
+	return c
 }
 
 // textContentBlocks maps a message's text onto Converse content blocks, each

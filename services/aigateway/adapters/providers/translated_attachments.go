@@ -83,15 +83,10 @@ func responsesAttachments(input []bfschemas.ResponsesMessage) []bfschemas.Respon
 	var sent []bfschemas.ResponsesMessageContentBlock
 	for i := range input {
 		blocks := responsesBlocks(&input[i])
-		for j, block := range blocks {
-			if asChatAttachment(&block) == nil {
-				continue
+		for j := range blocks {
+			if asChatAttachment(&blocks[j]) != nil {
+				sent = append(sent, blocks[j])
 			}
-			// A marker on a tool result ends it, as in responsesToolOutputParts.
-			if j == len(blocks)-1 && block.CacheControl == nil && input[i].ResponsesToolMessage != nil {
-				block.CacheControl = input[i].CacheControl
-			}
-			sent = append(sent, block)
 		}
 	}
 	return sent

@@ -210,6 +210,13 @@ func TestBedrockMessagesAttachmentsThroughBifrost(t *testing.T) {
 		assert.Equal(t, []string{"c1> ok", "c1> png red", attachedPointer, attachedTitle, "Q3.pdf hello", "Sum it up."}, got[2])
 	})
 
+	t.Run("a document link of a tool result is named", func(t *testing.T) {
+		got, err := sendOnBifrost(t, bedrockRequest(domain.RequestTypeMessages, claudeID,
+			anthropicToolCall+`,{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":[{"type":"document","source":{"type":"url","url":"https://example.com/a.pdf"}}]}]}`))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"c1> [The tool also returned a file as a link, which was not opened: https://example.com/a.pdf. A tool can return the data itself instead.]"}, got[2])
+	})
+
 	t.Run("a tool result image that cannot be loaded is named", func(t *testing.T) {
 		got, err := sendOnBifrost(t, bedrockRequest(domain.RequestTypeMessages, claudeID,
 			anthropicToolCall+`,{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":[{"type":"image","source":{"type":"url","url":"http://127.0.0.1/a.png"}}]}]}`))
@@ -249,6 +256,8 @@ func TestCompactionSummaryReachesBedrock(t *testing.T) {
 	}{
 		{compacted, [][]string{{"[The earlier conversation is not included here.]"}, {"They want a report."}, {"Continue."}}},
 		{`{"role":"user","content":"Go."},` + compacted, [][]string{{"Go."}, {"They want a report."}, {"Continue."}}},
+		{`{"role":"system","content":"Be brief."},` + compacted, [][]string{{"[The earlier conversation is not included here.]"}, {"They want a report."}, {"Continue."}}},
+		{`{"role":"assistant","content":"Hi, how can I help?"},{"role":"user","content":"Hi."}`, [][]string{{"Hi, how can I help?"}, {"Hi."}}},
 		{`{"role":"assistant","content":[{"type":"compaction","content":null}]},{"role":"user","content":"Continue."}`, [][]string{{"Continue."}}},
 	} {
 		got, err := sendOnBifrost(t, bedrockRequest(domain.RequestTypeMessages, claudeID, tc.history))
@@ -275,6 +284,23 @@ func converseMessagesOf(t *testing.T, model, history string) []brtypes.Message {
 	return input.Messages
 }
 
+// cachePointsOnBifrost counts the cache points between the blocks of an
+// Anthropic conversation sent with an ordinary credential.
+func cachePointsOnBifrost(t *testing.T, model, history string) (points int) {
+	t.Helper()
+	router, standIn := newBedrockStandIn(t)
+	_, err := router.Dispatch(context.Background(), bedrockRequest(domain.RequestTypeMessages, model, history), ordinaryBedrock)
+	require.NoError(t, err)
+	for _, m := range standIn.bodies[0].Messages {
+		for _, block := range m.Content {
+			if block.CachePoint != nil {
+				points++
+			}
+		}
+	}
+	return points
+}
+
 /** @scenario "A cache marker on an attachment is kept" */
 func TestAttachmentCacheMarkersOnConverse(t *testing.T) {
 	const marker = `,"cache_control":{"type":"ephemeral"}}`
@@ -291,31 +317,11 @@ func TestAttachmentCacheMarkersOnConverse(t *testing.T) {
 		}
 		assert.Equal(t, want, kinds, model)
 
-		router, standIn := newBedrockStandIn(t)
-		_, err := router.Dispatch(context.Background(), bedrockRequest(domain.RequestTypeMessages, model, user), ordinaryBedrock)
-		require.NoError(t, err)
-		points := 0
-		for _, m := range standIn.bodies[0].Messages {
-			for _, block := range m.Content {
-				if block.CachePoint != nil {
-					points++
-				}
-			}
-		}
-		assert.Equal(t, len(want)-3, points, model)
+		assert.Equal(t, len(want)-3, cachePointsOnBifrost(t, model, user), model)
 	}
 
-	for _, result := range []string{
-		`{"type":"tool_result","tool_use_id":"c1","content":[` + marked(pdfDocument) + `]}`,
-		`{"type":"tool_result","tool_use_id":"c1","content":[` + redSource + `]` + marker,
-	} {
-		messages := converseMessagesOf(t, claudeID, anthropicToolCall+`,{"role":"user","content":[`+result+`]}`)
-		require.Len(t, messages[2].Content, 2, result)
-		assert.True(t, isBlock[*brtypes.ContentBlockMemberCachePoint](messages[2].Content[1]), result)
-		for _, block := range converseMessagesOf(t, novaID, anthropicToolCall+`,{"role":"user","content":[`+result+`]}`)[2].Content {
-			assert.False(t, isBlock[*brtypes.ContentBlockMemberCachePoint](block), result)
-		}
-	}
+	markedResult := `{"type":"tool_result","tool_use_id":"c1","content":[` + redSource + `]` + marker
+	assert.Zero(t, cachePointsOnBifrost(t, novaID, anthropicToolCall+`,{"role":"user","content":[`+markedResult+`]}`))
 }
 
 /** @scenario "Bedrock refusing an attachment of a tool result does not fail the conversation" */

@@ -109,7 +109,7 @@ func toolResultBlocks(m bfschemas.ChatMessage, attached *attachments, cache conv
 }
 
 // toolResultContent is what stays in the tool result, and the last cache
-// marker in it. Empty texts are skipped.
+// marker on its texts. Empty texts are skipped.
 func toolResultContent(message *bfschemas.ChatMessageContent, call *toolCall, cache converseCache) (content []brtypes.ToolResultContentBlock, point *brtypes.CachePointBlock) {
 	if message == nil {
 		return nil, nil
@@ -119,12 +119,12 @@ func toolResultContent(message *bfschemas.ChatMessageContent, call *toolCall, ca
 	}
 	for i := range message.ContentBlocks {
 		block := &message.ContentBlocks[i]
-		part := conversePart{text: aws.ToString(block.Text)}
 		if !isTextPart(block) {
-			part = call.read(block)
+			content = append(content, call.read(block).toolResultBlock())
+			continue
 		}
-		if part != (conversePart{}) {
-			content = append(content, part.toolResultBlock())
+		if text := aws.ToString(block.Text); text != "" {
+			content = append(content, conversePart{text: text}.toolResultBlock())
 		}
 		if marked := bedrockCachePoint(block.CacheControl, cache); marked != nil {
 			point = marked

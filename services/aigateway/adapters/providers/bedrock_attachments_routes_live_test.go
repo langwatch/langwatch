@@ -77,6 +77,9 @@ func TestBedrockOpenAILive_AttachmentRoutes(t *testing.T) {
 		{"a history that starts compacted", domain.RequestTypeMessages, anthropic(`{"role":"assistant","content":[{"type":"compaction","content":"Summary: the user picked the fruit mango for the cake."}]},{"role":"user","content":"Which fruit did I pick for the cake?"}`), both, []string{"mango"}},
 		{"cached attachments", domain.RequestTypeMessages, anthropic(user(cached(document(first)) + "," + cached(`{"type":"image","source":{"type":"base64","media_type":"image/png","data":"`+colorPNG(t, color.RGBA{R: 255, A: 255})+`"}}`) + "," + text(ask))), both, []string{"mango"}},
 		{"a cached document in a tool result", domain.RequestTypeMessages, anthropicTool(cached(document(first))), both, []string{"mango"}},
+		{"a linked image in a tool result", domain.RequestTypeChat, chatTool(`{"type":"image_url","image_url":{"url":"https://www.w3.org/Icons/w3c_home.png"}}`), both, nil},
+		{"a cached tool result with a document", domain.RequestTypeMessages, strings.Replace(anthropicTool(document(first)), `"tool_use_id":"t1"`, `"tool_use_id":"t1","cache_control":{"type":"ephemeral"}`, 1), both, []string{"mango"}},
+		{"a cached file in a chat tool result", domain.RequestTypeChat, chatTool(cached(red) + "," + cached(pdf)), both, []string{"mango"}},
 		{"a compacted history", domain.RequestTypeMessages, anthropic(`{"role":"user","content":"Go."},{"role":"assistant","content":[{"type":"compaction","content":"Summary: the user picked the fruit mango for the cake."}]},{"role":"user","content":"Which fruit did I pick for the cake?"}`), both, []string{"mango"}},
 	} {
 		for _, model := range tc.models {

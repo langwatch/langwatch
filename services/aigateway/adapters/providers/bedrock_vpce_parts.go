@@ -60,7 +60,7 @@ func userContentBlocks(m bfschemas.ChatMessage, attached *attachments, policy co
 			return nil, err
 		}
 		blocks = append(blocks, part.contentBlock())
-		if point := bedrockCachePoint(policy.markerOn(part, block.CacheControl), policy); point != nil {
+		if point := bedrockCachePoint(block.CacheControl, policy.after(block)); point != nil {
 			blocks = append(blocks, &brtypes.ContentBlockMemberCachePoint{Value: *point})
 		}
 	}

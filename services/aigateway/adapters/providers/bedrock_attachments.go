@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	brtypes "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
@@ -26,19 +27,18 @@ type attachments struct {
 	tries *toolAttachmentTries
 	// takes refuses a document format the route cannot carry, nil for none.
 	takes func(brtypes.DocumentFormat) error
-	// cache is what the model takes, for the route that hands markers over.
-	cache converseCache
+	// loadsToolImages: the route loads the image links of tool results.
+	loadsToolImages bool
 }
 
 func newAttachments(ctx context.Context, media toolMedia) *attachments {
 	tries, _ := ctx.Value(toolAttachmentTriesKey{}).(*toolAttachmentTries)
 	if tries == nil {
-		tries = newToolAttachmentTries()
+		tries = &toolAttachmentTries{}
 	}
 	if tries.refused {
 		media = toolMedia{}
 	}
-	ctx = context.WithValue(ctx, attachmentLinksKey{}, tries.links)
 	return &attachments{ctx: ctx, media: media, names: documentNames{}, tries: tries}
 }
 
@@ -82,7 +82,7 @@ func (a *attachments) asText(m bfschemas.ChatMessage) bfschemas.ChatMessage {
 	content.ContentBlocks = make([]bfschemas.ChatContentBlock, len(m.Content.ContentBlocks))
 	for i, block := range m.Content.ContentBlocks {
 		if isAttachment(&block) {
-			block = textBlock(roleLeftOut(a.ctx, attachmentOf(&block)), block.CacheControl)
+			block = textBlock(roleLeftOut(a.ctx, attachmentOf(&block)), nil)
 		}
 		content.ContentBlocks[i] = block
 	}
@@ -101,8 +101,14 @@ func isAttachment(block *bfschemas.ChatContentBlock) bool {
 
 func attachmentOf(block *bfschemas.ChatContentBlock) attachment {
 	named := attachment{kind: string(block.Type)}
-	if block.File != nil {
-		named.name = aws.ToString(block.File.Filename)
+	if file := block.File; file != nil {
+		named.name = aws.ToString(file.Filename)
+		if file.FileData == nil {
+			named.link = aws.ToString(file.FileURL)
+		}
+	}
+	if image := block.ImageURLStruct; image != nil && strings.HasPrefix(strings.TrimSpace(image.URL), "http") {
+		named.link = strings.TrimSpace(image.URL)
 	}
 	return named
 }
@@ -131,6 +137,9 @@ func (c *toolCall) read(block *bfschemas.ChatContentBlock) conversePart {
 			reason = leftOutRefused
 		}
 		return conversePart{text: toolLeftOut(c.ctx, attachmentOf(block), reason)}
+	}
+	if named := attachmentOf(block); named.link != "" && (block.File != nil || !c.loadsToolImages) {
+		return conversePart{text: toolLeftOut(c.ctx, named, leftOutLink)}
 	}
 	part, err := c.attachments.read(block)
 	if err != nil {
@@ -179,16 +188,8 @@ func (p conversePart) dataURL() string {
 }
 
 // toolAttachmentTries follows one call through its tries: whether an
-// attachment of a tool result went out, whether Bedrock refused it, and what
-// its links hold.
-type toolAttachmentTries struct {
-	sent, refused bool
-	links         *attachmentLinks
-}
-
-func newToolAttachmentTries() *toolAttachmentTries {
-	return &toolAttachmentTries{links: newAttachmentLinks()}
-}
+// attachment of a tool result went out, and whether Bedrock refused it.
+type toolAttachmentTries struct{ sent, refused bool }
 
 type toolAttachmentTriesKey struct{}
 
@@ -200,7 +201,7 @@ func isFirstBedrockTry(ctx context.Context, cred domain.Credential) bool {
 // attachments of its tool results when Bedrock refuses it with them. An agent
 // cannot fix what its tool returned, and the refused turn stays in its history.
 func withToolAttachments[T any](ctx context.Context, send func(context.Context) (T, error)) (T, error) {
-	tries := newToolAttachmentTries()
+	tries := &toolAttachmentTries{}
 	ctx = context.WithValue(ctx, toolAttachmentTriesKey{}, tries)
 	answer, err := send(ctx)
 	if !tries.sent || !refusedUpstream(answer, err) {
