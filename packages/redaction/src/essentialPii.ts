@@ -8,6 +8,7 @@ import {
   beyondDecoded,
   type JsonReading,
   mergeRanges,
+  numberEdge,
   sourceRange,
   TextScan,
 } from "./jsonEscapes.ts";
@@ -986,6 +987,22 @@ function collectCandidateSpans({
   ];
 }
 
+/** Fewest digits of a phone number with its area code, and most digits of any. */
+const PHONE_DIGITS = { fewest: 9, most: 15 };
+
+/**
+ * A phone number found by decoding that is too short to be whole, with the rest of its digits:
+ * a decoded line break and what follows can make the library stop early.
+ */
+function wholePhone(text: string, span: Span): Span {
+  const digitsIn = (part: string) => part.replaceAll(/\D/g, "").length;
+  if (span.entity !== "PHONE_NUMBER") return span;
+  if (digitsIn(text.slice(span.start, span.end)) >= PHONE_DIGITS.fewest) return span;
+  const end = numberEdge({ text, index: span.end - 1, step: 1 }) + 1;
+  const isPhoneLength = digitsIn(text.slice(span.start, end)) <= PHONE_DIGITS.most;
+  return isPhoneLength ? { ...span, end } : span;
+}
+
 /**
  * The spans to mask in the text as sent: those of every reading of it, the text as written
  * included, since a decoded line break or slash can join a number to its neighbour. An exception
@@ -1017,6 +1034,9 @@ function spansAsSent({
     return kept.map((span) => ({ ...span, ...sourceRange(reading, span) }));
   };
   for (const reading of scan.decoded) spans.push(...spansIn(reading));
+  if (scan.written.length > 0) {
+    spans.splice(0, spans.length, ...spans.map((span) => wholePhone(scan.text, span)));
+  }
   const matches = scan.written.flatMap(spansIn);
   const found = [...scan.edits, ...spans, ...excepted];
   spans.push(...beyondDecoded({ asWritten: scan.asWritten, matches, found }));

@@ -93,6 +93,7 @@ export function redactStringNative({
   if (typeof text === "string" && mayHoldJson(text)) {
     const scan = new TextScan(text);
     let redactedCount = secretOptions ? scan.replace(secretRules(secretOptions)) : 0;
+    scan.keepNumbersWhole();
     if (piiOptions) redactedCount += maskEssentialPii({ scan, ...piiOptions });
     return { text: scan.redacted(), redactedCount };
   }

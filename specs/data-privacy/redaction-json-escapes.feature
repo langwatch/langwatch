@@ -63,6 +63,13 @@ Feature: Redacting values that follow an escape in JSON text
     And the stored text is still valid JSON
 
   @unit
+  Scenario: A credential found by decoding takes a whole number
+    Given a project on the Strict level
+    When a trace is ingested whose text is JSON in which decoding shows a
+      credential that ends inside a phone number
+    Then the analysis service is sent no part of that number
+
+  @unit
   Scenario: Values in JSON nested inside a JSON string are redacted
     When a trace is ingested whose input holds tool arguments, themselves JSON
       written inside a JSON string, with values after escaped line breaks

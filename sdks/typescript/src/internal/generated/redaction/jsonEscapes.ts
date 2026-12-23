@@ -554,6 +554,32 @@ function countApart(
   }).length;
 }
 
+const isDigitAt = (text: string, index: number): boolean => {
+  const code = text.charCodeAt(index);
+  return code >= 48 && code <= 57;
+};
+/** What may stand between two digit groups of one number. */
+const GROUP_SEPARATORS = " .-";
+
+/** Where the number, its groups included, that runs through `index` ends in direction `step`. */
+export function numberEdge({
+  text,
+  index,
+  step,
+}: {
+  text: string;
+  index: number;
+  step: 1 | -1;
+}): number {
+  let at = index;
+  for (;;) {
+    if (isDigitAt(text, at + step)) at += step;
+    else if (GROUP_SEPARATORS.includes(text[at + step] ?? "x") && isDigitAt(text, at + 2 * step)) {
+      at += 2 * step;
+    } else return at;
+  }
+}
+
 /**
  * One text on its way through every redaction pass. The decoded readings and the text as written
  * are kept apart to the end, each with only its own markers, so what one shows a pass never hides
@@ -608,6 +634,30 @@ export class TextScan {
     const count = countApart(edits, [...this.edits, ...this.editsAsWritten]);
     this.edits = this.edits.concat(edits);
     return count;
+  }
+
+  /**
+   * Widens what only decoding found so far over the rest of any number it cuts in two. The Strict
+   * analysis service reads the redacted text, where half a number no longer reads as one.
+   */
+  keepNumbersWhole(): void {
+    if (this.written.length === 0) return;
+    const { text, asWritten } = this;
+    const starts = new Set(this.editsAsWritten.map(({ start }) => start));
+    const ends = new Set(this.editsAsWritten.map(({ end }) => end));
+    const widened: TextEdit[] = [];
+    for (const edit of mergeRanges(this.edits)) {
+      let { start, end } = edit;
+      if (end <= (widened.at(-1)?.end ?? 0)) continue;
+      if (!starts.has(start) && isDigitAt(text, start)) {
+        start = numberEdge({ text, index: start, step: -1 });
+      }
+      if (!ends.has(end) && isDigitAt(text, end - 1)) {
+        end = numberEdge({ text, index: end - 1, step: 1 }) + 1;
+      }
+      widened.push({ ...edit, ...sourceRange(asWritten, { start, end }) });
+    }
+    this.edits = mergeRanges(widened);
   }
 
   redacted(): string {

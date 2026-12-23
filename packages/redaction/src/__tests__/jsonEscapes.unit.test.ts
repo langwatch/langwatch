@@ -509,6 +509,30 @@ describe("redaction of JSON text", () => {
       }
     });
 
+    /** @scenario "A credential found by decoding takes a whole number" */
+    it.each([
+      [String.raw`Payment credentials:\nada@example.com020 339 3356 ok`, " ok"],
+      [String.raw`Payment credentials:\nada@example.com020 339 3356\u00e9`, "\u00e9"],
+    ])("leaves no digits of a phone number that a credential match cuts: %s", (content, rest) => {
+      const sent = `{"content":"${content}"}`;
+      const policy = {
+        pii: { level: "strict", entities: [], exceptPatterns: [] },
+        secrets: { enabled: true, customPatterns: [] },
+      } as const;
+
+      const { text } = redactStringNative({ text: sent, policy });
+
+      expect(JSON.parse(text)).toEqual({ content: `Payment credentials:\n[SECRET]${rest}` });
+    });
+
+    /** @scenario "A value that decoding would hide is still redacted" */
+    it("masks a whole number when the lines after it end the match early", () => {
+      const sent = String.raw`{"c":"x\n2) 529.982.247-25/020 388 5932\n7 +31 6 3422019`;
+
+      expect(pii(sent)).not.toContain("5932");
+      expect(pii(String.raw`{"c":"x\n020 388 5932 2026-12-23"}`)).toContain("2026-12-23");
+    });
+
     /** @scenario "A value that decoding would hide is still redacted" */
     it("redacts it at ingest and in a session report", () => {
       expect(pii(text)).toBe(redacted);
