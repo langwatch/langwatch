@@ -24,7 +24,7 @@ Feature: A pass over the traces of a period reads only the traces of that period
 
   @unit
   Scenario: A read of traces that is not bounded on both sides is sent as written
-    Given a statement with one bound, none, a bound under OR, a bound on another column, or a WITH named traces
+    Given a statement with one bound, none, a bound under OR, a bound that may be NULL, a bound on another column, or a WITH named traces
     When a pass sends it
     Then traces is read as written
 

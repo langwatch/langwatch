@@ -111,6 +111,12 @@ function argumentOf({
   return instants.length === 1 ? instants.join("") : `${tightest}(${instants.join(", ")})`;
 }
 
+/** Whether a bound is nullable: a comparison accepts a NULL, but the twin's parameter does not. */
+function mayBeNull({ bound, sql }: { bound: SqlAstNode; sql: string }): boolean {
+  const { start, end } = getSpan(bound);
+  return /\bnullable\b/i.test(sql.slice(start, end));
+}
+
 /** The edit reading a site through its windowed twin; none unless it is bounded on both sides. */
 function windowEditOf({
   site,
@@ -129,6 +135,7 @@ function windowEditOf({
   const lower = site.bounds.get(column) ?? [];
   const upper = site.upperBounds.get(column) ?? [];
   if (lower.length === 0 || upper.length === 0) return [];
+  if ([...lower, ...upper].some((bound) => mayBeNull({ bound, sql }))) return [];
   const { table, alias } = site;
   const name = String(table.name);
   const span = getSpan(table);

@@ -145,6 +145,26 @@ describe("given project A's traces from before and after noon", () => {
     });
   });
 
+  describe("when the end of the period is a parameter bound to NULL", () => {
+    /** @scenario "A read of traces that is not bounded on both sides is sent as written" */
+    it("counts nothing, as the statement does, instead of failing", async () => {
+      const { tenantA } = harness;
+
+      const { rows } = await service.executePass({
+        project: { id: tenantA.tenantId, lwqlKey: tenantA.rawSecret },
+        protections: { catalogue: EVERY_CATALOGUE_PERMISSION },
+        sql:
+          "SELECT TraceId FROM traces WHERE OccurredAt >= '2026-06-10 12:00:00' " +
+          "AND OccurredAt < {hi:Nullable(DateTime)}",
+        parameters: { hi: null },
+        pass: { kind: "keys", keyColumns: [], limit: 10 },
+        isInstantEvalsEnabled: false,
+      });
+
+      expect(rows).toEqual([]);
+    });
+  });
+
   describe("when an upgraded deployment has not provisioned the windowed twin yet", () => {
     const TWIN = "traces__window";
     const PASSES: readonly LangWatchQLPass[] = [

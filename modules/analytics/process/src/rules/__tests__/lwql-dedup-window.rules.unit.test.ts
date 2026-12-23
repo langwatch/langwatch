@@ -177,6 +177,10 @@ describe("given a statement that does not bound traces on both sides", () => {
       `SELECT TraceId FROM traces WHERE OccurredAt >= ${A} AND OccurredAt < UpdatedAt`,
     ],
     [
+      "an end that may be NULL",
+      `SELECT TraceId FROM traces WHERE OccurredAt >= ${A} AND OccurredAt < {hi:Nullable(DateTime)}`,
+    ],
+    [
       "a WITH of the view's name",
       `WITH traces AS (SELECT * FROM lwql.trace_metrics) SELECT TraceId FROM traces WHERE ${DAY}`,
     ],
