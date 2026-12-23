@@ -128,8 +128,20 @@ describe("given a catalog sync that brings a newer flagship for every pinned pro
     it("names each pin and the newer model, and leaves out a pin that is newest", () => {
       expect(findOutdatedModelPins()).toEqual(
         Object.entries(MODEL_PINS).flatMap(([provider, { main, fast }]) => [
-          { provider, variant: "main", pinned: main, newest: NEWER_FLAGSHIPS[provider]![0] },
-          { provider, variant: "fast", pinned: fast, newest: NEWER_FLAGSHIPS[provider]![1] },
+          {
+            provider,
+            variant: "main",
+            pinned: main,
+            status: "behind",
+            newest: NEWER_FLAGSHIPS[provider]![0],
+          },
+          {
+            provider,
+            variant: "fast",
+            pinned: fast,
+            status: "behind",
+            newest: NEWER_FLAGSHIPS[provider]![1],
+          },
         ]),
       );
       const pinnedOnly = Object.fromEntries(
@@ -138,6 +150,34 @@ describe("given a catalog sync that brings a newer flagship for every pinned pro
           .map((id) => [id, llmModels.models[id]!]),
       );
       expect(findOutdatedModelPins({ models: pinnedOnly })).toEqual([]);
+    });
+  });
+});
+
+describe("given a catalog that no longer carries the pinned Opus 5.5", () => {
+  const { [OPUS_5_5]: _removed, ...withoutPin } = llmModels.models;
+  const withoutAnyOpus = Object.fromEntries(
+    Object.entries(withoutPin).filter(([id]) => !id.startsWith("anthropic/claude-opus-")),
+  );
+  const withOnlyOlderOpus = {
+    ...withoutAnyOpus,
+    "anthropic/claude-opus-5": llmModels.models["anthropic/claude-opus-5"]!,
+  };
+
+  describe("when the outdated pins are listed", () => {
+    /** @scenario A pin the catalog no longer carries is reported as missing */
+    it.each([
+      { left: "newer and older Opus models", models: withoutPin },
+      { left: "only an older Opus", models: withOnlyOlderOpus },
+      { left: "no Opus at all", models: withoutAnyOpus },
+    ])("reports the pin as missing with $left, and names no newest model", ({ models }) => {
+      const mainPin = findOutdatedModelPins({ models }).filter(
+        ({ provider, variant }) => provider === "anthropic" && variant === "main",
+      );
+
+      expect(mainPin).toEqual([
+        { provider: "anthropic", variant: "main", pinned: OPUS_5_5, status: "missing" },
+      ]);
     });
   });
 });

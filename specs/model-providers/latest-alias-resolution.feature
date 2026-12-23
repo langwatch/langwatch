@@ -165,6 +165,13 @@ Feature: Latest-alias model resolution
       And a pin that is the newest model of its tier is not listed
 
     @unit
+    Scenario: A pin the catalog no longer carries is reported as missing
+      Given a catalog that does not carry the pinned Claude Opus model
+      When the outdated pins are listed
+      Then the Anthropic main pin is listed as missing
+      And no other Opus model is named as the newest
+
+    @unit
     Scenario: A pinned model missing from the catalog gives way to the ranking
       Given a catalog that does not carry the pinned Claude models
       When the Anthropic aliases are resolved

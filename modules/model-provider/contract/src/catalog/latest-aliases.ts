@@ -74,23 +74,25 @@ export function pickChatModel(provider: string, variant: ModelVariant): string |
   return pickNewestRankedModel({ provider, variant, models: REGISTRY });
 }
 
-/** A pin that is not the newest model its tier ranks: time for a person to look at it. */
-export interface OutdatedModelPin {
-  provider: string;
-  variant: ModelVariant;
-  pinned: string;
-  newest: string;
-}
+/** A pin a person should look at: gone from the catalog, or behind the newest model of its tier. */
+export type OutdatedModelPin = { provider: string; variant: ModelVariant; pinned: string } & (
+  | { status: "missing" }
+  | { status: "behind"; newest: string }
+);
 
-/** The pins behind the newest ranked model of `models`, for the catalog sync to report. */
+/** The pins `models` no longer carries or has a newer model for, for the catalog sync to report. */
 export function findOutdatedModelPins({
   models = REGISTRY,
 }: { models?: LLMModelRegistry["models"] } = {}): OutdatedModelPin[] {
   return Object.entries(MODEL_PINS).flatMap(([provider, pins]) =>
-    (["main", "fast"] as const).flatMap((variant) => {
+    (["main", "fast"] as const).flatMap((variant): OutdatedModelPin[] => {
       const pinned = pins[variant];
+      // Without the pin to compare with, the newest model left may be an older one.
+      if (!models[pinned]) return [{ provider, variant, pinned, status: "missing" }];
       const newest = pickNewestRankedModel({ provider, variant, models });
-      return newest && newest !== pinned ? [{ provider, variant, pinned, newest }] : [];
+      return newest && newest !== pinned
+        ? [{ provider, variant, pinned, status: "behind", newest }]
+        : [];
     }),
   );
 }
