@@ -1,16 +1,18 @@
 /**
- * Virtual "latest" / "latest-mini" aliases: resolve to the newest main/fast
- * tier model at read time (grammar in `./model-tiers.ts`). Code-only, and
- * only openai/anthropic/gemini are aliased.
+ * Virtual "latest" / "latest-mini" aliases: resolve to the provider's pinned
+ * main/fast tier model at read time (`MODEL_PINS` in `./model-tiers.ts`).
+ * Code-only, and only openai/anthropic/gemini are aliased.
  */
 import { llmModels } from "./model-catalog.ts";
+import type { LLMModelRegistry } from "./model-catalog.types.ts";
 import { isShutDownModel } from "./model-shutdowns.ts";
 import {
   compareModelSortKeys,
   type ModelSortKey,
   type ModelVariant,
   deriveChatModelRank,
-  isHeldFromAutomaticPicks,
+  MODEL_PINS,
+  pickPinnedModel,
 } from "./model-tiers.ts";
 
 const REGISTRY = llmModels.models;
@@ -44,12 +46,20 @@ export function isLatestAlias(model: string): boolean {
   return ALIAS_PATTERN.test(model);
 }
 
-/** The newest catalog chat model of a provider's tier that is not held, or null if none ranks. */
-export function pickChatModel(provider: string, variant: ModelVariant): string | null {
+/** The newest chat model of a provider's tier in `models`, whatever is pinned, or null. */
+function pickNewestRankedModel({
+  provider,
+  variant,
+  models,
+}: {
+  provider: string;
+  variant: ModelVariant;
+  models: LLMModelRegistry["models"];
+}): string | null {
   const candidates: (ModelSortKey & { id: string })[] = [];
-  for (const model of Object.values(REGISTRY)) {
+  for (const model of Object.values(models)) {
     if (model.provider !== provider || model.mode !== "chat") continue;
-    if (isShutDownModel(model.id) || isHeldFromAutomaticPicks(model.id)) continue;
+    if (isShutDownModel(model.id)) continue;
     const parsed = deriveChatModelRank({ id: model.id, provider, variant });
     if (parsed) candidates.push({ id: model.id, ...parsed });
   }
@@ -57,10 +67,38 @@ export function pickChatModel(provider: string, variant: ModelVariant): string |
   return candidates[0]?.id ?? null;
 }
 
+/** A provider's pinned model for a tier, else the newest the catalog ranks, or null. */
+export function pickChatModel(provider: string, variant: ModelVariant): string | null {
+  const pin = pickPinnedModel({ provider, variant });
+  if (pin && REGISTRY[pin]) return pin;
+  return pickNewestRankedModel({ provider, variant, models: REGISTRY });
+}
+
+/** A pin that is not the newest model its tier ranks: time for a person to look at it. */
+export interface OutdatedModelPin {
+  provider: string;
+  variant: ModelVariant;
+  pinned: string;
+  newest: string;
+}
+
+/** The pins behind the newest ranked model of `models`, for the catalog sync to report. */
+export function findOutdatedModelPins({
+  models = REGISTRY,
+}: { models?: LLMModelRegistry["models"] } = {}): OutdatedModelPin[] {
+  return Object.entries(MODEL_PINS).flatMap(([provider, pins]) =>
+    (["main", "fast"] as const).flatMap((variant) => {
+      const pinned = pins[variant];
+      const newest = pickNewestRankedModel({ provider, variant, models });
+      return newest && newest !== pinned ? [{ provider, variant, pinned, newest }] : [];
+    }),
+  );
+}
+
 /**
- * The chat model a provider card recommends: the newest main-tier model in
- * the catalog, the same pick `<provider>/latest` resolves to where that
- * alias exists. Provider-qualified, e.g. `openai/gpt-5.6-terra`.
+ * The chat model a provider card recommends: the same main-tier pick
+ * `<provider>/latest` resolves to where that alias exists.
+ * Provider-qualified, e.g. `openai/gpt-5.6-terra`.
  */
 export function pickRecommendedChatModel(provider: string): string | null {
   return pickChatModel(provider, "main");
