@@ -134,6 +134,23 @@ function contractCases(backend: Backend): void {
       ).rejects.toBeInstanceOf(Error);
     });
 
+    /** @scenario "A monitor slug is unique inside its project" */
+    it("refuses a second monitor with a slug already taken in that project", async () => {
+      const { slug } = await backend.repository().create(creation({ name: "First" }));
+
+      await expect(
+        backend.repository().create({ ...creation({ name: "Second" }), slug }),
+      ).rejects.toBeInstanceOf(Error);
+      await expect(
+        backend.repository().create({
+          ...creation({ name: "Elsewhere" }),
+          projectId: backend.otherProjectId(),
+          evaluatorId: undefined,
+          slug,
+        }),
+      ).resolves.toMatchObject({ slug });
+    });
+
     it("stores enabled false when asked and enabled true when the field is left out", async () => {
       const paused = await backend.repository().create({ ...creation(), enabled: false });
       const live = await backend.repository().create(creation());
@@ -451,6 +468,7 @@ function contractCases(backend: Backend): void {
   });
 
   describe("when an experiment is published as a monitor twice", () => {
+    /** @scenario "Publishing an experiment again keeps its monitor's slug" */
     it("edits the row the first save created rather than adding another", async () => {
       const experimentId = id("experiment");
       const published = {
@@ -470,12 +488,53 @@ function contractCases(backend: Backend): void {
       const first = await backend
         .repository()
         .upsertForExperiment({ ...published, id: id("monitor") });
-      const second = await backend
-        .repository()
-        .upsertForExperiment({ ...published, id: id("monitor"), name: "Answer relevancy v2" });
+      const second = await backend.repository().upsertForExperiment({
+        ...published,
+        id: id("monitor"),
+        name: "Answer relevancy v2",
+        slug: "answer-relevancy-v2",
+      });
 
       expect(second.id).toBe(first.id);
       expect(second.name).toBe("Answer relevancy v2");
+      expect(second.slug).toBe("answer-relevancy");
+    });
+  });
+
+  describe("when a monitor is updated through the service", () => {
+    const service = () =>
+      MonitorService.create({
+        repository: backend.repository(),
+        evaluators: new FakeMonitorEvaluators([backend.evaluatorId()]),
+        featureFlags: new FakeRecoverySwitch(),
+        users: { getProfiles: async () => [] },
+        generateId: () => id("monitor"),
+      });
+    const input = (name: string) => {
+      const { id: _id, slug: _slug, ...rest } = creation({ name });
+      return rest;
+    };
+
+    /** @scenario "Renaming a monitor keeps its slug" */
+    it("stores the new name and keeps the slug it was created with", async () => {
+      const created = await service().create(input("PII in reply"));
+
+      const renamed = await service().update({ ...input("PII in answer"), id: created.id });
+
+      expect(renamed).toMatchObject({ name: "PII in answer", slug: created.slug });
+    });
+
+    /** @scenario "Two monitors with the same name both stay editable" */
+    it("saves both monitors that share a name, each under its own slug", async () => {
+      const first = await service().create(input("PII in reply"));
+      const second = await service().create(input("Toxicity"));
+
+      const firstSaved = await service().update({ ...input("PII in reply"), id: first.id });
+      const secondSaved = await service().update({ ...input("PII in reply"), id: second.id });
+
+      expect(firstSaved.slug).toBe(first.slug);
+      expect(secondSaved).toMatchObject({ name: "PII in reply", slug: second.slug });
+      expect(second.slug).not.toBe(first.slug);
     });
   });
 
@@ -535,12 +594,11 @@ function contractCases(backend: Backend): void {
     /** @scenario "The query fields are stored beside the monitor and read back as written" */
     it("keeps the fields an update leaves out and clears the ones it sends as null", async () => {
       const written = await backend.repository().create({ ...creation(), ...query });
-      const { id: monitorId, slug, ...rest } = creation({ id: written.id });
+      const { id: monitorId, slug: _slug, ...rest } = creation({ id: written.id });
 
       await backend.repository().update({
         ...rest,
         id: monitorId,
-        slug,
         dailyCapUsd: null,
         endRule: null,
       });
@@ -580,14 +638,14 @@ function contractCases(backend: Backend): void {
       const written = await backend
         .repository()
         .create({ ...creation(), ...query, systemCreated: true });
-      const { id: monitorId, slug, ...rest } = creation({ id: written.id });
+      const { id: monitorId, slug: _slug, ...rest } = creation({ id: written.id });
       const read = () =>
         backend.repository().findById({ id: monitorId, projectId: backend.projectId() });
 
-      await backend.repository().update({ ...rest, id: monitorId, slug });
+      await backend.repository().update({ ...rest, id: monitorId });
       expect((await read())?.systemCreated).toBe(true);
 
-      await backend.repository().update({ ...rest, id: monitorId, slug, systemCreated: false });
+      await backend.repository().update({ ...rest, id: monitorId, systemCreated: false });
       expect((await read())?.systemCreated).toBe(false);
     });
 
@@ -720,7 +778,8 @@ describe("given the memory monitor repository", () => {
         seed: [{ ...monitor, evaluator: evaluators[1] ?? null }],
       });
 
-      await seeded.update({ ...saved, name: "Seeded again" });
+      const { slug: _slug, ...write } = saved;
+      await seeded.update({ ...write, name: "Seeded again" });
 
       const found = await seeded.findEnabledGuardrails({
         projectId: "project_memory_a",

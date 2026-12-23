@@ -907,6 +907,8 @@ export class AiCallFailedError extends HandledError {
   readonly featureDisplayName: string;
   /** The provider's / SDK's own sentence. */
   readonly originalErrorMessage: string;
+  /** The model that ran, when the caller resolved one: "openai/gpt-6.2-sol". */
+  readonly model: string | undefined;
 
   constructor({
     featureKey,
@@ -914,6 +916,7 @@ export class AiCallFailedError extends HandledError {
     featureDisplayName,
     originalErrorMessage,
     retryable = true,
+    model,
     reasons,
   }: {
     featureKey: string;
@@ -922,6 +925,7 @@ export class AiCallFailedError extends HandledError {
     originalErrorMessage: string;
     /** False when the provider refused the request itself (a 4xx): a retry gets the same answer. */
     retryable?: boolean;
+    model?: string;
     /** The wrapped failure, so a handled cause keeps its code on the chain. */
     reasons?: readonly Error[];
   }) {
@@ -941,6 +945,7 @@ export class AiCallFailedError extends HandledError {
     this.role = role;
     this.featureDisplayName = featureDisplayName;
     this.originalErrorMessage = originalErrorMessage;
+    this.model = model;
   }
 
   /** Never `originalErrorMessage`: a provider's text can echo a key, and the key may be ours. */
@@ -971,15 +976,19 @@ export class AiContentFilteredError extends HandledError {
   readonly featureKey: string;
   readonly role: ModelRole;
   readonly featureDisplayName: string;
+  /** The model that ran, when the caller resolved one: "openai/gpt-6.2-sol". */
+  readonly model: string | undefined;
 
   constructor({
     featureKey,
     role,
     featureDisplayName,
+    model,
   }: {
     featureKey: string;
     role: ModelRole;
     featureDisplayName: string;
+    model?: string;
   }) {
     super("ai_content_filtered", `The provider's content filter refused "${featureKey}".`, {
       httpStatus: 422,
@@ -992,6 +1001,7 @@ export class AiContentFilteredError extends HandledError {
     this.featureKey = featureKey;
     this.role = role;
     this.featureDisplayName = featureDisplayName;
+    this.model = model;
   }
 
   /** Read by the global model-failure interceptor, so a caller with no onError still reports it. */

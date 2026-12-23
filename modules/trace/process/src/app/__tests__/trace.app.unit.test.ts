@@ -185,6 +185,7 @@ function harness(
         findExistingTraceIds: async ({ traceIds }) => [...traceIds],
         countUsage: async () => ({ traces: 0, spans: 0 }),
         findTraceCosts: async () => [],
+        findTraceHeadlines: async () => [],
         findTraceStartTimes: async () => [],
         countTracesByProject: async () => [],
         countLateTraces: async ({ since }) => since.map(() => 0),
