@@ -42,7 +42,6 @@ import {
 } from "@langwatch/authz-contract";
 
 import type { AuthzCompatibilityLedger } from "../app/authz.app.ts";
-import type { AuthzBraidLockRepository } from "../repositories/authz-braid-lock.repository.ts";
 import type { AuthzEpochRepository } from "../repositories/authz-epoch.repository.ts";
 import type { AuthzGrantRepository } from "../repositories/authz-grant.repository.ts";
 import type { AuthzManagedGrantRepository } from "../repositories/authz-managed-grant.repository.ts";
@@ -82,8 +81,6 @@ type AuthzGrantsServiceOptions = {
   /** The permission side's reads the writer's guards need (escalation, limit, last admin). */
   permissions: AuthzGrantWriterPermissions;
   arePersonalProjectsOpen?: ArePersonalProjectsOpen | undefined;
-  /** Absent only where one caller writes at a time: the app always names it. */
-  roleLocks?: Pick<AuthzBraidLockRepository, "withRoleLocks">;
   /** Absent where nothing offboards; an unconnected notice refuses loudly when one does. */
   offboarded?: AuthzMemberOffboardedNotice;
   /** The organisation's settings the offboarding proof's collector reads (ADR-201 §2). */
@@ -110,7 +107,6 @@ export class AuthzGrantsService extends AuthzGrantsServiceContract {
       roleGiving: AuthzRoleGivingService.create({
         ...options,
         bindingWriter,
-        grantManagement,
         guards,
       }),
       offboarding: AuthzOffboardingService.create({
@@ -272,8 +268,8 @@ export class AuthzGrantsService extends AuthzGrantsServiceContract {
     return this.options.ledger.offboardMember(args);
   }
 
-  defineRole(args: AuthzDefineRoleInput): Promise<void> {
-    return this.roleGiving.defineRole(args);
+  async defineRole(args: AuthzDefineRoleInput): Promise<void> {
+    return this.options.ledger.defineRole(args);
   }
 
   async deleteRole(args: AuthzDeleteRoleInput): Promise<void> {
@@ -281,11 +277,11 @@ export class AuthzGrantsService extends AuthzGrantsServiceContract {
   }
 
   createBinding(args: AuthzCreateBindingInput): Promise<AuthzCreateBindingOutput> {
-    return this.roleGiving.createBinding(args);
+    return this.bindingWriter.create(args);
   }
 
   updateBinding(args: AuthzUpdateBindingInput): Promise<AuthzCreateBindingOutput> {
-    return this.roleGiving.updateBinding(args);
+    return this.bindingWriter.update(args);
   }
 
   deleteBinding(args: AuthzDeleteBindingInput): Promise<AuthzBindingMutationSuccess> {
@@ -293,7 +289,7 @@ export class AuthzGrantsService extends AuthzGrantsServiceContract {
   }
 
   applyMemberBindings(args: AuthzApplyMemberBindingsInput): Promise<AuthzBindingMutationSuccess> {
-    return this.roleGiving.applyMemberBindings(args);
+    return this.bindingWriter.applyMemberBindings(args);
   }
 
   listGrants(args: AuthzListGrantsInput): Promise<GrantPage> {
@@ -305,11 +301,11 @@ export class AuthzGrantsService extends AuthzGrantsServiceContract {
   }
 
   createGrant(args: AuthzCreateGrantInput): Promise<Grant> {
-    return this.roleGiving.createGrant(args);
+    return this.grantManagement.create(args);
   }
 
   changeGrantRole(args: AuthzChangeGrantRoleInput): Promise<Grant> {
-    return this.roleGiving.changeGrantRole(args);
+    return this.grantManagement.changeRole(args);
   }
 
   revokeGrant(args: AuthzRevokeGrantByIdInput): Promise<GrantRevoked> {

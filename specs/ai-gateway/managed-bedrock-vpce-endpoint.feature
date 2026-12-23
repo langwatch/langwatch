@@ -150,7 +150,8 @@ Feature: Managed-Bedrock dispatch through a customer VPC endpoint
     Scenario: Text that could be base64 is read the way it was meant
       Given a file without a data URL, of a text type or of a type Converse does not know
       When its data is read
-      Then padded base64 of a readable text is decoded
+      Then base64 of a readable text is decoded
+      And data under 16 characters is decoded only when it ends in padding
       And any other data of a text type is sent as it was given, such as a word or a list of hashes
       And a file of an unknown type is sent as text only when it cannot be base64
 
