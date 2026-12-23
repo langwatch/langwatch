@@ -1531,8 +1531,26 @@ describe("given a saved online evaluation", () => {
 
     await user().hover(screen.getByRole("button", { name: "How the daily cap works" }));
 
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+    const help = await screen.findByRole("tooltip");
+    expect(help).toHaveTextContent(
       "Calls already running when it is reached still finish and are charged",
+    );
+    expect(help).not.toHaveTextContent("workflow");
+  });
+
+  /** @scenario "The daily cap says what it counts when the evaluator is a workflow" */
+  it("says only a workflow's LLM nodes count toward the cap", async () => {
+    const evaluator = { ...SAVED_JUDGE, type: "workflow", config: {}, workflowId: "wf_1" };
+    store.saved = {
+      kind: "found",
+      monitor: savedMonitor({ checkType: "custom/wf_1", evaluator }),
+    };
+    renderEdit();
+
+    await user().hover(screen.getByRole("button", { name: "How the daily cap works" }));
+
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "only its LLM nodes count toward the cap",
     );
   });
 

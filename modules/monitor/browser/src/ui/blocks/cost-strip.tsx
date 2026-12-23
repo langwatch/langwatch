@@ -102,6 +102,8 @@ export type DailyCapField = Readonly<{
   onChange: (value: string) => void;
   /** Why the typed cap cannot be saved, shown under it. */
   error?: string | undefined;
+  /** The evaluator is a workflow, whose inner evaluators the cap does not count. */
+  isWorkflow?: boolean | undefined;
 }>;
 
 function DailyCap({ cap }: { cap: DailyCapField }) {
@@ -112,7 +114,7 @@ function DailyCap({ cap }: { cap: DailyCapField }) {
         <Field.Label textStyle="xs" fontWeight="normal" marginBottom={0} whiteSpace="nowrap">
           Daily cap
         </Field.Label>
-        <DailyCapHelp />
+        <DailyCapHelp isWorkflow={cap.isWorkflow} />
         <InputGroup startElement="$" width="96px">
           <Input
             size="sm"
