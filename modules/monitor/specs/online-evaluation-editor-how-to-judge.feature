@@ -401,7 +401,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: The daily cap says what happens when it is reached
     When the member points at the help next to the daily cap
     Then it says the evaluation stops for the rest of the UTC day
-    And that calls already running still finish and are charged, so a day can end slightly over the cap
+    And that calls already running still finish and are charged, so a day can end over the cap
 
   @integration
   Scenario: A daily cap that is not an amount is refused
