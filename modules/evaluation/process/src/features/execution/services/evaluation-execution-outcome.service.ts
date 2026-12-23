@@ -174,7 +174,7 @@ export class EvaluationExecutionOutcomeService {
     const budget = await this.deps.budgets?.check({
       data,
       monitor: prepared.monitor,
-      model: judgeModelOf(prepared.settings),
+      ...judgeModelOf(prepared.settings),
     });
     if (budget?.kind === "stopped") {
       return this.reportStopped({ data, prepared, skip: budgetStopSkipOf(budget.stop) });

@@ -43,9 +43,10 @@ export class BudgetReadingCacheService {
     return loading;
   }
 
-  /** The last reading however old, for when a new one could not be had. */
-  last(key: string): readonly BudgetStanding[] | undefined {
-    return this.#readings.get(key)?.standings;
+  /** The last reading however old, for when a new one could not be had; empty when none. */
+  findLast(key: string): readonly (readonly BudgetStanding[])[] {
+    const kept = this.#readings.get(key);
+    return kept ? [kept.standings] : [];
   }
 
   #keep({ key, reading }: { key: string; reading: BudgetReading }): void {

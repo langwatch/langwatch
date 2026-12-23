@@ -41,9 +41,11 @@ export function onlineEvaluationSpendReferenceOf({
 }
 
 /** The provider-prefixed model the evaluator's settings name; none when they leave it out. */
-export function judgeModelOf(settings: Record<string, unknown> | null | undefined) {
+export function judgeModelOf(settings: Record<string, unknown> | null | undefined): {
+  model?: string;
+} {
   const model = settings?.model;
-  return typeof model === "string" && model.includes("/") ? model : undefined;
+  return typeof model === "string" && model.includes("/") ? { model } : {};
 }
 
 /** Why a stopped run was not judged, as the skipped run records it. */

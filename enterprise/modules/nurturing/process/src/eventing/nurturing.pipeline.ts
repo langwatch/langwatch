@@ -49,6 +49,7 @@ import {
   EVALUATION_REPORTED_EVENT_TYPE,
   type EvaluationLifecycleCompletedEventData,
   evaluationLifecycleCompletedEventDataSchema,
+  type EvaluationOnlineEvaluationCappedEventData,
   evaluationOnlineEvaluationCappedEventDataSchema,
   evaluationRanEventDataSchema,
   evaluationReportedEventDataSchema,
@@ -476,16 +477,7 @@ export function buildNurturingPipeline(deps: {
       .withPeerSubscriber("onlineEvaluationCapped", {
         eventType: EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE,
         data: evaluationOnlineEvaluationCappedEventDataSchema,
-        handle: async (data) => {
-          // The budget's own notice tells the organization; a second message would repeat it.
-          if (data.budget) return;
-          const organizationId = await deps.projectOrganization(data.projectId);
-          if (organizationId === null) return;
-          const memberUserIds = await deps.organizationMembers(organizationId);
-          return deliverSignal(
-            onlineEvaluationCappedSignal({ data, organizationId, memberUserIds }),
-          );
-        },
+        handle: (data) => tellOnlineEvaluationCapped({ data, deps, deliverSignal }),
       })
       .withPeerSubscriber("creditsPurchased", {
         eventType: CREDITS_PURCHASED_EVENT_TYPE,
@@ -766,3 +758,24 @@ export const nurturingEventing = defineEventingModule({
   build: ({ app }: EventingSetup<never, NurturingModule>) => app.pipeline(),
   connect: ({ app, commands }) => app.connectCommands(commands),
 });
+
+/** Told to every member of the project's organization, unless a budget stopped the evaluation. */
+async function tellOnlineEvaluationCapped({
+  data,
+  deps,
+  deliverSignal,
+}: {
+  data: EvaluationOnlineEvaluationCappedEventData;
+  deps: {
+    projectOrganization: (projectId: string) => Promise<string | null>;
+    organizationMembers: (organizationId: string) => Promise<string[]>;
+  };
+  deliverSignal: (signal: NurturingSignal) => Promise<void>;
+}): Promise<void> {
+  // The budget's own notice tells the organization; a second message would repeat it.
+  if (data.budget) return;
+  const organizationId = await deps.projectOrganization(data.projectId);
+  if (organizationId === null) return;
+  const memberUserIds = await deps.organizationMembers(organizationId);
+  await deliverSignal(onlineEvaluationCappedSignal({ data, organizationId, memberUserIds }));
+}

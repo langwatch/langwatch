@@ -72,7 +72,7 @@ describe("BillingEventsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     // jsdom has no Element.scrollTo, which an opening select calls.
-    Element.prototype.scrollTo ??= () => undefined;
+    Object.assign(Element.prototype, { scrollTo: () => undefined });
     listQuery.mockReturnValue({
       data: {
         rows: [SPEND_ROW],

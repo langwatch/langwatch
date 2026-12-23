@@ -435,9 +435,9 @@ function nextDayKey(key: string): string {
 }
 
 /**
- * When an evaluation its daily cap or a budget stopped runs again, in the viewer's zone: "tomorrow" when that is the next
- * calendar day, the time when it is later today, the date when it is further out; null when that
- * time has passed.
+ * When an evaluation stopped by its daily cap or a budget runs again, in the viewer's zone:
+ * "tomorrow" when that is the next calendar day, the time when it is later today, the date when
+ * it is further out; null when that time has passed.
  */
 export function cappedWordsOf({
   cappedUntil,

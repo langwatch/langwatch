@@ -10,12 +10,7 @@ export const DAILY_CAP_HELP =
 export function DailyCapHelp() {
   return (
     <Tooltip content={DAILY_CAP_HELP}>
-      <IconButton
-        aria-label="How the daily cap works"
-        variant="ghost"
-        size="2xs"
-        color="fg.muted"
-      >
+      <IconButton aria-label="How the daily cap works" variant="ghost" size="2xs" color="fg.muted">
         <Info size={14} />
       </IconButton>
     </Tooltip>

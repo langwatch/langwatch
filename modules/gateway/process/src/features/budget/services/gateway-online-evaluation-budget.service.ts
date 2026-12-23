@@ -14,7 +14,7 @@ import {
   budgetStandingOf,
   dailyCapStandingOf,
   onlineEvaluationDayTarget,
-  onlineEvaluationStopOf,
+  onlineEvaluationDecisionOf,
 } from "../../../rules/online-evaluation-budget.rules.ts";
 import type { GatewayServingProviderService } from "../../../services/gateway-serving-provider.service.ts";
 import type { GatewayService } from "../../../services/gateway.service.ts";
@@ -65,12 +65,12 @@ export class GatewayOnlineEvaluationBudgetService {
         load: () => this.readBudgets({ input, spend }),
       }),
     ]);
-    const stop = onlineEvaluationStopOf({
+    const decided = onlineEvaluationDecisionOf({
       standings: [...(day ?? []), ...(budgets ?? [])],
       now: this.now().epochMilliseconds,
     });
-    if (stop) return { decision: "stop", stop };
-    return { decision: day && budgets ? "allow" : "unreadable" };
+    if (decided.decision === "stop" || (day && budgets)) return decided;
+    return { decision: "unreadable" };
   }
 
   /** A fresh reading, else the last one; undefined when there was never one. */
@@ -86,7 +86,7 @@ export class GatewayOnlineEvaluationBudgetService {
     try {
       return await this.#readings.read({ key, now: this.now().epochMilliseconds, load });
     } catch (error) {
-      const last = this.#readings.last(key);
+      const [last] = this.#readings.findLast(key);
       this.#logger.warn(
         { projectId: input.projectId, onlineEvaluationId: input.onlineEvaluationId, error },
         last

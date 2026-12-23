@@ -144,7 +144,7 @@ const onlineEvaluationSummarySchema = z.object({
    * run recorded judge tokens.
    */
   promptCacheShare: z.number().min(0).max(1).nullable(),
-  /** When it runs again after its daily cap or a budget stopped it; null while it is not stopped (ADR-275). */
+  /** When it runs again after a daily cap or budget stop; null while not stopped (ADR-275). */
   cappedUntil: z.number().int().nullable(),
   /** Its newest run in the window, epoch ms; null without one. Older servers leave it out. */
   lastRunAt: z.number().int().nullable().optional(),

@@ -6,7 +6,6 @@ import {
   parseSummedNanoUsd,
   PROVIDER_BUCKET_SEPARATOR,
   type GatewayBudgetLedgerStatus,
-  type GatewayBudgetResource,
   type GatewayBudgetWindow,
   type GatewayLedgerScope,
 } from "@langwatch/gateway-contract";

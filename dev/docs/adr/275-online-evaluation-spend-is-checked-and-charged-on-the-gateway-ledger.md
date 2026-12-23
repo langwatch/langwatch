@@ -32,9 +32,16 @@ Measured on native services with one worker process debiting and 3 simulated pod
 
 | Judge call | Traces per second | Cap | Past the cap |
 | --- | --- | --- | --- |
-OVERSHOOT_ROWS
+| Cheap: 0.00135 USD, 1.5 s | 1.5 | 1 USD | 0.003 to 0.004 USD |
+| Cheap | 10 | 1 USD | 0.034 to 0.041 USD |
+| Cheap | 10 | 5 USD | 0.030 to 0.037 USD |
+| Expensive: 0.05 USD, 4 s | 1.5 | 1 USD | 0.34 to 0.35 USD |
+| Expensive | 10 | 1 USD | 3.50 to 3.95 USD |
+| Expensive | 10 | 5 USD | 2.30 to 2.52 USD |
 
-Rate times call duration times price explains most of it: those calls were running when the cap was reached. The rest is the time until the ledger shows a finished call, usually 0.3 to 1.6 seconds, and the age of the reading. Reading the ledger before every call gave about the same figures as reading it every second, so a shorter age would add load on ClickHouse for no gain.
+The overshoot is an amount in USD, not a share of the cap: a larger cap is passed by about the same. Rate times call duration times price explains most of it, since those calls were running when the cap was reached. The rest is the time until the ledger shows a finished call, usually 0.3 to 1.6 seconds, and the age of the reading.
+
+The dearest row is the exception. Ten expensive calls a second spend 0.50 USD a second, so a 1 USD cap goes from nothing to spent inside one ten-second reading, and the one-second readings never start. With a 5 USD cap they do. In an earlier run, reading every second from the start left that row 2.20 to 2.75 USD past the cap, and reading before every call 2.10 to 2.45 USD, so a shorter age helps only this case and adds load on ClickHouse for every evaluation.
 
 **This is looser than ADR-241's hold for expensive judges.** That hold kept the day's mean cost aside for each running call, so an expensive judge at a high rate stayed near its cap once a mean was known. We took the looser check because most judges cost near the cheap case, where the difference is cents; because it is the check virtual keys already get, on the same total; and because a tighter one needs a reservation store shared by every process. Counting running calls inside one process would not do: production runs ten or more worker processes, and each would see a tenth of them.
 

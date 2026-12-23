@@ -1,11 +1,11 @@
-import type { GuardrailCheckDirection } from "@langwatch/evaluation-contract";
-import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
 /**
  * Answers one LLM judge on Instant Evals through the judge leaf, before any provider lookup
  * (ADR-174 d1, 7, 9, 16); a refusal is an error result, never thrown. LangWatch's model is routed
  * under ADR-190's flag; a monitor's verdict is recalled and kept (ADR-189); extra asks: ADR-240.
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
+import type { GuardrailCheckDirection } from "@langwatch/evaluation-contract";
+import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import { instantEvalJudgeModelOf } from "@langwatch/instant-eval-contract";
 import {
@@ -260,7 +260,7 @@ export class EvaluationJudgingService {
       text: request.text,
       questions: request.questions,
       ...(idempotencyKey === undefined ? {} : { requestKey: idempotencyKey }),
-      ...(onlineEvaluation ? { onlineEvaluation } : {}),
+      onlineEvaluation,
       ...(signal === undefined ? {} : { signal }),
       ...(resolved.kind === "own"
         ? { decisionModel: instantEvalOwnDecisionModelOf(resolved) }
