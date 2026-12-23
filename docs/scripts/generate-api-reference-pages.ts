@@ -460,6 +460,13 @@ const ENDPOINT_GROUPS: EndpointGroup[] = [
       "Manage model provider configurations (API keys for OpenAI, Anthropic, etc.) used across the platform.",
   },
   {
+    name: "Credits",
+    dirName: "credits",
+    pathPrefixes: ["/api/credits"],
+    overviewDescription:
+      "Read the organization's prepaid credit balance, what credits paid this month, and auto top-up with its monthly limit.",
+  },
+  {
     name: "Projects",
     dirName: "projects",
     pathPrefixes: ["/api/v1/projects"],
