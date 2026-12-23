@@ -293,7 +293,6 @@ export class MonitorService {
       ...(matchPlan === undefined ? {} : { matchPlan }),
       ...(cappedUntil === undefined ? {} : { cappedUntil }),
       ...(systemCreated === undefined ? {} : { systemCreated }),
-      slug: slugifyMonitorName(parsed.name),
       mappings: monitorMappingsInputSchema.parse(parsed.mappings),
     });
   }
