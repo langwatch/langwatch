@@ -40,12 +40,13 @@ func messageTextParts(m bfschemas.ChatMessage) []textPart {
 	return out
 }
 
-// converseCache is what a model takes from a cache marker on the Converse
-// lane: cache points at all (Bedrock refuses them on models without prompt
-// caching, such as gpt-oss, Llama or Mistral), and an hour-long TTL on them.
+// converseCache is what a model takes back on the Converse lane: cache points at
+// all (Bedrock refuses them on models without prompt caching, such as gpt-oss,
+// Llama or Mistral), an hour-long TTL on them, and Claude's signed reasoning.
 type converseCache struct {
-	points bool
-	hour   bool
+	points          bool
+	hour            bool
+	signedReasoning bool
 }
 
 // converseCacheFor reads the cache a model takes from the id it dispatches as.
@@ -58,8 +59,9 @@ func converseCacheFor(requested, resolved string) converseCache {
 		name = requested
 	}
 	return converseCache{
-		points: bfschemas.BedrockModelSupportsCachePoints(name),
-		hour:   bedrockModelTakesHourCache(name),
+		points:          bfschemas.BedrockModelSupportsCachePoints(name),
+		hour:            bedrockModelTakesHourCache(name),
+		signedReasoning: bfschemas.IsAnthropicModel(name),
 	}
 }
 

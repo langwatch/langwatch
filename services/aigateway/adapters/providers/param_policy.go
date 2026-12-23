@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"cmp"
 	"fmt"
 	"sort"
 	"strings"
@@ -93,12 +94,19 @@ type ruleCtx struct {
 	lane   policyLane
 	model  string
 	value  gjson.Result
+	// label and shownAs replace the lane and the row's name in a refusal, for a
+	// route that calls the target or the field something else.
+	label   string
+	shownAs string
 	// strict is `drop_tuning_params: false`: a droppable parameter refuses
 	// instead of dropping.
 	strict bool
 }
 
 func (rc ruleCtx) laneLabel() string {
+	if rc.label != "" {
+		return rc.label
+	}
 	return fmt.Sprintf("%s/%s", rc.lane, rc.model)
 }
 
@@ -340,7 +348,7 @@ var paramPolicyTable = map[string]map[policyLane]paramRule{
 	},
 	"tool_choice": {
 		laneAnthropic: {disp: dispMapped, refine: refineToolChoice, note: "none/auto/required/named mapped; named must exist in tools; allowed_tools refused"},
-		laneBedrock:   {disp: dispMapped, refine: refineToolChoice, note: "none maps by removing tools (Converse has no none mode); named must exist in tools; allowed_tools refused"},
+		laneBedrock:   {disp: dispMapped, refine: refineToolChoice, note: "none maps by removing tools (Converse has no none mode), or as the model's own none for Claude and OpenAI models when the conversation holds tool calls; named must exist in tools; allowed_tools refused"},
 		laneGemini:    {disp: dispMapped, refine: refineToolChoice, note: "none/auto/required/named mapped; named must exist in tools; allowed_tools refused"},
 	},
 	"parallel_tool_calls": {
@@ -512,12 +520,13 @@ func classifyParam(rc ruleCtx, name string) paramVerdict {
 	}
 	rule := ruleFor(name, rc.lane)
 	disp, why := resolveDisposition(rule, rc)
+	shown := cmp.Or(rc.shownAs, name)
 	switch disp {
 	case dispRefused:
-		return paramVerdict{refusal: refusedFunctionally(name, rc.laneLabel(), why)}
+		return paramVerdict{refusal: refusedFunctionally(shown, rc.laneLabel(), why)}
 	case dispDropped:
 		if rc.strict {
-			return paramVerdict{refusal: refusedStrictMode(name, rc.laneLabel(), why)}
+			return paramVerdict{refusal: refusedStrictMode(shown, rc.laneLabel(), why)}
 		}
 		return paramVerdict{drop: true, clear: rule.clear}
 	default:
@@ -570,23 +579,30 @@ func applyParamPolicy(target policyTarget, body []byte, params *bfschemas.ChatPa
 	}
 	sort.Strings(result.dropped)
 
-	applyPolicyMappings(body, params, lane)
+	applyPolicyMappings(base)
 	return result, nil
 }
 
 // applyPolicyMappings performs the gateway-side mappings the table
 // classifies as mapped but the vendored translators get wrong.
-func applyPolicyMappings(body []byte, params *bfschemas.ChatParameters, lane policyLane) {
+func applyPolicyMappings(rc ruleCtx) {
+	params := rc.params
 	if params == nil {
 		return
 	}
 	// Bedrock: Converse has no tool_choice "none"; bifrost drops the field
 	// and the model may call tools it was told not to call. Removing the
-	// tools is the faithful translation of "never call a tool".
-	if lane == laneBedrock && params.ToolChoice != nil && toolChoiceIsNone(body) {
-		params.Tools = nil
-		params.ToolChoice = nil
+	// tools is the faithful translation of "never call a tool", except where the
+	// conversation needs them declared (see bedrock_tool_choice.go).
+	if rc.lane != laneBedrock || params.ToolChoice == nil || !toolChoiceIsNone(rc.body) {
+		return
 	}
+	params.ToolChoice = nil
+	if choice := bedrockNoneChoice(rc.model); choice != nil && holdsToolCalls(rc.body) {
+		params.ExtraParams = withBedrockToolChoice(params.ExtraParams, choice)
+		return
+	}
+	params.Tools = nil
 }
 
 func toolChoiceIsNone(body []byte) bool {

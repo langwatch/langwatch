@@ -44,7 +44,7 @@ func TestResponses_EachProviderGetsItsOwnRequestShape(t *testing.T) {
 			answer: geminiToolCallAnswer, turns: "contents",
 			path: "/v1/projects/p1/locations/us-central1/publishers/google/models/gemini-3.5-flash-lite:generateContent",
 		},
-		"Bedrock": {
+		"Bedrock at a private endpoint": {
 			cred:   domain.Credential{ProviderID: domain.ProviderBedrock, Extra: map[string]string{"access_key": "AKIDTEST", "secret_key": "not-a-secret", "region": "eu-central-1"}},
 			model:  "anthropic.claude-haiku-4-5",
 			answer: converseToolCallAnswer, turns: "messages",

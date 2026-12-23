@@ -7,8 +7,8 @@ Feature: The Responses API answers for every chat provider
   body as written. For every other provider the gateway converts the request to
   that provider's own call, and the answer back to a response.
 
-  Bindings: services/aigateway/adapters/providers/responses_every_provider_test.go
-  and responses_stream_events_test.go
+  Bindings: responses_every_provider_test.go, responses_stream_events_test.go and
+  responses_bedrock_test.go in services/aigateway/adapters/providers
 
   @unit
   Scenario Outline: A provider without a Responses route gets its own request shape
@@ -46,3 +46,58 @@ Feature: The Responses API answers for every chat provider
     Given a Claude model that signs its reasoning
     When the caller streams a /v1/responses request with a reasoning effort
     Then the finished reasoning item holds its text and its signature
+
+  @unit
+  Scenario: Reasoning from a private Bedrock endpoint goes back unchanged
+    Given a Claude model on a Bedrock credential with a private endpoint
+    When it answers with signed reasoning and a tool call, and the caller sends both back with the tool's result
+    Then Bedrock receives the reasoning with its signature before the tool call
+    And another model that takes over the conversation does not receive Claude's signature
+
+  @unit
+  Scenario: A private Bedrock endpoint streams the same events as public Bedrock
+    Given a Bedrock credential with a private endpoint, or an OpenAI model on Bedrock
+    When the caller streams a request that is answered with text and a tool call
+    Then the final event holds the text and the tool call in order
+    And the usage is counted, cached tokens included
+
+  @unit
+  Scenario: A tool choice of none keeps the model from calling a tool
+    Given a model on Bedrock, which has no tool choice of none
+    When a request with tools and a tool choice of none is dispatched
+    Then Bedrock receives no tools
+    And when the conversation already holds tool calls, a Claude or OpenAI model receives its own none
+    And any other model is refused, because it could still call a tool
+
+  @unit
+  Scenario: A field the answer would silently lack is refused by name
+    Given a model that is served by a converted request
+    When the caller asks for log probabilities, for a JSON object without a schema where the provider cannot ensure it, or sends an image in a tool result where it would be lost
+    Then the request is refused and the message names the field
+
+  @unit
+  Scenario: A parameter a converted request drops is reported or refused
+    Given a model on Anthropic, Bedrock, Gemini or Vertex
+    When the caller sends a parameter that provider has no equivalent for
+    Then the answer names it on the dropped-parameters header
+    And with drop_tuning_params false the request is refused instead
+    And a value that changes nothing, such as store false, is neither
+
+  @unit
+  Scenario: An answer that is cut off does not read as whole
+    When a converted stream ends at the token limit
+    Then its final event is response.incomplete with the reason max_output_tokens
+    And when the provider's stream breaks off before its end, the stream ends with an error
+
+  @unit
+  Scenario: Closing a converted stream stops the provider's stream
+    Given a caller that stops reading a streamed answer from Bedrock
+    When the stream is closed
+    Then the request to Bedrock is cancelled
+
+  @unit
+  Scenario: A Bedrock credential without a key pair signs as the gateway where that is allowed
+    Given a Bedrock credential with a private endpoint and no access key
+    When the operator allows the gateway's own AWS identity
+    Then the request is signed with it
+    And without that setting the request is refused

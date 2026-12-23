@@ -98,6 +98,10 @@ func refusedOnTranslatedLane(bfReq *bfschemas.BifrostResponsesRequest, label str
 		return refusedFunctionally("background", label, "the background response id the caller expects to poll would be silently absent")
 	case p.MaxToolCalls != nil:
 		return refusedFunctionally("max_tool_calls", label, "the tool-call cap would be silently unenforced")
+	case p.TopLogProbs != nil && *p.TopLogProbs > 0:
+		return refusedFunctionally("top_logprobs", label, "the requested log probabilities would be silently absent from the response")
+	case asksForLogProbs(p.Include):
+		return refusedFunctionally("include", label, "the requested log probabilities would be silently absent from the response")
 	case hasNonFunctionTool(p.Tools):
 		return refusedFunctionally("tools", label, "the gateway converts function tools only for this provider, so the hosted tool would silently not run")
 	}
@@ -216,13 +220,18 @@ func developerAsSystem(bfReq *bfschemas.BifrostResponsesRequest) {
 }
 
 // prepareTranslated builds the bifrost context and request for a call, with
-// the provider pinned to the credential.
+// the provider pinned to the credential, and reports the parameters it dropped.
 func (r *BifrostRouter) prepareTranslated(ctx context.Context, call translatedResponses) (*bfschemas.BifrostContext, *bfschemas.BifrostResponsesRequest, error) {
 	bfCtx := bfschemas.NewBifrostContext(withCredential(ctx, call.cred), time.Time{})
 	bfReq, err := buildResponsesRequest(bfCtx, call)
 	if err != nil {
 		return nil, nil, classifyRequestBuildError(ctx, err)
 	}
+	dropped, err := applyResponsesPolicy(call, bfReq)
+	if err != nil {
+		return nil, nil, classifyRequestBuildError(ctx, err)
+	}
+	recordParamsDropped(ctx, dropped)
 	bfReq.Provider = r.pinnedProvider(call.cred, bfReq.Provider)
 	return bfCtx, bfReq, nil
 }

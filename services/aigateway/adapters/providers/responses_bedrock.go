@@ -21,6 +21,9 @@ type converseResponses struct {
 }
 
 func (c converseResponses) input(ctx context.Context) (*bedrockruntime.ConverseInput, error) {
+	if hasToolResultMedia(c.bfReq.Input) {
+		return nil, classifyRequestBuildError(ctx, refusedFunctionally("input", translatedLabel(c.call), "the tool result's image or file would silently be missing"))
+	}
 	chat := c.bfReq.ToChatRequest()
 	if chat == nil {
 		return nil, classifyRequestBuildError(ctx, fmt.Errorf("responses body could not be converted for Bedrock"))
@@ -33,7 +36,11 @@ func dispatchResponsesConverse(ctx context.Context, c converseResponses) (*domai
 	if err != nil {
 		return nil, err
 	}
-	out, err := newBedrockRuntimeClient(c.call.cred, c.endpoint).Converse(ctx, input)
+	client, err := newBedrockRuntimeClient(ctx, c.call.cred, c.endpoint)
+	if err != nil {
+		return nil, err
+	}
+	out, err := client.Converse(ctx, input)
 	if err != nil {
 		return nil, wrapBedrockError(ctx, err)
 	}
@@ -49,11 +56,36 @@ func dispatchResponsesConverseStream(ctx context.Context, c converseResponses) (
 	if err != nil {
 		return nil, err
 	}
-	out, err := newBedrockRuntimeClient(c.call.cred, c.endpoint).ConverseStream(ctx, converseStreamInput(input))
+	client, err := newBedrockRuntimeClient(ctx, c.call.cred, c.endpoint)
 	if err != nil {
+		return nil, err
+	}
+	streamCtx, cancel := context.WithCancel(ctx)
+	out, err := client.ConverseStream(streamCtx, converseStreamInput(input))
+	if err != nil {
+		cancel()
 		return nil, wrapBedrockError(ctx, err)
 	}
 	ch := make(chan *bfschemas.BifrostStreamChunk, 8)
-	go pumpBedrockChunksAsResponsesEvents(ctx, &bedrockStreamIterator{ctx: ctx, stream: out.GetStream(), model: c.call.model}, ch)
-	return newTranslatedResponsesIterator(ch, c.call.model), nil
+	go newConverseEvents(out.GetStream(), c.call.model).pump(streamCtx, ch)
+	it := newTranslatedResponsesIterator(ch, c.call.model)
+	it.cancel = cancel
+	return it, nil
+}
+
+// hasToolResultMedia reports whether a tool result holds more than text, which
+// the Converse mapping reads alone.
+func hasToolResultMedia(input []bfschemas.ResponsesMessage) bool {
+	for i := range input {
+		tool := input[i].ResponsesToolMessage
+		if tool == nil || tool.Output == nil {
+			continue
+		}
+		for _, part := range tool.Output.ResponsesFunctionToolCallOutputBlocks {
+			if part.ResponsesInputMessageContentBlockImage != nil || part.ResponsesInputMessageContentBlockFile != nil {
+				return true
+			}
+		}
+	}
+	return false
 }
