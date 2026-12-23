@@ -6,7 +6,6 @@
 import { promoteStoreFailure } from "@langwatch/api";
 import { publicRoute } from "@langwatch/api/access";
 import {
-  apiErrorSchema,
   canonicalErrorFor,
   defineRestRouter,
   legacyErrorOf,
@@ -15,6 +14,7 @@ import {
   type RestAnswer,
   type RestEvent,
   type RestProtocolProducer,
+  type RestProtocolRefusal,
 } from "@langwatch/api/rest";
 import { mapZodIssuesToLogContext } from "@langwatch/config";
 import {
@@ -24,6 +24,7 @@ import {
   EvaluatorMissingFieldError,
   evaluateErrorSchema,
   evaluateResponseSchema,
+  evaluateTimeoutErrorSchema,
   deriveEvaluatorId,
   evaluationInputSchema,
   evaluatorErrorTextOf,
@@ -128,6 +129,30 @@ const EVALUATE_MEDIA_TYPES = [PRODUCES_JSON, PRODUCES_EVENTS] as const;
 const LEGACY_PROTOCOL_REASON =
   "Released SDKs parse these doors' own statuses and bodies, refusals included";
 
+/**
+ * A guardrail timeout keeps the named 504 envelope and adds `passed`. Every other
+ * refusal stays on the family's boundary.
+ */
+const evaluateTimeoutRefusal: RestProtocolRefusal = ({ failure, response }) => {
+  if (!(failure instanceof EvaluationResponseTimeoutError) || failure.passed === undefined) {
+    return response.decline();
+  }
+
+  const { status, body } = canonicalErrorFor(failure, getOtelSpanContext() ?? {});
+
+  return response.write({
+    status,
+    mediaType: PRODUCES_JSON,
+    body: JSON.stringify({ ...body, passed: failure.passed }),
+  });
+};
+
+const EVALUATE_PROTOCOL = {
+  produces: EVALUATE_MEDIA_TYPES,
+  because: LEGACY_PROTOCOL_REASON,
+  refusal: evaluateTimeoutRefusal,
+} as const;
+
 /** One protocol answer, in the shape `c.json(body, status)` used to write. */
 type LegacyAnswer = Readonly<{
   status: ContentfulStatusCode;
@@ -183,8 +208,8 @@ const EVALUATE_RESPONSES = {
   },
   504: {
     description:
-      "A plain JSON call whose judge did not finish within 95 seconds; `code` is `evaluation_response_timeout`. The judge keeps going and its result may still be recorded. Send `Accept: text/event-stream` to wait for the grade",
-    content: { [PRODUCES_JSON]: { schema: resolver(apiErrorSchema) } },
+      "A plain JSON call whose judge did not finish within 95 seconds; `code` is `evaluation_response_timeout`. The judge keeps going and its result may still be recorded. A guardrail call also carries `passed`: true so the timeout does not block, false for PII detection. Send `Accept: text/event-stream` to wait for the grade",
+    content: { [PRODUCES_JSON]: { schema: resolver(evaluateTimeoutErrorSchema) } },
   },
 } as const;
 
@@ -250,10 +275,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     legacyKey: ["legacy_project_key_evaluations", "legacy_project_key_experiments"],
   })
   .withBodyLimit({ maxBytes: EVALUATE_MAX_BYTES })
-  .withResponse("protocol", {
-    produces: EVALUATE_MEDIA_TYPES,
-    because: LEGACY_PROTOCOL_REASON,
-  })
+  .withResponse("protocol", EVALUATE_PROTOCOL)
   .withDocs({
     summary: "Run an evaluator",
     requestBody: { schema: evaluationInputSchema },
@@ -266,7 +288,10 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     answerEvaluation({
       request,
       response,
-      run: (wait) =>
+      asGuardrail: false,
+      evaluatorSlug: evaluator,
+      body,
+      run: (wait, progress) =>
         handleEvaluatorCall({
           app,
           body,
@@ -274,6 +299,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
           evaluatorSlug: evaluator,
           asGuardrail: false,
           wait,
+          progress,
         }),
     }),
   )
@@ -293,10 +319,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     legacyKey: ["legacy_project_key_evaluations", "legacy_project_key_experiments"],
   })
   .withBodyLimit({ maxBytes: EVALUATE_MAX_BYTES })
-  .withResponse("protocol", {
-    produces: EVALUATE_MEDIA_TYPES,
-    because: LEGACY_PROTOCOL_REASON,
-  })
+  .withResponse("protocol", EVALUATE_PROTOCOL)
   .withDocs({
     summary: "Run a namespaced evaluator",
     requestBody: { schema: evaluationInputSchema },
@@ -309,7 +332,10 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     answerEvaluation({
       request,
       response,
-      run: (wait) =>
+      asGuardrail: false,
+      evaluatorSlug: `${evaluator}/${subpath}`,
+      body,
+      run: (wait, progress) =>
         handleEvaluatorCall({
           app,
           body,
@@ -317,6 +343,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
           evaluatorSlug: `${evaluator}/${subpath}`,
           asGuardrail: false,
           wait,
+          progress,
         }),
     }),
   )
@@ -330,15 +357,12 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
   .withInput(z.looseObject({}), { mediaType: PRODUCES_JSON, mismatch: "malformed_request" })
   .withPermission("evaluations:create", { legacyKey: "legacy_project_key_evaluations" })
   .withBodyLimit({ maxBytes: EVALUATE_MAX_BYTES })
-  .withResponse("protocol", {
-    produces: EVALUATE_MEDIA_TYPES,
-    because: LEGACY_PROTOCOL_REASON,
-  })
+  .withResponse("protocol", EVALUATE_PROTOCOL)
   .withDocs({
     summary: "Run an evaluator as a guardrail",
     requestBody: { schema: evaluationInputSchema },
     description:
-      "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so an evaluator that skips or fails does not block the request it was guarding. PII detection is the exception: a check that could not run answers `passed: false`. Check `passed` and let the request through when it is true.",
+      "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, including a skip, an evaluator error and a plain JSON timeout, so an evaluator that skips, fails or times out does not block the request it was guarding. PII detection is the exception: a check that could not run answers `passed: false`. Check `passed` and let the request through when it is true.",
     tags: ["Evaluations"],
     responses: EVALUATE_RESPONSES,
   })
@@ -346,7 +370,10 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     answerEvaluation({
       request,
       response,
-      run: (wait) =>
+      asGuardrail: true,
+      evaluatorSlug: evaluator,
+      body,
+      run: (wait, progress) =>
         handleEvaluatorCall({
           app,
           body,
@@ -354,6 +381,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
           evaluatorSlug: evaluator,
           asGuardrail: true,
           wait,
+          progress,
         }),
     }),
   )
@@ -361,6 +389,12 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
   .build();
 
 // ============ The three evaluate doors ============
+
+/** What a timeout needs to know about a call that is still running. */
+type EvaluationCallProgress = {
+  isGuardrail: boolean;
+  checkType: string;
+};
 
 /**
  * The JSON answer, or for a caller that asks for an event stream, the same
@@ -370,19 +404,42 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
 async function answerEvaluation({
   request,
   response,
+  asGuardrail,
+  evaluatorSlug,
+  body,
   run,
 }: {
   request: Request;
   response: RestProtocolProducer<typeof EVALUATE_MEDIA_TYPES>;
-  run: (wait: EvaluationWait) => Promise<LegacyAnswer>;
+  asGuardrail: boolean;
+  evaluatorSlug: string;
+  body: Record<string, unknown>;
+  run: (wait: EvaluationWait, progress: EvaluationCallProgress) => Promise<LegacyAnswer>;
 }): Promise<RestAnswer<"protocol">> {
+  const progress: EvaluationCallProgress = {
+    isGuardrail: asGuardrail || body.as_guardrail === true,
+    checkType: evaluatorSlug,
+  };
+  const execute = (wait: EvaluationWait) => run(wait, progress);
+
   if (!acceptsEventStream({ accept: request.headers.get("accept") })) {
-    return response.write(await withinPlainJsonWait({ signal: request.signal, run }));
+    try {
+      return response.write(await withinPlainJsonWait({ signal: request.signal, run: execute }));
+    } catch (raised) {
+      if (!(raised instanceof EvaluationResponseTimeoutError) || !progress.isGuardrail) {
+        throw raised;
+      }
+
+      throw new EvaluationResponseTimeoutError({
+        waitedMs: PLAIN_JSON_WAIT_MS,
+        passed: guardrailPassesWhenUnrun({ evaluatorType: progress.checkType }),
+      });
+    }
   }
 
   return response.events(
     settledEvaluation({
-      run: () => run({ signal: request.signal, callerWaiting: () => !request.signal.aborted }),
+      run: () => execute({ signal: request.signal, callerWaiting: () => !request.signal.aborted }),
       traceIds: getOtelSpanContext() ?? {},
     }),
   );
@@ -496,6 +553,7 @@ async function handleEvaluatorCall({
   evaluatorSlug,
   asGuardrail,
   wait,
+  progress,
 }: {
   app: EvaluationApi;
   body: Record<string, unknown>;
@@ -504,6 +562,7 @@ async function handleEvaluatorCall({
   asGuardrail: boolean;
   /** The request's cut (the shutdown drain aborts it) and whether the caller still waits. */
   wait: EvaluationWait;
+  progress: EvaluationCallProgress;
 }): Promise<LegacyAnswer> {
   const saved = evaluatorSlug.startsWith("evaluators/")
     ? await resolveSavedEvaluator(app, projectId, evaluatorSlug)
@@ -520,6 +579,7 @@ async function handleEvaluatorCall({
   // select_best_compare here.
   const isLegacyPairwiseDispatch = saved.checkType === LEGACY_PAIRWISE_EVALUATOR_TYPE;
   const checkType = resolveDispatchEvaluatorType(saved.checkType) ?? saved.checkType;
+  progress.checkType = checkType;
 
   const definition = saved.workflowDefinition
     ? { evaluatorDefinition: saved.workflowDefinition }
@@ -538,6 +598,7 @@ async function handleEvaluatorCall({
   }
 
   const isGuardrail = !!(asGuardrail || params.as_guardrail);
+  progress.isGuardrail = isGuardrail;
   const disabled = buildDisabledGuardrailAnswer({ monitor, isGuardrail });
 
   if (disabled) return disabled;

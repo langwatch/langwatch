@@ -3,6 +3,7 @@ import type {
   EvaluationResultError,
   EvaluationResultSkipped,
 } from "@langwatch/evaluator-contract";
+import { handledErrorFaultSchema } from "@langwatch/handled-error";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
@@ -188,6 +189,44 @@ const evaluateErrorSchemaDefinition = z.object({
 });
 export interface EvaluateErrorSchema extends Named<typeof evaluateErrorSchemaDefinition> {}
 export const evaluateErrorSchema: EvaluateErrorSchema = evaluateErrorSchemaDefinition;
+
+/**
+ * The 504 a plain JSON evaluate call answers when its judge outlasts the wait.
+ * A guardrail call also carries `passed`, with the same rule as any guardrail
+ * that could not run: PII detection answers false, other evaluators true.
+ */
+const evaluateTimeoutErrorSchemaDefinition = z.object({
+  type: z.string(),
+  code: z.string(),
+  message: z.string(),
+  retryable: z.boolean(),
+  meta: z.record(z.string(), z.unknown()).optional(),
+  trace_id: z.string().optional(),
+  span_id: z.string().optional(),
+  trace: z
+    .object({
+      traceId: z.string().optional(),
+      spanId: z.string().optional(),
+      traceUrl: z.string().optional(),
+      logsUrl: z.string().optional(),
+    })
+    .optional(),
+  tips: z.array(z.string()).optional(),
+  docs_url: z.string().optional(),
+  fault: handledErrorFaultSchema.optional(),
+  reasons: z.array(z.unknown()).optional(),
+  passed: z
+    .boolean()
+    .optional()
+    .describe(
+      "Present on a guardrail call: true so a timeout does not block; false for PII detection, whose unread text never passes",
+    ),
+});
+export interface EvaluateTimeoutErrorSchema extends Named<
+  typeof evaluateTimeoutErrorSchemaDefinition
+> {}
+export const evaluateTimeoutErrorSchema: EvaluateTimeoutErrorSchema =
+  evaluateTimeoutErrorSchemaDefinition;
 
 const evaluatorSettingsSchema = z.object({
   name: z.string().describe("Display name of the evaluator"),

@@ -49,7 +49,10 @@ function buildGoResponseHandling(isGuardrail: boolean): string {
 \tfmt.Println(string(out))`;
   }
 
-  return `\tvar guardrail struct {
+  return `\tif resp.StatusCode < 200 || resp.StatusCode >= 300 {
+\t\tpanic(fmt.Sprintf("guardrail request failed: %s", resp.Status))
+\t}
+\tvar guardrail struct {
 \t\tPassed bool \`json:"passed"\`
 \t}
 \tif err := json.NewDecoder(resp.Body).Decode(&guardrail); err != nil {

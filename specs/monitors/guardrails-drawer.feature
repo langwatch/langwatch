@@ -52,6 +52,12 @@ Feature: Guardrails Drawer
     And the Go and cURL snippets should post to "/api/evaluations/evaluators/pii-check-abc12/evaluate"
     Because the evaluate route reads a bare slug as a monitor slug and answers 404 "Evaluator not found"
 
+  Scenario: The Go snippet treats an error status as an error
+    Given the guardrails code block is displayed
+    When I switch to the Go snippet
+    Then the snippet checks that the HTTP status is outside 200 to 299 before it decodes passed
+    Because a missing passed field on an error body would otherwise decode as false and refuse the end user
+
   Scenario: Python code shows async by default
     Given the guardrails code block is displayed
     Then the Python tab should be active by default

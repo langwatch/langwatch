@@ -171,6 +171,15 @@ describe("buildGoEvaluationSnippet", () => {
       expect(snippet).toContain("return");
     });
 
+    it("checks the HTTP status before decoding passed", () => {
+      const snippet = guardrail();
+      const statusCheck = snippet.indexOf("resp.StatusCode < 200 || resp.StatusCode >= 300");
+      const decode = snippet.indexOf("json.NewDecoder(resp.Body).Decode(&guardrail)");
+
+      expect(statusCheck).toBeGreaterThan(-1);
+      expect(decode).toBeGreaterThan(statusCheck);
+    });
+
     it("drops the io import it no longer uses", () => {
       const snippet = guardrail();
 

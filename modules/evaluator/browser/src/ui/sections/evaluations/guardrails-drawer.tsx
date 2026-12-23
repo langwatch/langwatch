@@ -206,6 +206,10 @@ func llmStep(userInput string) (string, error) {
 \t}
 \tdefer resp.Body.Close()
 
+\tif resp.StatusCode < 200 || resp.StatusCode >= 300 {
+\t\treturn "", fmt.Errorf("guardrail request failed: %s", resp.Status)
+\t}
+
 \tvar guardrail struct {
 \t\tPassed bool \`json:"passed"\`
 \t}

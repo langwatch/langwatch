@@ -68,6 +68,23 @@ Feature: The evaluate and guardrail doors fail cleanly
     And the message says to send Accept text/event-stream or use online evaluations to get a grade
 
   @integration
+  Scenario: A guardrail whose judge outlasts the wait answers the timeout with passed
+    Given a guardrail call that does not ask for an event stream
+    And a judge that is still working 95 seconds after the call started
+    When 95 seconds pass
+    Then it answers 504 with code "evaluation_response_timeout"
+    And the body carries passed true, so a caller that reads passed is not blocked by the timeout
+    And a PII detection guardrail answers the same timeout with passed false
+
+  @integration
+  Scenario: An evaluate call with as_guardrail whose judge outlasts the wait answers the timeout with passed
+    Given an evaluate call with as_guardrail that does not ask for an event stream
+    And a judge that is still working 95 seconds after the call started
+    When 95 seconds pass
+    Then it answers 504 with code "evaluation_response_timeout"
+    And the body carries passed true
+
+  @integration
   Scenario: A judge that finishes after its plain JSON caller stopped waiting is recorded once
     Given a plain JSON evaluate call that answered 504 because its judge was slow
     When the judge finishes later with a verdict and a cost
