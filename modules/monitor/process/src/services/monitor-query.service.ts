@@ -67,7 +67,7 @@ export type MonitorQueryColumns = Readonly<{
   dailyCapUsd?: number | null;
   matchPlan?: MonitorMatchPlan | null;
   threadIdleTimeout?: number | null;
-  /** Null clears the capped mark: a changed cap decides from the next run (ADR-241). */
+  /** Null clears the capped mark: a changed cap or check decides from the next run (ADR-275). */
   cappedUntil?: null;
 }>;
 
@@ -160,8 +160,10 @@ export class MonitorQueryService {
     existing?: MonitorQueryExisting | undefined;
     /** Stored settings this release reads as unset; a new plan cannot be derived without them. */
     unreadable?: readonly MonitorStoredQuerySetting[];
+    /** Whether the evaluator version for the judge the write names is saved right after it. */
+    isJudgeSavedNext?: boolean;
   }): Promise<MonitorQueryColumns> {
-    const { projectId, existing } = input;
+    const { projectId, existing, isJudgeSavedNext = false } = input;
     const { write, touched, gated } = writeAfterMove({ write: input.write, existing });
     if (gated.length > 0 && !(await this.isEnabled(projectId))) {
       throw new MonitorQueryInvalidError(gated.map((field) => unavailable(field)));
@@ -169,7 +171,8 @@ export class MonitorQueryService {
     const state = stateAfter(write, existing);
     // Only a query can lack TraceId; whatever the write changed, a deterministic one is rechecked.
     const isDeterministic =
-      state.query !== null && (await this.runsQueryEngine({ projectId, write, existing }));
+      state.query !== null &&
+      (await this.runsQueryEngine({ projectId, write, existing, isJudgeSavedNext }));
     const recheck = isDeterministic && (await this.isEnabled(projectId));
     const executionMode = write.executionMode ?? existing?.executionMode;
     const refused = monitorExecutionModeIssues({ level: state.level, executionMode });
@@ -179,7 +182,7 @@ export class MonitorQueryService {
       !recheck &&
       !(await this.replansOnLevelChange({ projectId, state, existing }))
     ) {
-      return {};
+      return clearedMark({ write, existing });
     }
     const unknown = (input.unreadable ?? []).filter((field) => write[field] === undefined);
     if (unknown.length > 0)
@@ -187,14 +190,10 @@ export class MonitorQueryService {
 
     const planned = await this.plan({ projectId, state, isDeterministic });
     if ("issues" in planned) throw new MonitorQueryInvalidError(planned.issues);
-    const capChanged =
-      existing !== undefined &&
-      touched.includes("dailyCapUsd") &&
-      state.dailyCapUsd !== (existing.dailyCapUsd ?? null);
     return {
       ...writtenColumns({ touched, state, write }),
       matchPlan: planned.matchPlan,
-      ...(capChanged ? { cappedUntil: null } : {}),
+      ...clearedMark({ write, existing }),
     };
   }
 
@@ -255,25 +254,26 @@ export class MonitorQueryService {
 
   /**
    * Whether the monitor runs the query engine after the write, decided as the run decides it: from
-   * the evaluator version it runs (ADR-247). A `langwatch/query` check type counts too.
+   * the evaluator version it runs (ADR-247). A `langwatch/query` check type counts too. A full save
+   * naming a judge for the same evaluator and label is checked for that one, saved after it.
    */
   private async runsQueryEngine(input: {
     projectId: string;
     write: MonitorWriteQueryFields;
     existing: MonitorQueryExisting | undefined;
+    isJudgeSavedNext: boolean;
   }): Promise<boolean> {
-    const { projectId, write, existing } = input;
+    const { projectId, write, existing, isJudgeSavedNext } = input;
     if ((write.checkType ?? existing?.checkType) === QUERY_EVALUATOR_TYPE) return true;
     const id = write.evaluatorId !== undefined ? write.evaluatorId : existing?.evaluatorId;
     if (!id) return false;
+    const savedLabel = existing?.evaluatorLabel ?? null;
+    const label = write.evaluatorLabel === undefined ? savedLabel : write.evaluatorLabel;
+    const keepsEvaluator = write.evaluatorId === existing?.evaluatorId && label === savedLabel;
+    if (isJudgeSavedNext && keepsEvaluator) return false;
     const evaluator = await this.options.evaluators.findById({ id, projectId });
     if (!evaluator) return false;
-    const label =
-      write.evaluatorLabel !== undefined ? write.evaluatorLabel : existing?.evaluatorLabel;
-    const version = await this.options.evaluators.atLabelOrLatest({
-      evaluator,
-      label: label ?? null,
-    });
+    const version = await this.options.evaluators.atLabelOrLatest({ evaluator, label });
     return evaluatorRunsQueryEngine(version);
   }
 
@@ -366,6 +366,24 @@ type MonitorQueryExisting = Pick<Monitor, "level" | MonitorQueryStateField> &
       | "threadIdleTimeout"
     >
   >;
+
+/**
+ * A write that changes the cap or what judges ends the mark: the new check may call no model, so
+ * no run of it would. One that is still over a limit is marked again by its next stopped run.
+ */
+function clearedMark({
+  write,
+  existing,
+}: {
+  write: MonitorWriteQueryFields;
+  existing: MonitorQueryExisting | undefined;
+}): Pick<MonitorQueryColumns, "cappedUntil"> {
+  if (!existing) return {};
+  const isChanged = (["dailyCapUsd", "evaluatorId", "checkType"] as const).some(
+    (field) => write[field] !== undefined && write[field] !== (existing[field] ?? null),
+  );
+  return isChanged ? { cappedUntil: null } : {};
+}
 
 /**
  * Only the fields the write names, so one it leaves out stays as stored. A write that

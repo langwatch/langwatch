@@ -1,4 +1,5 @@
 import {
+  findLangwatchInvocations,
   isSoleLangwatchInvocation,
   parseAllLangwatchCommands,
   parseLangwatchCommand,
@@ -257,6 +258,27 @@ describe("parseAllLangwatchCommands", () => {
         { resource: "scenario", verb: "create" },
         { resource: "monitor", verb: "list" },
       ]);
+    });
+  });
+});
+
+describe("findLangwatchInvocations", () => {
+  describe("given commands chained in one shell call", () => {
+    it("reads each one's words, a statement that names no verb included", () => {
+      expect(
+        findLangwatchInvocations(
+          'cd /tmp && lw -o json dashboard widget get d1 w1; langwatch query "SELECT 1; -- (a)" --limit 5 | jq .',
+        ),
+      ).toEqual([
+        ["dashboard", "widget", "get", "d1", "w1"],
+        ["query", "SELECT 1; -- (a)", "--limit", "5"],
+      ]);
+    });
+  });
+
+  describe("given a command that only mentions the program", () => {
+    it("finds none", () => {
+      expect(findLangwatchInvocations('echo langwatch query "SELECT 1"')).toEqual([]);
     });
   });
 });

@@ -52,6 +52,7 @@ import {
   validateEmailRecipientFormats,
 } from "../rules/automation-authoring.rules.ts";
 import { TRIGGER_KSUID_RESOURCE } from "../rules/automation-row.rules.ts";
+import type { AutomationHolds } from "./automation-owner-hold.service.ts";
 import type { AutomationRulesService } from "./automation-rules.service.ts";
 import { AutomationTestFireDestinationService } from "./automation-test-fire-destination.service.ts";
 import { AutomationUpsertService } from "./automation-upsert.service.ts";
@@ -78,6 +79,8 @@ interface AutomationAuthoringCollaborators {
   /** Refuses structured conditions that save fine and then match nothing. */
   filterValidation: Pick<TriggerFilterValidationService, "assertWritable">;
   logger: AutomationLogger;
+  /** Which rows wait for their personal project's owner (ADR-272). */
+  holds: Pick<AutomationHolds, "findHeld">;
   /** Plans a drawer save that states a query; absent, such a save is refused. */
   queries?: TriggerQueryPlanner;
 }
@@ -161,10 +164,10 @@ export class AutomationAuthoringService {
           })
         : [];
     const customGraphsById = new Map(customGraphs.map((graph) => [graph.id, graph]));
-    const followUpStates = await this.collaborators.monitorGate.classify({
-      projectId: input.projectId,
-      triggers,
-    });
+    const { projectId } = input;
+    const followUpStates = await this.collaborators.monitorGate.classify({ projectId, triggers });
+    const active = triggers.filter((trigger) => trigger.active);
+    const held = await this.collaborators.holds.findHeld({ projectId, triggers: active });
 
     return triggers.map((trigger) => ({
       ...this.redactForRead(trigger),
@@ -175,6 +178,7 @@ export class AutomationAuthoringService {
         ? (customGraphsById.get(trigger.customGraphId) ?? null)
         : null,
       pausedWithEvaluation: followUpStates.get(trigger.id) === "paused",
+      heldForOwner: held.has(trigger.id),
     }));
   }
 
@@ -410,7 +414,13 @@ export class AutomationAuthoringService {
   }
 
   /** Replaces one automation's condition, keeping it from matching everything. */
-  async replaceFilters(input: AutomationApiUpdateTriggerFiltersInput): Promise<Trigger> {
+  async replaceFilters({
+    input,
+    author,
+  }: {
+    input: AutomationApiUpdateTriggerFiltersInput;
+    author: AutomationAuthor;
+  }): Promise<Trigger> {
     const { sanitized, unknownFields } = partitionFilterFields(input.filters);
 
     if (unknownFields.length > 0 && Object.keys(sanitized).length === 0) {
@@ -434,6 +444,7 @@ export class AutomationAuthoringService {
       id: input.triggerId,
       projectId: input.projectId,
       filters: sanitized,
+      savedById: author.id,
     });
 
     return this.redactForRead(trigger);

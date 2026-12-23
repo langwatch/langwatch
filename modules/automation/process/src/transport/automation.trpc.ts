@@ -140,7 +140,7 @@ export const automationTrpcTransport: TrpcRouterDeclaration<AutomationApi, typeo
 
     .procedure("updateTriggerFilters")
     .withPermission("triggers:update")
-    .handle(({ app, input }) => app.replaceAutomationFilters(input))
+    .handle(({ app, input, actor }) => app.replaceAutomationFilters(input, { id: actor.id }))
 
     .procedure("testFireTemplate")
     .sendsToUrl({ when: carriesWebhookDestination })

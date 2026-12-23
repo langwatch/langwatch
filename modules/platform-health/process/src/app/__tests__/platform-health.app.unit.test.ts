@@ -1,7 +1,7 @@
 import { ScopedSecrets, type SecretHandle } from "@langwatch/secrets";
 import { describe, expect, it } from "vitest";
 
-import { MemoryPlatformHealthChannels } from "../../channels/memory/memory.platform-health.channels.ts";
+import { platformHealthTestSetup } from "../../__tests__/testing.ts";
 import { PlatformHealthModule } from "../platform-health.app.ts";
 
 const values: Record<string, string> = { PLATFORM_HEALTH_API_KEY: "monitoring-key" };
@@ -18,12 +18,7 @@ const presenting = (key: string) =>
 describe("given the monitoring key is declared as a secret handle", () => {
   describe("when the app is created", () => {
     it("reads the key through the handle into the family's door", async () => {
-      const app = await PlatformHealthModule.create({
-        dependencies: {},
-        config: { publicBaseUrl: undefined },
-        channels: MemoryPlatformHealthChannels.create(),
-        secrets,
-      } as never);
+      const app = await PlatformHealthModule.create(platformHealthTestSetup({ secrets }));
 
       expect(app.monitorDoor.identify?.({ request: presenting("monitoring-key") })).toEqual({
         actor: null,

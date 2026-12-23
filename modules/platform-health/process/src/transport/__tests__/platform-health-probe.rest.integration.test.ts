@@ -39,6 +39,7 @@ function probe() {
         scenarios: createApiFixture<ScenarioApi>(),
         suites: createApiFixture<SuiteApi>({ listByIds: async () => [], list: async () => [] }),
       },
+      model: "openai/gpt-6-luna",
     }),
   });
   const runtime = createRestRuntime({

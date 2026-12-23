@@ -81,7 +81,7 @@ function world({
       listUserCreatedRoles: async ({ organizationId }) =>
         [...ledger.values()].filter((role) => role.organizationId === organizationId),
       listOrganizationBindings: async () => bindings,
-      findPermissionsBeyondCaller: async (input) =>
+      findPermissionsBeyondGiver: async (input) =>
         input.permissions.filter((permission) => callerLacks.includes(permission)),
     },
   });

@@ -69,6 +69,62 @@ Feature: Starting Langy conversations with a project API key
     And the switch is independent of the flag that opens Langy itself
 
   # ---------------------------------------------------------------------------
+  # The session key of a turn: it descends from the key that started the turn
+  # ---------------------------------------------------------------------------
+
+  @unit
+  Scenario: A turn's session key names the API key that started the turn
+    Given a project API key issued to a user with Langy access
+    When it starts a turn
+    Then the turn's session key names that API key as its parent
+
+  @unit
+  Scenario: A turn started in the app has a session key with no parent
+    Given a person with Langy access
+    When they start a turn in the app
+    Then the turn's session key names no API key as its parent
+
+  @unit
+  Scenario: An API key that can only start turns still starts a private turn
+    Given a person who can view and update prompts
+    And an API key of theirs that holds only "langy:create"
+    When that API key starts a private turn
+    Then the turn starts
+    And its session key can view and update prompts
+    And its session key names that API key as its parent
+
+  @unit
+  Scenario: A turn recovered without its worker names the same starting API key
+    Given an accepted turn started with a project API key
+    When its worker is gone and a new session key is made for the turn
+    Then the new session key names the same API key as its parent
+
+  @unit
+  Scenario: A held session key serves one starter
+    Given two runs that share a person and a run name
+    When they are started by the app and by an API key, or by two API keys
+    Then each run holds a session key of its own
+
+  @unit
+  Scenario: A running worker serves only turns with the same starter
+    Given a worker running for a conversation
+    When the next turn of that conversation has another starter
+    Then that turn runs on a worker started with its own session key
+
+  @unit
+  Scenario: A turn CI starts has the starter of the conversation's latest user message
+    Given a conversation whose latest user message came from a project API key
+    When finished checks start a follow-up turn in it
+    Then the follow-up turn counts as started by that API key
+
+  @unit
+  Scenario: Sharing a folder from the terminal names the key it was approved with
+    Given an open request to share a folder
+    When the terminal approves it with an API key
+    Then the session key it receives names that API key as its parent
+    And the turn that greets the folder counts as started by that session key
+
+  # ---------------------------------------------------------------------------
   # Capability — turn start, continue, streaming
   # ---------------------------------------------------------------------------
 

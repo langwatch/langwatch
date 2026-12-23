@@ -1030,6 +1030,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       MessageId: "inherit",
       Role: "inherit",
       Parts: { content: "output" },
+      UserId: "omit", // message authors are not offered to LangWatchQL yet
       SourceEventId: "inherit",
       OccurredAt: "inherit",
       AcceptedAt: "inherit",
@@ -1601,6 +1602,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       matchPlan: "omit", // derived from the statement, read only by automation
       monitorId: "omit", // the online evaluation a follow-up names, read only by automation
       queryMigration: "omit", // what the silent migration decided, read only by automation
+      savedById: "omit", // who last saved the trigger, read only by automation
     },
   }),
   virtual_key_scopes: defineTableCatalogue({

@@ -14,6 +14,7 @@ import {
   instantEvalSpentCostUsd,
   NANO_USD_PER_USD,
   type InstantEvalBilledAs,
+  type InstantEvalJudgeCall,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeSpendPricedEventData,
   type InstantEvalPricing,
@@ -129,4 +130,6 @@ export type InstantEvalJudgeSpendTarget = Readonly<{
   billedAs?: InstantEvalBilledAs | undefined;
   /** The gateway key that made the call (ADR-270): its priced fact names it. */
   virtualKeyId?: string | undefined;
+  /** The online evaluation the call is made for (ADR-275): its priced fact names it. */
+  onlineEvaluation?: InstantEvalJudgeCall["onlineEvaluation"];
 }>;

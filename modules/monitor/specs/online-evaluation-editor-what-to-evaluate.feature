@@ -37,7 +37,7 @@ Feature: What to evaluate in the online evaluation editor
   @integration
   Scenario: A new evaluation starts from a statement that reads the input and the output
     When the editor opens
-    Then Plain words reads "Every trace, the judge reads the input and the output."
+    Then Plain words reads "Every trace from your live application, not tests or simulations, the judge reads the input and the output."
     And the Query tab holds the same statement over traces
 
   @integration
@@ -73,10 +73,22 @@ Feature: What to evaluate in the online evaluation editor
 
   @integration
   Scenario: Adding a variable in Variables selects it in the query
-    When the member adds "The trace as readable text" as a variable
+    When the member adds "The trace as readable text" as a variable from the field picker
     Then the Query tab selects "llm_readable_trace(TraceId, 8000) AS trace"
     And Plain words reads it among what the judge reads
-    And the menu offers only the input, the output and the trace, which are read on arrival
+    And the picker offers no conversation-level field at trace level
+
+  @integration
+  Scenario: Add variable offers every field the project's traces carry
+    Given the project's recent traces carry the metadata key "customer_tier" and the span "get_order"
+    And the project runs the one-minute micro-batch
+    When the member opens Add variable in the Variables tab
+    Then the field picker offers the trace's fields, Metadata and Spans, as the dataset mapping does
+    When the member picks Metadata, then customer_tier
+    Then the Query tab selects "Attributes['metadata.customer_tier'] AS customer_tier"
+    When the member picks Spans, then get_order, then Output
+    Then the Query tab selects "span_output(TraceId, 'get_order', '$') AS get_order"
+    And typing an expression and picking it as a value selects that expression
 
   @integration
   Scenario: A variable's details say what it reads in words, not the column
@@ -86,9 +98,9 @@ Feature: What to evaluate in the online evaluation editor
     And no column name like CapturedInput shows
 
   @integration
-  Scenario: Show query in Variables opens the statement under the rows
-    When the member turns on Show query in the Variables tab
-    Then the statement shows under the variables, editable as in the Query tab
+  Scenario: Variables has no second copy of the query
+    When the member opens the Variables tab
+    Then no Show query switch shows, since the Query tab already edits the statement
 
   @integration
   Scenario: A condition the field's form cannot write shows its SQL instead of a form
@@ -255,12 +267,6 @@ Feature: What to evaluate in the online evaluation editor
     And reading that expression gives back the span and the path
     And a path that does not start with $ is a problem the form names
 
-  @unit
-  Scenario: The Query view tints the selections and the filters of a statement
-    Given a statement over several lines, and one on a single line
-    Then the lines inside SELECT are tinted as what the judge reads
-    And the lines inside or opening WHERE are tinted as filters, a one-line statement with conditions included
-
   @integration
   Scenario: Editing an evaluation shows how much of its judge input the prompt cache served
     Given a saved online evaluation whose runs this week read 62 percent of their judge input from the prompt cache
@@ -278,6 +284,76 @@ Feature: What to evaluate in the online evaluation editor
   Scenario: The prompt cache share reads as a whole percent
     Then a share of 0.624 reads "62% cached", a share under one percent reads "under 1% cached"
     And a share of 0 or an unknown share reads nothing
+
+  @integration
+  Scenario: A variable's source is changed on the shared mapping picker
+    Given the default statement
+    When the member opens the input variable's mapping in the Variables tab and picks "Output"
+    Then the Query tab selects "CapturedOutput AS input"
+    And the variable names show as blue variable badges with a thin border, as a prompt shows its variables
+
+  @integration
+  Scenario: A variable is renamed in the Variables tab
+    Given the default statement
+    When the member renames the input variable to "question"
+    Then the Query tab selects "CapturedInput AS question"
+
+  @integration
+  Scenario: A variable name that cannot be an alias is refused where it is typed
+    Given the default statement
+    When the member renames the input variable to "1st"
+    Then the Variables tab says the name must start with a letter or an underscore
+    And the Query tab still selects "CapturedInput AS input"
+
+  @unit
+  Scenario: A variable maps to its source, or to the expression it reads
+    When a variable read from a source the level offers is drawn on the mapping picker
+    Then it maps to that source, and picking another source reads that source's expression
+    And a metadata value maps to Metadata and its key, and a whole span output to Spans, the span and Output
+    And at conversation level the picker offers the user, the customer and the turns too
+    And a span output or a written expression maps to its expression as a typed value
+    And a rename to a name another variable or the upstream result holds is refused with its reason
+
+  @unit
+  Scenario: A variable a condition reads keeps its name
+    Given a condition reads the input variable by its name
+    When the member renames the input variable
+    Then the rename is refused, saying the condition reads it
+    And a condition that only holds the name in a quoted value does not stop the rename
+
+  @integration
+  Scenario: The Query editor completes from the project schema
+    Given analytics lends its LangWatchQL editor
+    When the member opens the Query tab
+    Then the statement is edited in that editor for this project, which completes views, columns and functions from the live schema
+    And typing in it changes the statement
+
+  @integration
+  Scenario: At batch level the Query editor offers the window bounds
+    Given analytics lends its LangWatchQL editor
+    When the member picks Batch and opens the Query tab
+    Then the editor offers the period start and end parameters after "{"
+    And at trace level it offers no parameter
+
+  @integration
+  Scenario: A refused query marks its place in the Query editor
+    Given analytics lends its LangWatchQL editor
+    When the query is refused at a place in it
+    Then the editor is marked invalid and draws the refusal at that line and column
+    And the editor is described by the refusal
+
+  @integration
+  Scenario: Without the lent editor the Query tab keeps the code box
+    Given no module lends the LangWatchQL editor
+    When the member opens the Query tab
+    Then the statement is edited in the code box
+
+  @integration
+  Scenario: Closing the level settings changes nothing behind them
+    Given the level settings are open over the engine tiles
+    When the member clicks outside to close them
+    Then nothing behind them takes the click
+    And they close
 
   # An evaluation moved onto a query keeps its preconditions, which the runtime still applies after
   # the query matches. The editor shows them as an "Only when" block, never hidden, and only edits

@@ -45,6 +45,61 @@ describe("audit entity history", () => {
   });
 });
 
+describe("audit entity history narrowed to what succeeded, targets included", () => {
+  /** @scenario "An entity's history can add the rows about it and leave out what failed" */
+  it("matches the row's target beside its arguments, and only rows with no error", async () => {
+    const findMany = vi.fn(async () => []);
+    await PrismaAuditLogRepository.create({
+      prisma: { auditLog: { create: vi.fn(), findMany } } as never,
+    }).findEntityHistory({
+      projectId: "project-1",
+      actionPrefix: "automation.",
+      entityId: "trigger-1",
+      argumentNames: ["triggerId"],
+      limit: 100,
+      includesTarget: true,
+      succeededOnly: true,
+    });
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          projectId: "project-1",
+          action: { startsWith: "automation." },
+          OR: [{ args: { path: ["triggerId"], equals: "trigger-1" } }, { targetId: "trigger-1" }],
+          error: null,
+        },
+      }),
+    );
+  });
+});
+
+describe("audit history of a whole project", () => {
+  /** @scenario "A project's history can leave out what some people did" */
+  it("names no entity, and keeps the rows that name nobody", async () => {
+    const findMany = vi.fn(async () => []);
+    await PrismaAuditLogRepository.create({
+      prisma: { auditLog: { create: vi.fn(), findMany } } as never,
+    }).findEntityHistory({
+      projectId: "project-1",
+      actionPrefix: "automation.",
+      argumentNames: [],
+      exceptUserIds: ["user-1"],
+      limit: 100,
+    });
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          projectId: "project-1",
+          action: { startsWith: "automation." },
+          AND: [{ OR: [{ userId: null }, { userId: { notIn: ["user-1"] } }] }],
+        },
+      }),
+    );
+  });
+});
+
 describe("an audit trail by target kind", () => {
   it("reads only that kind, newest first, up to the limit", async () => {
     const entries = [

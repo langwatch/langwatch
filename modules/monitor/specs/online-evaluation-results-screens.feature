@@ -171,6 +171,12 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then its last seven days read, in one line, "All 3 traces skipped: The trace had no output to judge"
 
     @unit
+    Scenario: A skip for a spent cap or budget names the cap or the budget
+      Given an evaluation whose 3 runs this week were all skipped because the budget "Company AI" is spent
+      When the viewer opens the online evaluations list
+      Then its last seven days read "All 3 traces skipped: the budget \"Company AI\" is spent"
+
+    @unit
     Scenario: A skip code the list does not know reads as skipped without a reason
       Given an evaluation whose 3 runs this week were all skipped for a code with no plain words
       When the viewer opens the online evaluations list
@@ -208,16 +214,16 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then the headline reads "No verdict or score"
 
     @integration
-    Scenario: A capped evaluation reads as capped until tomorrow
-      Given an evaluation that reached its daily cap and runs again at midnight
+    Scenario: A stopped evaluation reads as stopped until tomorrow
+      Given an evaluation its daily cap or a budget stopped, that runs again at midnight
       When the viewer opens the online evaluations list
-      Then its row reads "Capped until tomorrow"
+      Then its row reads "Stopped until tomorrow"
 
     @integration
     Scenario: A guardrail never reads as capped
       Given a guardrail whose row carries a cap that has not passed
       When the viewer opens the online evaluations list
-      Then its row shows no cap, because a guardrail's runs never count toward the daily cap
+      Then its row shows no cap, because no cap or budget stops a guardrail
 
     @integration
     Scenario: A built-in check that follows fixed rules shows Code as its engine
@@ -569,6 +575,7 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then a trace evaluation's links open exactly the window
       And a conversation evaluation's reach back over its quiet period and one more hour
       And a batch evaluation's reach back over the span its batches read
+      And a link that reaches back still counts only the results run inside the window
 
     @integration
     Scenario: A conversation-level evaluation names conversations in its failure reasons

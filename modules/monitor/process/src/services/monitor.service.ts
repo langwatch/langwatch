@@ -331,9 +331,7 @@ export class MonitorService {
   }
 
   async deleteForExperiment(input: { projectId: string; experimentId: string }): Promise<void> {
-    const published = (await this.options.repository.findAll({ projectId: input.projectId }))
-      .filter((monitor) => monitor.experimentId === input.experimentId)
-      .map((monitor) => monitor.id);
+    const published = (await this.options.repository.findByExperiment(input)).map(({ id }) => id);
     // By the ids read, so every monitor removed is one whose deleted fact is recorded.
     await this.options.repository.deleteForExperiment({ ...input, ids: published });
     await this.recordDeleted({ projectId: input.projectId, monitorIds: published });
@@ -368,9 +366,10 @@ export class MonitorService {
   ): Promise<Monitor> {
     const parsed = monitorExperimentUpsertInputSchema.parse(input);
     const executionMode = monitorExecutionModeSchema.parse(parsed.executionMode);
-    const existing = (await this.options.repository.findAll({ projectId: parsed.projectId })).find(
-      (monitor) => monitor.experimentId === parsed.experimentId,
-    );
+    const [existing] = await this.options.repository.findByExperiment({
+      projectId: parsed.projectId,
+      experimentId: parsed.experimentId,
+    });
 
     try {
       return await this.options.repository.upsertForExperiment({

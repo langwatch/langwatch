@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import { settlementTrigger } from "../../__tests__/fixtures/settlement.fixtures.ts";
 import { sealWith } from "../../__tests__/fixtures/trigger-secrets.fixture.ts";
+import { NOTHING_HELD } from "../../__tests__/testing.ts";
 import type { GraphAlertDispatchInput } from "../../channels/automation-graph-alert.channel.ts";
 import { AutomationGraphAlertNotifierService } from "../../features/graph-alert/services/automation-graph-alert-notifier.service.ts";
 import { AutomationEmailCapService } from "../../features/runaway/services/email-cap.service.ts";
@@ -42,6 +43,7 @@ function composeNotifier(publicBaseUrl: string | undefined) {
       store: MemoryAutomationEmailCapRepository.create(),
       fallback: MemoryAutomationEmailCapRepository.create(),
     }),
+    holds: NOTHING_HELD,
   });
   return { mail, notifier };
 }
