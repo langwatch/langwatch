@@ -3,7 +3,12 @@
  * this one object. Three operations name a ROLE rather than the organization
  * their check runs against, so those checks run here, where the row is.
  */
-import { ledgerActorFor, type LedgerActor, PermissionDeniedError } from "@langwatch/authorization";
+import {
+  ledgerActorFor,
+  type LedgerActor,
+  PermissionDeniedError,
+  PERSONAL_PROJECTS_VIEW_PERMISSION,
+} from "@langwatch/authorization";
 import {
   assertBindingScopeCanGrantPermissions,
   AuthzApi,
@@ -166,7 +171,7 @@ export class RoleModule implements RoleApi {
   /** Rewrites a role's name, description or permission set. */
   async updateRole(
     input: { roleId: string; changes: RoleUpdate },
-    by: RoleUserCaller,
+    by: RoleUserCaller & Pick<RoleCaller, "givenInPersonBy">,
   ): Promise<Role> {
     const role = await this.#roles.getById({ roleId: input.roleId });
     await this.#assertMayReach(by, role.organizationId, "organization:manage");
@@ -315,13 +320,33 @@ export class RoleModule implements RoleApi {
     added: readonly string[];
     by: RoleCaller;
   }): Promise<void> {
-    const missing = await this.#permissions.findPermissionsBeyondCaller({
+    const missing = await this.#permissions.findPermissionsBeyondGiver({
       organizationId,
       caller: callerOf(by),
+      givenInPersonBy: by.givenInPersonBy,
       scope: { type: "organization", id: organizationId },
       permissions: [...added],
     });
     if (missing.length > 0) throw new RoleExceedsCallerPermissionsError(missing);
+  }
+
+  /**
+   * Editing a role somebody holds never moves the right to look inside personal projects (ADR-272):
+   * that would give or take it with no grant naming the person.
+   */
+  async #assertViewerRightStays(input: { current: Role; permissions: string[] }): Promise<void> {
+    const { current, permissions } = input;
+    const [before, after] = [current.permissions, permissions].map((held) =>
+      held.includes(PERSONAL_PROJECTS_VIEW_PERMISSION),
+    );
+    if (before === after) return;
+    const held = await this.#countHolders({
+      roleId: current.id,
+      organizationId: current.organizationId,
+    });
+    if (held.userCount > 0 || held.bindingCount > 0) {
+      throw new RoleInUseError({ ...held, attempted: "edit" });
+    }
   }
 
   /** The organization decision an input could not name, run where the row is. */
@@ -364,6 +389,7 @@ export class RoleModule implements RoleApi {
 
     const description = changes.description === void 0 ? current.description : changes.description;
     const permissions = changes.permissions ?? current.permissions;
+    await this.#assertViewerRightStays({ current, permissions });
     await this.#permissions.defineRole({
       organizationId: current.organizationId,
       roleId: current.id,

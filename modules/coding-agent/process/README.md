@@ -131,13 +131,13 @@ getOrganizationPullRequestUsage(pullRequest: { organizationId: string; repositor
 #### `getPullRequestDetail`
 
 ```typescript
-getPullRequestDetail(pullRequest: { projectId: string; repositoryHost: string; repositoryFullName: string; prNumber: number; }, by: { readonly id: string }): Promise<CodingAgentPullRequestDetail>;
+getPullRequestDetail(pullRequest: { projectId: string; repositoryHost: string; repositoryFullName: string; prNumber: number; }, by: { readonly id: string; readonly impersonatorId?: string }): Promise<CodingAgentPullRequestDetail>;
 ```
 
 #### `getPersonalProjectPullRequestUsage`
 
 ```typescript
-getPersonalProjectPullRequestUsage(input: { projectId: string }, by: { readonly id: string }): Promise<CodingAgentPersonalPullRequestUsage & { connection: CodingAgentGithubConnection }>;
+getPersonalProjectPullRequestUsage(input: { projectId: string }, by: { readonly id: string; readonly impersonatorId?: string }): Promise<CodingAgentPersonalPullRequestUsage & { connection: CodingAgentGithubConnection }>;
 ```
 
 #### `githubConnection`
@@ -406,8 +406,8 @@ Declared at `src/eventing/coding-agent-trace-erasure.pipeline.ts:170`. Events: `
 
 | Kind   | Leaf                    | Environment variable               | Declared at                                |
 | ------ | ----------------------- | ---------------------------------- | ------------------------------------------ |
-| secret | `repositoryKey`         | `CREDENTIALS_SECRET`               | `src/app/coding-agent.app.ts:163`          |
-| secret | `repositoryKeyFallback` | `NEXTAUTH_SECRET`                  | `src/app/coding-agent.app.ts:164`          |
+| secret | `repositoryKey`         | `CREDENTIALS_SECRET`               | `src/app/coding-agent.app.ts:165`          |
+| secret | `repositoryKeyFallback` | `NEXTAUTH_SECRET`                  | `src/app/coding-agent.app.ts:166`          |
 | config | `foldCacheTtlSeconds`   | `LANGWATCH_FOLD_CACHE_TTL_SECONDS` | `../contract/src/coding-agent.config.ts:4` |
 
 <!-- readme:generated:end -->

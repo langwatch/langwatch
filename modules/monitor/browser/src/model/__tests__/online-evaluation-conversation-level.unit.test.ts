@@ -25,13 +25,15 @@ import {
 } from "../online-evaluation-judge.ts";
 import {
   conditionWords,
+  type ConditionWords,
   DEFAULT_CONVERSATION_QUERY_PARTS,
+  defaultPartsFor,
+  isApplicationCondition,
   offeredConditionFields,
   partsForLevel,
   printCondition,
-  printStatement,
   printsBack,
-  type ConditionWords,
+  printStatement,
 } from "../online-evaluation-query-words.ts";
 
 describe("printStatement at conversation level", () => {
@@ -58,6 +60,7 @@ describe("conversation conditions in words", () => {
     [{ field: "customer", op: "!=", value: "acme's" }, "CustomerId != 'acme\\'s'"],
     [{ field: "label", op: "=", value: "vip" }, "has(Labels, 'vip')"],
     [{ field: "error", op: "yes", value: "" }, "HasError = 1"],
+    [{ field: "application_conversation", op: "yes", value: "" }, "Origin IN ('', 'application')"],
   ])("prints %o as %s and reads it back", (words, text) => {
     const printed = printCondition(words);
     expect(printed.text).toBe(text);
@@ -81,11 +84,57 @@ describe("offeredConditionFields", () => {
       "customer",
       "label",
       "error",
+      "application_conversation",
       "custom",
     ]);
+    expect(keys("trace")).toContain("application_trace");
+    expect(keys("conversation_end")).not.toContain("application_trace");
     expect(keys("conversation_end")).not.toContain("conversation_ended");
     expect(keys("conversation_end")).not.toContain("evaluation");
     expect(keys("conversation_end")).toEqual(expect.arrayContaining(["metadata", "tool"]));
+  });
+});
+
+describe("the live application condition of a new evaluation", () => {
+  const TRACES = "Attributes['langwatch.origin'] IN ('', 'application')";
+  const CONVERSATIONS = "Origin IN ('', 'application')";
+  const textsAt = (level: "trace" | "conversation", texts: string[]) =>
+    partsForLevel({
+      parts: { ...defaultPartsFor("trace"), conditions: texts.map((text) => customOf(text)) },
+      level,
+    }).conditions.map((condition) => condition.text);
+  const customOf = (text: string) => ({ text, kind: "custom" as const });
+
+  /** @scenario "The condition follows the item it filters" */
+  it("is written for the item of each level, and never added when it was removed", () => {
+    expect(defaultPartsFor("trace").conditions.map(({ text }) => text)).toEqual([TRACES]);
+    expect(defaultPartsFor("conversation").conditions.map(({ text }) => text)).toEqual([
+      CONVERSATIONS,
+    ]);
+    expect(textsAt("conversation", [TRACES])).toEqual([CONVERSATIONS]);
+    expect(textsAt("trace", [CONVERSATIONS])).toEqual([TRACES]);
+    expect(textsAt("conversation", [])).toEqual([]);
+  });
+
+  it("reads back whatever its spacing and letter case", () => {
+    for (const text of [
+      TRACES,
+      "Attributes['langwatch.origin'] in ('','application')",
+      "Attributes['langwatch.origin']  IN( '', 'application' )",
+    ]) {
+      expect(conditionWords(customOf(text))?.field, text).toBe("application_trace");
+    }
+  });
+
+  /** @scenario "A condition someone wrote on other origins stays as they wrote it" */
+  it.each([
+    "Attributes['langwatch.origin'] IN ('application')",
+    "Attributes['langwatch.origin'] IN ('', 'application', 'evaluation')",
+    "Attributes['langwatch.origin'] NOT IN ('', 'application')",
+    "Attributes['langwatch.origin'] = 'simulation'",
+    "Origin IN ('', 'simulation')",
+  ])("does not claim another condition on the origin: %s", (text) => {
+    expect(isApplicationCondition(customOf(text))).toBe(false);
   });
 });
 

@@ -11,6 +11,7 @@ import {
   HStack,
   Input,
   Spacer,
+  Stack,
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
@@ -48,7 +49,12 @@ export function RolePermissionComposer({
   selected,
   onChange,
   searchRef,
-}: Selection & { searchRef?: Ref<HTMLInputElement> }) {
+  withheld,
+}: Selection & {
+  searchRef?: Ref<HTMLInputElement>;
+  /** Resources this organization or role is not offered. */
+  withheld: readonly OfferedResource[];
+}) {
   const [search, setSearch] = useState("");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   // Groups holding grants start open, so an editor sees what the role already says.
@@ -57,7 +63,7 @@ export function RolePermissionComposer({
   const searching = search.trim().length > 0;
   const visibleAreas = useMemo(
     () =>
-      offeredAreas()
+      offeredAreas({ withheld })
         .map((group) => ({
           ...group,
           resources: group.resources.filter((resource) =>
@@ -65,7 +71,7 @@ export function RolePermissionComposer({
           ),
         }))
         .filter((group) => group.resources.length > 0),
-    [search],
+    [search, withheld],
   );
 
   return (
@@ -292,7 +298,8 @@ function ResourceRow({
 
   return (
     <VStack align="stretch" gap={2} paddingX={4} paddingY={3}>
-      <HStack gap={4} align="start">
+      {/* Words sit above the picker on a phone, else beside it, filling what it leaves. */}
+      <Stack direction={{ base: "column", sm: "row" }} gap={{ base: 2, sm: 4 }} align="start">
         <VStack align="start" gap={0.5} flex={1} minWidth={0}>
           <Text fontSize="sm" fontWeight="medium">
             {copy.label}
@@ -301,52 +308,54 @@ function ResourceRow({
             {copy.blurb}
           </Text>
         </VStack>
-        <Spacer />
-        <SegmentGroup.Root
-          size="xs"
-          value={level === "custom" ? null : level}
-          onValueChange={(event) => {
-            const next = PICKABLE_LEVELS.find((candidate) => candidate === event.value) ?? "none";
-            onChange(setLevel({ resource, level: next, selected }));
-          }}
-          data-testid={`access-level-${resource}`}
-        >
-          <SegmentGroup.Indicator />
-          <SegmentGroup.Item value="none">
-            <SegmentGroup.ItemText>None</SegmentGroup.ItemText>
-            <SegmentGroup.ItemHiddenInput />
-          </SegmentGroup.Item>
-          {offersReadLevel(resource) && (
-            <SegmentGroup.Item value="read">
-              <SegmentGroup.ItemText>Read</SegmentGroup.ItemText>
+        <HStack gap={2} flexShrink={0}>
+          <SegmentGroup.Root
+            size="xs"
+            aria-label={`Access to ${copy.label}`}
+            value={level === "custom" ? null : level}
+            onValueChange={(event) => {
+              const next = PICKABLE_LEVELS.find((candidate) => candidate === event.value) ?? "none";
+              onChange(setLevel({ resource, level: next, selected }));
+            }}
+            data-testid={`access-level-${resource}`}
+          >
+            <SegmentGroup.Indicator />
+            <SegmentGroup.Item value="none">
+              <SegmentGroup.ItemText>None</SegmentGroup.ItemText>
               <SegmentGroup.ItemHiddenInput />
             </SegmentGroup.Item>
+            {offersReadLevel(resource) && (
+              <SegmentGroup.Item value="read">
+                <SegmentGroup.ItemText>Read</SegmentGroup.ItemText>
+                <SegmentGroup.ItemHiddenInput />
+              </SegmentGroup.Item>
+            )}
+            {!isReadOnlyResource(resource) && (
+              <SegmentGroup.Item value="full">
+                <SegmentGroup.ItemText>Full access</SegmentGroup.ItemText>
+                <SegmentGroup.ItemHiddenInput />
+              </SegmentGroup.Item>
+            )}
+          </SegmentGroup.Root>
+          {canRefine && (
+            <Tooltip content="Pick individual actions">
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={onToggleExpanded}
+                aria-expanded={expanded}
+                aria-label={`Choose actions for ${copy.label}`}
+              >
+                {expanded ? (
+                  <ChevronDown size={14} aria-hidden />
+                ) : (
+                  <ChevronRight size={14} aria-hidden />
+                )}
+              </Button>
+            </Tooltip>
           )}
-          {!isReadOnlyResource(resource) && (
-            <SegmentGroup.Item value="full">
-              <SegmentGroup.ItemText>Full access</SegmentGroup.ItemText>
-              <SegmentGroup.ItemHiddenInput />
-            </SegmentGroup.Item>
-          )}
-        </SegmentGroup.Root>
-        {canRefine && (
-          <Tooltip content="Pick individual actions">
-            <Button
-              size="xs"
-              variant="ghost"
-              onClick={onToggleExpanded}
-              aria-expanded={expanded}
-              aria-label={`Choose actions for ${copy.label}`}
-            >
-              {expanded ? (
-                <ChevronDown size={14} aria-hidden />
-              ) : (
-                <ChevronRight size={14} aria-hidden />
-              )}
-            </Button>
-          </Tooltip>
-        )}
-      </HStack>
+        </HStack>
+      </Stack>
 
       {/* The tokens the level grants, as the audit log will show them. */}
       {held.length > 0 && !expanded && (
@@ -397,7 +406,7 @@ function ResourceActions({
               )
             }
           >
-            <HStack gap={2} align="baseline">
+            <HStack gap={2} align="baseline" flexWrap="wrap">
               <Text fontSize="sm">{actionWords.label}</Text>
               <Text fontSize="xs" color="fg.muted">
                 {actionWords.blurb}

@@ -1584,7 +1584,7 @@ langevals:
 # README. Sizing and measured memory: docs/self-hosting/configuration/sizing-and-scaling.mdx
 ## @section PII redaction model service
 piiRedactionModel:
-  ## @param piiRedactionModel.enabled [default: false] Deploy the PII redaction model (Deployment, Service and PDB) and point the app and workers at it.
+  ## @param piiRedactionModel.enabled [default: false] Deploy the PII redaction model (Deployment, Service and PDB) and point the app and workers at it. Strict redaction and the PII Detection evaluator and guardrail use it only with an Enterprise license.
   enabled: false
 
   # Like enabled, it forces release_pii_redaction_model_enabled: Strict
@@ -1670,11 +1670,11 @@ cronjobs:
   # See: https://kubespec.dev/batch/v1/CronJob#spec.jobTemplate.spec.template.spec.containers.image
   ## @extra cronjobs.image Cron job image.
   ## @param cronjobs.image.repository [string, default: curlimages/curl] Image repository.
-  ## @param cronjobs.image.tag [string, default: 8.23.0] Image tag.
+  ## @param cronjobs.image.tag [string, default: 8.24.0] Image tag.
   ## @param cronjobs.image.pullPolicy [string, default: IfNotPresent] Image pull policy.
   image:
     repository: curlimages/curl
-    tag: "8.23.0"
+    tag: "8.24.0"
     pullPolicy: IfNotPresent
 
   # Resource requirements for cron job pods

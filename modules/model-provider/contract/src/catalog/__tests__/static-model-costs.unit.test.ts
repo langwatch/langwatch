@@ -48,7 +48,10 @@ describe("static model cost web search rate", () => {
   it("carries the catalog's per-query web search rate onto the cost rule", async () => {
     vi.resetModules();
     const { getStaticModelCostRates } = await import("../static-model-costs.ts");
+    const { llmModels } = await import("../model-catalog.ts");
+    const inCatalog = llmModels.models["openai/gpt-5-mini"]?.pricing.webSearchCostPerQuery;
     const rule = getStaticModelCostRates().find((rate) => rate.model === "openai/gpt-5-mini");
-    expect(rule?.webSearchCostPerQuery).toBe(0.01);
+    expect(inCatalog).toBeGreaterThan(0);
+    expect(rule?.webSearchCostPerQuery).toBe(inCatalog);
   });
 });
