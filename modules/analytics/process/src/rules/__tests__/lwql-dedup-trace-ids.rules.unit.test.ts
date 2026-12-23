@@ -191,6 +191,53 @@ describe("given a pass statement over a twin-able view", () => {
     });
   });
 
+  const WINDOW = "(TenantId = 'p1' AND OccurredAt >= fromUnixTimestamp64Milli(toInt64(5)))";
+  const WINDOWED: readonly (readonly [string, string, string])[] = [
+    [
+      "a bare view",
+      `SELECT TraceId, CapturedInput AS input FROM (SELECT * FROM traces WHERE ${WINDOW}) AS traces WHERE SpanCount > 1`,
+      `SELECT TraceId, CapturedInput AS input FROM (SELECT * FROM ${TWIN} AS traces WHERE ${WINDOW}) AS traces WHERE SpanCount > 1`,
+    ],
+    [
+      "an aliased view",
+      `SELECT t.TraceId FROM (SELECT * FROM traces WHERE ${WINDOW}) AS t`,
+      `SELECT t.TraceId FROM (SELECT * FROM ${TWIN} AS traces WHERE ${WINDOW}) AS t`,
+    ],
+    [
+      "a database-qualified view",
+      `SELECT TraceId FROM (SELECT * FROM lwql.traces WHERE ${WINDOW}) AS traces`,
+      `SELECT TraceId FROM (SELECT * FROM lwql.${TWIN} AS traces WHERE ${WINDOW}) AS traces`,
+    ],
+    [
+      "a trace subquery whose view is inside a window too",
+      `SELECT TraceId FROM (SELECT * FROM traces WHERE ${WINDOW}) AS traces WHERE TraceId IN (SELECT TraceId FROM (SELECT * FROM spans WHERE ${WINDOW}) AS spans WHERE SpanName = 'refund')`,
+      `SELECT TraceId FROM (SELECT * FROM ${TWIN} AS traces WHERE ${WINDOW}) AS traces WHERE TraceId IN (SELECT TraceId FROM (SELECT * FROM spans WHERE ${WINDOW}) AS spans WHERE TraceId IN (${IDS}) AND (SpanName = 'refund'))`,
+    ],
+  ];
+
+  describe("when a time window is around its view", () => {
+    /** @scenario "A windowed pass reads the trace-ids twin inside its window" */
+    it.each(WINDOWED)("reads the twin inside the window for %s", (_shape, sql, expected) => {
+      expect(send(sql)).toBe(expected);
+    });
+
+    /** @scenario "A windowed pass reads the trace-ids twin inside its window" */
+    it.each([
+      "SELECT TraceId FROM traces WHERE SpanCount > 1",
+      "SELECT * REPLACE ('fixed' AS TraceId) FROM traces",
+      "SELECT * FROM traces WHERE SpanCount > 1 ORDER BY OccurredAt",
+      "SELECT * FROM traces WHERE SpanCount > 1 LIMIT 5",
+      "SELECT * FROM traces LIMIT 1 BY TraceName",
+      "SELECT * FROM traces AS t WHERE t.SpanCount > 1",
+      "SELECT * FROM traces JOIN trace_metrics ON traces.TraceId = trace_metrics.TraceId",
+      "SELECT * FROM (SELECT * FROM traces WHERE SpanCount > 1) AS traces WHERE SpanCount > 1",
+      "SELECT * FROM traces UNION ALL SELECT * FROM traces",
+    ])("leaves a FROM subquery that is no window as written: %s", (subquery) => {
+      const sql = `SELECT TraceId FROM (${subquery}) AS traces`;
+      expect(send(sql)).toBe(sql);
+    });
+  });
+
   const SUBQUERIES_AS_WRITTEN: readonly (readonly [string, string])[] = [
     ["one that groups", "SELECT TraceId FROM spans WHERE SpanName = 'a' GROUP BY TraceId"],
     ["one with a LIMIT", "SELECT TraceId FROM spans WHERE SpanName = 'a' LIMIT 5"],

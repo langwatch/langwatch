@@ -169,18 +169,66 @@ function topSelects(statements: readonly SqlAstNode[]): SqlAstNode[] {
   });
 }
 
-/** The tables a FROM reads plainly; none when anything joins, expands, samples or renames one. */
-function plainTables(select: SqlAstNode): SqlAstNode[] {
+/** What a FROM reads plainly; none when anything joins, expands, samples or renames one. */
+function plainExpressions(select: SqlAstNode): SqlAstNode[] {
   const children = nodesOf(select.from)[0]?.children;
   const elements = Array.isArray(children) ? children.flatMap(nodesOf) : [];
   const expressions = elements.flatMap((element) => nodesOf(element.table_expression));
   const isPlain =
     elements.every((element) => !isSet(element.table_join) && !isSet(element.array_join)) &&
     expressions.every((expression) => !TABLE_MODIFIERS.some((field) => isSet(expression[field])));
-  if (!isPlain) return [];
+  return isPlain ? expressions : [];
+}
+
+/** The catalogued or other tables among `expressions`. */
+function tablesOf(expressions: readonly SqlAstNode[]): SqlAstNode[] {
   return expressions
     .flatMap((expression) => nodesOf(expression.database_and_table_name))
     .filter((table) => table.type === "TableIdentifier" && typeof table.name === "string");
+}
+
+/** A table a SELECT reads, and the node that gives it its alias: itself, or its window. */
+interface TableRead {
+  readonly table: SqlAstNode;
+  readonly holder: SqlAstNode;
+}
+
+/** Clauses a window's own SELECT never carries, beside those that change rows. */
+const NON_WINDOW_CLAUSES = [...ROW_CHANGING_CLAUSES, "order_by", "with", "prewhere"] as const;
+
+/**
+ * The table inside `(SELECT * FROM view WHERE ...) AS name`, which a pass's time window puts
+ * around each view (ADR-244): a filter alone, so its rows are the view's own. Nothing for any
+ * other subquery.
+ */
+function windowedTables(wrapper: SqlAstNode): TableRead[] {
+  const selects = topSelects(nodesOf(wrapper.query));
+  const [select] = selects;
+  if (typeof wrapper.alias !== "string" || selects.length !== 1 || !select) return [];
+  const projection = Array.isArray(select.select) ? select.select.flatMap(nodesOf) : [];
+  const [star] = projection;
+  const isFilterAlone =
+    projection.length === 1 &&
+    star?.type === "Asterisk" &&
+    !isSet(star.transformers) &&
+    NON_WINDOW_CLAUSES.every((field) => !isSet(select[field]));
+  if (!isFilterAlone) return [];
+  return tablesOf(plainExpressions(select))
+    .filter((table) => table.alias === undefined)
+    .map((table) => ({ table, holder: wrapper }));
+}
+
+/** The tables a SELECT reads one row for one row: plainly, or inside a time window. */
+function tableReads(select: SqlAstNode): TableRead[] {
+  const expressions = plainExpressions(select);
+  const tables = tablesOf(expressions).map((table) => ({ table, holder: table }));
+  if (tables.length > 0 || expressions.length !== 1) return tables;
+  return nodesOf(expressions[0]?.subquery).flatMap(windowedTables);
+}
+
+/** The name a SELECT's columns are qualified by: the alias it gave its read, else the table's. */
+function qualifierOf({ table, holder }: TableRead): string {
+  return typeof holder.alias === "string" ? holder.alias : String(table.name);
 }
 
 /** An identifier's name parts: `db`, `view` and `column` for `db.view.column`. */
@@ -213,11 +261,9 @@ function reachesPastTwin({
   return reaching.length > 0;
 }
 
-/** The view read a twin may stand in for, under the name and alias the statement gave it. */
-interface TwinnableRead {
-  readonly table: SqlAstNode;
+/** The view read a twin may stand in for, under the name the statement gave it. */
+interface TwinnableRead extends TableRead {
   readonly name: string;
-  readonly alias: string | undefined;
   /** The database the view resolves in: as written, else the default. */
   readonly database: string;
 }
@@ -237,13 +283,17 @@ function twinnableReads({
   database: string;
   twinned: ReadonlySet<string>;
 }): TwinnableRead[] {
-  const tables = plainTables(select);
-  const [table] = tables;
-  if (tables.length !== 1 || typeof table?.name !== "string") return [];
+  const reads = tableReads(select);
+  const [read] = reads;
+  if (reads.length !== 1 || typeof read?.table.name !== "string") return [];
+  const { table } = read;
+  const name = read.table.name;
   const written = typeof table.database === "string" ? table.database : undefined;
-  const alias = typeof table.alias === "string" ? table.alias : undefined;
+  // A window is named after its view when the statement gave no alias.
+  const qualifier = qualifierOf(read);
+  const alias = qualifier === name ? undefined : qualifier;
   const qualified = qualifyTableName({
-    table: table.name,
+    table: name,
     database: written,
     defaultDatabase: database,
   });
@@ -251,9 +301,9 @@ function twinnableReads({
   const withNames = collectNodes(statements, (node) => node.type === "WithElement").map(
     ({ name }) => String(name).trim().toLowerCase(),
   );
-  if (written === undefined && withNames.includes(table.name.toLowerCase())) return [];
-  if (reachesPastTwin({ statements, name: table.name, alias })) return [];
-  return [{ table, name: table.name, alias, database: written ?? database }];
+  if (written === undefined && withNames.includes(name.toLowerCase())) return [];
+  if (reachesPastTwin({ statements, name, alias })) return [];
+  return [{ ...read, name, database: written ?? database }];
 }
 
 /** Whether cutting `read` by trace leaves every result row of the kept traces as it was. */
@@ -266,10 +316,10 @@ function cutKeepsRows({
   select: SqlAstNode;
   read: TwinnableRead;
 }): boolean {
-  const qualifier = read.alias ?? read.name;
+  const qualifier = qualifierOf(read);
   const shadowed = collectNodes(
     statements,
-    (node) => node !== read.table && node.alias === qualifier,
+    (node) => node !== read.table && node !== read.holder && node.alias === qualifier,
   );
   return (
     shadowed.length === 0 &&
@@ -310,7 +360,7 @@ function findTwinEdits({
   const call =
     `${text.slice(0, text.length - read.name.length)}${twinName}` +
     `(${LWQL_TRACE_IDS_PARAMETER} = ${traceIds})`;
-  const replacement = read.alias === undefined ? `${call} AS ${read.name}` : call;
+  const replacement = read.table.alias === undefined ? `${call} AS ${read.name}` : call;
   return [{ ...span, text: replacement, twin: `${read.database}.${twinName}` }];
 }
 
@@ -363,14 +413,15 @@ function subqueryEdits({
 }): TextEdit[] {
   const selects = topSelects([query]);
   const [select] = selects;
-  const [table] = select ? plainTables(select) : [];
-  if (selects.length !== 1 || !select || !table || plainTables(select).length !== 1) return [];
+  const reads = select ? tableReads(select) : [];
+  const [table] = reads;
+  if (selects.length !== 1 || !select || !table || reads.length !== 1) return [];
   const [where] = nodesOf(select.where);
-  const qualifier = typeof table.alias === "string" ? table.alias : String(table.name);
+  const qualifiers = [qualifierOf(table)];
   if (
     !where ||
     !readsRowsOneToOne({ select, statements: [query] }) ||
-    !keepsTraceColumn({ select, statements: [query], qualifiers: [qualifier] })
+    !keepsTraceColumn({ select, statements: [query], qualifiers })
   ) {
     return [];
   }
@@ -426,8 +477,8 @@ export function restrictLangWatchQLToTraceIds({
   if (!read || !cutKeepsRows({ statements, select, read })) return asWritten;
   const [outer] = findTwinEdits({ sql, read, traceIds });
   if (!outer) return asWritten;
-  const inner = traceSubqueries({ select, qualifiers: [read.alias ?? read.name] }).flatMap(
-    (query) => subqueryEdits({ sql, query, database, twinned, traceIds }),
+  const inner = traceSubqueries({ select, qualifiers: [qualifierOf(read)] }).flatMap((query) =>
+    subqueryEdits({ sql, query, database, twinned, traceIds }),
   );
   const edits = [outer, ...inner];
   return {
