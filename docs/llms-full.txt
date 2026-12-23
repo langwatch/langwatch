@@ -8945,11 +8945,11 @@ A budget is checked before a request and debited after it, so spend can pass the
 
 ### Online evaluations
 
-An [online evaluation](/evaluations/online-evaluation/overview#daily-cap-and-budgets) counts against the organization, team and project budgets of the project it runs in. A `block` budget at its limit stops it: each trace is recorded as skipped with the reason `budget_exceeded` until the budget resets or is raised. Guardrails count too, and are never stopped.
+An [online evaluation](/evaluations/online-evaluation/overview#daily-cap-and-budgets) counts against the organization, team and project budgets of the project it runs in. A `block` budget at its limit stops it: each trace is recorded as skipped with the reason `budget_exceeded` until the budget resets or is raised. Guardrails count too, and are never stopped. Budgets stop evaluations only in projects that have the [new online evaluation editor](/evaluations/online-evaluation/overview#daily-cap-and-budgets).
 
-- LangWatch checks the budgets before each evaluation. It reads their spend again every 10 seconds, and every second once half of the limit is spent. If the spend cannot be read, the last reading decides, and with none the evaluation runs.
+- LangWatch checks the budgets before each evaluation. It reuses a reading of their spend for up to 10 seconds, or 1 second when that reading shows between half and all of the limit spent. If the spend cannot be read, the last reading decides, and with none the evaluation runs.
 - Evaluations already running when the limit is reached finish and are charged, and so are the ones that start before LangWatch reads that the limit is reached.
-- A budget with a **Provider** filter stops an evaluation only when the evaluator's settings name a model of that provider.
+- A budget with a **Provider** filter stops an evaluation only when the evaluator's settings name a model of that provider. It does not stop an evaluator left on the project's default model, topic clustering, workflows or code evaluators. Their calls to that provider still count toward it.
 
 The rows evaluations write are under **Online evaluations** on **AI Gateway > Billing events**.
 
@@ -43159,7 +43159,11 @@ The full walkthrough, with the thread-level options and where the results show, 
 
 An online evaluation can have a daily cap in USD. Once the evaluation has spent it, its next traces are recorded as skipped with the reason `daily_cap_reached`, and it evaluates again from 00:00 UTC or as soon as you raise the cap. Evaluation results skipped by a cap or a budget are not billed.
 
-The cap is checked before each evaluation. Evaluations already running when it is reached still finish and are charged, and so are the ones that start before the latest spend is read (up to 10 seconds, or 1 second once half of the cap is spent), so a day can end over the cap. If the spend cannot be read for a while, the last amount read decides.
+Caps and budgets stop evaluations only in projects that have the new online evaluation editor. In other projects the spend still counts toward budgets, and evaluations keep running past a limit. On a self-hosted install, turn on the `release_online_evaluations_editor` flag in Ops.
+
+The cap is checked before each evaluation. Evaluations already running when it is reached still finish and are charged, and so are the ones that start before the latest spend is read, so a day can end over the cap. A reading is reused for up to 10 seconds, or 1 second when it shows between half and all of the cap spent.
+
+If the spend cannot be read, the last amount read decides. If it was never read, the evaluation runs.
 
 An evaluation with an expensive judge and a lot of traffic can go further over than one with a cheap judge.
 
@@ -88469,6 +88473,7 @@ Two schema changes touch a whole large table while the upgrade runs.
 - **From any version.** Upgrade to the latest release from any version; the worker rolls through every step. There is no release to stop at first. [Releases and support](/self-hosting/releases) explains which releases get fixes.
 - **Short locks and retries.** PostgreSQL statements run with a 2 second `lock_timeout`. A statement that waits longer fails instead of blocking your traffic. The upgrade makes up to 3 attempts at a failed schema apply (waiting 2 seconds, then 4), then exits; the previous version keeps serving, and running it again resumes where it stopped.
 - **One run at a time.** The upgrade holds a lease in its ledger, renews it every 15 seconds and loses it after 60 seconds without a renewal. A second run waits up to 10 minutes for a live holder, saying so every 30 seconds, then exits `3`.
+- **Online evaluation daily caps.** On the day you upgrade from 3.37 or earlier, each daily cap counts from zero again, so an evaluation can spend its cap a second time in that UTC day, plus the [usual overshoot](/evaluations/online-evaluation/overview#daily-cap-and-budgets). Organization, team and project budgets keep the spend they already counted.
 - **Background steps.** Data copies that do not block the release run on the workers after the upgrade. A step that must not run while an older version still writes waits until every running app and worker is on a version that knows it.
 
 ### ClickHouse is required

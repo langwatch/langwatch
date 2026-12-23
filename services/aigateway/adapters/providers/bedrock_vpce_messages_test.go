@@ -50,7 +50,7 @@ func mapMessagesJSON(t *testing.T, raw string) ([]brtypes.SystemContentBlock, []
 	if err := sonic.Unmarshal([]byte(raw), &in); err != nil {
 		t.Fatalf("unmarshal messages: %v", err)
 	}
-	system, messages, err := mapBedrockMessages(context.Background(), in, converseCache{points: true})
+	system, messages, err := mapBedrockMessages(context.Background(), in, converseModel{cache: converseCache{points: true}})
 	if err != nil {
 		t.Fatalf("mapBedrockMessages: %v", err)
 	}
@@ -179,7 +179,7 @@ func TestMapBedrockMessages(t *testing.T) {
 			]`), &in); err != nil {
 				t.Fatal(err)
 			}
-			_, messages, err := mapBedrockMessages(context.Background(), in, converseCache{points: true})
+			_, messages, err := mapBedrockMessages(context.Background(), in, converseModel{cache: converseCache{points: true}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -194,17 +194,22 @@ func TestMapBedrockMessages(t *testing.T) {
 	})
 }
 
-func TestMapBedrockMessagesImages(t *testing.T) {
-	mapUserContent := func(t *testing.T, content string) ([]brtypes.Message, error) {
-		t.Helper()
-		var in []bfschemas.ChatMessage
-		if err := sonic.Unmarshal([]byte(`[{"role":"user","content":`+content+`}]`), &in); err != nil {
-			t.Fatal(err)
-		}
-		_, messages, err := mapBedrockMessages(context.Background(), in, converseCache{points: true})
-		return messages, err
-	}
+func mapUserContent(t *testing.T, content string) ([]brtypes.Message, error) {
+	t.Helper()
+	return tryMapMessages(t, `[{"role":"user","content":`+content+`}]`)
+}
 
+func tryMapMessages(t *testing.T, raw string) ([]brtypes.Message, error) {
+	t.Helper()
+	var in []bfschemas.ChatMessage
+	if err := sonic.Unmarshal([]byte(raw), &in); err != nil {
+		t.Fatal(err)
+	}
+	_, messages, err := mapBedrockMessages(context.Background(), in, converseModel{cache: converseCache{points: true}})
+	return messages, err
+}
+
+func TestMapBedrockMessagesImages(t *testing.T) {
 	/** @scenario "An image in a user message reaches the model" */
 	t.Run("an inline image is sent as bytes between the texts around it", func(t *testing.T) {
 		messages, err := mapUserContent(t, `[
