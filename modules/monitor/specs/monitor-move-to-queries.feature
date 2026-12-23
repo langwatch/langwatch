@@ -142,6 +142,13 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     And the step keeps the organization pending so the next pass retries it
 
   @unit
+  Scenario: An edit made while the move waits is carried over
+    Given evaluations not moved yet, with the editor flag on
+    When a member changes one's name, sample, conditions and mappings, and another's idle timeout
+    And the move runs after that
+    Then each moves with the values last saved, and its query and quiet end follow them
+
+  @unit
   Scenario: Editing a moved evaluation so the move would not map it clears the moved query
     Given a moved trace-level and a moved conversation-level evaluation
     When a write without a query sets preconditions the runtime cannot read, or changes the idle timeout

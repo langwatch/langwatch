@@ -3,7 +3,11 @@
  * The move of online evaluations onto queries: its evaluator moves, the rollout and the report.
  * @see modules/monitor/specs/monitor-move-to-queries.feature
  */
-import { MONITOR_MOVED_QUERY, monitorMoveReportSchema } from "@langwatch/monitor-contract";
+import {
+  MONITOR_MOVED_CONVERSATION_QUERY,
+  MONITOR_MOVED_QUERY,
+  monitorMoveReportSchema,
+} from "@langwatch/monitor-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -270,6 +274,48 @@ describe("MonitorMoveService", () => {
       expect(itemOf(report.items, "monitor-empty")?.query).toMatchObject({
         outcome: "held",
         reason: "changed_during_move",
+      });
+    });
+  });
+
+  describe("when evaluations are edited while the move waits for older releases", () => {
+    const ONLY_APPLICATION = [{ field: "traces.origin", rule: "is", value: "application" }];
+
+    /** @scenario "An edit made while the move waits is carried over" */
+    it("moves each as it was last saved", async () => {
+      const { app, stored, move } = await harness({
+        seed: [
+          monitorRow({ id: "by-trace" }),
+          monitorRow({ id: "by-conversation", level: "thread", threadIdleTimeout: 300 }),
+        ],
+      });
+      const mappings = { mapping: { input: { source: "output" } }, expansions: [] };
+      await app.patch({
+        id: "by-trace",
+        projectId: PROJECT,
+        changes: { name: "Renamed", sample: 0.25, preconditions: ONLY_APPLICATION, mappings },
+      });
+      await app.patch({
+        id: "by-conversation",
+        projectId: PROJECT,
+        changes: { threadIdleTimeout: 600 },
+      });
+      expect(await stored("by-trace")).toMatchObject({ query: null, name: "Renamed" });
+
+      await move();
+
+      expect(await stored("by-trace")).toMatchObject({
+        name: "Renamed",
+        sample: 0.25,
+        mappings,
+        preconditions: ONLY_APPLICATION,
+        preconditionsAfterQuery: true,
+        query: MONITOR_MOVED_QUERY,
+      });
+      expect(await stored("by-conversation")).toMatchObject({
+        threadIdleTimeout: 600,
+        query: MONITOR_MOVED_CONVERSATION_QUERY,
+        endRule: { quietMinutes: 10 },
       });
     });
   });
