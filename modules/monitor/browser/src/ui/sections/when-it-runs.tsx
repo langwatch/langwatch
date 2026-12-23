@@ -125,6 +125,7 @@ export function WhenItRunsSection({
   followUps,
   batchItems,
   batchLimitNote,
+  batchOverlapNote,
 }: {
   sample: number;
   onSampleChange: (sample: number) => void;
@@ -135,6 +136,8 @@ export function WhenItRunsSection({
   batchItems?: string | undefined;
   /** At batch level, said when a window matches more than one batch judges. */
   batchLimitNote?: string | undefined;
+  /** At batch level, said when windows overlap and an item is judged more than once. */
+  batchOverlapNote?: string | undefined;
 }) {
   const mode = sample < 1 || Number.isNaN(sample) ? "sample" : "every";
   return (
@@ -149,6 +152,11 @@ export function WhenItRunsSection({
               {batchLimitNote && (
                 <Text textStyle="sm" color="fg.warning" data-testid="batch-limit-note">
                   {batchLimitNote}
+                </Text>
+              )}
+              {batchOverlapNote && (
+                <Text textStyle="sm" color="fg.warning" data-testid="batch-overlap-note">
+                  {batchOverlapNote}
                 </Text>
               )}
             </VStack>

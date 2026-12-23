@@ -293,7 +293,7 @@ describe("Feature: Backtest an unsaved online evaluation on past traces", () => 
 
     /** @scenario "A moved evaluation is backtested on past traces with its own mappings" */
     it("judges what the mappings read when the query selects no variable", async () => {
-      const description = { valid: true, matchPlan: { ...PLAN, variables: [] } } as const;
+      const description = { valid: true as const, matchPlan: { ...PLAN, variables: [] } };
       const { backtest, runs, mappedReads } = harness({ description });
       const mappings = { mapping: { input: { source: "input" } }, expansions: [] };
       const query = "SELECT TraceId FROM traces";

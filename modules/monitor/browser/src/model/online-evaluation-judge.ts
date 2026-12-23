@@ -127,6 +127,9 @@ export type JudgeMessage = Readonly<{ role: "system" | "user" | "assistant"; con
 
 export type JudgePromptMode = "prompt" | "messages";
 
+/** Everything the judge reads as text: its prompt and its messages. */
+type JudgeWords = Readonly<{ prompt: string; messages: readonly JudgeMessage[] }>;
+
 export type JudgeDraft = Readonly<{
   engine: JudgeEngineKind | null;
   llmModel: string;
@@ -148,6 +151,12 @@ export type JudgeDraft = Readonly<{
   query: QueryJudge;
   /** The kinds of personal data PII detection looks for, and the confidence it needs. */
   pii: PiiJudge;
+  /** The words as they stood at the level left, given back when that level is picked again. */
+  wordsBefore?: Readonly<{
+    level: "trace" | "conversation";
+    words: JudgeWords;
+    became: JudgeWords;
+  }>;
   /** The marks and reasons of the result types left, given back when one is picked again. */
   setAside?: Readonly<{
     failOn: Partial<Record<EvaluatorJudgeResultType, readonly string[]>>;
@@ -208,6 +217,68 @@ export function withLevelPrompt({
   const prompts = level === "conversation" ? CONVERSATION_DEFAULT_PROMPTS : DEFAULT_PROMPTS;
   const prompt = prompts[judge.resultType];
   return prompt === judge.prompt ? judge : withPrompt({ judge, prompt });
+}
+
+/** `{{ name }}` in a prompt, spaces allowed inside the braces. */
+const placeholder = (name: string) => new RegExp(String.raw`\{\{\s*${name}\s*\}\}`, "g");
+
+/** A prompt's trace variables read as {{conversation}}, the variable a conversation starts with. */
+function promptOverConversation(prompt: string): string {
+  return prompt
+    .replace(
+      new RegExp(
+        String.raw`${placeholder("input").source}\s+and\s+${placeholder("output").source}`,
+        "g",
+      ),
+      "{{conversation}}",
+    )
+    .replace(placeholder("input"), "{{conversation}}")
+    .replace(placeholder("output"), "{{conversation}}")
+    .replace(/\{\{conversation\}\}(\s+and\s+\{\{conversation\}\})+/g, "{{conversation}}");
+}
+
+/** The words moved to a level they have not been at: a default swapped, any other reworded. */
+function wordsAtLevel({
+  judge,
+  to,
+}: {
+  judge: JudgeDraft;
+  to: "trace" | "conversation";
+}): JudgeWords {
+  const prompts = to === "conversation" ? CONVERSATION_DEFAULT_PROMPTS : DEFAULT_PROMPTS;
+  const atLevel = (text: string) => {
+    if (ALL_DEFAULT_PROMPTS.includes(text)) return prompts[judge.resultType];
+    return to === "conversation"
+      ? promptOverConversation(text)
+      : text.replace(placeholder("conversation"), "{{input}} and {{output}}");
+  };
+  return {
+    prompt: atLevel(judge.prompt),
+    messages: judge.messages.map((one) => ({ ...one, content: atLevel(one.content) })),
+  };
+}
+
+/**
+ * The judge after the level changed: its prompt and messages read the new level's variables, so
+ * they never name one the query stopped selecting. Words nobody edited since the last change go
+ * back to what they were at the level picked again, since rewording them twice would not.
+ */
+export function withPromptOverLevel({
+  judge,
+  from,
+  to,
+}: {
+  judge: JudgeDraft;
+  from: "trace" | "conversation";
+  to: "trace" | "conversation";
+}): JudgeDraft {
+  if (from === to) return judge;
+  const words: JudgeWords = { prompt: judge.prompt, messages: judge.messages };
+  const before = judge.wordsBefore;
+  const isUnedited =
+    before?.level === to && JSON.stringify(before.became) === JSON.stringify(words);
+  const became = isUnedited ? before.words : wordsAtLevel({ judge, to });
+  return { ...judge, ...became, wordsBefore: { level: from, words, became } };
 }
 
 /** A starter's body: it passes when `variable` holds any text. */

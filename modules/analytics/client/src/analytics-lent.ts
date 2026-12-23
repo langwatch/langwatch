@@ -137,3 +137,36 @@ export type BoardHeaderActionProps = {
 
 export const BoardHeaderActionToken =
   uiTokens("analytics").extension<BoardHeaderActionProps>("boardHeaderAction");
+
+/** A bound parameter a lent query editor offers after `{`; reserved ones bind themselves. */
+export type LwqlQueryEditorParameter = Readonly<{
+  name: string;
+  type?: string;
+  description?: string;
+  reserved?: boolean;
+}>;
+
+/** A refusal drawn in a lent query editor at its place in the statement (1-based). */
+export type LwqlQueryEditorMarker = Readonly<{ message: string; line: number; column: number }>;
+
+/**
+ * The LangWatchQL editor lent to a peer that keeps one statement of its own: the project's live
+ * schema completes views, columns and functions, and the peer's parameters complete after `{`.
+ */
+export type LwqlQueryEditorProps = {
+  projectId: string;
+  value: string;
+  onChange: (value: string) => void;
+  parameters?: readonly LwqlQueryEditorParameter[];
+  markers?: readonly LwqlQueryEditorMarker[];
+  invalid?: boolean;
+  /** The fewest lines the editor shows; it grows with the statement. */
+  minLines?: number;
+  ariaLabel?: string;
+  /** The ids of the text that describes the statement, such as its refusals. */
+  ariaDescribedBy?: string | undefined;
+  testId?: string;
+};
+
+export const LwqlQueryEditorToken =
+  uiTokens("analytics").component<LwqlQueryEditorProps>("lwqlQueryEditor");

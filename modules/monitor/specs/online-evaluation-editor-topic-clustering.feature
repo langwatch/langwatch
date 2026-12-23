@@ -47,6 +47,13 @@ Feature: Topic clustering in the online evaluation editor and on its Results tab
     When the editor opens it
     Then Topic clustering is picked and How to judge can be edited
 
+  @integration
+  Scenario: A topic clustering evaluation the move created shows its time and saves it unchanged
+    Given a topic clustering evaluation the move created to run at 37 14 * * * in UTC
+    When the member opens it
+    Then its schedule reads Daily at 14:37, with an hour to change
+    And saving without changing the schedule sends 37 14 * * * in UTC
+
   @unit
   Scenario: Test it runs a topic clustering draft
     Given Topic clustering is picked
@@ -89,7 +96,8 @@ Feature: Topic clustering in the online evaluation editor and on its Results tab
     Given a topic clustering evaluation with the topic "Refund requests"
     When the member clicks that topic
     Then the traces open filtered to this evaluation's results labelled "Refund requests"
-    And the trace time reaches back one batch window, over the traces those results read
+    And the trace time reaches back one batch window and the 7 windows a late batch catches up on
+    And only this evaluation's runs inside the window count, so a label from an older run brings no trace in
 
   @integration
   Scenario: A topics read that fails says so and offers to retry

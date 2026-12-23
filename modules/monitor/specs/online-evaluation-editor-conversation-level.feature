@@ -58,6 +58,28 @@ Feature: Conversation level in the online evaluation editor
     Then the prompt is the conversation default for Score
     And a prompt the member wrote stays as written
 
+  @unit @integration
+  Scenario: Changing the level rewrites the judge question's variables
+    Given a judge question that reads {{conversation}}
+    When the member switches the level from Conversation to Trace
+    Then the question reads {{input}} and {{output}} instead, the variables the sentence now names
+    And switching back to Conversation reads {{conversation}} again
+    And a default question becomes the new level's default question
+
+  @unit
+  Scenario: Changing the level rewrites the judge's messages too
+    Given a judge written as messages that read {{input}} and {{output}}
+    When the member switches the level from Trace to Conversation
+    Then every message reads {{conversation}} instead
+    And switching back with nothing edited gives the messages their own words back
+
+  @unit @integration
+  Scenario: A question goes back to its own words when its level is picked again
+    Given a trace-level judge question "Question: {{input}} / Answer: {{output}}"
+    When the member switches to Conversation and back to Trace without editing it
+    Then the question reads exactly as it was written
+    And one edited at Conversation keeps the edit, reading the trace variables at Trace
+
   @unit
   Scenario: Code at conversation level starts from code that reads the conversation
     Given What to evaluate reads only the conversation
@@ -85,9 +107,18 @@ Feature: Conversation level in the online evaluation editor
     And picking Conversation shows when it ends
 
   @integration
+  Scenario: The end settings say they are all about when a conversation ends
+    When the member picks Conversation in the level token
+    Then the settings are titled "When a conversation ends"
+    And they say each conversation is judged once, when it ends, at the first of the ways below
+    And each way to end is one bordered row with its words left and its control right
+    And the ways that can be turned off have a switch, the condition has its own button
+    And clicking the words of a row turns its switch on or off
+
+  @integration
   Scenario: Picking Conversation rewrites the statement over conversations
     When the member picks Conversation
-    Then Plain words reads "Every ended conversation, the judge reads the conversation."
+    Then Plain words reads "Every ended conversation from your live application, not tests or simulations, the judge reads the conversation."
     And the Query tab reads FROM conversations and selects TraceId and ConversationId
     And picking Trace again brings back the statement it had
 

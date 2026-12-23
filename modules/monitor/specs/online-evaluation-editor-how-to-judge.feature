@@ -1,8 +1,9 @@
 Feature: How to judge, Test it and Save in the online evaluation editor
   The online evaluation editor (/:project/online-evaluations/new, and
   /:project/online-evaluations/:monitorId/edit for a saved one) holds three sections: What to
-  evaluate, How to judge, and When it runs and what happens. Test it sits beside them and the
-  cost strip with the daily cap sits under them. How to judge picks an engine: an LLM judge, a
+  evaluate, How to judge, and When it runs and what happens, which ends on the follow-up actions.
+  Test it sits beside them and the cost strip with the daily cap sits under them. How to judge
+  picks an engine: an LLM judge, a
   decision model (ADR-240), code (ADR-242),
   Deterministic (ADR-247) or PII detection (online-evaluation-editor-pii.feature); agent and specialised engines are shown but cannot be picked yet. A judge's result is pass or fail, a score or a category, and the answers marked
   red are its failOn (ADR-238). The query's variables fill {{name}} in a judge's prompt and reach
@@ -53,8 +54,8 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: Deterministic over the default query asks for a true or false column
     Given the query selects only the trace's input and output, as a new evaluation does
     When the member picks Deterministic
-    Then the sentence reads "Every trace needs a true or false column to be matched, such as a condition AS matched."
-    And with the result type Score it reads "Every trace needs a number column to be scored, such as a count AS score."
+    Then the sentence reads "Every trace from your live application, not tests or simulations, needs a true or false column to be matched, such as a condition AS matched."
+    And with the result type Score it reads "Every trace from your live application, not tests or simulations, needs a number column to be scored, such as a count AS score."
     And Save says input is text, not true or false, and writes nothing
 
   @unit
@@ -688,6 +689,34 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When Test it answers that it is unavailable
     Then the panel says Test it is not on for this project
 
+  # Header
+
+  @integration
+  Scenario: The name is the page title, with an Edit button
+    Given a saved evaluation named "Polite answers"
+    When the member opens its edit address
+    Then the header shows "Polite answers" as the page title, at the breadcrumb's size
+    And an Edit button turns it into a field of the same size, which a press on Enter closes
+    And the header holds History and Save changes as small header buttons, with no Cancel button
+
+  @integration
+  Scenario: A new evaluation with no name opens on the name field
+    When the member opens a new evaluation
+    Then the name shows as a field with "Name this evaluation"
+    And saving with no name marks the field
+
+  @integration
+  Scenario: A new evaluation is on from its first save
+    When the member opens a new evaluation
+    Then the header button reads "Turn on", where a saved evaluation reads "Save changes"
+    And pressing it creates the evaluation switched on
+
+  @integration
+  Scenario: The daily cap sits right after the estimated cost
+    When the member opens the editor
+    Then the cost strip shows the daily cap right after the estimated cost, clear of the Ask Langy button
+    And When it runs and what happens has no daily cap
+
   # Save
 
   @integration
@@ -899,6 +928,53 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the failure names the label and the version, and the editor stays open
     When Save is pressed again
     Then only the label move is retried, with no second version
+
+  @integration
+  Scenario: A label move that fails on a judge already running says only that
+    Given an evaluation on a label that points at no version, so it runs the latest one
+    And its new version was written and the label move to it failed
+    Then the failure names the label and the version, and does not say the new judge is not in use
+    When the evaluator was read again and Save is pressed again
+    Then only the label move is retried, with no second version
+
+  @integration
+  Scenario: A failed move of a label picked in the same save says which judge runs
+    Given a saved evaluation on the latest version, and a label that points at an older one
+    When the member picks that label, changes How to judge and saves, and the label move fails
+    Then the failure says the new judge is not in use
+
+  @integration
+  Scenario: An evaluation on the latest version is saved before its new judge
+    Given a saved evaluation that runs the latest version of its evaluator, or a label that points at none
+    When the member changes the query and How to judge and saves
+    Then the online evaluation is updated first and the evaluator version is written after it
+    And so the new judge never runs over the old query
+
+  @integration
+  Scenario: An evaluation on a label moves the label last
+    Given a saved evaluation that uses the production label
+    When the member changes How to judge and saves with "Move production to v3" ticked
+    Then the evaluator version is written, then the online evaluation, then production is moved
+
+  @integration
+  Scenario: A judge that could not be saved says so, and Save again writes it
+    Given a save whose online evaluation was updated and whose evaluator version failed
+    Then the failure says the judge was not saved, and the editor stays open with the change
+    When Save is pressed again
+    Then one evaluator version is written and the save ends
+
+  @integration
+  Scenario: An evaluation that could not be saved leaves its judge alone
+    Given a saved evaluation that runs the latest version of its evaluator
+    When its update fails
+    Then no evaluator version is written
+
+  @integration
+  Scenario: An evaluation on a label that fails to save keeps the version it wrote
+    Given a saved evaluation on the production label whose update fails after the version was written
+    Then production is not moved
+    When Save is pressed again
+    Then no second version is written, and production moves to the first
 
   @integration
   Scenario: Changing only the query writes no evaluator version

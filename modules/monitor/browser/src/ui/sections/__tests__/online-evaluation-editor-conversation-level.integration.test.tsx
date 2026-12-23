@@ -5,6 +5,7 @@
  * the end rule controls, Save and the edit screen, over a describe that answers as the server.
  * @see modules/monitor/specs/online-evaluation-editor-conversation-level.feature
  */
+import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
 import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -173,6 +174,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           },
         } as never,
         instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } } as never,
+        traces: { getFieldNames: { useQuery: () => answered(undefined) } } as never,
       },
       "monitorApi",
     ),
@@ -183,6 +185,9 @@ const GRANTS = new Set(["evaluations:view", "evaluations:manage", "analytics:vie
 
 const CONVERSATION_STATEMENT =
   "SELECT TraceId,\n  ConversationId,\n  conversation(ConversationId) AS conversation\nFROM conversations";
+
+/** The statement a new evaluation gets: its live application's conversations. */
+const NEW_CONVERSATION_STATEMENT = `${CONVERSATION_STATEMENT}\nWHERE ${applicationTrafficConditionOf("conversation")}`;
 
 const SAVED_END_RULE = {
   onEndedAttribute: false,
@@ -289,6 +294,24 @@ describe("given a new online evaluation", () => {
     expect(within(settings).getByTestId("end-rule")).toBeInTheDocument();
   });
 
+  /** @scenario "The end settings say they are all about when a conversation ends" */
+  it("titles the end settings and explains them in one line", async () => {
+    renderNew();
+    await user().click(screen.getByTestId("plain-level"));
+    const settings = await screen.findByTestId("level-settings");
+    await user().click(within(settings).getByText("Conversation"));
+    expect(within(settings).getByText("When a conversation ends")).toBeInTheDocument();
+    expect(within(settings).getByTestId("end-rule-intro")).toHaveTextContent(
+      "Each conversation is judged once, when it ends. It ends at the first of these:",
+    );
+    expect(within(settings).getByLabelText("Ends when a trace marks it ended")).toBeInTheDocument();
+    expect(within(settings).getByLabelText("Ends after quiet minutes")).toBeInTheDocument();
+    const quiet = within(settings).getByTestId("end-rule-quiet");
+    const wasQuiet = quiet.getAttribute("data-state");
+    await user().click(within(settings).getByTestId("end-rule-quiet-label"));
+    expect(quiet.getAttribute("data-state")).not.toBe(wasQuiet);
+  });
+
   /** @scenario "Picking Conversation rewrites the statement over conversations" */
   it("reads the conversation from conversations, and Trace brings its statement back", async () => {
     renderNew();
@@ -297,11 +320,11 @@ describe("given a new online evaluation", () => {
     await pickLevel("Conversation");
     await openTab("Plain words");
     expect(screen.getByTestId("plain-words-sentence")).toHaveTextContent(
-      "Every ended conversation, the judge reads the conversation.",
+      "Every ended conversation from your live application, not tests or simulations, the judge reads the conversation.",
     );
     await openTab("Query");
     expect((screen.getByTestId("query-statement") as HTMLTextAreaElement).value).toBe(
-      CONVERSATION_STATEMENT,
+      NEW_CONVERSATION_STATEMENT,
     );
 
     await pickLevel("Trace");
@@ -400,7 +423,7 @@ describe("given a new online evaluation", () => {
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
     expect(wrote("monitors.create")[0]).toMatchObject({
       level: "conversation",
-      query: CONVERSATION_STATEMENT,
+      query: NEW_CONVERSATION_STATEMENT,
       endRule: {
         onEndedAttribute: true,
         alsoEndsWhen: "Attributes['metadata.status'] = 'closed'",
@@ -510,6 +533,37 @@ describe("given a saved conversation-level evaluation", () => {
       query: CONVERSATION_STATEMENT,
       endRule: SAVED_END_RULE,
     });
+  });
+
+  /** @scenario "Changing the level rewrites the judge question's variables" */
+  it("rewrites {{conversation}} in the question to {{input}} and {{output}} on Trace, and back", async () => {
+    store.saved = savedMonitor();
+    renderEdit();
+    await pause();
+    expect(screen.getByTestId("judge-prompt")).toHaveValue("Was {{conversation}} resolved?");
+
+    await pickLevel("Trace");
+    expect(screen.getByTestId("judge-prompt")).toHaveValue(
+      "Was {{input}} and {{output}} resolved?",
+    );
+
+    await pickLevel("Conversation");
+    expect(screen.getByTestId("judge-prompt")).toHaveValue("Was {{conversation}} resolved?");
+  });
+
+  /** @scenario "A question goes back to its own words when its level is picked again" */
+  it("gives the member's own question back after a visit to Conversation", async () => {
+    renderNew();
+    await user().click(screen.getByTestId("engine-llm_judge"));
+    const own = "Question: {{input}} / Answer: {{output}}";
+    fireEvent.change(screen.getByTestId("judge-prompt"), { target: { value: own } });
+
+    await pickLevel("Conversation");
+    expect(screen.getByTestId("judge-prompt")).toHaveValue(
+      "Question: {{conversation}} / Answer: {{conversation}}",
+    );
+    await pickLevel("Trace");
+    expect(screen.getByTestId("judge-prompt")).toHaveValue(own);
   });
 
   /** @scenario "A statement over traces at conversation level shows the server's refusal" */

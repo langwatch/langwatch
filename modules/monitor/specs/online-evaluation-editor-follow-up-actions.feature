@@ -116,10 +116,18 @@ Feature: Follow-up actions in the online evaluation editor
       Then the row tells the editor it is blocked
       And "Pick a dataset." shows next to "Add to dataset" as an alert the tick points to
 
+    @integration
+    Scenario: A just ticked action shows no issue before Save
+      Given the member has no email address to default to
+      When the member ticks "Send alert" and its settings open with no address yet
+      Then nothing turns red and no "Add an email address." shows
+      But the row still tells the editor it is blocked
+      And once the member presses Save the issue shows next to "Send alert"
+
     @unit
-    Scenario: A webhook URL the save would refuse is marked before Save
+    Scenario: A webhook URL the save would refuse is caught by the editor
       Given the member ticked "Send alert" to a webhook on "https://hooks.example.com:8443/in"
-      Then "Only the default https port (443) is allowed." shows next to "Send alert"
+      Then the editor holds the save back, and once Save is pressed "Only the default https port (443) is allowed." shows next to "Send alert"
       And a plain http URL shows "The webhook URL must use https."
 
     @unit

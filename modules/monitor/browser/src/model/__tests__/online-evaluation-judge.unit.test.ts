@@ -19,6 +19,7 @@ import {
   withCodeInputs,
   withFailOnToggled,
   withLevelPrompt,
+  withPromptOverLevel,
   withResultType,
   type JudgeDraft,
   withMessages,
@@ -525,5 +526,89 @@ describe("given a judge written as messages", () => {
         expect(switched.messages[0]?.content).toBe(written);
       }
     });
+  });
+});
+
+describe("given the level changes under a judge question", () => {
+  const asked = (prompt: string): JudgeDraft => ({ ...LLM, prompt });
+
+  /** @scenario "Changing the level rewrites the judge question's variables" */
+  it("reads the new level's variables and keeps the rest of the question", () => {
+    const toTrace = withPromptOverLevel({
+      judge: asked("Read {{conversation}}.\nSay how it ended."),
+      from: "conversation",
+      to: "trace",
+    });
+    expect(toTrace.prompt).toBe("Read {{input}} and {{output}}.\nSay how it ended.");
+
+    const back = withPromptOverLevel({ judge: toTrace, from: "trace", to: "conversation" });
+    expect(back.prompt).toBe("Read {{conversation}}.\nSay how it ended.");
+
+    const apart = withPromptOverLevel({
+      judge: asked("Did {{ output }} answer {{input}}?"),
+      from: "trace",
+      to: "conversation",
+    });
+    expect(apart.prompt).toBe("Did {{conversation}} answer {{conversation}}?");
+
+    const same = asked("Was {{conversation}} resolved?");
+    expect(withPromptOverLevel({ judge: same, from: "conversation", to: "conversation" })).toBe(
+      same,
+    );
+  });
+
+  /** @scenario "A question goes back to its own words when its level is picked again" */
+  it.each([
+    "Question: {{input}} / Answer: {{output}}",
+    "Read {{ input }} and {{ output }}.",
+    "Was {{conversation}} kind?",
+    "Rate the tone.",
+    DEFAULT_PROMPTS.score,
+  ])("gives back %j after a visit to the other level", (prompt) => {
+    const there = withPromptOverLevel({ judge: asked(prompt), from: "trace", to: "conversation" });
+    const back = withPromptOverLevel({ judge: there, from: "conversation", to: "trace" });
+    expect(back.prompt).toBe(prompt);
+    const again = withPromptOverLevel({ judge: back, from: "trace", to: "conversation" });
+    expect(again.prompt).toBe(there.prompt);
+  });
+
+  /** @scenario "A question goes back to its own words when its level is picked again" */
+  it("keeps what was edited at the other level, over the words the level had", () => {
+    const there = withPromptOverLevel({
+      judge: asked("Question: {{input}} / Answer: {{output}}"),
+      from: "trace",
+      to: "conversation",
+    });
+    const edited = { ...there, prompt: "Was {{conversation}} polite?" };
+    const back = withPromptOverLevel({ judge: edited, from: "conversation", to: "trace" });
+    expect(back.prompt).toBe("Was {{input}} and {{output}} polite?");
+    expect(withPromptOverLevel({ judge: back, from: "trace", to: "conversation" }).prompt).toBe(
+      "Was {{conversation}} polite?",
+    );
+  });
+
+  /** @scenario "Changing the level rewrites the judge question's variables" */
+  it("turns a default question into the new level's default", () => {
+    const judge = asked(CONVERSATION_DEFAULT_PROMPTS.pass_fail);
+    expect(withPromptOverLevel({ judge, from: "conversation", to: "trace" }).prompt).toBe(
+      DEFAULT_PROMPTS.pass_fail,
+    );
+  });
+
+  /** @scenario "Changing the level rewrites the judge's messages too" */
+  it("rewords every message with the prompt, and gives the words back", () => {
+    const messages = [
+      { role: "system" as const, content: DEFAULT_PROMPTS.pass_fail },
+      { role: "user" as const, content: "Did {{output}} answer {{input}}?" },
+    ];
+    const judge = withMessages({ judge: { ...LLM, promptMode: "messages" }, messages });
+    const there = withPromptOverLevel({ judge, from: "trace", to: "conversation" });
+    expect(there.messages).toEqual([
+      { role: "system", content: CONVERSATION_DEFAULT_PROMPTS.pass_fail },
+      { role: "user", content: "Did {{conversation}} answer {{conversation}}?" },
+    ]);
+    expect(there.prompt).toBe(CONVERSATION_DEFAULT_PROMPTS.pass_fail);
+    const back = withPromptOverLevel({ judge: there, from: "conversation", to: "trace" });
+    expect(back.messages).toEqual(messages);
   });
 });

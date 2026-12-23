@@ -108,6 +108,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           },
         } as never,
         instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } } as never,
+        traces: { getFieldNames: { useQuery: () => answered(undefined) } } as never,
       },
       "monitorApi",
     ),
@@ -278,5 +279,31 @@ describe("given a saved topic clustering evaluation", () => {
     expect(screen.getByTestId("engine-topics")).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("topics-body")).toBeInTheDocument();
     expect(screen.queryByTestId("judge-read-only")).toBeNull();
+  });
+
+  /** @scenario "A topic clustering evaluation the move created shows its time and saves it unchanged" */
+  it("shows Daily at 14:37 with an hour to change, and saves 37 14 * * * back", async () => {
+    const schedule = { cron: "37 14 * * *", timezone: "UTC" };
+    store.saved = { ...savedTopicsMonitor(), schedule };
+    renderWithMonitorHost(
+      <EditOnlineEvaluationScreen />,
+      new FakeMonitorHost({
+        params: { monitorId: "monitor_1" },
+        grants: GRANTS,
+        editorEnabled: true,
+      }),
+    );
+    await pause();
+    await user().click(screen.getByText("Variables", { selector: "span" }));
+
+    const daily = within(screen.getByTestId("batch-period")).getByText("Daily").closest("label");
+    expect(daily).toHaveAttribute("data-state", "checked");
+    expect(screen.getByTestId("batch-hint")).toHaveTextContent(/^Every day at 14:37/);
+    expect(screen.getByTestId("batch-hour")).toHaveDisplayValue("14:37");
+
+    await user().click(screen.getByTestId("save-evaluation"));
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]).toMatchObject({ level: "batch" });
+    expect(wrote("monitors.update")[0]?.schedule).toEqual(schedule);
   });
 });

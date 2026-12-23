@@ -1,3 +1,4 @@
+import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
 import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
 /**
  * @vitest-environment jsdom
@@ -33,6 +34,7 @@ const state = vi.hoisted(() => ({
   described: [] as string[],
   estimated: [] as string[],
   projectMonitors: [] as { id: string; name: string; matchPlan: { runsAfter: string[] } | null }[],
+  fieldNames: undefined as unknown,
 }));
 
 const column = (name: string): Expression => ({ kind: "column", name });
@@ -81,6 +83,11 @@ const spanAttribute = (key: string): Expression =>
 
 /** What LangWatchQL describes for each condition these tests write: its expression tree. */
 const DESCRIBED_CONDITIONS: Readonly<Record<string, Expression>> = {
+  "Attributes['langwatch.origin'] IN ('', 'application')": call(
+    "in",
+    call("arrayElement", column("Attributes"), literal("langwatch.origin")),
+    { kind: "literal", value: ["", "application"] },
+  ),
   "Attributes['metadata.channel'] = 'web'": call(
     "equals",
     call("arrayElement", column("Attributes"), literal("metadata.channel")),
@@ -255,6 +262,15 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
         },
       },
     },
+    traces: {
+      getFieldNames: {
+        useQuery: (_input: unknown, options: { enabled: boolean }) => ({
+          data: options.enabled ? state.fieldNames : undefined,
+          isFetching: false,
+          isError: false,
+        }),
+      },
+    },
     evaluations: {
       availableEvaluators: {
         useQuery: () => ({ data: undefined, isFetching: false, isError: false }),
@@ -300,6 +316,7 @@ beforeEach(() => {
   state.described = [];
   state.estimated = [];
   state.projectMonitors = [];
+  state.fieldNames = undefined;
 });
 
 function renderEditor({ editorEnabled = false }: { editorEnabled?: boolean } = {}) {
@@ -309,8 +326,20 @@ function renderEditor({ editorEnabled = false }: { editorEnabled?: boolean } = {
   );
 }
 
+const UNFILTERED =
+  "SELECT TraceId,\n  CapturedInput AS input,\n  CapturedOutput AS output\nFROM traces";
+const LIVE_APPLICATION = applicationTrafficConditionOf("trace");
+
 const sentence = () => screen.getByTestId("plain-words-sentence");
 const statementBox = () => screen.getByTestId("query-statement") as HTMLTextAreaElement;
+
+/** Opens Add variable in the Variables tab and drills into the field picker, one name per step. */
+async function addVariableField(...names: string[]) {
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  await user.click(screen.getByTestId("variables-add-variable"));
+  await user.click(await screen.findByTestId("variable-field-search"));
+  for (const name of names) await user.click(await screen.findByTestId(`field-option-${name}`));
+}
 
 async function openTab(name: string) {
   const user = userEvent.setup({ pointerEventsCheck: 0 });
@@ -327,15 +356,44 @@ function typeStatement(text: string) {
 describe("given a project with the editor on", () => {
   describe("when the editor opens", () => {
     /** @scenario "A new evaluation starts from a statement that reads the input and the output" */
+    /** @scenario "A new evaluation says it reads the live application" */
     it("reads the input and the output in Plain words and holds the same statement in Query", async () => {
       renderEditor();
+
+      expect(sentence()).toHaveTextContent(
+        "Every trace from your live application, not tests or simulations, the judge reads the input and the output.",
+      );
+      await openTab("Query");
+      expect(statementBox().value).toBe(`${UNFILTERED}\nWHERE ${LIVE_APPLICATION}`);
+    });
+
+    /** @scenario "Removing the condition judges every trace" */
+    it("judges every trace once the live application condition is removed", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor();
+
+      await user.click(within(sentence()).getByTestId("plain-condition-0"));
+      const form = await screen.findByTestId("condition-form");
+      expect(within(form).getByTestId("live-application-note")).toBeInTheDocument();
+      await user.click(within(form).getByRole("button", { name: "Remove" }));
 
       expect(sentence()).toHaveTextContent(
         "Every trace, the judge reads the input and the output.",
       );
       await openTab("Query");
-      expect(statementBox().value).toBe(
-        "SELECT TraceId,\n  CapturedInput AS input,\n  CapturedOutput AS output\nFROM traces",
+      expect(statementBox().value).toBe(UNFILTERED);
+    });
+
+    it("reads a second condition after where", async () => {
+      renderEditor();
+      await openTab("Query");
+      const typed = `${UNFILTERED}\nWHERE ${LIVE_APPLICATION}\n  AND TotalCost > 1`;
+      typeStatement(typed);
+      await waitFor(() => expect(state.described.at(-1)).toBe(typed));
+      await openTab("Plain words");
+
+      expect(sentence()).toHaveTextContent(
+        "Every trace from your live application, not tests or simulations, where Cost > $1, the judge reads",
       );
     });
   });
@@ -390,12 +448,12 @@ describe("given a project with the editor on", () => {
       await user.type(within(form).getByLabelText("Value"), "refund");
       await user.click(within(form).getByRole("button", { name: "Done" }));
 
-      expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
+      expect(within(sentence()).getByTestId("plain-condition-1")).toHaveTextContent(
         "Input mentions refund",
       );
       await openTab("Query");
       expect(statementBox().value).toContain(
-        "WHERE positionCaseInsensitive(CapturedInput, 'refund') > 0",
+        "AND positionCaseInsensitive(CapturedInput, 'refund') > 0",
       );
     });
   });
@@ -453,9 +511,10 @@ describe("given a project with the editor on", () => {
       await openTab("Variables");
 
       await user.click(screen.getByTestId("variables-add-variable"));
-      const trace = await screen.findByTestId("variable-source-trace");
-      expect(screen.queryByTestId("variable-source-conversation")).toBeNull();
-      await user.click(trace);
+      await user.click(await screen.findByTestId("variable-field-search"));
+      expect(await screen.findByTestId("field-option-trace")).toBeInTheDocument();
+      expect(screen.queryByTestId("field-option-conversation")).toBeNull();
+      await user.click(screen.getByTestId("field-option-trace"));
       await openTab("Query");
       expect(statementBox().value).toContain("llm_readable_trace(TraceId, 8000) AS trace");
 
@@ -463,6 +522,56 @@ describe("given a project with the editor on", () => {
       expect(sentence()).toHaveTextContent(
         "the judge reads the input, the output and the trace as readable text.",
       );
+    });
+  });
+
+  describe("when Add variable is opened and the project's traces carry metadata and spans", () => {
+    /** @scenario "Add variable offers every field the project's traces carry" */
+    it("offers the trace's fields, metadata keys and span outputs, and selects each one", async () => {
+      state.fieldNames = {
+        spanNames: [{ key: "get_order", label: "get_order" }],
+        metadataKeys: [
+          { key: "customer_tier", label: "customer_tier" },
+          { key: "user_id", label: "user_id" },
+        ],
+        evaluationNames: [],
+      };
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor({ editorEnabled: true });
+      await openTab("Variables");
+
+      await user.click(screen.getByTestId("variables-add-variable"));
+      await user.click(await screen.findByTestId("variable-field-search"));
+      for (const field of [
+        "input",
+        "output",
+        "trace",
+        "tools",
+        "trace_name",
+        "metadata",
+        "spans",
+      ]) {
+        expect(await screen.findByTestId(`field-option-${field}`)).toBeInTheDocument();
+      }
+      await user.click(screen.getByTestId("field-option-metadata"));
+      expect(await screen.findByTestId("field-option-customer_tier")).toBeInTheDocument();
+      expect(screen.queryByTestId("field-option-user_id")).toBeNull();
+      await user.click(screen.getByTestId("field-option-customer_tier"));
+
+      await addVariableField("spans", "get_order", "output");
+
+      await user.click(screen.getByTestId("variables-add-variable"));
+      const search = await screen.findByTestId("variable-field-search");
+      await user.click(search);
+      await user.type(search, "length(CapturedOutput)");
+      await user.click(await screen.findByTestId("use-as-value-option"));
+
+      await openTab("Query");
+      expect(statementBox().value).toContain(
+        "Attributes['metadata.customer_tier'] AS customer_tier",
+      );
+      expect(statementBox().value).toContain("span_output(TraceId, 'get_order', '$') AS get_order");
+      expect(statementBox().value).toContain("length(CapturedOutput) AS variable");
     });
   });
 
@@ -482,16 +591,15 @@ describe("given a project with the editor on", () => {
     });
   });
 
-  describe("when Show query is turned on in Variables", () => {
-    /** @scenario "Show query in Variables opens the statement under the rows" */
-    it("shows the statement under the variables", async () => {
-      const user = userEvent.setup({ pointerEventsCheck: 0 });
+  describe("when the Variables tab is open", () => {
+    /** @scenario "Variables has no second copy of the query" */
+    it("offers no Show query switch and no statement under the rows", async () => {
       renderEditor();
       await openTab("Variables");
+      expect(screen.getByTestId("variables-list")).toBeInTheDocument();
+      expect(screen.queryByText("Show query")).toBeNull();
+      expect(screen.queryByTestId("variables-show-query")).toBeNull();
       expect(screen.queryByTestId("query-statement")).toBeNull();
-
-      await user.click(screen.getByTestId("variables-show-query"));
-      expect(statementBox().value).toContain("CapturedInput");
     });
   });
 
@@ -515,8 +623,8 @@ describe("given a project with the editor on", () => {
       await user.type(within(form).getByLabelText("Path"), "$.status");
       await user.click(within(form).getByRole("button", { name: "Add" }));
 
-      expect(await screen.findByTestId("variables-row-status")).toHaveTextContent(
-        "Span outputget_order \u203a $.status",
+      expect(await screen.findByTestId("mapping-input-status")).toHaveValue(
+        "span_output(TraceId, 'get_order', '$.status')",
       );
       await openTab("Query");
       expect(statementBox().value).toContain(
@@ -549,13 +657,15 @@ describe("given a project with the editor on", () => {
       renderEditor();
       await openTab("Variables");
       await user.click(screen.getByTestId("variables-add-variable"));
+      await user.click(await screen.findByTestId("variable-field-search"));
     });
 
     /** @scenario "A member adds the tools a trace called as a variable" */
     it("selects tool_names in the query and reads it in Plain words", async () => {
-      await user.click(await screen.findByTestId("variable-source-tools"));
+      await user.click(await screen.findByTestId("field-option-tools"));
 
-      expect(await screen.findByTestId("variables-row-tools")).toHaveTextContent("Tools called");
+      expect(await screen.findByTestId("variable-name-tools")).toBeInTheDocument();
+      expect(screen.getByTestId("variables-mapping")).toHaveTextContent("tools");
       await openTab("Query");
       expect(statementBox().value).toContain("tool_names(TraceId) AS tools");
       await openTab("Plain words");
@@ -564,8 +674,8 @@ describe("given a project with the editor on", () => {
 
     /** @scenario "The variable menu offers Tools called wherever the editor is on" */
     it("offers tools called wherever the editor is on", async () => {
-      expect(await screen.findByTestId("variable-source-trace")).toBeInTheDocument();
-      expect(screen.getByTestId("variable-source-tools")).toBeInTheDocument();
+      expect(await screen.findByTestId("field-option-trace")).toBeInTheDocument();
+      expect(screen.getByTestId("field-option-tools")).toBeInTheDocument();
     });
   });
 
@@ -582,7 +692,7 @@ describe("given a project with the editor on", () => {
       expect(issue).toHaveTextContent("Syntax error near SELEC.");
       await openTab("Plain words");
       expect(screen.getByTestId("what-words-stale")).toHaveTextContent(
-        "Fix the query to edit here.",
+        "The query has an issue on line 1. Query shows it; until it is fixed, these words show the last version that worked.",
       );
       expect(sentence()).toHaveTextContent("the judge reads the input and the output.");
       expect(screen.getByTestId("plain-add-condition")).toBeDisabled();
@@ -597,7 +707,8 @@ describe("given a project with the editor on", () => {
       renderEditor();
 
       await user.click(screen.getByTestId("plain-add-variable"));
-      await user.click(await screen.findByTestId("variable-source-trace"));
+      await user.click(await screen.findByTestId("variable-field-search"));
+      await user.click(await screen.findByTestId("field-option-trace"));
 
       const issue = await screen.findByTestId("what-words-issue");
       expect(issue).toHaveTextContent("This query cannot be saved.");
@@ -621,7 +732,8 @@ describe("given a project with the editor on", () => {
       state.refuses = "llm_readable_trace";
       renderEditor();
       await user.click(screen.getByTestId("plain-add-variable"));
-      await user.click(await screen.findByTestId("variable-source-trace"));
+      await user.click(await screen.findByTestId("variable-field-search"));
+      await user.click(await screen.findByTestId("field-option-trace"));
       await screen.findByTestId("what-words-issue");
 
       await openTab("Query");
@@ -646,7 +758,8 @@ describe("given a project with the editor on", () => {
       const parsed = statementBox().value;
       await openTab("Plain words");
       await user.click(screen.getByTestId("plain-add-variable"));
-      await user.click(await screen.findByTestId("variable-source-trace"));
+      await user.click(await screen.findByTestId("variable-field-search"));
+      await user.click(await screen.findByTestId("field-option-trace"));
       await screen.findByTestId("what-words-issue");
 
       await openTab("Query");
@@ -852,11 +965,11 @@ describe("given a project with the editor on", () => {
       });
       await user.click(within(form).getByRole("button", { name: "Done" }));
 
-      expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
+      expect(within(sentence()).getByTestId("plain-condition-1")).toHaveTextContent(
         "Custom condition",
       );
       await openTab("Query");
-      expect(statementBox().value).toContain(`WHERE (${CUSTOM})`);
+      expect(statementBox().value).toContain(`AND (${CUSTOM})`);
     });
 
     /** @scenario "A custom condition opens as editable SQL" */
@@ -910,13 +1023,13 @@ describe("given a project with the editor on", () => {
 
       await waitFor(() => expect(state.described.at(-1)).toContain("issue_refund"));
       await waitFor(() =>
-        expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
+        expect(within(sentence()).getByTestId("plain-condition-1")).toHaveTextContent(
           "Tool called = issue_refund",
         ),
       );
       await openTab("Query");
       expect(statementBox().value).toContain(
-        "WHERE TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.span.type'] = 'tool' AND SpanName = 'issue_refund')",
+        "AND TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.span.type'] = 'tool' AND SpanName = 'issue_refund')",
       );
     });
 
@@ -936,13 +1049,13 @@ describe("given a project with the editor on", () => {
 
       await waitFor(() => expect(state.described.at(-1)).toContain("langwatch.conversation.ended"));
       await waitFor(() =>
-        expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
+        expect(within(sentence()).getByTestId("plain-condition-1")).toHaveTextContent(
           "Conversation ended",
         ),
       );
       await openTab("Query");
       expect(statementBox().value).toContain(
-        "WHERE TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.conversation.ended'] = 'true')",
+        "AND TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.conversation.ended'] = 'true')",
       );
     });
 
@@ -973,6 +1086,53 @@ describe("given a project with the editor on", () => {
       await waitFor(() => expect(screen.queryByTestId("what-microbatch")).toBeNull());
     });
   });
+
+  describe("when the member edits a variable on the mapping rows", () => {
+    let user: ReturnType<typeof userEvent.setup>;
+
+    beforeEach(async () => {
+      user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor();
+      await openTab("Variables");
+    });
+
+    /** @scenario "A variable's source is changed on the shared mapping picker" */
+    it("reads the output under the input's name, with the name as a variable badge", async () => {
+      const name = await screen.findByTestId("variable-name-input");
+      expect(name).toHaveAttribute("data-badge", "true");
+
+      await user.click(screen.getByTestId("mapping-input-input"));
+      await user.click(await screen.findByText("Output"));
+
+      await openTab("Query");
+      expect(statementBox().value).toContain("CapturedOutput AS input");
+    });
+
+    /** @scenario "A variable is renamed in the Variables tab" */
+    it("renames its alias in the statement", async () => {
+      await user.click(await screen.findByTestId("variable-name-input"));
+      const input = screen.getByTestId("variable-name-input-input");
+      await user.clear(input);
+      await user.type(input, "question{Enter}");
+
+      await openTab("Query");
+      expect(statementBox().value).toContain("CapturedInput AS question");
+    });
+
+    /** @scenario "A variable name that cannot be an alias is refused where it is typed" */
+    it("says why and keeps the old name", async () => {
+      await user.click(await screen.findByTestId("variable-name-input"));
+      const input = screen.getByTestId("variable-name-input-input");
+      await user.clear(input);
+      await user.type(input, "1st{Enter}");
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "A variable name starts with a letter or an underscore",
+      );
+      await openTab("Query");
+      expect(statementBox().value).toContain("CapturedInput AS input");
+    });
+  });
 });
 
 describe("given the project runs the micro-batch and has an evaluation Task resolved", () => {
@@ -997,12 +1157,12 @@ describe("given the project runs the micro-batch and has an evaluation Task reso
 
     await addAfterTaskResolved({ op: "=", value: "unresolved" });
 
-    expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
+    expect(within(sentence()).getByTestId("plain-condition-1")).toHaveTextContent(
       "Task resolved is unresolved",
     );
     await openTab("Query");
     expect(statementBox().value).toContain(
-      "WHERE TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_task' AND Label = 'unresolved')",
+      "AND TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_task' AND Label = 'unresolved')",
     );
   });
 
@@ -1012,7 +1172,7 @@ describe("given the project runs the micro-batch and has an evaluation Task reso
 
     await addAfterTaskResolved({ op: "failed" });
 
-    expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
+    expect(within(sentence()).getByTestId("plain-condition-1")).toHaveTextContent(
       "Task resolved failed",
     );
     await openTab("Query");
@@ -1025,15 +1185,14 @@ describe("given the project runs the micro-batch and has an evaluation Task reso
 
     await addAfterTaskResolved({ op: "=", value: "unresolved" });
 
-    expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
+    expect(within(sentence()).getByTestId("plain-condition-1")).toHaveTextContent(
       "Task resolved is unresolved",
     );
     expect(screen.queryByTestId("what-upstream")).not.toBeInTheDocument();
     expect(screen.queryByTestId("what-microbatch")).not.toBeInTheDocument();
     await openTab("Variables");
-    expect(await screen.findByTestId("variables-row-upstream_result")).toHaveTextContent(
-      "Task resolved",
-    );
-    expect(screen.getByTestId("variables-row-upstream_details")).toHaveTextContent("Task resolved");
+    expect(await screen.findByTestId("variables-upstream")).toHaveTextContent("From Task resolved");
+    expect(screen.getByTestId("variable-name-upstream_result")).toBeInTheDocument();
+    expect(screen.getByTestId("variable-name-upstream_details")).toBeInTheDocument();
   });
 });

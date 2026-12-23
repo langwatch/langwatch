@@ -15,7 +15,10 @@ import {
   evaluationReportedEventDataSchema,
   type ExecuteEvaluationCommandData,
 } from "@langwatch/evaluation-contract";
-import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
+import {
+  applicationTrafficConditionOf,
+  TOPIC_CLUSTERING_EVALUATOR_TYPE,
+} from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import { AiCallFailedError } from "@langwatch/model-provider-contract";
 import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
@@ -194,13 +197,14 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
     await client.command({
       query:
         `CREATE TABLE ${DATABASE}.traces (TenantId String, TraceId String, ` +
-        "OccurredAt DateTime64(3, 'UTC'), CapturedInput String) ENGINE = MergeTree ORDER BY TraceId",
+        "OccurredAt DateTime64(3, 'UTC'), CapturedInput String, " +
+        "Attributes Map(String, String)) ENGINE = MergeTree ORDER BY TraceId",
     });
     await client.command({
       query:
         `CREATE TABLE ${DATABASE}.conversations (TenantId String, ConversationId String, ` +
         "TraceId String, LastTraceAt DateTime64(3, 'UTC'), LastInput String, " +
-        "LastOutput String DEFAULT '') " +
+        "LastOutput String DEFAULT '', Origin String DEFAULT '') " +
         "ENGINE = MergeTree ORDER BY ConversationId",
     });
     inDatabase = createClient({ url: clickHouseUrl, database: DATABASE });
@@ -283,6 +287,64 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
       { traceId: `${project}-c2-t1`, threadId: `${project}-c2` },
     ]);
     expect(windows).toEqual([expect.objectContaining({ status: "judged", matched: 2, sent: 2 })]);
+  });
+
+  describe("when the statement keeps the live application's traffic", () => {
+    /** Ten application items, the first three with no origin yet, then ten simulations. */
+    const originOf = (index: number) => {
+      if (index >= 10) return "simulation";
+      return index < 3 ? "" : "application";
+    };
+    const indexes = Array.from({ length: 20 }, (_, index) => index);
+    const applicationIds = indexes.slice(0, 10).map((index) => `${index}`);
+    const idsOf = (ids: (string | undefined)[]) =>
+      ids.map((id) => id?.split("-").at(-1) ?? "").toSorted();
+
+    /** @scenario "Ten of twenty traces are judged at batch level" */
+    it("puts the ten application traces in the batch and none of the ten simulations", async () => {
+      await client.insert({
+        table: `${DATABASE}.traces`,
+        format: "JSONEachRow",
+        values: indexes.map((index) => ({
+          TenantId: project,
+          TraceId: `${project}-${index}`,
+          OccurredAt: chTime(START + index * 60_000),
+          CapturedInput: "refund",
+          Attributes: originOf(index) === "" ? {} : { "langwatch.origin": originOf(index) },
+        })),
+      });
+
+      const { sent, windows } = await runWindow({
+        query: `${TRACES_QUERY} AND ${applicationTrafficConditionOf("trace")}`,
+        plan: planOf({ text: "CapturedInput" }),
+      });
+
+      expect(idsOf(sent.map((item) => item.traceId))).toEqual(applicationIds);
+      expect(windows).toEqual([expect.objectContaining({ status: "judged", matched: 10 })]);
+    });
+
+    /** @scenario "Ten of twenty traces are judged at batch level" */
+    it("does the same for a batch of conversations", async () => {
+      await client.insert({
+        table: `${DATABASE}.conversations`,
+        format: "JSONEachRow",
+        values: indexes.map((index) => ({
+          TenantId: project,
+          ConversationId: `${project}-${index}`,
+          TraceId: `${project}-t-${index}`,
+          LastTraceAt: chTime(START + index * 60_000),
+          LastInput: "refund",
+          Origin: originOf(index),
+        })),
+      });
+
+      const { sent } = await runWindow({
+        query: `${CONVERSATIONS_QUERY} AND ${applicationTrafficConditionOf("conversation")}`,
+        plan: planOf({ text: "LastInput" }),
+      });
+
+      expect(idsOf(sent.map((item) => item.threadId))).toEqual(applicationIds);
+    });
   });
 
   /** @scenario "A window's items store previews and read their full inputs back over ClickHouse" */
