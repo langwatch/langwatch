@@ -55,6 +55,28 @@ export const hasMappingEntries = (mappings: MappingState | null): mappings is Ma
   mappings !== null && Object.keys(mappings.mapping).length > 0;
 
 /**
+ * The mappings an evaluation runs with. A built-in evaluator with no saved mapping (null, or the
+ * `{}` a create with no mappings stores) gets its defaults, so an LLM judge reads the whole trace
+ * instead of empty fields. A custom one keeps an empty mapping: no default names its inputs.
+ * @see specs/evaluators/judges-read-tool-evidence.feature
+ */
+export function effectiveEvaluatorMappings({
+  mappings,
+  level,
+  isBuiltIn,
+  readsWholeTrace,
+}: {
+  mappings: MappingState | null;
+  level: "trace" | "thread";
+  isBuiltIn: boolean;
+  readsWholeTrace: boolean;
+}): MappingState {
+  if (hasMappingEntries(mappings)) return mappings;
+  if (mappings !== null && !isBuiltIn) return mappings;
+  return defaultEvaluatorMappings({ level, readsWholeTrace });
+}
+
+/**
  * Whether any mapping entry reads the `evaluations` source, gating the
  * prior-evaluations enrichment fetch (a heavy ClickHouse read) on need.
  * Legacy (pre-migration) mappings can't reference it, so this is false.

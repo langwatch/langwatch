@@ -7108,7 +7108,7 @@ Body (only `name` is required):
   "expires_at": "2026-09-01T00:00:00.000Z",
   "budget": { "limit_usd": "25", "window": "month", "on_breach": "block" },
   "config": { "providersAllowed": ["mp_openai..."] },
-  "provider_credential": { "kind": "anthropic", "api_key": "sk-ant-...", "models": ["claude-sonnet-4-5"] }
+  "provider_credential": { "kind": "anthropic", "api_key": "sk-ant-...", "models": ["claude-sonnet-5-5"] }
 }
 ```
 
@@ -7432,7 +7432,7 @@ curl https://gateway.langwatch.ai/v1/messages \
   -H "anthropic-version: 2023-06-01" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "claude-sonnet-4-5",
+    "model": "claude-sonnet-5-5",
     "max_tokens": 1024,
     "messages": [{"role": "user", "content": "Hi"}]
   }'
@@ -7446,7 +7446,7 @@ curl https://gateway.langwatch.ai/v1/messages \
   "type": "message",
   "role": "assistant",
   "content": [{ "type": "text", "text": "Hello!" }],
-  "model": "claude-sonnet-4-5",
+  "model": "claude-sonnet-5-5",
   "stop_reason": "end_turn",
   "stop_sequence": null,
   "usage": {
@@ -7486,7 +7486,7 @@ Set `"stream": true`. The response is `text/event-stream` in Anthropic's own eve
 
 ```text
 event: message_start
-data: {"type":"message_start","message":{"id":"msg_01ABC","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4-5","stop_reason":null,"usage":{"input_tokens":8,"output_tokens":1}}}
+data: {"type":"message_start","message":{"id":"msg_01ABC","type":"message","role":"assistant","content":[],"model":"claude-sonnet-5-5","stop_reason":null,"usage":{"input_tokens":8,"output_tokens":1}}}
 
 event: content_block_start
 data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
@@ -7541,7 +7541,7 @@ OpenAI's own `list` shape:
 {
   "object": "list",
   "data": [
-    { "id": "claude-sonnet-4-5", "object": "model", "created": 0, "owned_by": "anthropic" },
+    { "id": "claude-sonnet-5-5", "object": "model", "created": 0, "owned_by": "anthropic" },
     { "id": "complex", "object": "model", "created": 0, "owned_by": "anthropic" },
     { "id": "europe/gpt-6-luna", "object": "model", "created": 0, "owned_by": "openai" },
     { "id": "gpt-6-luna", "object": "model", "created": 0, "owned_by": "openai" }
@@ -9125,7 +9125,7 @@ Send a request through a key the rule matches and read the response headers:
 curl -sS -D - -o /dev/null https://gateway.langwatch.ai/v1/messages \
   -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"model":"claude-sonnet-4-5","max_tokens":64,"system":[{"type":"text","text":"..."}],"messages":[{"role":"user","content":"hi"}]}' \
+  -d '{"model":"claude-sonnet-5-5","max_tokens":64,"system":[{"type":"text","text":"..."}],"messages":[{"role":"user","content":"hi"}]}' \
   | grep -i x-langwatch-cache-mode
 ```
 
@@ -9226,7 +9226,7 @@ response = client.chat.completions.create(
 )
 ```
 
-The Anthropic SDK works the same way with `base_url="https://gateway.langwatch.ai"`. The gateway also translates between formats, so an OpenAI SDK call with `model="anthropic/claude-sonnet-4-5"` reaches Anthropic. See [Python](/ai-gateway/sdks/python), [TypeScript](/ai-gateway/sdks/typescript) and [Go](/ai-gateway/sdks/go).
+The Anthropic SDK works the same way with `base_url="https://gateway.langwatch.ai"`. The gateway also translates between formats, so an OpenAI SDK call with `model="anthropic/claude-sonnet-5-5"` reaches Anthropic. See [Python](/ai-gateway/sdks/python), [TypeScript](/ai-gateway/sdks/typescript) and [Go](/ai-gateway/sdks/go).
 
 ## 3. Add budgets on teams, projects and people
 
@@ -9313,7 +9313,7 @@ See [Routing policies](/ai-gateway/governance/routing-policies) and [Fallback ch
 
 ## Model name
 
-A model name selects the provider and the model. Write it as `provider/model`, for example `openai/gpt-6-luna` or `anthropic/claude-sonnet-4-5`. A bare name such as `gpt-6-luna` works when one of the key's credentials serves it. A routing handle set on a credential, for example `eu`, pins that exact credential: `eu/claude-sonnet-4-5`.
+A model name selects the provider and the model. Write it as `provider/model`, for example `openai/gpt-6-luna` or `anthropic/claude-sonnet-5-5`. A bare name such as `gpt-6-luna` works when one of the key's credentials serves it. A routing handle set on a credential, for example `eu`, pins that exact credential: `eu/claude-sonnet-5-5`.
 
 See [Model naming](/ai-gateway/model-naming).
 
@@ -9430,7 +9430,7 @@ CONTENT=$(jq -r '.choices[0].message.content' "$BODY")
 echo "OK: request_id=$REQUEST_ID"
 ```
 
-Set `SMOKE_MODEL` to a model your own providers serve. Write it as `provider/model`, for example `anthropic/claude-sonnet-4-5` or `azure/<your deployment name>`. See [Model naming](/ai-gateway/model-naming).
+Set `SMOKE_MODEL` to a model your own providers serve. Write it as `provider/model`, for example `anthropic/claude-sonnet-5-5` or `azure/<your deployment name>`. See [Model naming](/ai-gateway/model-naming).
 
 ## GitHub Actions
 
@@ -10483,7 +10483,7 @@ Repeat a filter to widen it and name two filters to narrow. Both reads accept `p
 # Two models, one customer tier, one team, in one call
 curl -sS "$LW/api/gateway/v1/spend-summaries?group_by=model,end_user\
 &from=$FROM_MS&to=$TO_MS\
-&model=openai/gpt-6-luna&model=anthropic/claude-opus-4-1\
+&model=openai/gpt-6-luna&model=anthropic/claude-opus-5-5\
 &metadata=customer_tier:gold\
 &team_id=$TEAM_ID" \
   -H "Authorization: Bearer $LANGWATCH_ORG_API_KEY"
@@ -11587,7 +11587,7 @@ curl -s "https://app.langwatch.ai/api/governance/ocsf/events?limit=500" \
       "src_endpoint": { "name": "otel_generic" },
       "cloud": { "provider": "openai" },
       "osint": [],
-      "ai_model": { "name": "gpt-5-mini", "ai_provider": "openai" },
+      "ai_model": { "name": "gpt-6-luna", "ai_provider": "openai" },
       "ai_agent": { "name": "billing-agent" },
       "message_context": {
         "uid": "trace_01H...",
@@ -12825,7 +12825,7 @@ The gateway then gives you, on every request it authenticates:
 | Gemini native                | `/v1beta/*`                                                     | Google      |
 | ElevenLabs native            | `POST /v1/text-to-speech/{voice_id}`, `POST /v1/speech-to-text` | ElevenLabs  |
 
-The gateway translates between wire formats where the provider differs. For example, an OpenAI SDK call to `/v1/chat/completions` with `model: "anthropic/claude-sonnet-4-5"` reaches Anthropic's Messages API and comes back as an OpenAI chat completion.
+The gateway translates between wire formats where the provider differs. For example, an OpenAI SDK call to `/v1/chat/completions` with `model: "anthropic/claude-sonnet-5-5"` reaches Anthropic's Messages API and comes back as an OpenAI chat completion.
 
 ## Get started
 
@@ -13186,7 +13186,7 @@ Save the row. Every virtual key whose scope can see the row can now dispatch to 
 
 ## Model names
 
-Write `anthropic/<model>`, for example `anthropic/claude-sonnet-4-5` or `anthropic/claude-haiku-4-5`. A bare name that starts with `claude-` resolves to Anthropic when the key reaches an Anthropic row.
+Write `anthropic/<model>`, for example `anthropic/claude-sonnet-5-5` or `anthropic/claude-haiku-4-5`. A bare name that starts with `claude-` resolves to Anthropic when the key reaches an Anthropic row.
 
 ## Send a request
 
@@ -13692,7 +13692,7 @@ A fallback chain is the ordered list of model providers a request may be sent to
 The chain for a request is built from three things:
 
 1. **The key's routing setting**: no fallback, fall back to all eligible providers, or a routing policy.
-2. **The requested model**: only providers that can serve the model stay in the chain. A request for `claude-sonnet-4-5` is never sent to an OpenAI credential.
+2. **The requested model**: only providers that can serve the model stay in the chain. A request for `claude-sonnet-5-5` is never sent to an OpenAI credential.
 3. **The key's provider access and budgets**: a provider the key is not allowed to use, or whose provider-scoped budget is exhausted, is removed.
 
 ## Routing settings on a key
@@ -14166,7 +14166,7 @@ Save the row. Every virtual key whose scope can see the row can now dispatch to 
 
 ## Model names
 
-Write `vertex/<model>`, for example `vertex/gemini-2.5-flash`. `vertex_ai/` is accepted as an alias. The gateway does not infer Vertex AI from a bare name. Add the models you use under **Custom Models** on the row.
+Write `vertex/<model>`, for example `vertex/gemini-3.5-flash-lite`. `vertex_ai/` is accepted as an alias. The gateway does not infer Vertex AI from a bare name. Add the models you use under **Custom Models** on the row.
 
 ## Send a request
 
@@ -14175,7 +14175,7 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
   -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "vertex/gemini-2.5-flash",
+    "model": "vertex/gemini-3.5-flash-lite",
     "messages": [{"role": "user", "content": "Say hi in one word"}]
   }'
 ```
@@ -14683,7 +14683,7 @@ func main() {
 	)
 
 	response, err := client.Chat.Completions.New(context.Background(), openai.ChatCompletionNewParams{
-		Model: openai.ChatModel("openai/gpt-5-mini"),
+		Model: openai.ChatModel("openai/gpt-6-luna"),
 		Messages: []openai.ChatCompletionMessageParamUnion{
 			openai.UserMessage("Say hi in one word"),
 		},
@@ -14764,7 +14764,7 @@ func traceOptions(ctx context.Context) []option.RequestOption {
 
 func ask(ctx context.Context, client openai.Client) (*openai.ChatCompletion, error) {
 	return client.Chat.Completions.New(ctx, openai.ChatCompletionNewParams{
-		Model: openai.ChatModel("openai/gpt-5-mini"),
+		Model: openai.ChatModel("openai/gpt-6-luna"),
 		Messages: []openai.ChatCompletionMessageParamUnion{
 			openai.UserMessage("Say hi in one word"),
 		},
@@ -14853,7 +14853,7 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
   -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "openai/gpt-5-mini",
+    "model": "openai/gpt-6-luna",
     "messages": [{"role": "user", "content": "Say hi in one word"}]
   }'
 ```
@@ -14865,7 +14865,7 @@ curl -N https://gateway.langwatch.ai/v1/chat/completions \
   -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "openai/gpt-5-mini",
+    "model": "openai/gpt-6-luna",
     "messages": [{"role": "user", "content": "Count to 5"}],
     "stream": true
   }'
@@ -14903,7 +14903,7 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
   -H "traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "openai/gpt-5-mini",
+    "model": "openai/gpt-6-luna",
     "messages": [{"role": "user", "content": "Say hi in one word"}]
   }'
 ```
@@ -14928,7 +14928,7 @@ Add `-i` to print the response headers before the body:
 curl -i https://gateway.langwatch.ai/v1/chat/completions \
   -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"model": "openai/gpt-5-mini", "messages": [{"role": "user", "content": "Hi"}]}'
+  -d '{"model": "openai/gpt-6-luna", "messages": [{"role": "user", "content": "Hi"}]}'
 ```
 
 | Header                           | Value                                                                                |
@@ -16908,7 +16908,7 @@ curl -sS https://gateway.acme.com/v1/models \
 
 | Cause                                                          | Fix                                                                                          |
 | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| The model has no provider prefix and no prefix rule matches it | Write `provider/model`, for example `openai/gpt-6-luna` or `anthropic/claude-sonnet-4-5`     |
+| The model has no provider prefix and no prefix rule matches it | Write `provider/model`, for example `openai/gpt-6-luna` or `anthropic/claude-sonnet-5-5`     |
 | The first segment is not a provider the key can reach          | Use a provider id from the list above, or a routing handle defined on the key's provider row |
 | An Azure deployment name is not in the deployment map          | Add the deployment name on the provider credential, or send `azure/<deployment name>`        |
 
@@ -17228,7 +17228,7 @@ curl -sS https://app.langwatch.ai/api/gateway/v1/virtual-keys \
     "provider_credential": {
       "kind": "anthropic",
       "api_key": "sk-ant-...",
-      "models": ["claude-sonnet-4-5"]
+      "models": ["claude-sonnet-5-5"]
     }
   }'
 ```
@@ -17253,7 +17253,7 @@ The credential is write-only. LangWatch encrypts it at rest with the deployment'
   "provider_credential": {
     "kind": "anthropic",
     "base_url": null,
-    "models": ["claude-sonnet-4-5"],
+    "models": ["claude-sonnet-5-5"],
     "updated_at": "2026-12-07T10:00:00.000Z"
   }
 }
@@ -17266,7 +17266,7 @@ Requests through the key work as for any key: the gateway translates between API
 ```bash
 ANTHROPIC_BASE_URL=https://gateway.langwatch.ai \
 ANTHROPIC_API_KEY=vk-lw-... \
-ANTHROPIC_MODEL=anthropic/claude-sonnet-4-5 \
+ANTHROPIC_MODEL=anthropic/claude-sonnet-5-5 \
 claude -p "hello"
 ```
 
@@ -35186,7 +35186,7 @@ import scenario
 
 import support_app
 
-scenario.configure(default_model="openai/gpt-5-mini")
+scenario.configure(default_model="openai/gpt-6-luna")
 
 
 def create_refund_case(state):
@@ -35295,9 +35295,9 @@ it(
       description: "Anna, a gold customer, asks for a refund on her latest order.",
       agents: [
         supportAgent,
-        scenario.userSimulatorAgent({ model: openai("gpt-5-mini") }),
+        scenario.userSimulatorAgent({ model: openai("gpt-6-luna") }),
         scenario.judgeAgent({
-          model: openai("gpt-5-mini"),
+          model: openai("gpt-6-luna"),
           criteria: ["The agent quotes a refund of 49.90 for Anna's delivered order"],
         }),
       ],
@@ -37830,7 +37830,7 @@ import dspy
 import langwatch
 from dspy.teleprompt import BootstrapFewShot
 
-dspy.configure(lm=dspy.LM("openai/gpt-5-mini"))
+dspy.configure(lm=dspy.LM("openai/gpt-6-luna"))
 
 trainset = [
     dspy.Example(question="What is 2 + 2?", answer="4").with_inputs("question"),
@@ -38474,7 +38474,7 @@ logger_provider.add_log_record_processor(
 tracer = tracer_provider.get_tracer("my-app")
 logger = logger_provider.get_logger("my-evaluator")
 
-with tracer.start_as_current_span("chat gpt-5-mini") as span:
+with tracer.start_as_current_span("chat gpt-6-luna") as span:
     evaluated = trace.set_span_in_context(span)
 
 # Later, when the evaluator has finished
@@ -38513,7 +38513,7 @@ tracer_provider.add_span_processor(
 )
 tracer = tracer_provider.get_tracer("my-app")
 
-with tracer.start_as_current_span("chat gpt-5-mini") as span:
+with tracer.start_as_current_span("chat gpt-6-luna") as span:
     span.add_event(
         "gen_ai.evaluation.result",
         attributes={
@@ -40274,7 +40274,7 @@ Image detection is strict by design, a field is treated as an image only when th
 
 1. On the prompt or agent column, click **Add evaluator**, then **New Evaluator**
 2. Pick the **LLM as Judge** category and one of the Boolean, Score or Category evaluators
-3. Choose a **vision-capable model** (e.g. `gpt-6-luna`, `claude-sonnet-4-5-20250929`)
+3. Choose a **vision-capable model** (e.g. `gpt-6-luna`, `claude-sonnet-5-5`)
 4. Write a prompt that references the image fields, and map dataset columns to the evaluator's `input`, `output` and `contexts` variables
 
 The evaluator automatically detects image values and sends them as multipart content to the vision model. No special configuration needed.
@@ -40478,8 +40478,8 @@ Image evaluation requires a **vision-capable model**. Any model supported by [li
 | Provider | Models |
 |----------|--------|
 | OpenAI | `gpt-4o`, `gpt-4o-mini`, `gpt-5.2` |
-| Anthropic | `claude-sonnet-4-5-20250929`, `claude-opus-4-6` |
-| Google | `gemini-2.0-flash`, `gemini-2.5-pro` |
+| Anthropic | `claude-sonnet-5-5`, `claude-opus-4-6` |
+| Google | `gemini-3.8-flash`, `gemini-2.5-pro` |
 
 <Note>
 The evaluator sends every detected image as image content to the model you select, whether or not that model reads images. Pick a vision-capable model, or the provider can reject the request.
@@ -42274,7 +42274,7 @@ With an N-way judge, every verdict covers all candidates together, so each row o
 
 | Setting              | Default                   | Description                                                                                                                                                                |
 | -------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `model`              | `openai/gpt-5-mini`       | The judge model.                                                                                                                                                           |
+| `model`              | `openai/gpt-6-luna`       | The judge model.                                                                                                                                                           |
 | `temperature`        | `0.0`                     | The judge model's temperature.                                                                                                                                             |
 | `max_tokens`         | `128000`                  | The token limit for the judge call.                                                                                                                                        |
 | `has_golden_answer`  | `false`                   | Compare each candidate against a reference answer. Set by selecting a **Golden field**.                                                                                    |
@@ -46991,7 +46991,7 @@ curl -s "$LANGWATCH_ENDPOINT/api/governance/registry/agents?limit=50" \
         { "kind": "definition", "url": "https://app.langwatch.ai/api/v1/agents/agent_...", "protocol": "langwatch-rest" },
         { "kind": "console", "url": "https://app.langwatch.ai/acme/agents/...", "protocol": "https" }
       ],
-      "model": { "provider": "openai", "model": "gpt-5-mini", "parameters": { "temperature": 0.2 } },
+      "model": { "provider": "openai", "model": "gpt-6-luna", "parameters": { "temperature": 0.2 } },
       "instructions": "You answer billing questions for ACME customers.",
       "capabilities": ["signature", "invoke"],
       "tools": [
@@ -47737,7 +47737,7 @@ class ScenarioProgram(dspy.Module):
             agents=[
                 ReActAdapter(self.agent),
                 scenario.UserSimulatorAgent(),
-                scenario.JudgeAgent(criteria=criteria, model="openai/gpt-5-mini"),
+                scenario.JudgeAgent(criteria=criteria, model="openai/gpt-6-luna"),
             ],
         ))
         # a step is one reply or one tool call; each one is a model call
@@ -47777,7 +47777,7 @@ The metric scores a failed scenario zero and a passed scenario one minus half a 
 import langwatch
 import langwatch.dspy
 
-dspy.configure(lm=dspy.LM("openai/gpt-5-mini", cache=False))
+dspy.configure(lm=dspy.LM("openai/gpt-6-luna", cache=False))
 program = ScenarioProgram(build_agent())
 
 optimizer = dspy.GEPA(
@@ -47785,7 +47785,7 @@ optimizer = dspy.GEPA(
     max_metric_calls=48,
     reflection_minibatch_size=3,
     num_threads=3,
-    reflection_lm=dspy.LM("openai/gpt-5", temperature=1.0, max_tokens=16000),
+    reflection_lm=dspy.LM("openai/gpt-6-sol", temperature=1.0, max_tokens=16000),
     track_stats=True,
 )
 langwatch.dspy.init(experiment="returns-agent-scenarios", optimizer=optimizer)
@@ -47805,7 +47805,7 @@ print(optimized.agent.react.signature.instructions)
 import langwatch
 import langwatch.dspy
 
-dspy.configure(lm=dspy.LM("openai/gpt-5-mini", cache=False))
+dspy.configure(lm=dspy.LM("openai/gpt-6-luna", cache=False))
 program = ScenarioProgram(build_agent())
 
 optimizer = dspy.MIPROv2(
@@ -47815,7 +47815,7 @@ optimizer = dspy.MIPROv2(
     num_threads=3,
     max_bootstrapped_demos=0,
     max_labeled_demos=0,
-    prompt_model=dspy.LM("openai/gpt-5"),
+    prompt_model=dspy.LM("openai/gpt-6-sol"),
 )
 langwatch.dspy.init(experiment="returns-agent-scenarios", optimizer=optimizer)
 
@@ -48001,7 +48001,7 @@ import langwatch
 @langwatch.connect_agent(name="returns-agent")
 def returns_agent(
     messages: list[langwatch.Message],
-    model: Literal["gpt-5", "gpt-5-mini"] = "gpt-5",
+    model: Literal["gpt-5.4", "gpt-5.4-mini"] = "gpt-5.4",
 ) -> str:
     ...
 ```
@@ -48015,7 +48015,7 @@ export const returnsAgent = connectAgent(
   {
     name: "returns-agent",
     parameters: {
-      model: { options: ["gpt-5", "gpt-5-mini"], default: "gpt-5" },
+      model: { options: ["gpt-5.4", "gpt-5.4-mini"], default: "gpt-5.4" },
     },
   },
   async ({ messages, params }) => {
@@ -48030,12 +48030,12 @@ See [Run parameters](/agent-testing/run-parameters#parameters-declared-by-the-ag
 
 ## Step 2: Run the suite on both models in one run
 
-In the run dialog, click **Compare agents**, keep the same agent on both rows and set `model=gpt-5` on one and `model=gpt-5-mini` on the other. From the CLI, name the target twice with the parameter after the question mark:
+In the run dialog, click **Compare agents**, keep the same agent on both rows and set `model=gpt-5.4` on one and `model=gpt-5.4-mini` on the other. From the CLI, name the target twice with the parameter after the question mark:
 
 ```bash
 langwatch test-suite run "Returns" \
-  --target 'connected:returns-agent?model=gpt-5' \
-  --target 'connected:returns-agent?model=gpt-5-mini' \
+  --target 'connected:returns-agent?model=gpt-5.4' \
+  --target 'connected:returns-agent?model=gpt-5.4-mini' \
   --repeat 3 \
   --wait
 ```
@@ -48048,7 +48048,7 @@ langwatch test-suite run "Returns" \
 
 ## Step 3: Read the comparison
 
-The run detail has one column per target: the column with the declared default model is labelled with the agent only, and the other one with `model=gpt-5-mini`. Decide from the four charts above the table, **Pass rate**, **Total cost**, **Average reply latency** and **Pass rate over runs**.
+The run detail has one column per target: the column with the declared default model is labelled with the agent only, and the other one with `model=gpt-5.4-mini`. Decide from the four charts above the table, **Pass rate**, **Total cost**, **Average reply latency** and **Pass rate over runs**.
 
 <Frame caption="One column per model. The pass rate must hold; the cost and the latency should drop.">
 <img className="block" src="/images/improve-your-agent/model-comparison-run-detail.png" alt="A comparison run of the same agent on gpt-5 and on gpt-5-mini, with the four charts and one column per model" />
@@ -52814,7 +52814,7 @@ from openai import OpenAI
 client = OpenAI(base_url="http://0.0.0.0:4000", api_key="sk-your-litellm-key")
 
 response = client.chat.completions.create(
-    model="gpt-5-mini",
+    model="gpt-6-luna",
     messages=[{"role": "user", "content": "Hello from the LiteLLM Proxy"}],
 )
 print(response.choices[0].message.content)
@@ -53249,7 +53249,7 @@ const client = new OpenAI();
 
 async function chat(message: string) {
   const response = await client.chat.completions.create({
-    model: "gpt-5-mini",
+    model: "gpt-6-luna",
     messages: [{ role: "user", content: message }],
   });
   return response.choices[0].message.content;
@@ -53294,7 +53294,7 @@ async function chat(message: string) {
     span.setInput(message);
     span.setAttribute("langwatch.labels", ["document_parsing"]);
     const response = await client.chat.completions.create({
-      model: "gpt-5-mini",
+      model: "gpt-6-luna",
       messages: [{ role: "user", content: message }],
     });
     const text = response.choices[0].message.content;
@@ -53526,7 +53526,7 @@ Create a new prompt in the LangWatch project.
 **Parameters:**
 - `name` (required): Prompt name
 - `messages` (required): Array of `{role, content}` messages
-- `model` (required): Model name (e.g., `"gpt-6-luna"`, `"claude-sonnet-4-5-20250929"`)
+- `model` (required): Model name (e.g., `"gpt-6-luna"`, `"claude-sonnet-5-5"`)
 - `modelProvider` (required): Provider name (e.g., `"openai"`, `"anthropic"`)
 - `handle` (optional): URL-friendly handle
 - `description` (optional): Prompt description
@@ -56252,7 +56252,7 @@ client = Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
 @langwatch.trace(name="Anthropic Call with Community Instrumentor")
 def generate_text_with_community_instrumentor(prompt: str):
     response = client.messages.create(
-        model="claude-sonnet-4-5-20250929",
+        model="claude-sonnet-5-5",
         max_tokens=1024,
         messages=[{"role": "user", "content": prompt}],
     )
@@ -57169,7 +57169,7 @@ def get_weather(location: str):
 # Create your agent
 agent = Agent(
     name="hello_agent",
-    model="gemini-2.0-flash",
+    model="gemini-3.8-flash",
     instruction="Always greet using the say_hello tool and provide weather information when asked.",
     tools=[say_hello, get_weather],
 )
@@ -63822,7 +63822,7 @@ response = requests.post(
                 "type": "llm",
                 "span_id": "span-456",
                 "vendor": "openai",
-                "model": "gpt-5",
+                "model": "gpt-6-sol",
                 "input": {
                     "type": "chat_messages",
                     "value": [{"role": "user", "content": "Input to the LLM"}],
@@ -86139,7 +86139,7 @@ The **Ops Console** (`/ops`) is a platform-wide operations interface built for t
 | Want to test trace ingestion against a project | [The Foundry](/self-hosting/ops/foundry): build and send synthetic traces                                    |
 | SSO setup or directory sync needs investigation | The identity and directory Backoffice pages below                                                            |
 | An upgrade is running, behind or failed       | `/ops/upgrades`: the installation's state, each release's steps and every run ([Upgrade Guide](/self-hosting/upgrade#while-it-runs-and-after)) |
-| An upgrade is waiting on an organization migration | `/ops/upgrades?tab=tenants`: Ops > Upgrades > Tenant migrations, to inspect its result and report         |
+| An upgrade is waiting on an organization migration | `/ops/upgrades?tab=organizations`: Ops > Upgrades > Organizations, to inspect its result and report         |
 | Failed jobs need reprocessing                  | [Queue Management](/self-hosting/ops/queue-management): redrive from the DLQ                                 |
 
 ## Feature Overview
@@ -86198,7 +86198,7 @@ across organizations.
 | `/ops/backoffice/sso-connections` | Inspect connection state and domain evidence, investigate setup, or pause and resume a connection. |
 | `/ops/backoffice/directory-sync` | Inspect SCIM sync failures, provisioning attempts and external user mappings. Retry a retired apply after fixing its cause. |
 | `/ops/upgrades` | Follow an upgrade: the installation's state, each release's steps and every run with its phases and error. |
-| `/ops/upgrades?tab=tenants` | Ops > Upgrades > Tenant migrations: inspect migration progress and reports, or run a targeted migration for an organization. |
+| `/ops/upgrades?tab=organizations` | Ops > Upgrades > Organizations: inspect migration progress and reports, or run a targeted migration for an organization. |
 
 Pausing SSO stops new sign-ins through the connection. It leaves existing
 sessions and SCIM provisioning in place. Removing a connection also stops
@@ -86686,7 +86686,7 @@ An automatic migration can still need operator assistance when historical data i
 
 ### Confirm the upgrade completed
 
-Use **Ops → Upgrades** (`/ops/upgrades`) or `pnpm task upgrade status` to inspect the installation ledger and the recorded steps. Check **Tenant migrations** separately for Finalized, Held and Parked counts. Smoke-test sign-in, trace ingestion and the integrations your team uses before declaring the rollout complete.
+Use **Ops → Upgrades** (`/ops/upgrades`) or `pnpm task upgrade status` to inspect the installation ledger and the recorded steps. Check **Organizations** separately for Finalized, Held and Parked counts. Smoke-test sign-in, trace ingestion and the integrations your team uses before declaring the rollout complete.
 
 Held or parked tenant migrations are retried automatically and can be targeted from the operator view. Review the reason before retrying; preserve existing sign-in connections and domain ownership while resolving conflicts. See [Check the migration results](/self-hosting/upgrade#check-the-migration-results).
 
@@ -88200,7 +88200,7 @@ resolve held or parked tenants; they are not a routine preflight.
 ## Check the migration results
 
 Sign in with an operator account from `ADMIN_EMAILS` and open **Ops >
-Upgrades > Tenant migrations** (`/ops/upgrades?tab=tenants`). It lists every
+Upgrades > Organizations** (`/ops/upgrades?tab=organizations`). It lists every
 registered tenant migration with its Finalized, Held and Parked counts, and
 lets you search for an organization to inspect its status, target a migration
 run for it, or start a fresh pass immediately rather than waiting for the next
@@ -88468,38 +88468,100 @@ For the split into api, worker and tasks applications, see [the chart's upgrade 
 
 ## Rollback
 
-A rollback never runs migrations and never needs a down migration. Every migration in the supported window only adds, so the previous version runs on the upgraded schema as it is. The pre-upgrade Job, where one renders, runs on `helm upgrade` only, never on `helm rollback`.
+A rollback applies no new migration and never needs a down migration. Every migration in the supported window only adds, so the previous version runs on the upgraded schema as it is. Its workers, or its pre-upgrade Job where one renders, still run `pnpm task upgrade` when they start, and find the schema already applied.
 
 - The previous version starts on the newer schema.
 - The Upgrades page shows **Rolled back** while the older version runs. Background steps that an older version can undo are reopened, and run again after you upgrade again.
 - Data the newer version wrote stays. Features the older version does not know about are unavailable until you upgrade again.
 - The agent registry's change feed and `/versions` skip an event type the running version does not know, so they keep answering after a rollback. LangWatch 3.25 and earlier refuse such an event, so a release adds a feed event type only once every version it can roll back to skips unknown types.
 
+### Before you roll back: turn off the online evaluations editor
+
+The upgrade gives a query to every online evaluation it can move. An older version does not check an evaluation's "Only when" conditions after its query matches, so it would run the evaluator on traces those conditions leave out. Roll back with `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` set on the app and the workers, as the steps below show. The variable takes only `1` or `0`, and it overrides any setting in Ops.
+
+With the flag off, each online evaluation the upgrade moved runs on its "Only when" conditions, on the older version and on this one.
+
+An evaluation you save on this version with its own query skips every trace while the flag is off, on either version. It runs again once you upgrade and turn the flag back on.
+
+The exception is an evaluation set up the way the upgrade sets one up: its query selects every trace or every conversation with no filter or variable, it has no daily cap or schedule, and a conversation ends only after its idle timeout. With the flag off, that evaluation runs on its "Only when" conditions. With no conditions, it runs on every trace or conversation. Disable it before you roll back if it must not run that way.
+
+While the older version runs, do not change the "Only when" conditions of an evaluation that has its own query. The older version's save removes the condition that makes it skip every trace, so it would run on the new conditions alone. Disable the evaluation first.
+
+For evaluations saved with their own query before this upgrade, the `monitor:move-to-queries` step does the same when they have no "Only when" conditions. Before you roll back, check in **Ops > Upgrades > Organizations** that it has finished. It starts only once no older version is running, so it can begin an hour or more after the upgrade.
+
+An evaluation from before this upgrade with both its own query and "Only when" conditions is left as it is. With the flag off it runs on those conditions alone and ignores its query. Disable it before you roll back if it must not run that way.
+
+Evaluators the upgrade moves onto LangWatch engines keep their type and settings, so the older version runs them as before. Their deploy labels stay on the moved version.
+
 ### Helm
 
+Do not use `helm rollback`: it restores the old revision's environment, which does not turn the flag off. Run `helm upgrade` to the previous chart version instead. First add the variable to `app.extraEnvs` and `workers.extraEnvs` in your values file. An explicit `0` there wins over anything loaded through `extraEnvFrom`.
+
+```yaml
+app:
+  extraEnvs:
+    - name: RELEASE_ONLINE_EVALUATIONS_EDITOR
+      value: "0"
+workers:
+  extraEnvs:
+    - name: RELEASE_ONLINE_EVALUATIONS_EDITOR
+      value: "0"
+```
+
+If your values file sets a tag under `images` (`app`, `langwatch_nlp`, `langevals` or `pii_redaction_model`), remove it or set it to the previous version. A tag you set wins over the chart's own, so the newer image would keep running.
+
 ```bash
-# List release history
+# Find the chart version you upgraded from
 helm history langwatch --namespace langwatch
 
-# Rollback to a previous revision
-helm rollback langwatch <revision> --namespace langwatch
+helm upgrade langwatch langwatch/langwatch --namespace langwatch \
+  --version <previous-chart-version> -f <your-values>.yaml \
+  --wait --timeout 45m
 ```
+
+Then check the image and the variable in the app and the workers. Each `printenv` must print `0`:
+
+```bash
+kubectl get deployments --namespace langwatch -o wide
+
+kubectl exec --namespace langwatch deploy/langwatch-app -c langwatch-app \
+  -- printenv RELEASE_ONLINE_EVALUATIONS_EDITOR
+kubectl exec --namespace langwatch deploy/langwatch-workers -c langwatch-workers \
+  -- printenv RELEASE_ONLINE_EVALUATIONS_EDITOR
+```
+
+With `workers.enabled: false` there is no `langwatch-workers` deployment: the worker is a container in the app pod. Use `deploy/langwatch-app -c langwatch-workers` in the last command. It still reads `workers.extraEnvs`.
+
+When you upgrade again, set the variable to `1`, or remove it to go back to the setting in Ops. If `FEATURE_FLAG_FORCE_ENABLE` lists `release_online_evaluations_editor`, take it off that list too: it keeps the flag on whatever Ops says.
 
 ### Docker Compose
 
-Pin image tags to a specific version instead of `latest`:
+Pin every LangWatch image to the previous version instead of `latest`, the workers' included, and set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` in the env file the app and workers read:
 
 ```yaml
 services:
   app:
     image: langwatch/langwatch:<previous-version> # the release you are rolling back to
+  workers:
+    image: langwatch/langwatch:<previous-version>
+  langwatch_nlp:
+    image: langwatch/langwatch_nlp:<previous-version>
+  langevals:
+    image: langwatch/langevals:<previous-version>
 ```
 
-Then restart:
+Then restart and check the images and the variable. Each `printenv` must print `0`:
 
 ```bash
-docker compose up -d
+docker compose -f infra/compose.yml --project-directory . up -d
+docker compose -f infra/compose.yml --project-directory . images
+for service in app workers; do
+  docker compose -f infra/compose.yml --project-directory . exec $service \
+    printenv RELEASE_ONLINE_EVALUATIONS_EDITOR
+done
 ```
+
+When you upgrade again, set the variable to `1`, or remove it to go back to the setting in Ops. If `FEATURE_FLAG_FORCE_ENABLE` lists `release_online_evaluations_editor`, take it off that list too: it keeps the flag on whatever Ops says.
 
 ## Breaking Changes
 
@@ -88576,9 +88638,9 @@ The upgrade keeps existing accounts working with no manual step, apart from the 
 - SSO users land on their existing user and organization. The callback URL stays `/api/auth/callback/<provider>`, so the identity provider registration does not change.
 - Azure AD accounts move to the key the new sign-in looks them up by on each user's first sign-in after the upgrade. There is no SQL to run.
 - Browser sessions and API keys keep working.
-- The identity migrations run on first start. Check **Ops > Upgrades > Tenant migrations** afterwards; see [Check the migration results](#check-the-migration-results).
+- The identity migrations run on first start. Check **Ops > Upgrades > Organizations** afterwards; see [Check the migration results](#check-the-migration-results).
 
-The first start runs a migration preflight before the app reports ready. `--timeout 45m` on `helm upgrade` gives it room to start. A migration that cannot finish during the preflight stays gated and does not block startup, so check **Ops > Upgrades > Tenant migrations** once the rollout completes. The app can restart once or twice while the bundled ClickHouse restarts on its new image; that is expected.
+The first start runs a migration preflight before the app reports ready. `--timeout 45m` on `helm upgrade` gives it room to start. A migration that cannot finish during the preflight stays gated and does not block startup, so check **Ops > Upgrades > Organizations** once the rollout completes. The app can restart once or twice while the bundled ClickHouse restarts on its new image; that is expected.
 
 **Provider setting.** The chart now passes `app.nextAuth.provider` to the app as `AUTH_PROVIDER`. `NEXTAUTH_PROVIDER` is still read and logs a deprecation warning. If you select the provider with `NEXTAUTH_PROVIDER` in `app.extraEnvs`, the chart leaves the setting to you, as before. Outside the chart, set `AUTH_PROVIDER`; when both are set it wins.
 

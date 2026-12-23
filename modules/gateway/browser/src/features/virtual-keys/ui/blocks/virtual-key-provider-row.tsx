@@ -3,6 +3,7 @@ import { InlineCode } from "@langwatch/design-system/inline-code";
 import { Box, Button, HStack, Text, VStack, Wrap } from "@langwatch/design-system/primitives";
 import { modelProviderIcons } from "@langwatch/design-system/provider-icons";
 import { ProviderScopeChips } from "@langwatch/design-system/provider-scope-chips";
+import { isShutDownModel } from "@langwatch/model-provider-contract";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 
@@ -11,9 +12,16 @@ import type {
   OrgModelProvider,
 } from "../../model/eligible-model-providers.ts";
 
-function providerModels(provider: OrgModelProvider | undefined): string[] {
+/** The models a key may be limited to; one its provider shut down stays only while ticked. */
+function providerModels(
+  provider: OrgModelProvider | undefined,
+  modelsAllowed: readonly string[],
+): string[] {
   if (!provider) return [];
-  const registry = provider.models ?? [];
+  const registry = (provider.models ?? []).filter((model) => {
+    const wireId = `${provider.provider}/${model}`;
+    return !isShutDownModel(wireId) || modelsAllowed.includes(wireId);
+  });
   const custom = (provider.customModels ?? []).map((m) => m.modelId);
   return [...new Set([...registry, ...custom])];
 }
@@ -43,7 +51,7 @@ export function ProviderRow({
   onModelsAllowedChange: (next: string[]) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const models = providerModels(raw);
+  const models = providerModels(raw, modelsAllowed);
   const prefix = `${mp.provider}/`;
   const pickedForProvider = modelsAllowed.filter((m) => m.startsWith(prefix));
   const pickedSet = new Set(pickedForProvider);
