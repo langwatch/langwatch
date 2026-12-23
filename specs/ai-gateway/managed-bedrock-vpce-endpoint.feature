@@ -150,8 +150,9 @@ Feature: Managed-Bedrock dispatch through a customer VPC endpoint
     Scenario: Text that could be base64 is read the way it was meant
       Given a file without a data URL, of a text type or of a type Converse does not know
       When its data is read
-      Then data that decodes to readable text and is padded or long is read as base64
-      And any other readable text is sent as it was given
+      Then padded base64 of a readable text is decoded
+      And any other data of a text type is sent as it was given, such as a word or a list of hashes
+      And a file of an unknown type is sent as text only when it cannot be base64
 
     # Bedrock refuses a request that uses one document name twice, or that has
     # a user message with a document and no text.
@@ -189,6 +190,7 @@ Feature: Managed-Bedrock dispatch through a customer VPC endpoint
       Given a tool result with an attachment the model cannot take or the gateway cannot load
       When the Converse request is built
       Then the tool result names what was left out and says whether another try can help
+      And a link is named with its address and not opened, except an image link with an ordinary credential
       And the gateway logs the kind of attachment and the reason
 
     # The refused turn stays in the agent's history, so every later call would
@@ -199,16 +201,6 @@ Feature: Managed-Bedrock dispatch through a customer VPC endpoint
       When Bedrock refuses it as a bad request or as too large
       Then the gateway sends it once more with those attachments named instead of sent
       And a refusal without such an attachment is returned at once
-
-    # The links stay in the agent's history, so every turn would wait for the
-    # dead ones again.
-    @unit
-    Scenario: Links in tool results do not hold up the conversation
-      Given tool results with many links, some of which do not answer
-      When the Converse request is built
-      Then the links are loaded in parallel, within one time limit and one total size
-      And a link that is not loaded by then is named in the tool result
-      And a second try uses what the first one loaded
 
     @unit
     Scenario: An attachment outside a user message is named in its place
@@ -234,12 +226,13 @@ Feature: Managed-Bedrock dispatch through a customer VPC endpoint
       When the request is built for Bedrock
       Then the assistant turn carries the summary as text
       And a line of the user stands before it when it is the first turn, which Nova models require
+      And a history that starts with any other assistant turn is sent as it is
 
     @unit
     Scenario: A cache marker on an attachment is kept
-      Given an Anthropic request with a cache marker on a document, an image or a tool result with one
+      Given an Anthropic request with a cache marker on a document or an image of the user
       When the Converse request is built
-      Then a cache point follows the attachment or its tool result
+      Then a cache point follows the attachment
       And a Nova model gets none there, since it refuses one after anything but text
 
     # Bifrost converts these itself. It drops a document of a tool result, a

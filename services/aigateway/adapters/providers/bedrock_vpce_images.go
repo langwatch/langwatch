@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	brtypes "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
+	bfproviderutils "github.com/maximhq/bifrost/core/providers/utils"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 )
 
@@ -40,6 +41,16 @@ func imageBytes(ctx context.Context, rawURL string) (data []byte, mediaType stri
 		return readDataURL(rawURL)
 	}
 	return loadLink(ctx, rawURL)
+}
+
+// loadLink returns what a link holds. Bifrost's helper refuses private addresses.
+func loadLink(ctx context.Context, link string) (data []byte, mediaType string, err error) {
+	mediaType, encoded, err := bfproviderutils.FetchAndEncodeURL(ctx, link)
+	if err != nil {
+		return nil, "", err
+	}
+	data, err = decodeBase64(encoded)
+	return data, mediaType, err
 }
 
 // converseImageFormat trusts the bytes over the stated type: storage often

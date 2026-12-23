@@ -12,8 +12,8 @@ import (
 )
 
 // attachment is what a line about a missing attachment calls it: the type its
-// message part states and, for a file, its name.
-type attachment struct{ kind, name string }
+// message part states and, for a file, its name. link is where a tool put it.
+type attachment struct{ kind, name, link string }
 
 func (a attachment) String() string {
 	noun := "an attachment"
@@ -37,6 +37,8 @@ const (
 	leftOutUnsupported leftOutReason = "unsupported"
 	// leftOutUnreadable: it could not be loaded or read.
 	leftOutUnreadable leftOutReason = "unreadable"
+	// leftOutLink: it is a link, which the route does not load for a tool.
+	leftOutLink leftOutReason = "link"
 	// leftOutRefused: the provider refused the request that carried it.
 	leftOutRefused leftOutReason = "refused"
 	// leftOutRole: the provider takes attachments only from the user.
@@ -51,6 +53,8 @@ func toolLeftOut(ctx context.Context, what attachment, reason leftOutReason) str
 	switch reason {
 	case leftOutUnreadable:
 		return fmt.Sprintf("[The tool also returned %s that could not be loaded, so it is missing here. Another link or file format may work.]", what)
+	case leftOutLink:
+		return fmt.Sprintf("[The tool also returned %s as a link, which was not opened: %s. A tool can return the data itself instead.]", what, what.link)
 	case leftOutRefused:
 		return fmt.Sprintf("[The tool also returned %s, left out because Bedrock refused the request with it. It may be too large or damaged.]", what)
 	default:

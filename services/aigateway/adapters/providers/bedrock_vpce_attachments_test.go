@@ -50,6 +50,7 @@ func TestMapBedrockMessagesFiles(t *testing.T) {
 			{`{"file_data":"data:text/plain;charset=utf-8;base64,aGVsbG8="}`, brtypes.DocumentFormatTxt, "document"},
 			{`{"file_data":"data:text/csv;name=\"a.csv\";base64,aGVsbG8="}`, brtypes.DocumentFormatCsv, "document"},
 			{`{"filename":"a.csv","file_data":"data:application/octet-stream;base64,aGVsbG8="}`, brtypes.DocumentFormatCsv, "a"},
+			{`{"file_type":"application/vnd.openxmlformats-officedocument.wordprocessingml.template","file_data":"aGVsbG8="}`, brtypes.DocumentFormatDocx, "document"},
 			{`{"filename":"main.go","file_data":"data:text/x-go,hello"}`, brtypes.DocumentFormatTxt, "main go"},
 			{`{"filename":"data.json","file_data":"data:application/json;base64,aGVsbG8="}`, brtypes.DocumentFormatTxt, "data json"},
 		}
@@ -67,39 +68,44 @@ func TestMapBedrockMessagesFiles(t *testing.T) {
 	/** @scenario "Text that could be base64 is read the way it was meant" */
 	t.Run("bare file data is base64 or the text itself", func(t *testing.T) {
 		source := "package main\n\nfunc main() {}\n"
-		latin := "name;city\n" + strings.Repeat("Ren\xe9;Malm\xf6\n", 10)
+		hashes := strings.Repeat("3847972387f56aa9c03d4a64a8d8dcec28a19015\n", 5)
+		names := strings.Repeat("Anna\nBob\nCharlotte\nDavid\n", 8)
+		pdf := "%PDF-1.4\n" + strings.Repeat("\xe2\xe3\x00", 20)
 		encoded := base64.StdEncoding.EncodeToString
 		for _, tc := range []struct{ fileType, name, given, want string }{
+			{"text/plain", "", hashes, hashes},
+			{"", "hashes.txt", hashes, hashes},
+			{"text/plain", "", names, names},
 			{"text/plain", "", "OK", "OK"},
-			{"text/plain", "", "YES", "YES"},
 			{"text/plain", "", "test", "test"},
-			{"text/plain", "", "aGk=", "hi"},
-			{"text/plain", "", strings.TrimRight(encoded([]byte(source)), "="), source},
-			{"text/csv", "", encoded([]byte(latin)), latin},
+			{"text/plain", "", "success", "success"},
+			{"", "app.log", "success", "success"},
 			{"application/json", "data.json", `{"a":1}`, `{"a":1}`},
 			{"", "main.go", source, source},
-			{"", "app.log", "OK", "OK"},
+			{"text/plain", "", source, source},
+			{"text/plain", "", encoded([]byte(source)), source},
 			{"", "main.go", encoded([]byte(source)), source},
+			{"application/pdf", "", encoded([]byte(pdf)), pdf},
+			{"", "", encoded([]byte(pdf)), pdf},
+			{"", "Q3.pdf", strings.TrimRight(encoded([]byte(pdf)), "="), pdf},
 		} {
 			data, err := bareFileData(tc.given, tc.fileType, path.Ext(tc.name))
 			require.NoError(t, err, tc.given)
 			assert.Equal(t, tc.want, string(data))
 		}
-		_, err := bareFileData("JVBERi0xL", "", "")
-		require.Error(t, err, "cut off base64 is not a text")
-		_, err = bareFileData("not base64", "application/pdf")
+		_, err := bareFileData("not base64", "application/pdf")
 		require.Error(t, err)
 	})
 
 	/** @scenario "An attachment Converse cannot take is a bad request that says why" */
 	t.Run("a part that cannot be sent is refused", func(t *testing.T) {
 		for raw, why := range map[string]string{
-			`[{"role":"user","content":[{"type":"input_audio","input_audio":{"data":"aGVsbG8=","format":"wav"}}]}]`: "input_audio",
-			`[{"role":"user","content":[{"type":"file","file":{"file_id":"file-1"}}]}]`:                             "file_id",
-			`[{"role":"user","content":[{"type":"file","file":{"filename":"a.zip","file_data":"UEsDBAAA"}}]}]`:      ".zip",
-			`[{"role":"user","content":[{"type":"file","file":{"file_url":"http://127.0.0.1/a.pdf"}}]}]`:            "file could not be read",
-			`[{"role":"user","content":[{"type":"file","file":{"file_data":"data:application/pdf;base64"}}]}]`:      "no comma",
-			`[{"role":"user","content":[{"type":"file","file":{"file_data":"data:application/pdf;base64,"}}]}]`:     "empty",
+			`[{"role":"user","content":[{"type":"input_audio","input_audio":{"data":"aGVsbG8=","format":"wav"}}]}]`:                                                                                         "input_audio",
+			`[{"role":"user","content":[{"type":"file","file":{"file_id":"file-1"}}]}]`:                                                                                                                     "file_id",
+			`[{"role":"user","content":[{"type":"file","file":{"filename":"a.zip","file_data":"` + base64.StdEncoding.EncodeToString([]byte("PK\x03\x04"+strings.Repeat("\x9f\x81\x00Zq7", 20))) + `"}}]}]`: ".zip",
+			`[{"role":"user","content":[{"type":"file","file":{"file_url":"http://127.0.0.1/a.pdf"}}]}]`:                                                                                                    "file could not be read",
+			`[{"role":"user","content":[{"type":"file","file":{"file_data":"data:application/pdf;base64"}}]}]`:                                                                                              "no comma",
+			`[{"role":"user","content":[{"type":"file","file":{"file_data":"data:application/pdf;base64,"}}]}]`:                                                                                             "empty",
 		} {
 			_, err := tryMapMessages(t, raw)
 			require.True(t, herr.IsCode(err, domain.ErrBadRequest), "%s: %v", raw, err)
@@ -260,10 +266,13 @@ func TestMapBedrockMessagesToolResultAttachments(t *testing.T) {
 		const audio = `{"type":"input_audio","input_audio":{"data":"aA==","format":"wav"}}`
 		const never = " that could not be passed on to this model, so it is missing here. Calling the tool again will not help.]"
 		const unreadable = " that could not be loaded, so it is missing here. Another link or file format may work.]"
+		const link = " as a link, which was not opened: https://example.com/"
 		namedFile := `{"type":"file","file":{"filename":"Q3.pdf","file_data":` + helloPDF + `}}`
 		for _, tc := range []struct{ model, part, line string }{
 			{gptID, namedFile, `a file named "Q3.pdf"` + never},
-			{gptID, `{"type":"image_url","image_url":{"url":"http://127.0.0.1/a.png"}}`, "an image" + unreadable},
+			{claudeID, `{"type":"image_url","image_url":{"url":"data:image/png;base64"}}`, "an image" + unreadable},
+			{gptID, `{"type":"image_url","image_url":{"url":"https://example.com/a.png"}}`, "an image" + link + "a.png. A tool can return the data itself instead.]"},
+			{claudeID, `{"type":"file","file":{"file_url":"https://example.com/a.pdf"}}`, "a file" + link + "a.pdf. A tool can return the data itself instead.]"},
 			{claudeID, `{"type":"file","file":{"file_id":"file-1"}}`, "a file" + unreadable},
 			{claudeID, audio, "an attachment" + never},
 			{"openai.gpt-oss-20b-1:0", redImage, "an image" + never},
@@ -279,7 +288,7 @@ func TestMapBedrockMessagesToolResultAttachments(t *testing.T) {
 		core, logs := observer.New(zap.WarnLevel)
 		ctx := clog.Set(context.Background(), zap.New(core))
 		var in []bfschemas.ChatMessage
-		require.NoError(t, sonic.Unmarshal([]byte(`[{"role":"tool","tool_call_id":"c1","content":[{"type":"image_url","image_url":{"url":"http://127.0.0.1/a.png"}}]}]`), &in))
+		require.NoError(t, sonic.Unmarshal([]byte(`[{"role":"tool","tool_call_id":"c1","content":[{"type":"image_url","image_url":{"url":"data:image/png;base64"}}]}]`), &in))
 		_, _, err := mapBedrockMessages(ctx, in, converseModelFor(claudeID, claudeID))
 		require.NoError(t, err)
 		require.Len(t, logs.FilterMessage("attachment_left_out").All(), 1)

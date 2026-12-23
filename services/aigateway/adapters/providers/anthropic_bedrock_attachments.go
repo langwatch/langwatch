@@ -26,7 +26,7 @@ func prepareAnthropicAttachments(ctx context.Context, messages []bfanthropic.Ant
 			case block.Type == bfanthropic.AnthropicContentBlockTypeToolResult && block.Content != nil:
 				block.Content.ContentBlocks = withDocumentsReady(block.Content.ContentBlocks)
 			case messages[i].Role != bfanthropic.AnthropicMessageRoleUser && isAnthropicAttachment(block):
-				*block = anthropicText(roleLeftOut(ctx, anthropicAttachment(block)), block.CacheControl)
+				*block = anthropicText(roleLeftOut(ctx, anthropicAttachment(block)), nil)
 			}
 		}
 	}
@@ -47,29 +47,34 @@ func compactionText(block *bfanthropic.AnthropicContentBlock) bfanthropic.Anthro
 	return anthropicText(summary, block.CacheControl)
 }
 
-// startWithUser puts a line of the user before a history that starts with the
-// assistant, as one does after its compaction. Nova refuses it otherwise. A
-// compaction that failed has no summary, and leaves no turn behind.
-func startWithUser(messages []bfanthropic.AnthropicMessage) []bfanthropic.AnthropicMessage {
-	messages = slices.DeleteFunc(messages, isEmptyAssistantTurn)
-	if len(messages) == 0 || messages[0].Role != bfanthropic.AnthropicMessageRoleAssistant {
+const earlierConversationLine = "[The earlier conversation is not included here.]"
+
+// openCompacted readies a history that starts with its compaction: a line of
+// the user stands before the summary, since Nova refuses the assistant as the
+// first. A compaction that failed has no summary, and leaves no turn behind.
+func openCompacted(messages []bfanthropic.AnthropicMessage) []bfanthropic.AnthropicMessage {
+	messages = slices.DeleteFunc(messages, isFailedCompaction)
+	first := slices.IndexFunc(messages, func(message bfanthropic.AnthropicMessage) bool {
+		return message.Role != bfanthropic.AnthropicMessageRoleSystem
+	})
+	if first < 0 || messages[first].Role != bfanthropic.AnthropicMessageRoleAssistant ||
+		!slices.ContainsFunc(messages[first].Content.ContentBlocks, isCompaction) {
 		return messages
 	}
-	return slices.Insert(messages, 0, bfanthropic.AnthropicMessage{
+	return slices.Insert(messages, first, bfanthropic.AnthropicMessage{
 		Role:    bfanthropic.AnthropicMessageRoleUser,
 		Content: bfanthropic.AnthropicContent{ContentBlocks: []bfanthropic.AnthropicContentBlock{anthropicText(earlierConversationLine, nil)}},
 	})
 }
 
-func isEmptyAssistantTurn(message bfanthropic.AnthropicMessage) bool {
-	hasContent := func(block bfanthropic.AnthropicContentBlock) bool {
-		return block.Type != bfanthropic.AnthropicContentBlockTypeText || aws.ToString(block.Text) != ""
-	}
-	return message.Role == bfanthropic.AnthropicMessageRoleAssistant && aws.ToString(message.Content.ContentStr) == "" &&
-		!slices.ContainsFunc(message.Content.ContentBlocks, hasContent)
+func isCompaction(block bfanthropic.AnthropicContentBlock) bool {
+	return block.Type == bfanthropic.AnthropicContentBlockTypeCompaction
 }
 
-const earlierConversationLine = "[The earlier conversation is not included here.]"
+func isFailedCompaction(message bfanthropic.AnthropicMessage) bool {
+	blocks := message.Content.ContentBlocks
+	return len(blocks) == 1 && isCompaction(blocks[0]) && aws.ToString(compactionText(&blocks[0]).Text) == ""
+}
 
 // withDocumentsReady puts the texts and images of a document whose source is
 // "content" in its place, with its cache marker on the last of them. A "text"

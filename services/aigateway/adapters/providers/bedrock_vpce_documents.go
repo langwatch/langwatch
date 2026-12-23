@@ -93,47 +93,30 @@ func fileBytes(ctx context.Context, file *bfschemas.ChatInputFile) (data []byte,
 	return data, mediaType, err
 }
 
-// bareFileData reads file data without a data URL. It is base64, or the text
-// itself for a file of a text type or of a type Converse does not know. Such a
-// type with data that can be read both ways is text unless it is surely base64.
+// bareFileData reads file data without a data URL. A binary type is base64. A
+// text type carries the text itself, or padded base64 of a readable text. A
+// file of no known type is base64 too, unless it can only be a text.
 func bareFileData(given string, stated ...string) ([]byte, error) {
-	data, err := decodeBase64(given)
 	format, unknown := converseDocumentFormat(stated...)
 	isText := slices.Contains(plainTextFormats, format)
-	switch {
-	case unknown == nil && !isText:
-		return data, err
-	case err == nil && isSurelyBase64(given, data):
-		return data, nil
-	case isText:
-		return []byte(given), nil
-	case err == nil && !isReadableText(data):
-		return data, nil // a file whose bytes show its type
-	case err == nil || isReadableText([]byte(given)) && strings.ContainsFunc(given, isOutsideBase64):
-		return []byte(given), nil
-	default:
-		return nil, err
+	if isText || unknown != nil {
+		if text, err := base64.StdEncoding.DecodeString(given); err == nil && isReadableText(text) {
+			return text, nil
+		}
 	}
+	if isText || unknown != nil && isOnlyText(given) {
+		return []byte(given), nil
+	}
+	return decodeBase64(given)
 }
 
-// isSurelyBase64 tells base64 from a text of the same letters, such as "OK" or
-// "test". A short one has to decode to readable text and be padded, and a text
-// without any space is never very long.
-func isSurelyBase64(given string, data []byte) bool {
-	const short, long = 16, 100
-	if strings.Contains(strings.TrimSpace(given), " ") {
-		return false
-	}
-	size := len(strings.Join(strings.Fields(given), ""))
-	if size >= long {
-		return true
-	}
-	padded := size%4 == 0 && (size >= short/2 || strings.HasSuffix(strings.TrimSpace(given), "="))
-	return isReadableText(data) && (size >= short || padded)
-}
-
-func isOutsideBase64(r rune) bool {
-	return !strings.ContainsRune("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/-_=\r\n", r)
+// isOnlyText is true for a word, too short for a file, and for what holds
+// other characters than base64.
+func isOnlyText(given string) bool {
+	const word = 32
+	return len(given) < word || strings.ContainsFunc(given, func(r rune) bool {
+		return !strings.ContainsRune("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/-_=\r\n", r)
+	})
 }
 
 func isReadableText(data []byte) bool {
@@ -197,11 +180,20 @@ func converseDocumentFormat(stated ...string) (brtypes.DocumentFormat, error) {
 	return "", fmt.Errorf("unsupported file type %q, send pdf, txt, md, html, csv, doc, docx, xls or xlsx", strings.Join(slices.Compact(named), " "))
 }
 
-// formatOf reads one stated type. Any other text type is sent as plain text.
+// formatOf reads one stated type. Any other text type is sent as plain text,
+// and a variant of a known one, such as a Word template, as that one.
 func formatOf(kind string) (brtypes.DocumentFormat, bool) {
 	kind = strings.TrimPrefix(bareMediaType(kind), ".")
 	if format, ok := converseDocumentFormats[kind]; ok {
 		return format, true
+	}
+	switch {
+	case strings.Contains(kind, "wordprocessingml"):
+		return brtypes.DocumentFormatDocx, true
+	case strings.Contains(kind, "spreadsheetml"):
+		return brtypes.DocumentFormatXlsx, true
+	case strings.Contains(kind, "pdf"):
+		return brtypes.DocumentFormatPdf, true
 	}
 	return brtypes.DocumentFormatTxt, strings.HasPrefix(kind, "text/")
 }

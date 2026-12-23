@@ -525,7 +525,6 @@ func responseFormatJSONSchema(rf *interface{}) (map[string]interface{}, bool) {
 // of their turn, before anything the user says next.
 func mapBedrockMessages(ctx context.Context, in []bfschemas.ChatMessage, model converseModel) ([]brtypes.SystemContentBlock, []brtypes.Message, error) {
 	conversation := &converseConversation{model: model, attached: newAttachments(ctx, model.toolMedia)}
-	conversation.attached.loadLinks(chatParts(in))
 	for _, m := range in {
 		if err := conversation.add(m); err != nil {
 			return nil, nil, err

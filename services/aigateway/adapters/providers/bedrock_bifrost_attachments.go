@@ -27,7 +27,6 @@ func prepareBedrockChat(ctx context.Context, req *bfschemas.BifrostChatRequest, 
 		// Bifrost sends a system message that stands alone as the user's.
 		alone: len(req.Input) == 1 && req.Input[0].Role != bfschemas.ChatMessageRoleAssistant,
 	}
-	chat.attached.loadLinks(chatParts(req.Input))
 	for i := range req.Input {
 		if err := chat.add(req.Input[i]); err != nil {
 			return err
@@ -41,7 +40,7 @@ func prepareBedrockChat(ctx context.Context, req *bfschemas.BifrostChatRequest, 
 func newBifrostAttachments(ctx context.Context, model string, cred domain.Credential) *attachments {
 	resolved := bedrockModelID(model, cred)
 	attached := newAttachments(ctx, bifrostToolMedia(model, resolved))
-	attached.cache = converseModelFor(model, resolved).cache
+	attached.loadsToolImages = true
 	return attached
 }
 
@@ -87,8 +86,7 @@ func (a *attachments) prepareToolMessage(m bfschemas.ChatMessage) (lifted []bfsc
 	call := a.toolCall(toolCallID(m))
 	for i := range m.Content.ContentBlocks {
 		if block := &m.Content.ContentBlocks[i]; !isTextPart(block) {
-			part := call.read(block)
-			*block = part.chatBlock(a.cache.markerOn(part, block.CacheControl))
+			*block = call.read(block).chatBlock(nil)
 		}
 	}
 	for _, part := range call.lifted {
@@ -110,7 +108,7 @@ func (a *attachments) prepareUserMessage(content *bfschemas.ChatMessageContent) 
 		if err != nil {
 			return err
 		}
-		*block = part.chatBlock(a.cache.markerOn(part, block.CacheControl))
+		*block = part.chatBlock(block.CacheControl)
 	}
 	isFile := func(block bfschemas.ChatContentBlock) bool { return block.File != nil }
 	hasText := func(block bfschemas.ChatContentBlock) bool { return aws.ToString(block.Text) != "" }
@@ -147,34 +145,55 @@ func prepareBedrockMessages(bfCtx *bfschemas.BifrostContext, req *bfschemas.Bifr
 	}
 	attached := newBifrostAttachments(bfCtx, req.Model, cred)
 	attached.takes = textOrPDF
-	attached.loadLinks(responsesParts(req.Input))
+	nova := converseModelFor(req.Model, bedrockModelID(req.Model, cred)).cache.textOnly
 	var items []bfschemas.ResponsesMessage
 	var lifted []bfschemas.ResponsesMessageContentBlock
-	flush := func() {
-		if len(lifted) > 0 {
-			items = append(items, bfschemas.ResponsesMessage{
-				Type:    bfschemas.Ptr(bfschemas.ResponsesMessageTypeMessage),
-				Role:    bfschemas.Ptr(bfschemas.ResponsesInputMessageRoleUser),
-				Content: &bfschemas.ResponsesMessageContent{ContentBlocks: lifted},
-			})
-			lifted = nil
-		}
-	}
 	for _, item := range req.Input {
+		if nova {
+			dropAttachmentMarkers(&item)
+		}
 		if item.ResponsesToolMessage != nil && item.Output != nil {
 			lifted = append(lifted, attached.prepareToolOutput(item)...)
-		} else {
-			flush()
-			if err := attached.prepareItem(item); err != nil {
-				return err
-			}
+			items = append(items, item)
+			continue
+		}
+		items, lifted = append(items, liftedItem(lifted)...), nil
+		if err := attached.prepareItem(item); err != nil {
+			return err
 		}
 		items = append(items, item)
 	}
-	flush()
+	items = append(items, liftedItem(lifted)...)
 	textForDocumentItems(items)
 	req.Input = items
 	return nil
+}
+
+func liftedItem(lifted []bfschemas.ResponsesMessageContentBlock) []bfschemas.ResponsesMessage {
+	if len(lifted) == 0 {
+		return nil
+	}
+	return []bfschemas.ResponsesMessage{{
+		Type:    bfschemas.Ptr(bfschemas.ResponsesMessageTypeMessage),
+		Role:    bfschemas.Ptr(bfschemas.ResponsesInputMessageRoleUser),
+		Content: &bfschemas.ResponsesMessageContent{ContentBlocks: lifted},
+	}}
+}
+
+// dropAttachmentMarkers removes the cache markers Nova refuses: those on a tool
+// result, an image or a file.
+func dropAttachmentMarkers(item *bfschemas.ResponsesMessage) {
+	if item.ResponsesToolMessage != nil && item.Output != nil {
+		item.CacheControl = nil
+	}
+	if item.Content == nil {
+		return
+	}
+	for i := range item.Content.ContentBlocks {
+		if block := &item.Content.ContentBlocks[i]; asChatAttachment(block) != nil {
+			block.CacheControl = nil
+		}
+	}
 }
 
 func (a *attachments) prepareToolOutput(item bfschemas.ResponsesMessage) (lifted []bfschemas.ResponsesMessageContentBlock) {
@@ -182,8 +201,7 @@ func (a *attachments) prepareToolOutput(item bfschemas.ResponsesMessage) (lifted
 	blocks := item.Output.ResponsesFunctionToolCallOutputBlocks
 	for i := range blocks {
 		if read := asChatAttachment(&blocks[i]); read != nil {
-			part := call.read(read)
-			blocks[i] = part.responsesBlock(a.cache.markerOn(part, blocks[i].CacheControl))
+			blocks[i] = call.read(read).responsesBlock(nil)
 		}
 	}
 	for _, part := range call.lifted {
@@ -203,7 +221,7 @@ func (a *attachments) prepareItem(item bfschemas.ResponsesMessage) error {
 			if err != nil {
 				return err
 			}
-			*block = part.responsesBlock(a.cache.markerOn(part, block.CacheControl))
+			*block = part.responsesBlock(block.CacheControl)
 		}
 	}
 	return nil
