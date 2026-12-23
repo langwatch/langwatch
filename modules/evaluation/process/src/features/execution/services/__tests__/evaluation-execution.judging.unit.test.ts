@@ -7,6 +7,7 @@ import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EvaluationCostRecord } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import {
+  instantEvalSkipped,
   INSTANT_EVAL_JUDGE_MODEL_ID,
   type InstantEvalJudgeApi,
   type InstantEvalJudgeCall,
@@ -433,6 +434,37 @@ describe("EvaluationExecutionService with a judge on an own decision model", () 
       const error = result.status === "error" ? result.error : "";
       expect(error).toContain("classifier_key_invalid");
       expect(error).toContain("Settings > Model Providers");
+      expect(error).toMatch(/^Inception/);
+    });
+  });
+
+  describe("given a decision model that is rate limited", () => {
+    const rateLimited: Judge = async (input) => {
+      const answer = await judgedTrue(input);
+      if (answer.outcome !== "judged") return answer;
+      return { ...answer, judgement: instantEvalSkipped("classifier_rate_limited") };
+    };
+
+    /** @scenario "A decision model's failure names its provider" */
+    it.each<{ name: string; decisionModel: DecisionModelResolution; starts: RegExp }>([
+      { name: "an own model", decisionModel: OWN, starts: /^Inception: / },
+      { name: "LangWatch's", decisionModel: { kind: "langwatch" }, starts: /^(?!.*Inception)/ },
+    ])("starts with the provider of $name only when it is the project's", async (given) => {
+      const { service } = buildService({
+        judge: rateLimited,
+        decisionModel: given.decisionModel,
+      });
+
+      const result = await service.executeForTrace({
+        projectId: PROJECT_ID,
+        traceId: "trace-1",
+        evaluatorType: "langevals/llm_boolean",
+        settings: BOOLEAN_SETTINGS,
+        mappings: null,
+      });
+
+      expect(result.status).toBe("error");
+      expect(result.status === "error" ? result.error : "").toMatch(given.starts);
     });
   });
 

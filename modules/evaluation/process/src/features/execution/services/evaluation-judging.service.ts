@@ -26,6 +26,7 @@ import {
   decisionExtraQuestionsOf,
   withDecisionAnswers,
 } from "../../../rules/evaluation-decision-questions.rules.ts";
+import { decisionJudgeResultOf } from "../../../rules/evaluation-judge-provider.rules.ts";
 import { instantEvalGuardrailSkipOf } from "../../../rules/instant-eval-guardrail-skip.rules.ts";
 import { instantEvalJudgeInputsOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
 import {
@@ -223,9 +224,8 @@ export class EvaluationJudgingService {
     });
     // A broken own key never falls back to LangWatch's classifier (ADR-182 decision 9).
     if (resolved.kind === "own_unavailable") {
-      return {
-        result: instantEvalSkipResultOf(instantEvalUnavailableDecisionModelSkipOf(resolved)),
-      };
+      const result = instantEvalSkipResultOf(instantEvalUnavailableDecisionModelSkipOf(resolved));
+      return { result: decisionJudgeResultOf({ resolved, result }) };
     }
     // An organization LangWatch keeps on its own models never reaches the hosted judge.
     if (
@@ -272,7 +272,8 @@ export class EvaluationJudgingService {
     }
     await this.keepMissed({ recall, answer });
     const { judgement, priceUsd } = answer;
-    return { result: instantEvalJudgeResult({ judge, judgement, priceUsd }), judgement };
+    const result = instantEvalJudgeResult({ judge, judgement, priceUsd });
+    return { result: decisionJudgeResultOf({ resolved, result }), judgement };
   }
 
   /** A call answered unrouted is never kept under the routed key (ADR-189). */

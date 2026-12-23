@@ -303,7 +303,7 @@ export function plainErrorLineOf(details: string | null | undefined): string {
 
 /** What a text naming its provider goes on with: a cause's hint, or the judge's own line. */
 const NAMED_PROVIDER = new RegExp(
-  `^([^:\\n]{2,40}: )(?:${[...CAUSE_RULES.map(({ hint }) => escapedForPattern(hint)), "The judge model "].join("|")})`,
+  `^([^:\\n]{2,40}: )(?:${[...CAUSE_RULES.map(({ hint }) => escapedForPattern(hint)), "The judge model ", "Instant Evals could not judge "].join("|")})`,
 );
 
 /** An evaluator's error text with the model provider that caused it named first, "" names none. */
@@ -422,14 +422,18 @@ export function evaluatorErrorTextOf(
   known: KnownCause = {},
 ): string {
   const { cause, hint: plainHint, message } = evaluatorFailureOf(details, known);
-  const hint = `${NAMED_PROVIDER.exec(message)?.[1] ?? ""}${plainHint}`;
+  const provider = NAMED_PROVIDER.exec(message)?.[1] ?? "";
+  const hint = `${provider}${plainHint}`;
   const reference = REFERENCE_SUFFIX.exec(details?.trim() ?? "")?.[0];
   if (cause !== "evaluator_error") {
     const refusal =
       cause === "evaluator_no_verdict" ? SCHEMA_REFUSAL.exec(details ?? "")?.[0] : undefined;
     return [hint, refusal, reference].filter(Boolean).join(" ");
   }
-  const line = plainErrorLineOf(details);
+  // The provider's name comes on top of the length a line may have, so it never cuts the end.
+  const line = provider
+    ? `${provider}${plainErrorLineOf(message.slice(provider.length))}`
+    : plainErrorLineOf(details);
   if (known.cause) return line || FALLBACK_HINT;
   // The extracted line can name a cause the raw text hid (an escaped newline inside JSON).
   const lineFailure = evaluatorFailureOf(line);
