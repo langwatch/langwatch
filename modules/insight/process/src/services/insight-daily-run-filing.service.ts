@@ -92,8 +92,11 @@ export class InsightDailyRunFilingService {
       source: run.source,
       board: runFindingPointer({ board: run.board, name: run.boardName, widget }),
       filedVia: "run",
+      // A daily run is one person's schedule, so its findings are theirs (ADR-006, decision 2).
+      audience: "person",
       ownerUserId: userId,
       filedByUserId: null,
+      turnSource: null,
     });
   }
 
