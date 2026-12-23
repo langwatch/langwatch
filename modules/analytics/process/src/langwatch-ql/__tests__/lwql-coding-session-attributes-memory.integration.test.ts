@@ -16,11 +16,11 @@ import { lwqlLogComment } from "../../rules/langwatch-ql-tenant-capability.rules
 import { LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
 import { LangWatchQLCapabilityService } from "../../services/langwatch-ql-capability.service.ts";
 import { LangWatchQLFlooredReadService } from "../../services/langwatch-ql-floored-read.service.ts";
-import { mib, readQueryLogRun, type Run } from "./attribution-widgets-measurement.ts";
 import {
   type LangWatchQLClickHouseHarness,
   startLangWatchQLClickHouse,
 } from "./lwql-clickhouse-harness.ts";
+import { mib, readQueryLogRun, type Run } from "./stock-widgets-measurement.ts";
 
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
 const capabilities = LangWatchQLCapabilityService.create();
