@@ -30,6 +30,7 @@ import {
   batchItemIsSystemCreated,
   batchRunsQueryEngine,
   batchRunsTopicClustering,
+  batchRunsWithoutEditor,
   BATCH_COUNT_LIMIT,
   BATCH_KEYS_PER_PASS,
   BATCH_MAX_ITEMS,
@@ -132,8 +133,7 @@ export class EvaluationBatchRunService {
     monitorId: string;
   }): Promise<void> {
     const batch = await this.runnableMonitor({ projectId, monitorId });
-    if (!batch) return;
-    if (!(await this.deps.flag.isOnStrictly(projectId))) return;
+    if (!batch || !(await this.runsNow({ projectId, batch }))) return;
     const nowMs = this.now();
     await this.deps.windows.failStale({
       monitorIds: [monitorId],
@@ -200,6 +200,18 @@ export class EvaluationBatchRunService {
     if (await this.deps.windows.claim(claim)) return true;
     if (window.owed !== true) return false;
     return this.deps.windows.reclaimCrashed({ ...claim, error: BATCH_STALE_REASON });
+  }
+
+  /** The editor flag decides, except for a batch that needs none (topic clustering). */
+  private async runsNow({
+    projectId,
+    batch,
+  }: {
+    projectId: string;
+    batch: BatchMonitor;
+  }): Promise<boolean> {
+    if (batchRunsWithoutEditor(batch.monitor)) return true;
+    return this.deps.flag.isOnStrictly(projectId);
   }
 
   /** The monitor, when it still runs at batch level with a query and a readable schedule. */

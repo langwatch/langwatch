@@ -54,6 +54,17 @@ export const BATCH_SKIP = {
   moved: "The online evaluation no longer runs at batch level",
 } as const;
 
+/**
+ * Whether a batch evaluation runs whatever release_online_evaluations_editor says: topic
+ * clustering, which a moved project's topics come from in place of the daily clustering. Pausing
+ * it brings the daily clustering back; turning the flag off does not (ADR-266).
+ */
+export function batchRunsWithoutEditor(
+  monitor: Readonly<{ level?: string | null; checkType?: string | null }>,
+): boolean {
+  return monitor.level === "batch" && monitor.checkType === TOPIC_CLUSTERING_EVALUATOR_TYPE;
+}
+
 /** One window of a schedule, in epoch milliseconds, half-open: `[startMs, endMs)`. */
 /** A window; `owed` when it covers time from the first window start no recorded window covers. */
 export type BatchWindow = Readonly<{ startMs: number; endMs: number; owed?: true }>;

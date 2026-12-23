@@ -110,6 +110,9 @@ export type MonitorSchedule = z.infer<typeof monitorScheduleSchema>;
 export type MonitorBatchSchedule = Readonly<{
   id: string;
   projectId: string;
+  /** Always batch; read with the check type to tell a run that needs no editor flag. */
+  level?: "batch";
+  checkType?: string;
   schedule: MonitorSchedule;
   /** Where its first window starts, when set at creation (ADR-266). */
   batchStartsAtMs?: number | null;

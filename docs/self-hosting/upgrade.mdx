@@ -353,7 +353,7 @@ While the older version runs, do not change the "Only when" conditions of an eva
 
 For evaluations saved with their own query before this upgrade, the `monitor:move-to-queries` step does the same when they have no "Only when" conditions. Before you roll back, check in **Ops > Upgrades > Organizations** that it has finished. It starts only once no older version is running, so it can begin an hour or more after the upgrade.
 
-An evaluation from before this upgrade with both its own query and "Only when" conditions is left as it is. With the flag off it runs on those conditions alone and ignores its query. Disable it before you roll back if it must not run that way.
+An evaluation from before this upgrade with both its own query and "Only when" conditions is left as it is. With the flag off, this version skips every trace for it, but an older version runs it on those conditions alone and ignores its query. Disable it before you roll back if it must not run that way.
 
 Evaluators the upgrade moves onto LangWatch engines keep their type and settings, so the older version runs them as before. Their deploy labels stay on the moved version.
 

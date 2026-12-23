@@ -199,7 +199,9 @@ export class PrismaMonitorRepository
       for (const { schedule, batchStartsAt, ...row } of rows) {
         const parsed = monitorScheduleSchema.safeParse(schedule);
         const batchStartsAtMs = batchStartsAt?.getTime() ?? null;
-        if (parsed.success) listed.push({ ...row, schedule: parsed.data, batchStartsAtMs });
+        if (parsed.success) {
+          listed.push({ ...row, level: "batch", schedule: parsed.data, batchStartsAtMs });
+        }
       }
       const last = rows.at(-1);
       if (!last || rows.length < input.limit) break;
@@ -210,9 +212,15 @@ export class PrismaMonitorRepository
 
   #batchScheduleRows(input: { afterId: string; limit: number }) {
     return this.database.$queryRaw<
-      { id: string; projectId: string; schedule: unknown; batchStartsAt: Date | null }[]
+      {
+        id: string;
+        projectId: string;
+        checkType: string;
+        schedule: unknown;
+        batchStartsAt: Date | null;
+      }[]
     >`
-      SELECT "id", "projectId", "schedule", "batchStartsAt"
+      SELECT "id", "projectId", "checkType", "schedule", "batchStartsAt"
       FROM "Monitor"
       WHERE "level" = 'batch'
         AND "enabled" = true

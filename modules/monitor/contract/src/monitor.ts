@@ -154,6 +154,8 @@ const monitorSchemaDefinition = z
     systemCreated: z.boolean().optional(),
     /** Where a batch-level evaluation's first window starts; the clock catches up from it. */
     batchStartsAt: z.date().nullish(),
+    /** Read while the editor flag is off: its query is what it judges, so it judges nothing. */
+    waitsForEditor: z.boolean().optional(),
     /**
      * Whether a query match still answers to the preconditions (ADR-274): set by the move and by a
      * write that names them. Unset, a match decides alone (ADR-239). Never written by a caller.

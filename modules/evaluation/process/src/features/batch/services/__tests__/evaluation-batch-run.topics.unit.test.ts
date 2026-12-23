@@ -52,6 +52,7 @@ describe("a topic clustering window", () => {
   let confirmed: boolean;
   let costRows: { idempotencyKey: string; amount: number; capDay?: string | undefined }[];
   let ledgerFailures: number;
+  let editorOn: boolean;
 
   function run() {
     const analytics = createApiFixture<AnalyticsApi>({
@@ -107,7 +108,7 @@ describe("a topic clustering window", () => {
     };
     return EvaluationBatchRunService.create({
       windows,
-      flag: { isOnStrictly: async () => true },
+      flag: { isOnStrictly: async () => editorOn },
       monitors: createApiFixture<MonitorApi>({ findById: async () => monitor }),
       analytics,
       dailyCap: {
@@ -166,6 +167,19 @@ describe("a topic clustering window", () => {
     confirmed = true;
     costRows = [];
     ledgerFailures = 0;
+    editorOn = true;
+  });
+
+  /** @scenario "A topic clustering batch evaluation runs whatever the editor flag says" */
+  it("runs its window, held against its daily cap, with the editor flag off", async () => {
+    editorOn = false;
+
+    await run();
+
+    expect(topics.calls).toHaveLength(1);
+    expect(holds).toBe(1);
+    expect(sent).toHaveLength(300);
+    expect(await recorded()).toEqual([expect.objectContaining({ status: "judged", sent: 300 })]);
   });
 
   /** @scenario "A topic window groups its items once and sends each item with its topic" */

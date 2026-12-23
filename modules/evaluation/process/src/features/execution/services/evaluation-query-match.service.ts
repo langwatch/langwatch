@@ -3,6 +3,7 @@ import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contrac
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   monitorRunsAfterOf,
+  queryRunsAsPreconditions,
   readsConversationsView,
   runsAtConversationLevel,
   type MonitorWithEvaluator,
@@ -70,6 +71,25 @@ type EvaluationQueryMatchDeps = Readonly<{
 
 const PRECONDITIONS: EvaluationQueryMatch = { kind: "preconditions" };
 
+/** The preconditions are not what the query says, unless the upgrade wrote it from them. */
+function withoutEditor(monitor: MonitorWithEvaluator): EvaluationQueryMatch {
+  if (queryRunsAsPreconditions(monitor)) return PRECONDITIONS;
+  return { kind: "unmatched", reason: QUERY_MATCH_SKIP.editorOff };
+}
+
+/** Without the editor an arrival judges nothing; the thread command follows withoutEditor. */
+function conversationWithoutEditor({
+  data,
+  monitor,
+}: {
+  data: ExecuteEvaluationCommandData;
+  monitor: MonitorWithEvaluator;
+}): EvaluationQueryMatch {
+  return data.conversation
+    ? { kind: "unmatched", reason: CONVERSATION_SKIP.arrivalWithoutEditor }
+    : withoutEditor(monitor);
+}
+
 /** One command's read of the micro-batch flag: asked at most once, then the same answer. */
 export type MicrobatchFlagRead = Readonly<{ isOn: () => Promise<boolean> }>;
 
@@ -117,8 +137,9 @@ export class EvaluationQueryMatchService {
       return { kind: "unmatched", reason: CONVERSATION_SKIP.arrivalMoved };
     }
     if (runsQueryEngine(monitor)) return this.decideDeterministic({ data, monitor, flag });
-    if (!monitor.query || !monitor.matchPlan || monitor.level !== "trace") return PRECONDITIONS;
-    if (!(await this.editorFlag.isOn(data.tenantId))) return PRECONDITIONS;
+    if (!monitor.query) return PRECONDITIONS;
+    if (!(await this.editorFlag.isOn(data.tenantId))) return withoutEditor(monitor);
+    if (!monitor.matchPlan || monitor.level !== "trace") return PRECONDITIONS;
     const plan = arrivingTracePlan(monitor.matchPlan);
     if (plan.kind === "streaming") return this.matchSettledTrace({ data, plan });
     if (runsOnMicrobatch(monitor) && (await flag.isOn())) {
@@ -155,8 +176,8 @@ export class EvaluationQueryMatchService {
 
   /**
    * A conversation-level monitor with a query: its quiet end and its arrivals queue for the
-   * micro-batch, which checks the end and the query. Without the flag the thread path runs as
-   * before, and a check sent beside the thread command is dropped. ADR-260.
+   * micro-batch, which checks the end and the query. Without the flag only a query the upgrade
+   * moved runs, on the thread path; any other judges nothing. ADR-260.
    */
   private async decideConversation({
     data,
@@ -167,7 +188,10 @@ export class EvaluationQueryMatchService {
     monitor: MonitorWithEvaluator;
     flag: MicrobatchFlagRead;
   }): Promise<EvaluationQueryMatch> {
-    if (!(await flag.isOn()) || !this.deps.microbatch) {
+    if (!(await this.conversationEditorOn({ data, flag }))) {
+      return conversationWithoutEditor({ data, monitor });
+    }
+    if (!this.deps.microbatch) {
       return data.conversation
         ? { kind: "unmatched", reason: CONVERSATION_SKIP.arrivalWithoutEditor }
         : PRECONDITIONS;
@@ -241,7 +265,10 @@ export class EvaluationQueryMatchService {
     return (await this.deps.conversationMarks?.claim({ ...data, threadId })) ?? true;
   }
 
-  /** Whether the thread command a quiet end came from would now run the thread path itself. */
+  /**
+   * Whether the thread command a quiet end came from would now run the thread path itself, by the
+   * same rule decideConversation applies, so the end is judged once or not at all.
+   */
   private async takesThreadPath({
     data,
     monitor,
@@ -252,7 +279,22 @@ export class EvaluationQueryMatchService {
     flag: MicrobatchFlagRead;
   }): Promise<boolean> {
     if (monitor.level !== "thread" || !isQuietEnd(data)) return false;
-    return !monitor.query || !this.deps.microbatch || !(await flag.isOn());
+    if (!monitor.query) return true;
+    if (!(await this.conversationEditorOn({ data, flag }))) {
+      return queryRunsAsPreconditions(monitor);
+    }
+    return !this.deps.microbatch;
+  }
+
+  /** The flag a conversation-level query runs behind: the micro-batch flag when it is wired. */
+  private async conversationEditorOn({
+    data,
+    flag,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    flag: MicrobatchFlagRead;
+  }): Promise<boolean> {
+    return this.deps.microbatch ? flag.isOn() : this.editorFlag.isOn(data.tenantId);
   }
 
   /** Whether this run takes the conversation path, so sampling keys on the conversation. */
@@ -271,7 +313,6 @@ export class EvaluationQueryMatchService {
     return (microbatchFlag ?? this.microbatchFlagFor({ projectId: data.tenantId })).isOn();
   }
 
-  /** A flag read for one command, so its sampling and its routing see the same answer. */
   /**
    * A run the micro-batch queued carries no input or output; when its preconditions read them,
    * they come from the trace summary, as the settle trigger reads them for a direct run.
@@ -297,6 +338,7 @@ export class EvaluationQueryMatchService {
     };
   }
 
+  /** A flag read for one command, so its sampling and its routing see the same answer. */
   microbatchFlagFor({ projectId }: { projectId: string }): MicrobatchFlagRead {
     let answer: Promise<boolean> | undefined;
     return {
@@ -341,7 +383,9 @@ export class EvaluationQueryMatchService {
   }): Promise<EvaluationQueryMatch> {
     const { microbatch } = data;
     const runs =
-      monitor.level === "batch" && !!monitor.query && (await this.editorFlag.isOn(data.tenantId));
+      monitor.level === "batch" &&
+      !!monitor.query &&
+      (await this.editorFlag.runsFor({ projectId: data.tenantId, monitor }));
     if (!microbatch || !runs) return { kind: "unmatched", reason: BATCH_SKIP.moved };
     if (microbatch.isOversized) return { kind: "skipped", reason: MICROBATCH_SKIP.oversized };
     const variables = microbatch.variables ?? (runsQueryEngine(judgedBy) ? {} : null);

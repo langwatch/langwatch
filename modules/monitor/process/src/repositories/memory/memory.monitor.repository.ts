@@ -114,11 +114,13 @@ export class MemoryMonitorRepository implements MonitorRepository {
       .flatMap((row) => {
         const schedule = monitorScheduleSchema.safeParse(row.schedule);
         if (!schedule.success) return [];
-        const { id, projectId } = row;
+        const { id, projectId, checkType } = row;
         return [
           {
             id,
             projectId,
+            level: "batch" as const,
+            checkType,
             schedule: schedule.data,
             batchStartsAtMs: row.batchStartsAt?.getTime() ?? null,
           },

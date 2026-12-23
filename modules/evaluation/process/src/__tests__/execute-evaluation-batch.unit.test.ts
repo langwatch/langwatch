@@ -5,6 +5,7 @@
  * @see modules/evaluation/specs/online-evaluation-batch-level.feature
  */
 import { isEvaluationReportedEvent } from "@langwatch/evaluation-contract";
+import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -163,5 +164,27 @@ describe("a batch item of an online evaluation", () => {
     const { deps } = await prepare({ monitor: batchMonitor(), harness, overrides: ITEM });
 
     expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A topic clustering batch evaluation runs whatever the editor flag says" */
+  it("records a topic clustering item with its topic while the editor flag is off", async () => {
+    const harness = matchHarness({ withMicrobatch: true, flag: false });
+    const monitor = { ...batchMonitor(), checkType: TOPIC_CLUSTERING_EVALUATOR_TYPE };
+
+    const { events } = await prepare({
+      monitor,
+      harness,
+      overrides: {
+        batch: { ...WINDOW, topic: { kind: "topic", name: "Refund requests", costUsd: 0.001 } },
+        microbatch: { variables: { input: "where is my refund?" } },
+      },
+    });
+
+    const reported = events.filter(isEvaluationReportedEvent);
+    expect(reported).toEqual([
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "processed", label: "Refund requests" }),
+      }),
+    ]);
   });
 });

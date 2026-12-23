@@ -4,6 +4,7 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
+import { batchRunsWithoutEditor } from "../../../rules/evaluation-batch.rules.ts";
 import type { JudgeTokens } from "../../../rules/evaluation-judge-tokens.rules.ts";
 import { onlineEvaluationResultColumns } from "../../../rules/evaluation-result-columns.rules.ts";
 import { ONLINE_EVALUATIONS_EDITOR_FLAG } from "./evaluation-editor-flag.service.ts";
@@ -44,9 +45,14 @@ export class EvaluationResultColumnsService {
     reason?: string | undefined;
     /** The input tokens an LLM judge call sent and the ones its cache served (ADR-249). */
     judgeTokens?: JudgeTokens | undefined;
+    /** The run's monitor; a batch that needs no editor flag records its columns regardless. */
+    monitor?: Readonly<{ level?: string | null; checkType?: string | null }> | undefined;
   }): Promise<EvaluationResultColumns> {
-    if (!(await this.isRecording(input.projectId))) return {};
-    return onlineEvaluationResultColumns(input);
+    const { monitor, ...run } = input;
+    const records =
+      (monitor && batchRunsWithoutEditor(monitor)) || (await this.isRecording(run.projectId));
+    if (!records) return {};
+    return onlineEvaluationResultColumns(run);
   }
 
   private async isRecording(projectId: string): Promise<boolean> {

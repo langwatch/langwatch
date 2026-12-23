@@ -128,9 +128,9 @@ every row the move writes, and so does this release with the editor flag turned 
 
    A write that leaves a monitor with a query other than the move's mapping of its own
    preconditions also stores `traces.error is query_only` among them (`QUERY_ONLY_PRECONDITION`).
-   `traces.error` reads only `true` or `false` on every release from 3.18.1, so the old path, on an
-   older release or on this one with the flag off, judges nothing for that monitor instead of every
-   trace its empty preconditions would pass. A query match drops it before the preconditions are
+   `traces.error` reads only `true` or `false` on every release from 3.18.1, so the old path on an
+   older release judges nothing for that monitor instead of every trace its empty preconditions
+   would pass. This release skips it before the preconditions while the flag is off (decision 9). A query match drops it before the preconditions are
    checked, and each write stores it again or drops it with the query. The editor, REST, the CLI
    and the LangWatchQL `monitors` view leave it out; the staff function that reports an online
    evaluation's configuration names its field and rule. The mark can go in the first release that
@@ -140,13 +140,14 @@ every row the move writes, and so does this release with the editor flag turned 
    still held it would judge nothing for them.
    The move gives the same mark to rows the editor saved before this write rule, with their own
    query and empty preconditions, and reports each as `query_only_marked`. A row from before the
-   rule with its own query and stored preconditions keeps them, and with the flag off runs on
-   those alone.
+   rule with its own query and stored preconditions keeps them: an older release runs on those
+   alone, and this one judges nothing for it while the flag is off (decision 9).
 
    With the editor flag off, a moved conversation-level monitor takes the thread path, sampled by
    trace id, exactly as before. A quiet end the micro-batch matched before the flag turned off (or
    the query was cleared) was the thread command, so it goes back to the thread path and is judged
    on its preconditions; an end the end attribute marked is dropped, as its thread command still runs.
+   With the flag off, a matched end of a query the editor wrote is dropped (decision 9).
    A quiet end already queued when its owner clears the query is removed with the monitor's queue.
    One already queued when the flag turns off stays until the queue expires (24 hours after its
    last write) and is judged if the flag returns first. When the full queue refuses a quiet end,
@@ -187,8 +188,8 @@ every row the move writes, and so does this release with the editor flag turned 
      Cloud organizations without the flag are held instead: no evaluator moves and no query is
      written for them.
 
-9. **The flag-off rule.** langwatch/langwatch#10865 makes a monitor with a query judge nothing
-   while the editor flag is off. A moved monitor is the exception, decided by the monitor
+9. **The flag-off rule.** A monitor with a query judges nothing while the editor flag is off, and
+   the list marks it "Needs the new editor" (ADR-239 decision 7). A moved monitor is the exception, decided by the monitor
    contract's `queryRunsAsPreconditions`: the stored query and end rule equal `movedQueryOf` of
    the monitor's own level, execution mode, preconditions and idle timeout, and no daily cap or
    schedule is set. Such a monitor runs on its preconditions while the flag is off and is never

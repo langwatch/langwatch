@@ -64,11 +64,19 @@ Feature: A conversation-level online evaluation is judged once per end
     Then it is dropped with no run
 
   @unit
-  Scenario: Without the flag a marked arrival is dropped and the thread path runs as before
+  Scenario: Without the flag a moved conversation keeps its thread command
+    Given release_online_evaluations_editor is off for the project
+    And a monitor whose query and end rule the upgrade moved from its idle timeout
+    When the conversation's delayed thread command runs after its quiet minutes
+    Then it is judged on the thread path when its stored preconditions are met
+    And the command is dropped once the query, or the idle timeout alone, was changed
+
+  @unit
+  Scenario: Without the flag a marked arrival and the thread command are both dropped
     Given release_online_evaluations_editor is off
-    When a marked arrival command is prepared
-    Then it is dropped with no run
-    And the delayed thread command is judged on its preconditions as before
+    When a marked arrival command and the delayed thread command are prepared
+    Then both are dropped with no run and no trace read
+    And the thread command is not judged on the empty preconditions the editor saved
 
   @unit
   Scenario: A conversation is sampled by its id, the same for every trace
@@ -77,10 +85,10 @@ Feature: A conversation-level online evaluation is judged once per end
     Then both are in the sample, or both are out of it
 
   @unit
-  Scenario: Without the flag a conversation-level monitor samples each trace as before
+  Scenario: Without the flag a conversation-level monitor with a query judges no conversation
     Given release_online_evaluations_editor is off and the evaluation samples 50%
     When traces of the same conversation settle
-    Then each trace is sampled by its own id, as the thread path did
+    Then none of them is read or judged, sampled or not
 
   @unit
   Scenario: One command reads the flag once, for its sample and its route
@@ -155,12 +163,18 @@ Feature: A conversation-level online evaluation is judged once per end
 
   @unit
   Scenario: A matched quiet end goes back to the thread path when the flag turned off
-    Given the micro-batch matched a conversation end
+    Given the micro-batch matched a conversation end of a monitor whose query the upgrade moved from its idle timeout
     And release_online_evaluations_editor turned off before the end ran
     When the end came from the quiet minutes
     Then it is judged on the thread path, on its stored preconditions, as the thread command was
     And it is dropped as already judged when another command already judged the same end
-    And an end the trace's end attribute marked is dropped, since the thread command still runs
+
+  @unit
+  Scenario: A matched end of a query the editor wrote is dropped when the flag turned off
+    Given the micro-batch matched a conversation end of a monitor whose query the editor wrote
+    And release_online_evaluations_editor turned off before the end ran
+    When the end came from the quiet minutes or from the trace's end attribute
+    Then it is dropped, since without the flag that query judges nothing on any path
 
   @unit
   Scenario: A redelivered matched end is still judged

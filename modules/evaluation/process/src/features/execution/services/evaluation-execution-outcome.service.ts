@@ -212,6 +212,7 @@ export class EvaluationExecutionOutcomeService {
     const columns = await this.deps.resultColumns?.forOnlineRun({
       projectId: data.tenantId,
       evaluatorType: prepared.evaluatorType,
+      monitor: prepared.monitor,
       engine: prepared.engine,
       threadId: data.threadId ?? result.evaluationThreadId,
       judged: result.status === "processed",
@@ -353,6 +354,7 @@ export class EvaluationExecutionOutcomeService {
     const columns = await this.deps.resultColumns?.forOnlineRun({
       projectId: data.tenantId,
       evaluatorType: prepared.evaluatorType,
+      monitor: prepared.monitor,
       engine: prepared.engine,
       threadId: data.threadId,
       judged: false,

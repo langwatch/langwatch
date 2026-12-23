@@ -33,7 +33,7 @@ type EvaluationDailyCapDeps = Readonly<{
   spend: EvaluationDailySpendRepository;
   costs: Pick<EvaluationCostRepository, "findMonitorSpend">;
   lifecycle: Pick<EvaluationLifecycleService, "onlineEvaluationCapped">;
-  editorFlag: Pick<EvaluationEditorFlagService, "isOn">;
+  editorFlag: Pick<EvaluationEditorFlagService, "runsFor">;
   logger?: Logger;
 }>;
 
@@ -78,7 +78,8 @@ export class EvaluationDailyCapService {
     spendId,
   }: {
     data: ExecuteEvaluationCommandData;
-    monitor: Pick<MonitorWithEvaluator, "id" | "dailyCapUsd" | "updatedAt">;
+    monitor: Pick<MonitorWithEvaluator, "id" | "dailyCapUsd" | "updatedAt"> &
+      Partial<Pick<MonitorWithEvaluator, "level" | "checkType">>;
     spendId: string;
   }): Promise<DailyCapHold> {
     const now = nowEpochMs();
@@ -86,7 +87,9 @@ export class EvaluationDailyCapService {
     const uncapped: DailyCapHold = { kind: "uncapped", day: day.day };
     const capUsd = monitor.dailyCapUsd;
     if (capUsd === null || capUsd === undefined || data.isGuardrail) return uncapped;
-    if (!(await this.deps.editorFlag.isOn(data.tenantId))) return uncapped;
+    if (!(await this.deps.editorFlag.runsFor({ projectId: data.tenantId, monitor }))) {
+      return uncapped;
+    }
 
     const key = { projectId: data.tenantId, monitorId: monitor.id, day: day.day };
     const holdId = data.evaluationId;
