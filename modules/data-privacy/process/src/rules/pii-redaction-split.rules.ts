@@ -418,15 +418,17 @@ export function clearWholeText({
   spared: boolean;
 }): ClearedText {
   const repaired = unfoldedWithoutPronouns({ text, answer });
-  if (repaired && repaired.findings.length === 0) return { text: null, findings: 0 };
+  if (repaired.repaired && repaired.findings.length === 0) return { text: null, findings: 0 };
   const clearing = clearingOfAnswer({
     input: text,
-    rawResponse: repaired
+    rawResponse: repaired.repaired
       ? { results: repaired.findings, anonymized: repaired.anonymized }
       : { results: answer.findings, anonymized: answer.anonymized },
     spareNamesAndPlaces: spared,
   });
-  const parsed = presidioFindingsSchema.safeParse(repaired ? repaired.findings : answer.findings);
+  const parsed = presidioFindingsSchema.safeParse(
+    repaired.repaired ? repaired.findings : answer.findings,
+  );
   const found = parsed.success ? parsed.data : [];
   return {
     text: clearing.kind === "redacted" ? clearing.text : null,
@@ -437,18 +439,27 @@ export function clearWholeText({
 /** The JSON string escapes the model unfolds before it reads a text. */
 function unfoldedEscapes(text: string): string {
   const simple: Record<string, string> = {
-    n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", '"': '"', "\\": "\\", "/": "/",
+    n: "\n",
+    t: "\t",
+    r: "\r",
+    b: "\b",
+    f: "\f",
+    '"': '"',
+    "\\": "\\",
+    "/": "/",
   };
   return text.replace(/\\(?:u([0-9a-fA-F]{4})|(["\\/bfnrt]))/g, (_match, hex, char) =>
     hex ? String.fromCharCode(Number.parseInt(hex, 16)) : (simple[char] ?? char),
   );
 }
 
+type UnfoldedAnswer =
+  | Readonly<{ repaired: false }>
+  | Readonly<{ repaired: true; findings: PresidioFinding[]; anonymized: string }>;
+
 /**
- * For a text with escapes, which the model unfolds and so answers in offsets we cannot place on
- * the raw text: its findings less any first-person pronoun, and the masked text rebuilt from
- * them. Null when the findings do not rebuild the model's mask on the unfolded text, or no
- * pronoun was among them: the model's own mask is then kept as it is.
+ * For a text with escapes the model unfolds, its findings less any pronoun, and the masked text
+ * rebuilt from them. Not repaired when they do not rebuild the model's mask.
  */
 function unfoldedWithoutPronouns({
   text,
@@ -456,10 +467,11 @@ function unfoldedWithoutPronouns({
 }: {
   text: string;
   answer: Readonly<{ findings: unknown; anonymized: unknown }>;
-}): { findings: PresidioFinding[]; anonymized: string } | null {
-  if (!text.includes("\\") || typeof answer.anonymized !== "string") return null;
+}): UnfoldedAnswer {
   const parsed = presidioFindingsSchema.safeParse(answer.findings);
-  if (!parsed.success) return null;
+  if (!text.includes("\\") || typeof answer.anonymized !== "string" || !parsed.success) {
+    return { repaired: false };
+  }
   const unfolded = unfoldedEscapes(text);
   for (const candidate of [unfolded, unfolded.trim()]) {
     const rebuilt = rebuiltModelMask({ text: candidate, findings: parsed.data });
@@ -470,8 +482,9 @@ function unfoldedWithoutPronouns({
         finding.entity_type !== "PERSON" ||
         !isPronounName(candidate.slice(finding.start, finding.end)),
     );
-    if (kept.length === rebuilt.findings.length) return null;
+    if (kept.length === rebuilt.findings.length) return { repaired: false };
     return {
+      repaired: true,
       findings: kept.map((finding) => ({
         ...finding,
         start: toCodePoint(finding.start),
@@ -480,7 +493,7 @@ function unfoldedWithoutPronouns({
       anonymized: masked({ text: candidate, findings: kept, marker: (entity) => `<${entity}>` }),
     };
   }
-  return null;
+  return { repaired: false };
 }
 
 export function withoutNamesAndPlaces(findings: readonly PresidioFinding[]): PresidioFinding[] {
@@ -559,9 +572,10 @@ export function singleEvaluationOf({
       text,
       findings: [...(isAdded ? mergedPerEntity(placed) : placed), ...found.unplaced],
     }),
-    anonymized: isAdded || isFiltered
-      ? masked({ text, findings: placed, marker: (entity) => `<${entity}>` })
-      : modelMasked,
+    anonymized:
+      isAdded || isFiltered
+        ? masked({ text, findings: placed, marker: (entity) => `<${entity}>` })
+        : modelMasked,
   };
 }
 
