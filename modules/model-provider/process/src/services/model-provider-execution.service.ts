@@ -1,4 +1,6 @@
 import {
+  apiKeyHeaderValue,
+  headersToSend,
   DEFAULT_AZURE_API_VERSION,
   expandLatestAlias,
   isCodexModel,
@@ -257,6 +259,7 @@ export class ModelProviderExecutionService {
 
     const gatewayBaseUrl = this.executionValue(provider, "AZURE_API_GATEWAY_BASE_URL");
     if (gatewayBaseUrl) {
+      this.keepOnlyStoredKeyForStoredGateway(parameters, provider);
       parameters.api_base = gatewayBaseUrl;
       parameters.use_azure_gateway = "true";
       parameters.api_version =
@@ -280,9 +283,26 @@ export class ModelProviderExecutionService {
     }
 
     if (provider.extraHeaders.length > 0) {
-      parameters.extra_headers = JSON.stringify(
-        Object.fromEntries(provider.extraHeaders.map(({ key, value }) => [key, value])),
-      );
+      parameters.extra_headers = JSON.stringify(headersToSend(provider.extraHeaders));
+    }
+  }
+
+  /** A gateway URL the row saved is sent the key the row saved (or its `api-key` header), only. */
+  private keepOnlyStoredKeyForStoredGateway(
+    parameters: ModelProviderExecutionParameters,
+    provider: ModelProvider | ModelProviderExecution,
+  ): void {
+    if (!this.storedExecutionValue(provider, "AZURE_API_GATEWAY_BASE_URL")) {
+      return;
+    }
+
+    const storedKey =
+      this.storedExecutionValue(provider, "AZURE_OPENAI_API_KEY") ||
+      apiKeyHeaderValue(provider.extraHeaders);
+    if (storedKey) {
+      parameters.api_key = storedKey;
+    } else {
+      delete parameters.api_key;
     }
   }
 

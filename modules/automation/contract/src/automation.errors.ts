@@ -1002,3 +1002,17 @@ export class BatchAlertFlagUnreadableError extends Error {
     this.name = "BatchAlertFlagUnreadableError";
   }
 }
+
+/** A run asked for on a report that waits for its personal project's owner (ADR-272). */
+export class ReportHeldForOwnerError extends HandledError {
+  declare readonly code: "report_held_for_owner";
+
+  constructor() {
+    super(
+      "report_held_for_owner",
+      "This report is held, so nothing was sent. It goes out again once the project's owner saves it.",
+      { httpStatus: 409, fault: "customer" },
+    );
+    this.name = "ReportHeldForOwnerError";
+  }
+}

@@ -21,6 +21,7 @@ import {
   lastRunWords,
   lostRunWords,
   OFF_REASON_WORDS,
+  requestedRunEndWords,
   requestedRunOf,
   RUN_HOURS,
   RUN_MAXIMUMS,
@@ -241,6 +242,25 @@ describe("given a board that is on", () => {
     it("says why a run recorded with the retired template_board reason did not run", () => {
       expect(words({ outcome: "skipped", reason: "template_board" })).toBe(
         "Did not run 12:34 · Langy could not read From LangWatch boards then",
+      );
+    });
+  });
+
+  describe("when a run filed what it found wrong with the board, then failed or was skipped", () => {
+    /** @scenario "A run that filed a board problem never says nothing was filed" */
+    it("says how many it filed on the board's line and to the person who asked for it", () => {
+      const failed = { outcome: "failed", reason: "timeout", filedCount: 2 } as const;
+      const skipped = { outcome: "skipped", reason: "langy_off", filedCount: 1 } as const;
+
+      expect(words(failed)).toBe("Timed out 12:34 · filed 2 new, the next run tries again");
+      expect(words(skipped)).toBe(
+        "Stopped 12:34 · Langy is not available to you in this project; filed 1 new",
+      );
+      expect(requestedRunEndWords(lastRun(failed))).toBe(
+        "The run timed out. Filed 2 new; the next run tries again.",
+      );
+      expect(requestedRunEndWords(lastRun(skipped))).toBe(
+        "The run stopped: Langy is not available to you in this project; filed 1 new.",
       );
     });
   });

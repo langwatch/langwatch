@@ -109,6 +109,7 @@ export function setup({
         state.traffic.filter((agent) => agent.lastSeenMs >= sinceMs),
     }),
     webhooks: createApiFixture<WebhookApi>({ getAll: async () => endpoints }),
+    personalProjects: { findClosedTo: async () => new Set<string>() },
     entitlements: { hasEnterprisePlan: async () => true },
     outbox: () => outbox,
     publicBaseUrl: "https://app.langwatch.test",
