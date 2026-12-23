@@ -53,8 +53,8 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: Deterministic over the default query asks for a true or false column
     Given the query selects only the trace's input and output, as a new evaluation does
     When the member picks Deterministic
-    Then the sentence reads "Every trace needs a true or false column to be matched, such as a condition AS matched."
-    And with the result type Score it reads "Every trace needs a number column to be scored, such as a count AS score."
+    Then the sentence reads "Every trace from your live application, not tests or simulations, needs a true or false column to be matched, such as a condition AS matched."
+    And with the result type Score it reads "Every trace from your live application, not tests or simulations, needs a number column to be scored, such as a count AS score."
     And Save says input is text, not true or false, and writes nothing
 
   @unit

@@ -2116,7 +2116,7 @@ describe("given the micro-batch is on for the project", () => {
     await user().click(screen.getByText("Plain words", { selector: "span" }));
     const sentence = screen.getByTestId("plain-words-sentence");
     expect(sentence).toHaveTextContent(
-      "Every trace needs a true or false column to be matched, such as a condition AS matched.",
+      "Every trace from your live application, not tests or simulations, needs a true or false column to be matched, such as a condition AS matched.",
     );
     expect(sentence).not.toHaveTextContent("CapturedInput");
 
@@ -2129,7 +2129,7 @@ describe("given the micro-batch is on for the project", () => {
     await user().click(screen.getByText("Score", { selector: "span" }));
     await user().click(screen.getByText("Plain words", { selector: "span" }));
     expect(screen.getByTestId("plain-words-sentence")).toHaveTextContent(
-      "Every trace needs a number column to be scored, such as a count AS score.",
+      "Every trace from your live application, not tests or simulations, needs a number column to be scored, such as a count AS score.",
     );
   });
 

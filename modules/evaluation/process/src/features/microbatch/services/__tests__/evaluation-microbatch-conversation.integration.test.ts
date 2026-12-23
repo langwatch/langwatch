@@ -379,7 +379,8 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("a conversation-level micro-batch r
 
       for (let run = 0; run < MICROBATCH_MAX_TICKS; run++) await tick();
 
-      expect(sent.map((item) => item.threadId).toSorted()).toEqual(
+      const judged = sent.map((item) => String(item.threadId));
+      expect(judged.toSorted((left, right) => left.localeCompare(right))).toEqual(
         indexes.slice(0, 10).map((index) => id(`c${index}`)),
       );
       expect(await queued()).toEqual([]);
