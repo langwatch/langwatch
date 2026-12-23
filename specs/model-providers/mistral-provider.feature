@@ -65,3 +65,15 @@ Feature: Mistral model provider
     When the gateway streams a chat completion from it
     Then the caller receives every word of the reply, the first ones included
     And the thinking text arrives as reasoning, not as reply content
+
+  @unit
+  Scenario: The app lists the catalogue's Mistral models for the Mistral provider
+    Given an enabled Mistral provider with no custom models
+    When a user opens a chat model picker
+    Then Mistral 5 Nano and Mistral 5 Flash are listed
+
+  @unit
+  Scenario: The Mistral provider's available models include its embedding models
+    Given an enabled Mistral provider with no custom models
+    When a user opens its list of available models
+    Then the catalogue's Mistral chat and embedding models are shown
