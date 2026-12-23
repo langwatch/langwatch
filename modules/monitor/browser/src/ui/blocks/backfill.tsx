@@ -3,6 +3,7 @@
  * one read of the backfill. ADR-277.
  */
 import { PageLayout } from "@langwatch/design-system/page-layout";
+import { HandledErrorAlert } from "@langwatch/error-views";
 import { nowEpochMs } from "@langwatch/time";
 import { useState } from "react";
 import { LuHistory } from "react-icons/lu";
@@ -65,6 +66,15 @@ export function BackfillProgress({
   canManage,
 }: Scope & { backfill: Backfill; canManage: boolean }) {
   const current = state.data?.backfill;
+  if (!state.data && state.isError) {
+    return (
+      <HandledErrorAlert
+        error={state.error}
+        fallbackTitle="Couldn't load the backfill"
+        onRetry={() => void state.refetch()}
+      />
+    );
+  }
   const words = backfillCardOf({ backfill: current, nowMs: nowEpochMs(), timeZone });
   if (!current || !words) return null;
   return (

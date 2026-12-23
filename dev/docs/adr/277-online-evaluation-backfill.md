@@ -59,8 +59,9 @@ listing from it reads the page and little else. 100,000 traces are 200 checks, a
    a sample of about 2,000, spread by the hash of the trace id, is scaled up and reads "about". When
    fewer than 5 of the sample match, the preview gives an upper bound ("fewer than 200 of 120,000").
 3. **Already judged.** A trace counts as judged when the evaluation's latest result on it, at the
-   version that would judge it now, is a result or the evaluator's own skip. An error, a skip by a
-   spent cap or budget, and a result of another version do not count. The preview says when most of
+   version that would judge it now, is a result or the evaluator's own skip. An error, a skip by
+   what kept it from running (a spent cap or budget, an unconfirmed organisation, a provider not
+   set up) and a result of another version do not count. The preview says when most of
    the traces have a good result of another version and are paid for again.
 4. **The price.** The average cost of the evaluation's results at this version in the last 30 days;
    with none, the estimate of ADR-243 for one call. With neither the cost is unknown. A backfill
@@ -72,8 +73,8 @@ listing from it reads the page and little else. 100,000 traces are 200 checks, a
    from the row; a page sent twice carries the same evaluation ids and job ids.
 6. **Newest first, below live traffic.** One run reads at most 10 pages, waits a second between
    them, and reads none while 100 sent traces are not settled. The sent traces wait in 4 queue
-   groups per backfill, so at most 4 judge calls of one backfill run at once while a live trace has
-   a group of its own. The range ends 10 minutes before the start, or before the quiet window at
+   groups per backfill, tried again or not, so at most 4 judge calls of one backfill run at once
+   while a live trace has a group of its own. The range ends 10 minutes before the start, or before the quiet window at
    conversation level, so the live evaluation keeps the traces it has not judged yet.
    Its queries draw on a window of their own, 30 a minute per project, so a backfill never uses up
    the window of the live evaluation. A run the window refuses keeps its place for the next minute.
@@ -105,7 +106,10 @@ listing from it reads the page and little else. 100,000 traces are 200 checks, a
   says so, and the row limit still holds.
 - A trace is counted when its judge call ends. A worker that dies between that and its commit is
   delivered again, so the trace counts twice in the progress and the spend, never fewer times: the
-  amount can only stop the job early.
+  amount can only stop the job early. A trace still waiting when the job reads as done is judged and
+  counted all the same. If that trace spent the amount, its redelivery is refused: the call is
+  charged and counted, and its result is lost.
+- "Last ran" is the time a result was written, so a rebuild of the projection moves it.
 - The budget reading may be 10 seconds old, so a few calls can pass a budget as it is spent.
 - An evaluation moved from preconditions (ADR-274) still answers to them at its judge call, so a
   backfill of one can judge fewer traces than its preview counts.

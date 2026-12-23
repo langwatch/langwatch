@@ -80,6 +80,8 @@ const SEEDS: Seed[] = [
   { traceId: "errored", status: "error" },
   { traceId: "capped", status: "skipped", reason: EVALUATION_DAILY_CAP_SKIP_REASON },
   { traceId: "over-budget", status: "skipped", reason: EVALUATION_BUDGET_SKIP_REASON },
+  { traceId: "unconfirmed", status: "skipped", reason: "organization_unconfirmed" },
+  { traceId: "not-configured", status: "skipped", reason: "azure_safety_not_configured" },
   { traceId: "tried-in-editor", status: "processed", origin: "evaluate" },
   { traceId: "other-evaluation", status: "processed", evaluatorId: `other-${suffix}` },
   { traceId: "other-project", status: "processed", tenant: otherTenantId },
@@ -142,7 +144,7 @@ describe.skipIf(!clickHouseUrl)("the traces that hold a good result, on ClickHou
     });
 
   /** @scenario "The results already recorded are read per trace at their latest revision" */
-  it("counts a result and the evaluator's own skip, not an error, a cap skip or another origin", async () => {
+  it("counts a result and the evaluator's own skip, not an error, a skip that kept it from running or another origin", async () => {
     const judged = (await read(3)).toSorted((left, right) =>
       left.traceId.localeCompare(right.traceId),
     );

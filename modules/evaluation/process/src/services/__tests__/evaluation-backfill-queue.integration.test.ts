@@ -83,7 +83,8 @@ async function judgingQueue() {
           await queue.send(
             { ...payload, jobKey: randomUUID() },
             {
-              delay: 0,
+              // Only a retry's delay is kept: the others wait for an ingestion no test makes.
+              delay: (payload.attempt ?? 1) > 1 ? (options?.delay ?? 0) : 0,
               ...(dedup
                 ? { deduplication: { ...dedup, makeId: (queued) => dedup.makeId(queued) } }
                 : {}),
@@ -135,6 +136,28 @@ describe.skipIf(!redisUrl)("backfilled and new traces in one queue", () => {
     // In line behind the backfill, the last one would wait over 7 seconds.
     expect(Math.max(...waits)).toBeLessThan(2_000);
   }, 60_000);
+
+  it("goes on with a group while one of its traces waits to be tried again", async () => {
+    const { commands, startedAt } = await judgingQueue();
+    const RETRY_MS = 2_000;
+    const sentAt = Date.now();
+    await commands.retryEvaluation({
+      data: { ...traceOf("retried", "backfill-3"), attempt: 2 },
+      delayMs: RETRY_MS,
+    });
+    // Enough traces that each of the four groups, so the retry's too, holds some.
+    const others = Array.from({ length: 16 }, (_, index) => `old-${index}`);
+    await Promise.all(
+      others.map((traceId) => commands.sendBackfillItem(traceOf(traceId, "backfill-3"))),
+    );
+
+    while (startedAt.size < 17 && Date.now() - sentAt < 20_000) await pause(25);
+
+    expect(startedAt.size).toBe(17);
+    expect((startedAt.get("retried") ?? 0) - sentAt).toBeGreaterThanOrEqual(RETRY_MS);
+    const last = Math.max(...others.map((traceId) => startedAt.get(traceId) ?? Infinity));
+    expect(last).toBeLessThan(startedAt.get("retried") ?? 0);
+  }, 30_000);
 
   it("absorbs a page that is sent again", async () => {
     const { commands, startedAt, judging } = await judgingQueue();

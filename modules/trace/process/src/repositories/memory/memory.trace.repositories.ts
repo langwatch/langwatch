@@ -177,7 +177,7 @@ export class MemoryTraceRepositories {
       spanStorage: MemorySpanStorageRepository.create(spans),
       spanTree: MemoryTraceProjectedReadRepository.create(),
       existence: MemoryTraceExistenceRepository.create({ spans, removals }),
-      candidates: MemoryTraceCandidateRepository.create({ spans }),
+      candidates: MemoryTraceCandidateRepository.create({ spans, removals }),
       derivationSpans: MemoryTraceDerivationSpanRepository.create(spans),
       summary: MemoryTraceSummaryRepository.create(),
       // Read-only over rows another module writes: with no writer in this

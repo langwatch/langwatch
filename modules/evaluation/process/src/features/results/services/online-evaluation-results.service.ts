@@ -144,7 +144,6 @@ export class OnlineEvaluationResultsService {
         // A backfill judges days before the evaluation existed, so those days count too.
         createdAtMs: Math.min(monitor.createdAt.getTime(), counts.firstRunAt),
       });
-      const cappedUntil = monitor.cappedUntil?.getTime() ?? null;
       return {
         monitorId: monitor.id,
         metric: metricOf(totals),
@@ -157,7 +156,7 @@ export class OnlineEvaluationResultsService {
         runsPerDay: totals.runs / over,
         costPerDayUsd: totals.costUsd === null ? null : totals.costUsd / over,
         ...promptCacheShareFieldOf(counts),
-        cappedUntil: cappedUntil !== null && cappedUntil > nowMs ? cappedUntil : null,
+        ...cappedUntilFieldOf({ at: monitor.cappedUntil?.getTime() ?? 0, nowMs }),
         lastRunAt: Number.isFinite(counts.lastJudgedAt) ? counts.lastJudgedAt : null,
       };
     });
@@ -440,6 +439,11 @@ export class OnlineEvaluationResultsService {
   private nowMs(): number {
     return (this.deps.now?.() ?? nowInstant()).epochMilliseconds;
   }
+}
+
+/** The daily limit's end, while it is still ahead. */
+function cappedUntilFieldOf({ at, nowMs }: { at: number; nowMs: number }) {
+  return { cappedUntil: at > nowMs ? at : null };
 }
 
 function lateTracesFieldOf(lateTraces: number | undefined): { lateTraces?: number } {

@@ -128,7 +128,8 @@ export class EvaluationExecutionIntentService {
     }
 
     if (prepared.kind === "reported-skip") {
-      return this.reportSkip({ data, details: prepared.details, resolved: prepared.resolved });
+      const { details, reason, resolved } = prepared;
+      return this.reportSkip({ data, details, ...(reason ? { reason } : {}), resolved });
     }
 
     return this.parts.outcome.execute(data, prepared.value);

@@ -95,7 +95,7 @@ export abstract class OnlineEvaluationResultsRepository {
   abstract findFailureReasons(input: OnlineEvaluationFailureReasonQuery): Promise<FailureReason[]>;
   /**
    * Which of the named traces hold a good result, each run at its latest revision: processed, or
-   * the evaluator's own skip. A skip by a spent cap or budget is none (ADR-277).
+   * the evaluator's own skip. A skip by what kept it from running is none (ADR-277).
    */
   abstract findJudgedTraces(input: OnlineEvaluationJudgedTracesQuery): Promise<JudgedTrace[]>;
   /** Up to `limit` counted results, newest first, each with its stored text whole, unredacted. */

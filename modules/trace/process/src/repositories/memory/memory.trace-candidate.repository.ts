@@ -1,32 +1,63 @@
-import type {
-  TraceCandidate,
-  TraceCandidatePageInput,
-  TraceCandidateRange,
-  TraceCandidateSampleInput,
+import { createHash } from "node:crypto";
+
+import {
+  deriveTraceConversationId,
+  RESERVED_CAUSALITY_DEPTH,
+  type SpanInsertData,
+  type TraceCandidate,
+  type TraceCandidatePageInput,
+  type TraceCandidateRange,
+  type TraceCandidateSampleInput,
 } from "@langwatch/trace-contract";
 
+import {
+  latestRemovalRows,
+  removalStateOf,
+} from "../../features/removal/rules/trace-removal.rules.ts";
 import { TraceCandidateRepository } from "../trace-candidate.repository.ts";
+import type { MemoryTraceRemovalRepository } from "./memory.trace-removal.repository.ts";
 import type { MemoryTraceSpanStore } from "./memory.trace-span.store.ts";
 
+type MemoryTraceCandidateDeps = Readonly<{
+  spans: MemoryTraceSpanStore;
+  removals: Pick<MemoryTraceRemovalRepository, "rows">;
+}>;
+
+type Place = Pick<TraceCandidate, "occurredAt" | "traceId">;
+
 /** Newest first, the higher id first on the same moment. */
-function isNewer(a: TraceCandidate, b: TraceCandidate): number {
-  return b.occurredAt - a.occurredAt || (a.traceId < b.traceId ? 1 : -1);
+function newestFirst(a: Place, b: Place): number {
+  if (a.occurredAt !== b.occurredAt) return b.occurredAt - a.occurredAt;
+  if (a.traceId === b.traceId) return 0;
+  return a.traceId < b.traceId ? 1 : -1;
 }
 
-/** The candidates of a memory process: the traces its spans name, at their earliest span. */
+function hashOf(traceId: string): number {
+  return createHash("sha256").update(traceId).digest().readUInt32BE(0);
+}
+
+function textAttributesOf(span: SpanInsertData): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(span.spanAttributes).map(([key, value]) => [key, String(value)]),
+  );
+}
+
+/**
+ * The candidates of a memory process: the traces its spans name, at their earliest span. The tier
+ * folds no origin, so it lists a trace whatever its origin is.
+ */
 export class MemoryTraceCandidateRepository extends TraceCandidateRepository {
-  static create({ spans }: { spans: MemoryTraceSpanStore }): MemoryTraceCandidateRepository {
-    return new MemoryTraceCandidateRepository(spans);
+  static create(deps: MemoryTraceCandidateDeps): MemoryTraceCandidateRepository {
+    return new MemoryTraceCandidateRepository(deps);
   }
 
-  private constructor(private readonly spans: MemoryTraceSpanStore) {
+  private constructor(private readonly deps: MemoryTraceCandidateDeps) {
     super();
   }
 
   async findPage({ limit, before, ...range }: TraceCandidatePageInput): Promise<TraceCandidate[]> {
-    const last = before && { ...before, conversationId: null };
     return this.inRange(range)
-      .filter((candidate) => !last || isNewer(last, candidate) < 0)
+      .filter((candidate) => !before || newestFirst(before, candidate) < 0)
       .slice(0, limit);
   }
 
@@ -40,19 +71,38 @@ export class MemoryTraceCandidateRepository extends TraceCandidateRepository {
     ...range
   }: TraceCandidateSampleInput): Promise<TraceCandidate[]> {
     return this.inRange(range)
-      .filter((_, index) => index % everyNth === 0)
+      .filter(({ traceId }) => hashOf(traceId) % everyNth === 0)
+      .toSorted((a, b) => hashOf(a.traceId) - hashOf(b.traceId))
       .slice(0, limit);
   }
 
   private inRange({ projectId, from, to }: TraceCandidateRange): TraceCandidate[] {
-    const startedAt = new Map<string, number>();
-    for (const span of this.spans.findByTenants({ tenantIds: [projectId] })) {
-      const known = startedAt.get(span.traceId) ?? Infinity;
-      startedAt.set(span.traceId, Math.min(known, span.startTimeUnixMs));
+    const leftOut = this.removedIn(projectId);
+    const traces = new Map<string, TraceCandidate>();
+    for (const span of this.deps.spans.findByTenants({ tenantIds: [projectId] })) {
+      const { traceId } = span;
+      const known = traces.get(traceId);
+      const attributes = textAttributesOf(span);
+      // An evaluation's own run is never judged again.
+      if (Number(attributes[RESERVED_CAUSALITY_DEPTH] ?? 0) >= 1) leftOut.add(traceId);
+      traces.set(traceId, {
+        traceId,
+        occurredAt: Math.min(known?.occurredAt ?? Infinity, span.startTimeUnixMs),
+        conversationId: known?.conversationId ?? (deriveTraceConversationId(attributes) || null),
+      });
     }
-    return [...startedAt]
-      .filter(([, occurredAt]) => occurredAt >= from && occurredAt < to)
-      .map(([traceId, occurredAt]) => ({ traceId, occurredAt, conversationId: null }))
-      .toSorted(isNewer);
+    return [...traces.values()]
+      .filter(({ traceId }) => !leftOut.has(traceId))
+      .filter(({ occurredAt }) => occurredAt >= from && occurredAt < to)
+      .toSorted(newestFirst);
+  }
+
+  private removedIn(projectId: string): Set<string> {
+    const rows = this.deps.removals.rows.filter((row) => row.tenantId === projectId);
+    return new Set(
+      [...latestRemovalRows(rows)]
+        .filter(([, row]) => removalStateOf(row).state !== "visible")
+        .map(([traceId]) => traceId),
+    );
   }
 }

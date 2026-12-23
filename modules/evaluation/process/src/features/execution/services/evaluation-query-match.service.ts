@@ -349,8 +349,9 @@ export class EvaluationQueryMatchService {
   }
 
   /**
-   * A backfilled trace, matched when it was sent: judged unless the evaluation was saved or turned
-   * off since. It claims no conversation mark, so the live end is still judged. ADR-277.
+   * A backfilled trace, matched when it was sent: judged unless the evaluation was saved, turned
+   * off or given a new version since. It claims no conversation mark, so the live end is still
+   * judged. ADR-277.
    */
   private decideBackfilled({
     data: { backfill, microbatch },
@@ -359,7 +360,10 @@ export class EvaluationQueryMatchService {
     data: ExecuteEvaluationCommandData;
     monitor: MonitorWithEvaluator;
   }): EvaluationQueryMatch {
-    const isSame = monitor.enabled && monitor.updatedAt.getTime() === backfill?.monitorRevision;
+    const isSame =
+      monitor.enabled &&
+      monitor.updatedAt.getTime() === backfill?.monitorRevision &&
+      (monitor.evaluator?.version ?? null) === (microbatch?.evaluator?.version ?? null);
     if (!microbatch || !isSame) return { kind: "unmatched", reason: BACKFILL_CHANGED_SKIP };
     if (microbatch.isOversized) return { kind: "skipped", reason: MICROBATCH_SKIP.oversized };
     if (microbatch.variables) {

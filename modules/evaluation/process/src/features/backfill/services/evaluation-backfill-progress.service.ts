@@ -32,6 +32,11 @@ const OUTCOMES = {
   scheduled: "skipped",
 } as const satisfies Record<string, BackfillOutcome>;
 
+/** A backfill that read everything still judges a sent trace that reaches the judge late. */
+function judgesWhatItSent(row: BackfillRecord | undefined): row is BackfillRecord {
+  return row?.status === "running" || row?.status === "done";
+}
+
 type EvaluationBackfillProgressDeps = Readonly<{
   backfills: Pick<EvaluationBackfillRepository, "find" | "settle" | "end">;
   budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
@@ -49,12 +54,12 @@ export class EvaluationBackfillProgressService {
 
   private constructor(private readonly deps: EvaluationBackfillProgressDeps) {}
 
-  /** Whether the trace may be judged: its backfill runs and has not spent its amount. */
+  /** Whether the trace may be judged: its backfill was not stopped and has amount left. */
   async admits(data: ExecuteEvaluationCommandData): Promise<boolean> {
     if (!data.backfill) return true;
     const key: BackfillKey = { projectId: data.tenantId, id: data.backfill.id };
     const [row] = await this.deps.backfills.find(key);
-    if (row?.status !== "running") return false;
+    if (!judgesWhatItSent(row)) return false;
     if (row.limitUsd === null || row.spentUsd < row.limitUsd) return true;
     return this.stop({ key, reason: "amount" });
   }
@@ -71,15 +76,15 @@ export class EvaluationBackfillProgressService {
     if (!data.backfill) return true;
     const key: BackfillKey = { projectId: data.tenantId, id: data.backfill.id };
     const [row] = await this.deps.backfills.find(key);
-    if (row?.status !== "running") return false;
+    if (!judgesWhatItSent(row)) return false;
     // Without an amount the evaluation pays no judge, so no budget applies.
     if (row.limitUsd === null) return true;
     const check = await this.budgetOf({ row, model });
     if (check.decision !== "stop") return true;
     // The reading may be older than a raise, and this stop is final, so it is read again now.
     const latest = await this.budgetOf({ row, model, isFresh: true });
-    if (latest.decision === "allow") return true;
-    const { budget } = check.stop;
+    if (latest.decision !== "stop") return true;
+    const { budget } = latest.stop;
     return this.stop({
       key,
       reason: "budget",
@@ -152,7 +157,7 @@ export class EvaluationBackfillProgressService {
   }): Promise<boolean> {
     if (reported) return reported.data.reason === BACKFILL_ENDED_SKIP.reason;
     const [row] = await this.deps.backfills.find(key);
-    return row?.status !== "running";
+    return !judgesWhatItSent(row);
   }
 
   private async stop({

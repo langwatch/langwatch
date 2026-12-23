@@ -40,6 +40,7 @@ import {
   backfillSampleStep,
   type BackfillTarget,
   scaledBackfillCount,
+  shareOfStored,
 } from "../../../rules/evaluation-backfill.rules.ts";
 import {
   type ResolvedEvaluatorVersion,
@@ -138,7 +139,11 @@ export class EvaluationBackfillService {
       unit: target.byConversation ? "conversation" : "trace",
       storedTraces,
       toJudge: { count, precision: found.precision },
-      alreadyJudged: scaled(checked.alreadyJudged).count,
+      alreadyJudged: shareOfStored({
+        found: checked.alreadyJudged,
+        sampled: traces.length,
+        storedTraces,
+      }),
       mostlyJudgedByAnotherVersion:
         checked.judgedByAnotherVersion * 2 > checked.toJudge.length && checked.toJudge.length > 0,
       paysJudge: pays,

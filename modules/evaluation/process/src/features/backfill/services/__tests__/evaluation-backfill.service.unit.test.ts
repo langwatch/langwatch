@@ -128,6 +128,7 @@ describe("a backfill's preview", () => {
     expect(await preview(WEEK_AGO)).toMatchObject({
       storedTraces: 120_000,
       toJudge: { count: 200, precision: "fewer_than" },
+      alreadyJudged: 0,
     });
   });
 

@@ -59,7 +59,7 @@ export function BackfillDialog({
   const from = startOfDay({ day, timeZone });
   const settledFrom = useDebouncedValue({ value: from, delayMs: 500 });
   const read = useOnlineEvaluationBackfillPreview({ projectId, monitorId, from: settledFrom });
-  const preview = settledFrom === from ? read.data : undefined;
+  const preview = settledFrom === from && !read.isFetching ? read.data : undefined;
   const amountText = typedAmount ?? suggestedAmountOf(preview);
   const amount = amountOf(amountText);
   const [isSubmitted, setSubmitted] = useState(false);

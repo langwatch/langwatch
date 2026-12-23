@@ -12,6 +12,7 @@ import {
 } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 
+import { NOT_RUN_SKIP_REASONS } from "../../../rules/evaluation-backfill.rules.ts";
 import {
   MICROBATCH_SKIP,
   microbatchRevisionOf,
@@ -61,7 +62,13 @@ export type PreparedEvaluation = {
   isHistorical?: boolean;
 };
 
-type ReportedSkip = { kind: "reported-skip"; details: string; resolved?: ResolvedEvaluatorVersion };
+type ReportedSkip = {
+  kind: "reported-skip";
+  details: string;
+  /** Why the evaluation could not run at all; absent for what the trace itself decided. */
+  reason?: string;
+  resolved?: ResolvedEvaluatorVersion;
+};
 
 export type EvaluationPreparationResult =
   | { kind: "ready"; value: PreparedEvaluation }
@@ -373,7 +380,9 @@ export class EvaluationExecutionPreparationService {
       "Azure Safety provider not configured — skipping evaluation",
     );
 
-    return { kind: "reported-skip", details: AZURE_SAFETY_NOT_CONFIGURED_MESSAGE, resolved };
+    const details = AZURE_SAFETY_NOT_CONFIGURED_MESSAGE;
+    const reason = NOT_RUN_SKIP_REASONS.azureNotConfigured;
+    return { kind: "reported-skip", details, reason, resolved };
   }
 
   /** ADR-220: an organization with no confirmed member runs no unattended spend. */
@@ -396,7 +405,9 @@ export class EvaluationExecutionPreparationService {
       "Skipping evaluation: the organization holds no confirmed member",
     );
 
-    return { kind: "reported-skip", details: UNCONFIRMED_ORGANIZATION_SKIP_DETAILS, resolved };
+    const details = UNCONFIRMED_ORGANIZATION_SKIP_DETAILS;
+    const reason = NOT_RUN_SKIP_REASONS.unconfirmedOrganization;
+    return { kind: "reported-skip", details, reason, resolved };
   }
 
   private isSampled({

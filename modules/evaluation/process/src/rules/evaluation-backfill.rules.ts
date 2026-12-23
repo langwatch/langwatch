@@ -75,10 +75,17 @@ export const BACKFILL_ENDED_SKIP = {
 export const BACKFILL_CHANGED_SKIP =
   "The evaluation was changed or turned off after the backfill sent this trace";
 
+/** Why an evaluation could not run on any trace, until its project's setup is put right. */
+export const NOT_RUN_SKIP_REASONS = {
+  unconfirmedOrganization: "organization_unconfirmed",
+  azureNotConfigured: "azure_safety_not_configured",
+} as const;
+
 /** Skips by what stopped the evaluation, not by its evaluator: the trace was never judged. */
 export const UNJUDGED_SKIP_REASONS: readonly string[] = [
   ...EVALUATION_SPEND_SKIP_REASONS,
   BACKFILL_ENDED_SKIP.reason,
+  ...Object.values(NOT_RUN_SKIP_REASONS),
 ];
 
 /** An evaluation a backfill can count and judge. */
@@ -247,6 +254,19 @@ export function scaledBackfillCount({
   }
   const bound = roundedUp((found + 2 * Math.sqrt(found) + 3) * scale);
   return { count: Math.min(storedTraces, bound), precision: "fewer_than" };
+}
+
+/** What a sample found, at its share of everything stored; none found reads as none. */
+export function shareOfStored({
+  found,
+  sampled,
+  storedTraces,
+}: {
+  found: number;
+  sampled: number;
+  storedTraces: number;
+}): number {
+  return sampled === 0 ? 0 : Math.round((found * Math.max(sampled, storedTraces)) / sampled);
 }
 
 /** The same trace sent again by the same backfill is the same evaluation, so it is judged once. */

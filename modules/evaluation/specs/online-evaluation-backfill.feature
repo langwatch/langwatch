@@ -67,6 +67,7 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     Given 120,000 stored traces since the date, and none of a sample of them matches
     When a member previews a backfill
     Then it says fewer than 200 of the 120,000 traces will be judged
+    And it says none already has a result
 
   @unit
   Scenario: The preview prices the traces at what the evaluation cost per judged trace
@@ -143,7 +144,7 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     Given stored results of several versions and outcomes on the traces of a page
     When the job asks which of them are judged
     Then a processed result and the evaluator's own skip at this version count as judged
-    And an error, a capped skip and another version's result do not
+    And an error, another version's result and a skip by what kept it from running do not
 
   @unit
   Scenario: A trace whose query needs its variables is sent with them
@@ -174,6 +175,12 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     Given a page was sent and the process stopped before its place was saved
     When the job runs again
     Then the same page is read and sent again under the same ids, so no trace is judged twice
+
+  @unit
+  Scenario: A sent trace that reaches the judge after its backfill is done is still judged
+    Given a backfill that is done, and a trace it sent that still waits
+    When the trace reaches the judge
+    Then it is judged and counted
 
   @unit
   Scenario: A backfill at the row limit stops and says so
@@ -243,7 +250,7 @@ Feature: An online evaluation judges the traces that already exist, from a date 
 
   @unit
   Scenario: A budget that cannot be read does not stop a backfill
-    Given the budget ledger does not answer
+    Given the budget ledger does not answer, or answers only its last reading, a spent budget
     When a waiting trace reaches the judge
     Then it is judged
 
@@ -272,6 +279,7 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     Given 1,000 backfilled traces of one backfill
     When they are queued
     Then they wait in four groups
+    And one that is tried again waits in the same group as before
     And a live trace waits in its own group
 
   @integration
@@ -279,6 +287,7 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     Given a queue holding many backfilled traces
     When new traces arrive
     Then each is judged without waiting for the backfilled ones
+    And a backfilled trace waiting to be tried again holds up no other
 
   # --- What a member sees ---
 

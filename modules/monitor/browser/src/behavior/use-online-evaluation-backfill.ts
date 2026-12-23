@@ -1,6 +1,8 @@
 /** An online evaluation's backfill: its state, preview from a date, start and stop (ADR-277). */
 import type { OnlineEvaluationBackfill } from "@langwatch/evaluation-contract";
+import { nowEpochMs } from "@langwatch/time";
 
+import { resultsRefreshMsOf } from "../model/online-evaluation-backfill-words.ts";
 import { monitorApi } from "./monitor-api.ts";
 
 /** How often a running backfill is read. */
@@ -26,9 +28,12 @@ export function useOnlineEvaluationBackfill({
     }));
   const state = monitorApi.evaluations.getOnlineEvaluationBackfill.useQuery(key, {
     enabled,
-    // Its counts are a row, not events, so no read hint names them: read on the clock.
-    refetchInterval: (query) =>
-      query.state.data?.backfill?.status === "running" ? RUNNING_REFRESH_MS : false,
+    // Its counts are a row, not events, so no read hint names them: read on the clock, and for a
+    // while after it ended, as the judge calls that were out still settle.
+    refetchInterval: ({ state: { data } }) =>
+      data?.backfill?.status === "running"
+        ? RUNNING_REFRESH_MS
+        : resultsRefreshMsOf({ backfill: data?.backfill, nowMs: nowEpochMs() }),
   });
   const start = monitorApi.evaluations.startOnlineEvaluationBackfill.useMutation({
     onSuccess: hold,
@@ -40,7 +45,7 @@ export function useOnlineEvaluationBackfill({
   return { state, start, stop };
 }
 
-/** What a backfill from `from` would judge and cost; read once per date. */
+/** What a backfill from `from` would judge and cost; read each time the dialog asks for a date. */
 export function useOnlineEvaluationBackfillPreview({
   projectId,
   monitorId,
@@ -54,9 +59,11 @@ export function useOnlineEvaluationBackfillPreview({
     { projectId, monitorId, from: from ?? 0 },
     {
       enabled: from !== undefined,
-      // It reads thousands of traces, so it is asked again only for another date or by a retry.
-      staleTime: Number.POSITIVE_INFINITY,
+      // An older answer is no price to confirm, and each one reads thousands of traces.
+      gcTime: 0,
+      refetchOnMount: "always",
       refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
       retry: false,
     },
   );

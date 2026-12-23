@@ -313,7 +313,7 @@ function countedRuns({
   return counted;
 }
 
-/** Processed, or skipped by the evaluator itself rather than by a spent cap or budget. */
+/** Processed, or skipped by the evaluator itself, not by what kept it from running. */
 function isGoodResult(run: EvaluationRunData): boolean {
   if (run.status === "processed") return true;
   return run.status === "skipped" && !UNJUDGED_SKIP_REASONS.includes(run.reason ?? "");

@@ -164,7 +164,11 @@ describe.skipIf(!databaseUrl)("given the Postgres backfill store", () => {
   const projectId = `project-backfill-${randomUUID()}`;
 
   afterAll(async () => {
-    await cleanupTestRows(database(), [["onlineEvaluationBackfill", { projectId }]]);
+    try {
+      await cleanupTestRows(database(), [["onlineEvaluationBackfill", { projectId }]]);
+    } finally {
+      await connection?.closeOnce();
+    }
   });
 
   contractCases({

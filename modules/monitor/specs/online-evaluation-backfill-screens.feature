@@ -72,6 +72,12 @@ Feature: A member backfills an online evaluation from its details page
     Then it reads them again every ten seconds for the first two, and not for the third
 
   @integration
+  Scenario: A backfill that cannot be read offers a retry
+    Given the page cannot read the evaluation's backfill
+    When a member opens the page
+    Then it says the backfill could not be loaded, with a retry
+
+  @integration
   Scenario: An evaluation that cannot be backfilled says why
     Given an evaluation that is paused
     When a member opens the page

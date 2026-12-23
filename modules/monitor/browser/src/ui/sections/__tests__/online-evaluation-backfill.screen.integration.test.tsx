@@ -25,12 +25,13 @@ const MONITOR_ID = "mon_backfill";
 const { held, calls } = vi.hoisted(() => ({
   held: {
     state: { backfill: null, refusal: null } as unknown,
+    stateError: null as unknown,
     preview: null as unknown,
     started: null as unknown,
     stopped: null as unknown,
     listeners: new Set<() => void>(),
   },
-  calls: { preview: vi.fn(), start: vi.fn(), stop: vi.fn() },
+  calls: { preview: vi.fn(), start: vi.fn(), stop: vi.fn(), readAgain: vi.fn() },
 }));
 
 type MutationOptions = { onSuccess?: (result: unknown) => void };
@@ -118,7 +119,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           listOnlineEvaluationBatches: { useQuery: () => answered(undefined) },
           listOnlineEvaluationTopics: { useQuery: () => answered(undefined) },
           getOnlineEvaluationBackfill: {
-            useQuery: () => answered(useSyncExternalStore(subscribe, () => held.state)),
+            useQuery: () => {
+              const state = useSyncExternalStore(subscribe, () => held.state);
+              if (held.stateError === null) return answered(state);
+              const failed = { error: held.stateError, isError: true, refetch: calls.readAgain };
+              return { ...answered(undefined), ...failed };
+            },
           },
           previewOnlineEvaluationBackfill: {
             useQuery: (input, options) => {
@@ -207,6 +213,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   holds({});
+  held.stateError = null;
   held.preview = preview();
   held.started = running({ reachedAt: null, sent: 0, judged: 0, spentUsd: 0 });
   held.stopped = running({ status: "stopped", stopReason: "user", finishedAt: Date.now() });
@@ -334,6 +341,20 @@ describe("given a running backfill", () => {
     expect(screen.getByTestId("backfill-line")).toHaveTextContent("480 of about 1,200 judged");
     expect(screen.queryByTestId("monitor-details-backfill")).not.toBeInTheDocument();
     expect(screen.queryByTestId("backfill-stop")).not.toBeInTheDocument();
+  });
+});
+
+describe("given a backfill that cannot be read", () => {
+  /** @scenario "A backfill that cannot be read offers a retry" */
+  it("says so and reads it again on Retry", async () => {
+    held.stateError = new Error("the read failed");
+    const user = userEvent.setup();
+    openPage();
+
+    expect(screen.getByText("Couldn't load the backfill")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /retry|try again/i }));
+
+    expect(calls.readAgain).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -105,16 +105,19 @@ export class MemoryEvaluationBackfillRepository implements EvaluationBackfillRep
     nowMs,
     ...key
   }: Parameters<EvaluationBackfillRepository["end"]>[0]): Promise<boolean> {
-    const [row] = await this.find(key);
-    if (row?.status !== "running") return false;
-    this.#change(key, (running) => ({
-      ...running,
-      status,
-      stopReason: reason,
-      stopDetail: detail ?? null,
-      finishedAtMs: nowMs,
-    }));
-    return true;
+    let isEnded = false;
+    this.#change(key, (row) => {
+      if (row.status !== "running") return row;
+      isEnded = true;
+      return {
+        ...row,
+        status,
+        stopReason: reason,
+        stopDetail: detail ?? null,
+        finishedAtMs: nowMs,
+      };
+    });
+    return isEnded;
   }
 
   #change({ projectId, id }: BackfillKey, next: (row: BackfillRecord) => BackfillRecord): void {

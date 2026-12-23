@@ -13,7 +13,7 @@ import { EvaluationExecutionIntentService } from "../features/execution/services
 import { EvaluationResultColumnsService } from "../features/execution/services/evaluation-result-columns.service.ts";
 import type { OnlineEvaluationBudgetService } from "../features/execution/services/online-evaluation-budget.service.ts";
 import { MemoryEvaluationBackfillRepository } from "../repositories/memory/memory.evaluation-backfill.repository.ts";
-import { backfillEvaluationId } from "../rules/evaluation-backfill.rules.ts";
+import { backfillEvaluationId, UNJUDGED_SKIP_REASONS } from "../rules/evaluation-backfill.rules.ts";
 import {
   buildExecuteCommand,
   buildExecutionDeps,
@@ -51,13 +51,16 @@ async function executionOver({
   budget = async () => ({ decision: "allow" }),
   limitUsd = 5,
   flagOn = true,
+  isConfirmed = true,
   dailyCapUsd,
   ...options
 }: {
-  budget?: () => Promise<OnlineEvaluationBudgetCheck>;
+  budget?: (input: { isFresh?: boolean }) => Promise<OnlineEvaluationBudgetCheck>;
   limitUsd?: number;
   flagOn?: boolean;
   dailyCapUsd?: number;
+  /** Whether the organization holds a confirmed member (ADR-220). */
+  isConfirmed?: boolean;
 } & EvaluationExecutionFixtureOptions = {}) {
   const backfills = MemoryEvaluationBackfillRepository.create();
   await backfills.create({
@@ -91,6 +94,7 @@ async function executionOver({
   const spend = MemoryProviderSpendChannel.create({ check: budget });
   const intent = EvaluationExecutionIntentService.create({
     ...base,
+    confirmedOrganization: { allowsUnattendedSpend: async () => isConfirmed },
     queryMatch: matchHarness().queryMatch,
     monitorErrorRates,
     budgets,
@@ -230,6 +234,16 @@ describe("a backfilled trace at the judge", () => {
   it.each([
     ["reads as unreadable", async () => ({ decision: "unreadable" }) as const],
     [
+      "was spent and cannot be read again",
+      async ({ isFresh }: { isFresh?: boolean }): Promise<OnlineEvaluationBudgetCheck> =>
+        isFresh
+          ? { decision: "unreadable" }
+          : {
+              decision: "stop",
+              stop: { budget: { kind: "daily_cap" }, limitUsd: 1, spentUsd: 1, resumesAt: null },
+            },
+    ],
+    [
       "throws",
       async () => {
         throw new Error("the ledger did not answer");
@@ -261,6 +275,37 @@ describe("a backfilled trace at the judge", () => {
     ]);
     expect(judgeCalls).not.toHaveBeenCalled();
     expect(await read()).toMatchObject({ judged: 0, skipped: 0 });
+  });
+
+  /** @scenario "A sent trace that reaches the judge after its backfill is done is still judged" */
+  it("is judged and counted once the backfill read everything and is done", async () => {
+    const { intent, backfills, key, read } = await executionOver();
+    await backfills.end({ ...key, status: "done", reason: null, nowMs: TRACE_AT });
+
+    await intent.handle(backfilled());
+
+    expect(await read()).toMatchObject({ status: "done", judged: 1, spentUsd: 0.01 });
+  });
+
+  it("names why nothing ran, so a later backfill judges the trace", async () => {
+    const { intent } = await executionOver({ isConfirmed: false });
+
+    const [event] = await intent.handle(backfilled());
+
+    expect(event).toMatchObject({
+      data: { status: "skipped", reason: "organization_unconfirmed" },
+    });
+    expect(UNJUDGED_SKIP_REASONS).toContain("organization_unconfirmed");
+  });
+
+  it("is dropped once the evaluator got a new version", async () => {
+    const { intent, judgeCalls } = await executionOver();
+    const evaluator = { id: "evaluator-1", version: 4 };
+
+    const command = backfilled({ microbatch: { variables: null, evaluator, parameters: {} } });
+    expect(await intent.handle(command)).toEqual([]);
+
+    expect(judgeCalls).not.toHaveBeenCalled();
   });
 
   it("is dropped once the evaluation was saved again", async () => {
@@ -305,7 +350,8 @@ describe("a backfilled trace at the judge", () => {
 
     expect(groups.size).toBe(4);
     expect(groupOf({ traceId: "trace-live", evaluationId: "eval-live" })).toBe("eval-live");
-    // A retry waits its delay out alone, so its lane goes on.
-    expect(groupOf({ evaluationId: "eval-retried", backfill, attempt: 2 })).toBe("eval-retried");
+    expect(groupOf({ traceId: "trace-1", evaluationId: "eval-1", backfill, attempt: 2 })).toBe(
+      groupOf({ traceId: "trace-1", evaluationId: "eval-1", backfill }),
+    );
   });
 });

@@ -34,11 +34,10 @@ export class ExecuteEvaluationCommand implements CommandHandler<
   /**
    * A thread-level command waiting out its idle window shares one group per thread and evaluator:
    * the dedup only finds and pushes back a waiting job in the sender's own group, so the thread
-   * runs once. A backfill's traces share a few groups, so few are judged at once (ADR-277).
+   * runs once. A backfill's traces, retries too, share a few groups to bound its calls (ADR-277).
    */
   static getAggregateId(payload: ExecuteEvaluationCommandData): string {
-    // A retry waits out its delay in a group of its own, so the lane goes on without it.
-    if (payload.backfill && (payload.attempt ?? 1) === 1) {
+    if (payload.backfill) {
       return backfillLaneOf({ backfillId: payload.backfill.id, traceId: payload.traceId });
     }
     if (waitsOutThreadIdle(payload)) {
