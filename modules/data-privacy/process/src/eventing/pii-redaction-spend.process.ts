@@ -10,7 +10,7 @@ import { z } from "zod";
 export const PII_REDACTION_SPEND_PROCESS_NAME = "piiRedactionSpend" as const;
 export const RECORD_PII_REDACTION_SPEND_INTENT = "recordPiiRedactionSpend" as const;
 export const PII_REDACTION_SPEND_PRUNE_INTENT = "prunePiiRedactionSpend" as const;
-/** Recorded rows are kept two days for diagnosis, then pruned daily, as the audit outboxes are. */
+/** The latest a recorded row is pruned; the shared outbox sweep removes most after a day. */
 export const PII_REDACTION_SPEND_RETENTION_MS = 2 * 24 * 60 * 60 * 1000;
 export const PII_REDACTION_SPEND_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 

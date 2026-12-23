@@ -10,7 +10,7 @@ import { z } from "zod";
 export const INSTANT_EVAL_JUDGE_SPEND_PROCESS_NAME = "instantEvalJudgeSpend" as const;
 export const RECORD_INSTANT_EVAL_JUDGE_SPEND_INTENT = "recordInstantEvalJudgeSpend" as const;
 export const INSTANT_EVAL_JUDGE_SPEND_PRUNE_INTENT = "pruneInstantEvalJudgeSpend" as const;
-/** Recorded rows are kept two days for diagnosis, then pruned daily, as the audit outboxes are. */
+/** The latest a recorded row is pruned; the shared outbox sweep removes most after a day. */
 export const INSTANT_EVAL_JUDGE_SPEND_RETENTION_MS = 2 * 24 * 60 * 60 * 1000;
 export const INSTANT_EVAL_JUDGE_SPEND_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
