@@ -3,8 +3,7 @@
  * One, Decisions, chat and Responses on the judge, PII on data-privacy. Specs, in specs/ai-gateway:
  * systemone-langwatch-models, decisions-endpoint and langwatch-models-chat-responses (.feature).
  */
-import type { DataPrivacyApi, PiiCallInput } from "@langwatch/data-privacy-contract";
-import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import {
   type InstantEvalBilledAs,
   type InstantEvalJudgeApi,
@@ -41,7 +40,6 @@ import {
   type SystemOneUsage,
   unchargedSkipRefusal,
   unreleasedAnswer,
-  usageWireOf,
 } from "../rules/langwatch-models-door-refusals.rules.ts";
 import { type LicenceStanding, licencePaymentOf } from "../rules/langwatch-models-licence.rules.ts";
 import {
@@ -58,6 +56,7 @@ import type {
   LangwatchModelsPayerService,
   ModelCallPayment,
 } from "./langwatch-models-payer.service.ts";
+import { LangwatchModelsPiiDoorService } from "./langwatch-models-pii-door.service.ts";
 
 /** The hosted operations the gateway posts to this door (ruling 1). */
 const LANGWATCH_MODELS_OPERATIONS = [
@@ -104,16 +103,6 @@ const envelopeSchema = z.object({
 });
 type Envelope = z.infer<typeof envelopeSchema>;
 
-/** One PII call is one model call, at most the product's batch (the model was sized for it). */
-const piiTooLongSchema = z.object({
-  text: z.string().min(PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS + 1),
-});
-
-const piiSchema = z.object({
-  text: z.string().min(1),
-  entities: z.array(z.string().min(1)).optional(),
-});
-
 /**
  * The judge's or PII model's request key: fresh for every call and namespaced by operation and
  * project, so every call runs and is charged once. The gateway refuses Idempotency-Key until
@@ -135,9 +124,11 @@ export class LangwatchModelsDoorService {
   }
 
   private readonly instantRouting: LangwatchModelsInstantRoutingService;
+  private readonly piiDoor: LangwatchModelsPiiDoorService;
 
   private constructor(private readonly collaborators: LangwatchModelsDoorCollaborators) {
     this.instantRouting = LangwatchModelsInstantRoutingService.create(collaborators);
+    this.piiDoor = LangwatchModelsPiiDoorService.create(collaborators);
   }
 
   /** The answer where this process serves no LangWatch models door: a 503, never silence. */
@@ -173,7 +164,14 @@ export class LangwatchModelsDoorService {
           return await this.completion({ wire: operation, envelope: envelope.data, paidOnly });
         case "pii-detect":
         case "pii-redact":
-          return await this.pii({ operation, envelope: envelope.data, paidOnly });
+          return await this.piiDoor.answer({
+            operation,
+            organizationId: envelope.data.organization_id,
+            projectId: envelope.data.project_id,
+            requestKey: getRequestKey({ operation, envelope: envelope.data }),
+            payload: envelope.data.payload,
+            paidOnly,
+          });
         default:
           return refusal(
             404,
@@ -450,50 +448,6 @@ export class LangwatchModelsDoorService {
       return { outcome: "refused", answer: publicRefusal(skipped) };
     }
     return { outcome: "judged", judgement, usage };
-  }
-
-  private async pii({
-    operation,
-    envelope,
-    paidOnly,
-  }: {
-    operation: "pii-detect" | "pii-redact";
-    envelope: Envelope;
-    paidOnly: boolean;
-  }): Promise<LangwatchModelsDoorAnswer> {
-    if (piiTooLongSchema.validate(envelope.payload)) {
-      const limit = PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS.toLocaleString("en-GB");
-      return refusal(413, "payload_too_large", `a PII call takes at most ${limit} characters`);
-    }
-    const parsed = piiSchema.safeParse(envelope.payload);
-    if (!parsed.success) return refusal(400, "invalid_request", "a PII call needs a text");
-    const input: PiiCallInput = {
-      organizationId: envelope.organization_id,
-      projectId: envelope.project_id,
-      requestKey: getRequestKey({ operation, envelope }),
-      text: parsed.data.text,
-      ...(parsed.data.entities ? { entities: parsed.data.entities } : {}),
-      ...(paidOnly ? { paidOnly } : {}),
-    };
-    const headers = { "x-langwatch-route": "pii" };
-    if (operation === "pii-detect") {
-      const found = await this.collaborators.pii.detectPii(input);
-      return {
-        status: 200,
-        headers,
-        body: { entities: found.entities, usage: usageWireOf(found.usage) },
-      };
-    }
-    const redacted = await this.collaborators.pii.redactPii(input);
-    return {
-      status: 200,
-      headers,
-      body: {
-        text: redacted.text,
-        entities: redacted.entities,
-        usage: usageWireOf(redacted.usage),
-      },
-    };
   }
 }
 
