@@ -41,6 +41,12 @@ Feature: A pass over the traces of a period reads only the traces of that period
     When the twin read is refused as an unknown table function
     Then the pass reads the statement as written and returns its rows
 
+  @integration
+  Scenario: An upgraded deployment without the windowed twin still answers
+    Given a ClickHouse where traces__window is not granted yet, or does not exist
+    When a count, key or sample pass over traces between two dates runs as the restricted user
+    Then it answers the same rows as with the twin, from the statement as written
+
   @unit
   Scenario: A caller cannot read the windowed twin directly
     Given a statement that names traces__window, or supplies lwql_window_from or lwql_window_to
