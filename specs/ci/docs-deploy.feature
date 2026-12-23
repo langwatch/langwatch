@@ -32,6 +32,9 @@ Feature: Deploy the docs to their bucket from main
     And when the newest deploy that ran failed or was cancelled, the push runs in full
     And when no deploy can be found, the runs cannot be read or the commit cannot be fetched, the push runs in full
     And a push that changes nothing the site shows since that commit still skips the heavy jobs
+    And a re-run of the newest run, after its own deploy or the one before it failed, runs in full
+    And a re-run of a run older than the newest deploy that ran leaves the newer site alone
+    And the verify job still checks each push on its own, so a change it covers is not checked again on later pushes
 
   @unit
   Scenario: A deploy caches each file by its name and keeps hashed files

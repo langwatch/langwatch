@@ -19,7 +19,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
@@ -55,6 +54,7 @@ func main() {
 
 // publishedBaseCommand prints `sha=<commit>` or `behind=true` for $GITHUB_OUTPUT,
 // or warns and prints nothing, so the push runs in full. It fails only on bad usage.
+// no-test: wiring over docsdeploy.Published.Find and Base.Output, which tools/docsdeploy tests.
 func publishedBaseCommand(args []string) error {
 	fs := flag.NewFlagSet("published-base", flag.ExitOnError)
 	head := fs.String("head", os.Getenv("GITHUB_SHA"), "the commit this push is for")
@@ -70,29 +70,13 @@ func publishedBaseCommand(args []string) error {
 		Token:  os.Getenv("GH_TOKEN"),
 		Client: &http.Client{Timeout: 30 * time.Second},
 		Fetch:  docsdeploy.GitFetch("."),
-		Rerun:  rerun(),
 	}
 	base, why := published.Find(ctx, *head)
-	switch {
-	case base.Behind:
-		if why != "" {
-			fmt.Fprintf(os.Stderr, "::warning::Leaving the published site alone (%s).\n", why)
-		}
-		fmt.Println("behind=true")
-	case base.SHA != "":
-		fmt.Println("sha=" + base.SHA)
-	default:
-		fmt.Fprintf(os.Stderr, "::warning::No published commit to diff from (%s); building everything.\n", why)
-	}
+	out, warn := base.Output(why)
+	fmt.Fprint(os.Stderr, warn)
+	fmt.Print(out)
 
 	return nil
-}
-
-// rerun reports whether this is a re-run of a workflow run.
-func rerun() bool {
-	attempt, err := strconv.Atoi(os.Getenv("GITHUB_RUN_ATTEMPT"))
-
-	return err == nil && attempt > 1
 }
 
 func redirectsCommand(args []string) error {

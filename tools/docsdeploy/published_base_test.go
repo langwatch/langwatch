@@ -66,7 +66,6 @@ type replay struct {
 	unknown bool        // the newest successful deploy names a commit origin does not have
 	at      string      // the commit this run is for, when it re-runs an older one; else the last
 	apiDown bool        // the Actions API answers 500
-	rerun   bool        // this run is a re-run
 	// what the fixed gate decides, and what diffing only this push decided
 	wantBase  string
 	wantBuild bool
@@ -193,6 +192,26 @@ func showsSite(t *testing.T, dir, base string) bool {
 	return false
 }
 
+// decide reads published-base's output as docs-site.yml does: behind=true skips,
+// sha= diffs from that commit, nothing runs in full.
+func decide(t *testing.T, runner string, output string) (base string, build bool) { //nolint:nonamedreturns // two results read better named
+	t.Helper()
+	switch {
+	case output == "behind=true\n":
+		return "", false
+	case strings.HasPrefix(output, "sha="):
+		base = strings.TrimSuffix(strings.TrimPrefix(output, "sha="), "\n")
+
+		return base, showsSite(t, runner, base)
+	case output == "":
+		return "", true
+	default:
+		t.Fatalf("published-base printed %q, which docs-site.yml does not read", output)
+
+		return "", false
+	}
+}
+
 // gate runs the gate's lookup for this push in a runner checkout and returns the
 // base it chose ("" = run in full), what the gate then decides, and what diffing
 // only this push decided.
@@ -212,19 +231,13 @@ func gate(t *testing.T, c replay) (base string, build bool, shas map[string]stri
 	}
 	published := docsdeploy.Published{
 		API: server.URL, Repo: "acme/docs", Token: "test-token",
-		Client: server.Client(), Fetch: docsdeploy.GitFetch(runner), Rerun: c.rerun,
+		Client: server.Client(), Fetch: docsdeploy.GitFetch(runner),
 	}
-	found, _ := published.Find(context.Background(), g(t, runner, "rev-parse", "HEAD"))
-	switch {
-	case found.Behind:
-		build = false
-	case found.SHA != "":
-		build = showsSite(t, runner, found.SHA)
-	default:
-		build = true
-	}
+	found, why := published.Find(context.Background(), g(t, runner, "rev-parse", "HEAD"))
+	output, _ := found.Output(why)
+	base, build = decide(t, runner, output)
 
-	return found.SHA, build, shas, showsSite(t, runner, "HEAD^")
+	return base, build, shas, showsSite(t, runner, "HEAD^")
 }
 
 var replays = []replay{
@@ -286,6 +299,39 @@ var replays = []replay{
 		oldBuild:  false,
 	},
 	{
+		name:      "a re-run of the newest run after the deploy before it failed runs everything",
+		commits:   [][2]string{{"P", "docs/p.mdx"}, {"X0", "docs/x0.mdx"}, {"X1", "docs/x1.mdx"}},
+		history:   []run{{commit: "X1", deploy: "skipped"}, {commit: "X0", deploy: "failure"}, {commit: "P", deploy: "success"}},
+		wantBase:  "",
+		wantBuild: true,
+		oldBuild:  true,
+	},
+	{
+		name:      "a re-run of the run whose deploy failed runs everything",
+		commits:   [][2]string{{"P", "docs/p.mdx"}, {"X0", "docs/x0.mdx"}},
+		history:   []run{{commit: "X0", deploy: "failure"}, {commit: "P", deploy: "success"}},
+		wantBase:  "",
+		wantBuild: true,
+		oldBuild:  true,
+	},
+	{
+		name:      "a re-run of an older run after a newer deploy failed leaves the site alone",
+		commits:   [][2]string{{"P", "docs/p.mdx"}, {"X0", "docs/x0.mdx"}, {"X1", "docs/x1.mdx"}},
+		history:   []run{{commit: "X1", deploy: "failure"}, {commit: "X0", deploy: "success"}},
+		at:        "X0",
+		wantBase:  "",
+		wantBuild: false,
+		oldBuild:  true,
+	},
+	{
+		name:      "a re-run with no deploy in the history runs everything",
+		commits:   [][2]string{{"P", "docs/p.mdx"}, {"X0", "docs/x0.mdx"}},
+		history:   []run{{commit: "X0", deploy: "skipped"}, {commit: "P", deploy: "skipped"}},
+		wantBase:  "",
+		wantBuild: true,
+		oldBuild:  true,
+	},
+	{
 		name:      "an Actions API that cannot be read runs everything",
 		commits:   [][2]string{{"P", "docs/p.mdx"}, {"Q", "charts/q.yaml"}},
 		history:   []run{{commit: "P", deploy: "success"}},
@@ -295,14 +341,13 @@ var replays = []replay{
 		oldBuild:  false,
 	},
 	{
-		name:      "a re-run while the Actions API cannot be read leaves the site alone",
+		name:      "a re-run of an older run while the Actions API cannot be read runs everything",
 		commits:   [][2]string{{"P", "docs/p.mdx"}, {"X0", "docs/x0.mdx"}, {"X1", "docs/x1.mdx"}},
 		history:   []run{{commit: "X1", deploy: "success"}},
 		at:        "X0",
 		apiDown:   true,
-		rerun:     true,
 		wantBase:  "",
-		wantBuild: false,
+		wantBuild: true,
 		oldBuild:  true,
 	},
 	{
@@ -342,6 +387,8 @@ func TestTheGateHandsThePublishedCommitToTheDetector(t *testing.T) {
 		"        if: github.event_name == 'push'\n        id: published\n",
 		"          push-strategy: ${{ steps.published.outputs.sha != '' && 'diff' || 'force' }}\n",
 		"          push-base: ${{ steps.published.outputs.sha }}\n",
+		// verify diffs each push on its own, so a change it covers is not checked again on every later push
+		"        id: detect\n        with:\n          push-strategy: diff\n          filters: |\n            relevant:\n",
 	} {
 		if !strings.Contains(job, want) {
 			t.Errorf("the changes job lacks %q", want)
@@ -359,5 +406,29 @@ func TestTheGateHandsThePublishedCommitToTheDetector(t *testing.T) {
 		if !strings.Contains(detector, want) {
 			t.Errorf("the change detector lacks %q", want)
 		}
+	}
+}
+
+// @scenario "A docs merge whose run was cancelled or failed is published by the next run"
+func TestPublishedBasePrintsWhatTheWorkflowReads(t *testing.T) {
+	sha := strings.Repeat("ab", 20)
+	for _, c := range []struct {
+		name             string
+		base             docsdeploy.Base
+		output, warnHint string
+	}{
+		{"a published commit", docsdeploy.Base{SHA: sha}, "sha=" + sha + "\n", ""},
+		{"an older push", docsdeploy.Base{Behind: true}, "behind=true\n", "Leaving the newer published site alone"},
+		{"no base", docsdeploy.Base{}, "", "No published commit to diff from (the API is down); building everything."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			output, warning := c.base.Output("the API is down")
+			if output != c.output {
+				t.Errorf("output = %q, want %q", output, c.output)
+			}
+			if !strings.Contains(warning, c.warnHint) || (c.warnHint == "") != (warning == "") {
+				t.Errorf("warning = %q, want one containing %q", warning, c.warnHint)
+			}
+		})
 	}
 }

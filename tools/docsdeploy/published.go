@@ -20,17 +20,14 @@ type Published struct {
 	Client           *http.Client
 	// Fetch makes the commit available to the checkout's diff.
 	Fetch func(ctx context.Context, sha string) error
-	// Rerun is set on a re-run (GITHUB_RUN_ATTEMPT above 1). With no base found
-	// it leaves the site alone rather than redeploy what may be an older commit.
-	Rerun bool
 }
 
 // Base is what the gate diffs a push from.
 type Base struct {
 	// SHA is the published commit; empty means run in full.
 	SHA string
-	// Behind is set when the push is older than the published commit: a re-run
-	// of an older run, which must leave the newer site alone.
+	// Behind is set when the push is older than the last deploy that ran, even
+	// a failed one: a re-run of an older run, which must leave the newer site alone.
 	Behind bool
 }
 
@@ -39,44 +36,54 @@ const Lookback = 30
 
 var fullSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// Find returns the base for a push of head, and why it has none.
-func (p Published) Find(ctx context.Context, head string) (Base, string) {
-	base, why := p.find(ctx, head)
-	if p.Rerun && base.SHA == "" && !base.Behind {
-		return Base{Behind: true}, why + "; a re-run leaves the site alone"
-	}
-
-	return base, why
+// deploy is the newest deploy job that ran: its run's commit and how it ended.
+type deploy struct {
+	SHA, Conclusion string
 }
 
-func (p Published) find(ctx context.Context, head string) (Base, string) {
-	sha, why := p.lastDeployed(ctx)
-	if sha == "" {
+// Find returns the base for a push of head, and why it has none.
+func (p Published) Find(ctx context.Context, head string) (Base, string) {
+	last, why := p.lastDeployed(ctx)
+	if last.SHA == "" {
 		return Base{}, why
 	}
 	var compare struct {
 		Status string `json:"status"`
 	}
-	if err := p.get(ctx, fmt.Sprintf("compare/%s...%s", sha, head), &compare); err != nil {
-		return Base{}, fmt.Sprintf("could not compare %s with this push: %v", sha, err)
+	if err := p.get(ctx, fmt.Sprintf("compare/%s...%s", last.SHA, head), &compare); err != nil {
+		return Base{}, fmt.Sprintf("could not compare %s with this push: %v", last.SHA, err)
 	}
-	switch compare.Status {
-	case "behind":
+	switch {
+	case compare.Status == "behind":
 		return Base{Behind: true}, ""
-	case "ahead", "identical":
-		if err := p.Fetch(ctx, sha); err != nil {
-			return Base{}, fmt.Sprintf("could not fetch %s: %v", sha, err)
-		}
+	case compare.Status != "ahead" && compare.Status != "identical":
+		return Base{}, fmt.Sprintf("this push is %q from %s", compare.Status, last.SHA)
+	case last.Conclusion != "success":
+		return Base{}, fmt.Sprintf("the last deploy, of %s, ended %s and may have left the site part-way", last.SHA, last.Conclusion)
+	}
+	if err := p.Fetch(ctx, last.SHA); err != nil {
+		return Base{}, fmt.Sprintf("could not fetch %s: %v", last.SHA, err)
+	}
 
-		return Base{SHA: sha}, ""
+	return Base{SHA: last.SHA}, ""
+}
+
+// Output is what published-base writes to $GITHUB_OUTPUT for the base, and the
+// warning it prints, if any, given why there is no base.
+func (b Base) Output(why string) (output, warning string) { //nolint:nonamedreturns // two strings read better named
+	switch {
+	case b.Behind:
+		return "behind=true\n", "::warning::Leaving the newer published site alone: this push is older than the last deploy.\n"
+	case b.SHA != "":
+		return "sha=" + b.SHA + "\n", ""
 	default:
-		return Base{}, fmt.Sprintf("this push is %q from %s", compare.Status, sha)
+		return "", fmt.Sprintf("::warning::No published commit to diff from (%s); building everything.\n", why)
 	}
 }
 
 // lastDeployed walks the completed runs on main, newest first, to the first
-// whose deploy job ran: its commit when it succeeded, none when it did not.
-func (p Published) lastDeployed(ctx context.Context) (string, string) {
+// whose deploy job ran, and returns its commit and conclusion.
+func (p Published) lastDeployed(ctx context.Context) (deploy, string) {
 	var runs struct {
 		Runs []struct {
 			ID      int64  `json:"id"`
@@ -85,28 +92,24 @@ func (p Published) lastDeployed(ctx context.Context) (string, string) {
 	}
 	path := fmt.Sprintf("actions/workflows/docs-site.yml/runs?branch=main&status=completed&per_page=%d", Lookback)
 	if err := p.get(ctx, path, &runs); err != nil {
-		return "", fmt.Sprintf("could not read the runs: %v", err)
+		return deploy{}, fmt.Sprintf("could not read the runs: %v", err)
 	}
 	for _, run := range runs.Runs {
 		conclusion, err := p.deployConclusion(ctx, run.ID)
 		if err != nil {
-			return "", fmt.Sprintf("could not read run %d: %v", run.ID, err)
+			return deploy{}, fmt.Sprintf("could not read run %d: %v", run.ID, err)
 		}
-		switch conclusion {
-		case "", "skipped":
+		if conclusion == "" || conclusion == "skipped" {
 			continue
-		case "success":
-			if !fullSHA.MatchString(run.HeadSHA) {
-				return "", fmt.Sprintf("run %d names no commit", run.ID)
-			}
-
-			return run.HeadSHA, ""
-		default:
-			return "", fmt.Sprintf("the last deploy, run %d, ended %s and may have left the site part-way", run.ID, conclusion)
 		}
+		if !fullSHA.MatchString(run.HeadSHA) {
+			return deploy{}, fmt.Sprintf("run %d names no commit", run.ID)
+		}
+
+		return deploy{SHA: run.HeadSHA, Conclusion: conclusion}, ""
 	}
 
-	return "", fmt.Sprintf("no deploy ran in the last %d runs", Lookback)
+	return deploy{}, fmt.Sprintf("no deploy ran in the last %d runs", Lookback)
 }
 
 // deployConclusion is the run's deploy job conclusion; "" when it has none.

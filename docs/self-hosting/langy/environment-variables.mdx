@@ -29,7 +29,7 @@ The agent-side variables (`LANGY_*` apart from the one below) are set on the `la
 |---|---|---|---|
 | `LANGY_INTERNAL_SECRET` | Shared bearer secret for calls in both directions between the app and the agent. Frames the worker streams back are signed separately, with a per-conversation key. Lives in the app Secret and is injected into the app, the workers, and the agent pod. The chart generates it when `autogen.enabled` is on; with your own Secret, add the key yourself. | Yes | chart-generated |
 | `LANGY_AGENT_URL` | App-side URL of the agent pod (`http://<release>-langyagent:80`). Turns on the Langy backend when set. Wired automatically when `langyagent.chartManaged=true`. | When agent on | unset (chart-set) |
-| `PLATFORM_HEALTH_PROBE_MODEL` | The model the [health checks](/self-hosting/langy/health-check#choose-the-model-the-check-runs-on) run on, as `provider/model`. An install without OpenAI must set it to a model it has. A value that is not `provider/model` stops the app from starting. Set it on the app (Helm: `app.extraEnvs`). | Without OpenAI | `openai/gpt-6-luna` |
+| `PLATFORM_HEALTH_PROBE_MODEL` | The model the [health checks](/self-hosting/langy/health-check#choose-the-model-the-check-runs-on) run on, as `provider/model`. An install without OpenAI must set it to a model it has. A value that is not `provider/model` stops the app from starting; a blank value means the default. Set it on the app (Helm: `app.extraEnvs`). | Without OpenAI | `openai/gpt-6-luna` |
 | `ENVIRONMENT` | Deployment environment. The agent refuses `LANGY_UNSAFE_DEV_DISABLE_ISOLATION` unless this is `local`, `dev`, `development` or `test`, so keep it production-like. | No | `production` (chart) |
 
 <Warning>

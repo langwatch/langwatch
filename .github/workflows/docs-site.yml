@@ -68,7 +68,7 @@ jobs:
       actions: read # the last deploy, from this workflow's own runs
     outputs:
       relevant: ${{ steps.detect.outputs.relevant }}
-      docs-site: ${{ steps.published.outputs.behind != 'true' && steps.detect.outputs.docs-site || 'false' }}
+      docs-site: ${{ steps.published.outputs.behind != 'true' && steps.site.outputs.docs-site || 'false' }}
     steps:
       # The workspace's Go modules for docsdeploy; the rest of the tree stays out.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -99,7 +99,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: go run ./cmd/docsdeploy published-base -head "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/detect-changes
-        id: detect
+        id: site
         with:
           # A push to main is diffed from the last published commit, so a merge
           # that touches nothing the site shows since then skips the heavy jobs.
@@ -121,6 +121,13 @@ jobs:
               - '.github/actions/apt-ubuntu-sources/**'
               - 'cmd/docsdeploy/**'
               - 'tools/docsdeploy/**'
+      # The cheap verify job checks each push on its own: a change it covers
+      # leaves the published commit where it is, so it must not repeat.
+      - uses: ./.github/actions/detect-changes
+        id: detect
+        with:
+          push-strategy: diff
+          filters: |
             relevant:
               - 'docs/**'
               - 'apps/docs/**'

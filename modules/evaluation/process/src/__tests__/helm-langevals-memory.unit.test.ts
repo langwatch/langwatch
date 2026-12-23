@@ -91,6 +91,7 @@ function langevalsMemory(relativePath: string): {
 
 const SIZING_DOC = "docs/self-hosting/configuration/sizing-and-scaling.mdx";
 const HELM_DOC = "docs/self-hosting/deployment/kubernetes-helm.mdx";
+const OVERVIEW_DOC = "docs/self-hosting/overview.mdx";
 const CHART_DIR = "charts/langwatch";
 const OVERLAYS = "charts/langwatch/examples/overlays";
 
@@ -129,8 +130,7 @@ type Workload = {
 };
 
 // json: the rendered chart repeats a label key in one place, which Kubernetes accepts and so do we.
-const parseYaml = (text: string): unknown[] =>
-  loadAll(text, null, { json: true }).filter(Boolean);
+const parseYaml = (text: string): unknown[] => loadAll(text, null, { json: true }).filter(Boolean);
 
 function hasHelm(): boolean {
   try {
@@ -211,18 +211,32 @@ function sumContainers(manifest: Manifest): { requests: Quantities; limits: Quan
   return sum;
 }
 
-/** Every Deployment and StatefulSet the chart renders with these values, as the pages count. */
-function renderWorkloads(values: string[]): Workload[] {
+/** Every manifest the chart renders with these values. */
+function renderManifests(values: string[]): Manifest[] {
   const args = ["template", "lw", path.join(REPO_ROOT, CHART_DIR), "--set", "autogen.enabled=true"];
   for (const value of values)
     args.push(...(value.includes("=") ? ["--set", value] : ["-f", path.join(REPO_ROOT, value)]));
-  const manifests = parseYaml(
+  return parseYaml(
     execFileSync("helm", args, {
       encoding: "utf8",
       stdio: ["pipe", "pipe", "pipe"],
       maxBuffer: 64 * 1024 * 1024,
     }),
   ) as Manifest[];
+}
+
+/** The requested size of the PersistentVolumeClaim called name, in MiB. */
+function claimSize(values: string[], name: string): number | undefined {
+  const claim = renderManifests(values).find(
+    (m) => m.kind === "PersistentVolumeClaim" && m.metadata?.name === name,
+  );
+  const storage = claim?.spec?.resources?.requests?.storage;
+  return storage === undefined ? undefined : toMiB(storage);
+}
+
+/** Every Deployment and StatefulSet the chart renders with these values, as the pages count. */
+function renderWorkloads(values: string[]): Workload[] {
+  const manifests = renderManifests(values);
   const byName = (kind: string) =>
     new Map(
       manifests
@@ -480,8 +494,14 @@ describeHelm("Helm sizing as the sizing and install pages quote it", () => {
         w.requests.memory,
         w.limits.memory,
       ]);
-      const quoted = /^\d+(Mi|Gi)$/.test(storage!) ? toMiB(storage) : undefined;
-      expect(quoted, `${name} storage`).toBe(quoted === undefined ? undefined : w.storage);
+      const [, min, max] = /\((\d+) to (\d+) replicas/.exec(name!) ?? [];
+      expect(min ? [Number(min), Number(max)] : undefined, `${name} replicas`).toEqual(
+        min ? [w.replicas, w.maxReplicas] : undefined,
+      );
+      const [, capacity, objects] = /^(\d+(?:Mi|Gi))( stored objects)?/.exec(storage!) ?? [];
+      // Stored objects sit on the local-filesystem claim, which the dataplane render turns off.
+      const rendered = objects ? claimSize([], "lw-stored-objects") : w.storage;
+      expect(capacity && toMiB(capacity), `${name} storage`).toBe(capacity && rendered);
     }
   });
 
@@ -545,5 +565,11 @@ describeHelm("Helm sizing as the sizing and install pages quote it", () => {
     const dev = totalRequests(render(`${OVERLAYS}/size-dev.yaml`));
     expectApprox(devCpu!, dev.cpu, "dev overlay CPU");
     expectApprox(devMemory!, dev.memory, "dev overlay memory");
+    const [, overviewCpu, overviewMemory] =
+      /fits a small cluster at roughly (\S+) CPU and (\S+) Gi of requests/.exec(
+        readRepoFile(OVERVIEW_DOC),
+      ) ?? [];
+    expectApprox(overviewCpu!, dev.cpu, "dev overlay CPU on the overview page");
+    expectApprox(overviewMemory!, dev.memory, "dev overlay memory on the overview page");
   });
 });

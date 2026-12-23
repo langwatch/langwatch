@@ -387,7 +387,7 @@ The practices are the same on every path. What changes is where you keep the sce
 | You want | Path | Scenario is stored in | Test data is made by | What you need | Start with |
 |---|---|---|---|---|---|
 | Tests in your repository, run by pytest or vitest | Code | Your test files | The pytest test itself, or vitest `beforeEach` and `afterEach` | A developer who writes the tests, and the Scenario SDK: `langwatch-scenario` in Python, or `@langwatch/scenario` with vitest 4.1 or later in TypeScript | [Test an agent fully in code](/cookbooks/scenario-testing-in-code) |
-| Engineers own the agent and its data, product owns the scenarios | Hybrid | The platform | Setup and teardown hooks on a connected agent, in your process | A developer who connects the agent with the LangWatch SDK and keeps its process running, and the `langwatch` SDK: Python 2.2.0 or later, or the TypeScript release after 3.1.0 | [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid) |
+| Engineers own the agent and its data, product owns the scenarios | Hybrid | The platform | Setup and teardown hooks on a connected agent, in your process | A developer who connects the agent with the LangWatch SDK and keeps its process running, and the `langwatch` SDK: Python 2.2.0 or later, or TypeScript 3.2.0 or later | [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid) |
 | No process of your own running, the agent reachable through an API | App | The platform | The setup and teardown blocks of a Scenario Connector | An API LangWatch can reach, and a developer to paste the blocks: about half an hour if your API matches the example. Ask your developer early whether it does, with [the hand-off message](/cookbooks/scenario-testing-in-the-app#if-your-api-differs-from-the-example) | [Test an agent in the app](/cookbooks/scenario-testing-in-the-app) |
 
 Pick the code path when every scenario change goes through code review anyway. Pick the hybrid path when the data needs your database, private network or internal secrets. Pick the app path when your API is reachable from the internet and no one wants to run a process.
@@ -85873,7 +85873,7 @@ The agent-side variables (`LANGY_*` apart from the one below) are set on the `la
 |---|---|---|---|
 | `LANGY_INTERNAL_SECRET` | Shared bearer secret for calls in both directions between the app and the agent. Frames the worker streams back are signed separately, with a per-conversation key. Lives in the app Secret and is injected into the app, the workers, and the agent pod. The chart generates it when `autogen.enabled` is on; with your own Secret, add the key yourself. | Yes | chart-generated |
 | `LANGY_AGENT_URL` | App-side URL of the agent pod (`http://<release>-langyagent:80`). Turns on the Langy backend when set. Wired automatically when `langyagent.chartManaged=true`. | When agent on | unset (chart-set) |
-| `PLATFORM_HEALTH_PROBE_MODEL` | The model the [health checks](/self-hosting/langy/health-check#choose-the-model-the-check-runs-on) run on, as `provider/model`. An install without OpenAI must set it to a model it has. A value that is not `provider/model` stops the app from starting. Set it on the app (Helm: `app.extraEnvs`). | Without OpenAI | `openai/gpt-6-luna` |
+| `PLATFORM_HEALTH_PROBE_MODEL` | The model the [health checks](/self-hosting/langy/health-check#choose-the-model-the-check-runs-on) run on, as `provider/model`. An install without OpenAI must set it to a model it has. A value that is not `provider/model` stops the app from starting; a blank value means the default. Set it on the app (Helm: `app.extraEnvs`). | Without OpenAI | `openai/gpt-6-luna` |
 | `ENVIRONMENT` | Deployment environment. The agent refuses `LANGY_UNSAFE_DEV_DISABLE_ISOLATION` unless this is `local`, `dev`, `development` or `test`, so keep it production-like. | No | `production` (chart) |
 
 <Warning>
@@ -86195,11 +86195,11 @@ The check sends its turn on one model, set by `PLATFORM_HEALTH_PROBE_MODEL` as `
 
 | Setting | Value |
 | --- | --- |
-| Default | `openai/gpt-6-luna` |
+| Default | `openai/gpt-6-luna`, also when the setting is blank |
 | Form | `provider/model`, such as `anthropic/claude-haiku-4-5`. A value without the provider, such as `gpt-6-luna`, stops the app from starting. |
 | Needs | That provider enabled in the monitor's project, and the model allowed for the monitor's key. |
 
-An install without OpenAI must set it to a model it has, or both checks fail. With the Helm chart, set it in `app.extraEnvs`:
+An install without OpenAI must set it to a model it has, or both checks fail: leaving it blank does not stop the start, it falls back to the default. With the Helm chart, set it in `app.extraEnvs`:
 
 ```yaml
 app:
@@ -87722,7 +87722,7 @@ helm install langwatch ./langwatch \
   --wait --timeout 10m
 ```
 
-That fits a small cluster at roughly 2.8 CPU and 6.9 Gi of requests, and generates its own secrets, so you have no secret to prepare first. Auto-generated secrets change on every reinstall, so swap them for real ones before you rely on the deployment: see [Kubernetes (Helm)](/self-hosting/deployment/kubernetes-helm) for full setup instructions.
+That fits a small cluster at roughly 2.8 CPU and 7.1 Gi of requests, and generates its own secrets, so you have no secret to prepare first. Auto-generated secrets change on every reinstall, so swap them for real ones before you rely on the deployment: see [Kubernetes (Helm)](/self-hosting/deployment/kubernetes-helm) for full setup instructions.
 
 Reach the UI with `kubectl -n langwatch port-forward svc/langwatch-app 5560:5560`.
 
