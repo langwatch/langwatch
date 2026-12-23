@@ -48,7 +48,7 @@ func compactionText(block *bfanthropic.AnthropicContentBlock) bfanthropic.Anthro
 }
 
 // startWithUser puts a line of the user before a history that starts with the
-// assistant, as one does after its compaction. Bedrock refuses it otherwise. A
+// assistant, as one does after its compaction. Nova refuses it otherwise. A
 // compaction that failed has no summary, and leaves no turn behind.
 func startWithUser(messages []bfanthropic.AnthropicMessage) []bfanthropic.AnthropicMessage {
 	messages = slices.DeleteFunc(messages, isEmptyAssistantTurn)

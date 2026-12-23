@@ -233,7 +233,7 @@ Feature: Managed-Bedrock dispatch through a customer VPC endpoint
       Given an Anthropic request whose history starts from a compaction block
       When the request is built for Bedrock
       Then the assistant turn carries the summary as text
-      And a line of the user stands before it when it is the first turn, which Bedrock requires
+      And a line of the user stands before it when it is the first turn, which Nova models require
 
     @unit
     Scenario: A cache marker on an attachment is kept
