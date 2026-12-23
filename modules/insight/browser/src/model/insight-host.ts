@@ -26,6 +26,12 @@ export abstract class InsightHostApi {
   /** `release_insights`: undefined while not answered yet. */
   abstract isEnabled(): boolean | undefined;
 
+  /**
+   * `release_insight_actions`: a card's agent actions, comment, postpone and the directions for
+   * an outside agent. Off or unanswered, the page draws as it did without them.
+   */
+  abstract isActionsEnabled(): boolean | undefined;
+
   /** `release_dashboards`: with it off the Dashboards address answers not-found. */
   abstract isDashboardsEnabled(): boolean | undefined;
 
