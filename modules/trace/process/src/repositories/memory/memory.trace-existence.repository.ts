@@ -1,4 +1,5 @@
 import type {
+  LateTraceCountInput,
   TraceCost,
   TraceHeadline,
   TracePresence,
@@ -138,6 +139,11 @@ export class MemoryTraceExistenceRepository extends TraceExistenceRepository {
       if (startedAt < input.occurredAt.from || startedAt > input.occurredAt.to) return [];
       return [{ traceId, startedAt }];
     });
+  }
+
+  /** The memory store keeps no write time for a span, so no trace of it is known to be late. */
+  async countLateTraces({ since }: LateTraceCountInput): Promise<number[]> {
+    return since.map(() => 0);
   }
 
   async countUsage({

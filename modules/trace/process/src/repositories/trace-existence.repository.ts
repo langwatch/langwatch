@@ -1,4 +1,5 @@
 import type {
+  LateTraceCountInput,
   TraceCost,
   TraceHeadline,
   TracePresence,
@@ -60,6 +61,9 @@ export abstract class TraceExistenceRepository {
     since: number;
     until: number;
   }): Promise<TraceProjectCount[]>;
+
+  /** Traces first stored longer than the late limit after they started, from each `since`. */
+  abstract countLateTraces(input: LateTraceCountInput): Promise<number[]>;
 
   /** The trace's stored spans in one project: counts and arrival times, empty when absent. */
   abstract findTracePresence(input: {

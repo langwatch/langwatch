@@ -50,15 +50,17 @@ import {
   topicsOf,
 } from "../../../rules/online-evaluation-topics.rules.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
+import { OnlineEvaluationLateTracesService } from "./online-evaluation-late-traces.service.ts";
 
 type OnlineEvaluationResultsDeps = Readonly<{
   repository: OnlineEvaluationResultsRepository;
   monitors: Pick<MonitorApi, "list" | "getById">;
-  /** What the caller may see of cost and content, through the protections trace reads use. */
-  traces: Pick<TraceApi, "resolveViewerProtections" | "findTraceHeadlines">;
+  /** What the caller may see of cost and content, and the traces that arrived too late. */
+  traces: Pick<TraceApi, "resolveViewerProtections" | "findTraceHeadlines" | "countLateTraces">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   now?: () => Instant;
   skipReasonsTimeoutMs?: number;
+  lateTracesTimeoutMs?: number;
 }>;
 
 type ListedMonitor = Awaited<ReturnType<MonitorApi["list"]>>[number];
@@ -74,7 +76,14 @@ export class OnlineEvaluationResultsService {
     return new OnlineEvaluationResultsService(deps);
   }
 
-  private constructor(private readonly deps: OnlineEvaluationResultsDeps) {}
+  private readonly lateTraces: OnlineEvaluationLateTracesService;
+
+  private constructor(private readonly deps: OnlineEvaluationResultsDeps) {
+    this.lateTraces = OnlineEvaluationLateTracesService.create({
+      traces: deps.traces,
+      timeoutMs: deps.lateTracesTimeoutMs,
+    });
+  }
 
   /** Every monitor's last seven days from one read, in the project's monitor order. */
   async listSummaries(
@@ -155,12 +164,25 @@ export class OnlineEvaluationResultsService {
       const totals = evaluations[index]?.totals;
       return totals && totals.runs === 0 && totals.errors === 0 && totals.skipped > 0;
     });
-    const reasons = await this.topSkipReasonsOf({ projectId, window, monitors: skippedAll });
+    const judgedNothing = monitors.filter((_monitor, index) => {
+      const totals = evaluations[index]?.totals;
+      return totals && totals.runs + totals.errors === 0;
+    });
+    const [reasons, lateTraces] = await Promise.all([
+      this.topSkipReasonsOf({ projectId, window, monitors: skippedAll }),
+      this.lateTraces.countByMonitor({
+        projectId,
+        monitors: judgedNothing,
+        startMs: window.start,
+        endMs: nowMs,
+      }),
+    ]);
     return {
       window: { ...window, timeZone },
       evaluations: evaluations.map((summary) => ({
         ...summary,
         topSkipReason: reasons.get(summary.monitorId) ?? null,
+        ...lateTracesFieldOf(lateTraces.get(summary.monitorId)),
       })),
     };
   }
@@ -256,7 +278,7 @@ export class OnlineEvaluationResultsService {
     const window = { startMs: input.start, endMs: input.end };
     const granularity = granularityFor(window);
     const query = { tenantId: input.projectId, ...window };
-    const [buckets, spread, failureReasons] = await Promise.all([
+    const [buckets, spread, failureReasons, lateTraces] = await Promise.all([
       this.deps.repository.findBuckets({
         ...query,
         monitorIds: [monitor.id],
@@ -283,6 +305,11 @@ export class OnlineEvaluationResultsService {
           logger.warn({ error, monitorId: monitor.id }, "could not read the failure reasons");
           return undefined;
         }),
+      this.lateTraces.countByMonitor({
+        projectId: input.projectId,
+        monitors: [monitor],
+        ...window,
+      }),
     ]);
     const starts = bucketStartsIn({ ...window, granularity, timeZone });
     const totals = totalsOf({ counts: sumCounts(buckets), labelsShown: RESULTS_LABELS_SHOWN });
@@ -314,6 +341,7 @@ export class OnlineEvaluationResultsService {
       versions,
       scoreHistogram: scoreHistogramOf(spread),
       ...(failureReasons ? { failureReasons } : {}),
+      ...lateTracesFieldOf(lateTraces.get(monitor.id)),
     };
   }
 
@@ -411,6 +439,10 @@ export class OnlineEvaluationResultsService {
   private nowMs(): number {
     return (this.deps.now?.() ?? nowInstant()).epochMilliseconds;
   }
+}
+
+function lateTracesFieldOf(lateTraces: number | undefined): { lateTraces?: number } {
+  return lateTraces === undefined ? {} : { lateTraces };
 }
 
 /** A skip reason is stored text that can quote a trace, as a failure reason can. */
