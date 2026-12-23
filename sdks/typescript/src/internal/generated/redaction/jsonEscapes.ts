@@ -4,7 +4,7 @@
  * Spec: specs/data-privacy/redaction-json-escapes.feature
  */
 
-import { REDACTION_MARKER_ENTITIES } from "./markers.ts";
+import { formatPiiMarker, REDACTION_MARKER_ENTITIES } from "./markers.ts";
 
 /** One way to read a text: a copy, and where each of its characters starts in the text as sent. */
 export interface JsonReading {
@@ -563,18 +563,24 @@ const isDigitAt = (text: string, index: number): boolean => {
 /** What may stand between two digit groups of one number. */
 const GROUP_SEPARATORS = " .-";
 
-/** Where the number, its groups included, that runs through `index` ends in direction `step`. */
+/**
+ * Where the number, its groups included, that runs through `index` ends in direction `step`,
+ * read no further back than `from`.
+ */
 export function numberEdge({
   text,
   index,
   step,
+  from = 0,
 }: {
   text: string;
   index: number;
   step: 1 | -1;
+  from?: number;
 }): number {
   let at = index;
   for (;;) {
+    if (at + step < from) return at;
     if (isDigitAt(text, at + step)) at += step;
     else if (GROUP_SEPARATORS.includes(text[at + step] ?? "x") && isDigitAt(text, at + 2 * step)) {
       at += 2 * step;
@@ -598,6 +604,38 @@ const GROUPED_VALUE_START = /[+(\dA-Z]/;
 /** More characters than any of those values holds. */
 const LONGEST_GROUPED_VALUE = 64;
 
+/** A card number written in groups of four, which its check digit tells from other numbers. */
+const GROUPED_CARD = /(?<!\d)[2-6]\d{3}([ -])\d{4}\1\d{4}\1\d{4}(?!\d)/y;
+/** What check digits prove to be one value, whatever stands beside it. */
+const CHECKED_VALUES: readonly RegExp[] = [IBAN, GROUPED_CARD];
+/** The country code, and up to two groups after it, right before the rest of a phone number. */
+const COUNTRY_CODE = /\+\d{1,3}(?:(?:\r\n|[\s.-])?\(?\d{1,4}\)?){0,2}(?:\r\n|[\s.-])?$/;
+const LONGEST_COUNTRY_CODE = 24;
+const PHONE_MARKER = formatPiiMarker("PHONE_NUMBER");
+
+/** An edit to widen: where the last one ended, and which of its edges may cut a value. */
+type CutEdit = TextEdit & { after: number; atStart: boolean; atEnd: boolean };
+/** The range of an edit in one reading, and the first character it may reach back to. */
+type ViewRange = { view: string; first: number; from: number; to: number };
+
+/** Whether the check digit of a card number is right. */
+export function luhnValid(raw: string): boolean {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length < 13 || digits.length > 19) return false;
+  let sum = 0;
+  let double = false;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let d = digits.charCodeAt(i) - 48;
+    if (double) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+    double = !double;
+  }
+  return sum % 10 === 0;
+}
+
 /** Whether the mod 97 check digits of an IBAN are right. */
 export function ibanValid(raw: string): boolean {
   const compact = raw.replace(/\s/g, "").toUpperCase();
@@ -617,21 +655,33 @@ export function ibanValid(raw: string): boolean {
 /** The IBAN `raw` starts with, or "": words after two letters and two digits can look like one. */
 function ibanIn(raw: string): string {
   let iban = raw;
-  while (iban !== "" && !ibanValid(iban.replace(/[.-]/g, ""))) iban = iban.slice(0, -1);
+  while (iban !== "" && !ibanValid(iban.replace(/[.-]/g, ""))) {
+    iban = iban.slice(0, Math.max(0, iban.search(/[\s.-]+[A-Za-z0-9]*$/)));
+  }
   return iban;
 }
 
+/** What of a match of `pattern` its check digits, if any, prove to be one value. */
+function provenPart(pattern: RegExp, found: string): string {
+  if (pattern === IBAN) return ibanIn(found);
+  return pattern === GROUPED_CARD && !luhnValid(found) ? "" : found;
+}
+
 /** The grouped value of `view` that a mask starting or ending at `index` would cut in two. */
-function valueAcross(view: string, index: number): { start: number; end: number } | undefined {
+function valueAcross(
+  view: string,
+  index: number,
+  patterns: readonly RegExp[] = GROUPED_VALUES,
+): { start: number; end: number } | undefined {
   const before = view.slice(Math.max(0, index - 4), index);
   if (!/[\dA-Z)][\s.()-]{0,3}$/i.test(before)) return undefined;
   if (!/^[\s.()-]{0,3}[\dA-Z]/i.test(view.slice(index, index + 4))) return undefined;
   for (let start = Math.max(0, index - LONGEST_GROUPED_VALUE); start < index; start++) {
     if (!GROUPED_VALUE_START.test(view[start]!)) continue;
-    for (const pattern of GROUPED_VALUES) {
+    for (const pattern of patterns) {
       pattern.lastIndex = start;
       const found = pattern.exec(view)?.[0] ?? "";
-      const end = start + (pattern === IBAN ? ibanIn(found) : found).length;
+      const end = start + provenPart(pattern, found).length;
       if (end > index) return { start, end };
     }
   }
@@ -640,6 +690,8 @@ function valueAcross(view: string, index: number): { start: number; end: number 
 
 /** A run of backslashes counts as one character, so a long run is read once. */
 const PASSWORD_CHARACTER = String.raw`(?:[^\s"',;&<>\\]|\\+(?!["ntr\\]))`;
+/** The same, ending at whitespace written as a Unicode escape too. */
+const JOINED_CHARACTER = String.raw`(?:[^\s"',;&<>\\]|\\+(?!["ntr\\]|u(?:000[9a-d]|0020|0085|00a0|20[02][\da-f])))`;
 /** An escaped character, a line feed after a carriage return included. */
 const ESCAPED_BREAK = String.raw`(?:\\+(?:r|u000d))?\\+(?:[bfnrt/]|u[\da-f]{4})`;
 /**
@@ -649,7 +701,7 @@ const ESCAPED_BREAK = String.raw`(?:\\+(?:r|u000d))?\\+(?:[bfnrt/]|u[\da-f]{4})`
 const JOINED_PASSWORD = new RegExp(
   String.raw`(?:password|passwd|pwd|passphrase|secret)(?:\s|\\+[ntr])*[=:](?:\s|\\+[ntr])*(?:\\*["'])?` +
     String.raw`(${PASSWORD_CHARACTER}{0,1000}?)` +
-    String.raw`((?:${ESCAPED_BREAK}\[(?:${[...REDACTION_MARKER_ENTITIES].join("|")})\]${PASSWORD_CHARACTER}*)+)`,
+    String.raw`((?:${ESCAPED_BREAK}\[(?:${[...REDACTION_MARKER_ENTITIES].join("|")})\]${JOINED_CHARACTER}*)+)`,
   "gi",
 );
 const MARKERS_ONLY = new RegExp(String.raw`^(?:${ESCAPED_BREAK}\[[A-Z_]+\])+$`, "i");
@@ -720,15 +772,27 @@ export class TextScan {
    * analysis service reads the redacted text, where half a number no longer reads as one.
    */
   keepNumbersWhole(): void {
+    this.widen((cut) => this.wholeNumber(cut));
+  }
+
+  /**
+   * Widens whole personal data matches only over digits that touch them, the country code of a
+   * phone number and the card or IBAN they are part of: a number in the next column is another value.
+   */
+  keepValuesWhole(): void {
+    this.widen((cut) => this.wholeValue(cut));
+  }
+
+  private widen(wholeOf: (cut: CutEdit) => { start: number; end: number }): void {
     if (this.written.length === 0) return;
     const starts = new Set(this.editsAsWritten.map(({ start }) => start));
     const ends = new Set(this.editsAsWritten.map(({ end }) => end));
     const widened: TextEdit[] = [];
     for (const edit of mergeRanges(this.edits)) {
-      if (edit.end <= (widened.at(-1)?.end ?? 0)) continue;
-      const whole = this.wholeNumber(edit);
-      const start = starts.has(edit.start) ? edit.start : whole.start;
-      const end = ends.has(edit.end) ? edit.end : whole.end;
+      const after = widened.at(-1)?.end ?? 0;
+      if (edit.end <= after) continue;
+      const cut = { ...edit, after, atStart: !starts.has(edit.start), atEnd: !ends.has(edit.end) };
+      const { start, end } = cut.atStart || cut.atEnd ? wholeOf(cut) : edit;
       widened.push({ ...edit, start, end });
     }
     this.edits = mergeRanges(widened);
@@ -757,26 +821,56 @@ export class TextScan {
     return this.mask(joined);
   }
 
-  /** The range with the rest of the numbers it cuts, their edges found in each decoded reading. */
-  private wholeNumber({ start, end }: { start: number; end: number }) {
-    const whole = { start, end };
-    for (const reading of this.unmasked) {
-      const { view, starts } = reading;
-      let from = firstFrom(starts!, start);
-      let to = firstFrom(starts!, end);
-      if (from >= to) continue;
+  /** The edit with the rest of the numbers it cuts, their edges found in each decoded reading. */
+  private wholeNumber(cut: CutEdit) {
+    return this.wholeIn(cut, ({ view, first, from, to }) => {
       // A value taken in whole can itself end inside the next one, as in a row of numbers.
-      for (let at = -1; at !== from;) {
+      for (let at = -1; cut.atStart && at !== from && from > first;) {
         at = from;
-        if (isDigitAt(view, from)) from = numberEdge({ text: view, index: from, step: -1 });
-        from = valueAcross(view, from)?.start ?? from;
+        if (isDigitAt(view, from)) {
+          from = numberEdge({ text: view, index: from, step: -1, from: first });
+        }
+        from = Math.max(first, valueAcross(view, from)?.start ?? from);
       }
-      for (let at = -1; at !== to;) {
+      for (let at = -1; cut.atEnd && at !== to;) {
         at = to;
         if (isDigitAt(view, to - 1)) to = numberEdge({ text: view, index: to - 1, step: 1 }) + 1;
         to = valueAcross(view, to)?.end ?? to;
       }
-      const sent = sourceRange(reading, { start: from, end: to });
+      return { from, to };
+    });
+  }
+
+  /** The edit with the digits, country code and IBAN groups that belong to the value it masks. */
+  private wholeValue(cut: CutEdit) {
+    return this.wholeIn(cut, ({ view, first, from, to }) => {
+      if (cut.atStart) {
+        while (from > first && isDigitAt(view, from) && isDigitAt(view, from - 1)) from--;
+        const before = view.slice(Math.max(first, from - LONGEST_COUNTRY_CODE), from);
+        if (cut.marker === PHONE_MARKER) from -= COUNTRY_CODE.exec(before)?.[0].length ?? 0;
+        from = Math.max(first, valueAcross(view, from, CHECKED_VALUES)?.start ?? from);
+      }
+      if (cut.atEnd) {
+        while (isDigitAt(view, to - 1) && isDigitAt(view, to)) to++;
+        to = valueAcross(view, to, CHECKED_VALUES)?.end ?? to;
+      }
+      return { from, to };
+    });
+  }
+
+  /** The widest range `widen` makes of the edit in any decoded reading, as a range of the text. */
+  private wholeIn(
+    { start, end, after }: CutEdit,
+    widen: (at: ViewRange) => { from: number; to: number },
+  ): { start: number; end: number } {
+    const whole = { start, end };
+    for (const reading of this.unmasked) {
+      const { view, starts } = reading;
+      const from = firstFrom(starts!, start);
+      const to = firstFrom(starts!, end);
+      if (from >= to) continue;
+      const wide = widen({ view, first: firstFrom(starts!, after), from, to });
+      const sent = sourceRange(reading, { start: wide.from, end: wide.to });
       whole.start = Math.min(whole.start, sent.start);
       whole.end = Math.max(whole.end, sent.end);
     }

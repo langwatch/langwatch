@@ -75,7 +75,24 @@ Feature: Redacting values that follow an escape in JSON text
     When a trace is ingested whose text is JSON with "+31" or "+1", an escaped
       tab or line break, and the rest of a phone number
     Then the country code is redacted with the rest of the number
-    And so is a second number after a tab in the same row
+    And a second number after a tab in the same row is left whole for the
+      analysis service
+
+  @unit
+  Scenario: A credential found by decoding takes a whole IBAN
+    Given a project on the Strict level
+    When a trace is ingested whose text is JSON in which a credential match ends
+      inside an IBAN whose groups are split by escaped tabs
+    Then no group of the IBAN is left
+    And words that only look like an IBAN are kept
+
+  @unit
+  Scenario: Strict redaction keeps the numbers beside a masked value
+    Given a project on the Strict level
+    When a trace is ingested whose text is JSON with an escaped line break and a
+      row that holds an address, a card or a phone number between other numbers
+    Then only the address, the card or the phone number is redacted
+    And the status code, order number, amount and date beside it are kept
 
   @unit
   Scenario: A labelled password that runs into the next line is masked with it

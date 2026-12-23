@@ -531,8 +531,10 @@ describe("redaction of JSON text", () => {
       [String.raw`phone: +31\n6 1234 5678\nend`, "phone: [PHONE_NUMBER]\nend"],
       [String.raw`tel +1\t415 555 0134\nend`, "tel [PHONE_NUMBER]\nend"],
       [String.raw`tel +1\r\n415 555 0134\nend`, "tel [PHONE_NUMBER]\nend"],
-      [String.raw`Rows: 415 555 1891\t415\t555\t9812`, "Rows: [PHONE_NUMBER]"],
-      [String.raw`Rows:\n6/(415) 555-1557-536-22-1234`, "Rows:\n6/[US_SSN]"],
+      [String.raw`x\n- +31 6\t0929 4397> ok`, "x\n- [PHONE_NUMBER]> ok"],
+      [String.raw`x\n1683\n6 4142 5044 6173 1301phone`, "x\n1683\n[CREDIT_CARD]phone"],
+      [String.raw`Rows: 415 555 1891\t415\t555\t9812`, "Rows: [PHONE_NUMBER]\t415\t555\t9812"],
+      [String.raw`Rows:\n6/(415) 555-1557-536-22-1234`, "Rows:\n6/(415) 555-1557-[US_SSN]"],
       [
         String.raw`api_key\u003d${"aB3dE5gH".repeat(3)}+QH87GaSG password: x`,
         "api_key=[SECRET] password: x",
@@ -557,6 +559,8 @@ describe("redaction of JSON text", () => {
       ],
       [String.raw`pwd=hunter22\nada@example.com:Zk41vQm9 ok`, "pwd=[SECRET] ok"],
       [String.raw`pwd=hunter22\r\nada@example.com:Zk41vQm9 ok`, "pwd=[SECRET] ok"],
+      ["pwd=hunter22\\u000aada@example.com:two\\u000aend", "pwd=[SECRET]\nend"],
+      ["pwd=hunter22\\nada@example.com:two\\u0020end", "pwd=[SECRET] end"],
       ["pwd=hunter22\\u000aada@example.com:Zk41vQm9 ok", "pwd=[SECRET] ok"],
       [
         String.raw`password: hunter22\nada@example.com:one1\nAda@example.com:two2`,
@@ -578,6 +582,41 @@ describe("redaction of JSON text", () => {
       } as const;
 
       const { text } = redactStringNative({ text: `{"content":"${content}"}`, policy: strict });
+
+      expect(JSON.parse(text)).toEqual({ content: masked });
+    });
+
+    /** @scenario "Strict redaction keeps the numbers beside a masked value" */
+    it.each([
+      ["Done.\nClient 10.0.0.1 200 1234 GET /a", "Done.\nClient [IP_ADDRESS] 200 1234 GET /a"],
+      ["Orders\n1001\t4111 1111 1111 1111\t250.00", "Orders\n1001\t[CREDIT_CARD]\t250.00"],
+      ["x\nSSN 536-22-1234 2026-12-23 10:11:12", "x\nSSN [US_SSN] 2026-12-23 10:11:12"],
+      ["x\ncall 020 388 5932\t250 100", "x\ncall [PHONE_NUMBER]\t250 100"],
+      ["x\n529.982.247-25 2026 100", "x\n[BR_CPF] 2026 100"],
+    ])("masks the value and nothing beside it: %j", (content, masked) => {
+      const strict = {
+        pii: { level: "strict", entities: [], exceptPatterns: [] },
+        secrets: { enabled: true, customPatterns: [] },
+      } as const;
+
+      const { text } = redactStringNative({ text: JSON.stringify({ content }), policy: strict });
+
+      expect(JSON.parse(text)).toEqual({ content: masked });
+    });
+
+    /** @scenario "A credential found by decoding takes a whole IBAN" */
+    it.each([
+      ["x\nDE89\t3704\t0044\t0532\t0130\t00 end", "x\n[SECRET] end"],
+      ["x\nDE89\tonly\tfour\tword\there end", "x\n[SECRET]\tonly\tfour\tword\there end"],
+    ])("widens a match that ends inside a real IBAN only: %j", (content, masked) => {
+      const { text } = redactStringNative({
+        text: JSON.stringify({ content }),
+        policy: {
+          pii: { level: "strict", entities: [], exceptPatterns: [] },
+          secrets: { enabled: true, customPatterns: [] },
+        },
+        compiledSecretPatterns: [/\bDE\d{2}\b/g],
+      });
 
       expect(JSON.parse(text)).toEqual({ content: masked });
     });
@@ -681,6 +720,26 @@ describe("redaction of JSON text", () => {
       secrets(text.slice(0, 250_000));
 
       expect(performance.now() - startedAt).toBeLessThan(2_000);
+    });
+
+    /** @scenario "Long JSON text is redacted in time that grows with its length" */
+    it.each([
+      ["each number", /\b\d{6}\b/g],
+      ["the end of each number", /(?<=\b\d{3})\d{3}\b/g],
+      ["the start of each number", /\b\d{3}(?=\d{3}\b)/g],
+    ])("finishes on a long row when a custom pattern matches %s", (_label, pattern) => {
+      const startedAt = performance.now();
+      const { text } = redactStringNative({
+        text: JSON.stringify({ content: `${"123456 ".repeat(11_500)}\nend` }),
+        policy: {
+          pii: { level: "strict", entities: [], exceptPatterns: [] },
+          secrets: { enabled: true, customPatterns: [] },
+        },
+        compiledSecretPatterns: [pattern],
+      });
+
+      expect(performance.now() - startedAt).toBeLessThan(2_000);
+      expect(text).not.toContain("123456");
     });
 
     it("masks every card number in a long list", () => {

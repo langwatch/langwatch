@@ -77,9 +77,11 @@ describe("Strict redaction of JSON text", () => {
         /((?:password|pwd|secret)\s*[=:]\s*(?:\\?")?)[^\s"',;&<>]{6,}(?=")/g,
         "$1[PASSWORD]",
       );
-    const { clear } = setup({ mask });
+    const { clear, received } = setup({ mask });
 
     const cleared = await clear(`{"content":"from \\u003cAda\\u003e ${content}"}`);
+
+    expect(received).toEqual([`{"content":"from <Ada> ${content}"}`]);
 
     expect(JSON.parse(cleared!).content).toMatch(
       /^from <Ada> \n?(?:password: |secret: |pwd=)\[PASSWORD\]$/,
