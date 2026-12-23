@@ -146,7 +146,12 @@ export type DraftTestTraceInput = Readonly<{
 
 /** What the mappings of a draft whose query selects no variable give for one trace (ADR-274). */
 export type MappedDraftInput =
-  | Readonly<{ kind: "data"; data: EvaluationDispatchData; droppedCategories: string[] }>
+  | Readonly<{
+      kind: "data";
+      data: EvaluationDispatchData;
+      droppedCategories: string[];
+      systemInstructions: string;
+    }>
   | Readonly<{ kind: "settled"; result: SingleEvaluationResult }>;
 
 /** One trace's answer row: the verdict fields of a processed run, the reason of any other. */

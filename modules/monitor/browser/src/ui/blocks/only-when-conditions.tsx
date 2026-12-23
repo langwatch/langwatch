@@ -71,7 +71,7 @@ function ConditionRow({
   onRemove: () => void;
 }) {
   const keyLabel = conditionKeyLabel(condition.field);
-  const keyInvalid = errorId !== undefined && !condition.key?.trim();
+  const keyInvalid = errorId !== undefined && !condition.key;
   const valueInvalid = errorId !== undefined && condition.value === "";
   return (
     <HStack gap={2} align="start" flexWrap="wrap" data-testid={`kept-condition-${position}`}>

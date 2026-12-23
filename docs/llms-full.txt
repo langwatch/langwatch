@@ -88483,6 +88483,8 @@ With the flag off, each online evaluation the upgrade moved runs on its "Only wh
 
 An evaluation you save on this version with its own query skips every trace while the flag is off, on either version. It runs again once you upgrade and turn the flag back on.
 
+The exception is a query that selects every trace or every conversation and nothing else, as the upgrade writes it. With the flag off, that evaluation runs on its "Only when" conditions. With no conditions, it runs on every trace or conversation. Disable it before you roll back if it must not run that way.
+
 For evaluations saved with their own query before this upgrade, the `monitor:move-to-queries` step does the same when they have no "Only when" conditions. Before you roll back, check in **Ops > Upgrades > Organizations** that it has finished. It starts only once no older version is running, so it can begin an hour or more after the upgrade.
 
 An evaluation from before this upgrade with both its own query and "Only when" conditions is left as it is. With the flag off it runs on those conditions alone and ignores its query. Disable it before you roll back if it must not run that way.
@@ -88528,7 +88530,7 @@ kubectl exec --namespace langwatch deploy/langwatch-workers -c langwatch-workers
 
 With `workers.enabled: false` there is no `langwatch-workers` deployment: the worker is a container in the app pod. Use `deploy/langwatch-app -c langwatch-workers` in the last command. It still reads `workers.extraEnvs`.
 
-When you upgrade again, set the variable to `1`, or remove it to go back to the setting in Ops.
+When you upgrade again, set the variable to `1`, or remove it to go back to the setting in Ops. If `FEATURE_FLAG_FORCE_ENABLE` lists `release_online_evaluations_editor`, take it off that list too: it keeps the flag on whatever Ops says.
 
 ### Docker Compose
 
@@ -88549,14 +88551,15 @@ services:
 Then restart and check the images and the variable. Each `printenv` must print `0`:
 
 ```bash
-docker compose up -d
-docker compose images
+docker compose -f infra/compose.yml --project-directory . up -d
+docker compose -f infra/compose.yml --project-directory . images
 for service in app workers; do
-  docker compose exec $service printenv RELEASE_ONLINE_EVALUATIONS_EDITOR
+  docker compose -f infra/compose.yml --project-directory . exec $service \
+    printenv RELEASE_ONLINE_EVALUATIONS_EDITOR
 done
 ```
 
-When you upgrade again, set the variable to `1`, or remove it to go back to the setting in Ops.
+When you upgrade again, set the variable to `1`, or remove it to go back to the setting in Ops. If `FEATURE_FLAG_FORCE_ENABLE` lists `release_online_evaluations_editor`, take it off that list too: it keeps the flag on whatever Ops says.
 
 ## Breaking Changes
 

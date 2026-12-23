@@ -248,6 +248,13 @@ Feature: Test an unsaved online evaluation on the project's own traces
     Then the run is told what the trace lost, and the verdict is the online run's
 
   @unit
+  Scenario: A draft without variables gives the LLM judge the trace's system instructions
+    Given a trace whose agent span carries system instructions
+    When a draft without variables is tested on it with an LLM judge
+    Then the judge is sent the request an online run sends, the instructions as its stable context
+    And they are read with the member's own permissions
+
+  @unit
   Scenario: A preview without variables lists the data the mappings give
     When the member previews a query without variables, sent with the saved mappings
     Then each matched trace is listed with the data an online run would build, and nothing is judged

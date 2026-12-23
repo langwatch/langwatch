@@ -197,7 +197,8 @@ function harness({
         inputReads.push(input);
         const data = mapped[input.traceId];
         if (data === undefined) return { kind: "skipped", details: "Nothing to read" };
-        return { kind: "built", data: { type: "default", data }, droppedCategories };
+        const lost = { droppedCategories, systemInstructions: "" };
+        return { kind: "built", data: { type: "default", data }, ...lost };
       },
     },
     costs: {
@@ -891,7 +892,10 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
 
     /** @scenario "A draft on a trace that lost content at ingestion is judged with what it lost" */
     it("names what the trace lost to the run", async () => {
-      const { service, runs } = harness({ ...withoutVariables, droppedCategories: ["input"] });
+      const { service, runs } = harness({
+        ...withoutVariables,
+        droppedCategories: ["input"],
+      });
 
       await service.test({ input: inputOf({ mappings: MAPPINGS }), by: USER });
 
