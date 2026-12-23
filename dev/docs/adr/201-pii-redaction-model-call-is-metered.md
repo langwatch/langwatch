@@ -166,7 +166,8 @@ draws credits.
     a minimum would be a code change in data-privacy and a new rate version.
 14. **The free list has no end date.** Organizations on `release_pii_redaction_model_free` stay
     free for as long as LangWatch keeps them on it. Ending it is an operator change to the flag,
-    not a deploy; calls recorded while it was on stay at zero (decision 7).
+    not a deploy; calls recorded while it was on stay at zero (decision 7). Since 2026-12-23 it covers
+    traces only: evaluators, guardrails and `/v1/pii` need a payer (ADR-213 decision 2).
 15. **Usage is billed only from the moment the price line was added and an organization admin
     accepted the price (revised 2026-11-26).** All charges start from the day the line is added to
     the subscription (Sergio, 2026-11-26). The month the meter reports starts at the latest of the

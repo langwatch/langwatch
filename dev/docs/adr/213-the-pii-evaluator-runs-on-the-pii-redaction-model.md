@@ -2,11 +2,11 @@
 
 **Date:** 2026-12-02
 
-**Status:** Accepted (v2, 2026-12-08: a check over 1,000 characters is cut into small pieces, a throttled check waits for room, and gateway request and response guardrails give PII detection 15 s; v3, 2026-12-08: a piece the model already answered is answered again from Redis for an hour)
+**Status:** Accepted (v2, 2026-12-08: a check over 1,000 characters is cut into small pieces, a throttled check waits for room, and gateway request and response guardrails give PII detection 15 s; v3, 2026-12-08: a piece the model already answered is answered again from Redis for an hour; v4, 2026-12-23: LangWatch pays for traces only, so a check with no payer is skipped)
 
 > One line: a `presidio/pii_detection` evaluation or guardrail check always runs on the LangWatch
 > PII model through data-privacy's `evaluatePiiOnModel`, billed per character for paid
-> organizations and free for the ones on the PII redaction free list. Every other organization gets an
+> organizations. A check with no payer is skipped with the reason, and a free plan gets an
 > upgrade error. Presidio never answers a
 > check, and every Presidio PII call that remains elsewhere logs at error and is counted.
 
@@ -28,11 +28,13 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    findings and the masked text, or `failed` with a reason, and throws `PiiModelPlanRequiredError`
    (`pii_model_plan_required`, 402) for an organization without a plan.
    `getPiiEvaluationAccess` tells the evaluator picker the same routing without a call.
-2. **Routing is by the free list, then the plan.** On Cloud, an organization on
-   `release_pii_redaction_model_free` (ADR-201) is routed at price zero on any plan, so the ones that
-   already used the PII evaluator keep it. Otherwise an organization whose active plan is not free is
-   routed and priced. Self-hosted, the Enterprise licence routes it unpriced, as for Strict
-   redaction. The model flag and the price acceptance are not read for a check: they gate the trace
+2. **Routing is by the payer, then the plan.** On Cloud, LangWatch pays for the traces of an
+   organization on `release_pii_redaction_model_free` (ADR-201) and for nothing else: its checks answer
+   `not_paid`, which evaluation turns into a skipped result, so a guardrail lets the traffic through.
+   With `release_pii_checks_need_payer` on, any other organization needs an accepted price that can be
+   charged; `release_pii_checks_unpaid` exempts one. Otherwise an organization whose active plan is not
+   free is routed and priced. Self-hosted, the Enterprise licence routes it unpriced, as for Strict
+   redaction. The model flag is not read for a check: it gates the trace
    redaction rollout, and a check without Presidio behind it has nowhere else to go.
 3. **Never Presidio.** No model on the deployment, the breaker open, a timeout (the model's, or
    the caller's deadline, also while a full model keeps throttling the check), a refusal, an answer without a list of findings or a full
@@ -258,12 +260,12 @@ stays full still runs a guardrail out of time.
 - A check without a deadline of its caller, such as an online evaluation, can wait up to 5 minutes for a
   full model.
 - Paid organizations start paying for PII evaluator and guardrail calls at the PII rate, on the
-  same meter as Strict redaction, unless they are on the free list. Free organizations off the list, and self-hosted ones without the licence,
+  same meter as Strict redaction. Free organizations, and self-hosted ones without the licence,
   can no longer run the PII evaluator or guardrail.
 - Self-hosted deployments with no `PII_REDACTION_MODEL_ENDPOINT` can no longer run the PII
   evaluator; the picker says so.
 - The platform health probe runs a PII evaluation; its project's organization needs a paid plan
-  or the free list.
+  with a payer, or `release_pii_checks_unpaid`.
 - The prod "New Error Signature" Grafana alert fires the first time each level's line appears in
   24 hours; a dedicated alert on `pii_presidio_calls{level="strict"}` can follow.
 
