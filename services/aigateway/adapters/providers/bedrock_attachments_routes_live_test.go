@@ -36,6 +36,9 @@ func TestBedrockOpenAILive_AttachmentRoutes(t *testing.T) {
 	document := func(data string) string {
 		return `{"type":"document","title":"note.pdf","source":{"type":"base64","media_type":"application/pdf","data":"` + data + `"}}`
 	}
+	cached := func(part string) string {
+		return strings.TrimSuffix(part, "}") + `,"cache_control":{"type":"ephemeral"}}`
+	}
 	user := func(parts string) string { return `{"role":"user","content":[` + parts + `]}` }
 	text := func(line string) string { return `{"type":"text","text":"` + line + `"}` }
 	chat := func(messages string) string { return `{"max_tokens":400,"messages":[` + messages + `]}` }
@@ -71,6 +74,9 @@ func TestBedrockOpenAILive_AttachmentRoutes(t *testing.T) {
 		{"a document link", domain.RequestTypeMessages, anthropic(user(text("Which three words does the document show?") + `,{"type":"document","source":{"type":"url","url":"https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf"}}`)), both, []string{"dummy"}},
 		{"a document in a tool result", domain.RequestTypeMessages, anthropicTool(document(first)), both, []string{"mango"}},
 		{"a broken document in a tool result", domain.RequestTypeMessages, anthropicTool(document(encoded("%PDF-1.4 broken"))), both, nil},
+		{"a history that starts compacted", domain.RequestTypeMessages, anthropic(`{"role":"assistant","content":[{"type":"compaction","content":"Summary: the user picked the fruit mango for the cake."}]},{"role":"user","content":"Which fruit did I pick for the cake?"}`), both, []string{"mango"}},
+		{"cached attachments", domain.RequestTypeMessages, anthropic(user(cached(document(first)) + "," + cached(`{"type":"image","source":{"type":"base64","media_type":"image/png","data":"`+colorPNG(t, color.RGBA{R: 255, A: 255})+`"}}`) + "," + text(ask))), both, []string{"mango"}},
+		{"a cached document in a tool result", domain.RequestTypeMessages, anthropicTool(cached(document(first))), both, []string{"mango"}},
 		{"a compacted history", domain.RequestTypeMessages, anthropic(`{"role":"user","content":"Go."},{"role":"assistant","content":[{"type":"compaction","content":"Summary: the user picked the fruit mango for the cake."}]},{"role":"user","content":"Which fruit did I pick for the cake?"}`), both, []string{"mango"}},
 	} {
 		for _, model := range tc.models {

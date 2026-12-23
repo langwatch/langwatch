@@ -3,11 +3,13 @@ package providers
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	brtypes "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 	bifrost "github.com/maximhq/bifrost/core"
 	bfbedrock "github.com/maximhq/bifrost/core/providers/bedrock"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
@@ -164,6 +166,13 @@ func TestBedrockChatAttachmentsThroughBifrost(t *testing.T) {
 		assert.Equal(t, []string{`c1> [The tool also returned a file named "Q3.pdf"` + notPassedOn, "c1> png red"}, got[2])
 	})
 
+	t.Run("Nova Micro takes no image either", func(t *testing.T) {
+		got, err := sendOnBifrost(t, bedrockRequest(domain.RequestTypeChat, "eu.amazon.nova-micro-v1:0",
+			chatToolCall+`,{"role":"tool","tool_call_id":"c1","content":[`+redImage+`]}`))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"c1> [The tool also returned an image" + notPassedOn}, got[2])
+	})
+
 	t.Run("a user's files state their format, a name each and some text", func(t *testing.T) {
 		got, err := sendOnBifrost(t, bedrockRequest(domain.RequestTypeChat, claudeID,
 			`{"role":"user","content":[{"type":"file","file":{"file_data":"data:text/csv;charset=utf-8;base64,aGVsbG8="}},{"type":"file","file":{"file_data":`+helloPDF+`}}]}`))
@@ -233,20 +242,79 @@ func TestBedrockMessagesAttachmentsThroughBifrost(t *testing.T) {
 
 /** @scenario "A compacted conversation keeps its summary" */
 func TestCompactionSummaryReachesBedrock(t *testing.T) {
-	const history = `{"role":"user","content":"Go."},{"role":"assistant","content":[{"type":"compaction","content":"They want a report."}]},{"role":"user","content":"Continue."}`
-	want := [][]string{{"Go."}, {"They want a report."}, {"Continue."}}
+	const compacted = `{"role":"assistant","content":[{"type":"compaction","content":"They want a report."}]},{"role":"user","content":"Continue."}`
+	for _, tc := range []struct {
+		history string
+		want    [][]string
+	}{
+		{compacted, [][]string{{"[The earlier conversation is not included here.]"}, {"They want a report."}, {"Continue."}}},
+		{`{"role":"user","content":"Go."},` + compacted, [][]string{{"Go."}, {"They want a report."}, {"Continue."}}},
+		{`{"role":"assistant","content":[{"type":"compaction","content":null}]},{"role":"user","content":"Continue."}`, [][]string{{"Continue."}}},
+	} {
+		got, err := sendOnBifrost(t, bedrockRequest(domain.RequestTypeMessages, claudeID, tc.history))
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, got)
 
-	got, err := sendOnBifrost(t, bedrockRequest(domain.RequestTypeMessages, claudeID, history))
-	require.NoError(t, err)
-	assert.Equal(t, want, got)
+		got = [][]string{}
+		for _, m := range converseMessagesOf(t, claudeID, tc.history) {
+			got = append(got, describeBlocks(t, m.Content))
+		}
+		assert.Equal(t, tc.want, got)
+	}
+}
 
+// converseMessagesOf are the messages a private endpoint gets for an
+// Anthropic conversation.
+func converseMessagesOf(t *testing.T, model, history string) []brtypes.Message {
+	t.Helper()
 	bfCtx := bfschemas.NewBifrostContext(context.Background(), time.Time{})
-	bfReq, err := buildMessagesResponsesRequest(bfCtx, bedrockRequest(domain.RequestTypeMessages, claudeID, history), bfschemas.Bedrock, claudeID)
+	bfReq, err := buildMessagesResponsesRequest(bfCtx, bedrockRequest(domain.RequestTypeMessages, model, history), bfschemas.Bedrock, model)
 	require.NoError(t, err)
-	input, err := converseInputFromResponsesRequest(bfCtx, bfReq, claudeID, ordinaryBedrock)
+	input, err := converseInputFromResponsesRequest(bfCtx, bfReq, model, ordinaryBedrock)
 	require.NoError(t, err)
-	for i, m := range input.Messages {
-		assert.Equal(t, want[i], describeBlocks(t, m.Content))
+	return input.Messages
+}
+
+/** @scenario "A cache marker on an attachment is kept" */
+func TestAttachmentCacheMarkersOnConverse(t *testing.T) {
+	const marker = `,"cache_control":{"type":"ephemeral"}}`
+	marked := func(part string) string { return strings.TrimSuffix(part, "}") + marker }
+
+	user := `{"role":"user","content":[` + marked(pdfDocument) + `,` + marked(redSource) + `,{"type":"text","text":"Read."}]}`
+	for model, want := range map[string][]string{
+		claudeID: {"Document", "CachePoint", "Image", "CachePoint", "Text"},
+		novaID:   {"Document", "Image", "Text"},
+	} {
+		var kinds []string
+		for _, block := range converseMessagesOf(t, model, user)[0].Content {
+			kinds = append(kinds, strings.TrimPrefix(fmt.Sprintf("%T", block), "*types.ContentBlockMember"))
+		}
+		assert.Equal(t, want, kinds, model)
+
+		router, standIn := newBedrockStandIn(t)
+		_, err := router.Dispatch(context.Background(), bedrockRequest(domain.RequestTypeMessages, model, user), ordinaryBedrock)
+		require.NoError(t, err)
+		points := 0
+		for _, m := range standIn.bodies[0].Messages {
+			for _, block := range m.Content {
+				if block.CachePoint != nil {
+					points++
+				}
+			}
+		}
+		assert.Equal(t, len(want)-3, points, model)
+	}
+
+	for _, result := range []string{
+		`{"type":"tool_result","tool_use_id":"c1","content":[` + marked(pdfDocument) + `]}`,
+		`{"type":"tool_result","tool_use_id":"c1","content":[` + redSource + `]` + marker,
+	} {
+		messages := converseMessagesOf(t, claudeID, anthropicToolCall+`,{"role":"user","content":[`+result+`]}`)
+		require.Len(t, messages[2].Content, 2, result)
+		assert.True(t, isBlock[*brtypes.ContentBlockMemberCachePoint](messages[2].Content[1]), result)
+		for _, block := range converseMessagesOf(t, novaID, anthropicToolCall+`,{"role":"user","content":[`+result+`]}`)[2].Content {
+			assert.False(t, isBlock[*brtypes.ContentBlockMemberCachePoint](block), result)
+		}
 	}
 }
 
@@ -257,14 +325,14 @@ func TestRefusedToolAttachmentsAreLeftOut(t *testing.T) {
 	messages := bedrockRequest(domain.RequestTypeMessages, claudeID, anthropicToolCall+`,{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":[`+pdfDocument+`]}]}`)
 
 	t.Run("the call is made again without them", func(t *testing.T) {
-		for _, req := range []*domain.Request{chat, messages} {
-			router, standIn := newBedrockStandIn(t, http.StatusBadRequest)
+		for status, req := range map[int]*domain.Request{http.StatusBadRequest: chat, http.StatusRequestEntityTooLarge: messages} {
+			router, standIn := newBedrockStandIn(t, status)
 			_, err := router.Dispatch(context.Background(), req, ordinaryBedrock)
 			require.NoError(t, err)
 			require.Len(t, standIn.bodies, 2)
 			assert.Equal(t, []string{"c1> " + refused}, sentTurns(t, standIn.bodies[1])[2])
 
-			router, standIn = newBedrockStandIn(t, http.StatusBadRequest)
+			router, standIn = newBedrockStandIn(t, status)
 			_, err = router.DispatchStream(context.Background(), req, ordinaryBedrock)
 			require.Error(t, err, "the stand-in does not stream")
 			require.Len(t, standIn.bodies, 2)

@@ -51,35 +51,50 @@ func anthropicText(text string, cache *bfschemas.CacheControl) bfanthropic.Anthr
 	return bfanthropic.AnthropicContentBlock{Type: bfanthropic.AnthropicContentBlockTypeText, Text: &text, CacheControl: cache}
 }
 
-// restoreResponsesFiles puts the URL and type of each file back on the chat
-// request built from a Responses request: bifrost's ToChatRequest keeps only
-// the data, name and id. Files keep their order through that conversion.
-func restoreResponsesFiles(from *bfschemas.BifrostResponsesRequest, to *bfschemas.BifrostChatRequest) {
-	files := responsesFiles(from.Input)
+// restoreResponsesAttachments puts the cache marker of each image and file
+// back on the chat request built from a Responses request, and the URL and type
+// of each file: bifrost's ToChatRequest drops them. It keeps their order.
+func restoreResponsesAttachments(from *bfschemas.BifrostResponsesRequest, to *bfschemas.BifrostChatRequest) {
+	sent := responsesAttachments(from.Input)
 	for i := range to.Input {
-		if to.Input[i].Content == nil {
-			continue
-		}
-		for j := range to.Input[i].Content.ContentBlocks {
-			if file := to.Input[i].Content.ContentBlocks[j].File; file != nil && len(files) > 0 {
-				file.FileURL, file.FileType = files[0].FileURL, files[0].FileType
-				files = files[1:]
-			}
+		if content := to.Input[i].Content; content != nil {
+			sent = restoreAttachments(content.ContentBlocks, sent)
 		}
 	}
 }
 
-func responsesFiles(input []bfschemas.ResponsesMessage) []*bfschemas.ResponsesInputMessageContentBlockFile {
-	var files []*bfschemas.ResponsesInputMessageContentBlockFile
+// restoreAttachments takes the next sent one for each attachment and returns
+// those that are left.
+func restoreAttachments(blocks []bfschemas.ChatContentBlock, sent []bfschemas.ResponsesMessageContentBlock) []bfschemas.ResponsesMessageContentBlock {
+	for i := range blocks {
+		if !isAttachment(&blocks[i]) || len(sent) == 0 {
+			continue
+		}
+		blocks[i].CacheControl = sent[0].CacheControl
+		if from, file := sent[0].ResponsesInputMessageContentBlockFile, blocks[i].File; from != nil && file != nil {
+			file.FileURL, file.FileType = from.FileURL, from.FileType
+		}
+		sent = sent[1:]
+	}
+	return sent
+}
+
+func responsesAttachments(input []bfschemas.ResponsesMessage) []bfschemas.ResponsesMessageContentBlock {
+	var sent []bfschemas.ResponsesMessageContentBlock
 	for i := range input {
 		blocks := responsesBlocks(&input[i])
-		for j := range blocks {
-			if file := blocks[j].ResponsesInputMessageContentBlockFile; file != nil {
-				files = append(files, file)
+		for j, block := range blocks {
+			if asChatAttachment(&block) == nil {
+				continue
 			}
+			// A marker on a tool result ends it, as in responsesToolOutputParts.
+			if j == len(blocks)-1 && block.CacheControl == nil && input[i].ResponsesToolMessage != nil {
+				block.CacheControl = input[i].CacheControl
+			}
+			sent = append(sent, block)
 		}
 	}
-	return files
+	return sent
 }
 
 // responsesBlocks are the blocks ToChatRequest reads for an item: its content,

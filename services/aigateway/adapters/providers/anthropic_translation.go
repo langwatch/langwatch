@@ -82,7 +82,7 @@ func buildMessagesResponsesRequest(
 	var toolDocuments heldDocuments
 	if provider == bfschemas.Bedrock {
 		toolDocuments = prepareAnthropicAttachments(bfCtx, anthReq.Messages)
-		anthReq.Messages = inlineMidConversationSystem(anthReq.Messages)
+		anthReq.Messages = inlineMidConversationSystem(startWithUser(anthReq.Messages))
 	} else {
 		noteToolResultDocuments(bfCtx, anthReq.Messages)
 	}

@@ -2,6 +2,8 @@ package providers
 
 import (
 	"context"
+	"encoding/base64"
+	"path"
 	"strings"
 	"testing"
 	"time"
@@ -62,6 +64,33 @@ func TestMapBedrockMessagesFiles(t *testing.T) {
 		}
 	})
 
+	/** @scenario "Text that could be base64 is read the way it was meant" */
+	t.Run("bare file data is base64 or the text itself", func(t *testing.T) {
+		source := "package main\n\nfunc main() {}\n"
+		latin := "name;city\n" + strings.Repeat("Ren\xe9;Malm\xf6\n", 10)
+		encoded := base64.StdEncoding.EncodeToString
+		for _, tc := range []struct{ fileType, name, given, want string }{
+			{"text/plain", "", "OK", "OK"},
+			{"text/plain", "", "YES", "YES"},
+			{"text/plain", "", "test", "test"},
+			{"text/plain", "", "aGk=", "hi"},
+			{"text/plain", "", strings.TrimRight(encoded([]byte(source)), "="), source},
+			{"text/csv", "", encoded([]byte(latin)), latin},
+			{"application/json", "data.json", `{"a":1}`, `{"a":1}`},
+			{"", "main.go", source, source},
+			{"", "app.log", "OK", "OK"},
+			{"", "main.go", encoded([]byte(source)), source},
+		} {
+			data, err := bareFileData(tc.given, tc.fileType, path.Ext(tc.name))
+			require.NoError(t, err, tc.given)
+			assert.Equal(t, tc.want, string(data))
+		}
+		_, err := bareFileData("JVBERi0xL", "", "")
+		require.Error(t, err, "cut off base64 is not a text")
+		_, err = bareFileData("not base64", "application/pdf")
+		require.Error(t, err)
+	})
+
 	/** @scenario "An attachment Converse cannot take is a bad request that says why" */
 	t.Run("a part that cannot be sent is refused", func(t *testing.T) {
 		for raw, why := range map[string]string{
@@ -105,12 +134,18 @@ func TestMapBedrockMessagesFiles(t *testing.T) {
 
 	/** @scenario "An attachment outside a user message is named in its place" */
 	t.Run("an assistant or system attachment does not fail the call", func(t *testing.T) {
-		messages, err := tryMapMessages(t, `[
+		var in []bfschemas.ChatMessage
+		require.NoError(t, sonic.Unmarshal([]byte(`[
 			{"role":"system","content":[{"type":"text","text":"Help."},{"type":"file","file":{"file_data":`+helloPDF+`}}]},
 			{"role":"user","content":"Draw."},
 			{"role":"assistant","content":[{"type":"text","text":"Here."},`+redImage+`]},
-			{"role":"user","content":"Thanks."}]`)
+			{"role":"user","content":"Thanks."}]`), &in))
+		system, messages, err := mapBedrockMessages(context.Background(), in, converseModelFor(claudeID, claudeID))
 		require.NoError(t, err)
+		require.Len(t, system, 2)
+		assert.Equal(t, &brtypes.SystemContentBlockMemberText{
+			Value: "[This message also had a file that was not passed on, because Bedrock takes attachments only from the user.]",
+		}, system[1])
 		assert.Equal(t, []string{"Here.", "[This message also had an image that was not passed on, because Bedrock takes attachments only from the user.]"},
 			describeBlocks(t, messages[1].Content))
 	})

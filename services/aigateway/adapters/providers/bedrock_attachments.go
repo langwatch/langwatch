@@ -26,16 +26,19 @@ type attachments struct {
 	tries *toolAttachmentTries
 	// takes refuses a document format the route cannot carry, nil for none.
 	takes func(brtypes.DocumentFormat) error
+	// cache is what the model takes, for the route that hands markers over.
+	cache converseCache
 }
 
 func newAttachments(ctx context.Context, media toolMedia) *attachments {
 	tries, _ := ctx.Value(toolAttachmentTriesKey{}).(*toolAttachmentTries)
 	if tries == nil {
-		tries = &toolAttachmentTries{}
+		tries = newToolAttachmentTries()
 	}
 	if tries.refused {
 		media = toolMedia{}
 	}
+	ctx = context.WithValue(ctx, attachmentLinksKey{}, tries.links)
 	return &attachments{ctx: ctx, media: media, names: documentNames{}, tries: tries}
 }
 
@@ -176,8 +179,16 @@ func (p conversePart) dataURL() string {
 }
 
 // toolAttachmentTries follows one call through its tries: whether an
-// attachment of a tool result went out, and whether Bedrock refused it.
-type toolAttachmentTries struct{ sent, refused bool }
+// attachment of a tool result went out, whether Bedrock refused it, and what
+// its links hold.
+type toolAttachmentTries struct {
+	sent, refused bool
+	links         *attachmentLinks
+}
+
+func newToolAttachmentTries() *toolAttachmentTries {
+	return &toolAttachmentTries{links: newAttachmentLinks()}
+}
 
 type toolAttachmentTriesKey struct{}
 
@@ -189,7 +200,7 @@ func isFirstBedrockTry(ctx context.Context, cred domain.Credential) bool {
 // attachments of its tool results when Bedrock refuses it with them. An agent
 // cannot fix what its tool returned, and the refused turn stays in its history.
 func withToolAttachments[T any](ctx context.Context, send func(context.Context) (T, error)) (T, error) {
-	tries := &toolAttachmentTries{}
+	tries := newToolAttachmentTries()
 	ctx = context.WithValue(ctx, toolAttachmentTriesKey{}, tries)
 	answer, err := send(ctx)
 	if !tries.sent || !refusedUpstream(answer, err) {

@@ -143,7 +143,15 @@ Feature: Managed-Bedrock dispatch through a customer VPC endpoint
       Given a user message with a PDF or a text file, as a data URL, base64 or plain text
       When the Converse request is built
       Then the file is sent as a document with its format and a name Converse accepts
-      And text that is valid base64 is read as base64, unless it does not decode to readable text
+
+    # A file may carry its text instead of base64, and a short text such as
+    # "OK" or "test" is valid base64 too.
+    @unit
+    Scenario: Text that could be base64 is read the way it was meant
+      Given a file without a data URL, of a text type or of a type Converse does not know
+      When its data is read
+      Then data that decodes to readable text and is padded or long is read as base64
+      And any other readable text is sent as it was given
 
     # Bedrock refuses a request that uses one document name twice, or that has
     # a user message with a document and no text.
@@ -192,6 +200,16 @@ Feature: Managed-Bedrock dispatch through a customer VPC endpoint
       Then the gateway sends it once more with those attachments named instead of sent
       And a refusal without such an attachment is returned at once
 
+    # The links stay in the agent's history, so every turn would wait for the
+    # dead ones again.
+    @unit
+    Scenario: Links in tool results do not hold up the conversation
+      Given tool results with many links, some of which do not answer
+      When the Converse request is built
+      Then the links are loaded in parallel, within one time limit and one total size
+      And a link that is not loaded by then is named in the tool result
+      And a second try uses what the first one loaded
+
     @unit
     Scenario: An attachment outside a user message is named in its place
       Given an image or a file in a system or an assistant message
@@ -215,6 +233,14 @@ Feature: Managed-Bedrock dispatch through a customer VPC endpoint
       Given an Anthropic request whose history starts from a compaction block
       When the request is built for Bedrock
       Then the assistant turn carries the summary as text
+      And a line of the user stands before it when it is the first turn, which Bedrock requires
+
+    @unit
+    Scenario: A cache marker on an attachment is kept
+      Given an Anthropic request with a cache marker on a document, an image or a tool result with one
+      When the Converse request is built
+      Then a cache point follows the attachment or its tool result
+      And a Nova model gets none there, since it refuses one after anything but text
 
     # Bifrost converts these itself. It drops a document of a tool result, a
     # document link and an image it cannot load, and takes any file without a

@@ -47,6 +47,30 @@ func compactionText(block *bfanthropic.AnthropicContentBlock) bfanthropic.Anthro
 	return anthropicText(summary, block.CacheControl)
 }
 
+// startWithUser puts a line of the user before a history that starts with the
+// assistant, as one does after its compaction. Bedrock refuses it otherwise. A
+// compaction that failed has no summary, and leaves no turn behind.
+func startWithUser(messages []bfanthropic.AnthropicMessage) []bfanthropic.AnthropicMessage {
+	messages = slices.DeleteFunc(messages, isEmptyAssistantTurn)
+	if len(messages) == 0 || messages[0].Role != bfanthropic.AnthropicMessageRoleAssistant {
+		return messages
+	}
+	return slices.Insert(messages, 0, bfanthropic.AnthropicMessage{
+		Role:    bfanthropic.AnthropicMessageRoleUser,
+		Content: bfanthropic.AnthropicContent{ContentBlocks: []bfanthropic.AnthropicContentBlock{anthropicText(earlierConversationLine, nil)}},
+	})
+}
+
+func isEmptyAssistantTurn(message bfanthropic.AnthropicMessage) bool {
+	hasContent := func(block bfanthropic.AnthropicContentBlock) bool {
+		return block.Type != bfanthropic.AnthropicContentBlockTypeText || aws.ToString(block.Text) != ""
+	}
+	return message.Role == bfanthropic.AnthropicMessageRoleAssistant && aws.ToString(message.Content.ContentStr) == "" &&
+		!slices.ContainsFunc(message.Content.ContentBlocks, hasContent)
+}
+
+const earlierConversationLine = "[The earlier conversation is not included here.]"
+
 // withDocumentsReady puts the texts and images of a document whose source is
 // "content" in its place, with its cache marker on the last of them. A "text"
 // source becomes base64, so text that looks like base64 is not decoded later.

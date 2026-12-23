@@ -16,7 +16,6 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	brtypes "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
-	bfproviderutils "github.com/maximhq/bifrost/core/providers/utils"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 )
 
@@ -84,10 +83,7 @@ func fileBytes(ctx context.Context, file *bfschemas.ChatInputFile) (data []byte,
 	case given != "":
 		data, err = bareFileData(given, aws.ToString(file.FileType), path.Ext(aws.ToString(file.Filename)))
 	case aws.ToString(file.FileURL) != "":
-		var encoded string
-		if mediaType, encoded, err = bfproviderutils.FetchAndEncodeURL(ctx, *file.FileURL); err == nil {
-			data, err = decodeBase64(encoded)
-		}
+		data, mediaType, err = loadLink(ctx, *file.FileURL)
 	default:
 		return nil, "", errors.New("it has no file_data; Bedrock cannot open a file_id")
 	}
@@ -97,18 +93,47 @@ func fileBytes(ctx context.Context, file *bfschemas.ChatInputFile) (data []byte,
 	return data, mediaType, err
 }
 
-// bareFileData reads file data without a data URL. It is base64, except that a
-// file with a text type or name may carry the text itself: then only what
-// decodes to readable text counts as base64.
+// bareFileData reads file data without a data URL. It is base64, or the text
+// itself for a file of a text type or of a type Converse does not know. Such a
+// type with data that can be read both ways is text unless it is surely base64.
 func bareFileData(given string, stated ...string) ([]byte, error) {
 	data, err := decodeBase64(given)
-	if err == nil && isReadableText(data) {
+	format, unknown := converseDocumentFormat(stated...)
+	isText := slices.Contains(plainTextFormats, format)
+	switch {
+	case unknown == nil && !isText:
+		return data, err
+	case err == nil && isSurelyBase64(given, data):
 		return data, nil
-	}
-	if format, _ := converseDocumentFormat(stated...); slices.Contains(plainTextFormats, format) {
+	case isText:
 		return []byte(given), nil
+	case err == nil && !isReadableText(data):
+		return data, nil // a file whose bytes show its type
+	case err == nil || isReadableText([]byte(given)) && strings.ContainsFunc(given, isOutsideBase64):
+		return []byte(given), nil
+	default:
+		return nil, err
 	}
-	return data, err
+}
+
+// isSurelyBase64 tells base64 from a text of the same letters, such as "OK" or
+// "test". A short one has to decode to readable text and be padded, and a text
+// without any space is never very long.
+func isSurelyBase64(given string, data []byte) bool {
+	const short, long = 16, 100
+	if strings.Contains(strings.TrimSpace(given), " ") {
+		return false
+	}
+	size := len(strings.Join(strings.Fields(given), ""))
+	if size >= long {
+		return true
+	}
+	padded := size%4 == 0 && (size >= short/2 || strings.HasSuffix(strings.TrimSpace(given), "="))
+	return isReadableText(data) && (size >= short || padded)
+}
+
+func isOutsideBase64(r rune) bool {
+	return !strings.ContainsRune("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/-_=\r\n", r)
 }
 
 func isReadableText(data []byte) bool {

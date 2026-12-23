@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	brtypes "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
-	bfproviderutils "github.com/maximhq/bifrost/core/providers/utils"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 )
 
@@ -40,12 +39,7 @@ func imageBytes(ctx context.Context, rawURL string) (data []byte, mediaType stri
 	if strings.HasPrefix(rawURL, "data:") {
 		return readDataURL(rawURL)
 	}
-	mediaType, encoded, err := bfproviderutils.FetchAndEncodeURL(ctx, rawURL)
-	if err != nil {
-		return nil, "", err
-	}
-	data, err = decodeBase64(encoded)
-	return data, mediaType, err
+	return loadLink(ctx, rawURL)
 }
 
 // converseImageFormat trusts the bytes over the stated type: storage often

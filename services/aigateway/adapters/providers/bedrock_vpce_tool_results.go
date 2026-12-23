@@ -99,7 +99,7 @@ func toolResultBlocks(m bfschemas.ChatMessage, attached *attachments, cache conv
 	result = []brtypes.ContentBlock{&brtypes.ContentBlockMemberToolResult{
 		Value: brtypes.ToolResultBlock{ToolUseId: aws.String(id), Content: content},
 	}}
-	if point != nil {
+	if point != nil && !cache.textOnly {
 		result = append(result, &brtypes.ContentBlockMemberCachePoint{Value: *point})
 	}
 	for _, part := range call.lifted {

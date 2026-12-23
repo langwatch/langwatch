@@ -129,7 +129,7 @@ func converseInputFromResponsesRequest(
 	}
 
 	restoreResponsesCacheControl(bfReq, chatReq)
-	restoreResponsesFiles(bfReq, chatReq)
+	restoreResponsesAttachments(bfReq, chatReq)
 	traits := converseModelFor(model, bedrockModelID(model, cred))
 	system, messages, err := mapBedrockMessages(bfCtx, chatReq.Input, traits)
 	if err != nil {

@@ -23,10 +23,11 @@ func prepareBedrockChat(ctx context.Context, req *bfschemas.BifrostChatRequest, 
 		return nil
 	}
 	chat := chatPreparation{
-		attached: newAttachments(ctx, bifrostToolMedia(req.Model, bedrockModelID(req.Model, cred))),
+		attached: newBifrostAttachments(ctx, req.Model, cred),
 		// Bifrost sends a system message that stands alone as the user's.
 		alone: len(req.Input) == 1 && req.Input[0].Role != bfschemas.ChatMessageRoleAssistant,
 	}
+	chat.attached.loadLinks(chatParts(req.Input))
 	for i := range req.Input {
 		if err := chat.add(req.Input[i]); err != nil {
 			return err
@@ -35,6 +36,13 @@ func prepareBedrockChat(ctx context.Context, req *bfschemas.BifrostChatRequest, 
 	chat.flush()
 	req.Input = chat.messages
 	return nil
+}
+
+func newBifrostAttachments(ctx context.Context, model string, cred domain.Credential) *attachments {
+	resolved := bedrockModelID(model, cred)
+	attached := newAttachments(ctx, bifrostToolMedia(model, resolved))
+	attached.cache = converseModelFor(model, resolved).cache
+	return attached
 }
 
 // chatPreparation is the conversation under construction. lifted holds the
@@ -79,7 +87,8 @@ func (a *attachments) prepareToolMessage(m bfschemas.ChatMessage) (lifted []bfsc
 	call := a.toolCall(toolCallID(m))
 	for i := range m.Content.ContentBlocks {
 		if block := &m.Content.ContentBlocks[i]; !isTextPart(block) {
-			*block = call.read(block).chatBlock(block.CacheControl)
+			part := call.read(block)
+			*block = part.chatBlock(a.cache.markerOn(part, block.CacheControl))
 		}
 	}
 	for _, part := range call.lifted {
@@ -101,7 +110,7 @@ func (a *attachments) prepareUserMessage(content *bfschemas.ChatMessageContent) 
 		if err != nil {
 			return err
 		}
-		*block = part.chatBlock(block.CacheControl)
+		*block = part.chatBlock(a.cache.markerOn(part, block.CacheControl))
 	}
 	isFile := func(block bfschemas.ChatContentBlock) bool { return block.File != nil }
 	hasText := func(block bfschemas.ChatContentBlock) bool { return aws.ToString(block.Text) != "" }
@@ -136,8 +145,9 @@ func prepareBedrockMessages(bfCtx *bfschemas.BifrostContext, req *bfschemas.Bifr
 	if req.Provider != bfschemas.Bedrock {
 		return nil
 	}
-	attached := newAttachments(bfCtx, bifrostToolMedia(req.Model, bedrockModelID(req.Model, cred)))
+	attached := newBifrostAttachments(bfCtx, req.Model, cred)
 	attached.takes = textOrPDF
+	attached.loadLinks(responsesParts(req.Input))
 	var items []bfschemas.ResponsesMessage
 	var lifted []bfschemas.ResponsesMessageContentBlock
 	flush := func() {
@@ -173,7 +183,7 @@ func (a *attachments) prepareToolOutput(item bfschemas.ResponsesMessage) (lifted
 	for i := range blocks {
 		if read := asChatAttachment(&blocks[i]); read != nil {
 			part := call.read(read)
-			blocks[i] = part.responsesBlock(blocks[i].CacheControl)
+			blocks[i] = part.responsesBlock(a.cache.markerOn(part, blocks[i].CacheControl))
 		}
 	}
 	for _, part := range call.lifted {
@@ -193,7 +203,7 @@ func (a *attachments) prepareItem(item bfschemas.ResponsesMessage) error {
 			if err != nil {
 				return err
 			}
-			*block = part.responsesBlock(block.CacheControl)
+			*block = part.responsesBlock(a.cache.markerOn(part, block.CacheControl))
 		}
 	}
 	return nil
