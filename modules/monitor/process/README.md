@@ -493,12 +493,13 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `monitor_auto_pause` (aggregate `global`)
 
-Declared at `src/eventing/monitor-auto-pause.pipeline.ts:37`.
+Declared at `src/eventing/monitor-auto-pause.pipeline.ts:39`.
 
 | Kind            | Name                       | Handles                                                                                   | Declared at                                      |
 | --------------- | -------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| peer subscriber | `monitorErrorRateExceeded` | `lw.evaluation.monitor_error_rate_exceeded` from [evaluation](../../evaluation/README.md) | `src/eventing/monitor-auto-pause.pipeline.ts:44` |
-| peer subscriber | `onlineEvaluationCapped`   | `lw.evaluation.online_evaluation_capped` from [evaluation](../../evaluation/README.md)    | `src/eventing/monitor-auto-pause.pipeline.ts:57` |
+| peer subscriber | `monitorErrorRateExceeded` | `lw.evaluation.monitor_error_rate_exceeded` from [evaluation](../../evaluation/README.md) | `src/eventing/monitor-auto-pause.pipeline.ts:46` |
+| peer subscriber | `onlineEvaluationCapped`   | `lw.evaluation.online_evaluation_capped` from [evaluation](../../evaluation/README.md)    | `src/eventing/monitor-auto-pause.pipeline.ts:59` |
+| peer subscriber | `onlineEvaluationResumed`  | `lw.evaluation.online_evaluation_resumed` from [evaluation](../../evaluation/README.md)   | `src/eventing/monitor-auto-pause.pipeline.ts:64` |
 
 ### Pipeline `monitor_evaluator_cleanup` (aggregate `global`)
 

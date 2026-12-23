@@ -9,7 +9,10 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowEpochMs } from "@langwatch/time";
 
 import { MemoryProviderSpendChannel } from "../../channels/memory/memory.provider-spend.channel.ts";
-import type { RecordOnlineEvaluationCappedCommandData } from "../../eventing/evaluation-lifecycle.events.ts";
+import type {
+  RecordOnlineEvaluationCappedCommandData,
+  RecordOnlineEvaluationResumedCommandData,
+} from "../../eventing/evaluation-lifecycle.events.ts";
 import type { EvaluationLifecyclePipeline } from "../../eventing/evaluation-lifecycle.pipeline.ts";
 import { EvaluationEditorFlagService } from "../../features/execution/services/evaluation-editor-flag.service.ts";
 import {
@@ -67,6 +70,7 @@ export function budgetHarness({
     },
   });
   const stops: RecordOnlineEvaluationCappedCommandData[] = [];
+  const resumed: RecordOnlineEvaluationResumedCommandData[] = [];
   let failuresLeft = failedRecords;
   const lifecycle = EvaluationLifecycleService.create();
   lifecycle.connect(
@@ -82,6 +86,13 @@ export function budgetHarness({
           stops.push(stop);
         },
       }),
+      recordOnlineEvaluationResumed: createApiFixture<
+        EventingCommandSender<RecordOnlineEvaluationResumedCommandData>
+      >({
+        send: async (resume) => {
+          resumed.push(resume);
+        },
+      }),
     }),
   );
   const budgets = OnlineEvaluationBudgetService.create({
@@ -93,7 +104,7 @@ export function budgetHarness({
     }),
     ...(logger ? { logger } : {}),
   });
-  return { budgets, channel, gateway, stops };
+  return { budgets, channel, gateway, resumed, stops };
 }
 
 /** What the budget service answers for an evaluation whose daily cap is spent. */

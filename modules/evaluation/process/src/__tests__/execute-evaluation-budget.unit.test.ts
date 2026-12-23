@@ -6,7 +6,7 @@
 import type { EvaluationExecutionResult } from "@langwatch/evaluation-contract";
 import { createTestLogger } from "@langwatch/test-harness";
 import { nowEpochMs } from "@langwatch/time";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
 import { spendDayOf } from "../rules/online-evaluation-budget.rules.ts";
@@ -223,6 +223,53 @@ describe("an online evaluation under a blocking budget that is spent", () => {
     const events = await run.evaluate();
 
     expect(events).toContainEqual(judged);
+  });
+
+  describe("when it is marked stopped and the budget was raised", () => {
+    const cappedUntil = new Date(spendDayOf(nowEpochMs()).endsAt);
+
+    afterEach(() => vi.useRealTimers());
+
+    const markedHarness = () => {
+      const run = harness();
+      run.deps.monitors.getById.mockResolvedValue({ ...cappedMonitor(), cappedUntil });
+      vi.useFakeTimers({ toFake: ["Date"], now: cappedUntil.getTime() - 60_000 });
+      return run;
+    };
+
+    /** @scenario "An evaluation let through again stops reading as stopped" */
+    it("records once that it runs again after ten seconds of room", async () => {
+      const run = markedHarness();
+
+      await run.evaluate();
+      expect(run.resumed).toEqual([]);
+      vi.setSystemTime(cappedUntil.getTime() - 49_000);
+      await run.evaluate();
+      await run.evaluate();
+
+      expect(run.resumed).toEqual([
+        expect.objectContaining({
+          projectId: PROJECT,
+          monitorId: MONITOR,
+          monitorRevision: 0,
+          cappedUntil: cappedUntil.getTime(),
+        }),
+      ]);
+    });
+
+    /** @scenario "A reading from before the stop does not end it" */
+    it("records nothing when a stop follows the run let through", async () => {
+      const run = markedHarness();
+      await run.evaluate();
+      run.gateway.answer = budgetSpent();
+      await run.evaluate();
+      run.gateway.answer = { decision: "allow" };
+      vi.setSystemTime(cappedUntil.getTime() - 49_000);
+
+      await run.evaluate();
+
+      expect(run.resumed).toEqual([]);
+    });
   });
 
   /** @scenario "A guardrail is charged but never stopped" */

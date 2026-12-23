@@ -49,7 +49,7 @@ const onlineEvaluationMetadataSchema = z.object({
   online_evaluation_backfill_id: z.string().optional(),
 });
 
-/** The online evaluation a platform call was made for, "" for none. A key's metadata never counts. */
+/** The online evaluation a platform call was made for, "" for none; a key's own is ignored. */
 function namedOnlineEvaluation(
   data: Pick<ConfirmSpendCommandData, "metadata" | "virtual_key_id">,
 ): { id: string; isBackfill: boolean } {
@@ -63,7 +63,7 @@ function namedOnlineEvaluation(
   };
 }
 
-/** The online evaluation whose day a call is charged to; a backfill's call is charged to none. */
+/** The online evaluation whose day a call is charged to; none for a backfill call. */
 function onlineEvaluationIdOf({
   data,
   attribution,

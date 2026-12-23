@@ -57,6 +57,13 @@ export interface MonitorRepository {
     revision: Instant;
     until: Instant;
   }): Promise<boolean>;
+  /** Ends that mark, keeping `updatedAt`; false when the monitor changed or carries another. */
+  clearCapped(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    until: Instant;
+  }): Promise<boolean>;
   create(
     input: MonitorCreateInput & {
       id: string;

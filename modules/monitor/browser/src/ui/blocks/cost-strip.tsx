@@ -112,6 +112,7 @@ function DailyCap({ cap }: { cap: DailyCapField }) {
         <Field.Label textStyle="xs" fontWeight="normal" marginBottom={0} whiteSpace="nowrap">
           Daily cap
         </Field.Label>
+        <DailyCapHelp />
         <InputGroup startElement="$" width="96px">
           <Input
             size="sm"
@@ -124,7 +125,6 @@ function DailyCap({ cap }: { cap: DailyCapField }) {
             data-testid="daily-cap"
           />
         </InputGroup>
-        <DailyCapHelp />
       </HStack>
       {cap.error && <Field.ErrorText>{cap.error}</Field.ErrorText>}
     </Field.Root>

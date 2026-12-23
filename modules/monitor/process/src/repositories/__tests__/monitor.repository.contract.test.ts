@@ -465,6 +465,38 @@ function contractCases(backend: Backend): void {
         cappedUntil: later,
       });
     });
+
+    /** @scenario "A resumed fact about another mark or revision clears nothing" */
+    it("clears only the mark and the revision it is told", async () => {
+      const written = await backend.repository().create(creation());
+      const key = { id: written.id, projectId: backend.projectId() };
+      const revision = fromDate(written.updatedAt);
+      const until = Temporal.Instant.from("2026-12-15T00:00:00Z");
+      await backend.repository().markCapped({ ...key, revision, until });
+
+      const olderMark = await backend.repository().clearCapped({
+        ...key,
+        revision,
+        until: Temporal.Instant.from("2026-12-14T00:00:00Z"),
+      });
+      const olderRevision = await backend.repository().clearCapped({
+        ...key,
+        revision: fromDate(new Date(written.updatedAt.getTime() - 1_000)),
+        until,
+      });
+      expect([olderMark, olderRevision]).toEqual([false, false]);
+      await expect(backend.repository().findById(key)).resolves.toMatchObject({
+        cappedUntil: new Date("2026-12-15T00:00:00.000Z"),
+      });
+
+      await expect(backend.repository().clearCapped({ ...key, revision, until })).resolves.toBe(
+        true,
+      );
+      await expect(backend.repository().findById(key)).resolves.toMatchObject({
+        cappedUntil: null,
+        updatedAt: written.updatedAt,
+      });
+    });
   });
 
   describe("when an experiment is published as a monitor twice", () => {
