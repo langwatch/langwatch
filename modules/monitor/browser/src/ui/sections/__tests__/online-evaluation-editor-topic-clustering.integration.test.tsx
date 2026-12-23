@@ -102,6 +102,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         ),
         modelProvider: {
           listDecisionModelsForProject: { useQuery: () => answered([]) },
+          getResolvedDefault: { useQuery: () => answered(null) },
+          listAllForProjectForFrontend: {
+            useQuery: () => answered([{ provider: "openai", enabled: true }]),
+          },
         } as never,
         instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } } as never,
       },

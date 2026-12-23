@@ -135,6 +135,10 @@ const store = vi.hoisted(() => ({
   decision: { kind: "ready", own: [] as { value: string; label: string }[], hosted: true } as
     | { kind: "ready"; own: { value: string; label: string }[]; hosted: boolean }
     | { kind: "fail" },
+  /** The project's model providers, or a failed read of them. */
+  providers: [{ provider: "openai", enabled: true }] as
+    | { provider: string; enabled: boolean }[]
+    | "fail",
   saved: { kind: "none" } as
     | { kind: "none" }
     | { kind: "loading" }
@@ -511,6 +515,14 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                 ? { ...refetching("modelProvider.listDecisionModelsForProject"), isError: true }
                 : answered(store.decision.own),
           },
+          getResolvedDefault: { useQuery: () => answered(null) },
+          listAllForProjectForFrontend: {
+            useQuery: () => ({
+              ...refetching("modelProvider.listAllForProjectForFrontend"),
+              data: store.providers,
+              isError: store.providers === "fail",
+            }),
+          },
         } as never,
         instantEval: {
           access: {
@@ -598,6 +610,7 @@ beforeEach(() => {
   store.previewRetries = 0;
   store.previewed = [];
   store.decision = { kind: "ready", own: [], hosted: true };
+  store.providers = [{ provider: "openai", enabled: true }];
   store.saved = { kind: "none" };
   store.versions = { versions: [], labels: [], availableLabels: [] };
   store.estimated = [];
@@ -696,6 +709,46 @@ describe("given a new online evaluation", () => {
     await pickEngine("llm_judge");
     expect(answer("true")).toHaveAttribute("aria-pressed", "false");
     expect(answer("false")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  /** @scenario "The editor starts an LLM judge on a model the project can call" */
+  it("starts on an Anthropic model when that is the project's only provider", async () => {
+    store.providers = [{ provider: "anthropic", enabled: true }];
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    expect(screen.getByTestId("llm-model")).toHaveTextContent(/^anthropic\//);
+
+    await save();
+    await waitFor(() => expect(wrote("evaluators.create")).toHaveLength(1));
+    expect(wrote("evaluators.create")[0]).toMatchObject({
+      config: { settings: { model: expect.stringMatching(/^anthropic\//) } },
+    });
+  });
+
+  /** @scenario "The editor asks for a model provider when the project has none" */
+  it("says to add a provider and saves nothing when the project has none", async () => {
+    store.providers = [];
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    expect(screen.getByTestId("llm-model-none")).toHaveTextContent("Model providers");
+
+    await save();
+    expect(screen.getByText("Pick a model for the LLM judge.")).toBeInTheDocument();
+    expect(store.writes).toEqual([]);
+  });
+
+  /** @scenario "The project's models that fail to load can be retried" */
+  it("offers Retry and names no model when the project's models fail to load", async () => {
+    store.providers = "fail";
+    renderNew();
+    await pickEngine("llm_judge");
+    const failed = screen.getByTestId("llm-model-failed");
+    expect(screen.queryByTestId("llm-model")).not.toBeInTheDocument();
+
+    await user().click(within(failed).getByRole("button", { name: "Retry" }));
+    expect(store.refetched).toContain("modelProvider.listAllForProjectForFrontend");
   });
 
   /** @scenario "Marking answers sets what counts as a fail" */
@@ -1533,6 +1586,25 @@ describe("given Save on a new evaluation", () => {
     });
     expect(host.successes).toEqual([{ title: "Online evaluation saved" }]);
     expect(host.navigations).toEqual(["/web-app/online-evaluations"]);
+  });
+
+  /** @scenario "A new evaluation starts with a daily cap of 1 USD" */
+  it("starts a blank evaluation with a visible 1 USD cap and sends it", async () => {
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    expect(screen.getByLabelText("Daily cap")).toHaveValue("1");
+    await save();
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("monitors.create")[0]).toMatchObject({ dailyCapUsd: 1 });
+  });
+
+  /** @scenario "A new evaluation starts with a daily cap of 1 USD" */
+  it("opens a saved evaluation without a cap with none", () => {
+    store.saved = { kind: "found", monitor: savedMonitor({ dailyCapUsd: null }) };
+    renderEdit();
+    expect(screen.getByLabelText("Daily cap")).toHaveValue("");
   });
 
   /** @scenario "The Sample slider sets the share of matches judged" */

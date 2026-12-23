@@ -24,6 +24,7 @@ import { CodeBlockEditorToken } from "@langwatch/workflow-client";
 import { useId, type ReactNode } from "react";
 
 import { useDecisionModels } from "../../behavior/use-decision-models.ts";
+import type { DefaultJudgeModel } from "../../behavior/use-default-judge-model.ts";
 import {
   DATA_PRIVACY_SETTINGS_PATH,
   usePiiModelUnavailability,
@@ -124,6 +125,73 @@ function DecisionModelField({
   );
 }
 
+/** The LLM judge's model, once the project's own default is known. */
+function LlmModelField({
+  judge,
+  onChange,
+  defaultModel,
+  error,
+  resultType,
+  price,
+}: {
+  judge: JudgeDraft;
+  onChange: (judge: JudgeDraft) => void;
+  defaultModel: DefaultJudgeModel;
+  error?: string | undefined;
+  resultType: ReactNode;
+  price?: string | undefined;
+}) {
+  return (
+    <RowField label="Model" invalid={!!error}>
+      {defaultModel.status === "loading" && (
+        <Skeleton height="32px" width="260px" data-testid="llm-model-loading" />
+      )}
+      {defaultModel.status === "failed" && (
+        <Alert.Root status="error" size="sm" data-testid="llm-model-failed">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Title>Couldn't load this project's models.</Alert.Title>
+          </Alert.Content>
+          <Button size="xs" variant="outline" onClick={defaultModel.retry}>
+            Retry
+          </Button>
+        </Alert.Root>
+      )}
+      <HStack gap={2} flexWrap="wrap">
+        {(defaultModel.status === "settled" || defaultModel.status === "none") && (
+          <Box flex="1 1 180px" minWidth="180px" maxWidth="264px">
+            <Lent
+              of={ModelSelectorToken}
+              props={{
+                model: judge.llmModel,
+                options: allModelOptions,
+                onChange: (model: string) => onChange({ ...judge, llmModel: model }),
+                size: "sm",
+                showConfigureAction: true,
+                forFeatureLabel: "the LLM judge",
+                detail: price,
+                nameFont: "body",
+              }}
+              fallback={
+                <Text textStyle="sm" fontFamily="mono" data-testid="llm-model">
+                  {judge.llmModel}
+                </Text>
+              }
+            />
+          </Box>
+        )}
+        {resultType}
+      </HStack>
+      {defaultModel.status === "none" && (
+        <Text textStyle="xs" color="fg.muted" data-testid="llm-model-none">
+          An LLM judge calls a model from your own provider. Add one in Model providers.
+        </Text>
+      )}
+      {error && <Field.ErrorText>{error}</Field.ErrorText>}
+    </RowField>
+  );
+}
+
 function JudgeBody({
   projectId,
   judge,
@@ -131,8 +199,10 @@ function JudgeBody({
   variables,
   issues,
   modelPrice,
+  defaultModel,
 }: {
   projectId: string;
+  defaultModel: DefaultJudgeModel;
   judge: JudgeDraft;
   onChange: (judge: JudgeDraft) => void;
   variables: readonly string[];
@@ -164,31 +234,14 @@ function JudgeBody({
           price={modelPrice}
         />
       ) : (
-        <RowField label="Model">
-          <HStack gap={2} flexWrap="wrap">
-            <Box flex="1 1 180px" minWidth="180px" maxWidth="264px">
-              <Lent
-                of={ModelSelectorToken}
-                props={{
-                  model: judge.llmModel,
-                  options: allModelOptions,
-                  onChange: (model: string) => onChange({ ...judge, llmModel: model }),
-                  size: "sm",
-                  showConfigureAction: true,
-                  forFeatureLabel: "the LLM judge",
-                  detail: modelPrice,
-                  nameFont: "body",
-                }}
-                fallback={
-                  <Text textStyle="sm" fontFamily="mono" data-testid="llm-model">
-                    {judge.llmModel}
-                  </Text>
-                }
-              />
-            </Box>
-            {resultType}
-          </HStack>
-        </RowField>
+        <LlmModelField
+          judge={judge}
+          onChange={onChange}
+          defaultModel={defaultModel}
+          error={issueOf(issues, "model")}
+          resultType={resultType}
+          price={modelPrice}
+        />
       )}
 
       <RowField label={judge.engine === "decision" ? "Question" : "Prompt"} invalid={!!promptError}>
@@ -375,9 +428,12 @@ export function HowToJudgeSection({
   issues,
   readOnlyReason,
   modelPrice,
+  defaultModel,
   isBatch = false,
 }: {
   projectId: string;
+  /** Where the model a new LLM judge starts on stands. */
+  defaultModel: DefaultJudgeModel;
   judge: JudgeDraft;
   onChange: (judge: JudgeDraft) => void;
   variables: readonly string[];
@@ -437,6 +493,7 @@ export function HowToJudgeSection({
                 variables={variables}
                 issues={issues}
                 modelPrice={modelPrice}
+                defaultModel={defaultModel}
               />
             )}
             {judge.engine === "query" && (

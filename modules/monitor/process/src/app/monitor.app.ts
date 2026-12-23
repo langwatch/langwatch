@@ -9,6 +9,7 @@ import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { generate } from "@langwatch/ksuid";
 import { ReactEmailMailRenderer } from "@langwatch/mail";
+import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import {
   MonitorApi,
   monitorConfig,
@@ -100,6 +101,8 @@ export class MonitorModule implements MonitorApi {
     notifications: NotificationService,
     /** Judges and describes an online evaluation's LangWatchQL statement (ADR-235). */
     analytics: AnalyticsApi,
+    /** The models the project can call, for the LLM judge a template turns on. */
+    modelProviders: ModelProviderApi,
   };
   /** The shared deployment origin, absent where the deployment named no `BASE_HOST`. */
   static readonly config = monitorConfig;
@@ -141,6 +144,7 @@ export class MonitorModule implements MonitorApi {
     this.#templates = MonitorTemplateService.create({
       evaluators: dependencies.evaluators,
       analytics: dependencies.analytics,
+      modelProviders: dependencies.modelProviders,
       isEnabled: (projectId) => this.#queries.isEnabled(projectId),
       describe: (input) => this.#queries.describe(input),
       isNameAvailable: (input) => this.#monitors.isNameAvailable(input),

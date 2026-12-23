@@ -24,7 +24,11 @@ import {
   withMessages,
 } from "../online-evaluation-judge.ts";
 
-const LLM: JudgeDraft = { ...DEFAULT_JUDGE, engine: "llm_judge" };
+const LLM: JudgeDraft = {
+  ...DEFAULT_JUDGE,
+  engine: "llm_judge",
+  llmModel: "openai/gpt-6-luna",
+};
 const VARIABLES = ["input", "output"];
 
 describe("given a deterministic column's expression", () => {
@@ -53,6 +57,27 @@ describe("given a draft judge", () => {
 
   it("passes the default LLM judge over input and output", () => {
     expect(judgeIssuesOf({ judge: LLM, variables: VARIABLES })).toEqual([]);
+  });
+
+  it("asks for a model when an LLM judge names none", () => {
+    expect(judgeIssuesOf({ judge: { ...LLM, llmModel: "" }, variables: VARIABLES })).toEqual([
+      { field: "model", message: "Pick a model for the LLM judge." },
+    ]);
+  });
+
+  /** @scenario "The default score prompt says what each number means" */
+  it("says what each number of the default score means at both levels", () => {
+    for (const prompts of [DEFAULT_PROMPTS, CONVERSATION_DEFAULT_PROMPTS]) {
+      const meanings = [...prompts.score.matchAll(/^([1-5]): \S+/gm)].map((match) => match[1]);
+      expect(meanings).toEqual(["1", "2", "3", "4", "5"]);
+    }
+  });
+
+  it("still reads the score prompt an earlier version wrote as one nobody edited", () => {
+    const earlier =
+      "Score from 1 to 5 how well the output answers the input.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}";
+    const judge = withResultType({ ...LLM, resultType: "score", prompt: earlier }, "category");
+    expect(judge.prompt).toBe(DEFAULT_PROMPTS.category);
   });
 
   it("names a prompt variable the query does not select", () => {
@@ -358,5 +383,20 @@ describe("given a judge written as messages", () => {
     });
     expect(judge.prompt).toBe("New question?");
     expect(withMessages({ judge, messages: [] }).prompt).toBe("New question?");
+  });
+
+  /** @scenario "Changing the result type changes the default prompt in both ways of writing it" */
+  it("keeps the system message on the default prompt of the new result type", () => {
+    const messages = [
+      { role: "system" as const, content: DEFAULT_PROMPTS.pass_fail },
+      { role: "user" as const, content: "{{output}}" },
+    ];
+    const judge = withResultType({ ...LLM, promptMode: "messages", messages }, "score");
+
+    expect(judge.prompt).toBe(DEFAULT_PROMPTS.score);
+    expect(judge.messages).toEqual([
+      { role: "system", content: DEFAULT_PROMPTS.score },
+      { role: "user", content: "{{output}}" },
+    ]);
   });
 });

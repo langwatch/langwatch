@@ -37,11 +37,13 @@ import {
   parseFollowUpBlock,
   tickedAlertDelivery,
   withLiveFollowUps,
+  withStartingScoreLine,
   type FollowUpBlockState,
   type FollowUpIssues,
   type FollowUpUndrawn,
   type StoredFollowUp,
 } from "../../model/follow-up-block.ts";
+import { startingScoreLineOf } from "../../model/follow-up-statement.ts";
 import {
   describeTriggerCondition,
   followUpWhenWords,
@@ -120,9 +122,11 @@ function AlertSettings({
   shownIssueId,
   onDone,
   canEmail,
+  scoreLine,
 }: {
   state: FollowUpBlockState;
   onChange: (state: FollowUpBlockState) => void;
+  scoreLine: number;
   slackConnections: readonly SlackDestination[];
   onTest: () => void;
   isSending: boolean;
@@ -148,6 +152,7 @@ function AlertSettings({
       />
       <FollowUpWhenFields
         when={state.alert.when}
+        scoreLine={scoreLine}
         onChange={(when) => onChange({ ...state, alert: { ...state.alert, when } })}
       />
       <Button
@@ -292,6 +297,7 @@ function FollowUpChips({
   canEmail,
   canEdit,
   isBatch,
+  scoreLine,
 }: {
   projectId: string;
   state: FollowUpBlockState;
@@ -306,6 +312,8 @@ function FollowUpChips({
   /** Without triggers:update and triggers:delete the row only shows what is stored. */
   canEdit: boolean;
   isBatch: boolean;
+  /** Where an average score alert starts. */
+  scoreLine: number;
 }) {
   const [open, setOpen] = useState<Kind | undefined>(undefined);
   const isOffAtBatch = (kind: Kind) => isOffAtBatchLevel({ kind, state, isBatch });
@@ -357,6 +365,7 @@ function FollowUpChips({
           issue={issues.alert}
           shownIssueId={shownIssue("alert") ? issueIdOf("alert") : undefined}
           canEmail={canEmail}
+          scoreLine={scoreLine}
           onTest={() =>
             test.send({
               draft: state.alert.delivery,
@@ -501,6 +510,7 @@ export function FollowUpActionsBlock({
   showIssues,
   onBlockedChange,
   isBatch = false,
+  scoreRange,
 }: OnlineEvaluationFollowUpActionsProps) {
   const host = useAutomationHost();
   const stored = useFollowUpActions({ projectId, monitorId });
@@ -519,8 +529,15 @@ export function FollowUpActionsBlock({
   const canEmail = host.hasEmailProvider();
   const canEdit = host.hasPermission("triggers:update") && host.hasPermission("triggers:delete");
   // Without edit rights the row shows what is stored, never a level-fitted replacement.
+  const scoreLine = startingScoreLineOf(scoreRange);
   const state =
-    stateAsSet && (canEdit ? fitFollowUpLevel({ state: stateAsSet, isBatch }) : stateAsSet);
+    stateAsSet &&
+    (canEdit
+      ? withStartingScoreLine({
+          state: fitFollowUpLevel({ state: stateAsSet, isBatch }),
+          scoreLine,
+        })
+      : stateAsSet);
   const issues: FollowUpIssues =
     state && canEdit
       ? deriveFollowUpIssues({
@@ -589,6 +606,7 @@ export function FollowUpActionsBlock({
       canEmail={canEmail}
       canEdit={canEdit}
       isBatch={isBatch}
+      scoreLine={scoreLine}
       automationsHref={(triggerId) =>
         `/${slug}/automations/automations?drawer.open=automationStatement&drawer.automationId=${triggerId}`
       }

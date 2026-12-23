@@ -20,8 +20,19 @@ import {
 export type FollowUpWhen =
   | Readonly<{ kind: "every_fail"; cadence: NotificationCadence }>
   | Readonly<{ kind: "rate"; thresholdPercent: number; windowMinutes: number }>
-  | Readonly<{ kind: "score"; threshold: number; windowMinutes: number }>
-  | Readonly<{ kind: "batch"; metric: BatchAlertMetric; threshold: number }>;
+  | Readonly<{
+      kind: "score";
+      threshold: number;
+      windowMinutes: number;
+      isStartingLine?: boolean;
+    }>
+  | Readonly<{
+      kind: "batch";
+      metric: BatchAlertMetric;
+      threshold: number;
+      /** The average score line as picked, which follows the judge's range until it is typed. */
+      isStartingLine?: boolean;
+    }>;
 
 /** The line each batch metric starts at when picked. */
 export const BATCH_METRIC_DEFAULTS: Readonly<Record<BatchAlertMetric, number>> = {
@@ -40,7 +51,15 @@ export const DEFAULT_BATCH_WHEN: FollowUpWhen = {
 export const DEFAULT_FOLLOW_UP_CADENCE: NotificationCadence = "15min_digest";
 export const DEFAULT_RATE_THRESHOLD_PERCENT = 90;
 export const DEFAULT_RATE_WINDOW_MINUTES = 60;
-export const DEFAULT_SCORE_THRESHOLD = 0.5;
+
+/** The lowest and highest score an evaluation answers with. */
+export type ScoreRange = Readonly<{ min: number; max: number }>;
+
+/** The average score line an alert starts at: the middle of the range, 0.5 when none is known. */
+export function startingScoreLineOf(range: ScoreRange | undefined): number {
+  if (!range || !(range.max > range.min)) return BATCH_METRIC_DEFAULTS.average_score;
+  return Math.round(((range.min + range.max) / 2) * 100) / 100;
+}
 
 /** The windows the rate control offers, in minutes. */
 export const RATE_WINDOWS_MINUTES = [15, 60, 360, 1440] as const;

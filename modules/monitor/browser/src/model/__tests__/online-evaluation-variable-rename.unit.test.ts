@@ -56,6 +56,20 @@ describe("online evaluation variable rename", () => {
   });
 
   /** @scenario "A rename reaches only the variable's own references" */
+  it("renames an f-string field to its last brace, nested dictionaries and quoted braces included", () => {
+    const code = [
+      "f\"{output if output else {'a': {'b': output}}} output\"",
+      "f\"{output + '}' + output} output\"",
+    ].join("\n");
+    expect(codeWithRename({ code, rename: RENAME })).toBe(
+      [
+        "f\"{answer if answer else {'a': {'b': answer}}} output\"",
+        "f\"{answer + '}' + answer} output\"",
+      ].join("\n"),
+    );
+  });
+
+  /** @scenario "A rename reaches only the variable's own references" */
   it("reads only one name changed in place as a rename", () => {
     expect(variableRenameOf({ before: ["input", "output"], after: ["input", "answer"] })).toEqual(
       RENAME,

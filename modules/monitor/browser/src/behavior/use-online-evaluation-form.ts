@@ -42,6 +42,7 @@ import {
   type VariableRename,
 } from "../model/online-evaluation-variable-rename.ts";
 import { monitorApi } from "./monitor-api.ts";
+import { useJudgeWithModel, type DefaultJudgeModel } from "./use-default-judge-model.ts";
 import { usePiiModelUnavailability } from "./use-pii-redaction.ts";
 import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
 
@@ -65,6 +66,8 @@ export type OnlineEvaluationForm = Readonly<{
   setName: (name: string) => void;
   judge: JudgeDraft;
   setJudge: (judge: JudgeDraft) => void;
+  /** Where the model a new LLM judge starts on stands. */
+  defaultModel: DefaultJudgeModel;
   variables: readonly string[];
   /** The share of matches judged, 0 to 1. */
   sample: number;
@@ -288,7 +291,7 @@ export function useOnlineEvaluationForm({
     origin?.judge ?? start?.judge ?? DEFAULT_JUDGE,
   );
   const [sample, setSample] = useState(monitor?.sample ?? 1);
-  const [dailyCap, setDailyCap] = useState(initialDailyCapOf({ monitor, start }));
+  const [dailyCap, setDailyCap] = useState(initialDailyCapOf(monitor));
   const [label, setLabel] = useState<string | undefined>(monitor?.evaluatorLabel ?? undefined);
   const [hasAttempted, setHasAttempted] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
@@ -307,12 +310,19 @@ export function useOnlineEvaluationForm({
       ...upstreamVariablesOf(what.runsAfter),
     ]),
   ];
-  const judge = useJudgeOverQuery({
+  const isJudgeReadOnly = origin?.isJudgeReadOnly ?? false;
+  const judgeOnQuery = useJudgeOverQuery({
     heldJudge,
     setJudge,
     variables,
     level: what.level,
     isNew: origin === undefined,
+  });
+  const { judge, defaultModel } = useJudgeWithModel({
+    projectId,
+    judge: judgeOnQuery,
+    setJudge,
+    enabled: !isJudgeReadOnly,
   });
   const evaluatorId = origin?.evaluatorId ?? savedEvaluatorId;
   const write = judgeWriteOf({ judge, variables, base: origin?.base, evaluatorId });
@@ -324,7 +334,6 @@ export function useOnlineEvaluationForm({
         evaluatorId: origin.evaluatorId,
       })
     : undefined;
-  const isJudgeReadOnly = origin?.isJudgeReadOnly ?? false;
   const isJudgeChanged = !isJudgeReadOnly && (!savedWrite || !isSameJudge(write, savedWrite));
   const endRule = sentEndRuleOf(what);
   const refusal = useQueryRefusal({
@@ -409,6 +418,7 @@ export function useOnlineEvaluationForm({
     setName,
     judge,
     setJudge,
+    defaultModel,
     variables,
     sample,
     setSample,
@@ -583,16 +593,10 @@ function settingsOf({
   return stored;
 }
 
-/** A template starts with the 1 USD daily cap Turn on gives it; an edit keeps its own. */
-function initialDailyCapOf({
-  monitor,
-  start,
-}: {
-  monitor: SavedMonitor | undefined;
-  start: TemplateStart | undefined;
-}): string {
-  if (monitor) return monitor.dailyCapUsd ? String(monitor.dailyCapUsd) : "";
-  return start ? String(TEMPLATE_DAILY_CAP_USD) : "";
+/** A new evaluation starts with the 1 USD daily cap a template gets; an edit keeps its own. */
+function initialDailyCapOf(monitor: SavedMonitor | undefined): string {
+  if (!monitor) return String(TEMPLATE_DAILY_CAP_USD);
+  return monitor.dailyCapUsd ? String(monitor.dailyCapUsd) : "";
 }
 
 function dailyCapUsdOf(text: string): number | null {

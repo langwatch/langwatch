@@ -13,6 +13,7 @@ import {
   printBatchStatement,
   printFollowUpStatement,
   printRateStatement,
+  startingScoreLineOf,
 } from "../follow-up-statement.ts";
 import {
   classifyTriggerSubject,
@@ -34,6 +35,17 @@ function storedBatch({ metric, threshold }: { metric: BatchAlertMetric; threshol
     notificationCadence: "immediate",
   };
 }
+
+describe("the average score line an alert starts at", () => {
+  /** @scenario "The average score line starts inside the judge's range" */
+  it("is the middle of the judge's range, and 0.5 while no range is known", () => {
+    expect(startingScoreLineOf({ min: 1, max: 5 })).toBe(3);
+    expect(startingScoreLineOf({ min: 0, max: 1 })).toBe(0.5);
+    expect(startingScoreLineOf({ min: 0, max: 0.33 })).toBe(0.17);
+    expect(startingScoreLineOf(undefined)).toBe(0.5);
+    expect(startingScoreLineOf({ min: 5, max: 1 })).toBe(0.5);
+  });
+});
 
 describe("a batch alert of the follow-up block", () => {
   /** @scenario "A batch alert writes its statement and a rule that fires once per window" */

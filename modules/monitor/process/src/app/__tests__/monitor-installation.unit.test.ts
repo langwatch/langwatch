@@ -6,6 +6,7 @@ import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { evaluatorSchema, EvaluatorApi } from "@langwatch/evaluator-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi, type MonitorCreateInput } from "@langwatch/monitor-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import { bootInstalledProcess } from "@langwatch/process";
@@ -65,6 +66,7 @@ function process(role: "api" | "worker") {
       testPeer({ token: WorkflowApi, instance: createApiFixture<WorkflowApi>() }),
       testPeer({ token: ProjectApi, instance: createApiFixture<ProjectApi>() }),
       testPeer({ token: AnalyticsApi, instance: createApiFixture<AnalyticsApi>() }),
+      testPeer({ token: ModelProviderApi, instance: createApiFixture<ModelProviderApi>() }),
       testPeer({ token: UserApi, instance: createApiFixture<UserApi>() }),
       testPeer({ token: NotificationService, instance: createApiFixture<NotificationService>() }),
     ],

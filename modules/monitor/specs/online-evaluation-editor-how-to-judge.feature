@@ -142,6 +142,58 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the result type is "Pass or fail" with the answers Pass and Fail
     And Fail is marked as a fail
 
+  # The default model of a new LLM judge
+
+  @unit
+  Scenario: A new LLM judge starts on the project's default model
+    Given the project's default model setting names a model one of its providers offers
+    When a new LLM judge is started
+    Then it starts on that model, an alias such as "anthropic/latest" read as the model it stands for
+
+  @unit
+  Scenario: A new LLM judge starts on a model one of the project's providers offers
+    Given the project's only provider is Anthropic, or Azure with its own deployment
+    And its default model setting names no model that provider offers
+    When a new LLM judge is started
+    Then it starts on that provider's model, and on Azure on the project's own deployment
+
+  @unit
+  Scenario: A project with no provider is asked to add one before its LLM judge runs
+    Given a project with no enabled model provider
+    When a new LLM judge is started
+    Then it names no model
+
+  @integration
+  Scenario: The editor starts an LLM judge on a model the project can call
+    Given a project whose only model provider is Anthropic
+    When the member picks LLM judge
+    Then the model is an Anthropic one, and Save writes it into the evaluator
+
+  @integration
+  Scenario: The editor asks for a model provider when the project has none
+    Given a project with no enabled model provider
+    When the member picks LLM judge
+    Then the model field says to add a provider in Model providers
+    And Save asks to pick a model and writes nothing
+
+  @integration
+  Scenario: The project's models that fail to load can be retried
+    Given the project's model providers cannot be read
+    When the member picks LLM judge
+    Then the model field says the models could not be loaded and offers Retry
+    And no model is named until they are read
+
+  @unit
+  Scenario: The default score prompt says what each number means
+    When a new LLM judge is set to a score, at trace or conversation level
+    Then its prompt says in a few words what each number from 1 to 5 means
+
+  @unit
+  Scenario: Changing the result type changes the default prompt in both ways of writing it
+    Given an LLM judge written as messages, its system message still the default
+    When the member changes the result type
+    Then the system message and the single prompt both read the new default
+
   @integration
   Scenario: Marking answers sets what counts as a fail
     Given an LLM judge with the result type "Category"
@@ -282,6 +334,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the prompt reads {{ answer | upcase }} and keeps {{output_text}}
     And the code reads answer and keeps the string "output"
     And the word output in a comment, a longer string or an attribute is kept, but a field of an f-string is renamed
+    And a field holding a nested dictionary or a brace in a string is renamed to its last brace
     And adding, removing or reordering variables is not read as a rename
 
   @integration
@@ -610,6 +663,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the query selects input before output and nothing else changes
     Then the judge counts as unchanged and Save writes no new evaluator version
     And a variable the query adds is listed after the saved inputs
+
+  @integration
+  Scenario: A new evaluation starts with a daily cap of 1 USD
+    When the member starts an evaluation from blank and picks an engine that costs money
+    Then the daily cap reads 1 and can be changed or cleared
+    And Save sends a cap of 1
+    And a saved evaluation opens with the cap it has, none included
 
   @integration
   Scenario: A daily cap that is not an amount is refused

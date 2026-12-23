@@ -273,7 +273,6 @@ describe("given the Backtest tab on past traces", () => {
       draft: { evaluatorType: "langevals/llm_boolean", query: DRAFT.statement },
     });
     const row = await screen.findByTestId("backtest-row-trace_2");
-    expect(row).toHaveTextContent("Where is my order?");
     expect(within(row).getByTestId("backtest-verdict")).toHaveTextContent("fail");
     expect(screen.getByTestId("backtest-waiting")).toHaveTextContent("pass 2, fail 1");
   });

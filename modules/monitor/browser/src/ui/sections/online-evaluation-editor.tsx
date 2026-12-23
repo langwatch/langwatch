@@ -124,7 +124,13 @@ function previewOf({
   return isError ? { status: "failed", retry } : { status: "loading" };
 }
 
-/** Test it for the editor: the run, why it cannot start, and how to start it. */
+/** The scores a score judge answers with; undefined for any other result or engine. */
+function scoreRangeOf(judge: OnlineEvaluationForm["judge"]) {
+  const isJudge = judge.engine === "llm_judge" || judge.engine === "decision";
+  if (!isJudge || judge.resultType !== "score") return undefined;
+  return { min: judge.scoreMin, max: judge.scoreMax };
+}
+
 /** How Test it reads a verdict: the failing answers and whether answers are categories. */
 function readingOf(judge: OnlineEvaluationForm["judge"]) {
   const isJudge = judge.engine === "llm_judge" || judge.engine === "decision";
@@ -135,6 +141,7 @@ function readingOf(judge: OnlineEvaluationForm["judge"]) {
   };
 }
 
+/** Test it for the editor: the run, why it cannot start, and how to start it. */
 function useEditorTest({
   projectId,
   edit,
@@ -503,6 +510,7 @@ export function OnlineEvaluationEditor({
                 projectId={projectId}
                 judge={form.judge}
                 onChange={form.setJudge}
+                defaultModel={form.defaultModel}
                 variables={form.variables}
                 issues={issues.judge}
                 readOnlyReason={edit?.judgeReadOnlyReason}
@@ -531,6 +539,7 @@ export function OnlineEvaluationEditor({
                       showIssues={form.hasAttempted}
                       onBlockedChange={followUps.setBlocked}
                       isBatch={what.isBatch}
+                      scoreRange={scoreRangeOf(form.judge)}
                     />
                   ) : undefined
                 }

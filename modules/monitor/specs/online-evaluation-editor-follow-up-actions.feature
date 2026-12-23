@@ -51,6 +51,20 @@ Feature: Follow-up actions in the online evaluation editor
       And picking the average score shows its line and window
 
     @unit
+    Scenario: The average score line starts inside the judge's range
+      Given a judge scoring from 1 to 5
+      When the alert is set to the average score, or a batch's average score
+      Then its line starts at 3
+      And with no known range it starts at 0.5
+
+    @integration
+    Scenario: The average score line follows the judge's range until it is typed
+      Given an alert on the average score whose line was not typed
+      When the judge's range changes from 1 to 5 into 0 to 10
+      Then the line moves from 3 to 5
+      And a line the member typed, or a saved one, stays
+
+    @unit
     Scenario: A saved trigger the block printed reads back into its controls
       Given a trigger whose statement and rule the block wrote
       When the block reads it back

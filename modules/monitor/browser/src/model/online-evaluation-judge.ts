@@ -149,15 +149,15 @@ export type JudgeDraft = Readonly<{
   pii: PiiJudge;
 }>;
 
-/** The LLM judge's model until the member picks one: the catalogue default. */
-export const DEFAULT_LLM_MODEL = "openai/gpt-6-luna";
+/** The model a judge saved without one runs on; a new judge takes the project's own default. */
+const UNNAMED_LLM_MODEL = "openai/gpt-6-luna";
 
 /** The task first, then each variable under its own label, so the judge sees where each ends. */
 export const DEFAULT_PROMPTS: Readonly<Record<EvaluatorJudgeResultType, string>> = {
   pass_fail:
     "Pass if the output answers what the input asks. Fail if it does not.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}",
   score:
-    "Score from 1 to 5 how well the output answers the input.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}",
+    "Score from 1 to 5 how well the output answers the input.\n1: it answers something else, or not at all\n2: it touches the question and misses most of it\n3: it answers part of the question\n4: it answers the question with a small gap\n5: it answers the whole question correctly\n\nInput:\n{{input}}\n\nOutput:\n{{output}}",
   category:
     "Say which one the output is: on-topic, off-topic or unsafe.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}",
 };
@@ -167,13 +167,15 @@ export const CONVERSATION_DEFAULT_PROMPTS: Readonly<Record<EvaluatorJudgeResultT
   pass_fail:
     "Pass if the agent resolved what the user asked. Fail if it did not.\n\nConversation:\n{{conversation}}",
   score:
-    "Score from 1 to 5 how well the agent handled the conversation.\n\nConversation:\n{{conversation}}",
+    "Score from 1 to 5 how well the agent handled the conversation.\n1: the user left without any help\n2: little of what the user asked for was done\n3: part of what the user asked for was done\n4: all of it was done, with a mistake or a detour on the way\n5: all of it was done, clearly and correctly\n\nConversation:\n{{conversation}}",
   category:
     "Say how the conversation ended: resolved, escalated or abandoned.\n\nConversation:\n{{conversation}}",
 };
 
 /** Defaults earlier versions wrote, still recognised as a prompt nobody edited. */
 const EARLIER_DEFAULT_PROMPTS: readonly string[] = [
+  "Score from 1 to 5 how well the output answers the input.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}",
+  "Score from 1 to 5 how well the agent handled the conversation.\n\nConversation:\n{{conversation}}",
   "Read {{input}} and {{output}}.\nPass if the output answers what the input asks. Fail if it does not.",
   "Score from 1 to 5 how well {{output}} answers {{input}}.",
   "Read {{output}} and say which one it is: on-topic, off-topic or unsafe.",
@@ -199,7 +201,7 @@ export function withLevelPrompt({
   if (!ALL_DEFAULT_PROMPTS.includes(judge.prompt)) return judge;
   const prompts = level === "conversation" ? CONVERSATION_DEFAULT_PROMPTS : DEFAULT_PROMPTS;
   const prompt = prompts[judge.resultType];
-  return prompt === judge.prompt ? judge : { ...judge, prompt };
+  return prompt === judge.prompt ? judge : withPrompt({ judge, prompt });
 }
 
 /** A starter's body: it passes when `variable` holds any text. */
@@ -227,7 +229,7 @@ export const DEFAULT_CONVERSATION_CODE = starterCodeOf({
 
 export const DEFAULT_JUDGE: JudgeDraft = {
   engine: null,
-  llmModel: DEFAULT_LLM_MODEL,
+  llmModel: "",
   decisionModel: "",
   resultType: "pass_fail",
   prompt: DEFAULT_PROMPTS.pass_fail,
@@ -287,6 +289,17 @@ export function withPromptMode({
       )
     : [{ role: "system" as const, content: judge.prompt }, ...judge.messages];
   return { ...judge, promptMode: mode, messages };
+}
+
+/** The judge with its prompt changed; the system message that shows it changes with it. */
+function withPrompt({ judge, prompt }: { judge: JudgeDraft; prompt: string }): JudgeDraft {
+  const system = judge.messages.find((message) => message.role === "system");
+  const messages = system
+    ? judge.messages.map((message) =>
+        message === system ? { ...message, content: prompt } : message,
+      )
+    : judge.messages;
+  return { ...judge, prompt, messages };
 }
 
 /** The judge with its messages edited; the prompt follows the system message, as a switch does. */
@@ -380,9 +393,8 @@ export function withResultType(
   const prompt = prompts ? prompts[resultType] : judge.prompt;
   const failOn = resultType === "pass_fail" ? ["false"] : [];
   return {
-    ...judge,
+    ...(prompt === judge.prompt ? judge : withPrompt({ judge, prompt })),
     resultType,
-    prompt,
     failOn,
     reasons: resultType === "score" ? [] : judge.reasons,
   };
@@ -588,6 +600,9 @@ export function judgeIssuesOf({
     ...promptIssuesOf(judge, variables),
     ...resultIssuesOf(judge),
     ...(judge.engine === "decision" ? decisionIssuesOf(judge) : []),
+    ...(judge.engine === "llm_judge" && !judge.llmModel
+      ? [{ field: "model" as const, message: "Pick a model for the LLM judge." }]
+      : []),
   ];
 }
 
@@ -642,7 +657,7 @@ function judgeSettingsOf(
   settings: Record<string, unknown>,
   resultType: EvaluatorJudgeResultType,
 ): JudgeSettings | undefined {
-  const model = settings.model ?? DEFAULT_LLM_MODEL;
+  const model = settings.model ?? UNNAMED_LLM_MODEL;
   const prompt = settings.prompt ?? DEFAULT_PROMPTS[resultType];
   const categories = categoriesOf(settings.categories);
   const scoreMin = numberOr(settings.min, 0);
@@ -727,7 +742,7 @@ export function judgeOfEvaluator(evaluator: {
     judge: {
       ...DEFAULT_JUDGE,
       engine: isDecision ? "decision" : "llm_judge",
-      llmModel: isDecision ? DEFAULT_LLM_MODEL : model,
+      llmModel: isDecision ? "" : model,
       decisionModel: isDecision ? model : "",
       resultType,
       prompt,
@@ -1002,11 +1017,15 @@ export function estimateEngineOf(judge: JudgeDraft):
         prompt: judge.prompt,
         questions: Math.min(5, 1 + judge.questions.length + reasons),
       }
-    : { kind: "llm_judge", model: judge.llmModel, prompt: judgePromptText(judge) };
+    : {
+        kind: "llm_judge",
+        ...(judge.llmModel ? { model: judge.llmModel } : {}),
+        prompt: judgePromptText(judge),
+      };
 }
 
 /**
- * How to judge as a template starts it: an LLM judge on the editor's default model, a decision
+ * How to judge as a template starts it: an LLM judge on the project's default model, a decision
  * model question on the model given, its code, or a column of its query (ADR-265).
  */
 export function judgeDraftOfTemplate({

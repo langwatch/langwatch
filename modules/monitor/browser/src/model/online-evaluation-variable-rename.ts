@@ -39,8 +39,37 @@ export function promptWithRename({ prompt, rename }: { prompt: string; rename: V
 /** Python's strings with their prefix, comments, attributes and names, in that order. */
 const PYTHON_TOKEN =
   /(?<!\w)([A-Za-z]{0,2})("{3}(?:\\[\s\S]|[^\\])*?"{3}|'{3}(?:\\[\s\S]|[^\\])*?'{3}|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*')|#[^\n]*|\.\s*[A-Za-z_]\w*|(?<!\w)[A-Za-z_]\w*/g;
-/** An f-string's escaped braces, or one of its fields, a format spec's own field included. */
-const F_STRING_FIELD = /\{\{|\}\}|\{(?:[^{}]|\{[^{}]*\})*\}/g;
+/** A quoted string inside a field, whose braces close nothing. */
+const FIELD_STRING = /(["'])(?:\\.|(?!\1)[^\\])*\1/y;
+
+/** Where the field opened at `start` closes, after its last brace; -1 when it never does. */
+function fieldEndOf({ text, start }: { text: string; start: number }): number {
+  let depth = 0;
+  for (let at = start; at < text.length; at += 1) {
+    FIELD_STRING.lastIndex = at;
+    const quoted = FIELD_STRING.exec(text)?.[0];
+    if (quoted) at += quoted.length - 1;
+    else if (text[at] === "{") depth += 1;
+    else if (text[at] === "}") depth -= 1;
+    if (depth === 0) return at + 1;
+  }
+  return -1;
+}
+
+/** An f-string with each replacement field rewritten; its text and escaped braces stay. */
+function withFields({ text, rewrite }: { text: string; rewrite: (field: string) => string }) {
+  let written = "";
+  let at = 0;
+  while (at < text.length) {
+    const isEscape = text.startsWith("{{", at) || text.startsWith("}}", at);
+    const end = !isEscape && text[at] === "{" ? fieldEndOf({ text, start: at }) : -1;
+    const next = isEscape ? at + 2 : Math.max(end, at + 1);
+    const part = text.slice(at, next);
+    written += end === -1 ? part : rewrite(part);
+    at = next;
+  }
+  return written;
+}
 
 /**
  * The code with the variable's name replaced where it is a name of its own: not in a string or a
@@ -50,8 +79,6 @@ export function codeWithRename({ code, rename }: { code: string; rename: Variabl
   return code.replace(PYTHON_TOKEN, (token: string, prefix?: string, quoted?: string) => {
     if (quoted === undefined) return token === rename.from ? rename.to : token;
     if (!/f/i.test(prefix ?? "")) return token;
-    return token.replace(F_STRING_FIELD, (field) =>
-      field === "{{" || field === "}}" ? field : codeWithRename({ code: field, rename }),
-    );
+    return withFields({ text: token, rewrite: (code) => codeWithRename({ code, rename }) });
   });
 }

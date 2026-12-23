@@ -231,7 +231,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         previewOnlineEvaluationTest: { useQuery: () => answered(undefined) },
         availableEvaluators: { useQuery: () => answered(undefined) },
       },
-      modelProvider: { listDecisionModelsForProject: { useQuery: () => answered([]) } },
+      modelProvider: {
+        listDecisionModelsForProject: { useQuery: () => answered([]) },
+        getResolvedDefault: { useQuery: () => answered(null) },
+        listAllForProjectForFrontend: {
+          useQuery: () => answered([{ provider: "openai", enabled: true }]),
+        },
+      },
       instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } },
     },
   };

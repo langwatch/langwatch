@@ -1,5 +1,7 @@
 /** The two lines a Test it row shows for a trace, read from the variables its query selected. */
 
+import { unquote } from "./online-evaluation-query-words.ts";
+
 const NUMBER = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 
 export type TestRowLines = Readonly<{ title: string; subtitle: string | undefined }>;
@@ -130,7 +132,11 @@ export type TestRowReading = Readonly<{
 export function filterTextsOf(statement: string): string[] {
   const where = /\bWHERE\b([\s\S]*)$/i.exec(statement)?.[1] ?? "";
   return [...where.matchAll(/'((?:[^'\\]|\\.|'')*)'/g)]
-    .map((match) => (match[1] ?? "").replace(/^%+|%+$/g, "").trim())
+    .map((match) =>
+      unquote((match[1] ?? "").replace(/''/g, "'"))
+        .replace(/^%+|%+$/g, "")
+        .trim(),
+    )
     .filter((text) => text.length >= 3 && /\p{L}/u.test(text));
 }
 

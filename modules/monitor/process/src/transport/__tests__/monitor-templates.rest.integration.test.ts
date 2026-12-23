@@ -7,7 +7,11 @@
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
 import { evaluatorOverMemory } from "@langwatch/evaluator-process/testing";
-import { LANGWATCH_WRITTEN_MODEL_ID } from "@langwatch/model-provider-contract";
+import {
+  LANGWATCH_WRITTEN_MODEL_ID,
+  type ModelProviderApi,
+  type ModelProviderEditorValue,
+} from "@langwatch/model-provider-contract";
 import { monitorQueryLevelOf } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
@@ -89,8 +93,11 @@ function mount(
     spanRows?: Record<string, unknown>[] | "unreadable";
     /** The create call, counted from 1, that is refused as if the evaluator cap were reached. */
     refuseCreate?: number;
+    /** The project's model providers; OpenAI alone when absent. */
+    providers?: readonly ModelProviderEditorValue[];
   } = {},
 ) {
+  const providers = options.providers ?? [{ provider: "openai", enabled: true }];
   const evaluators: EvaluatorApi = refusingCreate({
     api: evaluatorOverMemory({
       enabledFlags: options.editor === false ? [] : ["release_online_evaluations_editor"],
@@ -103,6 +110,10 @@ function mount(
     holds: options.holds,
     analytics,
     evaluatorApi: evaluators,
+    modelProviders: createApiFixture<ModelProviderApi>({
+      findResolvedDefault: async () => undefined,
+      listForProjectWithServedModels: async () => providers as never,
+    }),
   });
   const evaluatorsOf = (): Promise<Evaluator[]> =>
     evaluators.getAll({ projectId: TEST_PROJECT.id });
@@ -204,6 +215,50 @@ describe("turning evaluator templates on over REST", () => {
         "Harmful content",
         "Harmful content (2)",
       ]);
+    });
+  });
+
+  describe("when the project's only provider is not OpenAI", () => {
+    /** @scenario "Turn on judges with a model the project can call" */
+    it.each([
+      { providers: [{ provider: "anthropic", enabled: true }], model: /^anthropic\// },
+      {
+        providers: [
+          {
+            provider: "azure",
+            enabled: true,
+            customModels: [{ modelId: "judge-deployment", displayName: "Judge", mode: "chat" }],
+          },
+        ] satisfies ModelProviderEditorValue[],
+        model: /^azure\/judge-deployment$/,
+      },
+    ])("judges with a model of its own provider, $model", async ({ providers, model }) => {
+      const { api, evaluatorsOf } = mount({ providers });
+
+      const response = await api.post(APPLY, { templates: [{ templateId: "task-resolved" }] });
+
+      expect(response.status).toBe(201);
+      const [evaluator] = await evaluatorsOf();
+      expect(evaluator?.config).toMatchObject({
+        settings: { model: expect.stringMatching(model) },
+      });
+    });
+  });
+
+  describe("when the project has no model provider", () => {
+    /** @scenario "Turn on asks for a model provider when an LLM judge has none" */
+    it("refuses an LLM judge before anything is created, and turns on the others", async () => {
+      const { api, evaluatorsOf } = mount({ providers: [] });
+
+      const refused = await api.post(APPLY, {
+        templates: [{ templateId: "prompt-injection" }, { templateId: "task-resolved" }],
+      });
+      expect(await errorCodeOf(refused)).toBe("model_not_configured");
+      expect(await evaluatorsOf()).toEqual([]);
+      expect(await api.repository.findAll({ projectId: TEST_PROJECT.id })).toEqual([]);
+
+      const alone = await api.post(APPLY, { templates: [{ templateId: "prompt-injection" }] });
+      expect(alone.status).toBe(201);
     });
   });
 

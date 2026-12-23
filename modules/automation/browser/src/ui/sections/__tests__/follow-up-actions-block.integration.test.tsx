@@ -95,11 +95,13 @@ function renderBlock(
     showIssues = false,
     permissions = EDITOR,
     isBatch = false,
+    scoreRange,
   }: {
     monitorId?: string;
     showIssues?: boolean;
     permissions?: readonly string[];
     isBatch?: boolean;
+    scoreRange?: { min: number; max: number };
   } = {
     monitorId: MONITOR,
   },
@@ -109,7 +111,7 @@ function renderBlock(
     blocked: false,
   };
   const host = fakeAutomationHost({ permissions });
-  renderWithAutomationHost(
+  const block = (range = scoreRange) =>
     withPeerReads({
       reads: { datasets: reads.datasets },
       element: (
@@ -121,15 +123,16 @@ function renderBlock(
           }}
           showIssues={showIssues}
           isBatch={isBatch}
+          scoreRange={range}
           onBlockedChange={(blocked: boolean) => {
             registered.blocked = blocked;
           }}
         />
       ),
-    }),
-    { host },
-  );
-  return { registered, host };
+    });
+  const { rerender } = renderWithAutomationHost(block(), { host });
+  const setScoreRange = (next: { min: number; max: number }) => rerender(block(next));
+  return { registered, host, setScoreRange };
 }
 
 describe("FollowUpActionsBlock", () => {
@@ -479,6 +482,31 @@ describe("FollowUpActionsBlock", () => {
           valueAlert: expect.objectContaining({ operator: "lt", threshold: 0.7, timePeriod: 1440 }),
         }),
       ]);
+    });
+
+    /** @scenario "The average score line follows the judge's range until it is typed" */
+    it("starts the line inside the judge's range and moves it until it is typed", async () => {
+      const { setScoreRange } = renderBlock({ scoreRange: { min: 1, max: 5 } });
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "When" }), "score");
+      const line = () => screen.getByRole("textbox", { name: "Average score line" });
+      expect(line()).toHaveValue("3");
+
+      setScoreRange({ min: 0, max: 10 });
+      expect(line()).toHaveValue("5");
+      await userEvent.clear(line());
+      await userEvent.type(line(), "7");
+      setScoreRange({ min: 1, max: 5 });
+      expect(line()).toHaveValue("7");
+    });
+
+    /** @scenario "The average score line starts inside the judge's range" */
+    it("starts a batch's average score line inside the judge's range", async () => {
+      renderBlock({ monitorId: MONITOR, isBatch: true, scoreRange: { min: 1, max: 5 } });
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      const when = screen.getByRole("combobox", { name: "When a batch settles and" });
+      await userEvent.selectOptions(when, "average_score");
+      expect(screen.getByDisplayValue("3")).toBeInTheDocument();
     });
 
     /** @scenario "Clearing every tick of a held draft saves nothing and forgets the draft" */

@@ -57,6 +57,19 @@ describe("testRowReadingOf", () => {
   });
 
   /** @scenario "A conversation row shows the message the query matched" */
+  it("reads a filter's quote the way the query stores it", () => {
+    const quoting = ["# Conversation `c-1`", "## Turn 1", "**User:** I can't log in."].join("\n");
+    for (const written of ["can\\'t log", "can''t log"]) {
+      const { match } = testRowReadingOf({
+        conversationId: "c-1",
+        variables: { conversation: quoting },
+        filterTexts: filterTextsOf(`SELECT TraceId WHERE Input ILIKE '%${written}%'`),
+      });
+      expect(match?.text).toContain("I can't log in.");
+    }
+  });
+
+  /** @scenario "A conversation row shows the message the query matched" */
   it("never matches the system prompt", () => {
     const { match } = ofConversation("SELECT TraceId FROM conversations WHERE Input = 'You help'");
     expect(match).toBeUndefined();
