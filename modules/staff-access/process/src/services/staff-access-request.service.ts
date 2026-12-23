@@ -115,7 +115,7 @@ export class StaffAccessRequestService {
   }
 
   /**
-   * @throws {StaffAccessRateLimitedError} past five requests in an hour
+   * @throws {StaffAccessRateLimitedError} past fifteen requests in an hour
    * @throws {StaffAccessNotConfiguredError} when the deployment has no public base URL
    * @throws {StaffAccessIpMismatchError} when the request carries no client address to pin
    * @throws {StaffFunctionUnknownError} for a function name the registry does not hold

@@ -765,6 +765,7 @@
               "ai-gateway/providers/xai",
               "ai-gateway/providers/groq",
               "ai-gateway/providers/cerebras",
+              "ai-gateway/providers/mistral",
               "ai-gateway/providers/deepseek",
               "ai-gateway/providers/doubleword",
               "ai-gateway/providers/voyage",

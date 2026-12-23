@@ -32,7 +32,7 @@ export function OnlineEvaluationBatchList({
   }
   return (
     <Card title="Batches" padding="none" data-testid="results-batches">
-      <ListTable>
+      <ListTable headerCase="sentence">
         <ListTable.Header>
           <ListTable.Row>
             <ListTable.ColumnHeader width="34%">Window</ListTable.ColumnHeader>

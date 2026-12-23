@@ -57,6 +57,8 @@ export interface InstantEvalPageOutcome {
   /** What the page's routed calls cost us, and the input tokens that cost covers. */
   readonly costNanoUsd: number;
   readonly routedInputTokens: number;
+  /** Output tokens the page's judgements reported: stored, never priced. */
+  readonly outputTokens: number;
   /** What sends with no usage back used up on a routed run's ceiling; absent when none did. */
   readonly unbilledNanoUsd?: number;
   /** The last trace id of the page, or null when it judged nothing. */
@@ -103,6 +105,7 @@ export interface InstantEvalRunExecutor {
     projectId: string;
     outcome: InstantEvalOutcome;
     inputTokens: number;
+    outputTokens: number;
     requests: number;
     costNanoUsd: number;
     routedInputTokens: number;
@@ -133,6 +136,7 @@ export interface InstantEvalOutcomeCommands {
     failed: number;
     skipped: number;
     inputTokens: number;
+    outputTokens: number;
     requests: number;
     costNanoUsd: number;
     routedInputTokens: number;
@@ -416,6 +420,7 @@ export function createInstantEvalJudgePageHandler(
         failed: outcome.failed,
         skipped: outcome.skipped,
         inputTokens: outcome.inputTokens,
+        outputTokens: outcome.outputTokens,
         requests: outcome.requests,
         costNanoUsd: outcome.costNanoUsd,
         routedInputTokens: outcome.routedInputTokens,
@@ -452,6 +457,7 @@ export function createInstantEvalFinishHandler(
         projectId: payload.projectId,
         outcome: payload.outcome,
         inputTokens: payload.inputTokens,
+        outputTokens: payload.outputTokens,
         requests: payload.requests,
         costNanoUsd: payload.costNanoUsd,
         routedInputTokens: payload.routedInputTokens,

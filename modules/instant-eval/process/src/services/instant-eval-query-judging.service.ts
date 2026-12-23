@@ -206,6 +206,7 @@ export class InstantEvalQueryJudgingService {
       await this.options.spend.recordSpend({
         projectId,
         inputTokens: usage.inputTokens,
+        ...(usage.outputTokens > 0 ? { outputTokens: usage.outputTokens } : {}),
         requests: usage.requests,
         ...pickInstantEvalRoutedSpend(usage),
         holdId: reservationId,

@@ -75,7 +75,7 @@ All overlays live in `examples/overlays/`:
 
 ### PII redaction model
 
-Organizations on the Strict PII level can have their PII analysis done by the PII redaction model instead of Presidio, as on LangWatch Cloud. With `piiRedactionModel.enabled: true` the chart runs the model as a Deployment and Service and sets `PII_REDACTION_MODEL_ENDPOINT` on the app and the workers.
+Organizations on the Strict PII level can have their PII analysis done by the PII redaction model instead of Presidio, as on LangWatch Cloud. With `piiRedactionModel.enabled: true` the chart runs the model as a Deployment and Service and sets `PII_REDACTION_MODEL_ENDPOINT` on the app and the workers. The model is used only with an Enterprise license: without one, Strict redaction stays on Presidio and the PII Detection evaluator and guardrail are unavailable.
 
 It is off by default, in every profile, until the public image `langwatch/pii-redaction-model` is published ([https://github.com/langwatch/langwatch/issues/9647](https://github.com/langwatch/langwatch/issues/9647)).
 
@@ -354,14 +354,13 @@ from `LWQL_POSTGRES_READER_PASSWORD`. This requires the `DATABASE_URL` role
 to be allowed to `CREATE`/`ALTER ROLE`; if it isn't, the app logs the failure
 and LangWatchQL stays refused (fail-closed) rather than crashing the pod.
 Chart-managed PostgreSQL grants this by default. An external PostgreSQL
-needs the `DATABASE_URL` user to hold that grant regardless of whether
+needs the `DATABASE_URL` user to have the `CREATEROLE` attribute even when
 `lwql_ro` already exists: the app re-converges the role (password, settings,
-grants) with `ALTER ROLE` on every boot, so pre-creating `lwql_ro` does not
-remove the requirement. Pre-creating it with the same shape the app
-converges (`postgresReaderRoleStatements` in
-`modules/analytics/process/src/services/langwatch-ql-postgres-mapping.service.ts`)
-only helps if you cannot grant `CREATE ROLE` at all — the `DATABASE_URL`
-user still needs `ALTER ROLE` on `lwql_ro` for the app to converge it:
+grants) with `ALTER ROLE` on every boot. On PostgreSQL 16 or later, if another
+user created `lwql_ro`, that user or a superuser must also run
+`GRANT "lwql_ro" TO "<database-url-user>" WITH ADMIN OPTION`. The app converges
+the role to this shape (`postgresReaderRoleStatements` in
+`modules/analytics/process/src/services/langwatch-ql-postgres-mapping.service.ts`):
 
 ```sql
 CREATE ROLE "lwql_ro" LOGIN;
@@ -847,7 +846,7 @@ npx @bitnami/readme-generator-for-helm --readme ./README.md --values values.yaml
 
 | Name                                                | Description                                                                                                                                                                                                                                                                                                                           | Value   |
 | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `piiRedactionModel.enabled`                         | Deploy the PII redaction model (Deployment, Service and PDB) and point the app and workers at it.                                                                                                                                                                                                                                     | `false` |
+| `piiRedactionModel.enabled`                         | Deploy the PII redaction model (Deployment, Service and PDB) and point the app and workers at it. Strict redaction and the PII Detection evaluator and guardrail use it only with an Enterprise license.                                                                                                                              | `false` |
 | `piiRedactionModel.externalEndpoint`                | PII_REDACTION_MODEL_ENDPOINT for a model this release does not deploy: an http(s) address, or a Lambda alias ARN when global.serviceAccount carries an IAM role allowed lambda:InvokeFunction. Ignored when enabled. Like enabled, it routes Strict organizations with an Enterprise license to the model; the rest stay on Presidio. | `""`    |
 | `piiRedactionModel.imagePullSecrets`                | Optional, only for a private mirror of images.pii_redaction_model (the default image is public), e.g. [{ name: my-registry }].                                                                                                                                                                                                        | `[]`    |
 | `piiRedactionModel.replicaCount`                    | Number of PII redaction model replicas.                                                                                                                                                                                                                                                                                               | `1`     |
@@ -1032,7 +1031,7 @@ npx @bitnami/readme-generator-for-helm --readme ./README.md --values values.yaml
 | `clickhouse.client.maxOpenConnections`                              | Explicit per-client override. Empty derives from fleet capacity.                                                                                                                                                                                                | `""`             |
 | `clickhouse.replicas`                                               | ClickHouse replicas. 1 = standalone MergeTree. 3+ = Keeper + ReplicatedMergeTree (must be odd).                                                                                                                                                                 | `1`              |
 | `clickhouse.memory`                                                 | Memory limit per ClickHouse pod. Image auto-tunes MAX_SERVER_MEMORY_USAGE (85%), per-query limits (20%), etc.                                                                                                                                                   | `4Gi`            |
-| `clickhouse.cpu`                                                    | CPU limit per ClickHouse pod. Image auto-tunes merge pool size, insert threads, etc.                                                                                                                                                                            | `2`              |
+| `clickhouse.cpu`                                                    | CPU limit per ClickHouse pod. Image auto-tunes merge pool size, insert threads, etc., and max_concurrent_queries (25 per core, at most 200; override with clickhouse.env.MAX_CONCURRENT_QUERIES), which also sizes the app and worker ClickHouse pools.         | `2`              |
 | `clickhouse.storage`                                                | Hot storage configuration.                                                                                                                                                                                                                                      |                  |
 | `clickhouse.storage.size`                                           | PVC size for hot data.                                                                                                                                                                                                                                          | `50Gi`           |
 | `clickhouse.storage.storageClass`                                   | Storage class (empty = cluster default).                                                                                                                                                                                                                        | `""`             |

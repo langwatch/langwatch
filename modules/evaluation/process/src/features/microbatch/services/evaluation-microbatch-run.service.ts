@@ -4,7 +4,11 @@ import type {
   LangWatchQLTextPage,
 } from "@langwatch/analytics-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
-import type { MonitorApi } from "@langwatch/monitor-contract";
+import {
+  readsConversationsView,
+  runsAtConversationLevel,
+  type MonitorApi,
+} from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import type { TraceApi } from "@langwatch/trace-contract";
 
@@ -12,11 +16,7 @@ import type {
   EvaluationMicrobatchQueueRepository,
   MicrobatchMonitorKey,
 } from "../../../repositories/evaluation-microbatch-queue.repository.ts";
-import {
-  conversationEndCheckOf,
-  readsConversationsView,
-  runsAtConversationLevel,
-} from "../../../rules/evaluation-conversation.rules.ts";
+import { conversationEndCheckOf } from "../../../rules/evaluation-conversation.rules.ts";
 import {
   MICROBATCH_PASS_SIZE,
   MICROBATCH_PASSES_PER_RUN,
