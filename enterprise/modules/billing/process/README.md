@@ -204,6 +204,22 @@ LangWatch stopped paying for the organization's PII model this month: tells oper
 noticePiiFinancingCapReached(input: PiiFinancingCapNotice): Promise<boolean>;
 ```
 
+#### `getPiiChargeability`
+
+Whether the organization's PII model use could be charged now: usable credits where they are released, or a bill that carries the PII price. Read strictly: anything unread is `unknown`.
+
+```typescript
+getPiiChargeability(input: { organizationId: string }): Promise<PiiChargeability>;
+```
+
+#### `noticePiiNotChargeable`
+
+An admin accepted the PII price and no bill could charge it: tells operators to contact the organization, at most once a day. Never throws.
+
+```typescript
+noticePiiNotChargeable(input: { organizationId: string }): Promise<void>;
+```
+
 #### `getModelCallPayer`
 
 Who pays for an API call to LangWatch models now (ADR-252): credits, the monthly bill for a usage-billed organisation, nobody, `unknown` when the balance could not be read, or the `licence` off LangWatch Cloud. Throws only when the organisation itself cannot be read.
@@ -356,11 +372,12 @@ interface Output {
 
 ### `currency`
 
-Contract `../contract/src/currency.trpc.ts:22`, router `src/transport/currency.trpc.ts:47`.
+Contract `../contract/src/currency.trpc.ts:22`, router `src/transport/currency.trpc.ts:49`.
 
 | Procedure                 | Kind  | Gate                                                                                                                                     | Input                       | Output                   |
 | ------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- | ------------------------ |
 | `currency.detectCurrency` | query | No permission: answers which of the two currencies a reader's prices are shown in; public reference data, no scope id and no tenant read | `detectCurrencyInputSchema` | `detectedCurrencySchema` |
+| `currency.billedCurrency` | query | Permission `organization:view`                                                                                                           | inline                      | inline                   |
 
 ```typescript
 // currency.detectCurrency
@@ -370,6 +387,16 @@ type Input = Record<string, unknown>;
 interface Output {
   currency: "USD" | "EUR";
   country: string | null;
+}
+
+// currency.billedCurrency
+// Input: inline, ../contract/src/currency.trpc.ts:29
+interface Input {
+  organizationId: string;
+}
+// Output: inline, ../contract/src/currency.trpc.ts:30
+interface Output {
+  currency: "USD" | "EUR" | null;
 }
 ```
 
@@ -637,12 +664,12 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                                | Environment variable                           | Declared at                            |
 | ------ | ----------------------------------- | ---------------------------------------------- | -------------------------------------- |
-| secret | `stripeSecretKey`                   | `STRIPE_SECRET_KEY`                            | `src/app/billing.app.ts:350`           |
-| secret | `stripeWebhookSecret`               | `STRIPE_WEBHOOK_SECRET`                        | `src/app/billing.app.ts:351`           |
-| secret | `internalSlackPlanLimitWebhook`     | `SLACK_PLAN_LIMIT_CHANNEL`                     | `src/app/billing.app.ts:352`           |
-| secret | `internalSlackSubscriptionsWebhook` | `SLACK_CHANNEL_SUBSCRIPTIONS`                  | `src/app/billing.app.ts:353`           |
-| secret | `internalSlackSelfHostedWebhook`    | `SLACK_CHANNEL_SELF_HOSTED`                    | `src/app/billing.app.ts:354`           |
-| secret | `internalSlackSignupsWebhook`       | ≈ `billingSecrets.internalSlackSignupsWebhook` | `src/app/billing.app.ts:355`           |
+| secret | `stripeSecretKey`                   | `STRIPE_SECRET_KEY`                            | `src/app/billing.app.ts:353`           |
+| secret | `stripeWebhookSecret`               | `STRIPE_WEBHOOK_SECRET`                        | `src/app/billing.app.ts:354`           |
+| secret | `internalSlackPlanLimitWebhook`     | `SLACK_PLAN_LIMIT_CHANNEL`                     | `src/app/billing.app.ts:355`           |
+| secret | `internalSlackSubscriptionsWebhook` | `SLACK_CHANNEL_SUBSCRIPTIONS`                  | `src/app/billing.app.ts:356`           |
+| secret | `internalSlackSelfHostedWebhook`    | `SLACK_CHANNEL_SELF_HOSTED`                    | `src/app/billing.app.ts:357`           |
+| secret | `internalSlackSignupsWebhook`       | ≈ `billingSecrets.internalSlackSignupsWebhook` | `src/app/billing.app.ts:358`           |
 | config | `licensePaymentLinkId`              | `STRIPE_LICENSE_PAYMENT_LINK_ID`               | `../contract/src/billing.config.ts:13` |
 | config | `licensePaymentUrl`                 | `STRIPE_LICENSE_PAYMENT_LINK_URL`              | `../contract/src/billing.config.ts:15` |
 | config | `hubspotPortalId`                   | `HUBSPOT_PORTAL_ID`                            | `../contract/src/billing.config.ts:23` |

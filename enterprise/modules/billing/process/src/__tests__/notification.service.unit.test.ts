@@ -150,6 +150,30 @@ describe("NotificationService", () => {
     });
   });
 
+  describe("sendSlackPiiNotChargeable()", () => {
+    const refused = { organizationId: "organization_acme", planName: "Launch" };
+
+    /** @scenario "The not chargeable notice says who to contact and on which plan" */
+    it("posts the organization and its plan to the plan-limit channel", async () => {
+      const withChannel = createService({
+        config: { ...config, slackPlanLimitChannel: "https://hooks.slack.test/plan-limit" },
+        errorReporter,
+        usageLimitEmail,
+      });
+
+      await expect(withChannel.sendSlackPiiNotChargeable(refused)).resolves.toBe(true);
+
+      expect(sentJson()).toContain("organization_acme");
+      expect(sentJson()).toContain("Launch");
+    });
+
+    /** @scenario "The not chargeable notice says who to contact and on which plan" */
+    it("answers that nothing was sent without that channel", async () => {
+      await expect(service.sendSlackPiiNotChargeable(refused)).resolves.toBe(false);
+      expect(mockSlackSend).not.toHaveBeenCalled();
+    });
+  });
+
   describe("sendUsageLimitEmail()", () => {
     const emailParams = {
       to: "admin@acme.com",

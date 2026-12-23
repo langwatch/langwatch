@@ -31,7 +31,7 @@ function billedIn({
   return {
     customers,
     currencyOn: (planType: string) =>
-      service.currencyOf({ organizationId: ORGANIZATION, planType }),
+      service.getBilledCurrency({ organizationId: ORGANIZATION, planType }),
   };
 }
 
@@ -43,7 +43,10 @@ describe("given an organization whose plan names no currency", () => {
     ["ACCELERATE", "usd", "USD"],
     ["ENTERPRISE", "usd", "USD"],
   ])("answers for %s what Stripe bills it in: %s", async (planType, currency, expected) => {
-    await expect(billedIn({ currency }).currencyOn(planType)).resolves.toBe(expected);
+    await expect(billedIn({ currency }).currencyOn(planType)).resolves.toEqual({
+      kind: "fixed",
+      currency: expected,
+    });
   });
 });
 
@@ -53,8 +56,14 @@ describe("given a Growth plan", () => {
     const { customers, currencyOn } = billedIn({ currency: "usd" });
     customers.refuse({ operation: "getCustomer", error: new Error("not to be asked") });
 
-    await expect(currencyOn("GROWTH_SEAT_EUR_MONTHLY")).resolves.toBe("EUR");
-    await expect(currencyOn("GROWTH_SEAT_USD_ANNUAL")).resolves.toBe("USD");
+    await expect(currencyOn("GROWTH_SEAT_EUR_MONTHLY")).resolves.toEqual({
+      kind: "fixed",
+      currency: "EUR",
+    });
+    await expect(currencyOn("GROWTH_SEAT_USD_ANNUAL")).resolves.toEqual({
+      kind: "fixed",
+      currency: "USD",
+    });
   });
 });
 
@@ -66,7 +75,7 @@ describe("given nothing that fixes a currency", () => {
     ["a deleted customer", { deleted: true }],
     ["a currency we do not sell in", { currency: "gbp" }],
   ])("answers none for %s", async (_case, input) => {
-    await expect(billedIn(input).currencyOn("ENTERPRISE")).resolves.toBeNull();
+    await expect(billedIn(input).currencyOn("ENTERPRISE")).resolves.toEqual({ kind: "not_fixed" });
   });
 });
 

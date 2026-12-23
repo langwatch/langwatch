@@ -527,6 +527,68 @@ $30.00",
 }
 `;
 
+exports[`given the Slack notice registry > when pii-not-chargeable / a plan with no PII… is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "⚠️ Wants to pay for PII redaction, but cannot be charged",
+        "type": "plain_text",
+      },
+      "type": "header",
+    },
+    {
+      "fields": [
+        {
+          "text": "*Organization id*
+\`organization_KAXYxPR8MU\`",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Plan*
+Enterprise",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "section",
+    },
+    {
+      "text": {
+        "text": ">The acceptance was refused and nothing was changed. LangWatch keeps paying, up to the monthly cap. Contact the organization to put the PII price on its bill; the page told its admin we would.",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "action_id": "pii-not-chargeable_0",
+          "style": "primary",
+          "text": {
+            "text": "Open org in admin",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/admin#/organizations/organization_KAXYxPR8MU",
+        },
+      ],
+      "type": "actions",
+    },
+    {
+      "elements": [
+        {
+          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+  ],
+  "text": "⚠️ Wants to pay for PII redaction, but cannot be charged · Organization id: organization_KAXYxPR8MU · Plan: Enterprise",
+}
+`;
+
 exports[`given the Slack notice registry > when plan-limit-reached / monthly traces is rendered > matches its stored rendering 1`] = `
 {
   "blocks": [

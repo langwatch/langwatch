@@ -211,6 +211,7 @@ describe("given a deployment that serves no currency detection", () => {
           id: "this deployment",
         });
       },
+      billedCurrency: async () => ({ currency: null }),
     }),
     {
       middlewareContext: [

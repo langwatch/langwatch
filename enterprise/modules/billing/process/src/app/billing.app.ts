@@ -1306,9 +1306,11 @@ export class BillingModule
   }): Promise<{ currency: Currency | null }> {
     if (!this.#subscriptions) return { currency: null };
     const { type: planType } = await this.#subscriptionPlans.getActivePlan(organizationId);
-    return {
-      currency: await this.#subscriptions.billedCurrency.currencyOf({ organizationId, planType }),
-    };
+    const billed = await this.#subscriptions.billedCurrency.getBilledCurrency({
+      organizationId,
+      planType,
+    });
+    return { currency: billed.kind === "fixed" ? billed.currency : null };
   }
 
   receiveStripeWebhook(input: {

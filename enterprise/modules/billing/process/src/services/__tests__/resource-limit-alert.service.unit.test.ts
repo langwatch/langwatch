@@ -55,13 +55,16 @@ function alertsFor({
   organizations = [ACME],
   send = async () => {},
   sendSeatRequest = async () => true,
+  sendNotChargeable = async () => true,
 }: {
   isSaas?: boolean;
   /** Answered in turn, the last one repeating. */
   organizations?: (typeof ACME | null)[];
   send?: (context: ResourceLimitNotificationContext) => Promise<void>;
   sendSeatRequest?: () => Promise<boolean>;
+  sendNotChargeable?: () => Promise<boolean>;
 } = {}) {
+  const notChargeable: { organizationId: string; planName: string }[] = [];
   const sent: ResourceLimitNotificationContext[] = [];
   const errors = RecordingErrorReporter.create();
   const alerts = ResourceLimitAlertService.create({
@@ -80,10 +83,14 @@ function alertsFor({
         await send(context);
       },
       sendSlackSeatRequest: () => sendSeatRequest(),
+      sendSlackPiiNotChargeable: async (notice) => {
+        notChargeable.push(notice);
+        return sendNotChargeable();
+      },
     }),
     errors,
   });
-  return { alerts, sent, errors };
+  return { alerts, sent, errors, notChargeable };
 }
 
 describe("the resource-limit alert", () => {
@@ -191,5 +198,43 @@ describe("the resource-limit alert", () => {
     expect(sent).toEqual([]);
     await alerts.notifyResourceLimitReached(REACHED);
     expect(sent).toHaveLength(1);
+  });
+
+  describe("when an admin accepts the PII price on a plan that cannot be charged", () => {
+    const refused = { organizationId: "org_acme" };
+
+    /** @scenario "Operators hear once a day that an acceptance could not be charged" */
+    it("tells operators the organization and its plan once a day", async () => {
+      const { alerts, notChargeable } = alertsFor();
+
+      await alerts.notifyPiiNotChargeable(refused);
+      await alerts.notifyPiiNotChargeable(refused);
+      expect(notChargeable).toEqual([{ organizationId: "org_acme", planName: "Launch" }]);
+
+      vi.setSystemTime(START + DAY_MS + 1);
+      await alerts.notifyPiiNotChargeable(refused);
+      expect(notChargeable).toHaveLength(2);
+    });
+
+    /** @scenario "Operators hear once a day that an acceptance could not be charged" */
+    it("tries again after a notice that was not sent, without throwing", async () => {
+      const failure = new Error("slack refused");
+      const failing = alertsFor({ sendNotChargeable: () => Promise.reject(failure) });
+      const unsent = alertsFor({ sendNotChargeable: async () => false });
+
+      for (const { alerts, notChargeable } of [failing, unsent]) {
+        await alerts.notifyPiiNotChargeable(refused);
+        await alerts.notifyPiiNotChargeable(refused);
+        expect(notChargeable).toHaveLength(2);
+      }
+      expect(failing.errors.captured).toEqual([failure, failure]);
+    });
+
+    it("says nothing on a self-hosted install", async () => {
+      const { alerts, notChargeable } = alertsFor({ isSaas: false });
+
+      await alerts.notifyPiiNotChargeable(refused);
+      expect(notChargeable).toEqual([]);
+    });
   });
 });

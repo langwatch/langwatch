@@ -51,10 +51,6 @@ const NANO_USD_PER_USD = 1_000_000_000;
 
 const DEFAULT_APP_URL = "https://app.langwatch.ai";
 
-// ---------------------------------------------------------------------------
-// Exported types
-// ---------------------------------------------------------------------------
-
 export interface UsageLimitEmailData {
   organizationName: string;
   usagePercentage: number;
@@ -67,10 +63,6 @@ export interface UsageLimitEmailData {
   logoUrl: string;
   severity: string;
 }
-
-// ---------------------------------------------------------------------------
-// Helpers (absorbed from billingNotificationRegistration.ts)
-// ---------------------------------------------------------------------------
 
 type NotificationServiceOptions = {
   config: {
@@ -103,10 +95,6 @@ export type CreditsPaymentAlert = Readonly<{
   reason?: string;
 }>;
 
-// ---------------------------------------------------------------------------
-// NotificationService - Channel dispatch (HOW to send)
-// ---------------------------------------------------------------------------
-
 /**
  * Channel dispatch service: owns all delivery channels (email, Slack, Hubspot). Contains
  * no business logic -- just "send X via channel Y."
@@ -126,9 +114,6 @@ export class NotificationService {
     this.usageLimitEmail = options.usageLimitEmail;
   }
 
-  /**
-   * Factory method for creating a NotificationService.
-   */
   static create(options: NotificationServiceOptions): NotificationService {
     return new NotificationService(options);
   }
@@ -181,13 +166,6 @@ export class NotificationService {
     }
   }
 
-  // -------------------------------------------------------------------------
-  // Email
-  // -------------------------------------------------------------------------
-
-  /**
-   * Sends a usage-limit warning email to the specified recipient.
-   */
   async sendUsageLimitEmail({
     to,
     orgName,
@@ -210,13 +188,6 @@ export class NotificationService {
     }
   }
 
-  // -------------------------------------------------------------------------
-  // Slack
-  // -------------------------------------------------------------------------
-
-  /**
-   * Sends a Slack alert when a plan limit is reached.
-   */
   async sendSlackPlanLimitAlert(context: PlanLimitNotificationContext): Promise<void> {
     await this.sendSlackMessage({
       channelUrl: this.config.slackPlanLimitChannel,
@@ -226,9 +197,6 @@ export class NotificationService {
     });
   }
 
-  /**
-   * Sends a Slack alert when a resource limit is reached.
-   */
   async sendSlackResourceLimitAlert(context: ResourceLimitNotificationContext): Promise<void> {
     await this.sendSlackMessage({
       channelUrl: this.config.slackPlanLimitChannel,
@@ -343,7 +311,7 @@ export class NotificationService {
     });
   }
 
-  /** Operators hear an admin accepted the PII price on a plan with no bill for it; false if unsent. */
+  /** Operators hear an admin accepted the PII price on a plan that cannot bill it. */
   async sendSlackPiiNotChargeable(input: {
     organizationId: string;
     planName: string;
@@ -436,9 +404,6 @@ export class NotificationService {
     });
   }
 
-  /**
-   * Sends a Slack notification for a license purchase.
-   */
   async sendSlackLicensePurchase(payload: LicensePurchaseNotificationPayload): Promise<void> {
     await this.sendSlackMessage({
       channelUrl: this.config.slackSubscriptionsChannel,
@@ -461,10 +426,6 @@ export class NotificationService {
   private limitProps(context: PlanLimitNotificationContext | ResourceLimitNotificationContext) {
     return { ...context, adminUrl: this.getAdminLink(context.organizationId) };
   }
-
-  // -------------------------------------------------------------------------
-  // Hubspot
-  // -------------------------------------------------------------------------
 
   /**
    * Submits a HubSpot signup lead form when a new user registers.

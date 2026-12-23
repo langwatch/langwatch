@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { code, defineNotice } from "../notice.ts";
 
-/** An admin accepted paying for the PII model and no bill could charge it; someone contacts them. */
+/** An admin accepted paying for the PII model, but no bill can charge it: contact them. */
 export const piiNotChargeableNotice = defineNotice({
   id: "pii-not-chargeable",
   title: "Wants to pay for PII redaction, but cannot be charged",

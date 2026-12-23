@@ -16,6 +16,13 @@ import type {
 import type { BillingAccountFactsRepository } from "../repositories/billing-account-facts.repository.ts";
 import type { StripeErrorTranslator } from "./stripe-error-translator.service.ts";
 
+/** `not_fixed`: nothing decides one yet, or Stripe holds the customer to one we do not sell in. */
+export type BilledCurrency =
+  | Readonly<{ kind: "fixed"; currency: CurrencyType }>
+  | Readonly<{ kind: "not_fixed" }>;
+
+const NOT_FIXED: BilledCurrency = { kind: "not_fixed" };
+
 type BilledCurrencyDependencies = {
   customers: Pick<StripeCustomersChannel, "getCustomer">;
   organizations: Pick<BillingAccountFactsRepository, "findStripeCustomerId">;
@@ -30,26 +37,27 @@ export class BilledCurrencyService {
   private constructor(private readonly deps: BilledCurrencyDependencies) {}
 
   /**
-   * Null when nothing fixes one: no Stripe customer, a deleted one, one never invoiced, or a
-   * currency we sell in neither of. A failed Stripe read throws, so no caller guesses dollars.
+   * `not_fixed` without a Stripe customer, or when it is deleted, never invoiced or held to a
+   * currency we do not sell in. A failed Stripe read throws, so no caller guesses dollars.
    */
-  async currencyOf({
+  async getBilledCurrency({
     organizationId,
     planType,
   }: {
     organizationId: string;
     planType: string;
-  }): Promise<CurrencyType | null> {
+  }): Promise<BilledCurrency> {
     const growth = parseGrowthSeatPlanType(planType);
-    if (growth) return growth.currency;
+    if (growth) return { kind: "fixed", currency: growth.currency };
 
     const customerId = await this.deps.organizations.findStripeCustomerId(organizationId);
-    if (!customerId) return null;
+    if (!customerId) return NOT_FIXED;
 
     const customer = await this.#customerOf({ customerId });
-    if (customer.deleted) return null;
-    const fixed = customer.currency?.toUpperCase();
-    return Object.values(Currency).find((currency) => currency === fixed) ?? null;
+    if (customer.deleted) return NOT_FIXED;
+    const held = customer.currency?.toUpperCase();
+    const currency = Object.values(Currency).find((sold) => sold === held);
+    return currency ? { kind: "fixed", currency } : NOT_FIXED;
   }
 
   async #customerOf({ customerId }: { customerId: string }): Promise<StripeCustomer> {
