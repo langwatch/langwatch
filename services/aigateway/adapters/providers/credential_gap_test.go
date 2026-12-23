@@ -334,6 +334,16 @@ func TestDispatch_AzureWithNoKeyIsRefused(t *testing.T) {
 
 			_, streamErr := router.DispatchStream(context.Background(), azureChatRequest(true), cred)
 			requireConfigProblem(t, streamErr, domain.ConfigProblemAPIKeyMissing)
+
+			for audio, req := range map[string]*domain.Request{
+				"speech":        speechRequest(`{"model":"gpt-4o-mini-tts","input":"hi","stream_format":"sse"}`),
+				"transcription": transcriptionRequest(wavFile(1)),
+			} {
+				t.Run(audio, func(t *testing.T) {
+					_, audioErr := router.DispatchStream(context.Background(), req, cred)
+					requireConfigProblem(t, audioErr, domain.ConfigProblemAPIKeyMissing)
+				})
+			}
 		})
 	}
 

@@ -769,7 +769,14 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 		return r.dispatchElevenLabsSpeechStream(ctx, req, cred)
 	}
 
-	// The OpenAI-wire audio routes. See audio_dispatch.go.
+	// The OpenAI-wire audio routes. See audio_dispatch.go. An Azure credential
+	// with no key is reported as such here, as on every other streamed route.
+	if (req.Type == domain.RequestTypeSpeech || req.Type == domain.RequestTypeTranscription) &&
+		cred.ProviderID == domain.ProviderAzure {
+		if err := credentialGap(ctx, credentialTarget{cred: cred, provider: r.mapProviderForDispatch(cred), model: model}); err != nil {
+			return nil, err
+		}
+	}
 	if req.Type == domain.RequestTypeSpeech {
 		return r.dispatchSpeechStream(ctx, audioCall{req: req, model: model, cred: cred})
 	}
