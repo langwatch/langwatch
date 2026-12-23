@@ -325,6 +325,30 @@ describe("given a board in a 390px wide window", () => {
   it.each(CASES)("keeps $kind usable $insights", async ({ board, hasInsights }) => {
     expectUsable(await renderHeader({ board, hasInsights, boardWidth: 390, windowWidth: 390 }));
   });
+
+  describe("when the reader opens a long description to edit it", () => {
+    /** @scenario "Editing a long description leaves the period control where it was" */
+    it("keeps the period control below a field as wide as the text", async () => {
+      const { controls } = await renderHeader({
+        board: EDITABLE,
+        hasInsights: true,
+        boardWidth: 390,
+        windowWidth: 390,
+      });
+      const description = screen.getByRole("button", { name: DESCRIPTION });
+      const period = controls.find((element) => labelOf(element)?.startsWith("Period"));
+      if (!period) throw new Error("The header shows no period control");
+      const textBox = rect(description);
+      expect(rect(period).top).toBeGreaterThanOrEqual(textBox.bottom);
+
+      await userEvent.click(description);
+
+      const field = rect(await screen.findByRole("textbox", { name: "Dashboard description" }));
+      expect(rect(period).top).toBeGreaterThanOrEqual(field.bottom);
+      expect(rect(period).left).toBeCloseTo(field.left, 0);
+      expect(field.width).toBeCloseTo(textBox.width, 0);
+    });
+  });
 });
 
 describe("given a board at desktop width", () => {

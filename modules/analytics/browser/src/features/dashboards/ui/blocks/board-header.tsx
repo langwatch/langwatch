@@ -8,7 +8,7 @@ import { type BoardHeaderActionProps, BoardHeaderActionToken } from "@langwatch/
 import { useUiAnalytics } from "@langwatch/browser-host/analytics";
 import { IsolatedErrorBoundary } from "@langwatch/browser-host/isolated-error-boundary";
 import { useLentAll } from "@langwatch/browser-host/lent";
-import { Button, Heading, HStack, Text, VStack } from "@langwatch/design-system/primitives";
+import { Box, Button, Heading, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { Sparkles } from "lucide-react";
 import { type ReactNode, Suspense, useState } from "react";
 
@@ -184,21 +184,38 @@ function BoardDescription({
   onDescribe?: (description: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const text = description || "Add a description";
 
   if (onDescribe && editing) {
     return (
-      <InlineTextField
-        value={description}
-        label="Dashboard description"
-        placeholder="Describe this dashboard"
-        size="xs"
-        maxWidth="lg"
-        onCancel={() => setEditing(false)}
-        onCommit={(draft) => {
-          setEditing(false);
-          onDescribe(draft);
-        }}
-      />
+      <VStack align="stretch" gap={0} flexGrow={1} minWidth={0}>
+        {/* The hidden text, padded by the button's border, asks for the width it had and the field
+            for none, so opening the field never moves the controls to another line. */}
+        <Text
+          aria-hidden
+          textStyle="bodySm"
+          height={0}
+          paddingX="1px"
+          overflow="hidden"
+          visibility="hidden"
+        >
+          {text}
+        </Text>
+        <Box contain="inline-size">
+          <InlineTextField
+            value={description}
+            label="Dashboard description"
+            placeholder="Describe this dashboard"
+            size="xs"
+            maxWidth="lg"
+            onCancel={() => setEditing(false)}
+            onCommit={(draft) => {
+              setEditing(false);
+              onDescribe(draft);
+            }}
+          />
+        </Box>
+      </VStack>
     );
   }
 
@@ -232,7 +249,7 @@ function BoardDescription({
       title="Edit description"
       onClick={() => setEditing(true)}
     >
-      {description || "Add a description"}
+      {text}
     </Button>
   );
 }

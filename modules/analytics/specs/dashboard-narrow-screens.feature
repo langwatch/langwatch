@@ -80,6 +80,13 @@ Feature: Dashboards stay readable on a phone or a narrow window
       And every action is fully visible
 
     @integration @browser @responsive
+    Scenario: Editing a long description leaves the period control where it was
+      Given a dashboard board in a window 390px wide, with the period control below a long description
+      When the reader clicks the description to edit it
+      Then the period control is still below the edit field
+      And the field is as wide as the description was
+
+    @integration @browser @responsive
     Scenario: A long board name stays reachable when the header shortens it
       Given a board about 250px wide whose name is too long for two lines
       Then the title ends in an ellipsis after two lines
