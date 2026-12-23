@@ -46,6 +46,12 @@ Feature: Online evaluations judge traces that arrive late
       When the one-minute micro-batch runs
       Then the conversation is judged once, on its last trace, with all three turns
 
+    @integration
+    Scenario: A late trace is judged on every span it has
+      Given a trace whose spans started 71 hours, 48 hours 10 minutes and 47 hours 50 minutes before it arrived
+      When its evaluation reads the trace's spans and events
+      Then it reads all three spans
+
   Rule: Time spent in our own queues never counts against a trace
 
     @integration
@@ -59,6 +65,13 @@ Feature: Online evaluations judge traces that arrive late
       Given a trace that arrived just under three days after it started
       And whose event then waited 30 minutes before the trigger ran
       When the evaluation trigger runs
+      Then the trace is queued for the project's online evaluations
+
+    @unit
+    Scenario: A trace whose origin is settled after it passed the limit is still queued
+      Given a trace that arrived one minute before it was three days old
+      And whose origin was settled five minutes after it arrived
+      When the evaluation trigger runs on the origin resolution
       Then the trace is queued for the project's online evaluations
 
     @integration
@@ -123,6 +136,13 @@ Feature: Online evaluations judge traces that arrive late
       When the project's late traces are counted over the last week
       Then no trace arrived too late
 
+    @integration
+    Scenario: A late trace whose logs arrived before its spans is counted
+      Given a trace whose summary was first dated by a log when it arrived
+      And whose first span started 5 days before that
+      When the project's late traces are counted over the last week
+      Then 1 trace arrived too late
+
     @unit
     Scenario: The Results tab carries how many traces arrived too late since the evaluation was created
       Given an evaluation on arriving traces created halfway through the window
@@ -145,5 +165,11 @@ Feature: Online evaluations judge traces that arrive late
     @unit
     Scenario: Results are still read when the late traces cannot be counted
       Given the late traces read fails
+      When the list and the Results tab are read
+      Then both answer without a late traces count
+
+    @unit
+    Scenario: Results do not wait for a slow count of late traces
+      Given the late traces read does not answer
       When the list and the Results tab are read
       Then both answer without a late traces count

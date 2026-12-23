@@ -6,6 +6,7 @@
  * @see modules/evaluation/specs/online-evaluation-late-traces.feature
  */
 import type { ClickHouseClient } from "@clickhouse/client";
+import { checkTenantScope } from "@langwatch/clickhouse-client";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -47,6 +48,7 @@ describe.skipIf(!testClickHouseConfigured())("late traces (real ClickHouse)", ()
     spans: [StoredSpan, ...StoredSpan[]];
     tenantId?: string;
     summaryAt?: number;
+    anchoredAt?: number;
   }) {
     const TenantId = input.tenantId ?? project;
     const TraceId = `trace-${nanoid()}`;
@@ -57,7 +59,8 @@ describe.skipIf(!testClickHouseConfigured())("late traces (real ClickHouse)", ()
         TenantId,
         TraceId,
         Version: "v1",
-        OccurredAt: clock(first.startedAt),
+        OccurredAt: clock(input.anchoredAt ?? first.startedAt),
+        EarliestSpanStartMs: input.anchoredAt === undefined ? 0 : first.startedAt,
         CreatedAt: clock(input.summaryAt ?? first.storedAt),
         UpdatedAt: clock(input.summaryAt ?? first.storedAt),
         TotalDurationMs: 100,
@@ -95,7 +98,22 @@ describe.skipIf(!testClickHouseConfigured())("late traces (real ClickHouse)", ()
 
   beforeAll(async () => {
     ch = await startMigratedTraceClickHouse();
-    repo = ClickHouseTraceExistenceRepository.create({ resolveClient: async () => ch });
+    // Production's client refuses a statement whose reads are not all bound to the tenant.
+    const guarded = (tenantId: string) =>
+      ({
+        query: (request: Parameters<ClickHouseClient["query"]>[0]) => {
+          const violation = checkTenantScope({
+            sql: request.query,
+            params: request.query_params,
+            tenantId,
+          });
+          if (violation) throw new Error(`The tenant guard refuses it: ${violation.kind}`);
+          return ch.query(request);
+        },
+      }) as unknown as ClickHouseClient;
+    repo = ClickHouseTraceExistenceRepository.create({
+      resolveClient: async (projectId) => guarded(projectId),
+    });
   }, 120_000);
 
   beforeEach(() => {
@@ -142,6 +160,18 @@ describe.skipIf(!testClickHouseConfigured())("late traces (real ClickHouse)", ()
       1, 2, 0, 2,
     ]);
     expect(await repo.countLateTraces({ projectId: project, since: [], until: now })).toEqual([]);
+  });
+
+  /** @scenario "A late trace whose logs arrived before its spans is counted" */
+  it("counts a trace whose summary a log dated at its arrival", async () => {
+    await store({
+      spans: [spanOf({ storedAgoMs: HOUR_MS, lateMs: 5 * DAY_MS })],
+      anchoredAt: now - HOUR_MS,
+    });
+
+    expect(
+      await repo.countLateTraces({ projectId: project, since: [WEEK_AGO], until: now }),
+    ).toEqual([1]);
   });
 
   /** @scenario "Traces whose summaries were rebuilt are not counted as late" */

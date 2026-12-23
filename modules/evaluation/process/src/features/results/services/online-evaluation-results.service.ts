@@ -61,6 +61,7 @@ type OnlineEvaluationResultsDeps = Readonly<{
   editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   now?: () => Instant;
   skipReasonsTimeoutMs?: number;
+  lateTracesTimeoutMs?: number;
 }>;
 
 type ListedMonitor = Awaited<ReturnType<MonitorApi["list"]>>[number];
@@ -68,6 +69,8 @@ type ListedMonitor = Awaited<ReturnType<MonitorApi["list"]>>[number];
 /** The list waits this long in all for skip reasons, then answers with those it has. */
 const SKIP_REASONS_TIMEOUT_MS = 1_500;
 const SKIP_REASON_READS_AT_ONCE = 4;
+/** A results page waits this long for the late traces, then answers without them. */
+const LATE_TRACES_TIMEOUT_MS = 1_500;
 
 const logger = createLogger("langwatch:evaluation:online-evaluation-results");
 
@@ -124,16 +127,6 @@ export class OnlineEvaluationResultsService {
       timeZone,
     });
     const byMonitor = groupBy({ buckets, keyOf: (bucket) => bucket.monitorId });
-    const lateTraces = await this.countLateTraces({
-      projectId,
-      monitors: monitors.filter((monitor) => {
-        const { runs, errors } = sumCounts(byMonitor.get(monitor.id) ?? []);
-        return runs + errors === 0;
-      }),
-      startMs: window.start,
-      endMs: nowMs,
-    });
-
     const evaluations = monitors.map((monitor) => {
       const monitorBuckets = byMonitor.get(monitor.id) ?? [];
       const counts = sumCounts(monitorBuckets);
@@ -164,7 +157,19 @@ export class OnlineEvaluationResultsService {
       const totals = evaluations[index]?.totals;
       return totals && totals.runs === 0 && totals.errors === 0 && totals.skipped > 0;
     });
-    const reasons = await this.topSkipReasonsOf({ projectId, window, monitors: skippedAll });
+    const judgedNothing = monitors.filter((_monitor, index) => {
+      const totals = evaluations[index]?.totals;
+      return totals && totals.runs + totals.errors === 0;
+    });
+    const [reasons, lateTraces] = await Promise.all([
+      this.topSkipReasonsOf({ projectId, window, monitors: skippedAll }),
+      this.countLateTraces({
+        projectId,
+        monitors: judgedNothing,
+        startMs: window.start,
+        endMs: nowMs,
+      }),
+    ]);
     return {
       window: { ...window, timeZone },
       evaluations: evaluations.map((summary) => ({
@@ -324,7 +329,7 @@ export class OnlineEvaluationResultsService {
 
   /**
    * Per evaluation that judges arriving traces, how many arrived too late since it was created.
-   * The count is optional on the wire: a failed read leaves it out, not the whole page.
+   * The count is optional on the wire: a failed or slow read leaves it out, not the whole page.
    */
   private async countLateTraces({
     projectId,
@@ -345,16 +350,28 @@ export class OnlineEvaluationResultsService {
       }))
       .filter(({ since }) => since < endMs);
     if (asked.length === 0) return new Map();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("the late traces were not counted in time")),
+        this.deps.lateTracesTimeoutMs ?? LATE_TRACES_TIMEOUT_MS,
+      );
+    });
     try {
-      const counts = await this.deps.traces.countLateTraces({
-        projectId,
-        since: asked.map(({ since }) => since),
-        until: endMs,
-      });
+      const counts = await Promise.race([
+        this.deps.traces.countLateTraces({
+          projectId,
+          since: asked.map(({ since }) => since),
+          until: endMs,
+        }),
+        deadline,
+      ]);
       return new Map(asked.map(({ monitorId }, index) => [monitorId, counts[index] ?? 0]));
     } catch (error) {
       logger.warn({ error, projectId }, "could not count the traces that arrived too late");
       return new Map();
+    } finally {
+      clearTimeout(timer);
     }
   }
 

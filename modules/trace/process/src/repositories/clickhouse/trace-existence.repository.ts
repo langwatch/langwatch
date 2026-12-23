@@ -41,8 +41,8 @@ const traceStartRowsSchema = z.array(
   }),
 );
 const lateTraceRowsSchema = z.array(z.looseObject({ SinceMs: chNumber, Total: chNumber }));
-/** A late count past this is left out of the page rather than holding ClickHouse. */
-const LATE_TRACE_COUNT_MAX_SECONDS = 10;
+/** Stops a count the results page has stopped waiting for. */
+const LATE_TRACE_COUNT_MAX_SECONDS = 2;
 const traceCostRowsSchema = z.array(
   z.looseObject({ TraceId: chString, TotalCost: chNumber.nullable() }),
 );
@@ -357,8 +357,9 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
   }
 
   /**
-   * The summaries name the candidates cheaply; their spans' first write decides, because a
-   * summary rebuilt from events is stamped again while its spans keep theirs.
+   * The summaries name the candidates; their spans' first write decides, as a rebuilt summary is
+   * stamped again and its spans are not. `OccurredAt` may be a log's arrival (ADR-087). A write
+   * time includes our queue delay, so a trace just inside the limit can count as late.
    */
   async countLateTraces({ projectId, since, until }: LateTraceCountInput): Promise<number[]> {
     if (since.length === 0) return [];
@@ -366,7 +367,9 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
     const result = await client.query({
       // ID_BOUND_SKIP: a count over when traces were stored, not a by-id read.
       query: `
-        SELECT SinceMs, count() AS Total
+        SELECT
+          arrayJoin(arrayFilter(since -> ArrivedMs >= since, {since:Array(Int64)})) AS SinceMs,
+          count() AS Total
         FROM (
           SELECT TraceId, toUnixTimestamp64Milli(min(CreatedAt)) AS ArrivedMs
           FROM stored_spans
@@ -376,24 +379,25 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
               SELECT TraceId
               FROM trace_summaries
               WHERE TenantId = {tenantId:String}
-                AND OccurredAt < fromUnixTimestamp64Milli({until:Int64} - {limitMs:Int64})
-                AND CreatedAt >= fromUnixTimestamp64Milli({from:Int64})
+                AND CreatedAt >= fromUnixTimestamp64Milli({earliest:Int64})
                 AND CreatedAt < fromUnixTimestamp64Milli({until:Int64})
-                AND toUnixTimestamp64Milli(CreatedAt) - toUnixTimestamp64Milli(OccurredAt) > {limitMs:Int64}
+                AND toUnixTimestamp64Milli(CreatedAt) - if(
+                  EarliestSpanStartMs > 0,
+                  toInt64(EarliestSpanStartMs),
+                  toUnixTimestamp64Milli(OccurredAt)
+                ) > {limitMs:Int64}
                 AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
             )
           GROUP BY TraceId
-          HAVING ArrivedMs >= {from:Int64}
+          HAVING ArrivedMs >= {earliest:Int64}
             AND ArrivedMs < {until:Int64}
             AND ArrivedMs - toUnixTimestamp64Milli(min(StartTime)) > {limitMs:Int64}
         )
-        ARRAY JOIN {since:Array(Int64)} AS SinceMs
-        WHERE ArrivedMs >= SinceMs
         GROUP BY SinceMs`,
       query_params: {
         tenantId: projectId,
         since: [...new Set(since)],
-        from: Math.min(...since),
+        earliest: Math.min(...since),
         until,
         limitMs: LATE_TRACE_LIMIT_MS,
       },

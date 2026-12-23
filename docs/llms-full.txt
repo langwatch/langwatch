@@ -43267,7 +43267,7 @@ Click **Create Online Evaluation**. The monitor is active as soon as it is creat
 
 ## Traces that arrive late
 
-A monitor scores a trace that reaches LangWatch up to 3 days after it started. A trace that arrives later than that, such as an import of old traffic, is stored but not scored.
+A trace that reaches LangWatch up to 3 days after it started is scored like any other, with the same preconditions and sampling. A trace that arrives later than that, such as an import of old traffic, is stored but not scored.
 
 ## Evaluate whole threads
 
