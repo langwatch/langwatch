@@ -79,9 +79,9 @@ export function viewerOfTools({ canSee }: { canSee: boolean }): Protections {
 
 /** What a read shows of a step, over REST or in the drawer. */
 interface StepRead {
-  input: unknown;
-  output: unknown;
-  params: unknown;
+  input?: unknown;
+  output?: unknown;
+  params?: unknown;
   events?: unknown;
 }
 

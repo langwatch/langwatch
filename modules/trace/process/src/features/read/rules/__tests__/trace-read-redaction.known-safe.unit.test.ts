@@ -56,6 +56,7 @@ function traceWith(overrides: Partial<Trace>): Trace {
     project_id: "project-1",
     metadata: {},
     timestamps: { started_at: 1_000, inserted_at: 2_000, updated_at: 2_000 },
+    spans: [],
     ...overrides,
   };
 }

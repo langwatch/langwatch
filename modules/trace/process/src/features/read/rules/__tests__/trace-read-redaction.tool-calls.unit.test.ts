@@ -572,7 +572,7 @@ describe("given dave cannot see tool calls and a trace's text is shown by one of
     /** @scenario "A trace's own text is shown only where one of its spans still shows it" */
     it("hides both sides", () => {
       const result = applyTraceProtections(
-        { ...traceSaying("What is my balance?"), spans: undefined } as Trace,
+        { ...traceSaying("What is my balance?"), spans: [] },
         protectionsFor({ tools: hiddenFromDave }),
       );
 

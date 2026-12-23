@@ -1171,12 +1171,14 @@ describe("given a record that carries a call's id or a tool's name", () => {
   });
 });
 
+type ResultCase = [shape: string, link: Record<string, unknown>];
+
 describe("given a tool's result that holds an id and a name of its own", () => {
   const own = { id: "cust_9", index: 7, name: "Ana", function: { name: "Ana" } };
   const hidden = { id: P, index: P, name: P, function: P };
 
   /** @scenario "A tool result's own name and id are hidden with the rest of it" */
-  it.each<[shape: string, link: Record<string, unknown>]>([
+  it.each<ResultCase>([
     ["Anthropic's tool_result", { type: "tool_result", tool_use_id: "call_1" }],
     ["Vercel AI's tool-result", { type: "tool-result", toolCallId: "call_1", toolName: "lookup" }],
     ["OpenAI's function_call_output", { type: "function_call_output", call_id: "call_1" }],

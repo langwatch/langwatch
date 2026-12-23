@@ -99,9 +99,11 @@ function countReadCharacters(value: unknown): number {
   }
 }
 
+type ScanCase = [what: string, valueOf: (size: number) => unknown];
+
 describe("given four times as much to scan", () => {
   /** @scenario "A value beyond the reading limits shows no named field" */
-  it.each<[what: string, valueOf: (size: number) => unknown]>([
+  it.each<ScanCase>([
     ["records", (size) => Array.from({ length: size }, () => ({ answer: "yes", note: "fine" }))],
     ["one long text", (size) => ({ answer: "a word ".repeat(size) })],
     ["printed tools with no bracket", (size) => ({ answer: "ToolCall ".repeat(size) })],
