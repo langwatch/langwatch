@@ -6,6 +6,7 @@
  */
 import type { GuardrailCheckDirection } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import { instantEvalJudgeModelOf } from "@langwatch/instant-eval-contract";
 import {
   instantEvalOwnDecisionModelOf,
@@ -119,6 +120,8 @@ export class EvaluationJudgingService {
     /** Only a queued monitor's run carries one; with a trace, its verdict is kept (ADR-189). */
     monitor?: EvaluationMonitorRun | undefined;
     trace?: Pick<Trace, "trace_id" | "timestamps"> | undefined;
+    /** The online evaluation the call's spend row names (ADR-275). */
+    onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   }): Promise<SingleEvaluationResult> {
     // One lookup per call, made only when a flag read needs it, never cached across calls.
     let organization: Promise<string | undefined> | undefined;
@@ -185,6 +188,7 @@ export class EvaluationJudgingService {
     isRoutable = false,
     monitor,
     trace,
+    onlineEvaluation,
   }: {
     projectId: string;
     judge: InstantEvalJudge;
@@ -199,11 +203,12 @@ export class EvaluationJudgingService {
     isRoutable?: boolean | undefined;
     monitor?: EvaluationMonitorRun | undefined;
     trace?: Pick<Trace, "trace_id" | "timestamps"> | undefined;
+    onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   }): Promise<JudgedAnswer> {
     const guardrailSkip = instantEvalGuardrailSkipOf({ direction: guardrailDirection });
     if (guardrailSkip.kind === "skipped") return { result: guardrailSkip.result };
 
-    const inputs = instantEvalJudgeInputsOf(mappedData);
+    const inputs = instantEvalJudgeInputsOf({ data: mappedData, prompt: judge.settings.prompt });
     const request = buildInstantEvalJudgeRequest({ judge, inputs, extraQuestions });
     if (request.kind === "nothing_to_judge") {
       return { result: instantEvalSkipResultOf("nothing_to_judge") };
@@ -255,6 +260,7 @@ export class EvaluationJudgingService {
       text: request.text,
       questions: request.questions,
       ...(idempotencyKey === undefined ? {} : { requestKey: idempotencyKey }),
+      onlineEvaluation,
       ...(signal === undefined ? {} : { signal }),
       ...(resolved.kind === "own"
         ? { decisionModel: instantEvalOwnDecisionModelOf(resolved) }

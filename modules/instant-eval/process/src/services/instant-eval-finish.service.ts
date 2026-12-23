@@ -60,6 +60,7 @@ export class InstantEvalFinishService {
     projectId,
     outcome,
     inputTokens,
+    outputTokens = 0,
     requests,
     costNanoUsd = 0,
     routedInputTokens = 0,
@@ -68,6 +69,8 @@ export class InstantEvalFinishService {
     projectId: string;
     outcome: InstantEvalOutcome;
     inputTokens: number;
+    /** Output tokens the run's judgements reported: stored on the row, never priced. */
+    outputTokens?: number;
     requests: number;
     /** A routed run's summed cost, and the input tokens it covers; none prices the tokens. */
     costNanoUsd?: number;
@@ -83,6 +86,7 @@ export class InstantEvalFinishService {
         projectId,
         runId,
         inputTokens,
+        ...(outputTokens > 0 ? { outputTokens } : {}),
         requests,
         ...pickInstantEvalRoutedSpend({ costNanoUsd, routedInputTokens }),
         holdId: runId,
@@ -112,6 +116,7 @@ export class InstantEvalFinishService {
     projectId,
     page,
     inputTokens,
+    outputTokens = 0,
     requests,
     costNanoUsd,
     routedInputTokens,
@@ -120,6 +125,7 @@ export class InstantEvalFinishService {
     projectId: string;
     page: number;
     inputTokens: number;
+    outputTokens?: number;
     requests: number;
     costNanoUsd: number;
     routedInputTokens: number;
@@ -131,6 +137,7 @@ export class InstantEvalFinishService {
         runId,
         latePage: page,
         inputTokens,
+        ...(outputTokens > 0 ? { outputTokens } : {}),
         requests,
         ...pickInstantEvalRoutedSpend({ costNanoUsd, routedInputTokens }),
         occurredAt: this.now(),

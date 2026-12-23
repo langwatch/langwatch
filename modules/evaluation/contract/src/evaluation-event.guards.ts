@@ -1,7 +1,7 @@
 import {
   EVALUATION_ATTEMPT_FAILED_EVENT_TYPE,
   EVALUATION_COMPLETED_EVENT_TYPE,
-  EVALUATION_DAILY_CAP_SKIP_REASON,
+  EVALUATION_SPEND_SKIP_REASONS,
   EVALUATION_REPORTED_EVENT_TYPE,
   EVALUATION_SCHEDULED_EVENT_TYPE,
   EVALUATION_STARTED_EVENT_TYPE,
@@ -78,16 +78,16 @@ export function isSystemCreatedEvaluationReport(event: { type: string; data?: un
 }
 
 /**
- * A skip written because the monitor reached its daily cap (ADR-241): nothing was judged, so it
- * is not billed. Read from the reason every capped skip has carried, so earlier ones match too.
+ * A skip written because the monitor's daily cap or a budget over it is spent (ADR-275): nothing
+ * was judged, so it is not billed. Read from the reason every such skip has carried.
  */
-export function isDailyCapSkippedEvaluationReport(event: {
+export function isSpendLimitSkippedEvaluationReport(event: {
   type: string;
   data?: unknown;
 }): boolean {
   return (
     reportedDataHas({ event, key: "status", value: "skipped" }) &&
-    reportedDataHas({ event, key: "reason", value: EVALUATION_DAILY_CAP_SKIP_REASON })
+    EVALUATION_SPEND_SKIP_REASONS.some((value) => reportedDataHas({ event, key: "reason", value }))
   );
 }
 

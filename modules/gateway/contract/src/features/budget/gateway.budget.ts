@@ -2,6 +2,8 @@ import type { Named } from "@langwatch/module";
 import { fromDate, type Instant, Temporal } from "@langwatch/time";
 import { z } from "zod";
 
+import type { GatewayLedgerScope } from "./online-evaluation-budget.ts";
+
 const identifierSchema = z.string().trim().min(1);
 const moneySchema = z.union([z.number().finite(), z.string().trim().min(1)]);
 
@@ -94,7 +96,7 @@ export type GatewayBudgetLedgerStatus =
 export type GatewayBudgetDebitRow = {
   tenantId: string;
   budgetId: string;
-  scope: GatewayBudgetScopeType;
+  scope: GatewayLedgerScope;
   scopeId: string;
   window: GatewayBudgetWindow;
   virtualKeyId: string;

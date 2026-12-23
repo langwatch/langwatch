@@ -16,6 +16,7 @@ import {
 } from "@langwatch/design-system/primitives";
 import { Select } from "@langwatch/design-system/select";
 import { Tooltip as UITooltip } from "@langwatch/design-system/tooltip";
+import { ONLINE_EVALUATION_SPEND_LABEL } from "@langwatch/gateway-contract";
 import { toEpochMs } from "@langwatch/time";
 import { ReceiptText, X } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -49,6 +50,15 @@ const statusCollection = createListCollection({
     { label: "Failed", value: "failed" },
     { label: "Admitted", value: "admitted" },
     { label: "Settled", value: "settled" },
+  ],
+});
+
+type SourceFilter = "all" | "online_evaluations";
+
+const sourceCollection = createListCollection({
+  items: [
+    { label: "All spend", value: "all" },
+    { label: "Online evaluations", value: "online_evaluations" },
   ],
 });
 
@@ -112,6 +122,7 @@ function useBillingEventsLedger(projectId: string) {
   const [endUserFilter, setEndUserFilter] = useState("");
   const [modelFilter, setModelFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
   const paging = useLedgerPaging();
   const { fromMs, toMs } = useWindowMs(days);
 
@@ -125,6 +136,7 @@ function useBillingEventsLedger(projectId: string) {
         endUserIds: endUserFilter ? [endUserFilter] : undefined,
         models: modelFilter ? [modelFilter] : undefined,
         status: statusFilter === "all" ? undefined : statusFilter,
+        labels: sourceFilter === "all" ? undefined : [ONLINE_EVALUATION_SPEND_LABEL],
       },
       cursor: paging.cursor,
       limit: 50,
@@ -161,6 +173,8 @@ function useBillingEventsLedger(projectId: string) {
     setModel: resetsPaging(setModelFilter, paging.reset),
     status: statusFilter,
     setStatus: resetsPaging(setStatusFilter, paging.reset),
+    source: sourceFilter,
+    setSource: resetsPaging(setSourceFilter, paging.reset),
     query,
     rows,
     names: query.data?.virtualKeyNames ?? {},
@@ -229,6 +243,25 @@ function BillingEventFilters({ ledger }: { ledger: Ledger }) {
         placeholder="Model"
         testId="filter-model"
       />
+      <Select.Root
+        collection={sourceCollection}
+        size="sm"
+        width={{ base: "full", sm: "180px" }}
+        value={[ledger.source]}
+        onValueChange={({ value }) => ledger.setSource((value[0] as SourceFilter) ?? "all")}
+        data-testid="filter-source"
+      >
+        <Select.Trigger>
+          <Select.ValueText />
+        </Select.Trigger>
+        <Select.Content>
+          {sourceCollection.items.map((item) => (
+            <Select.Item key={item.value} item={item}>
+              {item.label}
+            </Select.Item>
+          ))}
+        </Select.Content>
+      </Select.Root>
       <Select.Root
         collection={statusCollection}
         size="sm"

@@ -117,6 +117,8 @@ import {
   type UpdateGatewayCacheRuleInput,
   type UpdateGatewayGuardrailInput,
   type GatewayApi,
+  type OnlineEvaluationBudgetCheck,
+  type OnlineEvaluationBudgetCheckInput,
   type GatewaySpendEventEnvelope,
   gatewaySpendEventEnvelopeSchema,
   type GatewayUsageCount,
@@ -235,6 +237,7 @@ import {
   GatewayEndUserCapsService,
   type GatewayEndUserCap,
 } from "../features/budget/services/gateway-end-user-caps.service.ts";
+import { GatewayOnlineEvaluationBudgetService } from "../features/budget/services/gateway-online-evaluation-budget.service.ts";
 import { GatewayPersonalBudgetService } from "../features/budget/services/gateway-personal-budget.service.ts";
 import { GatewayRealtimeSessionErasureSweepService } from "../features/realtime-session/services/gateway-realtime-session-erasure-sweep.service.ts";
 import {
@@ -320,6 +323,7 @@ import {
   GatewayScopeResolutionService,
   type GatewayPlatformProviders,
 } from "../services/gateway-scope-resolution.service.ts";
+import { GatewayServingProviderService } from "../services/gateway-serving-provider.service.ts";
 import { GatewaySpendErasureService } from "../services/gateway-spend-erasure.service.ts";
 import { GatewayTraceErasureService } from "../services/gateway-trace-erasure.service.ts";
 import { GatewayTraceExportKeyService } from "../services/gateway-trace-export-key.service.ts";
@@ -371,6 +375,11 @@ type GatewayVirtualKeyBudgetInput = Readonly<{
 type GatewayVirtualKeyOperations = Readonly<{
   getAll(organizationId: string): Promise<VirtualKeyWithScopes[]>;
   findById(id: string, organizationId: string): Promise<VirtualKeyWithScopes | null>;
+  /** The organization's keys among these ids, product-managed ones too. */
+  findByIdsInternal(input: {
+    organizationId: string;
+    ids: readonly string[];
+  }): Promise<VirtualKeyWithScopes[]>;
   findLiveWithPrincipal(input: {
     organizationId?: string;
     principalUserId?: string;
@@ -552,6 +561,7 @@ interface GatewayAppDependencies extends GatewayRestInfrastructure {
    * copies of the same tables, so a rule written through one was invisible to the other.
    */
   budgetDecisions: GatewayService;
+  onlineEvaluationBudgets: GatewayOnlineEvaluationBudgetService;
   /** The A2A target registry the `/a2a/{name}` proxy reads through the config bundle. */
   a2aTargets: GatewayA2aTargetService;
   /**
@@ -843,6 +853,8 @@ type GatewayControlPlanePeers = Readonly<{
   monitors: MonitorApi;
   /** The deployment's own providers, which a license's managed key dispatches on. */
   platformProviders: GatewayPlatformProviders;
+  /** The stored provider row a judge's model runs on, which one-provider budgets name. */
+  providerRows: Pick<ModelProviderApi, "findRowServingModel" | "getExecutionProviders">;
   /** The release flags a read is gated on, asked per organization. */
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   /** The per-virtual-key spend the usage surfaces read. */
@@ -938,6 +950,12 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
   return {
     virtualKeys,
     budgetDecisions,
+    onlineEvaluationBudgets: GatewayOnlineEvaluationBudgetService.create({
+      projects,
+      budgets: budgetDecisions,
+      servingProviders: GatewayServingProviderService.create({ providerRows: peers.providerRows }),
+      spend: budgetSpend,
+    }),
     a2aTargets: GatewayA2aTargetService.create({
       repository: repositories.a2aTargets,
       changeEvents: changes,
@@ -1306,6 +1324,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         evaluators: setup.dependencies.evaluators,
         monitors: setup.dependencies.monitors,
         platformProviders: setup.dependencies.modelProviders,
+        providerRows: setup.dependencies.modelProviders,
         featureFlags: setup.dependencies.featureFlags,
         traces: setup.dependencies.traces,
       },
@@ -1457,6 +1476,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         setup.dependencies.featureFlags.isEnabled(LANGWATCH_MODELS_RELEASE_FLAG, {
           kind: "organization",
           organizationId,
+        }),
+      licenceOf: async ({ virtual_key_id: id, organization_id: organizationId }) =>
+        controlPlane.internalScopeResolution.licenceStandingOf({
+          vk: await repositories.virtualKeys.findById({ id, organizationId }),
         }),
     });
 
@@ -1709,8 +1732,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       spend: GatewayInstantEvalJudgeSpendService.create({
         projects: this.#dependencies.projects,
         recordPricedSpend: (input) => this.#internalProtocol.recordPricedSpend(input),
-        principalOfKey: async ({ virtualKeyId, organizationId }) =>
-          (await this.findVirtualKeyById(virtualKeyId, organizationId))?.principalUserId ?? null,
+        keys: this.#dependencies.virtualKeys,
       }),
     });
   }
@@ -2964,6 +2986,12 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
 
   checkBudget(input: GatewayBudgetCheckInput): Promise<GatewayBudgetCheckResult> {
     return this.#dependencies.budgetDecisions.checkBudget(input);
+  }
+
+  checkOnlineEvaluationBudget(
+    input: OnlineEvaluationBudgetCheckInput,
+  ): Promise<OnlineEvaluationBudgetCheck> {
+    return this.#dependencies.onlineEvaluationBudgets.check(input);
   }
 
   insertSpendDebit(rows: readonly GatewayBudgetDebitRow[]): Promise<void> {

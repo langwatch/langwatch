@@ -105,7 +105,7 @@ func (s *PromptsService) Exists(ctx context.Context, handleOrID string) (bool, e
 //
 //	p, err := lw.Prompts.Create(ctx, client.CreatePromptParams{
 //		Handle: "support-greeting",
-//		Model:  "openai/gpt-5-mini",
+//		Model:  "openai/gpt-6-luna",
 //		Messages: []client.Message{
 //			{Role: client.RoleSystem, Content: "You are a friendly support agent."},
 //		},
@@ -128,7 +128,7 @@ func (s *PromptsService) Create(ctx context.Context, params CreatePromptParams) 
 //
 //	p, err := lw.Prompts.Update(ctx, "support-greeting", client.UpdatePromptParams{
 //		CommitMessage: "Warmer tone",
-//		Model:         "openai/gpt-5-mini",
+//		Model:         "openai/gpt-6-luna",
 //	})
 func (s *PromptsService) Update(ctx context.Context, handleOrID string, params UpdatePromptParams) (*Prompt, error) {
 	body, err := jsonReader(params)
