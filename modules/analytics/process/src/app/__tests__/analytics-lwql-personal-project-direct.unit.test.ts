@@ -72,9 +72,10 @@ function grantsOf(userId: string): CollectedGrants {
     organizationId: ORG,
     organizationRole: "MEMBER",
     isOrgMember: true,
+    membershipDisabled: false,
     bindings: held.bindings,
     customRolePermissions: new Map(held.roles ?? []),
-  } as CollectedGrants;
+  };
 }
 
 const scopeOf = (projectId: string) => {
