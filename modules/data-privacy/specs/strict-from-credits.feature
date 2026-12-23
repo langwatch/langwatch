@@ -61,6 +61,13 @@ Feature: Strict PII checks are routed by who pays for them
       And billing is not asked who pays
 
     @unit
+    Scenario: A paid-only PII call always has a payer, never the free list
+      Given a /v1/pii call marked paid-only, as the Models Playground makes
+      When the organisation is on the free list, or credits are not released for Strict
+      Then billing is asked who pays, and the call is charged at its price
+      And with nobody paying it is refused with pii_credits_required before the model runs
+
+    @unit
     Scenario: Evaluator and guardrail checks are not routed by the payer
       Given release_strict_credits is on and billing says the payer is none
       When a PII evaluator or guardrail check runs

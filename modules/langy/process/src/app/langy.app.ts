@@ -121,6 +121,7 @@ import { PromptApi } from "@langwatch/prompt-contract";
 import { ScenarioApi } from "@langwatch/scenario-contract";
 import { SecretApi } from "@langwatch/secret-contract";
 import { StoredObjectApi } from "@langwatch/stored-object-contract";
+import type { Instant } from "@langwatch/time";
 import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 import type { z } from "zod";
@@ -526,6 +527,7 @@ export class LangyModule implements LangyApiContract {
       ciFollowUps: LangyCiFollowUpService.create({
         pullRequests: setup.repositories.pullRequests,
         conversations: persistence.langyConversationState,
+        events: conversationEvents,
         projects: setup.dependencies.projects,
         users: setup.dependencies.users,
         featureFlags: setup.dependencies.featureFlags,
@@ -859,7 +861,7 @@ export class LangyModule implements LangyApiContract {
   }
 
   approveLocalControlRequest(
-    input: langyContractModule.LangyControlRequestInput,
+    input: langyContractModule.LangyControlApproveInput,
   ): Promise<langyContractModule.ApproveControlRequestResponse> {
     return this.dependencies.localControlTerminal.approveRequest(input);
   }
@@ -961,6 +963,10 @@ export class LangyModule implements LangyApiContract {
 
   getTurnFacts(input: { projectId: string; conversationId: string }): Promise<LangyTurnFacts[]> {
     return this.dependencies.langy.getTurnFacts(input);
+  }
+
+  findRunConversationIds(input: { projectId: string; since: Instant }): Promise<string[]> {
+    return this.dependencies.langy.findRunConversationIds(input);
   }
 
   getSetupSkillPrompt(input: { projectId: string; skill: string }): Promise<{ body: string }> {

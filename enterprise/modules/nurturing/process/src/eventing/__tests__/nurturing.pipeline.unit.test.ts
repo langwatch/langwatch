@@ -1068,6 +1068,23 @@ describe("nurturing's onlineEvaluationCapped peer subscriber", () => {
     });
   });
 
+  describe("when a budget stopped the evaluation, not its own daily cap", () => {
+    /** @scenario "A stop by a budget is not told as a daily cap" */
+    it("tells no one, since the message is about the daily cap", async () => {
+      const { posthog, customerIoFetch, deliverFact } = nurturingOverMemoryPostHog(jane());
+      const fact = cappedFact("project-1");
+
+      await deliverFact({
+        ...fact,
+        data: { ...(fact.data as object), budget: { id: "budget-1", name: "Company AI" } },
+      } as Event);
+      await settle();
+
+      expect(posthog.tracked).toEqual([]);
+      expect(customerIoFetch).not.toHaveBeenCalled();
+    });
+  });
+
   describe("when nurturing does not know the project's organization", () => {
     /** @scenario "Nurturing tells Customer.io and PostHog when an online evaluation reaches its daily cap" */
     it("tells no one", async () => {

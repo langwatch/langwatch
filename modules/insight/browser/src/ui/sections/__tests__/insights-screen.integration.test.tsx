@@ -10,6 +10,7 @@ import {
   type UiProcedureCall,
   UiProcedureRefusal,
 } from "@langwatch/browser/testing-transport";
+import type { InsightBoardDailyRun } from "@langwatch/insight-contract";
 import { nowInstant } from "@langwatch/time";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -28,12 +29,22 @@ import InsightsScreen from "../insights.screen.tsx";
 const HOUR_MS = 3_600_000;
 const NOW = nowInstant().epochMilliseconds;
 
-/** Answers the inbox read and acknowledges the reader's writes, keeping every call for the test. */
-function project({ entries }: { entries: ReturnType<typeof insightEntry>[] }) {
+/**
+ * Answers the inbox read and the reader's daily runs (`runs()`, none by default), and
+ * acknowledges the reader's writes, keeping every call for the test.
+ */
+function project({
+  entries,
+  runs = () => [],
+}: {
+  entries: ReturnType<typeof insightEntry>[];
+  runs?: () => InsightBoardDailyRun[];
+}) {
   const calls: UiProcedureCall[] = [];
   const answer = (call: UiProcedureCall) => {
     calls.push(call);
     if (call.path === "insights.getAll") return Promise.resolve(entries);
+    if (call.path === "insights.getDailyRuns") return Promise.resolve(runs());
     if (call.path === "insights.markSeen") return Promise.resolve(null);
     if (call.path === "insights.keep") return Promise.resolve(null);
     return Promise.reject(new Error(`No test answer for ${call.path}`));
@@ -289,6 +300,66 @@ describe("given an insight the reader marked done", () => {
       await userEvent.click(folders.getByRole("button", { name: /Inbox/ }));
       expect(await screen.findByText("Checkout errors doubled")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
+    });
+  });
+});
+
+const NOTICES = { name: "Daily runs that filed nothing" };
+
+describe("given a board whose daily run timed out yesterday and filed nothing", () => {
+  const DAY_MS = 24 * HOUR_MS;
+  const COSTS = { kind: "dashboard", id: "dashboard-1", name: "Costs" } as const;
+  type LastRun = NonNullable<InsightBoardDailyRun["setting"]["lastRun"]>;
+  const runOf = (lastRun: Partial<LastRun>) => ({
+    board: COSTS,
+    setting: {
+      state: "on" as const,
+      settings: { hour: 9, timezone: "UTC", maxInsights: 3 as const },
+      lastRun: {
+        at: NOW - DAY_MS,
+        outcome: "failed" as const,
+        reason: "timeout" as const,
+        filedCount: 0,
+        renewedCount: 0,
+        conversationId: "conversation-1",
+        runId: "run-1",
+        ...lastRun,
+      },
+      offReason: null,
+      runInFlight: null,
+    },
+  });
+
+  describe("when a member opens Insights", () => {
+    /** @scenario "A failed run shows in the Insights inbox" */
+    it("says over the inbox that the run timed out, filed nothing and runs again", async () => {
+      renderWithInsightHost({
+        element: <InsightsScreen />,
+        answer: project({ entries: [], runs: () => [runOf({})] }).answer,
+      });
+
+      const notices = within(await screen.findByRole("list", NOTICES));
+      expect(notices.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+        "Yesterday's daily run for Costs timed out. Nothing was filed; it runs again around 09:00 UTC.",
+      ]);
+      expect(screen.getByText("Langy writes your brief here")).toBeInTheDocument();
+    });
+  });
+
+  describe("when a later run files and the page is told", () => {
+    /** @scenario "A failed run's notice goes once a later run succeeds" */
+    it("takes the notice away", async () => {
+      let runs = [runOf({})];
+      const { readHint } = renderWithInsightHost({
+        element: <InsightsScreen />,
+        answer: project({ entries: [insightEntry({ seenAt: NOW })], runs: () => runs }).answer,
+      });
+      await screen.findByRole("list", NOTICES);
+
+      runs = [runOf({ at: NOW, outcome: "filed", reason: null, filedCount: 1 })];
+      await readHint();
+
+      await waitFor(() => expect(screen.queryByRole("list", NOTICES)).not.toBeInTheDocument());
     });
   });
 });

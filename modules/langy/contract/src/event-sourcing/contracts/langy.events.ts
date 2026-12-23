@@ -95,6 +95,8 @@ const langyMessageRecordedEventDataSchemaDefinition = z.object({
       headSha: z.string(),
     })
     .optional(),
+  /** Set when an API key started the turn; absent from the app and on older events. */
+  startedByApiKeyId: z.string().optional(),
 });
 export interface LangyMessageRecordedEventDataSchema extends Named<
   typeof langyMessageRecordedEventDataSchemaDefinition

@@ -243,6 +243,15 @@ Feature: Runaway automations are contained without punishing the customer
       When the limit email is addressed
       Then that admin is not among the recipients
 
+    # A personal project is its owner's alone, with overseer access on or off (ADR-272, decision 8).
+    @unit
+    Scenario: The limit email of a personal project goes to its owner alone
+      Given an automation in Olive's personal project
+      And a colleague who is an admin only of the team of their own personal project
+      When the limit email is addressed
+      Then Olive is the only recipient, and neither the colleague nor an org admin is mailed
+      And where no owner is on record, nobody is mailed
+
     # The recipients are independent sends, so one unroutable address must not
     # decide that the rest of the organization hears nothing. Only a batch where
     # nothing landed is worth reporting upward, because the caller answers that

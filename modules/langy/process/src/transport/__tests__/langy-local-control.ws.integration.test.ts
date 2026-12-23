@@ -78,7 +78,7 @@ let conversationRow: {
 } | null;
 
 /** Every turn the platform started because a folder connected. */
-let startedTurns: { text: string; idempotencyKey: string }[] = [];
+let startedTurns: { text: string; idempotencyKey: string; startedByApiKeyId?: string }[] = [];
 /** What the next turn start does, so the busy-turn case is a real refusal. */
 let turnStartOutcome: "ok" | "in_progress" = "ok";
 
@@ -251,11 +251,15 @@ function testPorts({
     },
     skipGate: async () => ({ allowed: skipAllowed }),
     turns: {
-      async start({ text, idempotencyKey }) {
+      async start({ text, idempotencyKey, startedByApiKeyId }) {
         if (turnStartOutcome === "in_progress") {
           throw new LangyTurnInProgressError();
         }
-        startedTurns.push({ text, idempotencyKey });
+        startedTurns.push({
+          text,
+          idempotencyKey,
+          ...(startedByApiKeyId ? { startedByApiKeyId } : {}),
+        });
       },
     },
   });
@@ -587,6 +591,7 @@ describe("given an approved control request", () => {
       // sentence twice.
       expect(startedTurns[0]?.text).toBe("Local folder connected");
       expect(startedTurns[0]?.idempotencyKey).toMatch(/^local-connect:langyctlreq_/);
+      expect(startedTurns[0]?.startedByApiKeyId).toBeTruthy();
 
       cli.close();
       await cli.closed();

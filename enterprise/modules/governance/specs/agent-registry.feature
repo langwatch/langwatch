@@ -4,7 +4,9 @@ Feature: Agent registry with ARD discovery and change events
   can see: agents defined in its projects, agents a governance source listed (Databricks Genie,
   Copilot Studio) and agents its traces name in `gen_ai.agent.name`; a traced agent no listed
   source accounts for is flagged shadow. Each entry carries its endpoints, model configuration, system instructions,
-  callable tools with JSON Schema parameters, owner and a registry version. The same entries are
+  callable tools with JSON Schema parameters, owner and a registry version. An agent of a closed
+  personal project shows its name, owner and status to everyone, and its details to its owner alone
+  (personal-project-readers.feature, PP09). The same entries are
   published as an Agentic Resource Discovery (ARD v0.91) manifest with search. Every material
   change appends a numbered event to the organisation's feed, which is read by cursor and pushed
   to the organisation's webhook endpoints that subscribe to `governance.agent.*`. The registry is

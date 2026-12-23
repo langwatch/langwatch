@@ -1,7 +1,7 @@
 /**
- * Carries out one daily run: asks whether the person may have it, briefs Langy, waits, checks
- * the answer, files what is new, renews what it repeats and records how it ended. The outbox
- * may run it twice, so every id, date and write is the run's own and a repeat writes the same.
+ * Carries out one daily run: checks the person may have it and the board, briefs Langy, waits,
+ * files what is new, renews what it repeats and records how it ended. The outbox may run it
+ * twice, so every id, date and write is the run's own and a repeat writes the same.
  * @see modules/insight/adrs/004-daily-run.md
  */
 
@@ -10,17 +10,17 @@ import type { ProcessStore } from "@langwatch/eventing";
 import { HandledError } from "@langwatch/handled-error";
 import {
   INSIGHT_DAILY_RUN_HELD_KEY_MIN_REMAINING_MS,
+  INSIGHT_DAILY_RUN_TURN_WAIT_MS,
   type InsightEntry,
   type InsightRunBoard,
   type InsightRunFailureReason,
   type InsightRunOutcome,
   type InsightRunReason,
   type InsightScheduleOffReason,
-  type InsightSource,
 } from "@langwatch/insight-contract";
 import type { LangyApi } from "@langwatch/langy-contract";
 import { createLogger } from "@langwatch/observability";
-import { nowInstant, Temporal } from "@langwatch/time";
+import { type Instant, nowInstant, Temporal } from "@langwatch/time";
 import { LANGY_TRACE_ORIGIN } from "@langwatch/trace-contract";
 
 import type {
@@ -32,24 +32,24 @@ import {
   insightDailyRunStateSchema,
 } from "../eventing/insight-daily-run.process.ts";
 import type { InsightRepository } from "../repositories/insight.repository.ts";
-import { type CheckedFinding, checkRunAnswer } from "../rules/insight-daily-run-answer.rules.ts";
+import { isBoardCheckCard, withBoardCheckFiled } from "../rules/insight-board-check.rules.ts";
+import { checkRunAnswer } from "../rules/insight-daily-run-answer.rules.ts";
 import { buildDailyRunBrief } from "../rules/insight-daily-run-brief.rules.ts";
 import {
   type DailyRunWindows,
   dailyRunConversationTitle,
-  dailyRunReplay,
   dailyRunWindows,
-  decideRunFindings,
   insightBoardPointerId,
   matchableInsightsOfBoard,
   openInsightsOfBoard,
-  runFindingPointer,
-  runInsightId,
 } from "../rules/insight-daily-run.rules.ts";
 import { turnsScheduleOff } from "../rules/insight-daily-skip-streak.rules.ts";
+import type { InsightBoardCheckService } from "./insight-board-check.service.ts";
 import type { InsightCommandsService } from "./insight-commands.service.ts";
 import type { InsightDailyRunCommandsService } from "./insight-daily-run-commands.service.ts";
+import { InsightDailyRunFilingService } from "./insight-daily-run-filing.service.ts";
 import type { InsightDailyRunMetricsService } from "./insight-daily-run-metrics.service.ts";
+import type { InsightRolloutService } from "./insight-rollout.service.ts";
 import type { InsightRunGateService, RunGateResult } from "./insight-run-gate.service.ts";
 import type { InsightRunQueryService } from "./insight-run-query.service.ts";
 
@@ -58,8 +58,11 @@ const logger = createLogger("langwatch:insight:daily-run");
 /** A run reads calendar days in UTC until a schedule carries the person's own timezone. */
 const RUN_TIMEZONE = "UTC";
 
-/** How long a run waits for Langy; shorter than the outbox lease, so the run ends first. */
-const TURN_DEADLINE_MS = 10 * 60_000;
+/**
+ * How long before its window a run looks for other runs' conversations: a run that began before
+ * the window can still trace into it. Far longer than `INSIGHT_DAILY_RUN_EXPIRY_MS`.
+ */
+const RUN_CONVERSATIONS_HEADROOM_HOURS = 24;
 
 /** As many of the person's newest insights as their inbox reads. */
 const OPEN_INSIGHTS_READ_LIMIT = 500;
@@ -81,6 +84,10 @@ type ReadyRun = Readonly<{
   gate: Extract<RunGateResult, { ok: true }>;
   board: InsightRunBoard;
   windows: DailyRunWindows;
+  /** Whether the project took a trace that is no insight run's; without one Langy is not asked. */
+  hasNewTraces: boolean;
+  /** The cards the board check filed: counted in the run's end, however it ends. */
+  checkFiled: number;
 }>;
 
 type StartedTurn = Readonly<{ conversationId: string; turnId: string }>;
@@ -92,8 +99,13 @@ type SettleInput = Readonly<{ input: RunInput; end: RunEnd; startedAt: number }>
 /** What a run that wrote nothing counts, whatever ended it. */
 const NOTHING_WRITTEN = { filedCount: 0, renewedCount: 0 } as const;
 
-/** The run a write belongs to, and the answer it is taken from. */
-type RunWrite = Readonly<{ input: RunInput; ready: ReadyRun; source: InsightSource }>;
+/** Nothing new to read is no skipped day: the person could have had the run. */
+const NO_NEW_TRACES = {
+  outcome: "nothing",
+  reason: "no_new_traces",
+  ...NOTHING_WRITTEN,
+  conversationId: null,
+} as const satisfies RunEnd;
 
 /** Langy's refusals that no retry changes: each ends the run with its own reason. */
 const START_REFUSALS: Readonly<Record<string, Pick<RunEnd, "outcome" | "reason">>> = {
@@ -118,7 +130,12 @@ function failed(reason: InsightRunFailureReason, conversationId: string | null):
 
 type InsightDailyRunMembers = Readonly<{
   gate: Pick<InsightRunGateService, "check">;
-  langy: Pick<LangyApi, "startUnattendedTurn" | "awaitTurnSettlement" | "stopTurn">;
+  /** Asked before Langy, and with no model call: what is broken on the board itself. */
+  boardCheck: Pick<InsightBoardCheckService, "check">;
+  langy: Pick<
+    LangyApi,
+    "startUnattendedTurn" | "awaitTurnSettlement" | "stopTurn" | "findRunConversationIds"
+  >;
   insights: Pick<InsightRepository, "findForReader">;
   /** The one cheap read before Langy is asked: whether the project took any trace. */
   traces: Pick<AnalyticsApi, "findLastOccurredAt">;
@@ -129,14 +146,23 @@ type InsightDailyRunMembers = Readonly<{
     "recordRunStarted" | "settleRun" | "turnOffSchedule"
   >;
   metrics: Pick<InsightDailyRunMetricsService, "settled">;
-  /** Injected by tests that cannot wait ten minutes. */
+  /** Whether the brief asks for actions and a draft, and whether the run stores them. */
+  rollout: Pick<InsightRolloutService, "isActionsEnabled">;
+  /**
+   * How long a run waits for Langy, from `INSIGHT_DAILY_RUN_TURN_TIMEOUT_MS`; always shorter
+   * than the outbox lease, so the run ends first. Absent takes the contract's default.
+   */
   turnDeadlineMs?: number;
 }>;
 
 export class InsightDailyRunService implements InsightDailyRunExecutor {
   #instances: Pick<ProcessStore, "findByRef"> | undefined;
 
-  private constructor(private readonly members: InsightDailyRunMembers) {}
+  readonly #filing: InsightDailyRunFilingService;
+
+  private constructor(private readonly members: InsightDailyRunMembers) {
+    this.#filing = InsightDailyRunFilingService.create({ commands: members.insightCommands });
+  }
 
   static create(members: InsightDailyRunMembers): InsightDailyRunService {
     return new InsightDailyRunService(members);
@@ -153,12 +179,16 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
    */
   async run(input: RunInput): Promise<void> {
     const startedAt = nowInstant().epochMilliseconds;
-    const settle = (end: RunEnd) => this.settle({ input, end, startedAt });
+    let checkFiled = 0;
+    const settle = (end: RunEnd) =>
+      this.settle({ input, end: withBoardCheckFiled({ end, checkFiled }), startedAt });
     let conversationId: string | null = null;
     try {
       await this.settleSuperseded(input);
       const ready = await this.prepare(input);
       if ("outcome" in ready) return await settle(ready);
+      checkFiled = ready.checkFiled;
+      if (!ready.hasNewTraces) return await settle({ ...NO_NEW_TRACES, board: ready.board });
       const turn = await this.start(input, ready);
       if ("outcome" in turn) return await settle({ ...turn, board: ready.board });
       conversationId = turn.conversationId;
@@ -182,17 +212,22 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
     // The pointer keeps the board's name as the run found it.
     const board = { ...input.board, name: gate.board.name };
     const windows = dailyRunWindows({ slot, timezone: RUN_TIMEZONE });
-    if (!(await this.hasNewTraces({ projectId, windows }))) {
-      // Nothing new to read is no skipped day: the person could have had the run.
-      const quiet = { outcome: "nothing", reason: "no_new_traces" } as const;
-      return { ...quiet, ...NOTHING_WRITTEN, conversationId: null, board };
-    }
-    return { gate, board, windows };
+    const hasNewTraces = await this.hasNewTraces({ projectId, windows });
+    const checkFiled = await this.members.boardCheck.check({
+      run: input,
+      gate,
+      window: windows.window,
+      hasNewTraces,
+      // As a run files its findings: handed on or unread, it files nothing.
+      mayFile: async () => (await this.ownerOf(input)) === "held",
+    });
+    return { gate, board, windows, hasNewTraces, checkFiled };
   }
 
   /**
    * Asked after the gate and before Langy: a project that took no trace costs no model call.
-   * Langy's own traces are left out, so a run's own turn never makes the next day look busy.
+   * The runs' own traces are left out, so a run never makes the next day look busy; a person's
+   * chat with Langy counts.
    */
   private async hasNewTraces({
     projectId,
@@ -201,13 +236,34 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
     projectId: string;
     windows: DailyRunWindows;
   }): Promise<boolean> {
+    const since = Temporal.Instant.fromEpochMilliseconds(windows.window.start);
     const newest = await this.members.traces.findLastOccurredAt({
       projectId,
       source: "trace",
-      since: Temporal.Instant.fromEpochMilliseconds(windows.window.start),
-      excludeOrigins: [LANGY_TRACE_ORIGIN],
+      since,
+      ...(await this.runTraceExclusion({ projectId, since })),
     });
     return newest.length > 0;
+  }
+
+  /** What leaves the runs' own traces out; when they cannot be told apart, all of Langy's go. */
+  private async runTraceExclusion({
+    projectId,
+    since,
+  }: {
+    projectId: string;
+    since: Instant;
+  }): Promise<{ excludeConversationIds: string[] } | { excludeOrigins: string[] }> {
+    try {
+      const excludeConversationIds = await this.members.langy.findRunConversationIds({
+        projectId,
+        since: since.subtract({ hours: RUN_CONVERSATIONS_HEADROOM_HOURS }),
+      });
+      return { excludeConversationIds };
+    } catch (error) {
+      logger.warn({ error, projectId }, "could not tell the runs' own conversations apart");
+      return { excludeOrigins: [LANGY_TRACE_ORIGIN] };
+    }
   }
 
   private async start(input: RunInput, ready: ReadyRun): Promise<StartedTurn | RunEnd> {
@@ -233,9 +289,10 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
   }
 
   private async askLangy(input: RunInput, { gate, windows }: ReadyRun) {
-    const { projectId, userId, scheduleId, runId, slot, maxInsights } = input;
+    const { projectId, userId, scheduleId, runId, slot, maxInsights, instructions } = input;
     const entries = await this.insightsOf(input);
     const boardId = insightBoardPointerId(input.board);
+    const actionsEnabled = await this.members.rollout.isActionsEnabled({ projectId });
     try {
       return await this.members.langy.startUnattendedTurn({
         projectId,
@@ -249,7 +306,9 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
           widgets: gate.widgets,
           windows,
           maxInsights,
-          openInsights: openInsightsOfBoard({ entries, boardId, slot }),
+          openInsights: openInsightsOfBoard({ entries, boardId, slot, actionsEnabled }),
+          actionsEnabled,
+          instructions: instructions ?? null,
         }),
         title: dailyRunConversationTitle({
           boardName: gate.board.name,
@@ -266,10 +325,15 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
     }
   }
 
-  /** The person's newest insights in the project, with their own state on each. */
-  private insightsOf({ projectId, userId }: RunInput): Promise<InsightEntry[]> {
+  /**
+   * The person's newest insights in the project, with their own state on each. The board check's
+   * cards are left out: Langy could renew one, and write its own words over it.
+   */
+  private async insightsOf({ projectId, userId }: RunInput): Promise<InsightEntry[]> {
     const { insights } = this.members;
-    return insights.findForReader({ projectId, userId, limit: OPEN_INSIGHTS_READ_LIMIT });
+    const limit = OPEN_INSIGHTS_READ_LIMIT;
+    const entries = await insights.findForReader({ projectId, userId, limit });
+    return entries.filter((entry) => !isBoardCheckCard(entry));
   }
 
   private async finish(input: RunInput, ready: ReadyRun, turn: StartedTurn): Promise<RunEnd> {
@@ -279,7 +343,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
       projectId,
       userId,
       ...turn,
-      signal: AbortSignal.timeout(this.members.turnDeadlineMs ?? TURN_DEADLINE_MS),
+      signal: AbortSignal.timeout(this.members.turnDeadlineMs ?? INSIGHT_DAILY_RUN_TURN_WAIT_MS),
       // Nobody is there to answer: a question ends the run instead of holding it open.
       shouldSettleOnUserWait: true,
     });
@@ -295,7 +359,10 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
       text: settlement.text,
       parts: settlement.parts,
       maxInsights,
-      widgets: ready.gate.widgets,
+      widgets: ready.gate.widgets.map(({ queries, ...widget }) => ({
+        ...widget,
+        queries: queries.map(({ sql }) => sql),
+      })),
     });
     if (!answer.ok) return failed(answer.reason, conversationId);
     // Asked again: the turn took minutes, and a person who lost access since files nothing.
@@ -309,87 +376,28 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
       window: ready.windows.window,
       findings: answer.findings,
     });
+    // Asked again: the flag may have turned off while Langy read. Then no action or draft is
+    // stored, and a postponement no longer holds an insight open.
+    const actionsEnabled = await this.members.rollout.isActionsEnabled({ projectId });
     // Read again: what the person marked done while Langy read is not found again for them.
     const insights = matchableInsightsOfBoard({
       entries: await this.insightsOf(input),
       boardId: insightBoardPointerId(input.board),
       slot,
+      actionsEnabled,
     });
-    const acts = decideRunFindings({ findings, insights });
     // Taken over during the turn: its replacement files for the board, and its outcome is not
     // recorded either (settle asks the same). An unread owner files nothing, as one may have.
     const owner = await this.ownerOf(input);
     if (owner === "handed_on") return failed("timeout", conversationId);
     if (owner === "unread") return failed("error", conversationId);
-    const write = { input, ready, source: { conversationId, messageId: settlement.messageId } };
-    for (const act of acts) {
-      if (act.kind === "renew") await this.renew({ ...write, ...act });
-      else await this.file({ ...write, ...act });
-    }
-    const filedCount = acts.filter((act) => act.kind === "file").length;
-    return {
-      // Seen again is not news: a run that only renewed found nothing new.
-      outcome: filedCount > 0 ? "filed" : "nothing",
-      reason: null,
-      filedCount,
-      renewedCount: acts.length - filedCount,
-      conversationId,
-    };
-  }
-
-  /**
-   * Files a finding as a new insight. The owner, the project and the board come from the run
-   * and never from the answer; the id and the instant are the run's, so a repeat files nothing new.
-   */
-  private async file({
-    input,
-    ready,
-    finding,
-    position,
-    source,
-  }: RunWrite & { finding: CheckedFinding; position: number }): Promise<void> {
-    const { projectId, userId, scheduleId, runId, slot } = input;
-    const { widget, renews: _renews, ...words } = finding;
-    await this.members.insightCommands.fileInsight({
-      tenantId: projectId,
-      occurredAt: slot,
-      insightId: runInsightId({ scheduleId, runId, position }),
-      ...words,
-      replay: words.lwql === null ? null : dailyRunReplay({ window: ready.windows.window }),
-      source,
-      board: runFindingPointer({ board: input.board, name: ready.gate.board.name, widget }),
-      filedVia: "run",
-      ownerUserId: userId,
-      filedByUserId: null,
-    });
-  }
-
-  /**
-   * Renews the insight a finding repeats: the run's words, validity, window and answer, on the
-   * same id. Stamped with the run's slot, so a repeat is the same renewal. The insight keeps
-   * its own query and that query's values; nothing here names a reader, so seen stays as it is.
-   */
-  private async renew({
-    input,
-    ready,
-    finding,
-    insight,
-    source,
-  }: RunWrite & { finding: CheckedFinding; insight: InsightEntry }): Promise<void> {
+    const source = { conversationId, messageId: settlement.messageId };
     const { window } = ready.windows;
-    await this.members.insightCommands.renewInsight({
-      tenantId: input.projectId,
-      occurredAt: input.slot,
-      insightId: insight.id,
-      body: finding.body,
-      tone: finding.tone,
-      validDays: finding.validDays,
-      replay:
-        insight.lwql === null
-          ? null
-          : dailyRunReplay({ window, parameters: insight.replay?.parameters ?? {} }),
-      source,
-    });
+    const run = { ...input, boardName: ready.gate.board.name, window, source, actionsEnabled };
+    const written = await this.#filing.write({ run, findings, insights });
+    // Seen again is not news: a run that only renewed found nothing new.
+    const outcome = written.filedCount > 0 ? "filed" : "nothing";
+    return { outcome, reason: null, ...written, conversationId };
   }
 
   /**
@@ -428,7 +436,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
   /**
    * The run this one replaces is recorded as lost first, with its own start. A repeat once the
    * process folded this run's outcome is skipped; one before is an older run's, which the run in
-   * flight row drops. Rare trade: a takeover after the 60-minute expiry leaves it unrecorded.
+   * flight row drops. Rare trade: a takeover after the run's expiry leaves it unrecorded.
    */
   private async settleSuperseded(input: RunInput): Promise<void> {
     const { projectId, scheduleId, userId, board, supersedes } = input;

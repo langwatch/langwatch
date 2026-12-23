@@ -191,7 +191,7 @@ def _run_tool(name: str, arguments: str) -> str:
 @langwatch.trace(name="returns_agent")
 def returns_agent(
     messages: list[langwatch.Message],
-    model: Literal["gpt-5", "gpt-5-mini"] = "gpt-5",
+    model: Literal["gpt-5.4", "gpt-5.4-mini"] = "gpt-5.4",
     plan: str = "",
 ) -> str:
     """One conversation turn of the returns agent.

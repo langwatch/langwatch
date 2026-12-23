@@ -146,7 +146,7 @@ const monitorSchemaDefinition = z
     endRule: monitorEndRuleSchema.nullish(),
     schedule: monitorScheduleSchema.nullish(),
     dailyCapUsd: monitorDailyCapUsdSchema.nullish(),
-    /** When it runs again after reaching its daily cap (ADR-241); capped while in the future. */
+    /** When it runs again after a cap or budget stop (ADR-275); stopped while in the future. */
     cappedUntil: z.date().nullish(),
     /** Derived from the query on every write; never written by a caller. */
     matchPlan: monitorMatchPlanSchema.nullish(),
@@ -154,6 +154,11 @@ const monitorSchemaDefinition = z
     systemCreated: z.boolean().optional(),
     /** Where a batch-level evaluation's first window starts; the clock catches up from it. */
     batchStartsAt: z.date().nullish(),
+    /**
+     * Whether a query match still answers to the preconditions (ADR-274): set by the move and by a
+     * write that names them. Unset, a match decides alone (ADR-239). Never written by a caller.
+     */
+    preconditionsAfterQuery: z.boolean().optional(),
   })
   .strict();
 export interface MonitorSchema extends Named<typeof monitorSchemaDefinition> {}
