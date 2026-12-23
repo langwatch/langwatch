@@ -82,8 +82,11 @@ func translatedLabel(call translatedResponses) string {
 // refusedOnTranslatedLane refuses the Responses fields the conversion cannot
 // carry, so the answer is never one the caller did not ask for.
 func refusedOnTranslatedLane(bfReq *bfschemas.BifrostResponsesRequest, label string) *paramRefusalError {
-	if hasItemReference(bfReq.Input) {
+	if holdsInputItem(bfReq.Input, bfschemas.ResponsesMessageTypeItemReference) {
 		return refusedFunctionally("input", label, "this provider keeps no stored items, so an item_reference would silently be missing")
+	}
+	if holdsInputItem(bfReq.Input, bfschemas.ResponsesMessageTypeCompaction) {
+		return refusedFunctionally("input", label, "only OpenAI can read a compaction item, so the earlier turns in it would silently be missing")
 	}
 	p := bfReq.Params
 	if p == nil {
@@ -130,9 +133,9 @@ func refusedToolChoice(p *bfschemas.ResponsesParameters, label string) *paramRef
 	}
 }
 
-func hasItemReference(input []bfschemas.ResponsesMessage) bool {
+func holdsInputItem(input []bfschemas.ResponsesMessage, kind bfschemas.ResponsesMessageType) bool {
 	for i := range input {
-		if input[i].Type != nil && *input[i].Type == bfschemas.ResponsesMessageTypeItemReference {
+		if input[i].Type != nil && *input[i].Type == kind {
 			return true
 		}
 	}
@@ -249,6 +252,9 @@ func (r *BifrostRouter) dispatchResponsesTranslated(ctx context.Context, call tr
 	} else if endpoint != "" {
 		return dispatchResponsesConverse(ctx, converseResponses{call: call, bfReq: bfReq, endpoint: endpoint})
 	}
+	if err := prepareBedrockMessages(bfCtx, bfReq, call.cred); err != nil {
+		return nil, err
+	}
 	resp, berr := r.bf.ResponsesRequest(bfCtx, bfReq)
 	if berr != nil {
 		if answer, ok := r.responseFromBifrostError(berr, bfCtx, call.req.Type); ok {
@@ -274,6 +280,9 @@ func (r *BifrostRouter) dispatchResponsesTranslatedStream(ctx context.Context, c
 		return nil, err
 	} else if endpoint != "" {
 		return dispatchResponsesConverseStream(ctx, converseResponses{call: call, bfReq: bfReq, endpoint: endpoint})
+	}
+	if err := prepareBedrockMessages(bfCtx, bfReq, call.cred); err != nil {
+		return nil, err
 	}
 	ch, berr := r.bf.ResponsesStreamRequest(bfCtx, bfReq)
 	if berr != nil {

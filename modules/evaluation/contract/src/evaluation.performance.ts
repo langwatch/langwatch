@@ -144,10 +144,15 @@ const onlineEvaluationSummarySchema = z.object({
    * run recorded judge tokens.
    */
   promptCacheShare: z.number().min(0).max(1).nullable(),
-  /** When it runs again after reaching its daily cap; null while it is not capped (ADR-241). */
+  /** When it runs again after a daily cap or budget stop; null while not stopped (ADR-275). */
   cappedUntil: z.number().int().nullable(),
   /** Its newest run in the window, epoch ms; null without one. Older servers leave it out. */
   lastRunAt: z.number().int().nullable().optional(),
+  /**
+   * While it judged nothing: the project's traces that arrived too late to be judged. Left out
+   * when it does not judge arriving traces, or by a previous release.
+   */
+  lateTraces: z.number().int().nonnegative().optional(),
   /** The stored text of its most common skip when it skipped everything it ran; else null. */
   topSkipReason: z.string().nullable().optional(),
 });
@@ -255,6 +260,8 @@ const onlineEvaluationResultsSchemaDefinition = z.object({
    * first. Optional on the wire, as a previous release answers without it.
    */
   failureReasons: z.array(onlineEvaluationFailureReasonSchema).optional(),
+  /** The project's traces in the window that arrived too late to be judged; optional likewise. */
+  lateTraces: z.number().int().nonnegative().optional(),
 });
 export interface OnlineEvaluationResultsSchema extends Named<
   typeof onlineEvaluationResultsSchemaDefinition
@@ -264,6 +271,73 @@ export const onlineEvaluationResultsSchema: OnlineEvaluationResultsSchema =
 export type OnlineEvaluationResults = z.infer<typeof onlineEvaluationResultsSchema>;
 export type OnlineEvaluationResultTotals = OnlineEvaluationResults["totals"];
 export type OnlineEvaluationResultPoint = OnlineEvaluationResults["series"][number];
+
+/** One online evaluation's newest results in a window, `start` inclusive, `end` exclusive. */
+const onlineEvaluationLatestResultsInputSchemaDefinition = z
+  .object({
+    projectId: z.string(),
+    monitorId: z.string().min(1),
+    start: z.number().int().nonnegative(),
+    end: z.number().int().nonnegative(),
+    limit: z.number().int().min(1).max(50).default(10),
+  })
+  .superRefine((input, ctx) => {
+    if (input.end <= input.start) {
+      ctx.addIssue({ code: "custom", path: ["end"], message: "The window ends before it starts." });
+      return;
+    }
+    if (input.end - input.start > ONLINE_EVALUATION_RESULTS_MAX_WINDOW_DAYS * DAY_MS) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["start"],
+        message: `The window is longer than ${ONLINE_EVALUATION_RESULTS_MAX_WINDOW_DAYS} days.`,
+      });
+    }
+  });
+export interface OnlineEvaluationLatestResultsInputSchema extends Named<
+  typeof onlineEvaluationLatestResultsInputSchemaDefinition
+> {}
+export const onlineEvaluationLatestResultsInputSchema: OnlineEvaluationLatestResultsInputSchema =
+  onlineEvaluationLatestResultsInputSchemaDefinition;
+export type OnlineEvaluationLatestResultsInput = z.infer<
+  typeof onlineEvaluationLatestResultsInputSchema
+>;
+
+/** One result at its latest revision; `details` is redacted and cut at 200 characters. */
+const onlineEvaluationLatestResultSchemaDefinition = z.object({
+  evaluationId: z.string(),
+  traceId: z.string(),
+  /** The trace's name; null when it has none or the trace is not found. */
+  traceName: z.string().nullable(),
+  /** The trace's duration in milliseconds; null when the trace is not found. */
+  durationMs: z.number().nullable(),
+  conversationId: z.string().nullable(),
+  /** When the run was scheduled, epoch milliseconds. */
+  occurredAt: z.number().int(),
+  status: z.enum(["processed", "error", "skipped"]),
+  passed: z.boolean().nullable(),
+  score: z.number().nullable(),
+  label: z.string().nullable(),
+  /** The details when judged, the error text when it errored, the skip details when skipped. */
+  details: z.string().nullable(),
+});
+export interface OnlineEvaluationLatestResultSchema extends Named<
+  typeof onlineEvaluationLatestResultSchemaDefinition
+> {}
+export const onlineEvaluationLatestResultSchema: OnlineEvaluationLatestResultSchema =
+  onlineEvaluationLatestResultSchemaDefinition;
+export type OnlineEvaluationLatestResult = z.infer<typeof onlineEvaluationLatestResultSchema>;
+
+const onlineEvaluationLatestResultsSchemaDefinition = z.object({
+  /** Newest first. */
+  results: z.array(onlineEvaluationLatestResultSchemaDefinition),
+});
+export interface OnlineEvaluationLatestResultsSchema extends Named<
+  typeof onlineEvaluationLatestResultsSchemaDefinition
+> {}
+export const onlineEvaluationLatestResultsSchema: OnlineEvaluationLatestResultsSchema =
+  onlineEvaluationLatestResultsSchemaDefinition;
+export type OnlineEvaluationLatestResults = z.infer<typeof onlineEvaluationLatestResultsSchema>;
 
 /** The batches of one batch-level online evaluation (ADR-261). */
 const onlineEvaluationBatchesInputSchemaDefinition = z.object({

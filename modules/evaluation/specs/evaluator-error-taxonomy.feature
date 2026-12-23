@@ -87,6 +87,14 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
     And a judge that names no model of its own names the provider of the model that ran
 
   @unit
+  Scenario: A decision model's failure names its provider
+    Given an LLM judge on the project's own decision model, which has no key or is rate limited
+    When the judge call fails
+    Then the error starts with the provider's name, and keeps it when it is stored
+    And the name never shortens the message, which ends in what to do
+    But a failure of LangWatch's own judge names no provider
+
+  @unit
   Scenario: An out of credit judge is not retried
     Given a queued LLM judge whose provider answers 429 insufficient_quota
     When the judge call fails

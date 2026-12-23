@@ -70,9 +70,16 @@ Feature: The Responses API answers for every chat provider
     And any other model is refused, because it could still call a tool
 
   @unit
+  Scenario: An image or file reaches a Bedrock model, or the model reads that it is missing
+    Given a Bedrock credential, with a private endpoint or without
+    When the caller sends two files of the same name, and a tool result with an image
+    Then a Claude model receives both files under names of their own, and the image in the tool result
+    And a model that takes no images reads in the tool result that an image is missing
+
+  @unit
   Scenario: A field the answer would silently lack is refused by name
     Given a model that is served by a converted request
-    When the caller asks for log probabilities, for a JSON object without a schema where the provider cannot ensure it, or sends an image in a tool result where it would be lost
+    When the caller asks for log probabilities, for a JSON object without a schema where the provider cannot ensure it, or sends a compaction item, which only OpenAI can read
     Then the request is refused and the message names the field
 
   @unit

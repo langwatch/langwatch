@@ -74,6 +74,7 @@ export class EvaluationGuardrailCheckService {
             : {}),
           signal,
           guardrailDirection: input.direction,
+          onlineEvaluation: { id: input.guardrail.monitorId, name: input.guardrail.name },
           verdictEngine: input.verdictEngine,
         }),
       });

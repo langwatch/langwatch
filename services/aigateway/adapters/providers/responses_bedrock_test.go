@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream"
-	bfbedrock "github.com/maximhq/bifrost/core/providers/bedrock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
@@ -107,11 +106,11 @@ func bifrostBedrockBody(t *testing.T, req *domain.Request, cred domain.Credentia
 	endpoint, err := bedrockConverseEndpoint(cred, req.Model, customerEndpointPolicy{})
 	require.NoError(t, err)
 	require.Empty(t, endpoint, "this credential stays on bifrost")
-	bfCtx, bfReq, err := newLocalRouter(t).prepareTranslated(context.Background(), translatedResponses{req: req, provider: mapProvider(cred), model: req.Model, cred: cred})
+	router, standIn := newBedrockStandIn(t)
+	_, err = router.Dispatch(context.Background(), req, cred)
 	require.NoError(t, err)
-	converted, err := bfbedrock.ToBedrockResponsesRequest(bfCtx, bfReq)
-	require.NoError(t, err)
-	body, err := json.Marshal(converted)
+	require.Len(t, standIn.bodies, 1)
+	body, err := json.Marshal(standIn.bodies[0])
 	require.NoError(t, err)
 	return gjson.ParseBytes(body)
 }
@@ -339,13 +338,47 @@ func TestResponses_ToolChoiceNoneOnBedrock(t *testing.T) {
 	}
 }
 
+// @scenario "An image or file reaches a Bedrock model, or the model reads that it is missing"
+func TestResponses_AttachmentsOnBedrock(t *testing.T) {
+	upstream := newBedrockUpstream(t, "application/json", []byte(reasonedToolCall))
+	const (
+		png  = `{"type":"input_image","image_url":"data:image/png;base64,iVBORw0KGgo="}`
+		pdf  = `{"type":"input_file","filename":"report.pdf","file_data":"data:application/pdf;base64,JVBERi0xLjQK"}`
+		turn = `"input":[{"role":"user","content":[{"type":"input_text","text":"Compare."},` + pdf + `,` + pdf + `]},` +
+			`{"type":"function_call","call_id":"c","name":"look","arguments":"{}"},` +
+			`{"type":"function_call_output","call_id":"c","output":[{"type":"input_text","text":"a chart"},` + png + `]}],"tools":[` + lookTool + `]`
+	)
+	lanes := map[string]func(model string) gjson.Result{
+		"private endpoint": func(model string) gjson.Result {
+			_, err := newLocalRouter(t).Dispatch(context.Background(), bedrockResponsesRequest(model, turn), vpceBedrockCred(upstream.server.URL))
+			require.NoError(t, err)
+			return upstream.sent
+		},
+		"ordinary credential": func(model string) gjson.Result {
+			return bifrostBedrockBody(t, bedrockResponsesRequest(model, turn), ordinaryBedrockCred())
+		},
+	}
+	for lane, send := range lanes {
+		t.Run(lane, func(t *testing.T) {
+			sent := send(bedrockClaude)
+			names := sent.Get("messages.0.content.#.document.name").Array()
+			require.Len(t, names, 2, sent.Raw)
+			assert.NotEqual(t, names[0].String(), names[1].String(), "Bedrock refuses two documents of one name")
+			assert.Equal(t, "iVBORw0KGgo=", sent.Get("messages.2.content.0.toolResult.content.1.image.source.bytes").String(), sent.Raw)
+
+			sent = send("eu.amazon.nova-micro-v1:0")
+			assert.Contains(t, sent.Get("messages.2.content.0.toolResult.content.1.text").String(), "[The tool also returned an image", sent.Raw)
+		})
+	}
+}
+
 // @scenario "A field the answer would silently lack is refused by name"
 func TestResponses_RefusesWhatTheAnswerWouldLack(t *testing.T) {
 	cases := map[string]string{
 		"text.format":  `"text":{"format":{"type":"json_object"}}`,
 		"top_logprobs": `"top_logprobs":2`,
 		"include":      `"include":["message.output_text.logprobs"]`,
-		"input":        `"input":[{"type":"function_call_output","call_id":"c","output":[{"type":"input_image","image_url":"data:image/png;base64,aGk="}]}]`,
+		"input":        `"input":[{"type":"compaction","id":"cmp_1","encrypted_content":"sealed"},{"role":"user","content":"hi"}]`,
 	}
 	targets := map[string]domain.Credential{
 		bedrockGPT:         vpceBedrockCred("https://bedrock-runtime.eu-central-1.amazonaws.com"),
@@ -353,9 +386,6 @@ func TestResponses_RefusesWhatTheAnswerWouldLack(t *testing.T) {
 	}
 	for model, cred := range targets {
 		for field, fragment := range cases {
-			if field == "input" && cred.ProviderID != domain.ProviderBedrock {
-				continue
-			}
 			t.Run(model+" "+field, func(t *testing.T) {
 				if field != "input" {
 					fragment = `"input":"hi",` + fragment

@@ -66,18 +66,18 @@ On a translated request:
 - Function tools, `tool_choice`, `text.format` and `reasoning.effort` are sent in the provider's own form, where the model supports them.
 - On Mistral, a named `tool_choice` keeps only that tool.
 - An `auto`, `none` or `required` choice is sent as that mode, in string or object form. Bedrock has no `none`: the tools are left out instead. When the conversation already holds tool calls, Claude and OpenAI models get their own `none`, and other models on Bedrock are refused.
+- On Bedrock, an image or file in a tool result goes to the models that take one. The others read in the tool result that it is missing.
 - An answer cut off by `max_output_tokens` has the status `incomplete`. If the provider's stream breaks off, the stream ends with an error event.
 - To continue a conversation, send the earlier `output` items back in `input`, unchanged. A Gemini `call_id` and a Claude reasoning item carry a signature the model checks.
 
 These are refused with `unsupported_parameter`, because the provider keeps no stored state or cannot run them:
 
-- `previous_response_id`, `conversation`, `background: true`, a stored `prompt` and `item_reference` inputs.
+- `previous_response_id`, `conversation`, `background: true`, a stored `prompt`, and `item_reference` and `compaction` inputs.
 - `max_tool_calls` and hosted tools such as `web_search`.
 - A hosted or `allowed_tools` `tool_choice`, and a named `tool_choice` that matches no tool.
 - `reasoning.effort` on an OpenAI model on Bedrock.
 - `top_logprobs`, and `message.output_text.logprobs` in `include`.
 - `text.format` of type `json_object` on Anthropic and Bedrock. Use `json_schema`.
-- An image or file inside a tool result, on a Bedrock private endpoint or an OpenAI model on Bedrock.
 
 On Anthropic, Bedrock, Gemini and Vertex AI, any other field without an equivalent is dropped and named on `X-LangWatch-Params-Dropped`, by the same rules as [chat](/ai-gateway/parameter-mapping). With `"drop_tuning_params": false` it is refused.
 
