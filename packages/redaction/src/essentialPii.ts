@@ -5,6 +5,7 @@ import { findPhoneNumbersInText as findPhoneNumbersInTextStrict } from "libphone
 import { isBitcoinAddress } from "./bitcoinAddress.ts";
 import { isIdentifierShapedValue, MAX_IDENTIFIER_LENGTH } from "./identifierHoldout.ts";
 import {
+  ibanValid,
   beyondDecoded,
   type JsonReading,
   mergeRanges,
@@ -114,21 +115,6 @@ function creditCardValid(raw: string): boolean {
   const digits = raw.replace(/\D/g, "");
   if (digits.length < 13 || digits.length > 19) return false;
   return issuedCardRange(digits) && luhnValid(raw);
-}
-
-function ibanValid(raw: string): boolean {
-  const compact = raw.replace(/\s/g, "").toUpperCase();
-  if (compact.length < 15 || compact.length > 34) return false;
-  const rearranged = compact.slice(4) + compact.slice(0, 4);
-  let remainder = 0;
-  for (const ch of rearranged) {
-    const code = ch.charCodeAt(0);
-    const value = code >= 65 && code <= 90 ? (code - 55).toString() : ch; // A-Z -> 10..35
-    for (const digitChar of value) {
-      remainder = (remainder * 10 + (digitChar.charCodeAt(0) - 48)) % 97;
-    }
-  }
-  return remainder === 1;
 }
 
 /**

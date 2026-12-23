@@ -95,7 +95,10 @@ export function redactStringNative({
     let redactedCount = secretOptions ? scan.replace(secretRules(secretOptions)) : 0;
     scan.keepNumbersWhole();
     if (piiOptions) redactedCount += maskEssentialPii({ scan, ...piiOptions });
-    if (needsStrictAnalysis(policy)) scan.keepNumbersWhole();
+    if (needsStrictAnalysis(policy)) {
+      scan.maskJoinedPasswords(SECRETS_REDACTION_MARKER);
+      scan.keepNumbersWhole();
+    }
     return { text: scan.redacted(), redactedCount };
   }
 

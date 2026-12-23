@@ -533,6 +533,10 @@ describe("redaction of JSON text", () => {
       [String.raw`tel +1\r\n415 555 0134\nend`, "tel [PHONE_NUMBER]\nend"],
       [String.raw`Rows: 415 555 1891\t415\t555\t9812`, "Rows: [PHONE_NUMBER]"],
       [String.raw`Rows:\n6/(415) 555-1557-536-22-1234`, "Rows:\n6/[US_SSN]"],
+      [
+        String.raw`api_key\u003d8XxQqj3YikBX5iGfk96F3cWc+QH87GaSG password: x`,
+        "api_key=[SECRET] password: x",
+      ],
     ])("masks the country code and the rest with the number: %s", (content, masked) => {
       const strict = {
         pii: { level: "strict", entities: [], exceptPatterns: [] },
@@ -542,6 +546,55 @@ describe("redaction of JSON text", () => {
       const { text } = redactStringNative({ text: `{"content":"${content}"}`, policy: strict });
 
       expect(JSON.parse(text)).toEqual({ content: masked });
+    });
+
+    /** @scenario "A labelled password that runs into the next line is masked with it" */
+    it.each([
+      [String.raw`password: hunter22abc\nghp_${"a".repeat(36)}:Zk41vQm9xTr7`, "password: [SECRET]"],
+      [
+        String.raw`password: abc12\nghp_${"a".repeat(36)}:Zk41vQm9xTr7\nend`,
+        "password: [SECRET]\nend",
+      ],
+      [String.raw`pwd=hunter22\nada@example.com:Zk41vQm9 ok`, "pwd=[SECRET] ok"],
+      [
+        String.raw`password: hunter22\nada@example.com:one1\nAda@example.com:two2`,
+        "password: [SECRET]",
+      ],
+      [
+        String.raw`password: hunter22\nada@example.com\nend`,
+        "password: hunter22\n[EMAIL_ADDRESS]\nend",
+      ],
+      [String.raw`secret: none\n[WARN] ada@example.com`, "secret: none\n[WARN] [EMAIL_ADDRESS]"],
+      [
+        String.raw`password: \"hunter22\"\nghp_${"a".repeat(36)}:Zk41`,
+        'password: "hunter22"\n[SECRET]:Zk41',
+      ],
+    ])("masks what follows the value on the next line: %s", (content, masked) => {
+      const strict = {
+        pii: { level: "strict", entities: [], exceptPatterns: [] },
+        secrets: { enabled: true, customPatterns: [] },
+      } as const;
+
+      const { text } = redactStringNative({ text: `{"content":"${content}"}`, policy: strict });
+
+      expect(JSON.parse(text)).toEqual({ content: masked });
+    });
+
+    /** @scenario "A labelled password that runs into the next line is masked with it" */
+    it.each([
+      ["JSON that was cut off", '{"content":"', ""],
+      ["a log line", 'INFO body={"content":"', ' end"} status=200'],
+    ])("masks a password, a key and its secret in %s", (_, before, after) => {
+      const strict = {
+        pii: { level: "strict", entities: [], exceptPatterns: [] },
+        secrets: { enabled: true, customPatterns: [] },
+      } as const;
+      const key = `ghp_${"a".repeat(36)}`;
+      const sent = String.raw`${before}password: hunter22abc\n${key}:Zk41vQm9xTr7${after}`;
+
+      const { text } = redactStringNative({ text: sent, policy: strict });
+
+      expect(text).toBe(`${before}password: [SECRET]${after}`);
     });
 
     /** @scenario "A value that decoding would hide is still redacted" */

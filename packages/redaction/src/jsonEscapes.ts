@@ -4,6 +4,8 @@
  * Spec: specs/data-privacy/redaction-json-escapes.feature
  */
 
+import { REDACTION_MARKER_ENTITIES } from "./markers.ts";
+
 /** One way to read a text: a copy, and where each of its characters starts in the text as sent. */
 export interface JsonReading {
   text: string;
@@ -580,6 +582,8 @@ export function numberEdge({
   }
 }
 
+const IBAN =
+  /\b[A-Z]{2}\d{2}(?:(?:\r\n|[\s.-])?[A-Za-z0-9]{4}){2,7}(?:(?:\r\n|[\s.-])?[A-Za-z0-9]{1,4})?\b/y;
 /**
  * Phone numbers and IBANs as the Strict analysis service reads them: any whitespace, a line break
  * or a tab included, may stand between two of their groups, and a word may touch either side.
@@ -588,11 +592,34 @@ const GROUPED_VALUES: readonly RegExp[] = [
   /(?<!\+)\+\d{1,3}(?:\r\n|[\s.-])?(?:\(\d{1,4}\)(?:\r\n|[\s.-])?)?\d{1,4}(?:(?:\r\n|[\s.-])?\d{2,5}){1,4}(?!\d)/y,
   /\(\d{2,5}\)(?:\r\n|[\s.-])?\d{3,4}(?:\r\n|[\s.-])\d{3,4}(?!\d)/y,
   /(?<![\d+./-])(?:\d{2,5}(?:\r\n|[\s.-])\d{3,4}(?:\r\n|[\s.-])\d{3,4}(?:(?:\r\n|[\s.-])\d{2,4})?|0\d{1,3}(?:(?:\r\n|[\s.-])\d{2}){3,4})(?!\d)/y,
-  /\b[A-Z]{2}\d{2}(?:(?:\r\n|[\s.-])?[A-Za-z0-9]{4}){2,7}(?:(?:\r\n|[\s.-])?[A-Za-z0-9]{1,4})?\b/y,
+  IBAN,
 ];
 const GROUPED_VALUE_START = /[+(\dA-Z]/;
 /** More characters than any of those values holds. */
 const LONGEST_GROUPED_VALUE = 64;
+
+/** Whether the mod 97 check digits of an IBAN are right. */
+export function ibanValid(raw: string): boolean {
+  const compact = raw.replace(/\s/g, "").toUpperCase();
+  if (compact.length < 15 || compact.length > 34) return false;
+  const rearranged = compact.slice(4) + compact.slice(0, 4);
+  let remainder = 0;
+  for (const ch of rearranged) {
+    const code = ch.charCodeAt(0);
+    const value = code >= 65 && code <= 90 ? (code - 55).toString() : ch; // A-Z -> 10..35
+    for (const digitChar of value) {
+      remainder = (remainder * 10 + (digitChar.charCodeAt(0) - 48)) % 97;
+    }
+  }
+  return remainder === 1;
+}
+
+/** The IBAN `raw` starts with, or "": words after two letters and two digits can look like one. */
+function ibanIn(raw: string): string {
+  let iban = raw;
+  while (iban !== "" && !ibanValid(iban.replace(/[.-]/g, ""))) iban = iban.slice(0, -1);
+  return iban;
+}
 
 /** The grouped value of `view` that a mask starting or ending at `index` would cut in two. */
 function valueAcross(view: string, index: number): { start: number; end: number } | undefined {
@@ -603,12 +630,28 @@ function valueAcross(view: string, index: number): { start: number; end: number 
     if (!GROUPED_VALUE_START.test(view[start]!)) continue;
     for (const pattern of GROUPED_VALUES) {
       pattern.lastIndex = start;
-      const end = start + (pattern.exec(view)?.[0].length ?? 0);
+      const found = pattern.exec(view)?.[0] ?? "";
+      const end = start + (pattern === IBAN ? ibanIn(found) : found).length;
       if (end > index) return { start, end };
     }
   }
   return undefined;
 }
+
+const PASSWORD_CHARACTER = String.raw`(?:(?!\\+["ntr])[^\s"',;&<>])`;
+/**
+ * A labelled password as the Strict analysis service reads it, in group 1, that a masked value
+ * follows on the next line, with whatever stands right after that value.
+ */
+const JOINED_PASSWORD = new RegExp(
+  String.raw`(?:password|passwd|pwd|passphrase|secret)(?:\s|\\+[ntr])*[=:](?:\s|\\+[ntr])*(?:\\*["'])?` +
+    String.raw`(${PASSWORD_CHARACTER}{0,1000})` +
+    String.raw`((?:\\+[ntr]\[(?:${[...REDACTION_MARKER_ENTITIES].join("|")})\]${PASSWORD_CHARACTER}*)+)`,
+  "gi",
+);
+const MARKERS_ONLY = /^(?:\\+[ntr]\[[A-Z_]+\])+$/;
+/** The shortest password the service masks. */
+const SHORTEST_PASSWORD = 6;
 
 /**
  * One text on its way through every redaction pass. The decoded readings and the text as written
@@ -686,6 +729,26 @@ export class TextScan {
       widened.push({ ...edit, start, end });
     }
     this.edits = mergeRanges(widened);
+  }
+
+  /**
+   * Masks a labelled password together with a masked value on the next line and the text right
+   * after it, as in `ghp_...:second`. The service hides that text only when it is all one value.
+   */
+  maskJoinedPasswords(marker: string): void {
+    if (this.written.length === 0) return;
+    const sent: JsonReading = { text: this.text, view: this.text, starts: null };
+    const [reading] = withMarkers([sent], mergeRanges(this.edits));
+    for (const { index, 0: labelled, 1: value, 2: rest } of reading!.view.matchAll(
+      JOINED_PASSWORD,
+    )) {
+      const isShort = value!.length > 0 && value!.length < SHORTEST_PASSWORD;
+      if (MARKERS_ONLY.test(rest!) && !isShort) continue;
+      const end = index + labelled.length;
+      const start = end - rest!.length - value!.length;
+      const written = writtenRange(reading!, { start, end });
+      this.edits = this.edits.concat({ ...sourceRange(this.asWritten, written), marker });
+    }
   }
 
   /** The range with the rest of the numbers it cuts, their edges found in each decoded reading. */

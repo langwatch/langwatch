@@ -78,6 +78,14 @@ Feature: Redacting values that follow an escape in JSON text
     And so is a second number after a tab in the same row
 
   @unit
+  Scenario: A labelled password that runs into the next line is masked with it
+    Given a project on the Strict level
+    When JSON text holds a password after its label, and the next line starts
+      with a key or an email address that has a second value joined to it
+    Then the password, the key and the second value are all masked
+    And the text after the next space or line break is kept
+
+  @unit
   Scenario: Values in JSON nested inside a JSON string are redacted
     When a trace is ingested whose input holds tool arguments, themselves JSON
       written inside a JSON string, with values after escaped line breaks
