@@ -682,6 +682,7 @@
             "pages": [
               "ai-gateway/overview",
               "ai-gateway/quickstart",
+              "ai-gateway/langwatch-models",
               "ai-gateway/cap-spend-per-team",
               "ai-gateway/concepts",
               "ai-gateway/a2a-proxy"
@@ -764,6 +765,7 @@
               "ai-gateway/providers/xai",
               "ai-gateway/providers/groq",
               "ai-gateway/providers/cerebras",
+              "ai-gateway/providers/mistral",
               "ai-gateway/providers/deepseek",
               "ai-gateway/providers/doubleword",
               "ai-gateway/providers/voyage",
@@ -1657,6 +1659,13 @@
               "api-reference/model-providers/list-organization",
               "api-reference/model-providers/update-model-providers",
               "api-reference/model-providers/update-organization"
+            ]
+          },
+          {
+            "group": "Credits",
+            "pages": [
+              "api-reference/credits/overview",
+              "api-reference/credits/read-the-organisation-s-credits"
             ]
           },
           {

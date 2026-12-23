@@ -1,7 +1,6 @@
 /**
  * The editor's "When it runs and what happens" section: which version an existing evaluation
- * uses, whether it judges every match or a sample, and the follow-up actions a peer lends. The
- * daily cap sits on the cost strip.
+ * uses, whether it judges every match or a sample, and the follow-up actions a peer lends.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
 import { Checkbox } from "@langwatch/design-system/checkbox";
@@ -138,6 +137,7 @@ export function WhenItRunsSection({
   followUps,
   batchItems,
   batchLimitNote,
+  batchOverlapNote,
 }: {
   sample: number;
   onSampleChange: (sample: number) => void;
@@ -150,6 +150,8 @@ export function WhenItRunsSection({
   batchItems?: string | undefined;
   /** At batch level, said when a window matches more than one batch judges. */
   batchLimitNote?: string | undefined;
+  /** At batch level, said when windows overlap and an item is judged more than once. */
+  batchOverlapNote?: string | undefined;
 }) {
   const mode = sample < 1 || Number.isNaN(sample) ? "sample" : "every";
   return (
@@ -184,6 +186,11 @@ export function WhenItRunsSection({
               {batchLimitNote && (
                 <Text textStyle="sm" color="fg.warning" data-testid="batch-limit-note">
                   {batchLimitNote}
+                </Text>
+              )}
+              {batchOverlapNote && (
+                <Text textStyle="sm" color="fg.warning" data-testid="batch-overlap-note">
+                  {batchOverlapNote}
                 </Text>
               )}
             </VStack>

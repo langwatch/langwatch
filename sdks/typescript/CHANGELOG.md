@@ -1,5 +1,26 @@
 # Changelog
 
+## [3.3.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v3.2.0...typescript-sdk@v3.3.0) (2026-12-22)
+
+
+### Features
+
+* **data-privacy:** redact national ID and tax numbers of 40 countries by check digit ([#10748](https://github.com/langwatch/langwatch/issues/10748)) ([5b7ee7b](https://github.com/langwatch/langwatch/commit/5b7ee7ba28f2275a45c1a363f5c036dddae89e31))
+
+
+### Bug Fixes
+
+* **analytics:** count a conversation-level monitor's latest result per conversation in its charts ([#10778](https://github.com/langwatch/langwatch/issues/10778)) ([0e4ed66](https://github.com/langwatch/langwatch/commit/0e4ed66cb8747a4160b1c3f428006597101944a2))
+* **analytics:** make evaluation charts match the results they summarise ([#10771](https://github.com/langwatch/langwatch/issues/10771)) ([ac5123c](https://github.com/langwatch/langwatch/commit/ac5123c892a017cd4c3d188404cd1acc38c7f4e7))
+* **evaluation:** evaluate calls survive deploys and slow judges, guardrails run a fixed monitor ([#10787](https://github.com/langwatch/langwatch/issues/10787)) ([f8d5547](https://github.com/langwatch/langwatch/commit/f8d5547660a9df8dc3569972e41e81e3afd1c783))
+* **evaluation:** store and show an absent score or verdict as empty ([#10769](https://github.com/langwatch/langwatch/issues/10769)) ([3120e3a](https://github.com/langwatch/langwatch/commit/3120e3ab2abd7badf9c37a38dd5f55f77b90ec17))
+* **evaluator:** run workflow evaluators on the workflow version they were saved with ([#10755](https://github.com/langwatch/langwatch/issues/10755)) ([75be8a3](https://github.com/langwatch/langwatch/commit/75be8a31acd6c2206428750ea1d1c9da0e660508))
+* **langy:** let long turns run and resume the same turn after a worker restart ([#10659](https://github.com/langwatch/langwatch/issues/10659)) ([20bad35](https://github.com/langwatch/langwatch/commit/20bad35307356bec6cd352b3000953d40125bd85))
+* **model-provider:** one rule for stored provider secrets ([#10750](https://github.com/langwatch/langwatch/issues/10750)) ([58acb84](https://github.com/langwatch/langwatch/commit/58acb84321846771af4f916fbea2b8b2c4bd837c))
+* **redaction:** keep agent, message, channel, workspace and feed item record ids ([#10505](https://github.com/langwatch/langwatch/issues/10505)) ([601a4cf](https://github.com/langwatch/langwatch/commit/601a4cfdef7884ee0b1f83e8e4986da7d17c1675))
+* **sdk-typescript:** attribute each context declaration to the Bash call that ran it ([#10840](https://github.com/langwatch/langwatch/issues/10840)) ([8331160](https://github.com/langwatch/langwatch/commit/8331160b4830aea5f688301012d2844809036925))
+* **suite:** warn when a run plan attaches an evaluator its suite already maps differently ([#10777](https://github.com/langwatch/langwatch/issues/10777)) ([7d4d090](https://github.com/langwatch/langwatch/commit/7d4d0906ab7f3f7ecfb377485300cfd72ee8d084))
+
 ## [3.2.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v3.1.0...typescript-sdk@v3.2.0) (2026-12-19)
 
 

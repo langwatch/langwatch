@@ -199,6 +199,29 @@ Feature: Instant Evals decision model column in Default models
     And the Perplexity row is read once
 
   @unit
+  Scenario: A retired decision model is not offered for a new pick
+    Given the flag is on for the organization
+    And the project has enabled TypeSafe and OpenRouter rows with keys
+    When the project's pickable decision models are listed
+    Then no model running Jev is offered
+    And the OpenRouter models that are not retired are offered
+
+  @unit
+  Scenario: A judge already holding a retired decision model still runs
+    Given the flag is on for the organization
+    And the project's column holds TypeSafe's retired Jev model with a TypeSafe key
+    When the column is resolved
+    Then it runs on that model with the project's key
+
+  @unit
+  Scenario: The judge editor never shows a saved model it does not offer by its raw id
+    Given a judge saved on a decision model the picker does not offer
+    When the editor shows the decision model picker
+    Then a LangWatch model reads by its product name
+    And a model still offered but missing its key reads by its catalog name and "(needs a key)"
+    And a retired or unknown model reads "Model no longer offered"
+
+  @unit
   Scenario: A config row offers the models its own scope runs, not the page's project
     Given the flag is on for the organization
     And project "A" has an enabled OpenAI row with a key
@@ -388,6 +411,14 @@ Feature: Instant Evals decision model column in Default models
     When the page is judged
     Then the run fails with "instant_eval_decision_model_key_invalid"
     And nothing is written for that page
+
+  @unit
+  Scenario: A run whose own decision model was not found for every row fails
+    Given a run page whose own decision model's provider answered that the model or deployment does not exist, for every row
+    When the page is judged
+    Then the run fails with "instant_eval_decision_model_not_found"
+    And nothing is written for that page, so no later page is sent
+    But a page on LangWatch's judge with no classifier for every row is recorded as skips
 
   @integration
   Scenario: The search bar stays on LangWatch's classifier with an own decision model

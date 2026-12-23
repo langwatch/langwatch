@@ -209,6 +209,7 @@ export class PiiEvaluationModelService {
       recordKey: piiEvaluationRecordKey(input.requestKey ?? generate("piicheck").toString()),
       callDurationsMs: answered.callDurationsMs,
       priced: routing.priced,
+      onlineEvaluation: input.onlineEvaluation,
     });
     const priceNanoUsd = piiRedactionPriceNanoUsd({
       characters: call.characters,

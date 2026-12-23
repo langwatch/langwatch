@@ -68,7 +68,7 @@ const PROMPT_OUTPUT_TYPES = ["str", "float", "bool", "json_schema"] as const;
 const modelSchema = z
   .string()
   .describe(
-    'Model in "provider/model-name" format, e.g., "openai/gpt-6-luna", "anthropic/claude-sonnet-4-5-20250929"',
+    'Model in "provider/model-name" format, e.g., "openai/gpt-6-luna", "anthropic/claude-sonnet-5-5"',
   );
 
 /**
@@ -158,6 +158,7 @@ function registerTools(server: McpServer): void {
   registerDashboardTools(server);
   registerWorkflowTools(server);
   registerAnnotationTools(server);
+  registerInsightTools(server);
   registerTriggerTools(server);
   registerMonitorTools(server);
   registerSecretTools(server);
@@ -1849,6 +1850,37 @@ function registerAnnotationTools(server: McpServer): void {
       ];
       return {
         content: [{ type: "text", text: lines.join("\n") }],
+      };
+    }),
+  );
+}
+
+// --- Platform Insight Tools (require a personal API key) ---
+function registerInsightTools(server: McpServer): void {
+  server.tool(
+    "platform_list_insights",
+    "List your own insights in the project: what LangWatch noticed for you on your dashboards, each with the actions its card offers. Needs a personal API key; a key that belongs to no person is refused.",
+    {},
+    withToolLogging("platform_list_insights", async () => {
+      requireApiKey();
+      const { handleListInsights } = await import("./tools/list-insights.ts");
+      return {
+        content: [{ type: "text", text: await handleListInsights() }],
+      };
+    }),
+  );
+
+  server.tool(
+    "platform_get_insight",
+    "Get one of your own insights by its ID: its full text, its evidence query, the actions its card offers and its draft.",
+    {
+      insightId: z.string().describe("The insight ID"),
+    },
+    withToolLogging("platform_get_insight", async (params) => {
+      requireApiKey();
+      const { handleGetInsight } = await import("./tools/get-insight.ts");
+      return {
+        content: [{ type: "text", text: await handleGetInsight(params) }],
       };
     }),
   );

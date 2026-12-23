@@ -68,7 +68,7 @@ vi.mock("../../../behavior/gateway-api.ts", () => ({
               provider: "openai",
               enabled: true,
               scopes: [{ scopeType: "ORGANIZATION", scopeId: ORG_ID }],
-              models: ["gpt-5-mini"],
+              models: ["gpt-6-luna"],
             },
           ],
           isLoading: false,

@@ -128,3 +128,9 @@ Feature: Card, resource tile, load more and the one-line empty state
     Given a banded card per band tone, a panel-fill card and an image-frame card
     Then each band carries its subtle fill and foreground, the panel fill keeps the panel ground and the image frame is bg.subtle with the lg radius
     And a banded or image-frame card given an opener is refused
+
+  @integration
+  Scenario: A card shows its ground through a half-strength tint without blurring it
+    Given a card in the outline, elevated and showcase variants
+    Then each card renders no backdrop blur
+    And each card's tint is the card colour at half strength, in light and dark

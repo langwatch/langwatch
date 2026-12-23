@@ -13,6 +13,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./src/index.ts"
+    },
+    "./json-schema-size": {
+      "types": "./dist/instant-eval-json-schema-size.d.ts",
+      "default": "./src/instant-eval-json-schema-size.ts"
     }
   },
   "scripts": {

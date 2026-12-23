@@ -118,6 +118,8 @@ const instantEvalPageJudgedEventDataSchemaDefinition = z.object({
   costNanoUsd: z.number().int().nonnegative().default(0),
   /** The input tokens `costNanoUsd` covers; an event written before it reads as unrouted. */
   routedInputTokens: z.number().int().nonnegative().default(0),
+  /** Output tokens this page's judgements reported, never priced; an older event reads none. */
+  outputTokens: z.number().int().nonnegative().default(0),
   /**
    * What sends with no usage back may have cost us: never billed, but used up on a routed run's
    * ceiling. Left out when there is none.

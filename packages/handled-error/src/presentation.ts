@@ -877,6 +877,31 @@ const presentations = {
     title: "Insight not found",
     describe: () => "It may have been removed. Reload to see the current inbox.",
   },
+  insight_actions_not_enabled: {
+    title: "Insight actions aren't switched on here",
+    describe: () => "This project doesn't have actions on insights enabled yet.",
+  },
+  insight_action_not_found: {
+    title: "That action isn't on this insight",
+    describe: () => "It may have changed. Reload to see its actions.",
+  },
+  insight_langy_busy: {
+    title: "Langy is busy",
+    describe: () => "Langy is still answering in this conversation. Try again in a moment.",
+  },
+  insight_langy_unavailable: {
+    title: "Sending to Langy isn't available yet",
+    describe: () => "Nothing was sent. Insight actions can't reach Langy on this deployment yet.",
+  },
+  insight_conversation_missing: {
+    title: "This insight has no Langy conversation to send to",
+    describe: () => "Nothing was sent. Ask Langy about it in a new conversation instead.",
+  },
+  insight_personal_key_required: {
+    title: "Insights need an API key that belongs to a person",
+    describe: () =>
+      "Each person reads only their own insights. Use an API key you created for yourself.",
+  },
   insights_not_enabled: {
     title: "Insights aren't switched on here",
     describe: () => "This project doesn't have Insights enabled yet.",
@@ -1073,6 +1098,10 @@ const presentations = {
   workflow_version_required: {
     title: "This workflow has no saved version yet",
     describe: () => "Save a version of the workflow first, then try again.",
+  },
+  workflow_version_taken: {
+    title: "That version number is already used",
+    describe: () => "Reload to see this workflow's latest version, then save again.",
   },
   workflow_not_found: {
     title: "Workflow not found",
@@ -1370,6 +1399,11 @@ const presentations = {
     // workflow publishes none.
     title: "This evaluator's workflow isn't published",
     describe: () => "Publish the workflow, then update the evaluator to its version.",
+  },
+  evaluator_workflow_changed: {
+    // Raised when a pin change finds the evaluator on another workflow than the one read.
+    title: "This evaluator now uses another workflow",
+    describe: () => "Reopen the evaluator, then choose its version again.",
   },
   evaluator_workflow_version_not_published: {
     // Raised when "Use version N" names a version the workflow no longer publishes.
@@ -2603,6 +2637,16 @@ const presentations = {
     describe: () =>
       "The migration cannot start for this organization right now — another pass appears to be working it. Wait a moment, then retry.",
   },
+  migration_waits_for_older_release: {
+    title: "Waiting for an older version to stop",
+    describe: (error) => {
+      const [, time] = /T(\d{2}:\d{2})/.exec(str(error, "until", "")) ?? [];
+      if (!time) {
+        return "A server or worker on an older version of LangWatch is still running. The migration starts by itself within about an hour after the last one stops. Finish the rollout if one is stuck.";
+      }
+      return `Servers from before this upgrade may still be running until ${time} UTC. The migration starts by itself within about an hour after that, or run it yourself then.`;
+    },
+  },
   migration_not_available_on_installation: {
     title: "This migration is not available here yet",
     describe: () =>
@@ -3297,6 +3341,11 @@ const presentations = {
     describe: () =>
       "The evaluation ran, but its result could not be recorded just now. Send the same request again in a few seconds.",
   },
+  evaluation_response_timeout: {
+    title: "The judge took too long to answer",
+    describe: () =>
+      "The judge did not finish before a plain JSON request had to close. The judge keeps going, and its result may still be recorded. To wait for the grade, send Accept: text/event-stream, or grade traces with online evaluations.",
+  },
   evaluation_trace_not_evaluatable: {
     title: "This trace cannot be evaluated",
     describe: () =>
@@ -3625,7 +3674,7 @@ const presentations = {
   },
   staff_access_rate_limited: {
     title: "Too many access requests",
-    describe: () => "An agent may make five access requests an hour.",
+    describe: () => "An agent may make fifteen access requests an hour.",
   },
   request_not_pending: {
     title: "This request was already decided",
@@ -4722,6 +4771,11 @@ const presentations = {
     describe: () =>
       "Your model provider refused the key for this project's Instant Evals model, or it has none. Check it in Settings > Model Providers.",
   },
+  instant_eval_decision_model_not_found: {
+    title: "The Instant Evals model wasn't found",
+    describe: () =>
+      "Your model provider could not find the model or deployment set for this project's Instant Evals. Check its name in Settings > Model Providers.",
+  },
   instant_eval_estimate_unavailable: {
     title: "We couldn't work out the size of this run",
     describe: () => "The estimate failed on our side. Try again, or start the run without one.",
@@ -4825,6 +4879,11 @@ const presentations = {
     title: "The judgement couldn't be recorded",
     describe: () =>
       "The judgement was made, but we couldn't record it right now. Try again in a moment.",
+  },
+  instant_eval_stalled: {
+    title: "This Instant Eval stopped before it finished",
+    describe: () =>
+      "Its judgements stopped arriving, so we ended it. What was judged is kept. Retry it to judge the rest.",
   },
   impersonation_cannot_change_credentials: {
     // A deliberate denial, like the admin-to-admin impersonation one: how an
@@ -6249,9 +6308,14 @@ const presentations = {
     describe: () => "Refresh to see the conversation as it stands.",
   },
   langy_turn_timeout: {
-    title: "That took too long",
+    title: "Langy hit its time limit",
     describe: () =>
-      "Langy didn't finish in time. Try again, or ask for a narrower slice: a shorter time range, or a single trace.",
+      "This reply ran out of time. What Langy said and did so far is kept. Send a follow-up to continue.",
+  },
+  langy_turn_idle: {
+    title: "Langy stopped responding",
+    describe: () =>
+      "This reply produced nothing for too long, so it was stopped. What Langy said and did so far is kept. Send a follow-up to continue.",
   },
   langy_turns_rate_limited: {
     // Per project, not per person: a turn loop spends against the project's
@@ -6392,6 +6456,11 @@ const presentations = {
     title: "Langy restarted",
     describe: () =>
       "An update interrupted this reply. Nothing was lost, so send your message again.",
+  },
+  langy_turn_result_undelivered: {
+    title: "Langy's answer couldn't be saved",
+    describe: () =>
+      "Langy finished this reply, but LangWatch was restarting and the answer could not be saved. Your message is safe, so send it again.",
   },
   langy_worker_stopped: {
     // "Worker" is ours, not the customer's — see `copywriting.md`. The

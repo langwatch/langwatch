@@ -296,3 +296,11 @@ Feature: Every catalogued Postgres model is queryable through LangWatchQL
       When ana runs a statement that writes FINAL or SAMPLE on a subquery, over any view or nested
       Then the run is refused saying FINAL and SAMPLE cannot be used on this read
       And FINAL written directly on a ClickHouse-resident view still runs
+
+    # The mark keeps an older release from judging an evaluation whose query it cannot read (ADR-274).
+    @integration
+    Scenario: The monitors view leaves out our own query-only mark
+      Given a monitor whose stored preconditions hold "traces.error is query_only" after its own
+      When ana reads Preconditions from the monitors view
+      Then she sees the conditions the person set, and not the mark
+      And a monitor without the mark shows its preconditions as stored
