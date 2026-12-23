@@ -134,6 +134,22 @@ function contractCases(backend: Backend): void {
       ).rejects.toBeInstanceOf(Error);
     });
 
+    it("refuses a second monitor with a slug already taken in that project", async () => {
+      const { slug } = await backend.repository().create(creation({ name: "First" }));
+
+      await expect(
+        backend.repository().create({ ...creation({ name: "Second" }), slug }),
+      ).rejects.toBeInstanceOf(Error);
+      await expect(
+        backend.repository().create({
+          ...creation({ name: "Elsewhere" }),
+          projectId: backend.otherProjectId(),
+          evaluatorId: undefined,
+          slug,
+        }),
+      ).resolves.toMatchObject({ slug });
+    });
+
     it("stores enabled false when asked and enabled true when the field is left out", async () => {
       const paused = await backend.repository().create({ ...creation(), enabled: false });
       const live = await backend.repository().create(creation());
