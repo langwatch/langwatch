@@ -555,37 +555,64 @@ function countApart(
 }
 
 /**
- * `String.replace` with one rule after another, over the decoded readings and, apart from them,
- * over the text as written, so neither pass keeps the other from finding a value. The edits of
- * both are applied together, once, to the text as sent.
+ * One text on its way through every redaction pass. The decoded readings and the text as written
+ * are kept apart to the end, each with only its own markers, so what one shows a pass never hides
+ * a value from a later pass over the other. All edits are applied together, once.
  */
-export function replaceInText({ text, rules }: { text: string; rules: readonly ReplaceRule[] }): {
-  text: string;
-  redactedCount: number;
-} {
-  let decoded = readJsonText(text);
-  const asWritten = asWrittenReading(decoded[0]!);
-  let written: JsonReading[] =
-    decoded[0]!.starts === null ? [] : [{ ...decoded[0]!, view: text, starts: null }];
-  let found: SourceMatch[] = [];
-  let foundAsWritten: SourceMatch[] = [];
-  let redactedCount = 0;
-  for (const rule of rules) {
-    const matches = matchesInReadings(decoded, rule);
-    redactedCount += mergeRanges(matches).length;
-    decoded = withMarkers(decoded, editsOf(matches));
-    found = found.concat(matches);
-    const extra = matchesInReadings(written, rule);
-    written = withMarkers(written, editsOf(extra));
-    foundAsWritten = foundAsWritten.concat(extra);
+export class TextScan {
+  readonly text: string;
+  /** The text as sent, for widening an edit to whole escapes. */
+  readonly asWritten: JsonReading;
+  /** The decoded readings, or the text itself when it holds no escapes. */
+  decoded: JsonReading[];
+  /** The text as written, when it holds escapes and so may show more. */
+  written: JsonReading[];
+  edits: TextEdit[] = [];
+  editsAsWritten: TextEdit[] = [];
+
+  constructor(text: string) {
+    this.text = text;
+    this.decoded = readJsonText(text);
+    const first = this.decoded[0]!;
+    this.asWritten = asWrittenReading(first);
+    this.written = first.starts === null ? [] : [{ ...first, view: text, starts: null }];
   }
-  const edits = editsOf(found);
-  const editsAsWritten = beyondDecoded({
-    asWritten,
-    matches: editsOf(foundAsWritten),
-    found: edits,
-  });
-  redactedCount += countApart(foundAsWritten, found);
-  const merged = mergeRanges(edits.concat(editsAsWritten));
-  return { text: applyEdits({ text, edits: merged }), redactedCount };
+
+  /** The text as the passes so far leave it when no escape is decoded. */
+  get view(): string {
+    return (this.written[0] ?? this.decoded[0]!).view;
+  }
+
+  /** Runs one rule after another, as `String.replace` would; how many values they matched. */
+  replace(rules: readonly ReplaceRule[]): number {
+    const before = { edits: this.edits, editsAsWritten: this.editsAsWritten };
+    let found: SourceMatch[] = [];
+    let foundAsWritten: SourceMatch[] = [];
+    let count = 0;
+    for (const rule of rules) {
+      const matches = matchesInReadings(this.decoded, rule);
+      count += countApart(matches, before.editsAsWritten);
+      this.decoded = withMarkers(this.decoded, editsOf(matches));
+      found = found.concat(matches);
+      const extra = matchesInReadings(this.written, rule);
+      this.written = withMarkers(this.written, editsOf(extra));
+      foundAsWritten = foundAsWritten.concat(extra);
+    }
+    this.edits = before.edits.concat(editsOf(found));
+    this.editsAsWritten = before.editsAsWritten.concat(editsOf(foundAsWritten));
+    return count + countApart(foundAsWritten, [...before.edits, ...found]);
+  }
+
+  /** Adds the values the last pass found; how many of them no earlier pass had. */
+  mask(edits: readonly TextEdit[]): number {
+    const count = countApart(edits, [...this.edits, ...this.editsAsWritten]);
+    this.edits = this.edits.concat(edits);
+    return count;
+  }
+
+  redacted(): string {
+    const { text, asWritten, edits, editsAsWritten } = this;
+    const extra = beyondDecoded({ asWritten, matches: editsAsWritten, found: edits });
+    return applyEdits({ text, edits: mergeRanges(edits.concat(extra)) });
+  }
 }

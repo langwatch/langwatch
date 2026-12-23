@@ -7,13 +7,16 @@
 import {
   compilePiiExceptPatterns,
   ESSENTIAL_PII_ENTITIES,
+  maskEssentialPii,
   redactEssentialPiiInText,
 } from "./essentialPii.ts";
 import { reservesTraceAddress } from "./identifierHoldout.ts";
+import { mayHoldJson, TextScan } from "./jsonEscapes.ts";
 import {
   compileSecretPatterns,
   isSensitiveAttributeKey,
   redactSecretsInText,
+  secretRules,
   SECRETS_REDACTION_MARKER,
   SHAPE_ONLY_SECRET_RULE_IDS,
 } from "./secrets.ts";
@@ -73,33 +76,33 @@ export function redactStringNative({
   skipSecretRuleIds?: readonly string[];
   shouldTreatAsIdentifier?: boolean;
 }): { text: string; redactedCount: number } {
-  let result = text;
-  let redactedCount = 0;
-
-  if (policy.secrets.enabled) {
-    const secrets = redactSecretsInText({
-      text: result,
-      customPatterns: compiledSecretPatterns,
-      skipRuleIds: skipSecretRuleIds,
-    });
-    result = secrets.text;
-    redactedCount += secrets.redactedCount;
-  }
-
+  const secretOptions = policy.secrets.enabled
+    ? { customPatterns: compiledSecretPatterns, skipRuleIds: skipSecretRuleIds }
+    : null;
   const piiEntities = nativePiiEntitiesForPolicy(policy);
-  if (piiEntities !== null && (piiEntities === "all" || piiEntities.length > 0)) {
-    const pii = redactEssentialPiiInText({
-      text: result,
-      entities: piiEntities === "all" ? undefined : piiEntities,
-      exceptPatterns: compiledPiiExceptions,
-      isAttributeValue,
-      shouldTreatAsIdentifier,
-    });
-    result = pii.text;
-    redactedCount += pii.redactedCount;
+  const piiOptions =
+    piiEntities === "all" || piiEntities?.length
+      ? {
+          entities: piiEntities === "all" ? undefined : piiEntities,
+          exceptPatterns: compiledPiiExceptions,
+          isAttributeValue,
+          shouldTreatAsIdentifier,
+        }
+      : null;
+
+  if (typeof text === "string" && mayHoldJson(text)) {
+    const scan = new TextScan(text);
+    let redactedCount = secretOptions ? scan.replace(secretRules(secretOptions)) : 0;
+    if (piiOptions) redactedCount += maskEssentialPii({ scan, ...piiOptions });
+    return { text: scan.redacted(), redactedCount };
   }
 
-  return { text: result, redactedCount };
+  const secrets = secretOptions
+    ? redactSecretsInText({ text, ...secretOptions })
+    : { text, redactedCount: 0 };
+  if (!piiOptions) return secrets;
+  const pii = redactEssentialPiiInText({ text: secrets.text, ...piiOptions });
+  return { text: pii.text, redactedCount: secrets.redactedCount + pii.redactedCount };
 }
 
 /**

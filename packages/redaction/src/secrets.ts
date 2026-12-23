@@ -5,8 +5,8 @@ import {
   mayHoldJson,
   mergeRanges,
   type ReplaceRule,
-  replaceInText,
   sourceRange,
+  TextScan,
 } from "./jsonEscapes.ts";
 import { SECRET_MARKER } from "./markers.ts";
 
@@ -939,24 +939,31 @@ const PEM_BEGIN = "-----BEGIN";
 const PEM_END = "-----END";
 
 /**
- * Redacts secrets from one string: built-in rules, then any custom patterns.
- * `skipRuleIds` reaches only the built-ins — a custom pattern is the
- * customer's own decision and always runs. See {@link SHAPE_ONLY_SECRET_RULE_IDS}.
+ * Redacts secrets from one string: built-in rules, any custom patterns, then `laterRules`, a
+ * caller's own. `skipRuleIds` reaches only the built-ins: a custom pattern is the customer's own
+ * decision and always runs. See {@link SHAPE_ONLY_SECRET_RULE_IDS}.
  */
 export function redactSecretsInText({
   text,
   customPatterns = [],
   skipRuleIds,
+  laterRules = [],
 }: {
   text: string;
   customPatterns?: readonly RegExp[];
   skipRuleIds?: readonly string[];
+  laterRules?: readonly ReplaceRule[];
 }): SecretsRedactionResult {
   if (typeof text !== "string" || text.length === 0) {
     return { text, redactedCount: 0 };
   }
+  if (mayHoldJson(text) || laterRules.length > 0) {
+    const scan = new TextScan(text);
+    const rules = secretRules({ customPatterns, skipRuleIds });
+    const redactedCount = scan.replace([...rules, ...laterRules]);
+    return { text: scan.redacted(), redactedCount };
+  }
   const skipped = toSkipSet(skipRuleIds);
-  if (mayHoldJson(text)) return redactJsonText(text, customPatterns, skipped);
   if (text.length > MAX_SCAN_LENGTH) {
     let total = 0;
     const pieces = sliceForScan(text).map((slice) => {
@@ -979,12 +986,15 @@ function toSkipSet(skipRuleIds: readonly string[] | undefined): ReadonlySet<stri
   return new Set(skipRuleIds);
 }
 
-/** The same rules over text that may hold JSON, matched on what its escapes stand for. */
-function redactJsonText(
-  text: string,
-  customPatterns: readonly RegExp[],
-  skipped: ReadonlySet<string> | null,
-): SecretsRedactionResult {
+/** The rules of `redactSecretsInText` for a `TextScan`, which reads what JSON escapes stand for. */
+export function secretRules({
+  customPatterns = [],
+  skipRuleIds,
+}: {
+  customPatterns?: readonly RegExp[];
+  skipRuleIds?: readonly string[];
+}): ReplaceRule[] {
+  const skipped = toSkipSet(skipRuleIds);
   const builtIn = VALUE_RULES.filter((rule) => !skipped?.has(rule.id)).map((rule): ReplaceRule => ({
     regex: rule.regex,
     replacementOf: (groups) => replacementFor(rule, groups),
@@ -996,7 +1006,7 @@ function redactJsonText(
     replacementOf: customReplacementFor,
     windowsOf: scanWindows,
   }));
-  return replaceInText({ text, rules: [...builtIn, ...custom] });
+  return [...builtIn, ...custom];
 }
 
 /** The slices of `sliceForScan` as ranges. */

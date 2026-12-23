@@ -307,6 +307,31 @@ describe("maskNationalIdsInText", () => {
     });
   });
 
+  /** @scenario "A national ID that only the text as sent shows is found" */
+  it("masks an ID that a decoded slash joins to another number", () => {
+    const sent = String.raw`{"c":"id\/2827\/69631780Q"}`;
+
+    expect(maskNationalIdsInText(sent)).toBe(String.raw`{"c":"id\/2827\/[ES_NIF]"}`);
+  });
+
+  /** @scenario "A national ID that only the text as sent shows is found" */
+  it("reports an ID that a decoded slash joins to another number", () => {
+    const text = String.raw`{"c":"id\/2827\/69631780Q"}`;
+    const start = text.indexOf("69631780Q");
+
+    const merged = withNationalIdFindings({
+      text,
+      entities: ["es_nif"],
+      findings: [],
+      anonymized: text,
+    });
+
+    expect(merged).toEqual({
+      findings: [{ entity_type: "ES_NIF", score: 1, start, end: start + 9 }],
+      anonymized: String.raw`{"c":"id\/2827\/<ES_NIF>"}`,
+    });
+  });
+
   it("masks a CPF that stands past the native engine's scan limit", () => {
     const text = `${"a".repeat(250_001)} CPF 123.456.789-09`;
 

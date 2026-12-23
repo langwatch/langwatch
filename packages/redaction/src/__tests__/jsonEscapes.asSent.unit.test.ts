@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { redactStringNative } from "../contentRedaction.ts";
 import { findEssentialPii, redactEssentialPiiInText } from "../essentialPii.ts";
 import { detectSecretsInText, redactSecretsInText } from "../secrets.ts";
 import { redactReportText } from "../sessionReport.ts";
@@ -37,7 +38,10 @@ function generator(seed: number) {
       () => ["", `ada.${chars(5, "abcdefgh")}@example.com`],
       () => ["", `+31 6 ${chars(8, DIGITS)}`],
       () => ["", `(415) 555-${chars(4, DIGITS)}`],
-      () => ["", pick(["4111111111111111", "5500005555555559"])],
+      () => [
+        pick(["", "card ", "card_number=", "card_token: "]),
+        pick(["4111111111111111", "5500005555555559", "4111 1111 1111 1111"]),
+      ],
       () => ["", `8.8.${below(255)}.${below(255)}`],
       () => ["", pick(["DE89370400440532013000", "536-22-1234", "529.982.247-25"])],
     ] as (() => [string, string])[])();
@@ -84,9 +88,19 @@ function isCovered({ text, wanted, spans }: { text: string; wanted: Span; spans:
   return from >= wanted.end;
 }
 
-const occurrences = (text: string, value: string) => text.split(value).length - 1;
+const occurrences = (text: string, part: string) => text.split(part).length - 1;
+
+/** Every five characters in a row of a value, so one that is left in part counts as left. */
+const partsOf = (value: string) =>
+  Array.from({ length: Math.max(1, value.length - 4) }, (_, i) => value.slice(i, i + 5));
+
+const POLICY = {
+  pii: { level: "essential", entities: [], exceptPatterns: [] },
+  secrets: { enabled: true, customPatterns: [] },
+} as const;
 
 const PASSES: [string, (text: string) => string][] = [
+  ["a trace at ingest", (text) => redactStringNative({ text, policy: POLICY }).text],
   ["credentials", (text) => redactSecretsInText({ text }).text],
   [
     "custom patterns",
@@ -109,7 +123,9 @@ describe("redaction of generated texts", () => {
   it.each(PASSES)("leaves no value that a scan as sent masks: %s", (_name, redact) => {
     const kept = samples.filter(({ text, values }) => {
       const [before, after] = [redact(asSent(text)), redact(text)];
-      return values.some((value) => occurrences(after, value) > occurrences(before, value));
+      return values
+        .flatMap(partsOf)
+        .some((part) => occurrences(after, part) > occurrences(before, part));
     });
 
     expect(kept.map(({ text }) => text)).toEqual([]);

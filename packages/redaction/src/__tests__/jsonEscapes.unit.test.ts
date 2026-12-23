@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { redactStringNative } from "../contentRedaction.ts";
 import { findEssentialPii, redactEssentialPiiInText } from "../essentialPii.ts";
 import { ESSENTIAL_PII_ENTITIES, NATIONAL_ID_PII_ENTITIES } from "../piiEntities.ts";
 import { BUILTIN_SECRET_RULES, detectSecretsInText, redactSecretsInText } from "../secrets.ts";
@@ -475,7 +476,7 @@ describe("redaction of JSON text", () => {
       }
     });
 
-    /** @scenario "A value that decoding would hide is still redacted" */
+    /** @scenario "Card numbers in a numbered list are redacted at ingest" */
     it("redacts the cards in a numbered list", () => {
       const cards = ["4111111111111111", "5500005555555559"];
       const sent = JSON.stringify([
@@ -484,6 +485,28 @@ describe("redaction of JSON text", () => {
 
       expect(findEssentialPii({ text: sent })).toHaveLength(2);
       for (const card of cards) expect(pii(sent)).not.toContain(card);
+    });
+
+    /** @scenario "A credential found by decoding does not hide a card number" */
+    it("redacts a whole card that a credential match covers in part", () => {
+      const card = "4111 1111 1111 1111";
+      const content = `Payment credentials:\ncard_number=${card}`;
+      const plain = JSON.stringify([{ role: "user", content }]);
+      const policy = {
+        pii: { level: "essential", entities: [], exceptPatterns: [] },
+        secrets: { enabled: true, customPatterns: [] },
+      } as const;
+
+      for (const sent of [plain, JSON.stringify({ arguments: plain })]) {
+        for (const { text: redacted } of [
+          redactStringNative({ text: sent, policy }),
+          redactReportText({ text: sent }),
+        ]) {
+          expect(redacted).not.toContain("1111");
+          expect(redacted).toContain("Payment credentials:");
+          expect(() => JSON.parse(redacted)).not.toThrow();
+        }
+      }
     });
 
     /** @scenario "A value that decoding would hide is still redacted" */

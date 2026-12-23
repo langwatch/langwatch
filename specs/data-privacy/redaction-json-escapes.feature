@@ -10,8 +10,9 @@ Feature: Redacting values that follow an escape in JSON text
   # backslash and broke the JSON. They now match on the decoded text, and each
   # edit covers whole escapes of the text as sent.
   #
-  # Bindings: packages/redaction/src/__tests__/jsonEscapes.unit.test.ts and
-  # packages/redaction/src/__tests__/jsonEscapes.asSent.unit.test.ts
+  # Bindings: packages/redaction/src/__tests__/jsonEscapes.unit.test.ts,
+  # packages/redaction/src/__tests__/jsonEscapes.asSent.unit.test.ts and
+  # modules/data-privacy/process/src/rules/__tests__/pii-national-id-findings.rules.unit.test.ts
 
   @unit
   Scenario: Every kind of personal data is redacted after any JSON escape
@@ -46,8 +47,20 @@ Feature: Redacting values that follow an escape in JSON text
     When a trace is ingested, or a session report written, whose text is JSON
       with a phone number before an escaped line break and a date
     Then the phone number is redacted
-    And so are a password named on the line after "credentials:"
-    And the card numbers of a numbered list
+    And so is a password named on the line after "credentials:"
+
+  @unit
+  Scenario: Card numbers in a numbered list are redacted at ingest
+    When a trace is ingested whose text is JSON with a card number on each line
+      of a numbered list
+    Then every card number is redacted
+
+  @unit
+  Scenario: A credential found by decoding does not hide a card number
+    When a trace is ingested, or a session report written, whose text is JSON
+      with "card_number=" and a card number on the line after "credentials:"
+    Then no part of the card number is left
+    And the stored text is still valid JSON
 
   @unit
   Scenario: Values in JSON nested inside a JSON string are redacted
@@ -107,6 +120,12 @@ Feature: Redacting values that follow an escape in JSON text
     When its trace holds JSON text with a national ID after an escaped line break
     Then the national ID is masked
     And the stored text is still valid JSON
+
+  @unit
+  Scenario: A national ID that only the text as sent shows is found
+    When JSON text holds a national ID that a decoded slash joins to another number
+    Then an evaluator reports the national ID
+    And it is masked when the privacy policy is unreadable
 
   # Strict sends text to an analysis service that answers with masked text. The
   # service reads "\u003c" as letters too, so the text is sent with such

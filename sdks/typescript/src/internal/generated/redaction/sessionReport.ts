@@ -3,9 +3,9 @@
  * Loopback/private IPs are kept (harmless); IPv6 isn't scanned. Mirrored
  * byte-for-byte into the `langwatch` CLI and drift-tested — change both.
  */
-import { type ReplaceRule, replaceInText } from "./jsonEscapes.ts";
+import { type ReplaceRule, TextScan } from "./jsonEscapes.ts";
 import { formatPiiMarker, SECRET_MARKER } from "./markers.ts";
-import { isSensitiveAttributeKey, redactSecretsInText } from "./secrets.ts";
+import { isSensitiveAttributeKey, secretRules } from "./secrets.ts";
 
 const EMAIL_MARKER = formatPiiMarker("EMAIL_ADDRESS");
 const PHONE_MARKER = formatPiiMarker("PHONE_NUMBER");
@@ -102,9 +102,8 @@ function isPrivateOrLocalIp(ip: string): boolean {
 }
 
 /**
- * `redactSecretsInText` passes long inputs through untouched (protects the
- * hot path), so here text is sliced and redacted instead. Slices prefer
- * newlines to keep PEM blocks intact; a hard-boundary miss is the accepted trade-off.
+ * Long text is redacted in slices. They prefer newlines to keep PEM blocks intact; a
+ * hard-boundary miss is the accepted trade-off.
  */
 const SLICE_TARGET = 200_000;
 
@@ -150,6 +149,8 @@ const PII_RULES = PII_PATTERNS.map(({ regex, marker, accept }): ReplaceRule => (
   replacementOf: ([match = ""]) => (accept && !accept(match) ? null : marker),
 }));
 
+const SECRET_RULES = secretRules({});
+
 function scrubEnvLiterals(text: string, envValues: readonly string[]): SessionRedactionResult {
   let result = text;
   let redactedCount = 0;
@@ -181,11 +182,9 @@ export function redactReportText({
   let redactedCount = envPass.redactedCount;
 
   const pieces = sliceLongText(envPass.text).map((slice) => {
-    const secrets = redactSecretsInText({ text: slice });
-    redactedCount += secrets.redactedCount;
-    const pii = replaceInText({ rules: PII_RULES, text: secrets.text });
-    redactedCount += pii.redactedCount;
-    return pii.text;
+    const scan = new TextScan(slice);
+    redactedCount += scan.replace(SECRET_RULES) + scan.replace(PII_RULES);
+    return scan.redacted();
   });
 
   return { text: pieces.join(""), redactedCount };

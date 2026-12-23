@@ -5,12 +5,11 @@ import { findPhoneNumbersInText as findPhoneNumbersInTextStrict } from "libphone
 import { isBitcoinAddress } from "./bitcoinAddress.ts";
 import { isIdentifierShapedValue, MAX_IDENTIFIER_LENGTH } from "./identifierHoldout.ts";
 import {
-  applyEdits,
-  allReadings,
   beyondDecoded,
   type JsonReading,
   mergeRanges,
   sourceRange,
+  TextScan,
 } from "./jsonEscapes.ts";
 import { formatPiiMarker } from "./markers.ts";
 import { NATIONAL_ID_SCAN_ENTITIES } from "./nationalIdFormats.ts";
@@ -993,12 +992,12 @@ function collectCandidateSpans({
  * found in one reading holds for the others, so excepted text is kept in all of them.
  */
 function spansAsSent({
-  text,
+  scan,
   allowed,
   exceptPatterns,
   isIdentifierShaped,
 }: {
-  text: string;
+  scan: TextScan;
   allowed: ReadonlySet<string> | null;
   exceptPatterns: readonly RegExp[] | undefined;
   isIdentifierShaped: boolean;
@@ -1015,12 +1014,12 @@ function spansAsSent({
       isIdentifierShaped,
     });
     excepted.push(...protectedRanges.map((range) => sourceRange(reading, range)));
-    if (reading.boundaries) {
-      return beyondDecoded({ asWritten: reading, matches: kept, found: [...spans, ...excepted] });
-    }
     return kept.map((span) => ({ ...span, ...sourceRange(reading, span) }));
   };
-  for (const reading of allReadings(text)) spans.push(...spansIn(reading));
+  for (const reading of scan.decoded) spans.push(...spansIn(reading));
+  const matches = scan.written.flatMap(spansIn);
+  const found = [...scan.edits, ...spans, ...excepted];
+  spans.push(...beyondDecoded({ asWritten: scan.asWritten, matches, found }));
   return mergeRanges(spans).flatMap((span) =>
     subtractProtectedRanges(span, excepted).map((part) => ({ ...part, entity: span.entity })),
   );
@@ -1082,7 +1081,7 @@ export function findEssentialPii({
 }): EssentialPiiFinding[] {
   if (typeof text !== "string" || text.length === 0 || text.length > MAX_SCAN_LENGTH) return [];
   return spansAsSent({
-    text,
+    scan: new TextScan(text),
     allowed: entities ? new Set(entities) : null,
     exceptPatterns: undefined,
     isIdentifierShaped: false,
@@ -1110,18 +1109,36 @@ export function redactEssentialPiiInText({
   if (typeof text !== "string" || text.length === 0 || text.length > MAX_SCAN_LENGTH) {
     return { text, redactedCount: 0 };
   }
+  const scan = new TextScan(text);
+  const options = { entities, exceptPatterns, isAttributeValue, shouldTreatAsIdentifier };
+  const redactedCount = maskEssentialPii({ scan, ...options });
+  return { text: scan.redacted(), redactedCount };
+}
 
+/** `redactEssentialPiiInText` as the last pass of a scan; how many values it added. */
+export function maskEssentialPii({
+  scan,
+  entities,
+  exceptPatterns,
+  isAttributeValue = false,
+  shouldTreatAsIdentifier = false,
+}: {
+  scan: TextScan;
+  entities?: readonly string[];
+  exceptPatterns?: readonly RegExp[];
+  isAttributeValue?: boolean;
+  shouldTreatAsIdentifier?: boolean;
+}): number {
+  const { view } = scan;
+  if (view.length > MAX_SCAN_LENGTH) return 0;
   const spans = spansAsSent({
-    text,
+    scan,
     allowed: entities ? new Set(entities) : null,
     exceptPatterns,
     isIdentifierShaped:
-      isAttributeValue && (shouldTreatAsIdentifier || isIdentifierShapedValue(text)),
+      isAttributeValue && (shouldTreatAsIdentifier || isIdentifierShapedValue(view)),
   });
-  const edits = spans.map(({ start, end, entity }) => ({
-    start,
-    end,
-    marker: formatPiiMarker(entity),
-  }));
-  return { text: applyEdits({ text, edits }), redactedCount: edits.length };
+  return scan.mask(
+    spans.map(({ start, end, entity }) => ({ start, end, marker: formatPiiMarker(entity) })),
+  );
 }
