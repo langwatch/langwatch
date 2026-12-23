@@ -144,6 +144,74 @@ describe("resultOf", () => {
       expect(resultOf({ metric: null, totals: totals() }).text).toBe("Waiting for traces");
     });
   });
+
+  describe("given runs that were all skipped as nothing to judge", () => {
+    it("says every conversation was skipped and why, instead of waiting for traces", () => {
+      const result = resultOf({
+        metric: null,
+        totals: totals({ skipped: 12 }),
+        level: "thread",
+        skipReason: "Instant Evals skipped this evaluation: nothing_to_judge",
+      });
+
+      expect(result.text).toBe("All 12 conversations skipped: nothing to judge");
+      expect(result.waiting).toBe(false);
+    });
+  });
+
+  describe("given runs that were all skipped for a reason stored as a sentence", () => {
+    /** @scenario "A skip for a missing field names the field" */
+    it("names the field the traces miss", () => {
+      const result = resultOf({
+        metric: null,
+        totals: totals({ skipped: 8 }),
+        skipReason: "This trace has no expected output, so the evaluator skipped it",
+      });
+
+      expect(result.text).toBe("All 8 traces skipped: no expected output");
+    });
+
+    /** @scenario "A skip reason stored as a sentence reads as stored" */
+    it("reads any other sentence as stored, without its full stop", () => {
+      const result = resultOf({
+        metric: null,
+        totals: totals({ skipped: 3 }),
+        skipReason: "The trace had no output to judge.",
+      });
+
+      expect(result.text).toBe("All 3 traces skipped: The trace had no output to judge");
+    });
+  });
+
+  describe("given runs that were all skipped for a code with no plain words", () => {
+    /** @scenario "A skip code the list does not know reads as skipped without a reason" */
+    it("says they were skipped without showing the code", () => {
+      const result = resultOf({
+        metric: null,
+        totals: totals({ skipped: 3 }),
+        skipReason: "Instant Evals skipped this evaluation: some_new_code",
+      });
+
+      expect(result.text).toBe("All 3 traces skipped");
+    });
+
+    it("never reads an inherited object key as a reason", () => {
+      for (const code of ["constructor", "__proto__", "tostring"]) {
+        const result = resultOf({
+          metric: null,
+          totals: totals({ skipped: 3 }),
+          skipReason: `Instant Evals skipped this evaluation: ${code}`,
+        });
+        expect(result.text).toBe("All 3 traces skipped");
+      }
+    });
+
+    it("reads one skip without 'All'", () => {
+      expect(resultOf({ metric: null, totals: totals({ skipped: 1 }) }).text).toBe(
+        "1 trace skipped",
+      );
+    });
+  });
 });
 
 describe("costWordsOf", () => {

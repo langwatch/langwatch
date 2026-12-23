@@ -845,6 +845,30 @@ describe("given a new online evaluation", () => {
     );
   });
 
+  /** @scenario "The judge editor never shows a saved model it does not offer by its raw id" */
+  it("keeps a saved model that is no longer offered selectable when nothing else is offered", () => {
+    store.decision = { kind: "ready", own: [], hosted: false };
+    store.saved = {
+      kind: "found",
+      monitor: savedMonitor({
+        evaluator: {
+          ...SAVED_JUDGE,
+          config: {
+            evaluatorType: "langevals/llm_boolean",
+            settings: { model: "typesafe/decisions:jev-1.14.0", prompt: "Is {{output}} polite?" },
+          },
+        },
+      }),
+    };
+    renderEdit();
+
+    expect(screen.queryByTestId("no-decision-models")).not.toBeInTheDocument();
+    const engine = within(screen.getByTestId("how-to-judge"));
+    const picker = engine.getByRole("combobox", { name: "Model" });
+    expect(picker).toHaveTextContent("Model no longer offered");
+    expect(picker).not.toHaveTextContent("jev-1.14.0");
+  });
+
   /** @scenario "The decision models that fail to load can be retried" */
   it("says it couldn't load the decision models and offers Retry", async () => {
     store.decision = { kind: "fail" };

@@ -30,7 +30,7 @@ import {
   usePiiModelUnavailability,
   usePiiRedaction,
 } from "../../behavior/use-pii-redaction.ts";
-import { decisionModelRowsOf } from "../../model/decision-models.ts";
+import { decisionModelRowsOf, decisionModelsListedOf } from "../../model/decision-models.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { withQueryColumnFor } from "../../model/online-evaluation-deterministic.ts";
 import {
@@ -85,6 +85,10 @@ function DecisionModelField({
 }) {
   const models = useDecisionModels({ projectId, enabled: true });
   const errorId = useId();
+  const listed =
+    models.status === "ready"
+      ? decisionModelsListedOf({ models: models.models, saved: judge.decisionModel })
+      : [];
   return (
     <RowField label="Model" invalid={!!error}>
       {models.status === "loading" && <Skeleton height="32px" width="260px" />}
@@ -99,17 +103,17 @@ function DecisionModelField({
           </Button>
         </Alert.Root>
       )}
-      {models.status === "ready" && models.models.length === 0 && (
+      {models.status === "ready" && listed.length === 0 && (
         <Text textStyle="sm" color="fg.muted" data-testid="no-decision-models">
           This project has no decision model yet. Set one up in Model providers.
         </Text>
       )}
-      {models.status === "ready" && models.models.length > 0 && (
+      {models.status === "ready" && listed.length > 0 && (
         <HStack gap={2} flexWrap="wrap">
           <Box flex="1 1 240px" minWidth="200px" maxWidth="320px">
             <ProviderModelSelector
               model={judge.decisionModel}
-              query={{ data: decisionModelRowsOf(models.models), isLoading: false }}
+              query={{ data: decisionModelRowsOf(listed), isLoading: false }}
               onChange={(decisionModel) => onChange({ ...judge, decisionModel })}
               size="sm"
               placeholder="Pick a decision model"
