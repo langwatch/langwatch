@@ -1,4 +1,8 @@
-import type { LLMModelEntry, LLMModelPricing } from "@langwatch/model-provider-contract";
+import {
+  MODEL_PINS,
+  type LLMModelEntry,
+  type LLMModelPricing,
+} from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
 import { findUnpricedModels } from "../catalog-price-audit.rules.ts";
@@ -418,6 +422,60 @@ describe("settleCatalog, the written file", () => {
   });
 });
 
+describe("settleCatalog, the models `latest` is pinned to", () => {
+  const pins = Object.values(MODEL_PINS).flatMap(({ main, fast }) => [main, fast]);
+  const pinned = catalogOf(...pins.map((id) => model(id)));
+
+  /** @scenario "The report names a pinned model that is missing or behind a newer one" */
+  it("names a missing pin and a pin behind a newer model, and writes the same catalog", () => {
+    const missing = MODEL_PINS.gemini!.main;
+    const behind = MODEL_PINS.anthropic!.main;
+    const newer = "anthropic/claude-opus-99";
+    const { [missing]: _missing, ...previous } = pinned;
+    const generated = { ...previous, [newer]: model(newer) };
+    const { models, update } = settleCatalog({ previous, generated, overlay: {} });
+
+    expect(models).toEqual(generated);
+    expect(update.outdatedPins).toEqual([
+      { provider: "anthropic", variant: "main", pinned: behind, status: "behind", newest: newer },
+      { provider: "gemini", variant: "main", pinned: missing, status: "missing" },
+    ]);
+  });
+
+  /** @scenario "A newer model that is left out does not make a pin outdated" */
+  it("compares with the settled catalog, not with what the source lists", () => {
+    const newer = "openai/gpt-99-terra";
+    const { update } = settleCatalog({
+      previous: pinned,
+      generated: { ...pinned, [newer]: model(newer, UNPRICED) },
+      overlay: {},
+    });
+
+    expect(update.leftOut.map(({ modelId }) => modelId)).toEqual([newer]);
+    expect(update.outdatedPins).toEqual([]);
+  });
+
+  it("finds a pin that only the overlay has", () => {
+    const id = MODEL_PINS.openai!.main;
+    const { [id]: entry, ...previous } = pinned;
+    const { update } = settleCatalog({
+      previous,
+      generated: previous,
+      overlay: { [id]: entry! },
+    });
+
+    expect(update.outdatedPins).toEqual([]);
+  });
+
+  /** @scenario "The report has no pin section when every pin is up to date" */
+  it("reports nothing about pins when each one is the newest of its tier", () => {
+    const { update } = settleCatalog({ previous: pinned, generated: pinned, overlay: {} });
+
+    expect(update.outdatedPins).toEqual([]);
+    expect(renderCatalogUpdateMarkdown(update)).not.toMatch(/pin/i);
+  });
+});
+
 describe("renderCatalogUpdateMarkdown", () => {
   const empty: CatalogUpdate = {
     added: [],
@@ -427,6 +485,7 @@ describe("renderCatalogUpdateMarkdown", () => {
     kept: [],
     held: [],
     moved: [],
+    outdatedPins: [],
   };
 
   /** @scenario "The report lists each kind of change once" */
@@ -470,6 +529,7 @@ describe("renderCatalogUpdateMarkdown", () => {
       moved: [
         { modelId: "z-ai/glm-5", field: "outputCostPerToken", previous: 5e-7, upstream: 1.84e-7 },
       ],
+      outdatedPins: [],
     });
 
     expect(markdown).toBe(`## Catalog update
@@ -516,6 +576,35 @@ If the vendor's price page confirms a move, set the new price in \`model-catalog
 
   it("leaves out the sections with nothing in them", () => {
     expect(renderCatalogUpdateMarkdown(empty)).not.toContain("###");
+  });
+
+  /** @scenario "The report names a pinned model that is missing or behind a newer one" */
+  it("lists each outdated pin and says a person must move it", () => {
+    const markdown = renderCatalogUpdateMarkdown({
+      ...empty,
+      outdatedPins: [
+        {
+          provider: "anthropic",
+          variant: "main",
+          pinned: "anthropic/claude-opus-5-5",
+          status: "behind",
+          newest: "anthropic/claude-opus-5-6",
+        },
+        {
+          provider: "gemini",
+          variant: "fast",
+          pinned: "gemini/gemini-3.5-flash-lite",
+          status: "missing",
+        },
+      ],
+    });
+
+    expect(markdown).toContain(`### Outdated pins: a person must move these (2)
+
+The sync never moves a pin. Some wait on purpose: read the comment on \`MODEL_PINS\` in \`model-tiers.ts\` before you change one there.
+
+- \`anthropic/claude-opus-5-5\` (anthropic main): \`anthropic/claude-opus-5-6\` is newer
+- \`gemini/gemini-3.5-flash-lite\` (gemini fast): missing from the catalog`);
   });
 
   /** @scenario "A very long list in the report is cut" */

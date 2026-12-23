@@ -177,6 +177,27 @@ Feature: The model catalogue keeps the prices traces depend on
       When the blocking findings are worked out
       Then the model is a blocking finding
 
+  Rule: The report names an outdated `latest` pin and a person moves it
+
+    @unit
+    Scenario: The report names a pinned model that is missing or behind a newer one
+      Given a run whose settled catalogue lacks one pinned model and has a newer model than another
+      When the sync settles the catalogue and writes the report
+      Then the report names both pins, the newer model, and that a person must move them
+      And the pins do not change what is written to the catalogue
+
+    @unit
+    Scenario: A newer model that is left out does not make a pin outdated
+      Given a source lists a newer model than a pinned one, without a usable price
+      When the sync settles the catalogue
+      Then the report does not name that pin as outdated
+
+    @unit
+    Scenario: The report has no pin section when every pin is up to date
+      Given a run whose settled catalogue has every pinned model and none newer
+      When the report is written
+      Then it has no section about pins
+
   Rule: The report reads well in a pull request
 
     @unit

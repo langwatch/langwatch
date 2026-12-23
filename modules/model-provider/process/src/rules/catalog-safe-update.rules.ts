@@ -1,8 +1,10 @@
 import {
   findMatchingModelCost,
+  findOutdatedModelPins,
   catalogCostRatesOf,
   type LLMModelEntry,
   type LLMModelPricing,
+  type OutdatedModelPin,
 } from "@langwatch/model-provider-contract";
 
 import { findUnpricedModels, pricedUnits } from "./catalog-price-audit.rules.ts";
@@ -48,6 +50,8 @@ export type CatalogUpdate = {
   held: PriceChange[];
   /** Big moves taken. */
   moved: PriceChange[];
+  /** Pinned `latest` models that are gone or behind a newer one; only a person moves a pin. */
+  outdatedPins: OutdatedModelPin[];
 };
 
 type PriceChanges = Pick<CatalogUpdate, "kept" | "held" | "moved">;
@@ -85,7 +89,8 @@ export function settleCatalog({
   for (const id of added) models[id] = generated[id]!;
   const hasPrice = (entry: LLMModelEntry | undefined) => pricedUnits(entry?.pricing).length > 0;
 
-  const rates = catalogCostRatesOf({ ...models, ...overlay });
+  const merged = { ...models, ...overlay };
+  const rates = catalogCostRatesOf(merged);
   return {
     models,
     update: {
@@ -101,6 +106,7 @@ export function settleCatalog({
         (id) => !hasPrice(previous[id]) && hasPrice(models[id]),
       ),
       ...changes,
+      outdatedPins: findOutdatedModelPins({ models: merged }),
     },
   };
 }
@@ -278,6 +284,15 @@ export function renderCatalogUpdateMarkdown(update: CatalogUpdate): string {
       title: "Held at the old price: more than doubled or halved",
       note: "If the vendor's price page confirms a move, set the new price in `model-catalog.json`.",
       rows: held,
+    }),
+    ...section({
+      title: "Outdated pins: a person must move these",
+      note: "The sync never moves a pin. Some wait on purpose: read the comment on `MODEL_PINS` in `model-tiers.ts` before you change one there.",
+      rows: update.outdatedPins.map((pin) => {
+        const state =
+          pin.status === "behind" ? `\`${pin.newest}\` is newer` : "missing from the catalog";
+        return `\`${pin.pinned}\` (${pin.provider} ${pin.variant}): ${state}`;
+      }),
     }),
     ...section({ title: "Big moves that went through", rows: moved }),
     ...section({
