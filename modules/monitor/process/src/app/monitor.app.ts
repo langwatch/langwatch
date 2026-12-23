@@ -181,6 +181,7 @@ export class MonitorModule implements MonitorApi {
       users: dependencies.users,
       mail: dependencies.notifications,
       renderer: ReactEmailMailRenderer.create(),
+      hasQueryPage: (projectId) => this.#queries.isEnabled(projectId),
       ...(publicBaseUrl === undefined
         ? {}
         : {

@@ -41,8 +41,15 @@ const evaluatorWireSchemaDefinition = z.object({
   failOn: z
     .array(z.string())
     .nullable()
+    .optional()
     .describe(
       "The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.",
+    ),
+  decisionAsks: decisionAsksSchema
+    .nullable()
+    .optional()
+    .describe(
+      "The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved.",
     ),
   version: z
     .number()

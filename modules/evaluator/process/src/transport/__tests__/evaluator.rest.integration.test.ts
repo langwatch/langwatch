@@ -653,6 +653,26 @@ describe("the evaluators REST family", () => {
       expect(saved).not.toHaveProperty("engine");
       expect(none.failOn).toBeNull();
     });
+
+    /** @scenario "The REST read shows a decision model's extra questions and reason codes" */
+    it("answers the saved questions as decisionAsks, and null where there are none", async () => {
+      const read = async (row: typeof enriched) => {
+        const { hono } = buildApi({ findByIdOrSlugWithFields: vi.fn(async () => row) });
+        const response = await request(hono, "/api/evaluators/evaluator_1");
+        return (await response.json()) as { decisionAsks: unknown };
+      };
+      const engine = {
+        kind: "decision" as const,
+        resultType: "boolean" as const,
+        ...judge.decisionAsks,
+      };
+
+      const saved = await read({ ...enriched, engine } as typeof enriched);
+      const none = await read(enriched);
+
+      expect(saved.decisionAsks).toEqual(judge.decisionAsks);
+      expect(none.decisionAsks).toBeNull();
+    });
   });
 
   describe("when a create names a deterministic evaluator", () => {

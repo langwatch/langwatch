@@ -80,9 +80,14 @@ Feature: Evaluator CLI Commands
 
   @unit
   Scenario: Create an LLM judge with its settings and the answers that fail
-    When I run "langwatch evaluator create 'Rude' --type langevals/llm_category --settings '{"prompt":"{{conversation}}"}' --fail-on rude,dismissive"
+    When I run "langwatch evaluator create 'Rude' --type langevals/llm_category --fail-on rude,dismissive" and settings listing the categories polite, rude and dismissive
     Then the evaluator is created with those settings
     And the answers "rude" and "dismissive" count as a fail
+
+  @unit
+  Scenario: Create a judge whose failing category is called none
+    When I run "langwatch evaluator create" with --fail-on none
+    Then the answer "none" counts as a fail
 
   @unit
   Scenario: Create an evaluator that needs no model

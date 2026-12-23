@@ -87,7 +87,7 @@ An online evaluation has three parts: a level, a query that chooses what to judg
      --settings '{"model":"openai/gpt-6-luna","prompt":"Did the agent solve what the user asked for?\n\n{{conversation}}"}' --format json
    ```
 
-3. **Query.** Without `--query` the default one is saved: application traffic only, with simulations and tests left out. Write one when the user wants a narrower set, and keep the origin condition:
+3. **Query.** Without `--query` the default one is saved when the evaluator can read it: application traffic only, with simulations and tests left out. At trace level an evaluator that cannot read it judges every trace, tests included. Write a query when the user wants a narrower set or must leave tests out, and keep the origin condition:
 
    ```sql
    SELECT TraceId, ConversationId, conversation(ConversationId) AS conversation

@@ -43,6 +43,13 @@ Feature: MCP online evaluation tools
     Then only what was sent changes
 
   @unit
+  Scenario: Agent moves an online evaluation to another level
+    When the agent calls platform_update_monitor with another level
+    Then a queried conversation without a saved end rule gets the default one, and a saved one is kept
+    And a saved end rule or schedule the new level does not take is cleared
+    And an endRule or schedule of null clears the saved one
+
+  @unit
   Scenario: Agent checks a query before saving it
     When the agent calls platform_check_monitor_query with a level, a query and an evaluatorId
     Then the answer has the variables, how much matched a day and the cost

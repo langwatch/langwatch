@@ -82,14 +82,13 @@ const builtInEvaluatorBody = (
     });
     process.exit(1);
   }
-  const answers = readFailOn(failOn);
   return {
     name,
     config: {
       evaluatorType: type,
       ...(settings === undefined ? {} : { settings: readSettings(settings) }),
     },
-    ...(answers ? { failOn: answers } : {}),
+    ...(failOn === undefined ? {} : { failOn: readFailOn(failOn) }),
   };
 };
 

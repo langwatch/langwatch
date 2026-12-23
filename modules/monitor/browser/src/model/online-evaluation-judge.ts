@@ -940,7 +940,7 @@ export function estimateEngineOf(judge: JudgeDraft):
         kind: "decision",
         ...(judge.decisionModel ? { model: judge.decisionModel } : {}),
         prompt: judge.prompt,
-        questions: Math.min(5, 1 + judge.questions.length + reasons),
+        questions: Math.min(6, 1 + judge.questions.length + reasons),
       }
     : { kind: "llm_judge", model: judge.llmModel, prompt: judge.prompt };
 }

@@ -282,8 +282,8 @@ const onlineEvaluationEstimateEngineSchemaDefinition = z
     model: z.string().min(1).max(200).optional(),
     /** The judge's prompt, counted into every call. */
     prompt: z.string().max(100_000).optional(),
-    /** Questions a decision model asks in one request, the verdict question included. */
-    questions: z.number().int().min(1).max(5).optional(),
+    /** Questions a decision model asks in one request: the verdict, four extra and the reasons. */
+    questions: z.number().int().min(1).max(6).optional(),
   })
   .strict();
 export interface OnlineEvaluationEstimateEngineSchema extends Named<

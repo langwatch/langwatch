@@ -124,6 +124,19 @@ Feature: Online Evaluation Monitor CLI Commands
     Then only those fields change
 
   @unit
+  Scenario: Moving to conversation level keeps a saved end rule
+    Given a conversation monitor with a saved end rule
+    When I run "langwatch monitor update" with --level conversation and --query
+    Then the saved end rule is left alone
+    And a monitor without one gets the default end rule
+
+  @unit
+  Scenario: Leaving a level clears what only it takes
+    Given a monitor with a saved end rule or schedule
+    When I run "langwatch monitor update" with a --level that takes neither
+    Then the saved end rule and schedule are cleared in the same request
+
+  @unit
   Scenario: Update one part of a schedule or an end rule
     Given a monitor with a saved schedule or end rule
     When I run "langwatch monitor update" with only --timezone or only --quiet-minutes

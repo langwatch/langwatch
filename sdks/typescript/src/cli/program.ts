@@ -5018,7 +5018,7 @@ function registerMonitorCommands(program: Command): void {
     monitorCmd
       .command("create <name>")
       .description(
-        "Create an online evaluation: an evaluator judging live traffic. Without --query it judges application traffic only, leaving simulations and tests out",
+        "Create an online evaluation: an evaluator judging live traffic. Without --query it takes the default one, application traffic only, when the evaluator can read it; else at trace level it judges every trace. The answer says what it judges",
       )
       .option("--check-type <type>", "Evaluator check type; read from the evaluator when left out")
       .option(

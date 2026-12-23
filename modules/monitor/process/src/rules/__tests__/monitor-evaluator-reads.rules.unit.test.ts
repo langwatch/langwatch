@@ -1,3 +1,4 @@
+import { onlineEvaluationEstimateEngineSchema } from "@langwatch/evaluation-contract";
 import { missingMonitorVariablesOf } from "@langwatch/monitor-contract";
 import { describe, expect, it } from "vitest";
 
@@ -88,6 +89,68 @@ describe("monitorEvaluatorReadsOf()", () => {
     ],
   ])("answers the names %s reads and its checkType", (_kind, evaluator, reads) => {
     expect(monitorEvaluatorReadsOf(evaluator)).toEqual(reads);
+  });
+});
+
+describe("monitorEvaluatorReadsOf() on a judge", () => {
+  const judge = (config: Record<string, unknown>, engine?: unknown) =>
+    monitorEvaluatorReadsOf(
+      evaluatorOf({
+        config: { evaluatorType: "langevals/llm_boolean", ...config },
+        ...(engine ? { engine } : {}),
+      }),
+    );
+
+  /** @scenario "A judge whose prompt names no variable reads the trace's content" */
+  it("reads any of the content where the prompt names nothing", () => {
+    const reads = { variables: ["input", "output", "contexts"], needsAll: false };
+
+    expect(judge({ settings: { prompt: "Is it polite?" } })).toMatchObject(reads);
+    expect(
+      judge(
+        { settings: { prompt: "Is it polite?", model: "langwatch/instant-evals" } },
+        { kind: "decision", resultType: "boolean" },
+      ),
+    ).toMatchObject(reads);
+    expect(judge({ settings: { prompt: "{{system_instructions}}" } })).toMatchObject({
+      variables: [],
+      needsAll: true,
+    });
+  });
+
+  /** @scenario "A judge's nested settings replace its older top-level ones" */
+  it("reads the nested settings alone, and the top-level ones without any", () => {
+    const older = { model: "openai/older", prompt: "{{older}}" };
+
+    expect(judge({ ...older, settings: { prompt: "{{input}}" } })).toMatchObject({
+      variables: ["input"],
+      engine: { kind: "llm_judge", prompt: "{{input}}" },
+    });
+    expect(judge({ ...older, settings: { prompt: "{{input}}" } }).engine).not.toHaveProperty(
+      "model",
+    );
+    expect(judge({ ...older, settings: {} })).toMatchObject({ variables: ["older"] });
+  });
+
+  /** @scenario "A decision model is priced for every question it asks" */
+  it("counts the verdict, the extra questions and the reasons", () => {
+    const questions = [1, 2, 3, 4].map((index) => ({
+      id: `question_${index}`,
+      kind: "boolean",
+      instructions: "Did they ask for a refund?",
+    }));
+    const { engine } = judge(
+      { settings: { prompt: "{{input}}", model: "langwatch/instant-evals" } },
+      {
+        kind: "decision",
+        resultType: "boolean",
+        questions,
+        reasons: { options: [{ name: "rude", description: "" }], askWhen: "fail" },
+      },
+    );
+
+    expect(engine).toMatchObject({ kind: "decision", questions: 6 });
+    expect(onlineEvaluationEstimateEngineSchema.safeParse(engine).success).toBe(true);
   });
 });
 

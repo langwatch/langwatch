@@ -14,6 +14,8 @@ import {
   MONITOR_DAILY_CAP_DESCRIPTION,
   MONITOR_EVALUATOR_LABEL_DESCRIPTION,
   MONITOR_QUERY_DESCRIPTION,
+  MONITOR_UPDATE_END_RULE_DESCRIPTION,
+  MONITOR_UPDATE_SCHEDULE_DESCRIPTION,
   monitorEndRuleInputSchema,
   monitorLevelSchema,
   monitorScheduleInputSchema,
@@ -2220,7 +2222,7 @@ function registerMonitorTools(server: McpServer): void {
       "",
       "1. Create or pick the evaluator (platform_create_evaluator, platform_list_evaluators). An LLM judge's prompt reads the query's names as {{name}}: {{input}} and {{output}} at trace level, {{conversation}} at conversation level.",
       "2. Check your query with platform_check_monitor_query.",
-      "3. Create it here. Without query it judges application traffic only, leaving simulations and tests out.",
+      "3. Create it here. Without query it takes the default one, application traffic only, when the evaluator can read it; else at trace level it judges every trace. The answer says what it judges.",
       "4. To be told when it fails, or to follow up on failures, call platform_create_trigger with its id as monitorId.",
     ].join("\n"),
     {
@@ -2269,8 +2271,14 @@ function registerMonitorTools(server: McpServer): void {
         .describe(MONITOR_EVALUATOR_LABEL_DESCRIPTION),
       level: monitorLevelSchema.optional(),
       query: z.string().optional().describe(MONITOR_QUERY_DESCRIPTION),
-      endRule: monitorEndRuleInputSchema.optional(),
-      schedule: monitorScheduleInputSchema.optional(),
+      endRule: monitorEndRuleInputSchema
+        .nullable()
+        .optional()
+        .describe(MONITOR_UPDATE_END_RULE_DESCRIPTION),
+      schedule: monitorScheduleInputSchema
+        .nullable()
+        .optional()
+        .describe(MONITOR_UPDATE_SCHEDULE_DESCRIPTION),
       dailyCapUsd: z
         .number()
         .positive()

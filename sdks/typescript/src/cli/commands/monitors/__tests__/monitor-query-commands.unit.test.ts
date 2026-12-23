@@ -39,6 +39,7 @@ const DEFAULT_QUERIES: Record<string, string> = {
   conversation: "SELECT TraceId, ConversationId FROM conversations WHERE Origin = ''",
   batch: "SELECT TraceId FROM traces WHERE Attributes['langwatch.origin'] = '' /* window */",
 };
+const WEEKLY = { cron: "0 9 * * 1", timezone: "UTC" };
 const OWN_QUERY = "SELECT TraceId, ConversationId FROM conversations WHERE TraceCount > 3";
 
 interface Answer {
@@ -509,6 +510,43 @@ describe("updateMonitorCommand()", () => {
       dailyCapUsd: null,
       evaluatorLabel: null,
     });
+  });
+
+  /** @scenario Moving to conversation level keeps a saved end rule */
+  it("leaves a saved end rule alone", async () => {
+    const endRule = { onEndedAttribute: false, alsoEndsWhen: null, quietMinutes: 5 };
+    const api = platform({
+      "GET /api/v1/monitors/monitor_1": () => ({
+        body: savedMonitor({ level: "thread", query: OWN_QUERY, endRule }),
+      }),
+    });
+
+    await updateMonitorCommand("monitor_1", { level: "conversation", query: OWN_QUERY });
+
+    expect(api.patched()).toEqual({ level: "conversation", query: OWN_QUERY });
+  });
+
+  /** @scenario Leaving a level clears what only it takes */
+  it.each([
+    ["trace", { endRule: DEFAULT_END }, { endRule: null }],
+    ["batch", { endRule: DEFAULT_END }, { endRule: null, schedule: WEEKLY }],
+    ["trace", { schedule: WEEKLY }, { schedule: null }],
+    [
+      "conversation",
+      { schedule: WEEKLY, query: OWN_QUERY },
+      { schedule: null, endRule: DEFAULT_END },
+    ],
+  ])("moves to %s and changes only what the level needs", async (level, saved, changed) => {
+    const api = platform({
+      "GET /api/v1/monitors/monitor_1": () => ({ body: savedMonitor(saved) }),
+    });
+
+    await updateMonitorCommand("monitor_1", {
+      level,
+      ...(level === "batch" ? { schedule: WEEKLY.cron } : {}),
+    });
+
+    expect(api.patched()).toEqual({ level, ...changed });
   });
 
   /** @scenario Update one part of a schedule or an end rule */

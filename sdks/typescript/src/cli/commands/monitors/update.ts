@@ -1,6 +1,7 @@
 import chalk from "chalk";
 
 import { resolveControlPlaneUrl } from "@/cli/utils/governance/resolveEndpoint";
+import type { MonitorEndRule, MonitorQueryFields } from "@/client-sdk/services/monitors";
 import { MonitorsApiService } from "@/client-sdk/services/monitors";
 import { buildRequestHeaders } from "@/internal/api/request-headers";
 import { scopedApiKey } from "@/internal/credentialContext";
@@ -61,6 +62,27 @@ const plainFields = (options: UpdateMonitorFlags): Record<string, unknown> => ({
     : { evaluatorLabel: readEvaluatorLabel(options.evaluatorLabel) }),
 });
 
+/** The end rule and schedule a new level changes on its own: defaulted, or cleared if it has none. */
+const levelFields = ({
+  level,
+  query,
+  saved,
+  defaultEnd,
+}: {
+  level: string | undefined;
+  query: string | undefined;
+  saved: MonitorQueryFields | null;
+  defaultEnd: MonitorEndRule | null | undefined;
+}): Pick<MonitorQueryFields, "endRule" | "schedule"> => {
+  if (level === undefined) return {};
+  const schedule = level !== "batch" && saved?.schedule ? { schedule: null } : {};
+  if (!isConversationLevel(level)) {
+    return { ...schedule, ...(saved?.endRule ? { endRule: null } : {}) };
+  }
+  const needsEnd = Boolean(query ?? saved?.query) && !saved?.endRule && defaultEnd;
+  return { ...schedule, ...(needsEnd ? { endRule: defaultEnd } : {}) };
+};
+
 /** The query fields and evaluator to change, over the saved rules and the level's defaults. */
 const queryFields = async (
   id: string,
@@ -70,22 +92,20 @@ const queryFields = async (
   const { level, query, dailyCapUsd } = read;
   const { evaluatorId } = options;
   const isConversation = isConversationLevel(level);
-  const saved = needsSaved(options) ? await service.get(id) : null;
+  const saved = level !== undefined || needsSaved(options) ? await service.get(id) : null;
   const defaults =
     evaluatorId !== undefined || isConversation
       ? await fetchDefaults(service, { level: level ?? "trace", evaluatorId })
       : null;
-  // A conversation needs an end rule: moving there without one takes the editor's default.
-  const defaultEnd =
-    isConversation && query !== undefined ? (defaults?.endRule ?? undefined) : undefined;
   const checkType = defaults?.evaluator?.checkType;
   return {
     ...(level === undefined ? {} : { level }),
     ...(evaluatorId === undefined ? {} : { evaluatorId }),
     ...(checkType === undefined ? {} : { checkType }),
+    ...levelFields({ level, query, saved, defaultEnd: defaults?.endRule }),
     ...definedFields({
       query,
-      endRule: readEndRule(options, saved?.endRule ?? defaults?.endRule) ?? defaultEnd,
+      endRule: readEndRule(options, saved?.endRule ?? defaults?.endRule),
       schedule: readSchedule(options, saved?.schedule),
       dailyCapUsd,
     }),

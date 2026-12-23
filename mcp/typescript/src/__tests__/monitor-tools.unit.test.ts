@@ -73,6 +73,7 @@ beforeEach(async () => {
     }),
     "POST /api/v1/monitors": (body) =>
       saved({ ...body, ...(body.level === "conversation" ? { level: "thread" } : {}) }),
+    "GET /api/v1/monitors/monitor_1": () => saved({}),
     "PATCH /api/v1/monitors/monitor_1": saved,
     "POST /api/v1/evaluators": (body) => ({ id: "evaluator_1", slug: "e", ...body }),
   };
@@ -251,6 +252,36 @@ describe("platform_update_monitor", () => {
       query: OWN_QUERY,
       endRule: DEFAULT_END,
     });
+  });
+});
+
+describe("platform_update_monitor to another level", () => {
+  const WEEKLY = { cron: "0 9 * * 1", timezone: "UTC" };
+
+  /** @scenario Agent moves an online evaluation to another level */
+  it.each([
+    ["keeps a saved end rule", { endRule: DEFAULT_END }, { level: "conversation" }, {}],
+    ["clears the end rule", { endRule: DEFAULT_END }, { level: "trace" }, { endRule: null }],
+    ["clears the schedule", { schedule: WEEKLY }, { level: "trace" }, { schedule: null }],
+    [
+      "gives a conversation its end rule",
+      { schedule: WEEKLY },
+      { level: "conversation" },
+      { schedule: null, endRule: DEFAULT_END },
+    ],
+    [
+      "sends an explicit null",
+      { endRule: DEFAULT_END },
+      { endRule: null, schedule: null },
+      { endRule: null, schedule: null },
+    ],
+  ])("%s", async (_case, fields, args, changed) => {
+    answers["GET /api/v1/monitors/monitor_1"] = () => saved({ query: OWN_QUERY, ...fields });
+
+    const { isError } = await call("platform_update_monitor", { id: "monitor_1", ...args });
+
+    expect(isError).toBe(false);
+    expect(bodyOf("PATCH /api/v1/monitors/monitor_1")).toEqual({ ...args, ...changed });
   });
 });
 

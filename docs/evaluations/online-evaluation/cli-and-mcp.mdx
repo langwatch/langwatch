@@ -114,9 +114,9 @@ WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}
 
 A batch needs a schedule: `--schedule "0 9 * * 1" --timezone Europe/Amsterdam` runs every Monday at 09:00. `--window-days` sets how far back each batch looks; without it, a batch covers one period of the schedule.
 
-## Application traffic only by default
+## What it judges without a query
 
-`monitor create` and `platform_create_monitor` without a query save the editor's default query for the level. It judges application traffic only: simulations, experiments and other tests are left out. The answer always says what the new online evaluation judges.
+`monitor create` and `platform_create_monitor` without a query save the editor's default query for the level, when the evaluator can read it. That query judges application traffic only: simulations, experiments and other tests are left out. The answer always says what the new online evaluation judges. To be sure tests are left out, send your own query with the origin condition.
 
 A query you write is saved as written. Keep the origin condition from the examples to leave tests out.
 

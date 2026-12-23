@@ -1,4 +1,5 @@
 import {
+  getMonitor,
   updateMonitor,
   type MonitorEndRule,
   type MonitorSchedule,
@@ -21,26 +22,47 @@ export type UpdateMonitorParams = {
   evaluatorLabel?: string | null;
   level?: string;
   query?: string;
-  endRule?: MonitorEndRule;
-  schedule?: MonitorSchedule;
+  endRule?: MonitorEndRule | null;
+  schedule?: MonitorSchedule | null;
   dailyCapUsd?: number | null;
 };
 
+/**
+ * What a new level changes besides itself: the default end rule where a queried conversation has
+ * none saved, and a saved end rule or schedule cleared where the level takes none.
+ */
+async function levelFields(
+  params: UpdateMonitorParams,
+): Promise<{ needsEndRule: boolean; cleared: { endRule?: null; schedule?: null } }> {
+  const { level, endRule, schedule } = params;
+  if (level === undefined) return { needsEndRule: false, cleared: {} };
+  const saved = await getMonitor(params.id);
+  const isConversation = isConversationLevel(level);
+  const isQueried = Boolean(params.query ?? saved.query);
+  return {
+    needsEndRule: isConversation && isQueried && endRule === undefined && !saved.endRule,
+    cleared: {
+      ...(!isConversation && endRule === undefined && saved.endRule ? { endRule: null } : {}),
+      ...(level !== "batch" && schedule === undefined && saved.schedule ? { schedule: null } : {}),
+    },
+  };
+}
+
 /** Handles the platform_update_monitor MCP tool: only what is sent changes. */
 export async function handleUpdateMonitor(params: UpdateMonitorParams): Promise<MonitorToolResult> {
-  const startsEnding =
-    isConversationLevel(params.level) && params.query !== undefined && params.endRule === undefined;
+  const { needsEndRule, cleared } = await levelFields(params);
   const defaults =
-    params.evaluatorId !== undefined || startsEnding
+    params.evaluatorId !== undefined || needsEndRule
       ? await readMonitorDefaults({
           level: params.level ?? "trace",
           evaluatorId: params.evaluatorId,
         })
       : null;
   const checkType = defaults?.evaluator?.checkType;
-  const endRule = startsEnding ? defaults?.endRule : undefined;
+  const endRule = needsEndRule ? defaults?.endRule : undefined;
   const monitor = await updateMonitor({
     ...params,
+    ...cleared,
     ...(checkType ? { checkType } : {}),
     ...(endRule ? { endRule } : {}),
   });

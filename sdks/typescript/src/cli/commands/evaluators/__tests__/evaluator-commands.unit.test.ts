@@ -313,9 +313,13 @@ describe("createEvaluatorCommand()", () => {
     it("sends the settings and the answers that fail", async () => {
       mockCreate.mockResolvedValue(makeEvaluator());
 
+      const settings = {
+        prompt: "{{conversation}}",
+        categories: ["polite", "rude", "dismissive"].map((name) => ({ name, description: "" })),
+      };
       await createEvaluatorCommand("Rude", {
         type: "langevals/llm_category",
-        settings: JSON.stringify({ prompt: "{{conversation}}" }),
+        settings: JSON.stringify(settings),
         failOn: "rude, dismissive",
       });
 
@@ -323,9 +327,22 @@ describe("createEvaluatorCommand()", () => {
         name: "Rude",
         config: {
           evaluatorType: "langevals/llm_category",
-          settings: { prompt: "{{conversation}}" },
+          settings,
         },
         failOn: ["rude", "dismissive"],
+      });
+    });
+
+    /** @scenario Create a judge whose failing category is called none */
+    it("keeps none as a category name", async () => {
+      mockCreate.mockResolvedValue(makeEvaluator());
+
+      await createEvaluatorCommand("Issue", { type: "langevals/llm_category", failOn: "none" });
+
+      expect(mockCreate).toHaveBeenCalledWith({
+        name: "Issue",
+        config: { evaluatorType: "langevals/llm_category" },
+        failOn: ["none"],
       });
     });
 

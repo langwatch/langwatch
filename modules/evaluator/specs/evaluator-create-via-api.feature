@@ -130,6 +130,12 @@ Feature: The public API creates every kind of evaluator the editor can
     And the other evaluator answers failOn null
 
   @integration
+  Scenario: The REST read shows a decision model's extra questions and reason codes
+    When I GET a decision judge saved with extra questions, and an evaluator without them
+    Then the judge answers with those questions as decisionAsks
+    And the other evaluator answers decisionAsks null
+
+  @integration
   Scenario: The REST create makes a deterministic evaluator
     When I POST an evaluator with evaluatorType "langwatch/query" and the column it reads
     Then the application is asked to create it with those settings

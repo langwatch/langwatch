@@ -48,6 +48,12 @@ export const monitorScheduleInputSchema = z
   })
   .describe("When a batch runs. Needed at level batch, refused at the others.");
 
+export const MONITOR_UPDATE_END_RULE_DESCRIPTION =
+  "When a conversation counts as ended; it replaces the saved rule as a whole. Left out keeps the saved one, null clears it. Leaving level conversation clears it.";
+
+export const MONITOR_UPDATE_SCHEDULE_DESCRIPTION =
+  "When a batch runs; it replaces the saved schedule as a whole. Left out keeps the saved one, null clears it. Leaving level batch clears it.";
+
 export const MONITOR_QUERY_DESCRIPTION = [
   "One LangWatchQL statement choosing what to judge. It selects TraceId, plus one expression AS name for each {{name}} the evaluator reads. No LIMIT.",
   "The examples keep application traffic only, leaving simulations, experiments and other tests out; AND further conditions to them.",

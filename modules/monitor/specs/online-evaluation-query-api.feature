@@ -41,6 +41,25 @@ Feature: Setting up an online evaluation's query without the editor
     And each answers the engine its calls are priced as
     And each answers the checkType its online evaluation is saved with
 
+  @unit
+  Scenario: A judge whose prompt names no variable reads the trace's content
+    Given an LLM or decision judge whose prompt has no {{name}}
+    When what it reads from the query is asked for
+    Then it reads input, output or contexts, one being enough
+
+  @unit
+  Scenario: A judge's nested settings replace its older top-level ones
+    Given a judge with both nested settings and older top-level fields
+    When what it reads from the query is asked for
+    Then only the nested settings count
+
+  @unit
+  Scenario: A decision model is priced for every question it asks
+    Given a decision judge with four extra questions and reason codes
+    When what it reads from the query is asked for
+    Then its engine asks six questions
+    And the estimate accepts them
+
   @integration
   Scenario: The defaults answer what an evaluator reads
     When the defaults are read over REST with an evaluator id

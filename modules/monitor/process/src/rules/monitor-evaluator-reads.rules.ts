@@ -19,10 +19,14 @@ const SYSTEM_INSTRUCTIONS_VARIABLE = "system_instructions";
 const recordOf = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null ? { ...value } : {};
 
-/** A judge's settings: the nested ones win, else the older top-level fields. */
+/** What a judge naming no variable reads: any one of these the query selects. */
+const JUDGE_CONTENT_VARIABLES = ["input", "output", "contexts"];
+
+/** A judge's settings: the nested ones when it has any, else the older top-level fields. */
 function judgeOf(config: unknown): { model?: string; prompt?: string } {
   const fields = recordOf(config);
-  const settings = { ...fields, ...recordOf(fields.settings) };
+  const nested = recordOf(fields.settings);
+  const settings = Object.keys(nested).length > 0 ? nested : fields;
   return {
     ...(typeof settings.model === "string" ? { model: settings.model } : {}),
     ...(typeof settings.prompt === "string" ? { prompt: settings.prompt } : {}),
@@ -49,15 +53,19 @@ export function monitorEvaluatorReadsOf(
     case "llm_judge":
     case "decision": {
       const judge = judgeOf(evaluator.config);
-      const variables = promptVariablesOf(judge.prompt ?? "").filter(
+      const named = promptVariablesOf(judge.prompt ?? "");
+      const variables = named.filter(
         (name) => engine.kind === "decision" || name !== SYSTEM_INSTRUCTIONS_VARIABLE,
       );
       const questions =
-        engine.kind === "decision" ? { questions: 1 + (engine.questions?.length ?? 0) } : {};
+        engine.kind === "decision"
+          ? { questions: 1 + (engine.questions?.length ?? 0) + (engine.reasons ? 1 : 0) }
+          : {};
       return {
         checkType,
-        variables,
-        needsAll: true,
+        ...(named.length > 0
+          ? { variables, needsAll: true }
+          : { variables: JUDGE_CONTENT_VARIABLES, needsAll: false }),
         engine: { kind: engine.kind, ...judge, ...questions },
       };
     }
