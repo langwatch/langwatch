@@ -56,12 +56,15 @@ function chatting(): MockLanguageModelV3 {
   return writing("It looks polite to me.");
 }
 
-/** A model that writes this text and calls no tool. */
-function writing(text: string): MockLanguageModelV3 {
+/** A model that writes this text, calls no tool, and ends for this reason. */
+function writing(
+  text: string,
+  unified: "stop" | "length" | "content-filter" = "stop",
+): MockLanguageModelV3 {
   return new MockLanguageModelV3({
     doGenerate: async () => ({
       content: [{ type: "text", text }],
-      finishReason: { unified: "stop", raw: "stop" },
+      finishReason: { unified, raw: unified },
       usage: USAGE,
       warnings: [],
     }),
@@ -396,6 +399,28 @@ describe("ModelProviderJudgeStructuredService", () => {
         .catch((error: unknown) => error);
       expect(refused).toMatchObject({ code: "ai_call_failed", retryable: false });
       expect((refused as AiCallFailedError).originalErrorMessage).not.toContain("secret-value");
+    }
+  });
+
+  /** @scenario "An answer that is cut short or filtered is not asked for again" */
+  it("refuses an answer that ended early, naming why and the model that ran", async () => {
+    for (const model of ["openai/gpt-6.2-sol", TEMPERATURE_MODEL]) {
+      for (const [finishReason, reason] of [
+        ["length", /cut short at its output limit, so it holds no verdict/],
+        ["content-filter", /content filter stopped the judge model's answer/],
+      ] as const) {
+        const { judge, provider } = harness({
+          model,
+          provider: writing('{"reasoning":"The secret-value', finishReason),
+        });
+
+        const refused = await judge(request).catch((error: unknown) => error);
+
+        expect(refused).toMatchObject({ code: "ai_call_failed", retryable: false, model });
+        expect((refused as AiCallFailedError).originalErrorMessage).toMatch(reason);
+        expect((refused as AiCallFailedError).originalErrorMessage).not.toContain("secret-value");
+        expect(provider.doGenerateCalls).toHaveLength(1);
+      }
     }
   });
 

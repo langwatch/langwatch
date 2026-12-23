@@ -84,6 +84,7 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
     When the judge call fails
     Then the error starts with the provider's name and says what to do next
     And stored again it keeps the provider's name and its cause
+    And a judge that names no model of its own names the provider of the model that ran
 
   @unit
   Scenario: An out of credit judge is not retried

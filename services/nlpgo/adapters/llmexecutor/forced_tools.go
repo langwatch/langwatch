@@ -1,7 +1,6 @@
 package llmexecutor
 
 import (
-	"encoding/json"
 	"errors"
 	"regexp"
 	"strconv"
@@ -9,6 +8,7 @@ import (
 
 	"github.com/langwatch/langwatch/services/nlpgo/adapters/litellm"
 	"github.com/langwatch/langwatch/services/nlpgo/app"
+	"github.com/langwatch/langwatch/services/nlpgo/app/jsonanswer"
 )
 
 // askedToolInstruction is what a model that cannot be forced to call the
@@ -57,11 +57,11 @@ func wasAskedForTool(req app.LLMRequest) bool {
 }
 
 // answersWithJSON reports whether a response calls a tool or carries a JSON
-// object in its text.
+// object in its text, read the way the engine reads it.
 func answersWithJSON(resp *app.LLMResponse) bool {
 	if len(resp.ToolCalls) > 0 {
 		return true
 	}
-	start, end := strings.Index(resp.Content, "{"), strings.LastIndex(resp.Content, "}")
-	return start >= 0 && end > start && json.Valid([]byte(resp.Content[start:end+1]))
+	_, ok := jsonanswer.Object(resp.Content)
+	return ok
 }

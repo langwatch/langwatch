@@ -76,6 +76,7 @@ func TestExecute_StructuredOutput_ProseInsteadOfTheAskedToolFails(t *testing.T) 
 	for content, fails := range map[string]bool{
 		"It is true.": true,
 		"Here it is: {\"output\": true} as asked.": false,
+		"{\"output\": true}\nNote: {x} is unset.":  false,
 	} {
 		message, err := json.Marshal(content)
 		require.NoError(t, err)

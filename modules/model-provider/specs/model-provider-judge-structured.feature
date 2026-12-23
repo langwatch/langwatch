@@ -102,6 +102,13 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     And an answer the schema rejects is refused as ai_call_failed, not retryable, and still names no value
 
   @unit
+  Scenario: An answer that is cut short or filtered is not asked for again
+    Given a judge model that answers part of a verdict and stops at its output limit, or is stopped by the provider's content filter
+    When the evaluation module asks for a verdict, by tool or by JSON
+    Then the call is refused as ai_call_failed, not retryable, after one attempt
+    And the refusal says whether the answer was cut short or filtered, and names the model that ran
+
+  @unit
   Scenario: A deterministic judge call runs at temperature 0 on a model that accepts one
     Given a judge model whose catalogue entry lists temperature
     When a caller asks for a deterministic verdict

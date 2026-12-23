@@ -348,8 +348,10 @@ func TestPlaygroundProxy_DispatcherErrorReturns502(t *testing.T) {
 	}
 }
 
-// A provider's refusal reaches the caller as its own status and message, whether or not the
-// dispatcher kept the native body (the Bedrock Converse lane keeps none).
+// The Bedrock Converse lane keeps no native body, so its refusal is an envelope of the status and
+// message; every other lane's body is passed on as it came.
+//
+// @scenario "a provider's refusal keeps its status, message and retry headers"
 func TestPlaygroundProxy_ProviderRefusalKeepsItsStatusAndMessage(t *testing.T) {
 	refused := &domain.UpstreamError{
 		StatusCode: http.StatusForbidden,

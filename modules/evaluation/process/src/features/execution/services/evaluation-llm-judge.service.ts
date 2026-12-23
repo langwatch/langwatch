@@ -111,13 +111,14 @@ function judgeCallFailure({
   projectId: string;
   model: string | undefined;
 }): SingleEvaluationResult {
-  const provider = providerNameOf(model);
   if (AiContentFilteredError.is(error)) {
+    const provider = providerNameOf(error.model ?? model);
     const text = evaluatorFailureHintOf("evaluator_content_filtered");
     const details = providerErrorTextOf({ provider, text });
     return { status: "error", error_type: "JudgeCallFailed", details, traceback: [] };
   }
   if (!AiCallFailedError.is(error)) throw error;
+  const provider = providerNameOf(error.model ?? model);
   const failure = evaluatorFailureOf(error.originalErrorMessage);
   // An empty account answers 429 too, but no retry refills it.
   const retryable = error.retryable && failure.cause !== "evaluator_out_of_credit";

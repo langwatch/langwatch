@@ -2,6 +2,8 @@ package providers
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -231,10 +233,20 @@ func TestMapBedrockMessagesImages(t *testing.T) {
 
 	/** @scenario "An image Converse cannot take is a bad request" */
 	t.Run("an unsupported or private image is refused", func(t *testing.T) {
-		for _, url := range []string{"data:image/bmp;base64,aGVsbG8=", "http://127.0.0.1/a.png"} {
+		for url, reason := range map[string]string{
+			"data:image/bmp;base64,aGVsbG8=": "unsupported image type",
+			"http://127.0.0.1/a.png":         "blocked fetch to non-public address",
+		} {
 			_, err := mapUserContent(t, `[{"type":"image_url","image_url":{"url":"`+url+`"}}]`)
 			if !herr.IsCode(err, domain.ErrBadRequest) {
 				t.Fatalf("%s: got %v, want a bad request", url, err)
+			}
+			var refused herr.E
+			if !errors.As(err, &refused) {
+				t.Fatalf("%s: got %T, want a handled error", url, err)
+			}
+			if message, _ := refused.Meta["message"].(string); !strings.Contains(message, reason) {
+				t.Fatalf("%s: got message %q, want it to say %q", url, message, reason)
 			}
 		}
 	})

@@ -77,10 +77,11 @@ export class AiCallFailureService {
 
   /**
    * Rethrows an unnamed AI-call failure as a typed `AiCallFailedError` carrying the feature
-   * context and the wrapped cause. Configuration refusals pass through with their own copy.
+   * context, the model that ran when the caller knows it, and the wrapped cause. Configuration
+   * refusals pass through with their own copy.
    */
   async wrapAiCall<T>(
-    feature: { key: string; role: ModelRole; displayName: string },
+    feature: { key: string; role: ModelRole; displayName: string; model?: string },
     fn: () => Promise<T>,
   ): Promise<T> {
     try {
@@ -90,6 +91,7 @@ export class AiCallFailureService {
         throw err;
       }
 
+      const ranModel = feature.model === undefined ? {} : { model: feature.model };
       const message = readFailureMessage(err);
       const refusal = readContentFilterRefusal(err);
       if (refusal.filtered) {
@@ -106,6 +108,7 @@ export class AiCallFailureService {
           featureKey: feature.key,
           role: feature.role,
           featureDisplayName: feature.displayName,
+          ...ranModel,
         });
       }
       const retryable = isRetryableAiFailure(err);
@@ -125,6 +128,7 @@ export class AiCallFailureService {
         featureDisplayName: feature.displayName,
         originalErrorMessage: firstLine,
         retryable,
+        ...ranModel,
         // Only a handled cause carries a code worth keeping; a raw one is already logged above.
         ...(HandledError.isHandled(err) ? { reasons: [err] } : {}),
       });

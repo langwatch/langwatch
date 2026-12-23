@@ -18,6 +18,7 @@ import {
 } from "@langwatch/model-provider-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 import {
+  type FinishReason,
   generateText,
   type LanguageModel,
   type LanguageModelUsage,
@@ -123,13 +124,29 @@ type JudgeAnswer = {
   verdict:
     | { kind: "given"; object: unknown }
     | { kind: "refused"; error: unknown }
-    | { kind: "missing" };
+    | { kind: "missing"; reason: string };
   usage: LanguageModelUsage | undefined;
 };
 
 /** Everything one judge call sends beside its schema and how the verdict comes back. */
 type JudgeCall = { model: LanguageModel } & ReturnType<typeof judgePromptOf> &
   Pick<Parameters<typeof generateText>[0], "abortSignal" | "maxRetries" | "temperature">;
+
+/** Why an answer the provider ended holds no verdict; evaluations read the cause in this text. */
+function missingVerdictReasonOf({
+  finishReason,
+  otherwise,
+}: {
+  finishReason: FinishReason;
+  otherwise: string;
+}): string {
+  if (finishReason === "content-filter") {
+    return "The provider's content filter stopped the judge model's answer";
+  }
+  return finishReason === "length"
+    ? "The judge model's answer was cut short at its output limit, so it holds no verdict"
+    : otherwise;
+}
 
 /** The verdict as the arguments of one tool call, forced where the model accepts that. */
 async function verdictByTool({
@@ -147,7 +164,13 @@ async function verdictByTool({
     toolChoice: isForced ? { type: "tool", toolName: VERDICT_TOOL } : "auto",
   });
   const called = result.toolCalls.find(({ toolName }) => toolName === VERDICT_TOOL);
-  if (!called) return { verdict: { kind: "missing" }, usage: result.usage };
+  if (!called) {
+    const reason = missingVerdictReasonOf({
+      finishReason: result.finishReason,
+      otherwise: "The judge model answered without calling the verdict tool",
+    });
+    return { verdict: { kind: "missing", reason }, usage: result.usage };
+  }
   return {
     verdict: called.invalid
       ? { kind: "refused", error: called.error }
@@ -169,6 +192,14 @@ async function verdictByJson({
       ...call,
       output: Output.object({ schema, name: VERDICT_TOOL }),
     });
+    // The SDK reads the JSON only from an answer that ended by itself, and throws on any other.
+    if (result.finishReason !== "stop") {
+      const reason = missingVerdictReasonOf({
+        finishReason: result.finishReason,
+        otherwise: "The judge model stopped early and returned no verdict",
+      });
+      return { verdict: { kind: "missing", reason }, usage: result.usage };
+    }
     return { verdict: { kind: "given", object: result.output }, usage: result.usage };
   } catch (error) {
     if (!NoObjectGeneratedError.isInstance(error)) throw error;
@@ -218,10 +249,10 @@ export class ModelProviderJudgeStructuredService {
     if (!feature) throw new Error(`${input.featureKey} feature is not registered`);
     const messages = judgeMessagesSchema.parse(input.messages);
 
-    const answered = await this.aiCallFailures.wrapAiCall(feature, async () => {
-      const { handle, model, dialect } = await this.execution.resolveWithModel(
-        executionRequestOf(input),
-      );
+    const { handle, model, dialect } = await this.aiCallFailures.wrapAiCall(feature, () =>
+      this.execution.resolveWithModel(executionRequestOf(input)),
+    );
+    const answered = await this.aiCallFailures.wrapAiCall({ ...feature, model }, async () => {
       refuseUnsendableMedia({ model, messages });
       const cacheOption = cacheOptionOf({ input, dialect, model });
 
@@ -242,15 +273,13 @@ export class ModelProviderJudgeStructuredService {
         wire === "json_schema"
           ? await verdictByJson({ call, schema: input.schema })
           : await verdictByTool({ call, schema: input.schema, isForced: wire === "forced_tool" });
-      return { ...answer, model, hourWrites: hourCacheWritesOf(answer.usage?.raw) };
+      return { ...answer, hourWrites: hourCacheWritesOf(answer.usage?.raw) };
     });
     // The model answered: a missing or invalid verdict is its answer, not a passing failure.
     const { verdict } = answered;
     if (verdict.kind !== "given") {
       const reason =
-        verdict.kind === "refused"
-          ? judgeInvalidVerdictReasonOf(verdict.error)
-          : "The judge model answered without calling the verdict tool";
+        verdict.kind === "refused" ? judgeInvalidVerdictReasonOf(verdict.error) : verdict.reason;
       this.logger.warn({ featureKey: feature.key, reason }, "The judge gave no valid verdict");
       throw new AiCallFailedError({
         featureKey: feature.key,
@@ -258,6 +287,7 @@ export class ModelProviderJudgeStructuredService {
         featureDisplayName: feature.displayName,
         originalErrorMessage: reason.split("\n")[0]!.slice(0, 600),
         retryable: false,
+        model,
       });
     }
     // The SDK parsed the verdict with the schema and types a generic one's as unknown.
@@ -267,7 +297,7 @@ export class ModelProviderJudgeStructuredService {
     const projectRates = await this.projectRates(input.projectId);
     const cost = projectRates.readable
       ? judgeCostOf({
-          model: answered.model,
+          model,
           usage,
           cacheWrite1hTokens: answered.hourWrites,
           projectRates: projectRates.rates,
@@ -275,7 +305,7 @@ export class ModelProviderJudgeStructuredService {
         })
       : undefined;
     const costUsd = cost?.priced ? cost.usd : null;
-    return { object, model: answered.model, usage, costUsd };
+    return { object, model, usage, costUsd };
   }
 
   /**
