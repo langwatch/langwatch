@@ -57,7 +57,7 @@ export class ApiKeyAddForbiddenError extends HandledError {
   }
 }
 
-/** On Cloud, a rule save adds or changes `pii.readAround`, which only staff set (ADR-275). */
+/** On Cloud, a rule save adds or changes `pii.readAround`, which only staff set (ADR-278). */
 export class ReadAroundStaffOnlyError extends HandledError {
   declare readonly code: "data_privacy_read_around_staff_only";
 

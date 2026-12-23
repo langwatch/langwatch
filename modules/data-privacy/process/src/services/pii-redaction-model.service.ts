@@ -116,7 +116,7 @@ export class PiiRedactionModelService {
     });
   }
 
-  /** The same model reading only the stretches around a rule's patterns (ADR-275). */
+  /** The same model reading only the stretches around a rule's patterns (ADR-278). */
   readonly stretches: PiiStretchModelService;
   /** The model's breakers, per process, shared with evaluator checks. */
   private readonly breakers: PiiRedactionModelBreakersService;

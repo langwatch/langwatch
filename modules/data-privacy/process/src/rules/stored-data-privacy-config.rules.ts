@@ -1,5 +1,5 @@
 /**
- * A stored rule another release wrote, read as far as this one understands it (ADR-275, 15). A
+ * A stored rule another release wrote, read as far as this one understands it (ADR-278, 15). A
  * part it cannot read takes the stricter reading; one that turns protection off must be whole.
  */
 import {

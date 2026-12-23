@@ -41,7 +41,7 @@ type PiiRedactionModelRouting =
   /** A read failed: Presidio, counted by the caller, tallied when the organization was read. */
   | Readonly<{ kind: "routing_error"; organizationId: string | undefined }>;
 
-/** How a project's traces are read: whole, or only around its rule's patterns (ADR-275). */
+/** How a project's traces are read: whole, or only around its rule's patterns (ADR-278). */
 export type TraceUse = "traces" | "traces_read_around";
 
 /** Where an evaluator or guardrail check goes (ADR-213). */

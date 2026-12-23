@@ -90,7 +90,7 @@ const dataPrivacyConfigSchemaDefinition = z
           .array(z.enum(CONTENT_CATEGORIES))
           .max(CONTENT_CATEGORIES.length)
           .optional(),
-        /** The model reads only the text around these patterns (ADR-275); Strict only. */
+        /** The model reads only the text around these patterns (ADR-278); Strict only. */
         readAround: piiReadAroundSchema.optional(),
       })
       .strict()

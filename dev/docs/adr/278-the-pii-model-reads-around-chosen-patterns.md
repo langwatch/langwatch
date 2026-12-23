@@ -1,4 +1,4 @@
-# ADR-275: The PII redaction model reads around chosen patterns
+# ADR-278: The PII redaction model reads around chosen patterns
 
 **Date:** 2026-12-22
 

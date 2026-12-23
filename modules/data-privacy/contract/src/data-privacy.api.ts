@@ -154,7 +154,7 @@ export interface DataPrivacyApi {
   setPiiModelScope(input: PiiModelScopeWrite): Promise<PiiModelScope>;
   /**
    * What reading around the project's patterns would have read and cost on each of the last `days`
-   * UTC days, counted while its rule is in count mode; for a staff session (ADR-202, ADR-275).
+   * UTC days, counted while its rule is in count mode; for a staff session (ADR-202, ADR-278).
    * @throws {ProjectNotFoundError} for a project of another organization, as for none
    */
   findPiiReadAroundEstimates(input: {

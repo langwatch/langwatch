@@ -10,7 +10,7 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
   A pattern is one of the ready-made ones (sign_off, mail_header, greeting,
   contact_person, initials, full_name) or a regular expression with the characters
   or lines to read before and after it. An organization with such a rule costs at
-  most 0.90 USD of model time a UTC day. ADR-275.
+  most 0.90 USD of model time a UTC day. ADR-278.
 
   # The setting
 

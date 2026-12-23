@@ -1,7 +1,7 @@
 /**
  * A regular expression matcher whose time grows with the text and never with how the two meet: a
  * lazily built automaton over the parsed pattern, as RE2 does it. Matches are the ones JavaScript
- * finds. ADR-275 decision 6; spec: modules/data-privacy/specs/pii-read-around-patterns.feature
+ * finds. ADR-278 decision 6; spec: modules/data-privacy/specs/pii-read-around-patterns.feature
  */
 import {
   type AssertionType,

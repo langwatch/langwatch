@@ -3,7 +3,7 @@ export type PiiSpendDay = Readonly<{ organizationId: string; day: string }>;
 
 /**
  * What the PII redaction model has cost, or may still cost, an organization with `pii.readAround`
- * on one UTC day, in nano-USD. Every call's cost is reserved before it is made (ADR-275).
+ * on one UTC day, in nano-USD. Every call's cost is reserved before it is made (ADR-278).
  */
 export abstract class PiiDailySpendRepository {
   /**

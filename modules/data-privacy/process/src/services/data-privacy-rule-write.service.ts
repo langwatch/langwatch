@@ -34,7 +34,7 @@ type RuleWriteDependencies = {
   permissions: DataPrivacyPermissionsService;
   scopes: Pick<DataPrivacyProjectScopeService, "getScopeFacts">;
   financing: Pick<PiiModelFinancingService, "writeRule" | "assertWritableUnasked">;
-  /** On Cloud, only staff add or change the patterns the PII model reads around (ADR-275). */
+  /** On Cloud, only staff add or change the patterns the PII model reads around (ADR-278). */
   isReadAroundStaffOnly: boolean;
 };
 

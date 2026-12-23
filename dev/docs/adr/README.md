@@ -154,6 +154,7 @@ Reusable framework decisions live with their packages:
 | [268](./268-sign-in-with-claude-is-a-social-method.md)                                | Sign in with Claude is a social sign-in method mounted through genericOAuth                                                | Accepted                  |
 | [269](./269-workflow-evaluators-follow-the-latest-published-version.md)               | Workflow evaluators follow the latest published version unless pinned                                                      | Accepted                  |
 | [270](./270-a-virtual-key-budget-caps-langwatch-models-calls.md)                      | A virtual key's budget caps its LangWatch models calls; the organisation's payer pays                                      | Accepted                  |
+| [278](./278-the-pii-model-reads-around-chosen-patterns.md)                            | The PII model reads only the text around the patterns a Strict rule names                                                  | Draft                     |
 
 Package-local decisions are indexed beside their owners. The framework
 records are the [Eventing ADR index](../../../packages/eventing/adrs/README.md)
