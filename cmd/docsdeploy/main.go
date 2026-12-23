@@ -1,9 +1,11 @@
-// Command docsdeploy publishes the docs build's redirects into the docs
-// distribution's key value store, and tells IndexNow which pages a deploy
-// changed, for docs-site.yml's deploy job.
+// Command docsdeploy finds the commit the docs were last published from, for
+// docs-site.yml's change gate; publishes the docs build's redirects into the
+// docs distribution's key value store, and tells IndexNow which pages a deploy
+// changed, for its deploy job.
 //
 // Usage:
 //
+//	go run ./cmd/docsdeploy published-base -head SHA >> "$GITHUB_OUTPUT"
 //	go run ./cmd/docsdeploy redirects -kvs-arn ARN -file apps/docs/dist/redirects.json
 //	go run ./cmd/docsdeploy indexnow -live live-sitemap.xml -sitemap apps/docs/dist/sitemap.xml -key-file apps/docs/dist/indexnow.txt
 //
@@ -17,13 +19,15 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/langwatch/langwatch/tools/docsdeploy"
 )
 
-const usage = "usage: docsdeploy redirects -kvs-arn ARN -file redirects.json\n" +
+const usage = "usage: docsdeploy published-base -head SHA\n" +
+	"       docsdeploy redirects -kvs-arn ARN -file redirects.json\n" +
 	"       docsdeploy indexnow -live live-sitemap.xml -sitemap sitemap.xml -key-file indexnow.txt"
 
 func main() {
@@ -33,6 +37,8 @@ func main() {
 	}
 	var err error
 	switch os.Args[1] {
+	case "published-base":
+		err = publishedBaseCommand(os.Args[2:])
 	case "redirects":
 		err = redirectsCommand(os.Args[2:])
 	case "indexnow":
@@ -45,6 +51,48 @@ func main() {
 		fmt.Fprintf(os.Stderr, "::error::%v\n", err)
 		os.Exit(1)
 	}
+}
+
+// publishedBaseCommand prints `sha=<commit>` or `behind=true` for $GITHUB_OUTPUT,
+// or warns and prints nothing, so the push runs in full. It fails only on bad usage.
+func publishedBaseCommand(args []string) error {
+	fs := flag.NewFlagSet("published-base", flag.ExitOnError)
+	head := fs.String("head", os.Getenv("GITHUB_SHA"), "the commit this push is for")
+	_ = fs.Parse(args)
+	if *head == "" {
+		return errors.New("docsdeploy published-base: -head is required")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	published := docsdeploy.Published{
+		API:    os.Getenv("GITHUB_API_URL"),
+		Repo:   os.Getenv("GITHUB_REPOSITORY"),
+		Token:  os.Getenv("GH_TOKEN"),
+		Client: &http.Client{Timeout: 30 * time.Second},
+		Fetch:  docsdeploy.GitFetch("."),
+		Rerun:  rerun(),
+	}
+	base, why := published.Find(ctx, *head)
+	switch {
+	case base.Behind:
+		if why != "" {
+			fmt.Fprintf(os.Stderr, "::warning::Leaving the published site alone (%s).\n", why)
+		}
+		fmt.Println("behind=true")
+	case base.SHA != "":
+		fmt.Println("sha=" + base.SHA)
+	default:
+		fmt.Fprintf(os.Stderr, "::warning::No published commit to diff from (%s); building everything.\n", why)
+	}
+
+	return nil
+}
+
+// rerun reports whether this is a re-run of a workflow run.
+func rerun() bool {
+	attempt, err := strconv.Atoi(os.Getenv("GITHUB_RUN_ATTEMPT"))
+
+	return err == nil && attempt > 1
 }
 
 func redirectsCommand(args []string) error {

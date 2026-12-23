@@ -26,6 +26,27 @@ The API key must be one issued to a user (Settings → API keys), that user must
 
 The [Langy API surface flag](/self-hosting/langy/setup#staged-rollout) must be on for that project. While it is off, the endpoint answers `404` like any unmounted path.
 
+## Choose the model the check runs on
+
+The check sends its turn on one model, set by `PLATFORM_HEALTH_PROBE_MODEL` as `provider/model`. The scenario check at `/api/health/scenarios` runs its simulator and judge on the same model.
+
+| Setting | Value |
+| --- | --- |
+| Default | `openai/gpt-6-luna` |
+| Form | `provider/model`, such as `anthropic/claude-haiku-4-5`. A value without the provider, such as `gpt-6-luna`, stops the app from starting. |
+| Needs | That provider enabled in the monitor's project, and the model allowed for the monitor's key. |
+
+An install without OpenAI must set it to a model it has, or both checks fail. With the Helm chart, set it in `app.extraEnvs`:
+
+```yaml
+app:
+  extraEnvs:
+    - name: PLATFORM_HEALTH_PROBE_MODEL
+      value: anthropic/claude-haiku-4-5
+```
+
+With Docker Compose, add it to your `.env` file.
+
 ## What it answers
 
 | Status | Body | Meaning |

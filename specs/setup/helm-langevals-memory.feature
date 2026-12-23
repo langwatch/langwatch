@@ -80,6 +80,8 @@ Feature: Every shipped install profile can hold the evaluations service it start
   @unit
   Scenario: The sizing documentation quotes the profile it is describing
     Given someone provisioning a cluster reads the sizing page to decide how big to make it
-    When a profile changes what the evaluations service asks for
-    Then the figures on that page still match the profile they name
+    When a profile changes what any component asks for
+    Then every replica count, CPU, memory and storage figure on that page matches the chart rendered with the profile it names
+    And each profile's total, the PII model's addition, the defaults table and the Redis limit in the throughput table match the render
+    And the totals on the Helm install page match the render too
     And nobody sizes a cluster from a number the chart stopped using
