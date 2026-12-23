@@ -75,7 +75,8 @@ organization.
   a reason, so a guardrail lets the text through unchecked, and `/v1/pii` answers 402 `pii_checks_not_paid`, until an
   admin accepts the price. `release_pii_checks_need_payer` (off by default) asks every other Cloud
   organization for an accepted price that can be charged; `release_pii_checks_unpaid` exempts one
-  organization from both rules. Self-hosted never asks (`specs/pii-checks-need-a-payer.feature`).
+  organization from both rules: a financed one runs its checks free, any other is priced and checked
+  as if neither rule existed. Self-hosted never asks (`specs/pii-checks-need-a-payer.feature`).
 
 - **Settings page.** On LangWatch Cloud with the same flag, the Data Privacy page offers the
   organization Essential (included) or Strict (the model, with its price derived from the billed

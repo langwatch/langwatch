@@ -198,7 +198,7 @@ if pii_check_result.passed is False:
 
 PII detection is the exception: `presidio/pii_detection` returns `passed=False` when the check errors and when the request itself fails, for example on a timeout or a network error, so this example returns the redacted message. If you pass the slug of a saved PII evaluator or monitor instead, the SDK cannot tell that it is a PII check, and a failed request returns `passed=True`: check `status` there.
 
-On LangWatch Cloud, a PII check that has no accepted price is not run. It returns `status="skipped"` with `passed=True`, so the text goes through unchecked. Check `status` to notice it.
+On LangWatch Cloud, a PII check can be skipped because its price was not accepted or cannot be charged. It then returns `status="skipped"` with `passed=True`, so the text goes through unchecked. To block that text too, treat `status == "skipped"` as a failed check.
 
 For safety-focused real-time evaluations such as PII detection or prompt injection monitors, see [Setting up Real-Time Evaluations](/evaluations/online-evaluation/setup-monitors).
 

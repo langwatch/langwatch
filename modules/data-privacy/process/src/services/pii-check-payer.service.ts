@@ -46,7 +46,7 @@ export class PiiCheckPayerService {
     return new PiiCheckPayerService(input);
   }
 
-  /** Organizations an operator lets run unpaid, financed or not. */
+  /** Organizations exempt from the payer rules: a financed one runs free, any other is priced. */
   readonly #exempt: ProjectLookupCacheService<boolean>;
   /** Why an organization outside the financed ones is refused, or `none`. */
   readonly #refusals: ProjectLookupCacheService<PiiCheckRefusal | "none">;

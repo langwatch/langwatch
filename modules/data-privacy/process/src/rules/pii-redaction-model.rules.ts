@@ -12,7 +12,7 @@ export const PII_REDACTION_MODEL_FREE_FLAG = "release_pii_redaction_model_free";
 /** The organizations whose PII evaluators, guardrails and /v1/pii calls need a payer. */
 export const PII_CHECKS_NEED_PAYER_FLAG = "release_pii_checks_need_payer";
 
-/** The organizations whose PII evaluators, guardrails and /v1/pii calls run without a payer. */
+/** The organizations whose PII evaluators, guardrails and /v1/pii calls skip the payer rules. */
 export const PII_CHECKS_UNPAID_FLAG = "release_pii_checks_unpaid";
 
 /** The organizations whose long strict spans are split across model calls (ADR-207 v3). */

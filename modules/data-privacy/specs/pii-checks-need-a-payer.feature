@@ -14,7 +14,8 @@ Feature: PII evaluators, guardrails and API calls run for organizations that pay
   release_pii_checks_need_payer asks every other Cloud organization for an
   accepted price its bill or credits can carry. It is off by default.
   release_pii_checks_unpaid lets a named organization run the checks without
-  one, for LangWatch's own. Both are read once a minute per organization.
+  one, for LangWatch's own: a financed one runs free, any other is priced as if
+  the payer rule did not exist. Both are read once a minute per organization.
   Self-hosted reads neither: the model comes with the Enterprise licence.
 
   Rule: LangWatch pays for a financed organization's traces only
