@@ -354,6 +354,17 @@ describe("the drawer's views of a braided trace", () => {
         [chatStep, step({ type: "tool", output: { type: "text", value: "acct 4471" } })],
       ],
       [
+        "only a step that names its tool returned",
+        "acct 4471",
+        [
+          chatStep,
+          {
+            ...step({ output: { type: "text", value: "acct 4471" } }),
+            params: { tool_name: "lookup" },
+          },
+        ],
+      ],
+      [
         "only another project's step shows",
         "acct 4471",
         [chatStep, step({ output: { type: "text", value: "acct 4471" }, ownerProjectId: OWNER })],
@@ -476,10 +487,13 @@ describe("the drawer's views of a braided trace", () => {
     /** @scenario "Messages of a supported format stay visible" */
     it.each(FORMATS)("shows the question and answer recorded as %s", async (_as, input, output) => {
       const { reads, service, view } = drawer({ reader: withTools(false) });
-      reads.readSpans.mockResolvedValueOnce([step({ input, output })]);
+      reads.readSpans.mockResolvedValue([step({ input, output })]);
 
       const header = await service.header(view);
+      const [shown] = await service.spansFull(view);
 
+      expect(shown?.input).toContain(QUESTION);
+      expect(shown?.output).toContain(ANSWER);
       expect(header).toMatchObject({
         input: QUESTION,
         output: ANSWER,

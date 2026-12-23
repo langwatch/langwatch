@@ -30,6 +30,7 @@ import {
   isKnownSafeAttribute,
   redactedPlaceholder,
   TOOL_CALL_SPAN_KEYS,
+  TOOL_CALL_SPAN_VALUES,
 } from "../../../rules/trace-attribute-redaction.rules.ts";
 import { MAX_SPANS_PER_TRACE } from "../../../rules/trace-span-read-limits.rules.ts";
 import { openMixedTurns } from "../../claude-code/rules/claude-code-mixed-turn.rules.ts";
@@ -350,15 +351,26 @@ const TOOL_SPAN_NAME = /^claude_code\.tool(\.|$)/;
 /** A span as any read carries it: the stored span or the drawer's detail of it. */
 type ToolCallCandidate = { type?: string | null; name?: string | null; params?: unknown };
 
+/** Whether one of a span's attributes says that what it did was a tool call. */
+function declaresToolCall(span: ToolCallCandidate): boolean {
+  return [...TOOL_CALL_SPAN_VALUES].some(([key, values]) => {
+    const value = readParam(span, key);
+
+    return typeof value === "string" && values.has(value.toLowerCase());
+  });
+}
+
 /**
- * A span whose input and output are a tool call's arguments and result: a `tool` span, a phase of
- * one, or one carrying a tool call's id or the attributes its input or output is read from.
+ * A span whose input and output are a tool call's arguments and result, whatever its type: a `tool`
+ * span or a phase of one, or one whose attributes name its tool, hold the call's id, its input or
+ * its output, or declare a tool call.
  */
 export function isToolCallSpan(span: ToolCallCandidate): boolean {
   return (
     span.type === "tool" ||
     TOOL_SPAN_NAME.test(span.name ?? "") ||
-    TOOL_CALL_SPAN_KEYS.some((key) => readParam(span, key) !== undefined)
+    TOOL_CALL_SPAN_KEYS.some((key) => readParam(span, key) !== undefined) ||
+    declaresToolCall(span)
   );
 }
 

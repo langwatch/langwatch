@@ -1100,6 +1100,105 @@ describe("given a record that names the tool it came from", () => {
   });
 });
 
+describe("given a record that carries a call's id or a tool's name", () => {
+  const customer = { id: "cust_9", name: "Ana", balance: 42 };
+
+  /** @scenario "A tool turn counts only where a tool turn belongs" */
+  it.each(["tool_call_id", "tool_use_id", "toolCallId", "toolUseId", "tool_name", "toolName"])(
+    "hides it whole outside a conversation when it holds %s",
+    (key) => {
+      const record = { [key]: "call_1", ...customer };
+
+      expect(hide(record)).toBe(P);
+      expect(hide([record])).toBe(P);
+      expect(hide({ messages: [record] })).toBe(P);
+      expect(hide(JSON.stringify(record))).toBe(P);
+    },
+  );
+
+  /** @scenario "A tool turn counts only where a tool turn belongs" */
+  it("keeps only the call's id where it stands in a message", () => {
+    const answer = { tool_use_id: "call_1", content: SECRET, ...customer, type: "customer" };
+    const shown = { tool_use_id: "call_1", content: P, id: P, name: P, balance: P, type: P };
+
+    expect(hide({ role: "user", content: [answer] })).toEqual({ role: "user", content: [shown] });
+    expect(hide({ role: "user", tool_use_id: "call_1", content: SECRET, name: "Ana" })).toEqual({
+      role: "user",
+      tool_use_id: "call_1",
+      content: P,
+      name: P,
+    });
+  });
+});
+
+describe("given a tool's result that holds an id and a name of its own", () => {
+  const own = { id: "cust_9", index: 7, name: "Ana", function: { name: "Ana" } };
+  const hidden = { id: P, index: P, name: P, function: P };
+
+  /** @scenario "A tool result's own name and id are hidden with the rest of it" */
+  it.each<[shape: string, link: Record<string, unknown>]>([
+    ["Anthropic's tool_result", { type: "tool_result", tool_use_id: "call_1" }],
+    ["Vercel AI's tool-result", { type: "tool-result", toolCallId: "call_1", toolName: "lookup" }],
+    ["OpenAI's function_call_output", { type: "function_call_output", call_id: "call_1" }],
+    ["AutoGen's result", { type: "ToolCallExecutionEvent" }],
+    ["an observation", { role: "observation" }],
+  ])("hides both in %s and keeps which call it answers", (_shape, link) => {
+    expect(hide({ ...link, ...own })).toEqual({ ...link, ...hidden });
+  });
+
+  /** @scenario "A tool result's own name and id are hidden with the rest of it" */
+  it.each(["tool", "function"])("keeps the name of the tool a %s message is from", (role) => {
+    const message = { role, tool_call_id: "call_1", name: "lookup", id: "cust_9", content: SECRET };
+
+    expect(hide(message)).toEqual({ ...message, id: P, content: P });
+  });
+
+  /** @scenario "A tool result's own name and id are hidden with the rest of it" */
+  it("keeps OpenTelemetry's id, which is the call's", () => {
+    const part = { type: "tool_call_response", id: "call_1", name: "Ana", response: SECRET };
+
+    expect(hide(part)).toEqual({ ...part, name: P, response: P });
+  });
+
+  /** @scenario "A tool result's own name and id are hidden with the rest of it" */
+  it("hides a type or a role that is no known one", () => {
+    expect(hide({ role: "tool", type: "Ana" })).toEqual({ role: "tool", type: P });
+    expect(hide({ role: "Ana", type: "tool_result" })).toEqual({ role: P, type: "tool_result" });
+  });
+});
+
+describe("given a message with a type", () => {
+  /** @scenario "A message of an unknown type is hidden" */
+  it.each([null, "message", "text", "human", "ai", "user", "assistant", "system"])(
+    "shows one of type %s",
+    (type) => {
+      const message = { role: "user", type, content: "Hi there." };
+
+      expect(hide({ messages: [message] })).toEqual({ messages: [message] });
+    },
+  );
+
+  /** @scenario "A message of an unknown type is hidden" */
+  it.each(["ToolMessage", "observation", "ToolReturn", "customer", "", 7])(
+    "hides one of type %s",
+    (type) => {
+      const message = { role: "user", type, content: SECRET };
+
+      expect(hide(message)).toBe(P);
+      expect(hide({ messages: [message] })).toBe(P);
+      expect(hide(JSON.stringify([message]))).toBe(P);
+    },
+  );
+
+  /** @scenario "A message of an unknown type is hidden" */
+  it("hides messages wrapped in a record of an unknown type", () => {
+    const messages = [{ role: "user", content: SECRET }];
+
+    expect(hide({ type: "ToolReturn", messages })).toBe(P);
+    expect(hide([{ type: "ToolReturn", message: messages[0] }])).toBe(P);
+  });
+});
+
 /** One message a tool was given or returned: as safe by its shape as any the user typed. */
 const FORGED = { role: "user", content: SECRET };
 

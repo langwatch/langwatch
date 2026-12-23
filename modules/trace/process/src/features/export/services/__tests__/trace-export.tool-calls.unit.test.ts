@@ -46,7 +46,7 @@ const viewerWith = (canSee: boolean): Protections => ({
   },
 });
 
-/** A model call, the tool it ran, and a step not typed as a tool that repeats the result. */
+/** A model call, the tool it ran, and steps not typed as a tool that repeat the result. */
 const spans: NormalizedSpan[] = [
   createTestSpan({
     spanId: "llm-span",
@@ -74,6 +74,15 @@ const spans: NormalizedSpan[] = [
       "langwatch.span.type": "agent",
       "langwatch.output": { tool_result: { role: "user", content: SECRET } },
       "app.last_result": SECRET,
+    },
+  }),
+  createTestSpan({
+    spanId: "named-span",
+    parentSpanId: "llm-span",
+    spanAttributes: {
+      "langwatch.span.type": "span",
+      "gen_ai.tool.name": "lookup",
+      "langwatch.output": SECRET,
     },
   }),
 ];

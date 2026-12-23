@@ -286,6 +286,15 @@ Scenario: A failed group membership read hides group-restricted trace content
     And the tool-call span's argument and result attributes read the same placeholder
     And its name, timings, status and model are still visible to "dave"
 
+  # A model call that only lists the definitions of its tools names none that ran.
+  @unit
+  Scenario: A step that names its tool is a tool call whatever its type
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads a step not typed as a tool whose attributes name a tool or declare a tool call, such as MCP's "tools/call"
+    Then the step's input and output read "[REDACTED] (visible to Admins)", plain text too
+    And so does the trace's own input or output with the same text, on every read, export and in the prompt studio
+    And a model call that only lists its tools' definitions still shows its text to "dave"
+
   @unit
   Scenario: A tool result quoted in a later model call is hidden
     Given "dave" cannot see tool calls
@@ -320,7 +329,20 @@ Scenario: A failed group membership read hides group-restricted trace content
     When "dave" opens a trace whose model call carries tool turns in any provider's shape
     Then every field of each recognised tool turn other than its type, name and id reads "[REDACTED] (visible to Admins)"
     And a tool turn that is not recognised is hidden whole, a field that only sounds like a call's too
-    And any record that names its tool is a tool turn, whatever its role or type
+
+  @unit
+  Scenario: A tool turn counts only where a tool turn belongs
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads a record that holds a tool call's id or a tool's name
+    Then it is a tool turn if it is a message, a part of one, or has a known tool type or role
+    And anywhere else it is hidden whole, its id and name too
+
+  @unit
+  Scenario: A message of an unknown type is hidden
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads a message, or a record wrapping messages, whose "type" no supported format uses
+    Then it reads "[REDACTED] (visible to Admins)"
+    And a message with no type, or with a supported format's, is still visible to "dave"
 
   @unit
   Scenario: A tool result's own name and id are hidden with the rest of it
@@ -328,6 +350,7 @@ Scenario: A failed group membership read hides group-restricted trace content
     When "dave" reads a tool turn whose arguments or result are a record with its own "name" and "id"
     Then the whole record reads "[REDACTED] (visible to Admins)"
     And the tool's name and call id on the turn itself are still visible to "dave"
+    And a result's own "id" and "name" are hidden, but for the tool's name on a "tool" or "function" message
     And a record with a name and an id outside a tool turn is hidden whole
 
   @unit
@@ -567,7 +590,7 @@ Scenario: A failed group membership read hides group-restricted trace content
   @unit
   Scenario: A corrected span tied to a tool call by any of its attributes is withheld
     Given "dave" cannot see tool calls
-    When "dave" reads a correction whose attributes give a span a tool call's id, nested or dotted
+    When "dave" reads a correction whose attributes give a span a tool call's id or its tool's name, nested or dotted
     Then the span's corrected content is withheld, as it is on a captured span with that attribute
     And a viewer who can see tool calls reads the correction as saved
 

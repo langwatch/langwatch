@@ -217,7 +217,7 @@ describe("given a correction to the trace's own input", () => {
   });
 });
 
-describe("given a correction that gives a span a tool call's id", () => {
+describe("given a correction that gives a span a tool call's id or its tool's name", () => {
   const patchWith = (params: Record<string, unknown>): TraceEditOverlayPatch => ({
     version: 1,
     spans: [
@@ -229,6 +229,8 @@ describe("given a correction that gives a span a tool call's id", () => {
     { spelling: "nested", params: { gen_ai: { tool: { call: { id: "c1" } } } } },
     { spelling: "dotted", params: { "gen_ai.tool.call.id": "c1" } },
     { spelling: "bare", params: { tool_call_id: "c1" } },
+    { spelling: "tool name", params: { tool: { name: "lookup" } } },
+    { spelling: "MCP method", params: { "mcp.method.name": "tools/call" } },
   ];
 
   describe("when a viewer who cannot see tool calls reads it", () => {

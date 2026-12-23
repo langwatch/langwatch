@@ -245,3 +245,30 @@ describe("given tool data shaped like a chat message on a model call", () => {
     });
   });
 });
+
+describe("given a model call that names the tool it ran", () => {
+  const rows = [
+    row({
+      spanId: "call",
+      attributes: {
+        ...LLM,
+        "gen_ai.tool.name": "lookup",
+        "langwatch.input": JSON.stringify([{ role: "user", content: RESULT }]),
+      },
+    }),
+  ];
+
+  describe("when a viewer who cannot see tool calls opens it", () => {
+    /** @scenario "A step that names its tool is a tool call whatever its type" */
+    it("hides its messages", () => {
+      expect(JSON.stringify(open({ rows, tools: hidden }))).not.toContain(RESULT);
+    });
+  });
+
+  describe("when a viewer who can see tool calls opens it", () => {
+    /** @scenario "A step that names its tool is a tool call whatever its type" */
+    it("returns them as captured", () => {
+      expect(JSON.stringify(open({ rows, tools: visible }))).toContain(RESULT);
+    });
+  });
+});

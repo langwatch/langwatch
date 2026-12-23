@@ -2,23 +2,7 @@ import { parsePythonInsideJson } from "@langwatch/trace-contract";
 
 import { isAttributeNamespace } from "../../../rules/trace-attribute-redaction.rules.ts";
 
-/** Keys naming a tool turn rather than carrying its arguments or result; kept when primitive. */
-const TOOL_IDENTITY_KEYS: ReadonlySet<string> = new Set([
-  "type",
-  "role",
-  "id",
-  "index",
-  "name",
-  "tool_name",
-  "call_id",
-  "tool_call_id",
-  "tool_use_id",
-  "toolCallId",
-  "toolUseId",
-  "toolName",
-]);
-
-/** Keys whose presence makes a record a tool turn: it answers or names one call. */
+/** Keys whose presence ties a record to one call; elsewhere than on a tool turn it can be data. */
 const TOOL_TURN_LINK_KEYS: readonly string[] = [
   "tool_call_id",
   "tool_use_id",
@@ -28,6 +12,22 @@ const TOOL_TURN_LINK_KEYS: readonly string[] = [
 
 /** Keys naming the tool a message or one of its parts came from; elsewhere they can be data. */
 const TOOL_NAME_KEYS: readonly string[] = ["tool_name", "toolName"];
+
+/** All that a tool's result keeps by key alone: which call it answers and which tool ran. */
+const RESULT_IDENTITY_KEYS: ReadonlySet<string> = new Set([
+  "call_id",
+  ...TOOL_TURN_LINK_KEYS,
+  ...TOOL_NAME_KEYS,
+]);
+
+/** What a call keeps: its `id` and `name` are the call's and the tool's own. */
+const CALL_IDENTITY_KEYS: ReadonlySet<string> = new Set([
+  ...RESULT_IDENTITY_KEYS,
+  "type",
+  "id",
+  "index",
+  "name",
+]);
 
 /** What tells a tool's `call_id` from a phone call's, which can carry a `result` as well. */
 const CALL_SIGNAL_KEYS: readonly string[] = [
@@ -64,52 +64,55 @@ const TOOL_CALL_KEYS: ReadonlySet<string> = new Set([
 const TOOL_ARGUMENT_KEY =
   /^(next_)?(tool|function)_?((call|use|invocation)_?)?(inputs?|outputs?|args|kwargs|arguments|parameters)(_json|_\d+)?$/i;
 
-/** A `type` that sounds like a tool's, known or not: a record with one is never a message. */
-const TOOL_PART_TYPE =
-  /(^|[_-])(tools?|function|mcp)([_-]|$)|_call(_output)?$|input_json|^executable_?code$|^code_?execution_?result$/i;
-/** Written as one word: `toolCall`, AutoGen's `ToolCallRequestEvent`, `FunctionResultContent`. */
-const JOINED_TOOL_PART_TYPE = /^(tool|function)(call|execution|result|use|response|invocation)/i;
-
-/** The `type` of the calls and results supported formats record, in lower case. */
-const TOOL_TURN_TYPES: ReadonlySet<string> = new Set([
+/** The `type` of the calls supported formats record, in lower case. */
+const TOOL_CALL_TYPES: ReadonlySet<string> = new Set([
   "tool_use",
   "server_tool_use",
   "mcp_tool_use",
-  "tool_result",
-  "mcp_tool_result",
   "tool-call",
-  "tool-result",
   "tool-invocation",
   "dynamic-tool",
   "tool_call",
-  "tool_call_response",
   "toolcall",
-  "toolresult",
   "function",
   "function_call",
-  "function_call_output",
   "custom_tool_call",
-  "custom_tool_call_output",
   "mcp_call",
   "toolcallrequestevent",
+]);
+
+/** The `type` of the results they record, in lower case. */
+const TOOL_RESULT_TYPES: ReadonlySet<string> = new Set([
+  "tool_result",
+  "mcp_tool_result",
+  "tool-result",
+  "tool_call_response",
+  "toolresult",
+  "function_call_output",
+  "custom_tool_call_output",
   "toolcallexecutionevent",
   "toolcallsummarymessage",
   "functionexecutionresultmessage",
 ]);
 
+/** OpenTelemetry's result, whose `id` is the id of the call it answers. */
+const TYPES_WITH_CALL_ID: ReadonlySet<string> = new Set(["tool_call_response"]);
+
+/** The roles a call is sent under, in lower case. */
+const TOOL_CALL_ROLES: ReadonlySet<string> = new Set(["tool-call", "tool_call", "toolcall"]);
+
+/** The roles whose `name` is the tool's, as OpenAI and LangChain send a result. */
+const ROLES_NAMING_TOOL: ReadonlySet<string> = new Set(["tool", "function"]);
+
 /** The roles a tool's result is sent under, in lower case. */
-const TOOL_ROLES: ReadonlySet<string> = new Set([
-  "tool",
-  "tool-call",
-  "tool_call",
-  "toolcall",
+const TOOL_RESULT_ROLES: ReadonlySet<string> = new Set([
+  ...ROLES_NAMING_TOOL,
   "tool-result",
   "tool_result",
   "toolresult",
   "tool-response",
   "tool_response",
   "toolmessage",
-  "function",
   "ipython",
   "observation",
 ]);
@@ -225,6 +228,17 @@ const MAX_DEPTH = 64;
 /** The roles whose words are a conversation's own (`model` is Gemini's); any other is hidden. */
 const SPOKEN_ROLES: ReadonlySet<unknown> = new Set(["system", "user", "assistant", "model"]);
 
+/** The `type` a supported format gives a message, if any; a record with another is not one. */
+const MESSAGE_TYPES: ReadonlySet<unknown> = new Set([
+  "message",
+  "text",
+  "human",
+  "ai",
+  "user",
+  "assistant",
+  "system",
+]);
+
 const TEXT_TYPES: ReadonlySet<unknown> = new Set(["text", "input_text", "output_text"]);
 
 /** The shapes a message, a part or a typed value may name; any other `type` is hidden. */
@@ -234,6 +248,19 @@ const SHAPE_TYPES: ReadonlySet<unknown> = new Set([
   "chat_messages",
   "json",
   "list",
+]);
+
+/** The types and roles a tool's result may show, in lower case; any other can be its data. */
+const RESULT_TYPES_SHOWN: ReadonlySet<unknown> = new Set([
+  ...TOOL_CALL_TYPES,
+  ...TOOL_RESULT_TYPES,
+  ...MESSAGE_TYPES,
+  ...SHAPE_TYPES,
+]);
+const ROLES_SHOWN: ReadonlySet<unknown> = new Set([
+  ...TOOL_CALL_ROLES,
+  ...TOOL_RESULT_ROLES,
+  ...SPOKEN_ROLES,
 ]);
 
 /** What plain text does not hold: a brace, a tag, a quoted list, or a line opening with `[`. */
@@ -253,45 +280,89 @@ function isPrimitive(value: unknown): boolean {
   return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
 }
 
-function isToolPartType(type: unknown): boolean {
-  return (
-    typeof type === "string" && (TOOL_PART_TYPE.test(type) || JOINED_TOOL_PART_TYPE.test(type))
-  );
-}
-
-function isOneOf(names: ReadonlySet<string>, value: unknown): boolean {
+function isOneOf(names: ReadonlySet<unknown>, value: unknown): boolean {
   return typeof value === "string" && names.has(value.toLowerCase());
 }
 
-/** A record that is itself a known tool turn: a tool's message or part, or a call's answer. */
-function isToolTurnRecord(record: JsonRecord): boolean {
+/** Whether a record's type is one a message, or what wraps one, is known to have: often none. */
+function hasMessageType({ type }: JsonRecord): boolean {
+  return type == null || MESSAGE_TYPES.has(type);
+}
+
+function isToolResult({ role, type }: JsonRecord): boolean {
+  return isOneOf(TOOL_RESULT_ROLES, role) || isOneOf(TOOL_RESULT_TYPES, type);
+}
+
+function isToolCall({ role, type }: JsonRecord): boolean {
+  return isOneOf(TOOL_CALL_ROLES, role) || isOneOf(TOOL_CALL_TYPES, type);
+}
+
+/** Whether a record answers a call or names a tool; only its place tells if it is a tool turn. */
+function pointsToTool(record: JsonRecord): boolean {
   return (
-    isOneOf(TOOL_ROLES, record.role) ||
-    isOneOf(TOOL_TURN_TYPES, record.type) ||
-    TOOL_TURN_LINK_KEYS.some((key) => key in record)
+    TOOL_TURN_LINK_KEYS.some((key) => key in record) ||
+    TOOL_NAME_KEYS.some((key) => record[key] != null)
   );
 }
 
 /**
- * A tool turn with everything but its identity keys replaced, whatever its other fields are
- * called. Only a key that wraps calls (`function`, `tool_calls`) is opened to find more of them.
+ * Whether a field of a tool turn only says which call and which tool it is. A result's own `id`
+ * and `name` can be what the tool returned, so they stay only where a format uses them for these.
  */
-function keepIdentityOnly(value: unknown, placeholder: string, depth = 0): unknown {
+function isIdentityField({
+  key,
+  record,
+  isCall,
+}: {
+  key: string;
+  record: JsonRecord;
+  isCall: boolean;
+}): boolean {
+  if (!isPrimitive(record[key])) return false;
+  if (key === "role") return isOneOf(ROLES_SHOWN, record.role);
+  if (isCall) return CALL_IDENTITY_KEYS.has(key);
+  if (key === "type") return isOneOf(RESULT_TYPES_SHOWN, record.type);
+  if (key === "name") return isOneOf(ROLES_NAMING_TOOL, record.role);
+  if (key === "id") return isOneOf(TYPES_WITH_CALL_ID, record.type);
+
+  return RESULT_IDENTITY_KEYS.has(key);
+}
+
+/**
+ * A tool turn with everything but its identity replaced, whatever its other fields are called.
+ * Only a key that wraps calls (`function`, `tool_calls`) is opened to find more of them. What is
+ * not known to be a call is treated as a result, which keeps less.
+ */
+function keepIdentityOnly({
+  value,
+  placeholder,
+  depth,
+  isUnderCallKey,
+}: {
+  value: unknown;
+  placeholder: string;
+  depth: number;
+  isUnderCallKey: boolean;
+}): unknown {
   if (value == null) return value;
   if (depth > MAX_DEPTH) return placeholder;
   if (Array.isArray(value)) {
-    return value.map((item) => keepIdentityOnly(item, placeholder, depth + 1));
+    return value.map((item) =>
+      keepIdentityOnly({ value: item, placeholder, depth: depth + 1, isUnderCallKey }),
+    );
   }
   if (!isRecord(value)) return placeholder;
+  const isCall = !isToolResult(value) && (isUnderCallKey || isToolCall(value));
 
   return Object.fromEntries(
     Object.entries(value).map(([key, item]) => {
-      if (TOOL_IDENTITY_KEYS.has(key) && isPrimitive(item)) return [key, item];
-      const wrapsCalls = key === "function" || TOOL_CALL_KEYS.has(key);
+      if (item == null || isIdentityField({ key, record: value, isCall })) return [key, item];
+      const wrapsCalls = TOOL_CALL_KEYS.has(key) || (isCall && key === "function");
+      if (!wrapsCalls) return [key, placeholder];
 
       return [
         key,
-        wrapsCalls || item == null ? keepIdentityOnly(item, placeholder, depth + 1) : placeholder,
+        keepIdentityOnly({ value: item, placeholder, depth: depth + 1, isUnderCallKey: true }),
       ];
     }),
   );
@@ -546,7 +617,8 @@ function hidePrintedCallLists(value: string, placeholder: string): string {
     const endAt = lineEnd < 0 ? value.length : lineEnd;
     const calls = parseCallList(value.slice(listAt, endAt));
     if (!Array.isArray(calls)) return hidden + value.slice(at, listAt) + placeholder;
-    hidden += value.slice(at, listAt) + JSON.stringify(keepIdentityOnly(calls, placeholder));
+    const shown = keepIdentityOnly({ value: calls, placeholder, depth: 0, isUnderCallKey: true });
+    hidden += value.slice(at, listAt) + JSON.stringify(shown);
     at = endAt;
   }
 
@@ -698,12 +770,7 @@ function showKnownInString(value: string, walk: Walk): string {
 
 /** Whether a record is a message someone spoke, by both where it stands and what it holds. */
 function isMessageAt({ record, place }: { record: JsonRecord; place: Place }): boolean {
-  return MESSAGE_PLACES.has(place) && SPOKEN_ROLES.has(record.role) && !isToolPartType(record.type);
-}
-
-/** Whether a record has a key naming a tool; only its place tells if that name is safe to show. */
-function namesItsTool(record: JsonRecord): boolean {
-  return TOOL_NAME_KEYS.some((key) => record[key] != null);
+  return MESSAGE_PLACES.has(place) && SPOKEN_ROLES.has(record.role) && hasMessageType(record);
 }
 
 /** Where one field of a record stands: on a known path, or `data`. */
@@ -725,6 +792,7 @@ function placeOfField({
     return isWords ? "words" : "data";
   }
   if (place === "value" && key === "value") return TYPED_VALUE_PLACES.get(record.type) ?? "data";
+  if (!hasMessageType(record)) return "data";
 
   return MESSAGE_PATHS.get(`${place === "value" ? "body" : place}.${key}`) ?? "data";
 }
@@ -756,19 +824,23 @@ function isShapeField({
   value: unknown;
   isMessage: boolean;
 }): boolean {
-  return key === "role" ? isMessage : key === "type" && SHAPE_TYPES.has(value);
+  return key === "role" ? isMessage : key === "type" && (isMessage || SHAPE_TYPES.has(value));
 }
 
 /** A record with its known safe fields left; one with none is hidden whole, as keys can be data. */
 function showKnownInRecord(record: JsonRecord, walk: Walk): unknown {
   const { placeholder, depth, place } = walk;
   const isMessage = isMessageAt({ record, place });
-  const isNamed = namesItsTool(record);
-  if (isToolTurnRecord(record) || (isNamed && (isMessage || place === "content"))) {
-    return keepIdentityOnly(record, placeholder, depth);
+  const hasToolPointer = pointsToTool(record);
+  const isKnownTurn =
+    isToolResult(record) ||
+    isToolCall(record) ||
+    (hasToolPointer && (isMessage || place === "content"));
+  if (isKnownTurn) {
+    return keepIdentityOnly({ value: record, placeholder, depth, isUnderCallKey: false });
   }
-  // In a shape not known here, a `name` or an `id` beside the tool's name can be data.
-  if (isNamed) return hiddenRecord(record, walk);
+  // In a shape not known here, all that stands beside a call's id or a tool's name can be data.
+  if (hasToolPointer) return hiddenRecord(record, walk);
   const shown: JsonRecord = {};
   let holdsKnown = isMessage;
   for (const [key, item] of Object.entries(record)) {
@@ -777,7 +849,7 @@ function showKnownInRecord(record: JsonRecord, walk: Walk): unknown {
       continue;
     }
     shown[key] = TOOL_CALL_KEYS.has(key)
-      ? keepIdentityOnly(item, placeholder, depth + 1)
+      ? keepIdentityOnly({ value: item, placeholder, depth: depth + 1, isUnderCallKey: true })
       : showKnown(item, {
           placeholder,
           depth: depth + 1,
