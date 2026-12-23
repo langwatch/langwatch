@@ -1074,6 +1074,10 @@ const presentations = {
     title: "This workflow has no saved version yet",
     describe: () => "Save a version of the workflow first, then try again.",
   },
+  workflow_version_taken: {
+    title: "That version number is already used",
+    describe: () => "Reload to see this workflow's latest version, then save again.",
+  },
   workflow_not_found: {
     title: "Workflow not found",
     describe: () => "It may have been deleted. Reload to see the current list.",
