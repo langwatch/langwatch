@@ -429,7 +429,6 @@ var (
 		"specs/ai-gateway/custom-provider-base-url.feature",
 		"specs/ai-gateway/gateway-service.feature",
 		"specs/ai-gateway/governance/admin-routing-policies.feature",
-		"specs/ai-gateway/governance/admin-trace-access.feature",
 		"specs/ai-gateway/governance/anomaly-rules.feature",
 		"specs/ai-gateway/governance/budget-exceeded.feature",
 		"specs/ai-gateway/governance/cli-login.feature",

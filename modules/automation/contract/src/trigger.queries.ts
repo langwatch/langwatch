@@ -24,6 +24,8 @@ export type TriggerSummary = {
   notificationCadence: NotificationCadence;
   traceDebounceMs: number;
   templates: TriggerTemplate;
+  /** Who last saved it; see `triggerSchema`. */
+  savedById?: string | null;
 };
 const reportScheduleStatusSchemaDefinition = z.object({
   triggerId: z.string(),

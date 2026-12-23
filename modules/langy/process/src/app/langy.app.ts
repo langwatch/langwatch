@@ -527,6 +527,7 @@ export class LangyModule implements LangyApiContract {
       ciFollowUps: LangyCiFollowUpService.create({
         pullRequests: setup.repositories.pullRequests,
         conversations: persistence.langyConversationState,
+        events: conversationEvents,
         projects: setup.dependencies.projects,
         users: setup.dependencies.users,
         featureFlags: setup.dependencies.featureFlags,
@@ -860,7 +861,7 @@ export class LangyModule implements LangyApiContract {
   }
 
   approveLocalControlRequest(
-    input: langyContractModule.LangyControlRequestInput,
+    input: langyContractModule.LangyControlApproveInput,
   ): Promise<langyContractModule.ApproveControlRequestResponse> {
     return this.dependencies.localControlTerminal.approveRequest(input);
   }

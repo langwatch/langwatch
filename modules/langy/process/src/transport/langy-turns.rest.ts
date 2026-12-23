@@ -75,7 +75,7 @@ const startTurnBodySchema = langyRestTurnBodySchema.refine((body) => !body.adopt
  */
 async function startTurn(input: {
   app: LangyApi;
-  key: LangyKeyCaller;
+  key: LangyKeyCaller & { apiKeyId: string | null };
   request: Request;
   response: RestProtocolProducer<typeof TURN_PRODUCES>;
   body: z.output<typeof langyRestTurnBodySchema>;
@@ -84,7 +84,8 @@ async function startTurn(input: {
   const { app, request, response, body, conversationId } = input;
   // The door already resolved this key and enforced `langy:create` as its
   // ceiling; reading its answer back here asks the key store nothing twice.
-  const caller = await app.getRestCaller({ ...input.key, surface: "turns" });
+  const { apiKeyId, ...key } = input.key;
+  const caller = await app.getRestCaller({ ...key, surface: "turns" });
   if (caller.dark) return response.write(HONO_NOT_FOUND);
 
   const session = await app.getRestActor({ userId: caller.userId });
@@ -99,6 +100,7 @@ async function startTurn(input: {
     ...(body.modelOverride ? { modelOverride: body.modelOverride } : {}),
     isRetry: false,
     turnContext: {},
+    ...(apiKeyId ? { startedByApiKeyId: apiKeyId } : {}),
   });
 
   // `Prefer: wait=<seconds>` holds the connection until the turn settles and
@@ -167,15 +169,16 @@ export const langyTurnsRest = defineRestRouter(LangyApi)
   .spends()
   .keepsRecords()
   .withoutAudit("run, not a change")
+  .withCredential("project", { key: true })
   .withPermission("langy:create")
   .withInput(startTurnBodySchema)
   .withResponse("protocol", { produces: TURN_PRODUCES, because: TURN_ANSWER })
   .withBodyLimit({ maxBytes: MAX_TURN_BODY_BYTES, onExceeded: () => new PayloadTooLargeError() })
   .withDocs({ description: `Start a Langy conversation with one turn. ${TURN_ANSWER}` })
-  .handle(async ({ app, input, request, response, actor, scope }) =>
+  .handle(async ({ app, input, request, response, actor, scope, key }) =>
     startTurn({
       app,
-      key: { actor, projectId: scope.id },
+      key: { actor, projectId: scope.id, apiKeyId: key.apiKeyId },
       request,
       response,
       body: input,
@@ -187,16 +190,17 @@ export const langyTurnsRest = defineRestRouter(LangyApi)
   .spends()
   .keepsRecords()
   .withoutAudit("run, not a change")
+  .withCredential("project", { key: true })
   .withPermission("langy:create")
   .withParams(langyRestConversationParamsSchema)
   .withInput(langyRestTurnBodySchema)
   .withResponse("protocol", { produces: TURN_PRODUCES, because: TURN_ANSWER })
   .withBodyLimit({ maxBytes: MAX_TURN_BODY_BYTES, onExceeded: () => new PayloadTooLargeError() })
   .withDocs({ description: `Continue one Langy conversation with a turn. ${TURN_ANSWER}` })
-  .handle(async ({ app, input, request, response, actor, scope }) =>
+  .handle(async ({ app, input, request, response, actor, scope, key }) =>
     startTurn({
       app,
-      key: { actor, projectId: scope.id },
+      key: { actor, projectId: scope.id, apiKeyId: key.apiKeyId },
       request,
       response,
       body: input,
