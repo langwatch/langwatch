@@ -1,5 +1,5 @@
 import { coerceToChatMessages } from "./chat-message-coercion.ts";
-import { isRecord, parseJSON } from "./content-format.ts";
+import { isRecord, parseJSON, parseStoredJSON } from "./content-format.ts";
 import { parseContentBlocks } from "./content-parser.ts";
 import type { ChatMessage, ContentBlock } from "./types.ts";
 
@@ -32,7 +32,7 @@ export function extractReadableText(
 ): string {
   if (!raw) return "";
 
-  const parsed = parseJSON(raw);
+  const parsed = parseStoredJSON(raw);
   const chat = coerceToChatMessages(parsed);
   if (chat) return extractFromChatMessages(chat, prefer);
 
@@ -82,7 +82,7 @@ export function getReasoning(message: ChatMessage, blocks: ContentBlock[]): stri
 
 export function extractReasoningText(raw: string | null | undefined): string {
   if (!raw) return "";
-  const parsed = parseJSON(raw);
+  const parsed = parseStoredJSON(raw);
   const chat = coerceToChatMessages(parsed);
   if (chat) {
     for (let i = chat.length - 1; i >= 0; i--) {

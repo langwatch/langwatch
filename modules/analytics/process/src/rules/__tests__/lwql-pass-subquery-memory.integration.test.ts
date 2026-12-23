@@ -1,6 +1,7 @@
 /**
  * A page pass over a statement that keeps traces by a spans or evaluations subquery, the online
- * evaluation conditions Tool called, Conversation ended and Evaluation result, under a cap.
+ * evaluation conditions Tool called, Conversation ended and Evaluation result, and one with a
+ * start time over a long history, under a cap.
  * @see specs/lwql/dedup-trace-ids.feature
  */
 
@@ -11,7 +12,9 @@ import { startMigratedClickHouse } from "../../__tests__/migrated-clickhouse.har
 import { LangWatchQLAppFunctionStatementsService } from "../../features/provisioning/services/langwatch-ql-app-function-statements.service.ts";
 import { LangWatchQLViewProvisioningService } from "../../features/provisioning/services/langwatch-ql-view-provisioning.service.ts";
 import { SHIPPED_LWQL_DEDUP } from "../../features/provisioning/services/langwatch-ql-view-statements.service.ts";
+import type { LangWatchQLViewDefinition } from "../../services/langwatch-ql-catalog-shapes.service.ts";
 import { LangWatchQLPassRunService } from "../../services/langwatch-ql-pass-run.service.ts";
+import { scopeLangWatchQL } from "../langwatch-ql-query-scope.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../lwql-view-catalog.rules.ts";
 
 const TENANT = "tenant-subquery-memory";
@@ -19,6 +22,8 @@ const TRACES = 120_000;
 const SPANS_PER_TRACE = 8;
 const EVALUATIONS_PER_TRACE = 3;
 const ATTRIBUTE_KEYS = 20;
+/** Input text per trace: 480 MB over the project, more than twice the cap. */
+const INPUT_BYTES = 4_000;
 /**
  * Small insert blocks, so seeding stays light on the 1 GiB test server other suites share: with
  * the mapValues bloom index of stored_spans an insert peaks at 110-225 MiB at 2,000 rows a
@@ -27,6 +32,7 @@ const ATTRIBUTE_KEYS = 20;
 const INSERT_BLOCK_ROWS = "2000";
 const INSERT_CHUNK_ROWS = 50_000;
 const START = "2026-08-01 00:00:00";
+const SECONDS_PER_TRACE = 5_184_000 / TRACES;
 const MEMORY_CAP_BYTES = "200000000";
 /** Half the cap: a cut pass peaks near 20 MB here, the uncut ones grow with the project. */
 const MEMORY_MARGIN_BYTES = 100_000_000;
@@ -114,9 +120,9 @@ describe("given online evaluation conditions over a busy project's spans and eva
     await insertInChunks({
       total: TRACES,
       query: (range) =>
-        `INSERT INTO ${database}.trace_summaries (TenantId, TraceId, Version, Attributes, OccurredAt, CreatedAt, UpdatedAt) ` +
+        `INSERT INTO ${database}.trace_summaries (TenantId, TraceId, Version, Attributes, OccurredAt, CreatedAt, UpdatedAt, ComputedInput) ` +
         `SELECT '${TENANT}', ${traceIdSql("number")}, '1', map('gen_ai.conversation.id', toString(number % 997)), ` +
-        `${occurredAt("number")}, ${occurredAt("number")}, ${occurredAt("number")} ` +
+        `${occurredAt("number")}, ${occurredAt("number")}, ${occurredAt("number")}, repeat('i', ${INPUT_BYTES}) ` +
         `FROM ${range} ORDER BY number`,
     });
     // One tool span per trace, issue_refund on every 50th; every 40th trace ends its conversation.
@@ -173,20 +179,34 @@ describe("given online evaluation conditions over a busy project's spans and eva
     return { memory: Number(row.memory), rowsRead: Number(row.rowsRead) };
   }
 
+  const runCondition = (condition: keyof typeof CONDITIONS) =>
+    runPage({
+      name: condition,
+      sql:
+        `SELECT TraceId FROM ${database}.traces ` +
+        `WHERE ${CONDITIONS[condition].replace("{db}", database)}`,
+    });
+
   /** The page pass as the service runs it, and the cost of the query it sent. */
-  async function runPage(condition: keyof typeof CONDITIONS) {
-    const sql =
-      `SELECT TraceId FROM ${database}.traces ` +
-      `WHERE ${CONDITIONS[condition].replace("{db}", database)}`;
+  async function runPage({
+    name,
+    sql,
+    views = LWQL_VIEW_CATALOG,
+  }: {
+    name: string;
+    sql: string;
+    /** The catalogue the pass finds its twins in; none sends the statement as written. */
+    views?: readonly LangWatchQLViewDefinition[];
+  }) {
     let cost: QueryCost | undefined;
     let sent = "";
     const result = await LangWatchQLPassRunService.create().run({
       sql,
       pass: { kind: "page", traceIds: PAGE },
       database,
-      views: LWQL_VIEW_CATALOG,
+      views,
       query: async (composed) => {
-        const queryId = `subquery-memory-${condition}-${Date.now()}`;
+        const queryId = `subquery-memory-${name}-${Date.now()}`;
         sent = composed.sql;
         const response = await ch.query({
           query: composed.sql,
@@ -213,7 +233,7 @@ describe("given online evaluation conditions over a busy project's spans and eva
     /** @scenario "Online evaluation conditions on spans and evaluations stay well under the memory cap" */
     /** @scenario "Online evaluation matching reads a trace's tool names from its spans" */
     it("answers the page's matches, reading only the page's spans, under half the cap", async () => {
-      const { traceIds, cost, sent } = await runPage("toolCalled");
+      const { traceIds, cost, sent } = await runCondition("toolCalled");
 
       expect(sent).toContain(`spans ${CUT}`);
       expect(traceIds).toEqual(pageWhere((n) => n % 50 === 0));
@@ -226,7 +246,7 @@ describe("given online evaluation conditions over a busy project's spans and eva
     /** @scenario "Online evaluation conditions on spans and evaluations stay well under the memory cap" */
     /** @scenario "Online evaluation matching reads a trace's conversation end from its spans" */
     it("answers the page's matches, reading only the page's spans, under half the cap", async () => {
-      const { traceIds, cost, sent } = await runPage("conversationEnded");
+      const { traceIds, cost, sent } = await runCondition("conversationEnded");
 
       expect(sent).toContain(`spans ${CUT}`);
       expect(traceIds).toEqual(pageWhere((n) => n % 40 === 0));
@@ -238,7 +258,7 @@ describe("given online evaluation conditions over a busy project's spans and eva
   describe("when a page pass keeps the traces another evaluation labelled bad", () => {
     /** @scenario "Online evaluation conditions on spans and evaluations stay well under the memory cap" */
     it("answers the page's matches, reading only the page's runs, under half the cap", async () => {
-      const { traceIds, cost, sent } = await runPage("evaluationResult");
+      const { traceIds, cost, sent } = await runCondition("evaluationResult");
 
       expect(sent).toContain(
         `evaluations__ids(lwql_trace_ids = {lwql_hydration_trace_ids:Array(String)}) AS evaluations ${CUT}`,
@@ -247,6 +267,56 @@ describe("given online evaluation conditions over a busy project's spans and eva
       expect(traceIds).toEqual(pageWhere((n) => (3 * n + 1) % 7 === 0));
       expect(cost.memory).toBeLessThan(MEMORY_MARGIN_BYTES);
       expect(cost.rowsRead).toBeLessThan(ROWS_READ_CEILING);
+    });
+  });
+
+  describe("when a page pass with a start time reads the traces' input", () => {
+    /** @scenario "A windowed page pass over a long history stays under the memory cap" */
+    it("answers the page from the start time on, reading only the page's traces", async () => {
+      const firstInside = PAGE_START + 100;
+      const { traceIds, cost, sent } = await runPage({
+        name: "windowed",
+        sql: scopeLangWatchQL({
+          sql: `SELECT TraceId, CapturedInput AS input FROM ${database}.traces`,
+          database,
+          views: LWQL_VIEW_CATALOG,
+          memberWindows: [
+            {
+              projectId: TENANT,
+              from: Date.parse(`${START}Z`) + firstInside * SECONDS_PER_TRACE * 1000,
+            },
+          ],
+          projectIds: [TENANT],
+        }),
+      });
+
+      expect(sent).toContain(`(SELECT * FROM ${database}.traces__ids(`);
+      expect(traceIds).toEqual(pageWhere((n) => n >= firstInside));
+      expect(cost.memory).toBeLessThan(MEMORY_MARGIN_BYTES);
+      expect(cost.rowsRead).toBeLessThan(TRACES / 2);
+    });
+  });
+
+  describe("when a page pass with a start time reads one evaluator's runs", () => {
+    /** @scenario "A windowed evaluations page reads only its own traces' runs" */
+    it("answers the rows of the read as written, through the twin, for less memory", async () => {
+      const sql = scopeLangWatchQL({
+        sql: `SELECT TraceId, EvaluationId FROM ${database}.evaluations WHERE EvaluatorId = 'monitor_1'`,
+        database,
+        views: LWQL_VIEW_CATALOG,
+        memberWindows: [{ projectId: TENANT, from: Date.parse(`${START}Z`) + 1000 }],
+        projectIds: [TENANT],
+      });
+
+      const cut = await runPage({ name: "windowed-runs", sql });
+      const asWritten = await runPage({ name: "windowed-runs-as-written", sql, views: [] });
+
+      expect(cut.sent).toContain(`(SELECT * FROM ${database}.evaluations__ids(`);
+      expect(asWritten.sent).not.toContain("__ids(");
+      expect(cut.traceIds).toEqual(PAGE);
+      expect(asWritten.traceIds).toEqual(PAGE);
+      expect(cut.cost.memory).toBeLessThan(asWritten.cost.memory);
+      expect(cut.cost.rowsRead).toBeLessThan(asWritten.cost.rowsRead);
     });
   });
 

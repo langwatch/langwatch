@@ -8,9 +8,15 @@ import {
   LWQL_PERIOD_START_PARAMETER,
   type LangWatchQLTimeWindow,
 } from "@langwatch/analytics-contract";
+/**
+ * A batch-level online evaluation's pure rules: which windows of its schedule are due, how one
+ * window pages its items, and what a batch item's command carries. ADR-261.
+ */
+import { EVALUATION_SPEND_SKIP_REASONS } from "@langwatch/evaluation-contract";
 import {
   evaluatorRunsQueryEngine,
   evaluatorRunsTopicClustering,
+  evaluatorTypeAliasOfVersion,
   QUERY_EVALUATOR_TYPE,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
@@ -18,12 +24,13 @@ import { HandledError } from "@langwatch/handled-error";
 import type { MonitorSchedule, MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { cronFireTimesAtOrBefore, Temporal } from "@langwatch/time";
 import { TOPIC_TEXT_MAX_CHARACTERS } from "@langwatch/topic-contract";
+import { conversationSaidText } from "@langwatch/trace-contract/conversation";
 
-import { DAILY_CAP_SKIP } from "./evaluation-daily-cap.rules.ts";
 import {
   topicWindowFailureOf,
   topicWindowFailureReasonOf,
 } from "./evaluation-topic-clustering.rules.ts";
+import { checkCallsNoModel } from "./online-evaluation-budget.rules.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -283,8 +290,8 @@ export function batchWindowStatusOf({
 }
 
 /**
- * What a run counts as for its window, read off its status and reason code: a cap skip is
- * capped, an error failed. A run not settled yet is pending and counts as nothing.
+ * What a run counts as for its window, read off its status and reason code: a skip on a spent cap
+ * or budget is capped, an error failed. A run not settled yet is pending and counts as nothing.
  */
 export function batchItemOutcomeOf({
   status,
@@ -294,7 +301,9 @@ export function batchItemOutcomeOf({
   reason: string | null | undefined;
 }): BatchItemOutcome | "pending" {
   if (status === "processed") return "judged";
-  if (status === "skipped") return reason === DAILY_CAP_SKIP.reason ? "capped" : "skipped";
+  if (status === "skipped") {
+    return EVALUATION_SPEND_SKIP_REASONS.includes(reason ?? "") ? "capped" : "skipped";
+  }
   if (status === "error") return "failed";
   return "pending";
 }
@@ -340,6 +349,16 @@ export function batchRunsQueryEngine(
   );
 }
 
+/** Whether a page of the monitor's items can spend: false for a query engine or a rule check. */
+export function batchCallsAModel(
+  monitor: Pick<MonitorWithEvaluator, "checkType" | "parameters" | "evaluator">,
+): boolean {
+  if (batchRunsQueryEngine(monitor)) return false;
+  if (!monitor.evaluator) return !checkCallsNoModel(monitor.checkType);
+  const alias = evaluatorTypeAliasOfVersion(monitor.evaluator);
+  return alias.kind !== "alias" || !checkCallsNoModel(alias.evaluatorType);
+}
+
 /**
  * Whether a batch item carries the system-created mark: only while the evaluator it runs, at its
  * resolved version, is still topic clustering, so any edit to another engine bills (ADR-266).
@@ -375,11 +394,13 @@ function textOfValue(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/** An item's text to group: its variables in order, joined by lines, cut to 2,000 characters. */
+/**
+ * An item's text to group: its variables in order, a conversation as what was said in it, joined
+ * by lines and cut to 2,000 characters.
+ */
 export function topicTextOf(variables: Readonly<Record<string, unknown>>): string {
   return Object.values(variables)
-    .map(textOfValue)
-    .map((text) => text.trim())
+    .map((value) => conversationSaidText(textOfValue(value)).trim())
     .filter((text) => text.length > 0)
     .join("\n")
     .slice(0, TOPIC_TEXT_MAX_CHARACTERS);

@@ -54,6 +54,15 @@ export type WorkflowRunOptions = Readonly<{
   signal?: AbortSignal;
   /** False where the caller retries a pending run key itself, so the waits never stack. */
   waitForPendingGrant?: boolean;
+  /** The online evaluation the run is for, which its spend rows name (ADR-275). */
+  onlineEvaluation?: WorkflowRunOnlineEvaluation | undefined;
+}>;
+
+/** The online evaluation a run is for, as its spend rows name it (ADR-275). */
+export type WorkflowRunOnlineEvaluation = Readonly<{
+  id: string;
+  name: string;
+  backfillId?: string | undefined;
 }>;
 
 /** The workflow being copied, as the row its caller already read carries it. */

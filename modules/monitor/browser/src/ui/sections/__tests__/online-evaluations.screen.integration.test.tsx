@@ -470,7 +470,7 @@ describe("given a reader who may not manage evaluations", () => {
 describe("given a project with the online evaluation editor on", () => {
   describe("when a reader who may manage evaluations opens the page", () => {
     /** @scenario "The online evaluations page opens the new editor" */
-    it("opens the templates from New online evaluation, and the drawer from More evaluation types", async () => {
+    it("opens the templates from New online evaluation, with no button to the old drawer", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       const { host } = renderWithMonitorHost(
         <OnlineEvaluationsScreen />,
@@ -479,10 +479,10 @@ describe("given a project with the online evaluation editor on", () => {
 
       expect(screen.queryByRole("button", { name: /New editor/ })).toBeNull();
       await user.click(screen.getByRole("button", { name: /New online evaluation/ }));
-      await user.click(screen.getByRole("button", { name: /More evaluation types/ }));
+      expect(screen.queryByRole("button", { name: /More evaluation types/ })).toBeNull();
 
       expect(host.navigations).toEqual(["/web-app/online-evaluations/templates"]);
-      expect(host.overlays).toEqual([{ drawer: "onlineEvaluation" }]);
+      expect(host.overlays).toEqual([]);
     });
   });
 

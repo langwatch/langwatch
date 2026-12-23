@@ -19,6 +19,7 @@ import {
   type SingleEvaluationResult,
   isNativeEvaluatorType,
 } from "@langwatch/evaluator-contract";
+import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import { HandledError } from "@langwatch/handled-error";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { EvaluatorConfigError, type ModelProviderApi } from "@langwatch/model-provider-contract";
@@ -28,6 +29,7 @@ import type { Trace, TraceApi } from "@langwatch/trace-contract";
 import type { EvaluationRunRepository } from "../../../repositories/evaluation.repository.ts";
 import { maxCausalityDepthOfSpans } from "../../../rules/evaluation-causality.rules.ts";
 import { executionResultOf } from "../../../rules/evaluation-execution-result.rules.ts";
+import { traceSystemInstructionsOf } from "../../../rules/evaluation-prompt-cache.rules.ts";
 import { evaluationRenderBudget } from "../../../rules/evaluation-render-budget.rules.ts";
 import { hasThreadMappings } from "../../../rules/evaluation-thread-mapping-service.rules.ts";
 import {
@@ -46,6 +48,7 @@ import {
   EvaluationJudgingService,
   type EvaluationJudgeRouting,
 } from "./evaluation-judging.service.ts";
+import { EvaluationLangevalsRunService } from "./evaluation-langevals-run.service.ts";
 import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
 import type {
   EvaluationMonitorJudgmentsService,
@@ -113,6 +116,7 @@ export interface EvaluationExecutionDeps {
 /** A queued command, and the monitor it runs for when a monitor queued it (ADR-189 section 5). */
 export type EvaluationExecutionCommand = ExecuteEvaluationCommand & {
   monitor?: EvaluationMonitorReference | undefined;
+  onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
 };
 
 /** What the evaluator dispatch is handed, in the engine's own terms. */
@@ -138,7 +142,20 @@ type TraceEvaluationParams = {
   /** The reader's redactions; a monitor or queued run reads with full access. */
   protections?: ReadProtections;
   monitor?: EvaluationMonitorReference | undefined;
+  /** The online evaluation the run is for, which every engine's spend row names (ADR-275). */
+  onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
 };
+
+/** What one trace gives an evaluator before any call, or the reason it gives nothing. */
+export type TraceInputs =
+  | { kind: "skipped"; details: string }
+  | {
+      kind: "built";
+      data: DataForEvaluation;
+      droppedCategories: string[];
+      /** The trace's own system instructions, which the LLM judge reads as context (ADR-249). */
+      systemInstructions: string;
+    };
 
 /** One trace scored, or the reason it was not, before either caller shapes it. */
 type ScoredTrace =
@@ -160,6 +177,10 @@ type RunEvaluationParams = {
   data: DataForEvaluation;
   settings?: Record<string, unknown>;
   trace?: Trace;
+  /** What the trace lost at ingestion, for a caller that holds its data and not the trace. */
+  droppedCategories?: string[] | undefined;
+  /** The trace's own system instructions, for that same caller. */
+  systemInstructions?: string | undefined;
   workflowId?: string | null;
   evaluatorId?: string | null;
   evaluatorVersion?: number | null;
@@ -169,6 +190,7 @@ type RunEvaluationParams = {
   guardrailDirection?: GuardrailCheckDirection | undefined;
   isGuardrail?: boolean | undefined;
   monitor?: EvaluationMonitorRun | undefined;
+  onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   /** The statement's variables as selected; the LLM judge reads its stable ones here. */
   variables?: Readonly<Record<string, unknown>> | undefined;
 };
@@ -194,6 +216,7 @@ export class EvaluationExecutionService {
   private readonly instantEvals: EvaluationJudgingService;
   private readonly customEvaluations: EvaluationCustomEvaluationService;
   private readonly piiModel: EvaluationPiiModelService;
+  private readonly langevalsRun: EvaluationLangevalsRunService;
   private readonly traceLoading: EvaluationTraceLoadingService;
 
   private constructor(private readonly deps: EvaluationExecutionDeps) {
@@ -201,6 +224,7 @@ export class EvaluationExecutionService {
     this.instantEvals = EvaluationJudgingService.create(deps);
     this.customEvaluations = EvaluationCustomEvaluationService.create(deps);
     this.piiModel = EvaluationPiiModelService.create(deps);
+    this.langevalsRun = EvaluationLangevalsRunService.create(deps);
     this.traceLoading = EvaluationTraceLoadingService.create(deps);
   }
 
@@ -245,7 +269,46 @@ export class EvaluationExecutionService {
     };
   }
 
+  /** The data a run on this trace hands its evaluator, with no call made; or why it has none. */
+  async readInputs(params: TraceEvaluationParams): Promise<TraceInputs> {
+    const built = await this.buildInputs(params).catch(skippedForEmptyField);
+    if (built.kind === "skipped") return built;
+    const droppedCategories = built.trace.privacy?.droppedCategories ?? [];
+    const systemInstructions = traceSystemInstructionsOf(built.trace.spans);
+    return { kind: "built", data: built.data, droppedCategories, systemInstructions };
+  }
+
   private async scoreTrace(params: TraceEvaluationParams): Promise<ScoredTrace> {
+    const built = await this.buildInputs(params);
+    if (built.kind === "skipped") return built;
+    const { trace, data, isThreadLevel, evaluationThreadId, settings } = built;
+    const { projectId, evaluatorType, workflowId, evaluatorId, evaluatorVersion } = params;
+    const { idempotencyKey, monitor } = params;
+
+    // Compute parent causality depth from the trace's spans; nlpgo
+    // increments and stamps the result on every span it emits.
+    const parentCausalityDepth = maxCausalityDepthOfSpans(trace.spans);
+
+    const result = await this.runEvaluation({
+      projectId,
+      evaluatorType,
+      data,
+      settings,
+      trace,
+      workflowId,
+      evaluatorId,
+      evaluatorVersion,
+      parentCausalityDepth,
+      idempotencyKey,
+      monitor: monitor === undefined ? undefined : { ...monitor, isThreadLevel },
+      onlineEvaluation: params.onlineEvaluation,
+      variables: params.variables,
+    });
+
+    return { kind: "scored", result, evaluationThreadId, inputs: data.data };
+  }
+
+  private async buildInputs(params: TraceEvaluationParams) {
     const {
       projectId,
       traceId,
@@ -253,12 +316,7 @@ export class EvaluationExecutionService {
       settings,
       mappings,
       level,
-      workflowId,
-      evaluatorId,
-      evaluatorVersion,
-      idempotencyKey,
       protections = INTERNAL_PROTECTIONS,
-      monitor,
     } = params;
 
     const trace = await this.traceLoading.loadTraceForEvaluation({
@@ -269,7 +327,7 @@ export class EvaluationExecutionService {
     });
 
     if (trace.error && !trace.input && !trace.output) {
-      return { kind: "skipped", details: "Cannot evaluate trace with errors" };
+      return { kind: "skipped" as const, details: "Cannot evaluate trace with errors" };
     }
 
     const isThreadLevel = level ? level === "thread" : hasThreadMappings(mappings);
@@ -282,7 +340,8 @@ export class EvaluationExecutionService {
     // would throw) and before calling the evaluator. The online pipeline drops this skip
     // silently, so a thread monitor over non-thread traces stays cheap instead of erroring.
     if (isThreadLevel && !trace.metadata?.thread_id) {
-      return { kind: "skipped", details: "Trace has no thread_id for thread-based evaluation" };
+      const details = "Trace has no thread_id for thread-based evaluation";
+      return { kind: "skipped" as const, details };
     }
 
     const normalizedSettings = settings && typeof settings === "object" ? settings : undefined;
@@ -299,43 +358,20 @@ export class EvaluationExecutionService {
       renderBudgetTokens: evaluationRenderBudget({ settings: normalizedSettings }),
     });
 
-    // Compute parent causality depth from the trace's spans; nlpgo
-    // increments and stamps the result on every span it emits.
-    const parentCausalityDepth = maxCausalityDepthOfSpans(trace.spans);
-
-    const result = await this.runEvaluation({
-      projectId,
-      evaluatorType,
-      data,
-      settings: normalizedSettings,
+    return {
+      kind: "built" as const,
       trace,
-      workflowId,
-      evaluatorId,
-      evaluatorVersion,
-      parentCausalityDepth,
-      idempotencyKey,
-      monitor: monitor === undefined ? undefined : { ...monitor, isThreadLevel },
-      variables: params.variables,
-    });
-
-    return { kind: "scored", result, evaluationThreadId, inputs: data.data };
+      data,
+      isThreadLevel,
+      evaluationThreadId,
+      settings: normalizedSettings,
+    };
   }
 
   /** One evaluator over data the caller holds, no trace behind it; a draft names its monitor. */
-  executeForData(params: {
-    projectId: string;
-    evaluatorType: string;
-    data: DataForEvaluation;
-    settings?: Record<string, unknown>;
-    workflowId?: string | null;
-    evaluatorId?: string | null;
-    evaluatorVersion?: number | null;
-    idempotencyKey?: string;
-    signal?: AbortSignal | undefined;
-    guardrailDirection?: GuardrailCheckDirection | undefined;
-    isGuardrail?: boolean | undefined;
-    monitor?: EvaluationMonitorRun | undefined;
-  }): Promise<SingleEvaluationResult> {
+  executeForData(
+    params: Omit<RunEvaluationParams, "trace" | "parentCausalityDepth" | "variables">,
+  ): Promise<SingleEvaluationResult> {
     return this.runEvaluation(params);
   }
 
@@ -388,7 +424,7 @@ export class EvaluationExecutionService {
     }
     this.assertInstalled(builtInType);
 
-    const droppedCategories = trace?.privacy?.droppedCategories ?? [];
+    const droppedCategories = params.droppedCategories ?? trace?.privacy?.droppedCategories ?? [];
     const here = await this.deps.llmJudge?.judgeHere({ ...params, droppedCategories });
     if (here?.kind === "judged") return here.result;
 
@@ -403,36 +439,11 @@ export class EvaluationExecutionService {
       return this.runNativeEvaluation({ ...native, droppedCategories });
     }
 
-    if (builtInType === PII_DETECTION_EVALUATOR) {
-      const check = { projectId, data: data.data, settings, idempotencyKey, signal };
-      return this.piiModel.run({ ...check, droppedCategories });
-    }
-
-    const evaluatorEnv = await this.deps.modelEnvResolver.resolveForEvaluator({
-      evaluatorType: builtInType,
-      evaluator,
-      projectId,
-      settings,
-    });
-
-    const result = await this.deps.langevalsClient.evaluate({
-      evaluatorType: builtInType,
-      data: data.data,
-      settings: settings ?? {},
-      env: evaluatorEnv.env,
-      headers: evaluatorEnv.headers,
-      idempotencyKey,
-      projectId,
-      signal,
-    });
-
-    return this.deps.evaluators.augmentResult({
-      evaluatorType: builtInType,
-      mappedData: data.data,
-      settings,
-      droppedCategories,
-      result,
-    });
+    const { onlineEvaluation } = params;
+    const check = { projectId, data: data.data, settings, idempotencyKey, signal };
+    const run = { ...check, onlineEvaluation, droppedCategories };
+    if (builtInType === PII_DETECTION_EVALUATOR) return this.piiModel.run(run);
+    return this.langevalsRun.run({ ...run, evaluatorType: builtInType, evaluator });
   }
 
   /**

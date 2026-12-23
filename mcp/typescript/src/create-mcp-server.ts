@@ -68,7 +68,7 @@ const PROMPT_OUTPUT_TYPES = ["str", "float", "bool", "json_schema"] as const;
 const modelSchema = z
   .string()
   .describe(
-    'Model in "provider/model-name" format, e.g., "openai/gpt-6-luna", "anthropic/claude-sonnet-4-5-20250929"',
+    'Model in "provider/model-name" format, e.g., "openai/gpt-6-luna", "anthropic/claude-sonnet-5-5"',
   );
 
 /**
