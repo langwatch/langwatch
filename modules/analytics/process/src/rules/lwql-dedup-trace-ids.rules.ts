@@ -211,6 +211,7 @@ function windowedTables(wrapper: SqlAstNode): TableRead[] {
     projection.length === 1 &&
     star?.type === "Asterisk" &&
     !isSet(star.transformers) &&
+    isSet(select.where) &&
     NON_WINDOW_CLAUSES.every((field) => !isSet(select[field]));
   if (!isFilterAlone) return [];
   return tablesOf(plainExpressions(select))

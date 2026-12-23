@@ -223,6 +223,7 @@ describe("given a pass statement over a twin-able view", () => {
 
     /** @scenario "A windowed pass reads the trace-ids twin inside its window" */
     it.each([
+      "SELECT * FROM traces",
       "SELECT TraceId FROM traces WHERE SpanCount > 1",
       "SELECT * REPLACE ('fixed' AS TraceId) FROM traces",
       "SELECT * FROM traces WHERE SpanCount > 1 ORDER BY OccurredAt",
