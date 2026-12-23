@@ -220,7 +220,7 @@ Feature: LangWatch as an upstream provider for a self-hosted gateway
     When a <route> call for model "my-judge" arrives with an Idempotency-Key
     Then the install refuses it with the same 400 "operation_unsupported" as the full name
     And nothing is sent to LangWatch, so a retry is never charged twice
-    But a call naming an alias for a provider's model keeps its Idempotency-Key and is forwarded
+    But a call naming an alias for a provider's model with an Idempotency-Key is still accepted and forwarded
 
     Examples:
       | route                     |

@@ -145,7 +145,7 @@ func TestInstallForward_RefusesAnIdempotencyKeyOnAnAliasOnEveryRoute(t *testing.
 }
 
 // @scenario "The install refuses a retry key on an alias for a LangWatch model"
-func TestInstallForward_AliasForAProviderModelKeepsItsIdempotencyKey(t *testing.T) {
+func TestInstallForward_AliasForAProviderModelWithAnIdempotencyKeyIsForwarded(t *testing.T) {
 	provider := &countingProvider{}
 	router := lwModelsRouter(lwModelsSetup{bundle: aliasedInstallBundle(), hosted: ok200(), provider: provider})
 
