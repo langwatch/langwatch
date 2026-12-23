@@ -1669,6 +1669,7 @@ export class TraceModule implements TraceApi, CollectorApp {
       store: TraceRemovalsStore.create({ removals: repositories.removals }),
       requests: repositories.erasureRequests,
       removals: TraceRemovalService.create({
+        authz: dependencies.authz,
         removals: repositories.removals,
         retention: dependencies.dataRetention,
         users: dependencies.users,

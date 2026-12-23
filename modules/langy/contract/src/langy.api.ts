@@ -180,6 +180,9 @@ export type LangyLocalWaitInput = LangyKeyCaller &
 /** The terminal's key owner (none for a key no person owns), and the request it addresses. */
 export type LangyControlOwnerInput = Readonly<{ actor: Actor | null }>;
 export type LangyControlRequestInput = LangyControlOwnerInput & Readonly<{ requestId: string }>;
+/** An approval, and the key it came in on: the session key it answers with names that key. */
+export type LangyControlApproveInput = LangyControlRequestInput &
+  Readonly<{ requestingApiKeyId?: string }>;
 export type LangyControlRequestCancelled = z.infer<typeof langyControlCancelResultSchema>;
 /** One UI action the page channel serves, as `langwatch ui actions` lists it. */
 export type LangyUiActionListing = Readonly<{
@@ -470,7 +473,7 @@ export interface LangyApi {
   listLocalControlRequests(input: LangyControlOwnerInput): Promise<ListControlRequestsResponse>;
   /** Approves one addressed request, answering its session key once. */
   approveLocalControlRequest(
-    input: LangyControlRequestInput,
+    input: LangyControlApproveInput,
   ): Promise<ApproveControlRequestResponse>;
   cancelLocalControlRequest(input: LangyControlRequestInput): Promise<LangyControlRequestCancelled>;
   /** The session-key door's check: who holds a minted key; any other key throws its refusal. */

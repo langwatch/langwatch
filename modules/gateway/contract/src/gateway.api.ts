@@ -1021,6 +1021,11 @@ export interface GatewayApi extends GatewayInternalProtocol {
     scopes?: readonly GatewayVirtualKeyScope[];
     traceProjectId?: string | null;
     guardrailAttachments?: unknown;
+    /** These too say where the key's calls go, which in a personal project may be its owner's to
+     *  decide (ADR-272). */
+    routingPolicyId?: string | null;
+    routingMode?: VirtualKeyRoutingMode;
+    config?: Partial<VirtualKeyConfig>;
     /** The update sets, replaces or clears the key's own provider credential. */
     setsProviderCredential?: boolean;
   }): Promise<GatewayVirtualKeyRecord>;

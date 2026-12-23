@@ -95,6 +95,7 @@ describe("AuthzService portable facade", () => {
         findProjectLineage: vi.fn().mockResolvedValue({
           teamId: TEAM,
           organizationId: ORG,
+          isPersonal: false,
         }),
         findOrganizationMembership: vi.fn().mockResolvedValue({ role: "MEMBER", disabled: true }),
       }),
@@ -119,6 +120,7 @@ describe("AuthzService portable facade", () => {
         findProjectLineage: vi.fn().mockResolvedValue({
           teamId: TEAM,
           organizationId: ORG,
+          isPersonal: false,
         }),
         findApiKeyOwner: vi.fn().mockResolvedValue({ userId: null }),
         findApiKeyBindings: vi.fn().mockResolvedValue([

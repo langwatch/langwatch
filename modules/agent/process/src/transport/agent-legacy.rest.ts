@@ -94,6 +94,7 @@ export const agentLegacyRest = defineRestRouter(AgentApi)
   .withDocs({ summary: "Create an agent; superseded by /api/v1/agents", hide: true })
   .withMiddlewareContext(projectRequestContext)
   .handle(async ({ app, input, scope, actor, key }, context) => {
+    await app.authorizeContentWrite({ projectId: scope.id, key });
     const agent = await app.create({
       ...input,
       projectId: scope.id,
@@ -123,13 +124,16 @@ export const agentLegacyRest = defineRestRouter(AgentApi)
   .withOutput(legacyResponse)
   .withDocs({ summary: "Update an agent; superseded by /api/v1/agents", hide: true })
   .withMiddlewareContext(projectRequestContext)
-  .handle(async ({ app, input, scope, actor, key }, context) =>
-    response(
-      await app.update({ ...input, projectId: scope.id, caller: agentCallerOf({ actor, key }) }),
+  .handle(async ({ app, input, scope, actor, key }, context) => {
+    await app.authorizeContentWrite({ projectId: scope.id, key });
+    const caller = agentCallerOf({ actor, key });
+
+    return response(
+      await app.update({ ...input, projectId: scope.id, caller }),
       app,
       context.projectSlug,
-    ),
-  )
+    );
+  })
 
   .put("/:id", "replaceAgent")
   .keepsRecords()
@@ -144,13 +148,16 @@ export const agentLegacyRest = defineRestRouter(AgentApi)
     hide: true,
   })
   .withMiddlewareContext(projectRequestContext)
-  .handle(async ({ app, input, scope, actor, key }, context) =>
-    response(
-      await app.update({ ...input, projectId: scope.id, caller: agentCallerOf({ actor, key }) }),
+  .handle(async ({ app, input, scope, actor, key }, context) => {
+    await app.authorizeContentWrite({ projectId: scope.id, key });
+    const caller = agentCallerOf({ actor, key });
+
+    return response(
+      await app.update({ ...input, projectId: scope.id, caller }),
       app,
       context.projectSlug,
-    ),
-  )
+    );
+  })
 
   .delete("/:id", "archiveAgent")
   .withAudit("agents.delete")
