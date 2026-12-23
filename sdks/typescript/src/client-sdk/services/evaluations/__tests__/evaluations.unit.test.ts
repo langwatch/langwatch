@@ -38,12 +38,14 @@ vi.mock("@opentelemetry/api", () => {
   };
 });
 
+const { setOutput } = vi.hoisted(() => ({ setOutput: vi.fn() }));
+
 // Mock createLangWatchSpan
 vi.mock("@/observability-sdk/span/implementation", () => ({
   createLangWatchSpan: vi.fn(() => ({
     setType: vi.fn().mockReturnThis(),
     setInput: vi.fn().mockReturnThis(),
-    setOutput: vi.fn().mockReturnThis(),
+    setOutput,
   })),
 }));
 
@@ -230,18 +232,38 @@ describe("EvaluationsFacade", () => {
       expect(error.message).toContain("Network error");
     });
 
-    it("returns passed=true for guardrails on error", async () => {
-      // This test verifies the behavior when an error occurs during guardrail evaluation.
-      // For guardrails, we default to passed=true on error to avoid blocking user requests.
+    /** @scenario "A PII guardrail whose request fails is not recorded as passed by the TypeScript SDK" */
+    it("throws and records passed=false when a PII guardrail request fails", async () => {
       mockFetch.mockRejectedValueOnce(new Error("Timeout"));
 
-      // The facade should throw, but we can test internal behavior via mocks
+      await expect(
+        facade.evaluate("presidio/pii_detection", {
+          data: { input: "test" },
+          asGuardrail: true,
+        }),
+      ).rejects.toBeInstanceOf(EvaluatorCallError);
+
+      expect(setOutput).toHaveBeenCalledExactlyOnceWith({
+        type: "guardrail_result",
+        value: { status: "error", details: "Timeout", passed: false },
+      });
+    });
+
+    /** @scenario "Another guardrail whose request fails is still recorded as passed by the TypeScript SDK" */
+    it("throws and records passed=true when another guardrail request fails", async () => {
+      mockFetch.mockRejectedValueOnce(new Error("Timeout"));
+
       await expect(
         facade.evaluate("test-guardrail", {
           data: { input: "test" },
           asGuardrail: true,
         }),
       ).rejects.toBeInstanceOf(EvaluatorCallError);
+
+      expect(setOutput).toHaveBeenCalledExactlyOnceWith({
+        type: "guardrail_result",
+        value: { status: "error", details: "Timeout", passed: true },
+      });
     });
 
     it("uses slug as default span name when name not provided", async () => {
