@@ -111,19 +111,21 @@ export function rowResultOf({
   totals,
   matches,
   level,
+  skipReason,
   isTopics,
 }: {
   metric: ResultMetric;
   totals: OnlineEvaluationResultTotals;
   matches?: MatchReading | undefined;
   level?: string | undefined;
+  skipReason?: string | null | undefined;
   isTopics: boolean;
 }): WeekResult {
   if (metric === "label" && isTopics) {
     const topics = topicsResultOf(totals.labels);
     if (topics) return topics;
   }
-  const result = resultOf({ metric, totals, matches, level });
+  const result = resultOf({ metric, totals, matches, level, skipReason });
   if (metric === "label" && totals.labels.length > 0) {
     return { ...result, bar: labelStripOf(totals.labels) };
   }

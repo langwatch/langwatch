@@ -22,3 +22,17 @@ export function reasonTextOf(message: string): string {
   if (!words) return message;
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
+
+/** A skip the judge stored by a code; one with no words here is never shown as is. */
+const CODED_SKIP = /skipped this evaluation: [a-z_]+\s*$/;
+const MISSING_FIELD_SKIP = /^This trace has no (.+), so the evaluator skipped it$/;
+
+/** Why every run was skipped: the code's words, "no input" for a missing field, else its text. */
+export function skipDetailOf(message: string | null | undefined): string | null {
+  const words = skipReasonWordsOf(message);
+  if (words) return words;
+  const text = message?.trim().replace(/\.$/, "");
+  if (!text || CODED_SKIP.test(text)) return null;
+  const field = text.match(MISSING_FIELD_SKIP)?.[1];
+  return field ? `no ${field}` : text;
+}

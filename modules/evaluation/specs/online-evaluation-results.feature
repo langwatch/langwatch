@@ -50,6 +50,27 @@ Feature: Online evaluation results in the list and the Results tab
       Then the first's last run is yesterday's run and the second has none
 
     @unit
+    Scenario: The list reads why an evaluation skipped everything only when it judged nothing
+      Given one evaluation that skipped all its runs this week and one that judged some and skipped others
+      When the list's summaries are read
+      Then the first carries its most common skip reason
+      And the second carries none
+
+    @unit
+    Scenario: A caller who may not read captured content reads no skip reason
+      Given an evaluation that skipped all its runs this week
+      And a caller whose captured content is hidden
+      When the list's summaries are read
+      Then its skipped runs are counted and no reason is read
+
+    @unit
+    Scenario: A skip reason that is slow to read never holds back the list
+      Given several evaluations that skipped all their runs this week
+      When one of their skip reasons takes too long to read
+      Then the list answers with every evaluation's counts and the reasons already read
+      And only a few reasons are read at once
+
+    @unit
     Scenario: A new evaluation's first hour is not multiplied into a day
       Given an evaluation created an hour ago that ran 10 times
       When the viewer opens the online evaluations list

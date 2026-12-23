@@ -136,6 +136,30 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens the online evaluations list
       Then its last seven days read "8 traces failed with an error"
 
+    @integration
+    Scenario: An evaluation whose runs were all skipped says why instead of waiting for traces
+      Given a conversation-level evaluation whose 12 runs this week were all skipped as nothing to judge
+      When the viewer opens the online evaluations list
+      Then its last seven days read "All 12 conversations skipped" over "nothing to judge"
+
+    @unit
+    Scenario: A skip for a missing field names the field
+      Given an evaluation whose 8 runs this week were all skipped because the traces have no expected output
+      When the viewer opens the online evaluations list
+      Then its last seven days read, in one line, "All 8 traces skipped: no expected output"
+
+    @unit
+    Scenario: A skip reason stored as a sentence reads as stored
+      Given an evaluation whose 3 runs this week were all skipped with "The trace had no output to judge."
+      When the viewer opens the online evaluations list
+      Then its last seven days read, in one line, "All 3 traces skipped: The trace had no output to judge"
+
+    @unit
+    Scenario: A skip code the list does not know reads as skipped without a reason
+      Given an evaluation whose 3 runs this week were all skipped for a code with no plain words
+      When the viewer opens the online evaluations list
+      Then its last seven days read "All 3 traces skipped"
+
     @unit
     Scenario: Counts name conversations for a conversation-level evaluation
       Given a conversation-level evaluation whose one run errored
@@ -472,7 +496,7 @@ Feature: The online evaluations list and an evaluation's Results tab
     Scenario: A category or topic evaluation reads each version as its split
       Given a topic clustering evaluation whose version grouped conversations into "Refund requests" (40%), "Billing" (40%) and "Other" (20%)
       When the viewer opens its Results tab
-      Then its version row in "By version" reads "3 topics, largest Refund requests (40%)" over a bar split into each topic's share
+      Then its version row in "By version" reads "2 topics, largest Refund requests (40%)" over a bar split into every share, "Other" included
       And it never reads a bare "Refund requests 40%"
 
     @integration

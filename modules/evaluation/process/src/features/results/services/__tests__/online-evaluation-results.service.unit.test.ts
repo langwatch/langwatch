@@ -139,6 +139,7 @@ async function serviceOver({
       projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization_1" }),
     }),
     now: () => NOW,
+    skipReasonsTimeoutMs: 100,
   });
   const reads = {
     listSummaries: (input: OnlineEvaluationSummariesInput) => service.listSummaries(input, VIEWER),
@@ -201,6 +202,69 @@ describe("OnlineEvaluationResultsService", () => {
       const { evaluations } = await service.listSummaries({ projectId: PROJECT });
 
       expect(evaluations.map((summary) => summary.lastRunAt)).toEqual([yesterday, null]);
+    });
+
+    /** @scenario "The list reads why an evaluation skipped everything only when it judged nothing" */
+    it("carries the most common skip only for an evaluation that judged nothing", async () => {
+      const nothing = "Instant Evals skipped this evaluation: nothing_to_judge";
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "skipping" }), monitor({ id: "judging" })],
+        runs: [
+          run({ evaluatorId: "skipping", status: "skipped", details: nothing }),
+          run({ evaluatorId: "skipping", status: "skipped", details: nothing }),
+          run({ evaluatorId: "skipping", status: "skipped", details: "Too long." }),
+          run({ evaluatorId: "judging", status: "skipped", details: nothing }),
+          run({ evaluatorId: "judging", passed: true }),
+        ],
+      });
+
+      const { evaluations } = await service.listSummaries({ projectId: PROJECT });
+
+      expect(evaluations.map((summary) => summary.topSkipReason)).toEqual([nothing, null]);
+    });
+
+    /** @scenario "A caller who may not read captured content reads no skip reason" */
+    it("keeps the skipped count and leaves the reason out for a caller whose content is hidden", async () => {
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "skipping" })],
+        runs: [run({ evaluatorId: "skipping", status: "skipped", details: "No card in: my text" })],
+        canSeeContent: false,
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(summary?.topSkipReason).toBeNull();
+      expect(summary?.totals.skipped).toBe(1);
+    });
+
+    /** @scenario "A skip reason that is slow to read never holds back the list" */
+    it("answers with the counts and the reasons already read when one read never ends", async () => {
+      const ids = ["stuck", "b", "c", "d", "e", "f", "g"];
+      const nothing = "Instant Evals skipped this evaluation: nothing_to_judge";
+      const { service, repository } = await serviceOver({
+        monitors: ids.map((id) => monitor({ id })),
+        runs: ids.map((id) => run({ evaluatorId: id, status: "skipped", details: nothing })),
+      });
+      const read = repository.findFailureReasons.bind(repository);
+      let reading = 0;
+      let mostAtOnce = 0;
+      vi.spyOn(repository, "findFailureReasons").mockImplementation(async (query) => {
+        reading += 1;
+        mostAtOnce = Math.max(mostAtOnce, reading);
+        if (query.monitorId === "stuck") await new Promise(() => {});
+        const reasons = await read(query);
+        reading -= 1;
+        return reasons;
+      });
+
+      const { evaluations } = await service.listSummaries({ projectId: PROJECT });
+
+      expect(evaluations.map((summary) => summary.totals.skipped)).toEqual(ids.map(() => 1));
+      expect(evaluations.map((summary) => summary.topSkipReason)).toEqual([
+        null,
+        ...ids.slice(1).map(() => nothing),
+      ]);
+      expect(mostAtOnce).toBe(4);
     });
 
     /** @scenario "A caller without cost:view reads every cost as null" */

@@ -100,6 +100,7 @@ function weekResultOf(row: OnlineEvaluationSummaryRow): WeekResult {
     totals: summary.totals,
     matches: matchReadingOf(row.evaluator),
     level: resultsLevelOf({ level: row.level, query: row.query }),
+    skipReason: summary.topSkipReason,
     isTopics: isTopicClusteringEvaluator(row.evaluator),
   });
   return result.waiting ? idle : result;

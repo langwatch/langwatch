@@ -552,7 +552,7 @@ describe("given a topic clustering version that grouped conversations into topic
       new FakeMonitorHost(),
     );
 
-    const result = screen.getByText("3 topics, largest Refund requests (40%)");
+    const result = screen.getByText("2 topics, largest Refund requests (40%)");
     const versionRow = result.closest("tr");
     if (!versionRow) throw new Error("Expected the version row");
     expect(within(versionRow).queryByText("Refund requests 40%")).toBeNull();
