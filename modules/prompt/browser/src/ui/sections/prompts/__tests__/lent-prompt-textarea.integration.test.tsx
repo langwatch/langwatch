@@ -5,7 +5,7 @@
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import type { PromptTextareaMessage } from "@langwatch/prompt-client";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -56,6 +56,24 @@ describe("LentPromptTextarea in messages mode", () => {
     await waitFor(() =>
       expect(onSent).toHaveBeenLastCalledWith([SYSTEM, { role: "user", content: "Is this rude?" }]),
     );
+  });
+
+  /** @scenario "An edited message is sent once and stays as written" */
+  it("sends an edit once, and keeps it when the owner hands it back or renders again", async () => {
+    const onSent = vi.fn();
+    const { rerender } = renderWithDesignSystem(<Owner onSent={onSent} />);
+    fireEvent.click(screen.getByText("Add from outside"));
+    const added = await screen.findByDisplayValue(ADDED.content);
+
+    fireEvent.change(added, { target: { value: "Is this rude?" } });
+    await waitFor(() => expect(onSent).toHaveBeenCalled());
+    for (let turn = 0; turn < 5; turn += 1) {
+      rerender(<Owner onSent={onSent} />);
+      await act(() => new Promise((resolve) => setTimeout(resolve, 80)));
+    }
+
+    expect(onSent).toHaveBeenCalledTimes(1);
+    expect(screen.getByDisplayValue("Is this rude?")).toBeInTheDocument();
   });
 
   it("names each message after the field, its role and its place, and points at the error", async () => {

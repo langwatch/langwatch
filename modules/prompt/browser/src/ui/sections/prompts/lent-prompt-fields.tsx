@@ -78,21 +78,32 @@ function LentMessagesEditor({
   });
   const watched = useWatch({ control: form.control, name: "version.configData.messages" });
   const incoming = signatureOf(messages.value);
-  // What the form held when last read: until it changes, the member edited nothing to send.
-  const lastHeld = useRef(incoming);
+  const { replace } = messageFields;
+  // The owner's last value, what the form held when last read, and what was sent since: an edit
+  // the owner hands back is its own echo, and must not undo a newer one.
+  const seen = useRef({ incoming, held: incoming, sent: [] as string[] });
   useEffect(() => {
-    const held = form.getValues("version.configData.messages") ?? [];
-    if (signatureOf(held) !== incoming) messageFields.replace([...messages.value]);
-  }, [incoming, form, messageFields, messages.value]);
-  useEffect(() => {
-    const next = (watched ?? []).flatMap(({ role, content }) =>
-      ROLES.includes(role) ? [{ role, content: content ?? "" } as PromptTextareaMessage] : [],
+    const now = seen.current;
+    if (incoming !== now.incoming) {
+      now.incoming = incoming;
+      const echo = now.sent.lastIndexOf(incoming);
+      now.sent = echo === -1 ? [] : now.sent.slice(echo + 1);
+      if (echo === -1) {
+        now.held = incoming;
+        replace([...messages.value]);
+        return;
+      }
+    }
+    const next = (form.getValues("version.configData.messages") ?? []).flatMap(
+      ({ role, content }) =>
+        ROLES.includes(role) ? [{ role, content: content ?? "" } as PromptTextareaMessage] : [],
     );
     const held = signatureOf(next);
-    if (held === lastHeld.current) return;
-    lastHeld.current = held;
-    if (held !== incoming) messages.onChange(next);
-  }, [watched, incoming, messages]);
+    if (held === now.held) return;
+    now.held = held;
+    now.sent.push(held);
+    messages.onChange(next);
+  }, [watched, incoming, messages, form, replace]);
   const known = variables.map((identifier) => ({ identifier, type: "str" as const }));
   return (
     <FormProvider {...form}>

@@ -341,13 +341,13 @@ function MessagesModeList({
     <>
       {systemField && (
         <Box
-          paddingX={1}
+          paddingX={borderless ? 1 : 0}
           marginTop={2}
           paddingBottom={borderless ? 3 : 0}
           borderBottomWidth={borderless ? "1px" : 0}
           borderColor="border"
         >
-          <HStack width="full" paddingX={borderless ? 2 : 0} paddingBottom={borderless ? 2 : 0}>
+          <HStack width="full" paddingX={borderless ? 2 : 1} paddingBottom={borderless ? 2 : 0}>
             <MessageRoleLabel messageRole="system" />
           </HStack>
           <MessageRow
