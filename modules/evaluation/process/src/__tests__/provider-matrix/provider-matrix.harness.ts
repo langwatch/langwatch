@@ -19,6 +19,14 @@ import {
 
 export const MATRIX_PROJECT_ID = "project-matrix";
 
+/** The providers one API key opens, each with the base URL field its row takes, if any. */
+const KEYED_PROVIDERS: readonly { provider: string; key: string; endpoint?: string }[] = [
+  { provider: "openai", key: "OPENAI_API_KEY", endpoint: "OPENAI_BASE_URL" },
+  { provider: "anthropic", key: "ANTHROPIC_API_KEY", endpoint: "ANTHROPIC_BASE_URL" },
+  { provider: "gemini", key: "GEMINI_API_KEY" },
+  { provider: "mistral", key: "MISTRAL_API_KEY", endpoint: "MISTRAL_BASE_URL" },
+];
+
 /** The provider rows the environment holds credentials for; a provider with none is absent. */
 export function matrixRowsOf(env: Readonly<Record<string, string | undefined>>): {
   rows: MatrixProviderRow[];
@@ -49,10 +57,39 @@ export function matrixRowsOf(env: Readonly<Record<string, string | undefined>>):
       customEmbeddingsModels: (env.MATRIX_AZURE_EMBEDDINGS ?? "").split(",").filter(Boolean),
     });
   } else missing.azure = "no Azure OpenAI key and endpoint in the environment";
-  if (env.MATRIX_OPENAI_API_KEY) {
-    rows.push({ provider: "openai", customKeys: { OPENAI_API_KEY: env.MATRIX_OPENAI_API_KEY } });
-  } else missing.openai = "no OpenAI key in the environment";
+  for (const { provider, key, endpoint } of KEYED_PROVIDERS) {
+    const apiKey = env[`MATRIX_${key}`];
+    if (!apiKey) {
+      missing[provider] = `no ${key} in the environment`;
+      continue;
+    }
+    const customKeys: Record<string, string> = { [key]: apiKey };
+    // A stand-in server, or our own gateway in front of the same provider.
+    const baseUrl = endpoint === undefined ? undefined : env[`MATRIX_${endpoint}`];
+    if (endpoint !== undefined && baseUrl) customKeys[endpoint] = baseUrl;
+    rows.push({ provider, customKeys });
+  }
   return { rows, missing };
+}
+
+/** The rows with keys no provider accepts, sent to each provider's own address. */
+export function withRefusedKeys(rows: readonly MatrixProviderRow[]): MatrixProviderRow[] {
+  return rows.map((row) => ({
+    ...row,
+    customKeys: Object.fromEntries(
+      Object.entries(row.customKeys).flatMap(([name, value]) => {
+        if (name.endsWith("_BASE_URL")) return [];
+        return [
+          [name, name.endsWith("_KEY") || name.endsWith("_KEY_ID") ? refusedKeyOf(value) : value],
+        ];
+      }),
+    ),
+  }));
+}
+
+/** A key of the same shape as `key`, its every letter and digit replaced. */
+function refusedKeyOf(key: string): string {
+  return key.replace(/[a-z]/g, "x").replace(/[A-Z]/g, "X").replace(/[0-9]/g, "0");
 }
 
 /** The online path's judge over a real model-provider application, its flag on. */
@@ -79,6 +116,8 @@ export async function matrixJudge({
     evaluators: createApiFixture<EvaluatorApi>({
       augmentResult: ({ result }) => result,
     }),
+    // Every block counts as repeating, so a call that asks for a cache gets its marker.
+    stableBlocks: { stableBlockRepeats: async () => true, stableBlockSent: async () => {} },
   });
   return { judge, models, stop };
 }

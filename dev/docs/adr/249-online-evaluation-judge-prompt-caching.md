@@ -96,7 +96,12 @@ Caching is automatic. There is no setting, and nothing to mark in the mapping.
    the model dispatches as; only when a deployment map turns it into an application inference
    profile or provisioned model ARN, which names no model, does the requested model decide. A Claude name mapped to Nova therefore gets 5m points.
 6. **OpenAI.** The chat route sends `prompt_cache_key` with the key, and OpenAI caches the prefix
-   on its own. A key over 64 characters is sent as its SHA-256 digest.
+   on its own. A key over 64 characters is sent as its SHA-256 digest. GPT-5.6 and later, the
+   models that bill cache writes at 1.25x, end the prefix they cache at the last user message, so a
+   stable part before per-trace text is never read back. There, a call with a `ttl` sends the
+   stable part with `prompt_cache_breakpoint` and `prompt_cache_options`, both `explicit`: the
+   write covers only that part. Older models refuse the marker and get none. OpenAI sets the
+   lifetime itself (30 minutes by default), whatever `ttl` asks for.
 7. **Cost.** The Anthropic SDK reports cache writes. `judgeUsageOf` splits uncached input, cache
    reads and cache writes. Hour-long writes are priced at the hour-long write rate, five-minute
    writes at the default write rate. The lifetime priced is the one the provider reported in the

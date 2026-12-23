@@ -633,6 +633,9 @@ jobs:
       - uses: helm/kind-action@ef37e7f390d99f746eb8b610417061a60e82a6cc # v1
         with:
           cluster_name: ${{ matrix.cluster }}
+      - uses: ./.github/actions/kind-docker-hub-mirror
+        with:
+          cluster_name: ${{ matrix.cluster }}
       - name: Load images into Kind
         run: |
           kind load docker-image langwatch/clickhouse-serverless:next --name ${{ matrix.cluster }}
