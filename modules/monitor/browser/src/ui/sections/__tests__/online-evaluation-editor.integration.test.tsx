@@ -2760,6 +2760,23 @@ describe("given conditions kept from an earlier setup", () => {
     expect(wrote("monitors.update")[0]?.preconditions).toEqual([SPACE]);
   });
 
+  /** @scenario "A kept condition may match a single space" */
+  it("saves a metadata condition whose key is one space, and refuses an empty key", async () => {
+    const SPACE_KEY = { ...CHANNEL, key: " " };
+    store.saved = { kind: "found", monitor: savedMonitor({ preconditions: [SPACE_KEY] }) };
+    renderEdit();
+    await name("Polite spaced keys");
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]?.preconditions).toEqual([SPACE_KEY]);
+
+    const key = onlyWhen().getByLabelText("Condition 1 metadata key");
+    fireEvent.change(key, { target: { value: "" } });
+    await save();
+    await waitFor(() => expect(key).toHaveAttribute("aria-invalid", "true"));
+    expect(wrote("monitors.update")).toHaveLength(1);
+  });
+
   /** @scenario "A metadata condition keeps its key" */
   it("shows the metadata key beside the field and writes it back", async () => {
     store.saved = { kind: "found", monitor: savedMonitor({ preconditions: [CHANNEL] }) };

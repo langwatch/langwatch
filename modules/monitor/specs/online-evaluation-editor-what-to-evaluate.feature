@@ -327,6 +327,7 @@ Feature: What to evaluate in the online evaluation editor
     Given a saved online evaluation whose preconditions hold "Input contains" one space
     When the member saves it
     Then the update writes the condition back with its space
+    And a metadata condition whose key is one space is written back too, while an empty key stops the save
 
   @integration
   Scenario: A metadata condition keeps its key

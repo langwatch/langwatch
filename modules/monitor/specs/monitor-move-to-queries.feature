@@ -147,6 +147,7 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     Given a member's patch that read an evaluation before the move changed its check type
     When the patch is written after the move
     Then the evaluation keeps the check type the move wrote
+    And one the system created stays system-created
     And a patch that names a check type writes it
 
   @unit

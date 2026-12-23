@@ -29,6 +29,7 @@ import type { Trace, TraceApi } from "@langwatch/trace-contract";
 import type { EvaluationRunRepository } from "../../../repositories/evaluation.repository.ts";
 import { maxCausalityDepthOfSpans } from "../../../rules/evaluation-causality.rules.ts";
 import { executionResultOf } from "../../../rules/evaluation-execution-result.rules.ts";
+import { traceSystemInstructionsOf } from "../../../rules/evaluation-prompt-cache.rules.ts";
 import { evaluationRenderBudget } from "../../../rules/evaluation-render-budget.rules.ts";
 import { hasThreadMappings } from "../../../rules/evaluation-thread-mapping-service.rules.ts";
 import {
@@ -147,7 +148,13 @@ type TraceEvaluationParams = {
 /** What one trace gives an evaluator before any call, or the reason it gives nothing. */
 export type TraceInputs =
   | { kind: "skipped"; details: string }
-  | { kind: "built"; data: DataForEvaluation; droppedCategories: string[] };
+  | {
+      kind: "built";
+      data: DataForEvaluation;
+      droppedCategories: string[];
+      /** The trace's own system instructions, which the LLM judge reads as context (ADR-249). */
+      systemInstructions: string;
+    };
 
 /** One trace scored, or the reason it was not, before either caller shapes it. */
 type ScoredTrace =
@@ -171,6 +178,8 @@ type RunEvaluationParams = {
   trace?: Trace;
   /** What the trace lost at ingestion, for a caller that holds its data and not the trace. */
   droppedCategories?: string[] | undefined;
+  /** The trace's own system instructions, for that same caller. */
+  systemInstructions?: string | undefined;
   workflowId?: string | null;
   evaluatorId?: string | null;
   evaluatorVersion?: number | null;
@@ -262,7 +271,8 @@ export class EvaluationExecutionService {
     const built = await this.buildInputs(params).catch(skippedForEmptyField);
     if (built.kind === "skipped") return built;
     const droppedCategories = built.trace.privacy?.droppedCategories ?? [];
-    return { kind: "built", data: built.data, droppedCategories };
+    const systemInstructions = traceSystemInstructionsOf(built.trace.spans);
+    return { kind: "built", data: built.data, droppedCategories, systemInstructions };
   }
 
   private async scoreTrace(params: TraceEvaluationParams): Promise<ScoredTrace> {

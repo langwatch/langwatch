@@ -152,9 +152,9 @@ export function keptConditionsIssueOf(kept: KeptConditions): string | undefined 
   if (kept.kind !== "list") return undefined;
   const isIncomplete = kept.conditions.some(
     (condition) =>
-      // The runtime compares the value as written, so a single space is a value.
+      // The runtime reads the value and the key as written, so a single space is either.
       condition.value === "" ||
-      (conditionKeyLabel(condition.field) !== undefined && !condition.key?.trim()),
+      (conditionKeyLabel(condition.field) !== undefined && !condition.key),
   );
   return isIncomplete ? "Fill in every condition under Only when, or remove it." : undefined;
 }
