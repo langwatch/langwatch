@@ -132,7 +132,7 @@ export function stoppedAnswer(error: unknown): LangwatchModelsDoorAnswer {
   if (error instanceof InstantEvalJudgeStoppedError && (error.priceUsd ?? 0) > 0) {
     const usage = {
       input_tokens: error.inputTokens,
-      output_tokens: 0,
+      output_tokens: error.outputTokens,
       cost_usd: error.priceUsd ?? 0,
     };
     return incompleteAnswer(usage);
@@ -146,4 +146,20 @@ export function stoppedAnswer(error: unknown): LangwatchModelsDoorAnswer {
 /** `AbortSignal.timeout` aborts with a TimeoutError, a plain abort with an AbortError. */
 function isStopSignal(error: unknown): boolean {
   return error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
+}
+
+/** Release off: refused by name. Unread (late or failed): a retry, never a free call. */
+export function unreleasedAnswer(released: false | undefined): LangwatchModelsDoorAnswer {
+  if (released === false) {
+    return refusal(400, "model_not_allowed", "LangWatch models are not on for this organisation");
+  }
+  return refusal(503, "hosted_service_unavailable", "LangWatch models could not be checked; retry");
+}
+
+/** A PII call's usage on the wire. */
+export function usageWireOf(usage: { characters: number; costUsd: number }): {
+  characters: number;
+  cost_usd: number;
+} {
+  return { characters: usage.characters, cost_usd: usage.costUsd };
 }

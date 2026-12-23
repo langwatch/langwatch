@@ -102,6 +102,32 @@ func (a *App) HandleSystemOne(ctx context.Context, bundle *domain.Bundle, body [
 	})
 }
 
+// HandleForwardedSystemOne relays a System One call for one of LangWatch's
+// own models to LangWatch through the install's langwatch provider slot.
+//
+//nolint:revive // argument-limit: the same four values every Handle method beside it takes.
+func (a *App) HandleForwardedSystemOne(ctx context.Context, bundle *domain.Bundle, body []byte, model string) (*CompletionResult, error) {
+	return a.pipeline.Sync(ctx, bundle, &domain.Request{
+		Type:    domain.RequestTypeSystemOne,
+		Model:   model,
+		Body:    body,
+		Surface: domain.LangWatchForwardSurface("/v1/systemone"),
+	})
+}
+
+// HandleForwardedDecisions relays a Decisions call for one of LangWatch's own
+// models to LangWatch through the install's langwatch provider slot.
+//
+//nolint:revive // argument-limit: the same four values every Handle method beside it takes.
+func (a *App) HandleForwardedDecisions(ctx context.Context, bundle *domain.Bundle, body []byte, model string) (*CompletionResult, error) {
+	return a.pipeline.Sync(ctx, bundle, &domain.Request{
+		Type:    domain.RequestTypeDecisions,
+		Model:   model,
+		Body:    body,
+		Surface: domain.LangWatchForwardSurface("/v1/decisions"),
+	})
+}
+
 // HandleSpeechStream dispatches POST /v1/audio/speech (OpenAI-wire TTS). The
 // iterator yields the provider's body as it arrives: audio bytes, or the
 // provider's SSE when the caller asked for stream_format "sse".

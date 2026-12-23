@@ -292,6 +292,37 @@ export function isConnectionError(error: unknown): boolean {
   return false;
 }
 
+/** Code 202: ClickHouse refused the statement before running it, so a write may be sent again. */
+const SERVER_BUSY = {
+  codes: new Set(["202"]),
+  text: /\bCode: 202\b|TOO_MANY_SIMULTANEOUS_QUERIES/i,
+};
+/** Also a timeout or a dropped socket: retried only for reads, as a write may still be running. */
+const SERVER_TRANSIENT = {
+  codes: new Set(["202", "159", "209", "210"]),
+  text: /\bCode: (?:202|159|209|210)\b|TOO_MANY_SIMULTANEOUS_QUERIES|TIMEOUT_EXCEEDED|SOCKET_TIMEOUT/i,
+};
+
+function matchesServerError(error: unknown, match: typeof SERVER_BUSY): boolean {
+  if (!(error instanceof Error)) return false;
+  const code = "code" in error ? error.code : undefined;
+  if (typeof code === "string" && match.codes.has(code)) return true;
+  if (match.text.test(error.message)) return true;
+  return (
+    error.cause !== undefined && error.cause !== error && matchesServerError(error.cause, match)
+  );
+}
+
+/** True when ClickHouse refused the statement for load (Code 202) before running it. */
+export function isServerBusyError(error: unknown): boolean {
+  return matchesServerError(error, SERVER_BUSY);
+}
+
+/** True for a busy server, a server-side timeout or a socket error: safe to retry for a read. */
+export function isTransientServerError(error: unknown): boolean {
+  return matchesServerError(error, SERVER_TRANSIENT);
+}
+
 /**
  * A one-line reason for a failed check. An AggregateError from a refused
  * dual-stack connect has an empty message, so its inner errors speak for it.
@@ -355,9 +386,9 @@ export interface WaitForClickHouseDeps {
 }
 
 /**
- * Pings until ClickHouse answers or `waitSeconds` pass. Only a failure to
- * connect is retried: a server that answers with an error, such as refused
- * credentials, fails on the first attempt.
+ * Pings until ClickHouse answers or `waitSeconds` pass. A failure to connect and
+ * a busy server (Code 202 and the like) are retried, the busy one with a growing
+ * backoff; any other answer, such as refused credentials, fails at once.
  */
 export async function waitForClickHouseReady({
   ping,
@@ -370,6 +401,7 @@ export async function waitForClickHouseReady({
   const startedAt = now();
   const deadline = startedAt + waitSeconds * 1000;
   let lastLogAt: number | undefined;
+  let busyAttempts = 0;
 
   for (;;) {
     // A hanging ping is abandoned after one attempt's timeout so the next
@@ -390,14 +422,18 @@ export async function waitForClickHouseReady({
       displayUrl,
       waitSeconds,
     });
+    const busy = !isConnectionError(failure.error);
+    busyAttempts = busy ? busyAttempts + 1 : 0;
     if (lastLogAt === undefined || current - lastLogAt >= WAIT_LOG_INTERVAL_MS) {
       const elapsed = Math.round((current - startedAt) / 1000);
+      const waitingFor = busy ? "to take queries" : "to accept connections";
       log(
-        `Waiting for ClickHouse at ${displayUrl} to accept connections (${elapsed}s of ${waitSeconds}s): ${describeError(failure.error)}`,
+        `Waiting for ClickHouse at ${displayUrl} ${waitingFor} (${elapsed}s of ${waitSeconds}s): ${describeError(failure.error)}`,
       );
       lastLogAt = current;
     }
-    await sleep(Math.min(WAIT_RETRY_INTERVAL_MS, deadline - current));
+    const interval = busy ? busyBackoffMs(busyAttempts) : WAIT_RETRY_INTERVAL_MS;
+    await sleep(Math.min(interval, deadline - current));
   }
 }
 
@@ -455,7 +491,8 @@ function throwUnlessRetryable({
 }): void {
   const reason = describeError(error);
   const cause = error instanceof Error ? error : undefined;
-  if (!isConnectionError(error)) {
+  const busy = !isConnectionError(error) && isTransientServerError(error);
+  if (!isConnectionError(error) && !busy) {
     throw new MigrationError(
       `ClickHouse at ${displayUrl} failed the connection check: ${reason}`,
       "preflight",
@@ -463,6 +500,13 @@ function throwUnlessRetryable({
     );
   }
   if (!isPastDeadline) return;
+  if (busy) {
+    throw new MigrationError(
+      `ClickHouse at ${displayUrl} stayed too busy to answer for ${waitSeconds}s (CLICKHOUSE_MIGRATE_WAIT_SECONDS): ${reason}. ${BUSY_NEXT_STEP}`,
+      "preflight",
+      cause,
+    );
+  }
   const waited =
     waitSeconds > 0 ? ` after waiting ${waitSeconds}s (CLICKHOUSE_MIGRATE_WAIT_SECONDS)` : "";
   throw new MigrationError(
@@ -646,11 +690,21 @@ export interface RetryWhileReplicasMissingDeps<T> {
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
   log?: (message: string) => void;
+  /** Stops the retries: no new attempt starts once it aborts, such as when the lease is lost. */
+  signal?: AbortSignal | undefined;
 }
 
 const TOO_FEW_REPLICAS =
   /Number of alive replicas \((\d+)\) is less than requested quorum \((\d+)(?:\/(\d+))?\)/;
 const REPLICA_RETRY_MAX_MS = 10_000;
+
+const BUSY_NEXT_STEP =
+  "Lower the query load on ClickHouse or raise CLICKHOUSE_MIGRATE_WAIT_SECONDS, then run the upgrade again.";
+
+/** Doubling from two seconds, at most ten: the wait before attempt `attempt + 1`. */
+function busyBackoffMs(attempt: number): number {
+  return Math.min(WAIT_RETRY_INTERVAL_MS * 2 ** (attempt - 1), REPLICA_RETRY_MAX_MS);
+}
 
 /** What a TOO_FEW_LIVE_REPLICAS (Code 285) refusal says about the replicas, else null. */
 export function describeTooFewReplicas(error: unknown): string | null {
@@ -665,10 +719,50 @@ export function describeTooFewReplicas(error: unknown): string | null {
     : null;
 }
 
+/** The wait before the next attempt, or a throw when `error` is not retried or the wait is up. */
+function retryWaitOrThrow({
+  error,
+  attempt,
+  startedAt,
+  current,
+  waitSeconds,
+  phase,
+  log,
+}: {
+  error: unknown;
+  attempt: number;
+  startedAt: number;
+  current: number;
+  waitSeconds: number;
+  phase: MigrationError["phase"];
+  log: (message: string) => void;
+}): number {
+  const counts = describeTooFewReplicas(error);
+  if (counts === null && !isServerBusyError(error)) throw error;
+  const deadline = startedAt + waitSeconds * 1000;
+  if (current >= deadline) {
+    throw new MigrationError(
+      counts === null
+        ? `ClickHouse stayed too busy to run the migrations for ${waitSeconds}s (CLICKHOUSE_MIGRATE_WAIT_SECONDS): ${describeError(error)}. ${BUSY_NEXT_STEP}`
+        : `ClickHouse refused a write that waits for every replica after waiting ${waitSeconds}s (CLICKHOUSE_MIGRATE_WAIT_SECONDS): ${counts}`,
+      phase,
+      error instanceof Error ? error : undefined,
+    );
+  }
+  const waitMs = Math.min(busyBackoffMs(attempt), deadline - current);
+  const elapsed = Math.round((current - startedAt) / 1000);
+  const refusal =
+    counts === null
+      ? "ClickHouse was too busy to run a migration statement"
+      : `ClickHouse refused a write that waits for every replica (${counts})`;
+  log(`${refusal}; retrying in ${Math.round(waitMs / 1000)}s (${elapsed}s of ${waitSeconds}s)`);
+  return waitMs;
+}
+
 /**
- * Runs `run` again while ClickHouse refuses a write for a replica still bringing a table up
- * (TOO_FEW_LIVE_REPLICAS); goose skips the versions it already applied. Logs each wait; past
- * `waitSeconds` fails naming how many replicas are missing. Any other failure is thrown.
+ * Runs `run` again while ClickHouse refuses a write for a replica still starting or is too busy
+ * to take it (Code 202 and the like); goose skips the versions it already applied. Past
+ * `waitSeconds` fails naming the refusal; any other failure is thrown.
  */
 export async function retryWhileReplicasMissing<T>({
   run,
@@ -677,33 +771,18 @@ export async function retryWhileReplicasMissing<T>({
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now = Date.now,
   log = (message) => logger.info(message),
+  signal,
 }: RetryWhileReplicasMissingDeps<T>): Promise<T> {
   const startedAt = now();
-  const deadline = startedAt + waitSeconds * 1000;
   for (let attempt = 1; ; attempt++) {
+    signal?.throwIfAborted();
     try {
       return await run();
     } catch (error) {
-      const counts = describeTooFewReplicas(error);
-      if (counts === null) throw error;
       const current = now();
-      if (current >= deadline) {
-        throw new MigrationError(
-          `ClickHouse refused a write that waits for every replica after waiting ${waitSeconds}s (CLICKHOUSE_MIGRATE_WAIT_SECONDS): ${counts}`,
-          phase,
-          error instanceof Error ? error : undefined,
-        );
-      }
-      const waitMs = Math.min(
-        WAIT_RETRY_INTERVAL_MS * 2 ** (attempt - 1),
-        REPLICA_RETRY_MAX_MS,
-        deadline - current,
+      await sleep(
+        retryWaitOrThrow({ error, attempt, startedAt, current, waitSeconds, phase, log }),
       );
-      const elapsed = Math.round((current - startedAt) / 1000);
-      log(
-        `ClickHouse refused a write that waits for every replica (${counts}); retrying in ${Math.round(waitMs / 1000)}s (${elapsed}s of ${waitSeconds}s)`,
-      );
-      await sleep(waitMs);
     }
   }
 }
@@ -747,11 +826,18 @@ async function insertInitialVersion({
 }
 
 // Must run BEFORE goose so goose_db_version is created with correct engine for replication
-async function bootstrapDatabase(
-  config: ClickHouseConfig,
-  verbose: boolean | undefined,
-  waitSeconds: number,
-): Promise<void> {
+async function bootstrapDatabase({
+  config,
+  verbose,
+  waitLeftSeconds,
+  signal,
+}: {
+  config: ClickHouseConfig;
+  verbose: boolean | undefined;
+  /** The wait left on the run's one bootstrap deadline, read when the replica retry starts. */
+  waitLeftSeconds: () => number;
+  signal: AbortSignal | undefined;
+}): Promise<void> {
   logger.debug(
     { database: config.database, clusterName: config.clusterName },
     "Bootstrapping ClickHouse database",
@@ -812,8 +898,9 @@ async function bootstrapDatabase(
     await syncClusterVersionTable({ client, config, verbose });
     await retryWhileReplicasMissing({
       run: () => insertInitialVersion({ client, config, verbose }),
-      waitSeconds,
+      waitSeconds: waitLeftSeconds(),
       phase: "bootstrap",
+      signal,
     });
   });
 
@@ -1058,11 +1145,23 @@ export async function migrateUp(options: GooseOptions = {}): Promise<string> {
   await preflight(config, options);
 
   // Bootstrap creates the database and goose_db_version table with correct engines
-  await bootstrapDatabase(
-    config,
-    options.verbose,
-    options.waitSeconds ?? DEFAULT_CLICKHOUSE_WAIT_SECONDS,
-  );
+  const waitSeconds = options.waitSeconds ?? DEFAULT_CLICKHOUSE_WAIT_SECONDS;
+  const bootstrapStartedAt = globalThis.performance.now();
+  // Each attempt's own replica wait gets only what is left, so one deadline bounds them all.
+  const waitLeftSeconds = () =>
+    Math.max(0, waitSeconds - (globalThis.performance.now() - bootstrapStartedAt) / 1000);
+  await retryWhileReplicasMissing({
+    run: () =>
+      bootstrapDatabase({
+        config,
+        verbose: options.verbose,
+        waitLeftSeconds,
+        signal: options.signal,
+      }),
+    waitSeconds,
+    phase: "bootstrap",
+    signal: options.signal,
+  });
 
   // On a server that enforces the AggregatingMergeTree dimension check, the
   // merged history runs first with the compatibility setting relaxed.
@@ -1087,6 +1186,7 @@ export async function migrateUp(options: GooseOptions = {}): Promise<string> {
         }),
       waitSeconds: options.waitSeconds ?? DEFAULT_CLICKHOUSE_WAIT_SECONDS,
       phase: "migrate",
+      signal: options.signal,
     });
   }
   logger.info("ClickHouse migrations completed.");
