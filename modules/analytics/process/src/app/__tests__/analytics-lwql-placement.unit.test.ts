@@ -397,7 +397,10 @@ describe("AnalyticsModule LangWatchQL run counter", () => {
     metrics.uninstall();
   });
 
-  /** Each door's run for one project, its ClickHouse answering or refusing as `reply` says. */
+  /**
+   * Each door's run for one project, its ClickHouse answering or refusing as `reply` says. A 0
+   * write starts a series and counts no run.
+   */
   async function countedFor({
     projectId,
     reply,
@@ -422,7 +425,7 @@ describe("AnalyticsModule LangWatchQL run counter", () => {
       }),
     );
     return metrics.recorded
-      .filter(({ instrument }) => instrument === "lwql_queries_total")
+      .filter(({ instrument, value }) => instrument === "lwql_queries_total" && value !== 0)
       .map(({ attributes }) => attributes);
   }
 
@@ -456,7 +459,7 @@ describe("AnalyticsModule LangWatchQL run counter", () => {
     expect(queryMock).not.toHaveBeenCalled();
     expect(
       metrics.recorded
-        .filter(({ instrument }) => instrument === "lwql_queries_total")
+        .filter(({ instrument, value }) => instrument === "lwql_queries_total" && value !== 0)
         .map(({ attributes }) => attributes),
     ).toEqual([{ caller: "rest_api", outcome: code, target: "private" }]);
   });
