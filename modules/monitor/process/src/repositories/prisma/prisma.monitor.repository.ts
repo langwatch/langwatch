@@ -553,6 +553,7 @@ export class PrismaMonitorRepository
       id: string;
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
+      read?: MonitorRead;
     },
   ): Promise<Monitor> {
     // The same values on both branches: an experiment republished is the same
@@ -570,8 +571,18 @@ export class PrismaMonitorRepository
       ...clearedWhenSwitched(input.enabled),
     };
 
+    const where = { experimentId: input.experimentId, projectId: input.projectId };
+    const { read } = input;
+    if (read) {
+      const asRead = { query: read.query, updatedAt: toDate(read.revision) };
+      const updated = await whenPresent(input.experimentId, () =>
+        this.prisma.monitor.update({ where: { ...where, ...asRead }, data: configuration }),
+      );
+      return mapMonitor(updated);
+    }
+
     const row = await this.prisma.monitor.upsert({
-      where: { experimentId: input.experimentId, projectId: input.projectId },
+      where,
       update: configuration,
       create: {
         ...configuration,

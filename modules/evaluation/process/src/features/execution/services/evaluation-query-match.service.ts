@@ -2,6 +2,7 @@ import type { MappingState } from "@langwatch/dataset-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
+  holdsQueryOnlyPrecondition,
   monitorRunsAfterOf,
   readsConversationsView,
   runsAtConversationLevel,
@@ -177,21 +178,40 @@ export class EvaluationQueryMatchService {
     }
     if (!data.threadId) return { kind: "unmatched", reason: CONVERSATION_SKIP.noConversation };
     if (isQuietEnd(data)) {
-      const queued = await this.deps.microbatch.queue.enqueue(asConversationEnd(data));
-      if (queued !== "full") return { kind: "unmatched", reason: CONVERSATION_SKIP.endQueued };
-      // A full queue never holds the end: the debounced thread command judges it itself, a
-      // per-trace end check drops as before (ADR-274).
-      if (data.conversation) return { kind: "unmatched", reason: CONVERSATION_SKIP.queueFull };
-      if (!(await this.claimsEnd({ data, threadId: data.threadId }))) {
-        return { kind: "unmatched", reason: CONVERSATION_SKIP.judged };
-      }
-      return PRECONDITIONS;
+      const { queue } = this.deps.microbatch;
+      return this.queueQuietEnd({ data, threadId: data.threadId, monitor, queue });
     }
     if (!conversationEndCheckOf(monitor.endRule).endsOnArrival) {
       return { kind: "unmatched", reason: CONVERSATION_SKIP.quietOnly };
     }
     await this.deps.microbatch.queue.enqueue({ ...data, conversation: { stage: "arrival" } });
     return { kind: "unmatched", reason: CONVERSATION_SKIP.arrivalQueued };
+  }
+
+  /**
+   * Queues a quiet end. A full queue never holds it: the debounced thread command judges it itself,
+   * while a per-trace end check drops, as does a query the thread path cannot judge (ADR-274).
+   */
+  private async queueQuietEnd({
+    data,
+    threadId,
+    monitor,
+    queue,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    threadId: string;
+    monitor: MonitorWithEvaluator;
+    queue: Pick<EvaluationMicrobatchQueueService, "enqueue">;
+  }): Promise<EvaluationQueryMatch> {
+    const queued = await queue.enqueue(asConversationEnd(data));
+    if (queued !== "full") return { kind: "unmatched", reason: CONVERSATION_SKIP.endQueued };
+    if (data.conversation || holdsQueryOnlyPrecondition(monitor.preconditions)) {
+      return { kind: "unmatched", reason: CONVERSATION_SKIP.queueFull };
+    }
+    if (!(await this.claimsEnd({ data, threadId }))) {
+      return { kind: "unmatched", reason: CONVERSATION_SKIP.judged };
+    }
+    return PRECONDITIONS;
   }
 
   /**
@@ -271,7 +291,6 @@ export class EvaluationQueryMatchService {
     return (microbatchFlag ?? this.microbatchFlagFor({ projectId: data.tenantId })).isOn();
   }
 
-  /** A flag read for one command, so its sampling and its routing see the same answer. */
   /**
    * A run the micro-batch queued carries no input or output; when its preconditions read them,
    * they come from the trace summary, as the settle trigger reads them for a direct run.
@@ -297,6 +316,7 @@ export class EvaluationQueryMatchService {
     };
   }
 
+  /** A flag read for one command, so its sampling and its routing see the same answer. */
   microbatchFlagFor({ projectId }: { projectId: string }): MicrobatchFlagRead {
     let answer: Promise<boolean> | undefined;
     return {
