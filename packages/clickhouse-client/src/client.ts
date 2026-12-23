@@ -338,9 +338,18 @@ export class ClickHouseQueryClient {
   private statementTarget(request: StatementRouteKey): Promise<string> {
     return byStatementRoute<Promise<string>>({
       request,
-      tenantSet: async ({ tenantIds, organizationId }) => {
-        const route = await this.routeOfTenantSet({ tenantIds, organizationId });
-        return route.kind === "private" ? route.organizationId : SHARED_CLICKHOUSE_TARGET;
+      // Only the bound is chosen here, from the system's routes: the identity that sends the
+      // statement refuses a route it lacks by its own table, so another's gap refuses nothing.
+      tenantSet: ({ tenantIds, organizationId }) => {
+        if (organizationId !== undefined) {
+          return Promise.resolve(
+            this.routes.has(organizationId) ? organizationId : SHARED_CLICKHOUSE_TARGET,
+          );
+        }
+        const [first] = tenantIds;
+        return first === undefined
+          ? Promise.resolve(SHARED_CLICKHOUSE_TARGET)
+          : this.targetOf({ tenantId: first });
       },
       organization: (organizationId) =>
         Promise.resolve(

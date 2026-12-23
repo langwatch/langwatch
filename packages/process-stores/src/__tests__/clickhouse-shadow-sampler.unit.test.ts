@@ -89,6 +89,37 @@ async function readAs({
   }
 }
 
+describe("given the system and the reader each holding a private route the other lacks", () => {
+  /** @scenario "A tenant read routes by the reader's own routes, not the system's" */
+  it("sends a tenant-set read for the reader's organisation to its reader route", async () => {
+    const readerOne = await fakeServer([{ TraceId: "t1" }]);
+    const systemTwo = await fakeServer([]);
+    const member = buildClickHouse({
+      config: {
+        url: system.url,
+        privateRoutes: [{ organizationId: "org_2", url: systemTwo.url, label: "acme" }],
+        readerUrl: reader.url,
+        readerPrivateRoutes: [{ organizationId: "org_1", url: readerOne.url, label: "acme" }],
+      },
+      directory: { organizationForTenant: () => Promise.resolve("org_1") },
+    });
+    try {
+      const { rows } = await member.value.query({
+        ...READ,
+        sql: "SELECT TraceId FROM trace_summaries WHERE TenantId IN ({tenantIds:Array(String)})",
+        params: { tenantIds: ["project_1"] },
+        tenantIds: ["project_1"],
+      });
+      expect(rows).toEqual([{ TraceId: "t1" }]);
+      expect(readerOne.received).toHaveLength(1);
+      expect([...system.received, ...systemTwo.received, ...reader.received]).toEqual([]);
+    } finally {
+      await member.close?.();
+      await Promise.all([readerOne.close(), systemTwo.close()]);
+    }
+  });
+});
+
 describe("given the stores' ClickHouse member with a reader credential", () => {
   describe("when the sample rate is above 0 and the enforcing reader is set", () => {
     /** @scenario "The stores re-run sampled reads on the enforcing reader and count a divergence by table" */

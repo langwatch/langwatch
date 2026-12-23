@@ -269,6 +269,12 @@ Feature: The ClickHouse client sends reads as the app reader and everything else
     And the upgrade completes as it did before the reader existed
 
   @unit
+  Scenario: A tenant read routes by the reader's own routes, not the system's
+    Given a system private route for one organisation and a reader private route for another
+    When a tenant-set read for the reader's organisation is sent
+    Then it reaches the reader's route, and only the identity that sends a statement refuses a route it lacks
+
+  @unit
   Scenario: A derived install provisions the app reader in SQL mode
     Given an install outside Helm with a key pepper, a reader URL and no LangWatchQL mode or passwords
     When the upgrade converges the app readers
