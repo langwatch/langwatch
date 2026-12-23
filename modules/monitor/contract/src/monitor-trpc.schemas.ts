@@ -6,11 +6,12 @@ import type { Named } from "@langwatch/module";
  */
 import { z } from "zod";
 
+import { monitorLevelInputSchema, monitorQueryWriteSchema } from "./monitor-query.ts";
 import {
   monitorEvaluatorLabelSchema,
   monitorExecutionModeSchema,
   monitorSettingsSchema,
-  structuredMonitorPreconditionsSchema,
+  writtenMonitorPreconditionsSchema,
 } from "./monitor.ts";
 
 /** One project. Every project-scoped procedure on the surface takes it. */
@@ -83,15 +84,16 @@ const monitorApiCreateInputSchemaDefinition = z.object({
   projectId: z.string(),
   name: z.string(),
   checkType: z.string(),
-  preconditions: structuredMonitorPreconditionsSchema,
+  preconditions: writtenMonitorPreconditionsSchema,
   settings: monitorSettingsSchema,
   mappings: monitorApiMappingsSchema.optional(),
   sample: z.number().min(0).max(1),
   executionMode: monitorExecutionModeSchema,
   evaluatorId: z.string().min(1).optional(),
-  level: z.enum(["trace", "thread"]).optional(), // Trace or thread
+  level: monitorLevelInputSchema.optional(),
   threadIdleTimeout: z.number().int().positive().nullable().optional(), // Idle timeout (seconds)
   evaluatorLabel: monitorEvaluatorLabelSchema.nullable().optional(),
+  ...monitorQueryWriteSchema.shape,
 });
 export interface MonitorApiCreateInputSchema extends Named<
   typeof monitorApiCreateInputSchemaDefinition
@@ -105,16 +107,17 @@ const monitorApiUpdateInputSchemaDefinition = z.object({
   projectId: z.string(),
   name: z.string(),
   checkType: z.string(),
-  preconditions: structuredMonitorPreconditionsSchema,
+  preconditions: writtenMonitorPreconditionsSchema,
   settings: monitorSettingsSchema,
   mappings: monitorApiMappingsSchema,
   sample: z.number().min(0).max(1),
   enabled: z.boolean().optional(),
   executionMode: monitorExecutionModeSchema,
   evaluatorId: z.string().min(1).nullable().optional(),
-  level: z.enum(["trace", "thread"]).optional(), // Trace or thread
+  level: monitorLevelInputSchema.optional(),
   threadIdleTimeout: z.number().int().positive().nullable().optional(), // Idle timeout (seconds)
   evaluatorLabel: monitorEvaluatorLabelSchema.nullable().optional(),
+  ...monitorQueryWriteSchema.shape,
 });
 export interface MonitorApiUpdateInputSchema extends Named<
   typeof monitorApiUpdateInputSchemaDefinition

@@ -66,6 +66,11 @@ export type DatasetEditorState = {
   dbDatasetId: string | undefined;
   columns: EditorColumn[];
   records: EditorRecord[];
+  /**
+   * Records with a queued edit that a later read left off the page (a filter or search that
+   * no longer matches them). Kept only so the edit can still be sent whole.
+   */
+  detachedRecords: EditorRecord[];
   pendingSavedChanges: PendingSavedChanges;
   editingCell: CellPosition | undefined;
   selectedCell: CellPosition | undefined;
@@ -185,6 +190,46 @@ function toggledIn<T>(values: Set<T>, value: T): Set<T> {
   return next;
 }
 
+const isQueuedEdit = (change: unknown): change is Record<string, unknown> =>
+  typeof change === "object" &&
+  change !== null &&
+  Object.keys(change).length > 0 &&
+  !("_delete" in change);
+
+/**
+ * A read that lands while edits are still queued must not drop them: a row that stays gets its
+ * queued values over the fresh ones, and a row the read left out is held aside to be sent whole.
+ */
+function keepQueuedEdits({
+  incoming,
+  dbDatasetId,
+  state,
+}: {
+  incoming: EditorRecord[];
+  dbDatasetId: string | undefined;
+  state: DatasetEditorState;
+}): { records: EditorRecord[]; detached: EditorRecord[] } {
+  // Another dataset's edits belong to a read that is gone, not to the rows now arriving.
+  const queued =
+    dbDatasetId && dbDatasetId === state.dbDatasetId
+      ? state.pendingSavedChanges[dbDatasetId]
+      : undefined;
+  if (!queued) return { records: incoming, detached: [] };
+  const shown = [...state.records, ...state.detachedRecords];
+  const incomingIds = new Set(incoming.map((record) => record.id));
+  const records = incoming.map((record) => {
+    const change = queued[record.id];
+    return isQueuedEdit(change) ? ({ ...record, ...change } as EditorRecord) : record;
+  });
+  const detached = new Map<string, EditorRecord>();
+  for (const record of shown) {
+    if (!incomingIds.has(record.id) && isQueuedEdit(queued[record.id])) {
+      detached.set(record.id, record);
+    }
+  }
+  return { records, detached: [...detached.values()] };
+}
+
 /** Drops one record's pending change, and the dataset's entry once it holds none. */
 function withoutPendingChange({
   pendingSavedChanges,
@@ -206,6 +251,7 @@ export function createDatasetEditorStore(): StoreApi<DatasetEditorStore> {
     dbDatasetId: undefined,
     columns: [],
     records: [],
+    detachedRecords: [],
     pendingSavedChanges: {},
     editingCell: undefined,
     selectedCell: undefined,
@@ -215,9 +261,11 @@ export function createDatasetEditorStore(): StoreApi<DatasetEditorStore> {
     autosave: { state: "idle" },
 
     setData: ({ columns, records, dbDatasetId }) => {
+      const kept = keepQueuedEdits({ incoming: records, dbDatasetId, state: get() });
       set({
         columns,
-        records,
+        records: kept.records,
+        detachedRecords: kept.detached,
         dbDatasetId,
         // Data swap invalidates row-indexed UI state
         selectedRows: new Set(),
@@ -337,6 +385,7 @@ export function createDatasetEditorStore(): StoreApi<DatasetEditorStore> {
 
     clearPendingChange: (dbDatasetId, recordId) => {
       set({
+        detachedRecords: get().detachedRecords.filter((record) => record.id !== recordId),
         pendingSavedChanges: withoutPendingChange({
           pendingSavedChanges: get().pendingSavedChanges,
           dbDatasetId,

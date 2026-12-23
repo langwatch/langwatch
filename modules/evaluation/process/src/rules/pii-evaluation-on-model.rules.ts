@@ -10,21 +10,18 @@ import type {
 } from "@langwatch/data-privacy-contract";
 import { convertTo } from "@langwatch/dataset-contract";
 import type { EvaluatorUnavailability } from "@langwatch/evaluation-contract";
-import { AVAILABLE_EVALUATORS, type SingleEvaluationResult } from "@langwatch/evaluator-contract";
-
-export const PII_DETECTION_EVALUATOR = "presidio/pii_detection";
+import {
+  AVAILABLE_EVALUATORS,
+  PII_DETECTION_EVALUATOR,
+  piiEntitySwitchesOf,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 
 /** The threshold langevals' Presidio evaluator defaults to. */
 const DEFAULT_MIN_THRESHOLD = 0.5;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 const PII_SETTINGS = AVAILABLE_EVALUATORS[PII_DETECTION_EVALUATOR]?.settings;
-const entitiesDefault: unknown = PII_SETTINGS?.entities?.default;
 const thresholdDefault: unknown = PII_SETTINGS?.min_threshold?.default;
-const DEFAULT_ENTITIES: Record<string, unknown> = isRecord(entitiesDefault) ? entitiesDefault : {};
 const DEFAULT_THRESHOLD =
   typeof thresholdDefault === "number" ? thresholdDefault : DEFAULT_MIN_THRESHOLD;
 
@@ -35,24 +32,20 @@ export function piiEvaluationTextOf(data: Record<string, unknown>): string {
   return `${input}\n\n${output}`.trim();
 }
 
-/** The entities switched on, over the evaluator's defaults, and the threshold a finding needs. */
+/** The entities switched on, read by {@link piiEntitySwitchesOf}, and a finding's threshold. */
 export function piiEvaluationSettingsOf(settings: Record<string, unknown> | undefined): {
   entities: string[];
   minThreshold: number;
 } {
-  const given = settings?.entities;
-  const entities: Record<string, unknown> = {
-    ...DEFAULT_ENTITIES,
-    ...(isRecord(given) ? given : {}),
-  };
+  const entities = piiEntitySwitchesOf(settings?.entities);
   const threshold = settings?.min_threshold;
   return {
-    entities: Object.keys(entities).filter((name) => entities[name] === true),
+    entities: Object.keys(entities).filter((name) => entities[name]),
     minThreshold: typeof threshold === "number" ? threshold : DEFAULT_THRESHOLD,
   };
 }
 
-/** The model's answer as the Presidio evaluator's result: one point of score per finding. */
+/** The model's answer as the PII evaluator's result, each finding named by its typed marker. */
 export function piiEvaluationResultOf({
   answer,
   minThreshold,
@@ -61,13 +54,18 @@ export function piiEvaluationResultOf({
   minThreshold: number;
 }): SingleEvaluationResult {
   const findings = answer.findings.filter((finding) => finding.score >= minThreshold);
-  const named = findings.map((finding) => `${finding.entity_type} (likelihood: ${finding.score})`);
+  const named = findings.map(
+    (finding) => `[${finding.entity_type}] (likelihood: ${finding.score})`,
+  );
   return {
     status: "processed",
     score: findings.length,
     passed: findings.length === 0,
     details: findings.length === 0 ? null : `PII detected: ${named.join(", ")}`,
     raw_response: { results: findings, anonymized: answer.anonymized },
+    ...(answer.priceUsd !== undefined && {
+      cost: { currency: "USD", amount: answer.priceUsd },
+    }),
   };
 }
 
@@ -99,6 +97,7 @@ export const PII_EVALUATION_EMPTY_RESULT: SingleEvaluationResult = {
   passed: true,
   details: null,
   raw_response: { results: [], anonymized: "" },
+  cost: { currency: "USD", amount: 0 },
 };
 
 /** Whether the picker can offer the PII evaluator to this organization, and why not when not. */

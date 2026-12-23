@@ -112,15 +112,31 @@ describe("the plugin manifests", () => {
 describe("the plugin hook configuration", () => {
   describe("given Claude Code loading the plugin", () => {
     /** @scenario "The hooks run the launcher at the start and the end of a session" */
-    it("declares the three session events, each running the committed launcher under a timeout", () => {
+    it("declares the session events and the Bash pre-tool hook, each running the committed launcher under a timeout", () => {
       const events = hooks.hooks as Record<
         string,
         {
-          hooks: { type: string; command: string; timeout?: number }[];
+          matcher?: string;
+          hooks: {
+            type: string;
+            command: string;
+            timeout?: number;
+            async?: boolean;
+            if?: string;
+          }[];
         }[]
       >;
 
-      expect(new Set(Object.keys(events))).toEqual(new Set(["SessionStart", "Stop", "SessionEnd"]));
+      expect(new Set(Object.keys(events))).toEqual(
+        new Set([
+          "SessionStart",
+          "UserPromptSubmit",
+          "PostToolUse",
+          "PostToolUseFailure",
+          "Stop",
+          "SessionEnd",
+        ]),
+      );
 
       const commandsOf = (event: string): string[] =>
         (events[event] ?? []).flatMap((group) => group.hooks.map((hook) => hook.command));
@@ -134,7 +150,7 @@ describe("the plugin hook configuration", () => {
           // CLI command, and `|| true` keeps a shell-level failure from ever
           // reaching the session.
           expect(entry.command).toMatch(
-            /^node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/launch\.mjs" session-(context|guidance|end) \|\| true$/,
+            /^node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/launch\.mjs" (session-(context|guidance|end|attributes)|tool-context) \|\| true$/,
           );
           expect(existsSync(join(pluginRoot, "scripts", "launch.mjs"))).toBe(true);
           expect(typeof entry.timeout).toBe("number");
@@ -151,6 +167,20 @@ describe("the plugin hook configuration", () => {
       ]);
       expect(commandsOf("Stop").map(hookOf)).toEqual(["session-context"]);
       expect(commandsOf("SessionEnd").map(hookOf)).toEqual(["session-end"]);
+      // Every prompt runs it, so it never holds the prompt back.
+      expect(commandsOf("UserPromptSubmit").map(hookOf)).toEqual(["session-attributes"]);
+      expect(events.UserPromptSubmit![0]!.hooks[0]!.async).toBe(true);
+      // Only a Bash call that declares the context runs it, after the call,
+      // so it reads the refs that call's own output printed.
+      expect(events.PostToolUse![0]!.matcher).toBe("Bash");
+      expect(commandsOf("PostToolUse").map(hookOf)).toEqual(["tool-context", "tool-context"]);
+      expect(events.PostToolUse![0]!.hooks.map((hook) => hook.if)).toEqual([
+        "Bash(langwatch ingest context*)",
+        "Bash(lw ingest context*)",
+      ]);
+      expect(events.PostToolUse![0]!.hooks.every((hook) => hook.async === undefined)).toBe(true);
+      // A call that fails after declaring ends in PostToolUseFailure, which carries its output.
+      expect(events.PostToolUseFailure).toEqual(events.PostToolUse);
     });
   });
 });

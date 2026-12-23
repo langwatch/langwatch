@@ -1,15 +1,17 @@
+import { OFFLOADED_INPUTS_MARKER_KEY } from "@langwatch/evaluation-contract";
 import { createLogger } from "@langwatch/observability";
 import { z } from "zod";
 
 import type { EvaluationInputRepository } from "../../../repositories/evaluation-input.repository.ts";
 import type { EvaluationRetentionLookup } from "../../../repositories/evaluation.repository.ts";
 import {
+  inputsPreviewOf,
   isSha256Hex,
   legacyEvaluationInputKey,
   retentionClassOf,
 } from "../../../rules/evaluation-input-object.rules.ts";
 
-export const STORED_OBJECT_MARKER_KEY = "__lw_stored_object" as const;
+export const STORED_OBJECT_MARKER_KEY = OFFLOADED_INPUTS_MARKER_KEY;
 
 interface StoredObjectInputsMarker {
   [STORED_OBJECT_MARKER_KEY]: {
@@ -207,16 +209,7 @@ export class EvaluationInputsOffloadService {
   }
 
   private preview(serialized: string): { value: string; truncated: boolean } {
-    if (Buffer.byteLength(serialized, "utf8") <= this.config.previewBytes) {
-      return { value: serialized, truncated: false };
-    }
-
-    return {
-      value: Buffer.from(serialized.slice(0, this.config.previewBytes), "utf8")
-        .subarray(0, this.config.previewBytes)
-        .toString("utf8"),
-      truncated: true,
-    };
+    return inputsPreviewOf({ serialized, previewBytes: this.config.previewBytes });
   }
 
   private marker(input: {

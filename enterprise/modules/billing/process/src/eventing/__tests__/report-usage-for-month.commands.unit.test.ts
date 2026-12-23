@@ -15,6 +15,7 @@ import { MemoryBillingCheckpointRepository } from "../../repositories/memory/mem
 import { MemoryBillingStore } from "../../repositories/memory/memory.billing.store.ts";
 import type { PriceLine } from "../../rules/price-line.rules.ts";
 import { PiiRedactionSpendQueryService } from "../../services/pii-redaction-spend-query.service.ts";
+import { ReportUsageForMonthCommandHandler } from "../report-usage-for-month.commands.ts";
 
 /** What the PII redaction spend read answers: the month's total and the moment it was read from. */
 type PiiRedactionSpendTotal = Awaited<
@@ -220,9 +221,6 @@ const WRITTEN_JUST_NOW = { pendingSinceMs: nowInstant().epochMilliseconds };
 async function createHandler({
   billingCheckpoints = mockBillingCheckpoints as any,
 }: { billingCheckpoints?: BillingCheckpointRepository } = {}) {
-  const { ReportUsageForMonthCommandHandler } =
-    await import("../report-usage-for-month.commands.ts");
-
   return new ReportUsageForMonthCommandHandler({
     organizations: mockOrganizations as any,
     billingCheckpoints,
@@ -1983,6 +1981,7 @@ describe("ReportUsageForMonthCommand: the PII redaction price", () => {
           ledger
             .filter((row) => row.atMs >= fromMs && row.atMs < toMs)
             .reduce((sum, row) => sum + row.nanoUsd, 0),
+        findCreditSpendInWindow: async () => ({ outcome: "no_credits" }),
       });
       const checkpoints = MemoryBillingCheckpointRepository.create(MemoryBillingStore.create());
       mockOrganizations.getOrganizationForBilling.mockResolvedValue(usageBilledOrg());

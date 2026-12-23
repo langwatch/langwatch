@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -31,22 +32,35 @@ const tracked = execFileSync("git", ["ls-files", "-z"], {
   .toSorted();
 
 const SDK = "sdks/typescript";
+const DEPENDANT = { name: "@langwatch/observability", root: "packages/observability" };
 const generated = `${SDK}/src/internal/generated`;
 const sdkBuild = nx.targetDefaults.build.find(({ filter }) =>
   filter?.projects?.includes("langwatch"),
 );
 
-// The SDK build's key over a file map of path to content hash.
-const buildKey = async (changed) => {
+const noop = { executor: "nx:noop", options: {}, configurations: {} };
+const ownInputs = (root) => json(`${root}/package.json`).nx?.namedInputs ?? {};
+
+// A task's key over a file map of path to content hash, in a graph of the SDK and one dependant.
+const keyOf = async ({ project, root, target, changed }) => {
   const entries = new Map(
     tracked
-      .filter((file) => file.startsWith(`${SDK}/`) || file.startsWith("packages/redaction/"))
+      .filter((file) =>
+        [SDK, DEPENDANT.root, "packages/redaction"].some((dir) => file.startsWith(`${dir}/`)),
+      )
       .map((file) => [file, "committed"]),
   );
   for (const file of changed) entries.set(file, "changed");
   const files = [...entries].map(([file, hash]) => ({ file, hash }));
-  const inSdk = ({ file }) => file.startsWith(`${SDK}/`);
-  const target = { executor: "nx:noop", options: {}, configurations: {}, ...sdkBuild };
+  const within = (dir) => files.filter(({ file }) => file.startsWith(`${dir}/`));
+  const testInputs = Object.fromEntries(
+    ["test", "test:unit"].map((name) => {
+      const { inputs } = [nx.targetDefaults[name]].flat().find(({ filter }) => !filter);
+      // The graph holds no npm packages, so only the file inputs are hashed.
+      const files = inputs.filter((input) => ["default", "^runtimeReads"].includes(input));
+      return [name, { ...noop, inputs: files }];
+    }),
+  );
   const graph = {
     nodes: {
       langwatch: {
@@ -54,18 +68,30 @@ const buildKey = async (changed) => {
         type: "lib",
         data: {
           root: SDK,
-          namedInputs: json(`${SDK}/package.json`).nx.namedInputs,
-          targets: { build: target },
+          namedInputs: ownInputs(SDK),
+          targets: { build: { ...noop, ...sdkBuild } },
+        },
+      },
+      [DEPENDANT.name]: {
+        name: DEPENDANT.name,
+        type: "lib",
+        data: {
+          root: DEPENDANT.root,
+          namedInputs: ownInputs(DEPENDANT.root),
+          targets: testInputs,
         },
       },
     },
     externalNodes: {},
-    dependencies: { langwatch: [] },
+    dependencies: {
+      langwatch: [],
+      [DEPENDANT.name]: [{ source: DEPENDANT.name, target: "langwatch", type: "static" }],
+    },
   };
   const task = {
-    id: "langwatch:build",
-    target: { project: "langwatch", target: "build" },
-    projectRoot: SDK,
+    id: `${project}:${target}`,
+    target: { project, target },
+    projectRoot: root,
     overrides: {},
     outputs: [],
     parallelism: true,
@@ -78,8 +104,8 @@ const buildKey = async (changed) => {
     continuousDependencies: { [task.id]: [] },
   };
   const externals = testOnlyTransferFileMap(
-    { langwatch: files.filter(inSdk) },
-    files.filter((entry) => !inSdk(entry)),
+    { langwatch: within(SDK), [DEPENDANT.name]: within(DEPENDANT.root) },
+    within("packages/redaction"),
   );
   const hasher = new NativeTaskHasherImpl(workspaceRoot, nx, graph, externals, {
     selectivelyHashTsConfig: false,
@@ -87,6 +113,7 @@ const buildKey = async (changed) => {
   const { value } = await hasher.hashTask(task, taskGraph, {}, workspaceRoot);
   return value;
 };
+const buildKey = (changed) => keyOf({ project: "langwatch", root: SDK, target: "build", changed });
 
 // A generator whose committed output is computed only from its inputs: a replay
 // writes what a run would, so the drift checks see the same file either way.
@@ -191,6 +218,47 @@ void describe("SDK build cache key", () => {
       "redaction/sessionReport.ts",
     ].map((file) => `${generated}/${file}`);
     assert.equal(await buildKey(written), await buildKey([]));
+  });
+});
+
+void describe("the test cache key of a package that depends on the SDK", () => {
+  for (const target of ["test", "test:unit"]) {
+    const testKey = (changed) =>
+      keyOf({ project: DEPENDANT.name, root: DEPENDANT.root, target, changed });
+
+    /** @scenario "An SDK file its built JavaScript never holds replays the dependants' tests" */
+    void it(`stays the same for ${target} when an example, a spec or the REST types change`, async () => {
+      const before = await testKey([]);
+      const unread = [
+        `${SDK}/examples/mastra/package.json`,
+        tracked.find((file) => file.startsWith(`${SDK}/specs/`)),
+        `${generated}/openapi/api-client.ts`,
+      ];
+      for (const file of unread) {
+        assert.ok(tracked.includes(file), file);
+        assert.equal(await testKey([file]), before, file);
+      }
+    });
+
+    /** @scenario "An SDK file its built JavaScript never holds replays the dependants' tests" */
+    void it(`moves for ${target} when the SDK's source or manifest changes`, async () => {
+      const before = await testKey([]);
+      for (const file of ["src/index.ts", "src/observability-sdk/index.ts", "package.json"]) {
+        assert.ok(tracked.includes(`${SDK}/${file}`), file);
+        assert.notEqual(await testKey([`${SDK}/${file}`]), before, file);
+      }
+    });
+  }
+
+  /** @scenario "An SDK file its built JavaScript never holds replays the dependants' tests" */
+  void it("leaves out REST types that compile to no JavaScript", () => {
+    const source = readFileSync(join(workspaceRoot, generated, "openapi/api-client.ts"), "utf8");
+    const code = stripTypeScriptTypes(source);
+    assert.equal(code.replaceAll(/\/\*[\s\S]*?\*\/|\/\/.*/g, "").trim(), "");
+    assert.deepEqual(trackedUnder(`${generated}/openapi/`), [
+      `${generated}/openapi/.gitkeep`,
+      `${generated}/openapi/api-client.ts`,
+    ]);
   });
 });
 

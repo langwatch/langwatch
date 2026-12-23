@@ -37,6 +37,12 @@ type Backend = Readonly<{ name: string; repositories: () => StaffAccessRepositor
 type Organization = typeof ACME;
 type Agent = Awaited<ReturnType<StaffAccessWorld["enrol"]>>;
 
+const CODE_CONFIG = {
+  code: 'class Code:\n    def __call__(self, output: str):\n        return {"passed": True}\n',
+  inputs: [{ identifier: "output", type: "str" }],
+  outputs: [{ identifier: "passed", type: "bool" }],
+};
+
 async function codeOf(promise: Promise<unknown>): Promise<string | undefined> {
   try {
     await promise;
@@ -364,6 +370,137 @@ function scenarios(backend: Backend): void {
         ]);
       });
 
+      /** Runs a copy that `change` interrupts after the evaluator is made; nothing else changes. */
+      async function copyInterrupted({ change }: { change: (w: StaffAccessWorld) => unknown }) {
+        const w = world();
+        const seeded = seedAcme(w);
+        const { source, target } = await pairedApprovals(w);
+        w.copy.hooks.beforeEvaluatorCreate = async () => {
+          await change(w);
+        };
+
+        const report = await w.app.copyOrganization({
+          session: target.session,
+          body: { sourceOpsToken: source.opsToken, projects: [seeded.project.id] },
+        });
+        const stopped = w.state.audit.filter((row) => row.action === "staffAccess.orgCopyStopped");
+        const madeInGlobex = w.copy.data.datasets.filter(
+          (dataset) => dataset.projectId !== seeded.project.id,
+        );
+        return { report, stopped, madeInGlobex };
+      }
+
+      /** @scenario "Turning ops agent access off stops a running copy" */
+      it.each([
+        ["the system flag", (w: StaffAccessWorld) => (w.state.flag = false)],
+        ["cloud ops", (w: StaffAccessWorld) => (w.state.cloudOps = false)],
+      ])("stops at the next item once %s goes off", async (_, change) => {
+        const { report, stopped, madeInGlobex } = await copyInterrupted({ change });
+
+        expect(report.stoppedBecause).toBe("access_unavailable");
+        expect(report.items.map((item) => [item.kind, item.outcome])).toEqual([
+          ["project", "copied"],
+          ["evaluator", "copied"],
+          ["monitor", "stopped"],
+          ["prompt", "stopped"],
+          ["dataset", "stopped"],
+        ]);
+        expect(madeInGlobex).toEqual([]);
+        expect(stopped.map((row) => row.organizationId)).toEqual([ACME.id, GLOBEX.id]);
+        expect(stopped.map((row) => row.metadata)).toMatchObject([
+          { stoppedBecause: "access_unavailable" },
+          { stoppedBecause: "access_unavailable" },
+        ]);
+      });
+
+      /** @scenario "Turning ops agent access off stops a running copy" */
+      it("writes no later prompt version once the switch goes off between versions", async () => {
+        const w = world();
+        const seeded = seedAcme(w);
+        const { source, target } = await pairedApprovals(w);
+        w.copy.hooks.afterPromptCreate = async () => {
+          w.state.flag = false;
+        };
+
+        const report = await w.app.copyOrganization({
+          session: target.session,
+          body: { sourceOpsToken: source.opsToken, projects: [seeded.project.id] },
+        });
+
+        const prompt = report.items.find((item) => item.kind === "prompt");
+        expect(prompt).toMatchObject({ outcome: "failed", reason: "prompt_versions_incomplete" });
+        expect(w.copy.data.prompts.filter((row) => row.id === prompt?.targetId)).toHaveLength(1);
+        expect(report.stoppedBecause).toBe("access_unavailable");
+        expect(report.items.find((item) => item.kind === "dataset")?.outcome).toBe("stopped");
+      });
+
+      /** @scenario "A revoked approval stops a running copy" */
+      it("stops at the next item when an approval lapses while the other checks are read", async () => {
+        const { report } = await copyInterrupted({
+          change: (w) => {
+            w.state.operatorReads.onRead = () => {
+              w.state.operatorReads.onRead = null;
+              w.advance({ minutes: 61 });
+            };
+          },
+        });
+
+        expect(report.stoppedBecause).toBe("source_approval_ended");
+        expect(report.items.map((item) => item.outcome)).toEqual([
+          "copied",
+          "copied",
+          "stopped",
+          "stopped",
+          "stopped",
+        ]);
+      });
+
+      /** @scenario "An operator who loses the platform-operator grant stops their running copy" */
+      it("stops at the next item once the approving operator loses the grant", async () => {
+        const { report, stopped, madeInGlobex } = await copyInterrupted({
+          change: async (w) => {
+            await w.revokeOperator(OLIVIA);
+          },
+        });
+
+        expect(report.stoppedBecause).toBe("operator_lost");
+        expect(report.items.map((item) => item.outcome)).toEqual([
+          "copied",
+          "copied",
+          "stopped",
+          "stopped",
+          "stopped",
+        ]);
+        expect(madeInGlobex).toEqual([]);
+        expect(stopped.map((row) => row.metadata)).toMatchObject([
+          { stoppedBecause: "operator_lost" },
+          { stoppedBecause: "operator_lost" },
+        ]);
+      });
+
+      /** @scenario "A copy that cannot check whether it may go on stops and says so" */
+      it("stops and says so when the operator grants cannot be read", async () => {
+        const { report, stopped, madeInGlobex } = await copyInterrupted({
+          change: (w) => {
+            w.state.operatorReads.unreadable = true;
+          },
+        });
+
+        expect(report.stoppedBecause).toBe("liveness_unreadable");
+        expect(report.items.map((item) => item.outcome)).toEqual([
+          "copied",
+          "copied",
+          "stopped",
+          "stopped",
+          "stopped",
+        ]);
+        expect(madeInGlobex).toEqual([]);
+        expect(stopped.map((row) => row.metadata)).toMatchObject([
+          { stoppedBecause: "liveness_unreadable" },
+          { stoppedBecause: "liveness_unreadable" },
+        ]);
+      });
+
       /** @scenario "A trail row that cannot be closed does not fail the copy" */
       it("answers the report when closing the trail rows fails", async () => {
         const w = world();
@@ -589,6 +726,196 @@ function scenarios(backend: Backend): void {
           expect.objectContaining({ kind: "evaluator", reason: "workflow_evaluator" }),
           expect.objectContaining({ kind: "monitor", reason: "experiment_monitor" }),
         ]);
+      });
+
+      /** @scenario "A copied monitor's check names the target's copy of its evaluator, never the source's" */
+      it("points a code check at the copied evaluator and keeps a stale check off the copy", async () => {
+        const w = world();
+        const project = w.copy.addProject({ organizationId: ACME.id, name: "checks" });
+        const code = w.copy.addEvaluator({
+          projectId: project.id,
+          name: "Python check",
+          type: "code",
+          config: CODE_CONFIG,
+        });
+        w.copy.addMonitor({
+          projectId: project.id,
+          name: "Runs the python check",
+          evaluatorId: code.id,
+          checkType: `code/${code.id}`,
+        });
+        const builtIn = w.copy.addEvaluator({ projectId: project.id, name: "Exact match" });
+        w.copy.addMonitor({
+          projectId: project.id,
+          name: "Moved to exact match",
+          evaluatorId: builtIn.id,
+          checkType: "code/evaluator_gone",
+        });
+        const { source, target } = await pairedApprovals(w);
+
+        await w.app.copyOrganization({
+          session: target.session,
+          body: { sourceOpsToken: source.opsToken, projects: [project.id] },
+        });
+
+        const copied = w.copy.data.projects.find((made) => made.organizationId === GLOBEX.id);
+        const made = w.copy.inProject(copied?.id ?? "");
+        const madeCode = made.evaluators.find((evaluator) => evaluator.name === "Python check");
+        expect(madeCode?.id).not.toBe(code.id);
+        expect(made.monitors.map((monitor) => [monitor.name, monitor.checkType])).toEqual([
+          ["Runs the python check", `code/${madeCode?.id}`],
+          ["Moved to exact match", "langevals/exact_match"],
+        ]);
+      });
+
+      /** @scenario "A copied monitor's check names the target's copy of its evaluator, never the source's" */
+      it("points a later monitor at the code evaluator an earlier run copied", async () => {
+        const w = world();
+        const project = w.copy.addProject({ organizationId: ACME.id, name: "checks" });
+        const code = w.copy.addEvaluator({
+          projectId: project.id,
+          name: "Python check",
+          type: "code",
+          config: CODE_CONFIG,
+        });
+        const { source, target } = await pairedApprovals(w);
+        const body = { sourceOpsToken: source.opsToken, projects: [project.id] };
+        await w.app.copyOrganization({ session: target.session, body });
+        w.copy.addMonitor({
+          projectId: project.id,
+          name: "Added later",
+          evaluatorId: code.id,
+          checkType: `code/${code.id}`,
+        });
+
+        const rerun = await w.app.copyOrganization({ session: target.session, body });
+
+        const copied = w.copy.data.projects.find((made) => made.organizationId === GLOBEX.id);
+        const made = w.copy.inProject(copied?.id ?? "");
+        expect(rerun.items.map((item) => [item.kind, item.outcome])).toEqual([
+          ["project", "already_copied"],
+          ["evaluator", "already_copied"],
+          ["monitor", "copied"],
+        ]);
+        expect(made.monitors.map((monitor) => monitor.checkType)).toEqual([
+          `code/${made.evaluators[0]?.id}`,
+        ]);
+      });
+
+      /** @scenario "A copied monitor's check names the target's copy of its evaluator, never the source's" */
+      it("stores the engine of the evaluator copy a later monitor runs, not the source's new one", async () => {
+        const w = world();
+        const project = w.copy.addProject({ organizationId: ACME.id, name: "checks" });
+        const judge = w.copy.addEvaluator({ projectId: project.id, name: "Judge" });
+        const { source, target } = await pairedApprovals(w);
+        const body = { sourceOpsToken: source.opsToken, projects: [project.id] };
+        await w.app.copyOrganization({ session: target.session, body });
+        const changed = {
+          ...judge,
+          config: { evaluatorType: "langevals/llm_boolean", settings: {} },
+        };
+        w.copy.data.evaluators[w.copy.data.evaluators.indexOf(judge)] = changed;
+        w.copy.addMonitor({
+          projectId: project.id,
+          name: "Added after the judge changed",
+          evaluatorId: judge.id,
+          checkType: "langevals/llm_boolean",
+        });
+
+        await w.app.copyOrganization({ session: target.session, body });
+
+        const copied = w.copy.data.projects.find((made) => made.organizationId === GLOBEX.id);
+        const made = w.copy.inProject(copied?.id ?? "");
+        expect(made.evaluators.map((evaluator) => evaluator.config)).toEqual([
+          { evaluatorType: "langevals/exact_match", settings: {} },
+        ]);
+        expect(made.monitors.map((monitor) => monitor.checkType)).toEqual([
+          "langevals/exact_match",
+        ]);
+      });
+
+      /** @scenario "A copied monitor's check names the target's copy of its evaluator, never the source's" */
+      it("keeps a check the reused evaluator copy already points at a target evaluator", async () => {
+        const w = world();
+        const project = w.copy.addProject({ organizationId: ACME.id, name: "checks" });
+        const judge = w.copy.addEvaluator({ projectId: project.id, name: "Judge" });
+        const { source, target } = await pairedApprovals(w);
+        const body = { sourceOpsToken: source.opsToken, projects: [project.id] };
+        await w.app.copyOrganization({ session: target.session, body });
+        const copied = w.copy.data.projects.find((made) => made.organizationId === GLOBEX.id);
+        const targetProjectId = copied?.id ?? "";
+        const local = w.copy.addEvaluator({
+          projectId: targetProjectId,
+          name: "Globex's own check",
+          type: "code",
+          config: CODE_CONFIG,
+        });
+        const judgeCopy = w.copy.inProject(targetProjectId).evaluators[0];
+        if (!judgeCopy) throw new Error("the judge was not copied");
+        w.copy.data.evaluators[w.copy.data.evaluators.indexOf(judgeCopy)] = {
+          ...judgeCopy,
+          config: { evaluatorType: `code/${local.id}`, settings: {} },
+        };
+        w.copy.addMonitor({ projectId: project.id, name: "Added later", evaluatorId: judge.id });
+
+        const rerun = await w.app.copyOrganization({ session: target.session, body });
+
+        expect(rerun.items.find((item) => item.kind === "monitor")?.outcome).toBe("copied");
+        expect(w.copy.inProject(targetProjectId).monitors.map((m) => m.checkType)).toEqual([
+          `code/${local.id}`,
+        ]);
+      });
+
+      /** @scenario "A check that names something the copy cannot carry is skipped with a reason" */
+      it("skips evaluators and monitors whose check names a workflow or another evaluator", async () => {
+        const w = world();
+        const project = w.copy.addProject({ organizationId: ACME.id, name: "wrappers" });
+        const gone = w.copy.addEvaluator({ projectId: project.id, name: "Archived check" });
+        w.copy.data.evaluators[w.copy.data.evaluators.indexOf(gone)] = {
+          ...gone,
+          archivedAt: new Date("2026-11-02T00:00:00Z"),
+        };
+        w.copy.addEvaluator({
+          projectId: project.id,
+          name: "Wraps a workflow",
+          config: { evaluatorType: "custom/workflow_source", settings: {} },
+        });
+        w.copy.addEvaluator({
+          projectId: project.id,
+          name: "Wraps a code check",
+          config: { evaluatorType: `code/${gone.id}`, settings: {} },
+        });
+        w.copy.addMonitor({
+          projectId: project.id,
+          name: "Runs a workflow",
+          evaluatorId: null,
+          checkType: "custom/workflow_source",
+        });
+        w.copy.addMonitor({
+          projectId: project.id,
+          name: "Runs an archived code check",
+          evaluatorId: null,
+          checkType: `code/${gone.id}`,
+        });
+        const { source, target } = await pairedApprovals(w);
+
+        const report = await w.app.copyOrganization({
+          session: target.session,
+          body: { sourceOpsToken: source.opsToken, projects: [project.id] },
+        });
+
+        expect(
+          report.items
+            .filter((item) => item.kind !== "project")
+            .map((item) => [item.name, item.outcome, item.reason]),
+        ).toEqual([
+          ["Wraps a workflow", "skipped", "evaluator_names_another_check"],
+          ["Wraps a code check", "skipped", "evaluator_names_another_check"],
+          ["Runs a workflow", "skipped", "workflow_not_copied"],
+          ["Runs an archived code check", "skipped", "evaluator_not_copied"],
+        ]);
+        const copied = w.copy.data.projects.find((made) => made.organizationId === GLOBEX.id);
+        expect(w.copy.inProject(copied?.id ?? "").monitors).toEqual([]);
       });
 
       /** @scenario "A copy writes both trails and both organizations' audit logs before it copies" */
@@ -862,7 +1189,7 @@ function scenarios(backend: Backend): void {
         const w = world();
         const seeded = seedAcme(w);
         const { source, target } = await pairedApprovals(w);
-        w.state.operators = [PEDRO];
+        await w.revokeOperator(OLIVIA);
 
         await expect(
           codeOf(

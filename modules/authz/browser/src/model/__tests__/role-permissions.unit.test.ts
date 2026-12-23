@@ -84,7 +84,7 @@ describe("given the access level of one resource", () => {
         selected: [],
       });
 
-      expect(next.toSorted()).toEqual(["traces:share", "traces:view"]);
+      expect(next.toSorted()).toEqual(["traces:delete", "traces:share", "traces:view"]);
     });
   });
 
@@ -131,6 +131,17 @@ describe("given the access level of one resource", () => {
     it("offers reading and nothing else", () => {
       expect(offeredActions("cost")).toEqual(["view"]);
       expect(offeredActions("auditLog")).toEqual(["view"]);
+    });
+  });
+
+  describe("when a resource is only called", () => {
+    // supports: "A restricted key granted models:call is accepted"
+    it("offers models:call as the full level, with no read level", () => {
+      expect(offeredActions("models")).toEqual(["call"]);
+      expect(offersReadLevel("models")).toBe(false);
+      const next = setLevel({ resource: "models", level: "full", selected: [] });
+      expect(next).toEqual(["models:call"]);
+      expect(levelOf({ resource: "models", selected: next })).toBe("full");
     });
   });
 

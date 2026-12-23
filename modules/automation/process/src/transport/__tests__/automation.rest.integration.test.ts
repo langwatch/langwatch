@@ -55,7 +55,7 @@ describe("the /api/triggers declaration", () => {
       postApiTriggersByIdEnable: "triggers:update",
       postApiTriggersByIdDisable: "triggers:update",
       postApiTriggersByIdTestFire: "triggers:update",
-      deleteApiTriggersById: "triggers:manage",
+      deleteApiTriggersById: "triggers:delete",
     });
   });
 });

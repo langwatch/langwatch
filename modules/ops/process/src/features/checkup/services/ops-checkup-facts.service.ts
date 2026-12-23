@@ -6,6 +6,7 @@ import type {
   LicensingApi,
 } from "@langwatch/enterprise-licensing-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
+import type { InstantEvalApi } from "@langwatch/instant-eval-contract";
 import type {
   ModelProviderApi,
   ModelProviderCredentialVerdict,
@@ -47,8 +48,10 @@ const CHECKUP_PROJECT_MISSING =
 /** Every peer the checkup and the report ask, by the one operation each needs. */
 export type OpsCheckupPeers = UsageReportPeers &
   Readonly<{
-    organizationDirectory: Pick<OrganizationApi, "listAllIds">;
-    licensing: UsageReportInstall & Pick<LicensingApi, "getLicenseStatus" | "getConnectStatus">;
+    organizationDirectory: Pick<OrganizationApi, "listAllIds" | "checkSignUpScreeningGatewayKeys">;
+    licensing: UsageReportInstall &
+      Pick<LicensingApi, "getLicenseStatus" | "getConnectStatus" | "getConnectServiceAccess">;
+    instantEvals: Pick<InstantEvalApi, "getSelfHostedJudgeAccess">;
     providerTests: Pick<ModelProviderApi, "listForOrganization" | "testConnection">;
     projectDirectory: Pick<
       ProjectApi,

@@ -18,6 +18,7 @@
     "./src/trace/traceContext.ts",
     "./src/metrics/index.ts",
     "./src/metrics/testing.ts",
+    "./src/trace/testing.ts",
     "./src/trace/grafana-links.ts"
   ],
   "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.json"],

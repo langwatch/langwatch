@@ -160,6 +160,7 @@ function refreshWorld() {
     getLiveProject: () => Promise.reject(new ProjectNotFoundError()),
     listActiveOrganizationIds: () => Promise.resolve([]),
     findLiveProjectAnywhere: () => Promise.resolve(null),
+    isHeldForReview: () => Promise.resolve(false),
     getLiveProjectByRef: () => Promise.reject(new ProjectNotFoundError()),
   };
   const apiKeys = createApiFixture<ApiKeyApi>({

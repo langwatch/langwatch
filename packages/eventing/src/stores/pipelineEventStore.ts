@@ -1,22 +1,42 @@
 import { createTenantId } from "../domain/tenantId.ts";
 import type {
   OwnAggregateEvents,
+  OwnAggregatesErase,
   OwnAggregatesFind,
+  OwnAggregatesOfTraces,
   OwnAggregatesQuery,
+  OwnAggregatesRebuild,
   OwnEventStore,
   OwnEventsAppend,
   PriorEventsRead,
 } from "../pipeline/feature-eventing.ts";
 import { ConfigurationError } from "../services/errorHandling.ts";
+import { erasesNothing, eventEraseScope, eventEraseScopeFields } from "./eventEraseScope.ts";
 import type { EventStore } from "./eventStore.types.ts";
 
 /** The runtime's log, read at call time: a runtime opens its store only once it initialises. */
 export type OwnEventLog = () => OwnEventLogReads | undefined;
 
-type OwnEventLogReads = Pick<EventStore, "getEvents" | "findEventsOfAggregates" | "storeEvents">;
+/** The runtime's refold of a pipeline's aggregates, read at call time; absent where none runs. */
+export type OwnAggregateRefold = () =>
+  | ((input: {
+      pipeline: string;
+      tenantId: string;
+      aggregateIds: readonly string[];
+    }) => Promise<void>)
+  | undefined;
+
+type OwnEventLogReads = Pick<
+  EventStore,
+  | "getEvents"
+  | "findEventsOfAggregates"
+  | "storeEvents"
+  | "findAggregateIdsOfTraces"
+  | "eraseAggregates"
+>;
 
 /** Which operation a refusal names. */
-type OwnEventOperation = "append" | "read";
+type OwnEventOperation = "append" | "read" | "find" | "erase" | "rebuild";
 
 /**
  * One pipeline's own streams over its runtime's event log, bound to the aggregate its
@@ -24,8 +44,12 @@ type OwnEventOperation = "append" | "read";
  * operation refuses by name. Spec: packages/eventing/specs/own-event-store.feature.
  */
 export class PipelineEventStore implements OwnEventStore {
-  static create(options: { pipeline: string; log: OwnEventLog }): PipelineEventStore {
-    return new PipelineEventStore(options.pipeline, options.log);
+  static create(options: {
+    pipeline: string;
+    log: OwnEventLog;
+    refold?: OwnAggregateRefold;
+  }): PipelineEventStore {
+    return new PipelineEventStore(options.pipeline, options.log, options.refold);
   }
 
   #aggregateType: string | undefined;
@@ -33,6 +57,7 @@ export class PipelineEventStore implements OwnEventStore {
   private constructor(
     private readonly pipeline: string,
     private readonly log: OwnEventLog,
+    private readonly refold: OwnAggregateRefold = () => void 0,
   ) {}
 
   /** Binds to the aggregate a built definition declares; naming none leaves it unbound. */
@@ -86,6 +111,60 @@ export class PipelineEventStore implements OwnEventStore {
       if (stream && accepts(event)) stream.events.push(event);
     }
     return [...asked.values()];
+  };
+
+  /** Finds only its own aggregate type's streams; a log without the lookup refuses by name. */
+  readonly findAggregateIdsOfTraces = async (
+    traces: OwnAggregatesOfTraces,
+  ): Promise<readonly string[]> => {
+    const { aggregateType, log } = this.#open("find");
+    if (!log.findAggregateIdsOfTraces) {
+      throw this.#refuse({
+        operation: "find",
+        details: "cannot find its own aggregates by trace: this process's event log does not.",
+      });
+    }
+    return log.findAggregateIdsOfTraces({ ...traces, aggregateType });
+  };
+
+  /**
+   * Deletes only its own aggregate type's streams, or with a scope only their events naming
+   * those traces or ids; a log that cannot erase refuses by name.
+   */
+  readonly erase = async ({
+    tenantId,
+    aggregateIds,
+    ...scoped
+  }: OwnAggregatesErase): Promise<void> => {
+    const { aggregateType, log } = this.#open("erase");
+    const scope = eventEraseScope(scoped);
+    if (aggregateIds.length === 0 || erasesNothing(scope)) return;
+    if (!log.eraseAggregates) {
+      throw this.#refuse({
+        operation: "erase",
+        details: "cannot erase its own events: this process's event log does not erase.",
+      });
+    }
+    await log.eraseAggregates({
+      tenantId,
+      aggregateType,
+      aggregateIds,
+      ...eventEraseScopeFields(scope),
+    });
+  };
+
+  /** Refolds only its own aggregates; a process whose eventing does not refold refuses by name. */
+  readonly rebuild = async ({ tenantId, aggregateIds }: OwnAggregatesRebuild): Promise<void> => {
+    this.#open("rebuild");
+    if (aggregateIds.length === 0) return;
+    const refold = this.refold();
+    if (!refold) {
+      throw this.#refuse({
+        operation: "rebuild",
+        details: "cannot rebuild its own aggregates: this process's eventing does not refold.",
+      });
+    }
+    await refold({ pipeline: this.pipeline, tenantId, aggregateIds });
   };
 
   #open(operation: OwnEventOperation): {

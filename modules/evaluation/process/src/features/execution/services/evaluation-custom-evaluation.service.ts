@@ -5,10 +5,17 @@ import type { Trace } from "@langwatch/trace-contract";
 
 import { extractParentTraceForNlpgo } from "../../../rules/evaluation-causality.rules.ts";
 import type { WorkflowEvaluationService } from "../../evaluators/services/workflow-evaluation.service.ts";
+import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
+import type { EvaluationMonitorReference } from "./evaluation-monitor-judgments.service.ts";
+
+/** How long an online evaluation's code may run before the sandbox stops it (ADR-242). */
+export const CODE_ENGINE_TIMEOUT_MS = 30_000;
 
 type EvaluationCustomEvaluationDeps = Readonly<{
-  evaluators: Pick<EvaluatorApi, "executeCode">;
+  evaluators: Pick<EvaluatorApi, "executeCode" | "resolveWorkflowVersion">;
   workflowExecutor: Pick<WorkflowEvaluationService, "run">;
+  /** Reads release_online_evaluations_editor, which turns on the code engine's checks. */
+  editorFlag?: Pick<EvaluationEditorFlagService, "isOn"> | undefined;
 }>;
 
 type CustomEvaluationParams = {
@@ -17,10 +24,14 @@ type CustomEvaluationParams = {
   data: Record<string, unknown>;
   trace?: Trace;
   workflowId?: string | null;
-  /** The version a code evaluator runs; absent, its latest. */
+  /** The evaluator a workflow run belongs to; its version names the workflow version. */
+  evaluatorId?: string | null;
+  /** The evaluator version a code or workflow evaluator runs; absent, its latest. */
   evaluatorVersion?: number | null;
   parentCausalityDepth?: number;
   signal?: AbortSignal | undefined;
+  /** The monitor an online run is for; its inline code engine runs with the engine's checks. */
+  monitor?: EvaluationMonitorReference | undefined;
 };
 
 /** A custom evaluator: a code evaluator answers in-process; anything else is a workflow run. */
@@ -40,9 +51,12 @@ export class EvaluationCustomEvaluationService {
       parentCausalityDepth,
       evaluatorVersion,
       signal,
+      monitor,
     } = params;
     if (isCodeEvaluatorCheckType(evaluatorType)) {
+      const engineRun = await this.engineRunOf({ projectId, monitor });
       return this.deps.evaluators.executeCode({
+        ...(engineRun ? { engineRun } : {}),
         projectId,
         evaluatorId: getCodeEvaluatorId(evaluatorType),
         ...(typeof evaluatorVersion === "number" ? { version: evaluatorVersion } : {}),
@@ -51,10 +65,30 @@ export class EvaluationCustomEvaluationService {
         parentCausalityDepth,
         parentTrace: extractParentTraceForNlpgo(trace),
         ...(signal === undefined ? {} : { signal }),
+        ...(monitor?.queued ? { waitForPendingGrant: false } : {}),
       });
     }
 
     return this.runWorkflow(params);
+  }
+
+  /**
+   * The code engine's checks for an online run whose resolved version is inline code, while the
+   * project has the editor flag on. A guardrail, the evaluate API, workflow code, the flag off or
+   * unreadable: none, so the run is as lenient as before.
+   */
+  private async engineRunOf({
+    projectId,
+    monitor,
+  }: {
+    projectId: string;
+    monitor: EvaluationMonitorReference | undefined;
+  }): Promise<{ timeoutMs: number } | undefined> {
+    const engine = monitor?.engine;
+    if (!monitor || monitor.isGuardrail || engine?.kind !== "code") return undefined;
+    if (engine.source !== "inline" || !this.deps.editorFlag) return undefined;
+    if (!(await this.deps.editorFlag.isOn(projectId))) return undefined;
+    return { timeoutMs: CODE_ENGINE_TIMEOUT_MS };
   }
 
   private async runWorkflow({
@@ -63,8 +97,11 @@ export class EvaluationCustomEvaluationService {
     data,
     trace,
     workflowId,
+    evaluatorId,
+    evaluatorVersion,
     parentCausalityDepth,
     signal,
+    monitor,
   }: CustomEvaluationParams): Promise<SingleEvaluationResult> {
     const resolvedWorkflowId = workflowId ?? evaluatorType.split("/")[1];
 
@@ -83,14 +120,24 @@ export class EvaluationCustomEvaluationService {
     // sub-tree (not a separate orphan trace, which is the 2026-05-14
     // bug rchaves caught in prod).
     const parentTrace = extractParentTraceForNlpgo(trace);
+    // The workflow version the evaluator recorded, so a later publish does not change the run.
+    const pinned = await this.deps.evaluators.resolveWorkflowVersion({
+      projectId,
+      workflowId: resolvedWorkflowId,
+      ...(evaluatorId ? { evaluatorId } : {}),
+      ...(typeof evaluatorVersion === "number" ? { version: evaluatorVersion } : {}),
+    });
 
     const response = await this.deps.workflowExecutor.run({
       workflowId: resolvedWorkflowId,
+      ...(pinned.kind === "pinned" ? { versionId: pinned.workflowVersionId } : {}),
       projectId,
       inputs: requestBody as Record<string, string>,
       causalityDepth: parentCausalityDepth,
       ...(parentTrace === undefined ? {} : { parentTrace }),
       ...(signal === undefined ? {} : { signal }),
+      // A queued run's own retry waits out a pending run key, never a wait inside the run too.
+      ...(monitor?.queued ? { waitForPendingGrant: false } : {}),
     });
 
     if (response.status !== "success") {

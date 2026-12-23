@@ -106,6 +106,19 @@ func TestInternalAuthMiddleware_NoPreviousRefusesRetiredSecret(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, rec.Code)
 }
 
+// @scenario "the gateway ignores a previous internal secret shorter than the minimum length"
+func TestInternalAuthMiddleware_IgnoresPreviousSecretBelowTheFloor(t *testing.T) {
+	t.Parallel()
+	wrapped := InternalAuthMiddleware(testSecret, "unset")(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	rec := executeSigned(t, wrapped, http.MethodPost, "/internal/transform", []byte(`{}`), signWith{secret: "unset"})
+	assert.Equal(t, http.StatusUnauthorized, rec.Code)
+
+	rec = executeSigned(t, wrapped, http.MethodPost, "/internal/transform", []byte(`{}`), signWith{secret: testSecret})
+	assert.Equal(t, http.StatusOK, rec.Code)
+}
+
 func TestInternalAuthMiddleware_StaleTimestampFails(t *testing.T) {
 	t.Parallel()
 	wrapped := InternalAuthMiddleware(testSecret, "")(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

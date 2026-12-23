@@ -131,6 +131,49 @@ Rule: Fact rows are stamped with the context declared before them
     When a session declares its working context
     Then the declaration is still contributed
 
+Rule: A subagent's declaration stamps that subagent's work alone
+
+  # Subagents run inside their parent's session and report under its session
+  # id, each call carrying the subagent's agent_id. A subagent that works in
+  # another checkout declares it from there; one session-wide stamp would then
+  # flip the main thread and every other subagent onto that branch, and back
+  # again on the next declaration, so each subagent keeps a stamp of its own.
+
+  @unit
+  Scenario: A subagent's model call carries the context that subagent declared
+    Given a session that declared one branch
+    And a subagent of it that declared another branch in another repository
+    When the subagent makes a model call
+    Then the stored fact row carries the subagent's repository and branch
+
+  @unit
+  Scenario: A subagent's declaration leaves the main thread's stamp alone
+    Given a session that declared one branch
+    And a subagent of it that declared another branch
+    When the main thread makes a model call
+    Then the stored fact row carries the session's own branch
+
+  @unit
+  Scenario: A subagent's declaration with no branch stamps that subagent's work with nothing
+    Given a session that declared one branch
+    And a subagent of it that declared a repository but no branch
+    When the subagent makes a model call
+    Then the stored fact row carries no stamped context
+
+  @unit
+  Scenario: A subagent that declared nothing takes the session's context
+    Given a session that declared one branch
+    And one subagent of it that declared another branch
+    When a different subagent makes a model call
+    Then the stored fact row carries the session's own branch
+
+  @unit
+  Scenario: A subagent's declaration joins the branch set without moving the session
+    Given a session that declared a repository and branch
+    When a subagent declares another repository and branch
+    Then the session's branch set holds the subagent's branch
+    And the session's repository, worktree and branch stay as they were
+
 Rule: The memo that carries the stamp forgets on its own
 
   # The memo holds one entry per live session. Redis expires them; the
@@ -169,6 +212,50 @@ Rule: A session remembers every branch it drove
     Given a session that reports more branches than the set will hold
     When the session fold runs
     Then the set holds the first branches it saw and no more
+
+  # The branch set holds names only; a branch name means nothing without its
+  # repository, so the row also keeps each branch with the repository it was
+  # declared in, and readers look pull requests up there.
+
+  @unit
+  Scenario: A branch the session drove keeps its repository after the session moves on
+    Given a session that drove a branch in one repository
+    When the session declares a branch in another repository
+    Then each branch is kept with the repository it was declared in
+
+  @unit
+  Scenario: A subagent's branch is kept with the repository the subagent declared
+    Given a session that declared a repository and branch
+    When a subagent declares another repository and branch
+    Then the subagent's branch is kept with the subagent's repository
+    And the session's repository stays as it was
+
+  # A subagent works in its own checkout, so its declaration naming no repository
+  # says nothing about where the branch lives. The main thread's names where the
+  # session is now, so its branch is kept in the session's repository.
+  @unit
+  Scenario: A subagent's branch declared with no repository keeps an unknown repository
+    Given a session that declared a repository and branch
+    When a subagent declares a branch without naming a repository
+    Then the subagent's branch is kept with an unknown repository
+
+  @unit
+  Scenario: A main-thread branch declared with no repository is kept in the session's
+    Given a session that declared a repository and branch
+    When the session declares a branch without naming a repository
+    Then the branch is kept with the session's repository
+
+  @unit
+  Scenario: One branch name in two repositories is kept once for each
+    Given a session that declared a branch in one repository
+    When a subagent declares the same branch name in another repository
+    Then the branch is kept once with each repository
+
+  @unit
+  Scenario: The branches' repositories survive the row and rebuild identically
+    Given a session that drove branches in two repositories
+    When the session fold writes its row and the state is rebuilt from it
+    Then the rebuilt state keeps each branch with the same repository
 
 Rule: The session title lifts from the generated conversation title
 
@@ -226,6 +313,18 @@ Rule: The session row stores and reads back the git context
     Given a session that drove several branches
     When the session fold writes and the row is read back
     Then the row carries every branch it drove, in the order they were reported
+
+  @integration
+  Scenario: Each branch's repository round-trips through the session row
+    Given a session that drove branches in two repositories
+    When the session fold writes and the row is read back
+    Then the row keeps each branch with the repository it was declared in
+
+  @integration
+  Scenario: A session row from before branches kept their repository decodes with none
+    Given a session row written before the branch repository column existed
+    When the row is read back
+    Then the session decodes with its branch set and no branch repositories
 
   @unit
   Scenario: A session row from before the branch set column falls back to its one branch

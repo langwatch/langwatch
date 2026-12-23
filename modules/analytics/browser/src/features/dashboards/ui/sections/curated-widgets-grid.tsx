@@ -4,6 +4,7 @@
  * makes their own copy. Each widget runs its own queries over the board's period.
  */
 
+import type { BoardTemplateWidget } from "@langwatch/analytics-catalogue";
 import { useMemo } from "react";
 
 import type { ChartGridPlacement } from "../../../../model/chart-grid.ts";
@@ -14,7 +15,6 @@ import {
   BOARD_MIN_ROW_SPAN,
 } from "../../model/board-grid.ts";
 import type { BoardPeriod } from "../../model/board-period.ts";
-import type { BoardTemplateWidget } from "../../templates/index.ts";
 import type { WidgetCardLangy } from "./board-widget-card.tsx";
 import { CuratedWidgetCard } from "./curated-widget-card.tsx";
 

@@ -46,7 +46,11 @@ async function unreachableSiteVerifyUrl(): Promise<string> {
   return `http://127.0.0.1:${port}/turnstile/v0/siteverify`;
 }
 
-const siteVerifyBody = z.object({ secret: z.string(), response: z.string() });
+const siteVerifyBody = z.object({
+  secret: z.string(),
+  response: z.string(),
+  remoteip: z.string().optional(),
+});
 
 /** What the local siteverify was sent, and whether it answers at all. */
 const siteVerify = {
@@ -141,16 +145,12 @@ describe("the sign-up challenge's Turnstile verifier", () => {
 
   describe("when siteverify is down", () => {
     /** @scenario "A challenge Cloudflare cannot answer fails the sign-up closed" */
-    it("refuses as briefly unavailable rather than passing, and logs the alert's line", async () => {
+    it("answers unavailable rather than passing, and logs the alert's line", async () => {
       siteVerify.down = true;
 
       await expect(
         channelWith(TURNSTILE_TEST_SECRETS.alwaysPasses).verify({ token: DUMMY_TOKEN }),
-      ).rejects.toMatchObject({
-        code: "auth_sign_up_challenge_unavailable",
-        httpStatus: 503,
-        fault: "provider",
-      });
+      ).resolves.toBe("unavailable");
 
       expect(
         challengeLog.lines.filter(
@@ -162,22 +162,45 @@ describe("the sign-up challenge's Turnstile verifier", () => {
 
   describe("when siteverify cannot be reached at all", () => {
     /** @scenario "A challenge Cloudflare cannot answer fails the sign-up closed" */
-    it("refuses as briefly unavailable and logs the alert's line", async () => {
+    it("answers unavailable and logs the alert's line", async () => {
       const channel = HttpSignUpChallengeChannel.create({
         secretKey: TURNSTILE_TEST_SECRETS.alwaysPasses,
         siteVerifyUrl: await unreachableSiteVerifyUrl(),
       });
 
-      await expect(channel.verify({ token: DUMMY_TOKEN })).rejects.toMatchObject({
-        code: "auth_sign_up_challenge_unavailable",
-        httpStatus: 503,
-      });
+      await expect(channel.verify({ token: DUMMY_TOKEN })).resolves.toBe("unavailable");
 
       expect(
         challengeLog.lines.filter(
           (line) => line.level === ERROR_LEVEL && line.msg === UNAVAILABLE_LOG_MESSAGE,
         ),
       ).toHaveLength(1);
+    });
+  });
+
+  describe("when the caller's address is known", () => {
+    /** @scenario "The challenge verifier sends the caller's address to Cloudflare when it has one" */
+    it.each([
+      ["203.0.113.8", "203.0.113.8"],
+      // Better Auth writes IPv6 in full; the whole address goes, not its /64.
+      ["2001:db8:85a3::8a2e:370:7334", "2001:0db8:85a3:0000:0000:8a2e:0370:7334"],
+    ])("sends %s to siteverify as remoteip", async (remoteIp, sent) => {
+      await expect(
+        channelWith(TURNSTILE_TEST_SECRETS.alwaysPasses).verify({ token: DUMMY_TOKEN, remoteIp }),
+      ).resolves.toBe("passed");
+
+      expect(siteVerify.received).toEqual([
+        { secret: TURNSTILE_TEST_SECRETS.alwaysPasses, response: DUMMY_TOKEN, remoteip: sent },
+      ]);
+    });
+
+    /** @scenario "The challenge verifier sends the caller's address to Cloudflare when it has one" */
+    it("sends no remoteip without one", async () => {
+      await channelWith(TURNSTILE_TEST_SECRETS.alwaysPasses).verify({ token: DUMMY_TOKEN });
+
+      expect(siteVerify.received).toEqual([
+        { secret: TURNSTILE_TEST_SECRETS.alwaysPasses, response: DUMMY_TOKEN },
+      ]);
     });
   });
 });

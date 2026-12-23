@@ -13,6 +13,7 @@ import {
 import { createLogger, type Logger } from "@langwatch/observability";
 
 import { incrementEsJobsProjectGone } from "../metrics.ts";
+import { ReplayDeferralError } from "../projections/replayMarkerCheck.ts";
 import {
   classifyClickHouseError,
   ErrorCategory,
@@ -20,6 +21,7 @@ import {
   isOutOfStatementSlots,
   isPermanentClickHouseError,
   isProjectGone,
+  isServerOutOfMemory,
   isQueryMemoryLimitExceeded,
   UndeclaredQueuedEventTypeError,
   UnroutableQueuedJobError,
@@ -103,6 +105,26 @@ export async function handBackUnroutable<T>({ run }: { run: () => Promise<T> }):
   }
 }
 
+/** A job deferred while a replay writes its aggregate waits in the queue, using no attempt. */
+export async function handBackReplayDeferral<T>({ run }: { run: () => Promise<T> }): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    const deferral = replayDeferralIn(error);
+    if (deferral === undefined) throw error;
+    throw new HandBackGroupQueueError(deferral.message, { cause: error });
+  }
+}
+
+function replayDeferralIn(error: unknown): ReplayDeferralError | undefined {
+  let current: unknown = error;
+  for (let depth = 0; depth < 8 && current != null; depth += 1) {
+    if (current instanceof ReplayDeferralError) return current;
+    current = current instanceof Error ? current.cause : undefined;
+  }
+  return undefined;
+}
+
 /**
  * A job whose project was deleted after it was queued can never succeed, whatever its kind
  * (command, fold, map, subscriber, process manager): it completes as a logged no-op instead of
@@ -161,6 +183,9 @@ interface JitteredWait {
 /** The least wait before work refused a statement slot runs again, and the spread above it. */
 const NO_STATEMENT_SLOT_RETRY: JitteredWait = { minMs: 2_000, spreadMs: 3_000 };
 
+/** A server out of memory frees it in merges and finished queries, not in milliseconds. */
+const SERVER_OUT_OF_MEMORY_RETRY: JitteredWait = { minMs: 30_000, spreadMs: 30_000 };
+
 /**
  * The wait before a fold whose saved state was not visible yet runs again: long enough for a
  * lagging replica to catch up, short enough that the aggregate's next events barely wait.
@@ -172,11 +197,12 @@ function jitteredWaitMs({ minMs, spreadMs }: JitteredWait): number {
 }
 
 /**
- * The retry delay an overload names. Out of statement slots, the work waits a randomised 2 to
- * 5 seconds, so the jobs one burst refused do not take the slots back together; any other
- * overload leaves the wait to the queue's own backoff.
+ * The retry delay an overload names. A server out of memory waits a randomised 30 to 60 seconds
+ * and work out of statement slots 2 to 5, so the jobs one burst refused do not return together;
+ * any other overload leaves the wait to the queue's own backoff.
  */
 function overloadRetryAfterMs(overloaded: unknown): number {
+  if (isServerOutOfMemory(overloaded)) return jitteredWaitMs(SERVER_OUT_OF_MEMORY_RETRY);
   if (!isOutOfStatementSlots(overloaded)) return 0;
   return jitteredWaitMs(NO_STATEMENT_SLOT_RETRY);
 }
@@ -353,7 +379,10 @@ export function createEventingGroupQueueFactory({
 
     const refuse = <T>(run: () => Promise<T>) =>
       handBackUnroutable({
-        run: () => refuseInvalidValueOnce({ queueName: eventingDefinition.name, run }),
+        run: () =>
+          handBackReplayDeferral({
+            run: () => refuseInvalidValueOnce({ queueName: eventingDefinition.name, run }),
+          }),
       });
     const producer = new GroupQueueProducer(queueDefinition, dependencies);
     let consumers: RunningGroupQueueConsumer<Record<string, unknown>>[] = [];

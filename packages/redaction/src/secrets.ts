@@ -294,6 +294,27 @@ const RECORD_ID_PREFIXES = new Set([
 ]);
 
 /**
+ * Chat workspace record ids (`message_000000DSUx4UGfCpVOBd4uE0mwEL2`): lower case word, `_`, then
+ * a 29-character body with a zero-padded head. A token is kept only when what is left once its ids
+ * are cut out is short lower case words (a path, `channel_<id>_reply`), so a glued key is redacted.
+ */
+const CHAT_RECORD_ID_PREFIXES = ["agent", "message", "channel", "workspace", "feeditem"];
+const CHAT_RECORD_ID = `(?:${CHAT_RECORD_ID_PREFIXES.join("|")})_000[A-Za-z0-9]{26}`;
+const CHAT_RECORD_ID_IN_TOKEN = new RegExp(
+  `[_+/-]*(?<![A-Za-z0-9])${CHAT_RECORD_ID}(?![A-Za-z0-9])[_+/-]*`,
+  "g",
+);
+/** Capped so a long lower case run, which could be a lower case key, still goes. */
+const PLAIN_WORD_REGEX = /^[a-z]{1,16}$/;
+
+function isChatRecordIdToken({ token }: { token: string }): boolean {
+  const rest = token.replace(CHAT_RECORD_ID_IN_TOKEN, "\n");
+  if (rest === token) return false;
+  const segments = rest.split(/[\n/_+-]+/).filter(Boolean);
+  return segments.every((segment) => PLAIN_WORD_REGEX.test(segment));
+}
+
+/**
  * Keys published on purpose. PostHog's `phc_` ships in bundles by design, so
  * blanking it protects nothing — the shape rule caught it anyway, the same
  * over-redaction as eating a record id.
@@ -423,8 +444,23 @@ const CREDENTIAL_KEYWORD =
   String.raw`(?:x[_.\- ]?)?(?:` +
   String.raw`(?:${QUALIFIER_ALTERNATION})[_.\- ]?(?:api[_.\- ]?)?key` +
   String.raw`|(?:${QUALIFIER_ALTERNATION})?[_.\- ]?(?:api[_.\- ]?)?` +
-  String.raw`(?:token|secret|password|passwd|pwd|credentials?|authorization|cookie)` +
+  String.raw`(?:token|secret|password|passwd|passphrase|pwd|credentials?|authorization|cookie)` +
   String.raw`)`;
+
+/**
+ * One character of an assigned value. A bracket ends it only as template syntax: an opener
+ * closed later (`<your-password>`, `getPassword()`, `${TOKEN}`) or a closer ending the run.
+ * `$(` and `${` always end it; a lone `<`, `>` or `]` in a typed password is a symbol.
+ */
+const ASSIGNED_VALUE_PLAIN = "[^\\s\"'`,;<>(){}\\[\\]\\\\]";
+const ASSIGNED_VALUE_RUN_AHEAD = "[^\\s\"'`,;\\\\]{0,64}?";
+const ASSIGNED_VALUE_CHAR = [
+  ASSIGNED_VALUE_PLAIN,
+  ...["<>", "()", "{}", "[]"].map(
+    ([open = "", close = ""]) => `(?<!\\$)\\${open}(?!${ASSIGNED_VALUE_RUN_AHEAD}\\${close})`,
+  ),
+  `[>)}\\]](?=${ASSIGNED_VALUE_PLAIN})`,
+].join("|");
 
 /**
  * A base64 payload after `Basic `, as opposed to the English word that follows
@@ -476,14 +512,16 @@ const VALUE_RULES: ValueRule[] = [
     regex: /\b(?:gh[posru]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})\b/g,
   },
   {
-    // Provider secret keys share the `sk-` namespace: OpenAI (`sk-proj-...`,
-    // legacy `sk-...`), Anthropic (`sk-ant-...`), LangWatch (`sk-lw-...`), and
-    // others. The body is base64url, so it includes `_` and `-` and has no inner
-    // word boundary; matching the whole token and stopping at the next non-key
-    // char catches modern keys a `[A-Za-z0-9]+\b` rule misses.
+    // Provider secret keys share the `sk-` namespace (OpenAI `sk-proj-`, Anthropic `sk-ant-`,
+    // LangWatch `sk-lw-`). The base64url body has `_` and `-`, so the whole token is matched up to
+    // the next non-key char. A key glued to a chat record id by `_` is caught here first, so the id
+    // before it stays readable; any other `_sk-` (`cache_sk-learn-...`) is a name, not a key.
     id: "provider_api_key",
     description: "Provider API key (sk-...)",
-    regex: /\bsk-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])/g,
+    regex: new RegExp(
+      `(?:\\b|(?<=(?<![A-Za-z0-9])${CHAT_RECORD_ID}_))` + "sk-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])",
+      "g",
+    ),
   },
   {
     id: "stripe_secret_key",
@@ -582,7 +620,8 @@ const VALUE_RULES: ValueRule[] = [
     accept: (groups) =>
       !isNonCredentialPrefix(groups[1] ?? "") &&
       !STORED_OBJECT_PATH_TAIL_REGEX.test(groups[2] ?? "") &&
-      isKeyShapedBody(groups[2] ?? ""),
+      isKeyShapedBody(groups[2] ?? "") &&
+      !isChatRecordIdToken({ token: groups[0] ?? "" }),
     precondition: (text) => text.includes("_") || text.includes("-"),
   },
   {
@@ -604,12 +643,14 @@ const VALUE_RULES: ValueRule[] = [
     regex: new RegExp(
       `((?:^|[\\W_])(?:${CREDENTIAL_KEYWORD})(?:\\s+[A-Za-z]{1,8}){0,2}["'\`]?` +
         `(?:\\s*[:=]{1,2}\\s*|[ \\t?-]+)["'\`]?)` +
-        `([^\\s"'\`,;<>(){}\\[\\]\\\\]{${CONTEXT_VALUE_MIN_LENGTH},})`,
+        `((?:${ASSIGNED_VALUE_CHAR}){${CONTEXT_VALUE_MIN_LENGTH},})(?=(\\()?)`,
       "gi",
     ),
     accept: (groups) => {
       const introduction = groups[1] ?? "";
       const value = groups[2] ?? "";
+      // A bare identifier followed by `(` is a function call: `password = getPasswordFromVault()`.
+      if (groups[3] && /^[A-Za-z_$][\w$]*$/.test(value)) return false;
       const strict = /[:=]\s*["'`]?$/.test(introduction);
       return strict ? isCredentialValue(value) : isKeyMaterial(value);
     },

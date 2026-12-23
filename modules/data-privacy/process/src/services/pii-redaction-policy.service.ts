@@ -39,6 +39,8 @@ export type PIICheckOptions = {
    * request's own level. Absent when no policy was resolved. Only strict reaches the model.
    */
   effectivePiiLevel?: PiiLevel;
+  /** Set when the tenant's policy could not be resolved, so the model can count the batch. */
+  levelUnresolved?: true | undefined;
   /** The record's trace and span, which the model's spend request id is derived from. */
   recordKey?: string;
 };
@@ -49,13 +51,26 @@ export type PIICheckOptions = {
  */
 export const DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH = PII_MODEL_MAX_TEXT_CHARACTERS;
 
-/** One text to analyse, and whether its name/place findings are dropped. */
-export type PiiAnalysisItem = { text: string; isNameExempt: boolean };
+/**
+ * One text to analyse, whether its name/place findings are dropped, its record's key, and the
+ * listed field's key when the text is that field's whole value under a field rule.
+ */
+export type PiiAnalysisItem = {
+  text: string;
+  isNameExempt: boolean;
+  recordKey?: string;
+  field?: string | undefined;
+};
 
 /** The tenant's native-redaction context, or the analysis-service path when none applies. */
 type NativeContext =
   | { kind: "native"; policy: ResolvedDataPrivacy; level: PiiLevel }
-  | { kind: "analysis" };
+  | {
+      kind: "analysis";
+      levelUnresolved?: true | undefined;
+      /** Whether check-digit-valid national IDs are masked first, the policy being unread. */
+      nationalIdFloor?: true | undefined;
+    };
 
 /** The options for one analysis-service call, or the reason nothing is sent. */
 type RedactionOptions = { kind: "redact"; options: PIICheckOptions } | { kind: "skip_redaction" };
@@ -113,11 +128,15 @@ const batchClearPII = async ({
   texts,
   options,
   spareNamesAndPlaces,
+  fields,
+  recordKeys,
 }: {
   transport: Pick<PiiAnalysisService, "clearGoogleDlp" | "clearPresidio" | "close">;
   texts: string[];
   options: PIICheckOptions;
   spareNamesAndPlaces: readonly boolean[];
+  fields?: readonly (string | undefined)[];
+  recordKeys?: readonly string[] | undefined;
 }): Promise<(string | null)[]> => {
   const {
     piiRedactionLevel,
@@ -126,6 +145,7 @@ const batchClearPII = async ({
     exceptPatterns,
     projectId,
     effectivePiiLevel,
+    levelUnresolved,
     recordKey,
   } = options;
 
@@ -146,15 +166,27 @@ const batchClearPII = async ({
       entities,
       projectId,
       effectivePiiLevel,
+      levelUnresolved,
       spareNamesAndPlaces,
+      fields,
       recordKey,
+      recordKeys,
     });
   } catch {
     // The DLP fallback redacts by level, not by the custom entity subset; the
-    // native pass already handled the pattern-based selections, so this only
-    // ever widens the analysis-service entities on a presidio outage. The
-    // policy's do-not-redact exceptions do carry over, so the fallback cannot
-    // re-redact a value an exception kept, and so does the model/tool name flag.
+    // native pass already handled the pattern-based selections. Exceptions and
+    // the name flag carry over. A call of several records retries each alone,
+    // so only a record Presidio fails on reaches DLP (ADR-207 decision 17).
+    if (new Set(recordKeys).size > 1) {
+      return clearEachRecord({
+        transport,
+        texts,
+        options,
+        spareNamesAndPlaces,
+        fields,
+        recordKeys,
+      });
+    }
     return runGoogleDlpBatch({
       transport,
       texts,
@@ -164,6 +196,52 @@ const batchClearPII = async ({
     });
   }
 };
+
+/** A failed shared call, again per record: Presidio first, DLP for that record's texts only. */
+async function clearEachRecord({
+  transport,
+  texts,
+  options,
+  spareNamesAndPlaces,
+  fields,
+  recordKeys = [],
+}: {
+  transport: Pick<PiiAnalysisService, "clearGoogleDlp" | "clearPresidio" | "close">;
+  texts: string[];
+  options: PIICheckOptions;
+  spareNamesAndPlaces: readonly boolean[];
+  fields?: readonly (string | undefined)[] | undefined;
+  recordKeys?: readonly string[] | undefined;
+}): Promise<(string | null)[]> {
+  const results: (string | null)[] = texts.map(() => null);
+  for (const recordKey of new Set(recordKeys)) {
+    const at = recordKeys.flatMap((key, i) => (key === recordKey ? [i] : []));
+    const answered = await batchClearPII({
+      transport,
+      texts: at.map((i) => texts[i] ?? ""),
+      options: { ...options, recordKey },
+      spareNamesAndPlaces: at.map((i) => spareNamesAndPlaces[i] ?? false),
+      fields: fields ? at.map((i) => fields[i]) : undefined,
+    });
+    at.forEach((textIndex, j) => {
+      results[textIndex] = answered[j] ?? null;
+    });
+  }
+  return results;
+}
+
+/** Each text's record key when a call holds texts of several records; none for one record. */
+function findRecordKeys({
+  sent,
+  recordKey,
+}: {
+  sent: readonly PiiAnalysisItem[];
+  recordKey: string | undefined;
+}): string[] {
+  if (recordKey !== undefined) return [];
+  if (sent.some((item) => item.recordKey === undefined)) return [];
+  return sent.map((item) => item.recordKey ?? "");
+}
 
 /**
  * Static defaults for PII service deps (no lazy caching, no mutable state).
@@ -229,6 +307,10 @@ export class PiiRedactionPolicyService {
       texts: sent.map((item) => item.text),
       options,
       spareNamesAndPlaces: sent.map((item) => item.isNameExempt),
+      fields: sent.some((item) => item.field !== undefined)
+        ? sent.map((item) => item.field)
+        : undefined,
+      recordKeys: findRecordKeys({ sent, recordKey: options.recordKey }),
     });
     if (batchResults.length !== sent.length) {
       throw new Error(
@@ -266,21 +348,18 @@ export class PiiRedactionPolicyService {
         "Data-privacy resolution failed; falling back to the analysis-service PII path",
       );
 
-      return { kind: "analysis" };
+      return {
+        kind: "analysis",
+        levelUnresolved: true,
+        nationalIdFloor: requestLevel === "DISABLED" ? undefined : true,
+      };
     }
 
     const level = reconcilePiiLevel(resolved.pii.level, requestLevel);
 
     return {
       kind: "native",
-      policy: {
-        ...resolved,
-        pii: {
-          level,
-          entities: resolved.pii.entities,
-          exceptPatterns: resolved.pii.exceptPatterns,
-        },
-      },
+      policy: { ...resolved, pii: { ...resolved.pii, level } },
       level,
     };
   }
@@ -364,12 +443,14 @@ export class PiiRedactionPolicyService {
     exceptPatterns,
     projectId,
     effectivePiiLevel,
+    levelUnresolved,
   }: {
     piiRedactionLevel: PIIRedactionLevel;
     entities?: readonly string[] | undefined;
     exceptPatterns?: readonly string[] | undefined;
     projectId?: string | undefined;
     effectivePiiLevel?: PiiLevel | undefined;
+    levelUnresolved?: true | undefined;
   }): Promise<RedactionOptions> {
     const disabled = this.deps.featureFlags
       ? await this.deps.featureFlags.isEnabled("ops_pii_strict_redaction_disabled", {
@@ -404,6 +485,7 @@ export class PiiRedactionPolicyService {
         ...(exceptPatterns && exceptPatterns.length > 0 ? { exceptPatterns } : {}),
         ...(projectId ? { projectId } : {}),
         ...(effectivePiiLevel ? { effectivePiiLevel } : {}),
+        ...(levelUnresolved ? { levelUnresolved } : {}),
       },
     };
   }

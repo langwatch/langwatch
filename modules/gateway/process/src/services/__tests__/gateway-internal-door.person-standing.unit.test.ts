@@ -13,6 +13,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { VirtualKeyCryptoService } from "../../features/virtual-key/services/virtual-key-crypto.service.ts";
 import { GatewayInternalDoorService } from "../gateway-internal-door.service.ts";
+import { GatewayInternalSealingService } from "../gateway-internal-sealing.service.ts";
 
 const AT = Temporal.Instant.from("2026-09-01T00:00:00.000Z");
 
@@ -64,6 +65,7 @@ function door({
     async ({ userId }) => !outOfStanding.includes(userId),
   );
   const service = GatewayInternalDoorService.create({
+    sealing: GatewayInternalSealingService.create({ publicKey: undefined, strict: false }),
     protocol: createApiFixture<GatewayInternalProtocol>({
       findVirtualKeyBySecret: async () => presented,
       getPersonStanding,

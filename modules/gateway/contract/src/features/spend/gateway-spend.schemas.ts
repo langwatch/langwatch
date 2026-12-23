@@ -176,12 +176,18 @@ export interface GatewayPricedSpend {
   readonly teamId: string;
   /** The key the spend is billed to, so its budgets are debited. Absent for a project's own. */
   readonly virtualKeyId?: string;
+  /** The key's owner, so their personal and group budgets are debited too. */
+  readonly principalUserId?: string;
   /** How the ledger, the budgets and the meters group this spend. */
   readonly requestType: string;
   readonly model: string;
   /** The stamp of the rating that produced the price. Never empty. */
   readonly rateVersion: string;
   readonly inputTokens: number;
+  /** Output tokens the call reported, stored beside the price. Never re-rated. */
+  readonly outputTokens?: number;
+  /** Characters the price was counted on, for a call priced per character. Never re-rated. */
+  readonly inputChars?: number;
   /** The CUSTOMER price, which is what every ledger consumer charges. */
   readonly costNanoUsd: number;
   /** JSON the row carries beside the price. Empty when there is none. */
@@ -195,20 +201,59 @@ export interface GatewayPricedSpend {
  * credentials (an evaluator, topic clustering, a decision model). Quantities only: the spine
  * rates them against the model registry like any drained outcome. @see ADR-193
  */
-export interface GatewayProviderUsage {
+const gatewayProviderUsageSchemaDefinition = z.object({
   /** Addresses the call; a repeat under the same id is one ledger row. */
-  readonly requestId: string;
-  readonly projectId: string;
+  requestId: z.string().min(1),
+  projectId: z.string().min(1),
   /** The registry model id the call ran, provider prefixed (`openai/text-embedding-3-large`). */
-  readonly model: string;
+  model: z.string().min(1),
   /** The stored provider row; absent resolves the row serving `model` for the project. */
-  readonly modelProviderId?: string;
+  modelProviderId: z.string().optional(),
   /** What made the call: `evaluation`, `topic_clustering`, ... */
-  readonly requestType: string;
-  readonly usage: z.input<typeof spendUsageSchema>;
-  readonly durationMs?: number;
+  requestType: z.string().min(1),
+  usage: spendUsageSchema,
+  durationMs: z.number().min(0).optional(),
   /** Epoch milliseconds. */
-  readonly occurredAt: number;
+  occurredAt: z.number().int(),
+});
+export interface GatewayProviderUsageSchema extends Named<
+  typeof gatewayProviderUsageSchemaDefinition
+> {}
+/** Parses a usage a writer hands to a queue or an outbox to retry (ADR-193). */
+export const gatewayProviderUsageSchema: GatewayProviderUsageSchema =
+  gatewayProviderUsageSchemaDefinition;
+export type GatewayProviderUsage = Readonly<z.input<typeof gatewayProviderUsageSchema>>;
+
+/**
+ * How long a writer retries a provider usage the ledger did not take (ADR-193): 5 s doubling to
+ * a 30 minute cap, 21 attempts spanning 6 h 12 min 35 s, then the outbox message is dead.
+ */
+export const PROVIDER_USAGE_RETRY_MAX_ATTEMPTS = 21;
+
+export function providerUsageRetryDelayMs({ attempt }: { attempt: number }): number {
+  return Math.min(5_000 * 2 ** Math.max(0, attempt - 1), 30 * 60 * 1000);
+}
+
+/** How long a call waits on handing a failed usage write to its worker before it answers. */
+export const PROVIDER_USAGE_HAND_OFF_TIMEOUT_MS = 5_000;
+
+/** The hand-off's answer, or a refusal once `ms` pass; the hand-off itself carries on. */
+export function providerUsageHandOffWithin({
+  work,
+  ms,
+}: {
+  work: Promise<void>;
+  ms: number;
+}): Promise<void> {
+  let cancel = () => {};
+  const late = new Promise<never>((_, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error(`the hand-off did not answer within ${ms} ms`)),
+      ms,
+    );
+    cancel = () => clearTimeout(timer);
+  });
+  return Promise.race([work, late]).finally(() => cancel());
 }
 
 /** Recorded, or why not: no spend pipeline, or a project with no team to bill. */

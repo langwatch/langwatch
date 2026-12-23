@@ -77,21 +77,20 @@ export class MemoryFeatureFlagRepository implements FeatureFlagRepository {
     });
   }
 
-  async insertIfAbsent({
+  async copyIfAbsent({
+    fromKey,
     key,
-    enabled,
-    rules,
     lastEditedBy,
   }: {
+    fromKey: string;
     key: string;
-    enabled: boolean;
-    rules: FeatureFlagRules;
     lastEditedBy: string | null;
   }): Promise<void> {
-    if (this.records.has(key)) return;
+    const source = this.records.get(fromKey);
+    if (!source || this.records.has(key)) return;
     this.records.set(key, {
-      enabled,
-      rules,
+      enabled: source.enabled,
+      rules: source.rules,
       lastEditedBy,
       updatedAt: Temporal.Instant.fromEpochMilliseconds(this.now()),
     });

@@ -156,6 +156,13 @@ Feature: The insights inbox
       When a member reads the row
       Then the board's name and the widget's name each link to the board
 
+    @unit
+    Scenario: An insight a daily run filed on a From LangWatch board links to its live widget
+      Given an insight a daily run filed on a From LangWatch board that still ships
+      And it keeps the board as curated/<templateId> and the widget by its key, as a chat does
+      When a member reads the row
+      Then the board's name and the widget's name each link to the live board
+
     @integration
     Scenario: A deleted board leaves plain names on the row
       Given an insight that came from a widget on a board
@@ -393,9 +400,9 @@ Feature: The insights inbox
       And it is back in their Inbox folder
 
   Rule: The Insights entry in the side menu
-    The LLM Ops side menu carries the one Insights entry, first under Home, with the grey
-    unread pill; no other product's side menu carries it (#8998 keeps it where it was).
-    Governance's own Insights item opens a different page, /governance/insights.
+    The LLM Ops side menu carries the Insights entry, first under Home, with the grey unread
+    pill. Governance, Coding agents and the Dashboards area carry it too, in the same place,
+    and it opens this same page (product-sidebars.feature); Gateway does not carry it.
     The bell, the page and a board's Daily insights share insight's one rule: release_insights
     answered on, analytics:view, and a project that is not an aggregate.
 
@@ -407,9 +414,9 @@ Feature: The insights inbox
       And the entry opens the project's Insights page
 
     @integration
-    Scenario: No other product's side menu holds the Insights entry
+    Scenario: The Gateway side menu holds no Insights entry
       Given the release_insights flag is on and a member with analytics:view
-      When they look at the Dashboards or the Gateway side menu
+      When they look at the Gateway side menu
       Then it holds no entry that opens the project's Insights page
 
     @integration
@@ -506,3 +513,43 @@ Feature: The insights inbox
       Given a browser that refuses the clipboard
       When the reader chooses Copy
       Then they are told the insight could not be copied
+
+  # Team Langy (modules/insight/adrs/006-team-feed.md). "An insight belongs to one person" above
+  # keeps holding for the personal feed: insights saved from a chat, personal schedules and every
+  # insight filed before project schedules.
+  Rule: A project schedule files to the team feed
+
+    @unit @unimplemented
+    Scenario: An insight a project schedule files belongs to the project
+      Given a project schedule's run files an insight
+      When the project's members read their inboxes
+      Then every member who may read insights reads it, unseen
+      And it names no owner
+
+    @integration @unimplemented
+    Scenario: A member without analytics:view reads no team insight
+      Given a project schedule filed an insight
+      When a member without analytics:view asks for the project's insights
+      Then the request is refused before the handler runs
+
+    # Assumed in insight ADR-006, decision 4: waits for the product owner's sign-off.
+    @unit @unimplemented @pending-signoff
+    Scenario: Seen, done and kept stay per reader on a team insight
+      Given a team insight in the project
+      When one member marks it seen, then done
+      Then it is seen and archived for them alone
+      And every other member still reads it unseen in their inbox
+
+    @unit @unimplemented
+    Scenario: The read limit of the team feed is per project
+      Given a project whose schedules filed more than 500 team insights
+      When a member reads their inbox
+      Then it carries the project's 500 newest team insights
+      And their own personal insights beside them
+
+    @unit @unimplemented
+    Scenario: A team insight is filed only by its schedule's run
+      Given a member with analytics:view on the project
+      When they file an insight through the filing route
+      Then it is filed as their own personal insight
+      And it does not show in the team feed

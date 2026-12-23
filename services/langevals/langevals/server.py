@@ -11,7 +11,8 @@ import anyio.to_thread
 import dotenv
 
 import langevals_core.offline_defaults  # noqa: F401  (before litellm, see module)
-import litellm
+from langevals_core.litellm_patch import patch_litellm_on_import
+from langevals_core.on_import import when_imported
 from fastapi.responses import RedirectResponse
 
 from langevals.staged_payload import StagedPayloadMiddleware
@@ -28,10 +29,16 @@ from langevals.utils import (
 dotenv.load_dotenv()
 
 from fastapi import FastAPI, HTTPException, Request
+from starlette.requests import Request as HttpRequest
 from typing import Callable, List, Optional
+from langevals_core.engine_proxy import (
+    engine_route,
+    evaluator_env_with_engine_credential,
+)
 from langevals_core.base_evaluator import (
     DEFAULT_RETRIES,
     RETRY_MAX_WAIT_SECONDS,
+    EnvMissingException,
     EvaluationResultSkipped,
     EvaluationResultError,
 )
@@ -182,7 +189,11 @@ MODEL_CALL_ATTEMPTS, MODEL_TIMEOUT_SECONDS = resolve_model_call_bounds(
     batch_deadline=EVALUATION_TIMEOUT_SECONDS,
     model_timeout=positive_float_or_none(os.getenv("LANGEVALS_MODEL_TIMEOUT")),
 )
-litellm.request_timeout = MODEL_TIMEOUT_SECONDS
+# litellm loads only when an evaluator uses it; the settings follow it there.
+patch_litellm_on_import()
+when_imported(
+    "litellm", lambda litellm: setattr(litellm, "request_timeout", MODEL_TIMEOUT_SECONDS)
+)
 # Spare threads for anything the framework runs off the event loop that is not
 # an evaluation. The pool is sized from the knob plus this, never below it.
 THREAD_POOL_HEADROOM = 8
@@ -344,6 +355,12 @@ def nest_asyncio_if_running_loop():
     nest_asyncio_apply()
 
 
+def missing_env_result(missing: EnvMissingException) -> EvaluationResultError:
+    return EvaluationResultError(
+        error_type="EnvMissingException", details=missing.message, traceback=[]
+    )
+
+
 def create_evaluator_routes(evaluator_cls):
     definitions = get_evaluator_definitions(evaluator_cls)
     module_name = definitions.module_name
@@ -381,6 +398,7 @@ def create_evaluator_routes(evaluator_cls):
     )
     def evaluate(
         req: Request,
+        http_request: HttpRequest,
     ) -> List[result_type | EvaluationResultSkipped | EvaluationResultError]:  # type: ignore
         # Sync endpoint: FastAPI runs it in a worker thread, so a long
         # evaluation never blocks the event loop and /healthcheck stays
@@ -393,13 +411,21 @@ def create_evaluator_routes(evaluator_cls):
                 # entry's evaluation context; nothing about this request
                 # touches os.environ, which is what lets requests with
                 # different credentials run at the same time.
-                evaluator = evaluator_cls(settings=(req.settings or {}), env=req.env)  # type: ignore
+                # A model block the app sent through its engine proxy gets the
+                # engine's credential, from this request's headers (ADR-203).
+                env = evaluator_env_with_engine_credential(
+                    req.env, engine_route(http_request.headers)
+                )
+                evaluator = evaluator_cls(settings=(req.settings or {}), env=env)  # type: ignore
                 return evaluator.evaluate_batch(
                     req.data,
                     max_evaluations_in_parallel=MAX_EVALUATIONS_IN_PARALLEL,
                     retries=MODEL_CALL_ATTEMPTS,
                     max_seconds=EVALUATION_TIMEOUT_SECONDS,
                 )
+        except EnvMissingException as missing:
+            # A setup the user fixes, never a server fault: every entry says what to set.
+            return [missing_env_result(missing)] * len(req.data)
         except EvaluationQueueTimeout:
             raise HTTPException(
                 status_code=503,

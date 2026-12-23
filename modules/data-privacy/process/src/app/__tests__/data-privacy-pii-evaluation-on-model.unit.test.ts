@@ -33,6 +33,7 @@ describe("given an evaluator text checked on the PII model", () => {
         kind: "answered",
         findings: [{ entity_type: "EMAIL_ADDRESS", score: 1, start: 12, end: 27 }],
         anonymized: "Reach me at <EMAIL_ADDRESS> any weekday.",
+        priceUsd: expect.closeTo(40 * 0.0000005, 12),
       });
       expect(org.modelCalls()).toHaveLength(1);
       expect(org.presidioCalls()).toEqual([]);
@@ -45,8 +46,34 @@ describe("given an evaluator text checked on the PII model", () => {
         texts: 1,
         priceNanoUsd: 20_000,
         rateVersion: "pii_redaction@500nano_per_char",
-        model: "pii-redaction-model",
+        model: "langwatch/pii-redaction-1",
       });
+    });
+
+    /** @scenario "An evaluator check is tallied apart from trace masking" */
+    it("tallies the check as one evaluator batch with its characters and one call", async () => {
+      const org = await dataPrivacyOverMemory();
+
+      await org.app.evaluatePiiOnModel(CHECK);
+
+      const usage = await org.app.findPiiRedactionUsage({ since: 0, until: Date.now() + 1 });
+      expect(usage).toEqual([
+        expect.objectContaining({
+          organizationId: "organization-1",
+          use: "evaluator",
+          outcome: "ok",
+          batches: 1,
+          texts: 1,
+          characters: 40,
+          calls: 1,
+          heldTexts: 0,
+          heldCalls: 0,
+          oversizedBatches: 0,
+        }),
+      ]);
+      await expect(
+        org.app.countPiiRedactionOutcomes({ since: 0, until: Date.now() + 1 }),
+      ).resolves.toEqual([]);
     });
 
     /** @scenario "No model flag or price acceptance is asked for an evaluator check" */
@@ -107,7 +134,7 @@ describe("given an evaluator text checked on the PII model", () => {
 
       const answer = await org.app.evaluatePiiOnModel(CHECK);
 
-      expect(answer.kind).toBe("answered");
+      expect(answer).toMatchObject({ kind: "answered", priceUsd: 0 });
       const [fact] = await org.priced();
       expect(fact).toMatchObject({ characters: 40, priceNanoUsd: 0 });
     });
@@ -120,7 +147,7 @@ describe("given an evaluator text checked on the PII model", () => {
 
       const answer = await org.app.evaluatePiiOnModel(CHECK);
 
-      expect(answer.kind).toBe("answered");
+      expect(answer).toMatchObject({ kind: "answered", priceUsd: 0 });
       const facts = await org.priced();
       expect(facts).toHaveLength(1);
       expect(facts[0]).toMatchObject({ characters: 40, priceNanoUsd: 0 });
@@ -171,6 +198,16 @@ describe("given an evaluator text checked on the PII model", () => {
       expect(org.modelCalls()).toEqual([]);
       expect(org.presidioCalls()).toEqual([]);
       expect(await org.priced()).toEqual([]);
+    });
+
+    /** @scenario "An organization without a plan is refused whatever the text" */
+    it.each(["", " \n\t"])("refuses the blank text %j too", async (text) => {
+      const org = await dataPrivacyOverMemory({ paid: false });
+
+      await expect(org.app.evaluatePiiOnModel({ ...CHECK, text })).rejects.toMatchObject({
+        code: "pii_model_plan_required",
+      });
+      expect(org.modelCalls()).toEqual([]);
     });
 
     /** @scenario "A self-hosted organization without the Enterprise licence is refused with an upgrade error" */

@@ -32,6 +32,7 @@ const FORBIDDEN_RESOURCES = [
   "opsCopy",
   "opsSuspend",
   "opsBanDomain",
+  "opsPlusDomain",
   "auditLog",
   "gatewaySpend",
 ];

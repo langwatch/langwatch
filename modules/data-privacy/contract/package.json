@@ -33,6 +33,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@langwatch/model-provider-contract": "workspace:*",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

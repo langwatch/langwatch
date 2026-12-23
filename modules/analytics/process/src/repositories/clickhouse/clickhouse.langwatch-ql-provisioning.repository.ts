@@ -32,6 +32,9 @@ import { LWQL_KEY_MAP_INSERT_SETTINGS } from "./clickhouse.langwatch-ql-key-map.
 
 const logger = createLogger("langwatch:analytics:lwql:clickhouseRunner");
 
+/** A fill mark belongs to no tenant: its row is written with an empty TenantId. */
+const FILL_MARK_TENANT_ID = "";
+
 /** At warn the check logs its own alert, so a text-only alert must not match this line too. */
 const FAILED_STATEMENT_MESSAGES: Record<ProvisioningFailureLevel, string> = {
   error: "lwql provisioning failed creating ClickHouse objects",
@@ -436,6 +439,64 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
       appliesToAll: Number(row.apply_to_all) > 0,
       hasExceptions: Number(row.has_exceptions) > 0,
     }));
+  }
+
+  /** A wider grant (whole table, database or server) counts; any partial revoke there does not. */
+  async holdsSelectGrant({
+    user,
+    database,
+    table,
+    columns,
+  }: {
+    user: string;
+    database: string;
+    table: string;
+    columns: readonly string[];
+  }): Promise<boolean> {
+    const [row] = await this.client.rows(
+      `SELECT countIf(is_partial_revoke = 1) = 0 AND (countIf(isNull(column)) > 0 OR ` +
+        `uniqExactIf(assumeNotNull(column), has({columns:Array(String)}, assumeNotNull(column))) ` +
+        `= length({columns:Array(String)})) AS granted FROM system.grants ` +
+        `WHERE user_name = {user:String} AND access_type = 'SELECT' ` +
+        `AND (isNull(database) OR database = {database:String}) ` +
+        `AND (isNull(table) OR table = {table:String})`,
+      { user, database, table, columns: [...columns] },
+    );
+    return Number(row?.granted) > 0;
+  }
+
+  async holdsFillMark({
+    table,
+    column,
+    value,
+  }: {
+    table: string;
+    column: string;
+    value: string;
+  }): Promise<boolean> {
+    const [row] = await this.client.rows(
+      `SELECT count() > 0 AS marked FROM ${table} ` +
+        `WHERE TenantId = {tenantId:String} AND ${column} = {value:String}`,
+      { tenantId: FILL_MARK_TENANT_ID, value },
+    );
+    return Number(row?.marked) > 0;
+  }
+
+  async findViewsNaming({
+    database,
+    views,
+    relation,
+  }: {
+    database: string;
+    views: readonly string[];
+    relation: string;
+  }): Promise<string[]> {
+    const rows = await this.client.rows(
+      `SELECT name FROM system.tables WHERE database = {database:String} ` +
+        `AND has({views:Array(String)}, name) AND position(create_table_query, {relation:String}) > 0`,
+      { database, views: [...views], relation },
+    );
+    return rows.map((row) => String(row.name));
   }
 
   /** @param table Already qualified and validated by `keyMapTableQualifiedName`. */

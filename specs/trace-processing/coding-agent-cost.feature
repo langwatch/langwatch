@@ -66,6 +66,14 @@ Feature: Coding-agent cost, one formula on every surface
     # registry or the agent's own pricing went stale.
 
   @unit
+  Scenario: A model call's computed and reported figures share one model label
+    Given a Claude Code call whose span names the request id "claude-opus-4-8[1m]"
+    And whose api_request event names the served model "claude-opus-4-8"
+    When the cost-drift canary records both figures
+    Then both counters carry the model label "claude-opus-4-8"
+    # Otherwise the per-model drift ratio reads the 1M-window share of calls as missing cost.
+
+  @unit
   Scenario: A logs-only agent keeps its reported cost as the session cost
     Given an agent whose telemetry has no spans and reports cost on its api_request events
     When the session fold prices the session

@@ -1,5 +1,9 @@
 import type { ClickHouseSettings } from "@clickhouse/client";
-import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import {
+  type ClickHouseClientResolver,
+  ClickHouseColumns,
+  type ClickHouseQueryClient,
+} from "@langwatch/clickhouse-client";
 
 type EvaluationClickHouseResult = {
   json<T>(): Promise<T[]>;
@@ -23,6 +27,8 @@ export type EvaluationClickHouseQuery = {
   SKIP_TENANT_CHECK?: true;
   /** False when the statement's own time cap is its answer, so the client never runs it again. */
   retryOnTimeout?: false;
+  /** Ends the read, retries included, once aborted. */
+  signal?: AbortSignal;
   /** Routes the statement to this organization's placement instead of the tenant's. */
   organizationId?: string;
 };
@@ -35,6 +41,29 @@ export type EvaluationClickHouseClient = {
 export type EvaluationClickHouseResolver = (
   tenantId: string,
 ) => Promise<EvaluationClickHouseClient>;
+
+/**
+ * The late columns the tenant's own target answers, the missing ones as their NULL default. An
+ * unreachable client names every column; the read itself then fails as it would have.
+ */
+export async function lateColumnsOf({
+  resolveQueryClient,
+  tenantId,
+  table,
+  alias,
+  columns,
+}: {
+  resolveQueryClient: ClickHouseClientResolver | undefined;
+  tenantId: string;
+  table: string;
+  alias?: string;
+  columns: Readonly<Record<string, string>>;
+}): Promise<string> {
+  const input = alias === undefined ? { table, columns } : { table, alias, columns };
+  const client = await resolveQueryClient?.(tenantId).catch(() => undefined);
+  if (!client) return ClickHouseColumns.named(input);
+  return client.columns({ tenantId }).select(input);
+}
 
 /**
  * One tenant's view of the process's routing ClickHouse member. A read runs
@@ -53,6 +82,7 @@ export class ClickHouseEvaluationSession implements EvaluationClickHouseClient {
       ...(input.organizationId === undefined ? {} : { organizationId: input.organizationId }),
       ...(input.SKIP_TENANT_CHECK ? { SKIP_TENANT_CHECK: true as const } : {}),
       ...(input.retryOnTimeout === false ? { retryOnTimeout: false as const } : {}),
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
       sql: input.query,
       params: input.query_params,
       ...(input.clickhouse_settings ? { settings: settingsOf(input.clickhouse_settings) } : {}),

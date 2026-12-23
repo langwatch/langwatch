@@ -1,9 +1,13 @@
 import {
+  EVALUATION_BATCH_WINDOW_SETTLED_EVENT_TYPE,
   EVALUATION_LIFECYCLE_AGGREGATE_TYPE,
   EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE,
   EVALUATION_LIFECYCLE_EVENT_VERSION,
   EVALUATION_MONITOR_ERROR_RATE_EXCEEDED_EVENT_TYPE,
+  EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE,
   EVALUATION_RAN_EVENT_TYPE,
+  EVALUATION_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE,
+  EVALUATION_TRACE_ROWS_ERASED_EVENT_TYPE,
 } from "@langwatch/evaluation-contract";
 import type { Command, CommandHandler } from "@langwatch/eventing";
 import { createTenantId, defineCommandSchema, EventUtils } from "@langwatch/eventing";
@@ -12,15 +16,31 @@ import {
   RECORD_EVALUATION_LIFECYCLE_COMPLETED_COMMAND_TYPE,
   RECORD_EVALUATION_RAN_COMMAND_TYPE,
   RECORD_MONITOR_ERROR_RATE_EXCEEDED_COMMAND_TYPE,
+  RECORD_BATCH_WINDOW_SETTLED_COMMAND_TYPE,
+  RECORD_ONLINE_EVALUATION_CAPPED_COMMAND_TYPE,
+  RECORD_TRACE_ROWS_ERASE_FAILED_COMMAND_TYPE,
+  type EvaluationBatchWindowSettledEvent,
+  type RecordBatchWindowSettledCommandData,
+  recordBatchWindowSettledCommandDataSchema,
+  RECORD_TRACE_ROWS_ERASED_COMMAND_TYPE,
+  type EvaluationTraceRowsEraseFailedEvent,
+  type RecordTraceRowsEraseFailedCommandData,
+  recordTraceRowsEraseFailedCommandDataSchema,
+  type EvaluationTraceRowsErasedEvent,
+  type RecordTraceRowsErasedCommandData,
+  recordTraceRowsErasedCommandDataSchema,
   type EvaluationLifecycleCompletedEvent,
   type EvaluationMonitorErrorRateExceededEvent,
+  type EvaluationOnlineEvaluationCappedEvent,
   type EvaluationRanEvent,
   type RecordEvaluationLifecycleCompletedCommandData,
   type RecordEvaluationRanCommandData,
   type RecordMonitorErrorRateExceededCommandData,
+  type RecordOnlineEvaluationCappedCommandData,
   recordEvaluationLifecycleCompletedCommandDataSchema,
   recordEvaluationRanCommandDataSchema,
   recordMonitorErrorRateExceededCommandDataSchema,
+  recordOnlineEvaluationCappedCommandDataSchema,
 } from "./evaluation-lifecycle.events.ts";
 
 /**
@@ -134,5 +154,155 @@ export class RecordMonitorErrorRateExceededCommand implements CommandHandler<
 
   static getAggregateId(payload: RecordMonitorErrorRateExceededCommandData): string {
     return `monitor:${payload.monitorId}:${payload.monitorRevision}`;
+  }
+}
+
+/**
+ * Records that an online evaluation reached its daily cap; one event per monitor, UTC day and cap,
+ * however often it is sent (ADR-241). Keyed by the monitor and day.
+ */
+export class RecordOnlineEvaluationCappedCommand implements CommandHandler<
+  Command<RecordOnlineEvaluationCappedCommandData>,
+  EvaluationOnlineEvaluationCappedEvent
+> {
+  static readonly schema = defineCommandSchema(
+    RECORD_ONLINE_EVALUATION_CAPPED_COMMAND_TYPE,
+    recordOnlineEvaluationCappedCommandDataSchema,
+    "Record that an online evaluation reached its daily cap",
+  );
+
+  handle(
+    command: Command<RecordOnlineEvaluationCappedCommandData>,
+  ): EvaluationOnlineEvaluationCappedEvent[] {
+    const data = command.data;
+    const aggregateId = RecordOnlineEvaluationCappedCommand.getAggregateId(data);
+    return [
+      EventUtils.createEvent<EvaluationOnlineEvaluationCappedEvent>({
+        aggregateType: EVALUATION_LIFECYCLE_AGGREGATE_TYPE,
+        aggregateId,
+        tenantId: createTenantId(command.tenantId),
+        type: EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE,
+        version: EVALUATION_LIFECYCLE_EVENT_VERSION,
+        data,
+        metadata: {},
+        occurredAt: data.occurredAt,
+        idempotencyKey: `${data.tenantId}:${aggregateId}:${data.capUsd}:${data.monitorRevision}:capped`,
+      }),
+    ];
+  }
+
+  static getAggregateId(payload: RecordOnlineEvaluationCappedCommandData): string {
+    return `monitor:${payload.monitorId}:${payload.day}`;
+  }
+}
+
+/**
+ * Records that a batch window's results settled; one event per evaluation and window end, however
+ * often it is sent (ADR-263). Keyed by the evaluation, so its windows queue in order.
+ */
+export class RecordBatchWindowSettledCommand implements CommandHandler<
+  Command<RecordBatchWindowSettledCommandData>,
+  EvaluationBatchWindowSettledEvent
+> {
+  static readonly schema = defineCommandSchema(
+    RECORD_BATCH_WINDOW_SETTLED_COMMAND_TYPE,
+    recordBatchWindowSettledCommandDataSchema,
+    "Record that a batch window of an online evaluation settled",
+  );
+
+  handle(
+    command: Command<RecordBatchWindowSettledCommandData>,
+  ): EvaluationBatchWindowSettledEvent[] {
+    const data = command.data;
+    const aggregateId = RecordBatchWindowSettledCommand.getAggregateId(data);
+    return [
+      EventUtils.createEvent<EvaluationBatchWindowSettledEvent>({
+        aggregateType: EVALUATION_LIFECYCLE_AGGREGATE_TYPE,
+        aggregateId,
+        tenantId: createTenantId(command.tenantId),
+        type: EVALUATION_BATCH_WINDOW_SETTLED_EVENT_TYPE,
+        version: EVALUATION_LIFECYCLE_EVENT_VERSION,
+        data,
+        metadata: {},
+        occurredAt: data.occurredAt,
+        idempotencyKey: `${data.tenantId}:${aggregateId}:${data.periodEndMs}:batch_settled`,
+      }),
+    ];
+  }
+
+  static getAggregateId(payload: RecordBatchWindowSettledCommandData): string {
+    return `monitor:${payload.monitorId}:batches`;
+  }
+}
+
+/**
+ * Records that evaluation erased its runs of one marked chunk (ADR-217); a redelivery is one
+ * event. Keyed by the request, tenant the project; trace folds it as evaluation's progress.
+ */
+export class RecordTraceRowsErasedCommand implements CommandHandler<
+  Command<RecordTraceRowsErasedCommandData>,
+  EvaluationTraceRowsErasedEvent
+> {
+  static readonly schema = defineCommandSchema(
+    RECORD_TRACE_ROWS_ERASED_COMMAND_TYPE,
+    recordTraceRowsErasedCommandDataSchema,
+    "Record that evaluation erased its runs of a chunk of traces deleted forever",
+  );
+
+  handle(command: Command<RecordTraceRowsErasedCommandData>): EvaluationTraceRowsErasedEvent[] {
+    const { tenantId: _tenantId, ...data } = command.data;
+    return [
+      EventUtils.createEvent<EvaluationTraceRowsErasedEvent>({
+        aggregateType: EVALUATION_LIFECYCLE_AGGREGATE_TYPE,
+        aggregateId: RecordTraceRowsErasedCommand.getAggregateId(command.data),
+        tenantId: createTenantId(command.tenantId),
+        type: EVALUATION_TRACE_ROWS_ERASED_EVENT_TYPE,
+        version: EVALUATION_LIFECYCLE_EVENT_VERSION,
+        data,
+        metadata: {},
+        idempotencyKey: `${data.requestId}:${data.projectId}:${data.chunkIndex}:evaluation:trace_rows_erased`,
+      }),
+    ];
+  }
+
+  static getAggregateId(payload: RecordTraceRowsErasedCommandData): string {
+    return payload.requestId;
+  }
+}
+
+/**
+ * Records that evaluation gave up erasing its runs of one marked chunk; keyed by the marked event,
+ * so a chunk marked again by a retry and failing again records again. Trace folds it as failed.
+ */
+export class RecordTraceRowsEraseFailedCommand implements CommandHandler<
+  Command<RecordTraceRowsEraseFailedCommandData>,
+  EvaluationTraceRowsEraseFailedEvent
+> {
+  static readonly schema = defineCommandSchema(
+    RECORD_TRACE_ROWS_ERASE_FAILED_COMMAND_TYPE,
+    recordTraceRowsEraseFailedCommandDataSchema,
+    "Record that evaluation gave up erasing its runs of a chunk of traces deleted forever",
+  );
+
+  handle(
+    command: Command<RecordTraceRowsEraseFailedCommandData>,
+  ): EvaluationTraceRowsEraseFailedEvent[] {
+    const { tenantId: _tenantId, ...data } = command.data;
+    return [
+      EventUtils.createEvent<EvaluationTraceRowsEraseFailedEvent>({
+        aggregateType: EVALUATION_LIFECYCLE_AGGREGATE_TYPE,
+        aggregateId: RecordTraceRowsEraseFailedCommand.getAggregateId(command.data),
+        tenantId: createTenantId(command.tenantId),
+        type: EVALUATION_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE,
+        version: EVALUATION_LIFECYCLE_EVENT_VERSION,
+        data,
+        metadata: {},
+        idempotencyKey: `${data.requestId}:${data.projectId}:${data.chunkIndex}:evaluation:trace_rows_erase_failed:${data.markedEventId}`,
+      }),
+    ];
+  }
+
+  static getAggregateId(payload: RecordTraceRowsEraseFailedCommandData): string {
+    return payload.requestId;
   }
 }

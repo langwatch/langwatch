@@ -65,6 +65,19 @@ Feature: Using ops agent access
     Then it is refused 403 with "staff_content_not_approved"
 
   @integration
+  Scenario: A key without org:content cannot run LangWatchQL, sample an instant eval run or resolve a stored object
+    Given a redeemed "org:support" key on ACME approved without "org:content"
+    When the agent runs a LangWatchQL query, samples an instant eval run or resolves a stored object capability
+    Then each is refused 403 with "staff_content_not_approved" before its handler runs
+    And each refusal wrote a trail row with its status and error code
+
+  @unit
+  Scenario: Every read a metadata key reaches is classed as content or metadata
+    Given every installed REST read a staff key holding only the metadata bag is admitted to
+    Then the reads that declare servesContent are exactly the reviewed content reads
+    And every other read is in the reviewed metadata list, so a new read fails the check until it is classed
+
+  @integration
   Scenario: A support key creates an evaluator and a dataset as LangWatch Support
     Given a redeemed "org:support" key on ACME approved with the spend tick
     When the agent creates an evaluator and a dataset
@@ -161,6 +174,17 @@ Feature: Using ops agent access
     Given a redeemed "org:support" key on ACME
     When the agent lists or changes members, creates an API key or reads secrets
     Then each is refused
+
+  # ADR-220: the door's email check runs before the staff gate; an ownerless staff key is judged
+  # by its organization holding a confirmed member. Bound by the door's ECD-09 for any ownerless
+  # key; a staff-key test is open (email-confirmed-gate-final handoff).
+  @unimplemented
+  Scenario: A staff key in an organization nobody has confirmed is refused a costly route
+    Given a redeemed "org:support" key on ACME approved with the spend tick
+    And no active member of ACME has confirmed their address, on an installation that sends email
+    When the agent starts a suite run
+    Then it is refused 403 with "email_confirmation_required"
+    And the refusal wrote a trail row with its status and error code
 
   @integration
   Scenario: A support key without the spend tick cannot start a run

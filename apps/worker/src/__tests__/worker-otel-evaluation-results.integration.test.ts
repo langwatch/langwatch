@@ -233,4 +233,72 @@ describe("given a project sends evaluations over OTLP", live, () => {
       await expect.poll(() => runsOf(target), POLL).toMatchObject([EXPECTED_RUN]);
     });
   });
+
+  describe("when one span carries the extended standard event and another the older SDK event", () => {
+    /** @scenario "The standard event and the older event store the same evaluation" */
+    it("stores the same evaluation on both traces", async () => {
+      const standard = newTarget();
+      const older = newTarget();
+      const now = `${Date.now()}000000`;
+
+      await sendSpan(standard, [
+        {
+          name: EVENT_NAME,
+          timeUnixNano: now,
+          attributes: [
+            ...RESULT_ATTRIBUTES,
+            { key: "langwatch.evaluation.id", value: { stringValue: `eval_${standard.traceId}` } },
+            { key: "langwatch.evaluation.passed", value: { boolValue: true } },
+            { key: "langwatch.evaluation.is_guardrail", value: { boolValue: false } },
+          ],
+        },
+      ]);
+      await sendSpan(older, [
+        {
+          name: "langwatch.evaluation.custom",
+          timeUnixNano: now,
+          attributes: [
+            {
+              key: "json_encoded_event",
+              value: {
+                stringValue: JSON.stringify({
+                  evaluation_id: `eval_${older.traceId}`,
+                  name: "studio.probe",
+                  status: "processed",
+                  passed: true,
+                  score: 0.5,
+                  label: "relevant",
+                  details: "It answers the question.",
+                  is_guardrail: false,
+                }),
+              },
+            },
+          ],
+        },
+      ]);
+
+      const stored = { ...EXPECTED_RUN, passed: true, isGuardrail: false, evaluatorType: "custom" };
+      await expect
+        .poll(() => runsOf(standard), POLL)
+        .toMatchObject([{ ...stored, evaluationId: `eval_${standard.traceId}` }]);
+      await expect
+        .poll(() => runsOf(older), POLL)
+        .toMatchObject([{ ...stored, evaluationId: `eval_${older.traceId}` }]);
+      const [standardRun] = await runsOf(standard);
+      const [olderRun] = await runsOf(older);
+      expect({ ...standardRun, ...ignoredFields }).toEqual({ ...olderRun, ...ignoredFields });
+    });
+  });
 });
+
+/** What differs between two runs of the same result on two traces: their ids and clocks. */
+const ignoredFields = {
+  evaluationId: "",
+  traceId: "",
+  LastEventOccurredAt: 0,
+  scheduledAt: 0,
+  startedAt: 0,
+  completedAt: 0,
+  createdAt: 0,
+  updatedAt: 0,
+};

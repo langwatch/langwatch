@@ -110,6 +110,9 @@
       "path": "../../../packages/clickhouse-client/tsconfig.build.json"
     },
     {
+      "path": "../../../packages/clickhouse-markers/tsconfig.build.json"
+    },
+    {
       "path": "../../authz/contract/tsconfig.build.json"
     },
     {
@@ -130,7 +133,8 @@
         "@langwatch/model-provider-contract",
         "@langwatch/project-process",
         "@langwatch/span-normalisation",
-        "@langwatch/test-harness"
+        "@langwatch/test-harness",
+        "@langwatch/trace-process"
       ]
     }
   }

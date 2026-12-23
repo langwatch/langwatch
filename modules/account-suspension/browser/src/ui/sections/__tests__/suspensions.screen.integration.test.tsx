@@ -330,3 +330,17 @@ describe("given an operator without a passkey", () => {
     expect(screen.queryByTestId("suspension-open-button")).toBeNull();
   });
 });
+
+describe("given a Switch off link that names an account", () => {
+  /** @scenario "The suspensions page opens the suspend dialog for the account a Switch off link names" */
+  it("opens the suspend dialog with the account filled in and looked up, still signed with a passkey", async () => {
+    renderSuspensions(<SuspensionsContent suspendUserId="user_sam" />);
+    const dialog = await screen.findByRole("alertdialog");
+
+    expect(within(dialog).getByTestId("suspension-user-id-input")).toHaveValue("user_sam");
+    expect(await within(dialog).findByTestId("suspension-preview-own")).toHaveTextContent(
+      "Sam's org",
+    );
+    expect(backend.callsTo("decide")).toEqual([]);
+  });
+});

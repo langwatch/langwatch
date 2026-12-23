@@ -1,9 +1,11 @@
+import createClient from "openapi-fetch";
 import { beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
 import {
   ModelProvidersApiError,
   ModelProvidersApiService,
 } from "@/client-sdk/services/model-providers/model-providers-api.service";
+import type { paths } from "@/internal/generated/openapi/api-client";
 
 vi.mock(
   "@/client-sdk/services/model-providers/model-providers-api.service",
@@ -32,7 +34,7 @@ vi.mock("ora", () => ({
   }),
 }));
 
-import { listModelProvidersCommand } from "../list";
+import { formatUpdatedAt, listModelProvidersCommand } from "../list";
 import { setModelProviderCommand } from "../set";
 
 class ProcessExitError extends Error {
@@ -114,6 +116,88 @@ describe("listModelProvidersCommand()", () => {
 
       await expect(listModelProvidersCommand()).rejects.toThrow(ProcessExitError);
     });
+  });
+
+  /** @scenario List shows when each provider was last saved */
+  it("shows the last save time in the Updated column and keeps it in the JSON", async () => {
+    const providers = {
+      openai: {
+        id: "mp_openai",
+        provider: "openai",
+        enabled: true,
+        customKeys: { OPENAI_API_KEY: "sk-...abcd" },
+        updatedAt: "2026-12-04T17:18:09.123Z",
+      },
+    };
+    mockList.mockResolvedValue(providers);
+    const logged: string[] = [];
+    vi.mocked(console.log).mockImplementation((...args: unknown[]) => {
+      logged.push(args.join(" "));
+    });
+
+    const result = await listModelProvidersCommand();
+    result?.table?.();
+
+    expect(result?.data).toEqual(providers);
+    expect(logged.join("\n")).toContain("Updated");
+    expect(logged.join("\n")).toContain("2026-12-04 17:18 UTC");
+  });
+
+  /** @scenario A provider that was never saved shows no update time */
+  it("shows a dash for a registry default with no stored row", () => {
+    expect(formatUpdatedAt(undefined)).toBe("—");
+    expect(formatUpdatedAt("2026-01-02T03:04:05.000Z")).toBe("2026-01-02 03:04 UTC");
+  });
+
+  /** @scenario List the organization's own providers */
+  it("lists the organization-level rows with --scope organization", async () => {
+    const requested: string[] = [];
+    const { ModelProvidersApiService: RealService } = await vi.importActual<{
+      ModelProvidersApiService: typeof ModelProvidersApiService;
+    }>("@/client-sdk/services/model-providers/model-providers-api.service");
+    vi.mocked(ModelProvidersApiService).mockImplementation(function () {
+      return new RealService({
+        langwatchApiClient: createClient<paths>({
+          baseUrl: "http://langwatch.test",
+          fetch: async (request: Request) => {
+            requested.push(`${request.method} ${new URL(request.url).pathname}`);
+            return Response.json({
+              providers: [
+                {
+                  id: "mp_bedrock",
+                  name: "Bedrock EU",
+                  provider: "bedrock",
+                  enabled: true,
+                  customKeys: { AWS_ACCESS_KEY_ID: "AKIA...WXYZ" },
+                  deploymentMapping: null,
+                  updatedAt: "2026-12-04T17:18:09.123Z",
+                },
+              ],
+            });
+          },
+        }),
+      });
+    });
+    const logged: string[] = [];
+    vi.mocked(console.log).mockImplementation((...args: unknown[]) => {
+      logged.push(args.join(" "));
+    });
+
+    const result = await listModelProvidersCommand({ scope: "organization" });
+    result?.table?.();
+
+    expect(requested).toEqual(["GET /api/v1/model-providers/organization"]);
+    expect(logged.join("\n")).toContain("bedrock (Bedrock EU)");
+    expect(logged.join("\n")).toContain("2026-12-04 17:18 UTC");
+    expect(logged.join("\n")).toContain("set <provider> --scope organization");
+  });
+
+  /** @scenario An unknown list scope is refused before anything is sent */
+  it("refuses a scope other than project or organization without a request", async () => {
+    await expect(listModelProvidersCommand({ scope: "team" })).rejects.toThrow(ProcessExitError);
+
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(ModelProvidersApiService).not.toHaveBeenCalled();
   });
 });
 

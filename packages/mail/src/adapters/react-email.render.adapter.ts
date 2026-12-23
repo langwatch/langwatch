@@ -21,6 +21,10 @@ import {
   type StaffAccessNoticeEmailProps,
 } from "../templates/staff-access-notice-email.tsx";
 import {
+  renderTraceErasureCompletedEmail,
+  type TraceErasureCompletedEmailProps,
+} from "../templates/trace-erasure-completed-email.tsx";
+import {
   renderTriggerDigestEmail,
   type TriggerDigestMail,
 } from "../templates/trigger-digest-email.tsx";
@@ -66,6 +70,12 @@ export class ReactEmailMailRenderer extends MailRender {
     input: MonitorAutoPausedEmailProps,
   ): Promise<{ subject: string; html: string }> {
     return renderMonitorAutoPausedEmail(input);
+  }
+
+  renderTraceErasureCompleted(
+    input: TraceErasureCompletedEmailProps,
+  ): Promise<{ subject: string; html: string }> {
+    return renderTraceErasureCompletedEmail(input);
   }
 
   renderStaffAccessNotice(

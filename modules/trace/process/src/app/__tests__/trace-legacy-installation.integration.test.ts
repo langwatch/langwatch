@@ -95,11 +95,17 @@ function bootTraceApp(options: {
     spanCostSuggestions: createApiFixture<TraceSpanCostSuggestion>(),
     traces: {
       braidReads: MemoryNullTraceBraidReadsRepository.create(),
+      erasedIngest: {
+        erasedTraceIds: async () => new Set(),
+        confirmedErasedTraceIds: async () => new Set(),
+      },
       existence: {
         findProjectsHoldingTrace: async () => [],
+        findProjectsHoldingRemovedTraces: async () => [],
         findExistingTraceIds: async ({ traceIds }) => [...traceIds],
         countUsage: async () => ({ traces: 0, spans: 0 }),
         findTraceCosts: async () => [],
+        findTraceStartTimes: async () => [],
         countTracesByProject: async () => [],
         findTracePresence: async () => [],
       },

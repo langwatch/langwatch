@@ -13,6 +13,8 @@ import {
   type EvaluationTraceEvent,
   type EvaluationTraceSpan,
   type SpanTreeCursor,
+  type TraceMatchSpans,
+  type TraceQuerySpanRow,
 } from "@langwatch/trace-contract";
 import { z } from "zod";
 
@@ -139,6 +141,10 @@ const evaluationSpanRowsSchema = z.array(evaluationSpanRowSchema);
 
 type EvaluationSpanRow = z.infer<typeof evaluationSpanRowSchema>;
 
+const matchSpanRowsSchema = z.array(
+  z.looseObject({ SpanName: chString, SpanType: chString, StatusCode: numeric.nullable() }),
+);
+
 const evaluationEventRowSchema = z.looseObject({
   EventType: chString,
   Attributes: chStringMap,
@@ -204,6 +210,39 @@ export class ClickHouseTraceSpanRepository extends TraceProjectedReadRepository 
     return evaluationTraceSpansSchema.parse(
       rows.map((row) => ClickHouseTraceSpanRepository.mapEvaluationSpan(row)),
     );
+  }
+
+  async findEvaluationMatchSpans(input: {
+    authorization: Authorization;
+    traceId: string;
+    occurredAtMs?: number;
+  }): Promise<TraceMatchSpans> {
+    const client = this.clickhouse.as(input.authorization, { reads: "traces" });
+    const result = await client.query({
+      query: `
+        SELECT
+          SpanName,
+          SpanAttributes['langwatch.span.type'] AS SpanType,
+          StatusCode
+        FROM ${STORED_SPANS_TABLE}
+        WHERE ${tenantScope("StartTime")}
+          AND TraceId = {traceId:String}
+          ${STORED_SPANS_ID_BOUND}
+          AND ${fencedDedupInTuple(STORED_SPANS_ID_BOUND)}
+        ORDER BY StartTime ASC
+        LIMIT ${MAX_LIGHT_SPAN_READ_ROWS + 1}
+      `,
+      query_params: { traceId: input.traceId },
+      format: "JSONEachRow",
+      idBound: evaluationBound(input),
+    });
+    const rows = matchSpanRowsSchema.parse(await result.json());
+    const spans = rows.slice(0, MAX_LIGHT_SPAN_READ_ROWS).map((row): TraceQuerySpanRow => ({
+      name: row.SpanName,
+      statusCode: row.StatusCode === null ? null : Number(row.StatusCode),
+      attributes: row.SpanType ? { "langwatch.span.type": row.SpanType } : {},
+    }));
+    return { spans, complete: rows.length <= MAX_LIGHT_SPAN_READ_ROWS };
   }
 
   async findEvaluationEvents(input: {

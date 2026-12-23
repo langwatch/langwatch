@@ -4,10 +4,12 @@
  * what the query stores, else application. Only the sandboxed frame is stood in for, since jsdom
  * cannot run it.
  * @see modules/dashboard/specs/dashboards-v2.feature AC200
+ * @see modules/dashboard/specs/dashboards-v4.feature
+ * @see specs/lwql/query-errors.feature
  */
 
 import type { DashboardWidgetSource } from "@langwatch/analytics-contract/dashboard-widget-definition";
-import type { UiProcedureCall } from "@langwatch/browser/testing-transport";
+import { type UiProcedureCall, UiProcedureRefusal } from "@langwatch/browser/testing-transport";
 import { Toaster, toaster } from "@langwatch/design-system/toaster";
 import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -143,9 +145,21 @@ const READABLE_PROJECTS = [
  * One stored board with its widgets, and a query door that answers no rows; calls are kept.
  * `dashboardWidgets.update` stores the widget it is sent, as the server does.
  */
-function boardServer({ widgets = [WIDGET] }: { widgets?: readonly (typeof WIDGET)[] } = {}) {
+function boardServer({
+  widgets = [WIDGET],
+  dataFrom,
+  updateRefusal,
+  createRefusal,
+}: {
+  widgets?: readonly (typeof WIDGET)[];
+  dataFrom?: { kind: "project"; projectId: string };
+  /** What `dashboardWidgets.update` refuses with, instead of storing the widget. */
+  updateRefusal?: UiProcedureRefusal;
+  /** What `dashboardWidgets.create` refuses with. */
+  createRefusal?: UiProcedureRefusal;
+} = {}) {
   const calls: UiProcedureCall[] = [];
-  const stored = { ...BOARD };
+  const stored = { ...BOARD, ...(dataFrom ? { dataFrom } : {}) };
   const storedWidgets = widgets.map((widget) => structuredClone(widget));
   const answer = (call: UiProcedureCall): Promise<unknown> => {
     calls.push(call);
@@ -156,7 +170,10 @@ function boardServer({ widgets = [WIDGET] }: { widgets?: readonly (typeof WIDGET
         return Promise.resolve([]);
       case "dashboardWidgets.list":
         return Promise.resolve(structuredClone(storedWidgets));
+      case "dashboardWidgets.create":
+        return createRefusal ? Promise.reject(createRefusal) : NO_PROCEDURES(call);
       case "dashboardWidgets.update": {
+        if (updateRefusal) return Promise.reject(updateRefusal);
         const { id, name, code, queries } = call.input as {
           id: string;
           name?: string;
@@ -212,7 +229,9 @@ function boardServer({ widgets = [WIDGET] }: { widgets?: readonly (typeof WIDGET
     calls.flatMap(({ path, input }) =>
       path === "dashboardWidgets.update" ? [input as { id: string; queries: StoredQuery[] }] : [],
     );
-  return { answer, runs, updates };
+  /** How many `dashboardWidgets.create` calls were sent. */
+  const creates = () => calls.filter(({ path }) => path === "dashboardWidgets.create").length;
+  return { answer, runs, updates, creates };
 }
 
 /** The host double, with an address that follows each query write as the router's does. */
@@ -285,15 +304,21 @@ function cardFrame(code: string): Element {
   return frame;
 }
 
-/** Opens the editor on the Traces widget, on its Queries tab; answers the drawer. */
-async function openEditor(user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
-  await user.click(await screen.findByRole("button", { name: "Actions for Traces" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Edit code" }));
+/** The open widget editor's drawer. */
+async function editorDrawer(): Promise<HTMLElement> {
   await screen.findByRole("tab", { name: "API / MCP" });
   const drawer = screen
     .getAllByRole("dialog")
     .find((dialog) => within(dialog).queryByRole("tab", { name: "API / MCP" }));
   if (!drawer) throw new Error("the editor did not open");
+  return drawer;
+}
+
+/** Opens the editor on the Traces widget, on its Queries tab; answers the drawer. */
+async function openEditor(user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
+  await user.click(await screen.findByRole("button", { name: "Actions for Traces" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Edit code" }));
+  const drawer = await editorDrawer();
   await user.click(within(drawer).getByRole("tab", { name: /^Queries/ }));
   return drawer;
 }
@@ -330,14 +355,25 @@ function openBoard({
   permissions = MEMBER,
   widgets,
   query = {},
+  dataFrom,
+  updateRefusal,
+  createRefusal,
 }: {
   isPersonal?: boolean;
   permissions?: readonly string[];
   widgets?: readonly (typeof WIDGET)[];
   /** The board's address, such as its range and grain. */
   query?: Readonly<Record<string, string>>;
+  dataFrom?: { kind: "project"; projectId: string };
+  updateRefusal?: UiProcedureRefusal;
+  createRefusal?: UiProcedureRefusal;
 } = {}) {
-  const server = boardServer(widgets ? { widgets } : {});
+  const server = boardServer({
+    ...(widgets ? { widgets } : {}),
+    ...(dataFrom ? { dataFrom } : {}),
+    ...(updateRefusal ? { updateRefusal } : {}),
+    ...(createRefusal ? { createRefusal } : {}),
+  });
   const host = new AddressedHost({
     flags: FLAGS,
     permissions,
@@ -804,6 +840,19 @@ describe("given a member who reads Alpha and Beta and not Gamma", () => {
     expect(again).toEqual(["Test Project", "Alpha"]);
   });
 
+  /** @scenario "A widget can narrow inside Data from, never reach past it" */
+  it("names the board's Data from, not the project in view, while none is picked", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    openBoard({ dataFrom: { kind: "project", projectId: "proj-a" } });
+    await screen.findByTestId("sandboxed-frame");
+    const drawer = await openEditor(user);
+
+    await vi.waitFor(() =>
+      expect(projectsRow(drawer).textContent).toContain("Alpha (the board's Data from)"),
+    );
+    expect(projectsRow(drawer).textContent).not.toContain("Test Project");
+  });
+
   /** @scenario "AC208b Project: an editor sees the hidden project as a count and removes it by position" */
   it("shows the hidden project as a count and drops it by position, nothing else", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
@@ -905,5 +954,83 @@ describe("given a card whose query names projects", () => {
         "Projects: Beta, Alpha",
       ),
     );
+  });
+});
+
+describe("given a widget save the server refuses for want of a time window", () => {
+  const reason =
+    "traces reads its whole history unless the SELECT that reads it bounds OccurredAt below.";
+  const rewrite =
+    "Add a lower bound on traces.OccurredAt: WHERE OccurredAt >= now() - INTERVAL 7 DAY.";
+
+  const timeWindowRefusal = () =>
+    new UiProcedureRefusal("lwql_not_permitted", 400, {
+      violations: [
+        {
+          code: "TIME_RANGE_REQUIRED",
+          clause: "filter",
+          message: reason,
+          hint: rewrite,
+          view: "traces",
+          timeColumn: "OccurredAt",
+        },
+      ],
+    });
+
+  /** @scenario "The widget editor shows a save refused for want of a time window inline" */
+  it("keeps the editor open with the run's reason and rewrite in it, and no failure notice", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const { host, updates } = openBoard({ updateRefusal: timeWindowRefusal() });
+    const drawer = await openEditor(user);
+    await addSource(user, drawer, "langy");
+    await user.click(within(drawer).getByRole("button", { name: "Save" }));
+
+    expect(await within(drawer).findByText(`${reason} ${rewrite}`)).toBeTruthy();
+    expect(within(drawer).getByText("Not saved: this widget needs a time window")).toBeTruthy();
+    expect(updates()).toHaveLength(1);
+    expect(host.failures).toEqual([]);
+  });
+
+  /** @scenario "The widget editor shows a save refused for want of a time window inline" */
+  it("keeps a new widget's editor open with the reason when its create is refused", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const { host, creates } = openBoard({
+      query: { addBlock: "open" },
+      createRefusal: timeWindowRefusal(),
+    });
+    await user.click(await screen.findByRole("button", { name: "I'll build it myself" }));
+    const drawer = await editorDrawer();
+    await user.click(within(drawer).getByTestId("analytics-widget-save"));
+
+    expect(await within(drawer).findByText(`${reason} ${rewrite}`)).toBeTruthy();
+    expect(creates()).toBe(1);
+    expect(host.failures).toEqual([]);
+  });
+
+  /** @scenario "The widget editor shows a save refused for want of a time window inline" */
+  it("still raises the failure notice for a refusal with no time window violation", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const { host } = openBoard({
+      updateRefusal: new UiProcedureRefusal("lwql_not_permitted", 400, {
+        violations: [
+          {
+            code: "TABLE_NOT_ALLOWED",
+            clause: "from",
+            message: "no_such_view is not a view this project can read.",
+            hint: "Read one of the views the schema lists.",
+          },
+        ],
+      }),
+    });
+    const drawer = await openEditor(user);
+    await addSource(user, drawer, "langy");
+    await user.click(within(drawer).getByRole("button", { name: "Save" }));
+
+    await vi.waitFor(() =>
+      expect(host.failures).toEqual([
+        expect.objectContaining({ fallbackTitle: "Couldn't save the widget" }),
+      ]),
+    );
+    expect(screen.queryByText("Not saved: this widget needs a time window")).toBeNull();
   });
 });

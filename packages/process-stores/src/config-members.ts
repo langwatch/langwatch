@@ -36,6 +36,22 @@ function sealedParts(sealed: string): SealedParts {
   };
 }
 
+const SEALED_UNDER_ANOTHER_KEY_NAME = "SealedUnderAnotherKeyError";
+
+/** The one refusal a wrong key causes: the value is well formed but fails authentication. */
+export class SealedUnderAnotherKeyError extends Error {
+  override readonly name = SEALED_UNDER_ANOTHER_KEY_NAME;
+
+  constructor() {
+    super("Failed to decrypt: the value is corrupted, tampered with, or sealed under another key.");
+  }
+}
+
+/** Matches by name, so a second copy of this module still recognises the refusal. */
+export function isSealedUnderAnotherKey(error: unknown): boolean {
+  return error instanceof Error && error.name === SEALED_UNDER_ANOTHER_KEY_NAME;
+}
+
 /**
  * AES-256-GCM over a 32-byte key, sealed exactly as main's
  * `platform/app/src/utils/encryption.ts` did, so either side reads the other's
@@ -70,9 +86,7 @@ export function aesEncryption(key: Uint8Array): Encryption {
         decipher.setAuthTag(tag);
         return Buffer.concat([decipher.update(body), decipher.final()]).toString("utf8");
       } catch {
-        throw new Error(
-          "Failed to decrypt: the value is corrupted, tampered with, or sealed under another key.",
-        );
+        throw new SealedUnderAnotherKeyError();
       }
     },
   };

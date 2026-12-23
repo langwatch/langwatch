@@ -141,6 +141,14 @@ describe("evaluatedTraceWaitOf", () => {
     expect(evaluatedTraceWaitOf(traceId)).toBe("none");
   });
 
+  /** @scenario "Every blank-id check in trace gives the rule's answer" */
+  it.each([
+    ["an id of NUL bytes", "\u0000\u0000"],
+    ["NUL bytes inside spaces", " \u0000 "],
+  ])("never waits for %s, as trace's addressing rule says", (_, traceId) => {
+    expect(evaluatedTraceWaitOf(traceId)).toBe("none");
+  });
+
   /** @scenario "An evaluation naming the all-zero trace looks for it once" */
   it.each([
     ["the W3C all-zero id", "00000000000000000000000000000000"],

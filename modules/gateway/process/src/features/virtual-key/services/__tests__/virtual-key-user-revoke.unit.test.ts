@@ -199,4 +199,34 @@ describe("VirtualKeyService.revokeOfUser", () => {
       });
     });
   });
+
+  describe("given Sam's chat minted the project's Langy key in a shared organization", () => {
+    describe("when Sam's keys in that organization are revoked", () => {
+      /** @scenario "A suspension in a shared organization leaves product-managed keys live" */
+      it("leaves the Langy key live and counts nothing", async () => {
+        const { virtualKeys, repositories } = harness();
+        const langy = await virtualKeys.create({
+          organizationId: ORG,
+          name: "Langy",
+          scopes: PROJECT_SCOPE,
+          actorUserId: SAM,
+          principalUserId: null,
+          purpose: "LANGY",
+        });
+
+        const answer = await virtualKeys.revokeOfUser({
+          organizationIds: [ORG],
+          userId: SAM,
+          actorUserId: OPERATOR,
+        });
+
+        expect(answer).toEqual({ revoked: 0 });
+        const row = await repositories.virtualKeys.findById({
+          id: langy.virtualKey.id,
+          organizationId: ORG,
+        });
+        expect(row?.status).toBe("ACTIVE");
+      });
+    });
+  });
 });

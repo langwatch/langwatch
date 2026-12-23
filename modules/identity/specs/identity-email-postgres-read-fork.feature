@@ -108,6 +108,13 @@ Feature: The identifier email read fork composes from a Prisma client alone
       # Cardinality here is active users, so an entry nothing revisits would
       # otherwise sit in the map for the life of the process.
 
+    @unit
+    Scenario: A read under way when the process changes a user's state holds no stale answer
+      Given a latch read for a user, or for the whole fleet, started before this process took the user on
+      When the process forgets the user's answer and the old read finishes afterwards
+      Then the next resolution reads again and sees the user taken on
+      And the old read's answer is not held for the window
+
   Rule: The stored migration key is one string across both tiers
 
     @unit

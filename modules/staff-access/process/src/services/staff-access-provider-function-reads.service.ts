@@ -2,8 +2,13 @@ import type {
   GatewayApi,
   GatewayDispatchChainEntry,
   GatewayProjectKeyRef,
+  GatewayVirtualKeyOpsFacts,
 } from "@langwatch/gateway-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import type {
+  OrganizationApi,
+  OrganizationProvisioningSummary,
+} from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import {
   StaffFunctionBadInputError,
@@ -20,11 +25,16 @@ import {
   type StaffAccessFunctionRuns,
   type StaffAccessPage,
 } from "../rules/staff-access-function.rules.ts";
+import { isoText } from "../rules/staff-access.rules.ts";
 
 type ProviderReadsDeps = Readonly<{
   modelProviders: Pick<ModelProviderApi, "findOpsFactsForOrganization">;
-  gateway: Pick<GatewayApi, "findKeyDispatchChains" | "findVirtualKeysForProject">;
+  gateway: Pick<
+    GatewayApi,
+    "findKeyDispatchChains" | "findVirtualKeysForProject" | "findVirtualKeyOpsFacts"
+  >;
   projects: Pick<ProjectApi, "listIdsByOrganization">;
+  organizations: Pick<OrganizationApi, "findProvisioningSummary">;
 }>;
 
 type Name = keyof typeof STAFF_ACCESS_PROVIDER_FUNCTIONS;
@@ -38,6 +48,7 @@ export class StaffAccessProviderFunctionReadsService {
     this.reads = {
       "org.model_providers": (call) => this.modelProviders(call),
       "org.gateway_key_chain": (call) => this.keyChains(call),
+      "gateway.virtual_keys_by_id": (call) => this.keysById(call),
     };
   }
 
@@ -117,6 +128,31 @@ export class StaffAccessProviderFunctionReadsService {
     return { ...page, items };
   }
 
+  /** Each asked id in the order asked, once: its key and owning organization, or not found. */
+  private async keysById({
+    input,
+  }: {
+    input: StaffAccessFunctionInput<"gateway.virtual_keys_by_id">;
+  }): Promise<StaffAccessFunctionOutput<"gateway.virtual_keys_by_id">> {
+    const ids = [...new Set(input.ids)];
+    const keys = await this.deps.gateway.findVirtualKeyOpsFacts({ ids });
+    const byId = new Map(keys.map((key) => [key.id, key]));
+    const organizationIds = [...new Set(keys.map((key) => key.organizationId))];
+    const summaries = await Promise.all(
+      organizationIds.map((id) => this.deps.organizations.findProvisioningSummary(id)),
+    );
+    const organizations = new Map(
+      summaries.flatMap((summary) => (summary ? [[summary.id, summary] as const] : [])),
+    );
+    const items = ids.map((id) => {
+      const key = byId.get(id);
+      return key
+        ? keyRowOf({ key, organization: organizations.get(key.organizationId) ?? null })
+        : notFoundRowOf(id);
+    });
+    return { items, total: items.length, truncated: false, nextCursor: null };
+  }
+
   /** The keys the input names, refusing a project of another organization. */
   private async keyRefsOf({
     input,
@@ -128,6 +164,55 @@ export class StaffAccessProviderFunctionReadsService {
     if (!projectIds.includes(projectId)) throw new StaffFunctionNotFoundError();
     return this.deps.gateway.findVirtualKeysForProject({ organizationId, projectId });
   }
+}
+
+type KeyRow = StaffAccessFunctionOutput<"gateway.virtual_keys_by_id">["items"][number];
+
+/** A found key with its organization; an organization deleted since leaves its fields null. */
+function keyRowOf({
+  key,
+  organization,
+}: {
+  key: GatewayVirtualKeyOpsFacts;
+  organization: OrganizationProvisioningSummary | null;
+}): KeyRow {
+  return {
+    virtualKeyId: key.id,
+    found: true,
+    organizationId: key.organizationId,
+    organizationSlug: organization?.slug ?? null,
+    organizationName: organization?.name ?? null,
+    organizationCreatedAt: organization ? isoText(organization.createdAt) : null,
+    name: key.name,
+    status: key.status,
+    purpose: key.purpose,
+    createdAt: isoOfMs(key.createdAt),
+    revokedAt: key.revokedAt === null ? null : isoOfMs(key.revokedAt),
+    disabledAt: key.disabledAt === null ? null : isoOfMs(key.disabledAt),
+    principalUserId: key.principalUserId,
+    traceProjectId: key.traceProjectId,
+    scopes: key.scopes.map(({ scopeType, scopeId }) => `${scopeType}:${scopeId}`),
+  };
+}
+
+function notFoundRowOf(virtualKeyId: string): KeyRow {
+  return {
+    virtualKeyId,
+    found: false,
+    organizationId: null,
+    organizationSlug: null,
+    organizationName: null,
+    organizationCreatedAt: null,
+    name: null,
+    status: null,
+    purpose: null,
+    createdAt: null,
+    revokedAt: null,
+    disabledAt: null,
+    principalUserId: null,
+    traceProjectId: null,
+    scopes: [],
+  };
 }
 
 /** Pages a project's keys oldest first, as the gateway answers them; the id breaks ties. */

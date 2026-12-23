@@ -103,6 +103,24 @@ Feature: Langy panel layout modes
     And the drawer's entrance is held back briefly so the panel clears out first
     And the panel keeps its own Close, the two cards being far apart
 
+  @integration
+  Scenario: A drawer waits for a FLOATING Langy to move aside
+    Given Langy is open as a FLOATING card
+    When a drawer opens
+    Then the drawer waits for the card to move aside before it slides in
+
+  @integration
+  Scenario: A drawer does not wait for a Langy that is docked, closed or not installed
+    Given Langy is open and docked, closed, or not installed
+    When a drawer opens
+    Then the drawer slides in at once
+
+  @integration
+  Scenario: Langy changing after a drawer opened does not change whether it waits
+    Given a drawer has opened beside a FLOATING Langy, or beside a Langy that is not floating
+    When Langy then closes, or starts floating
+    Then the drawer keeps the choice it made when it opened
+
   @unit
   Scenario: The floating panel returns to the right only after the drawer has left
     Given the floating panel is dodging an open drawer on the left
@@ -136,6 +154,47 @@ Feature: Langy panel layout modes
     When a right-anchored drawer opens
     Then the panel drops to its default width beside the drawer
     And the gap between them stays the default 12px strip rather than growing with the dock width
+
+  # Regression: a widget's enlarged view ran under a widened dock and its chart was cut off.
+  @regression @integration
+  Scenario: A companion dialog beside a widened dock clears the live width
+    Given I widened the docked Langy panel beyond its default width
+    When a companion dialog opens, such as a dashboard widget's enlarged view
+    Then the panel keeps its widened width beside the dialog, while that leaves the dialog its minimum room
+    And the dialog centres in the room left of the widened panel, sized to fit there
+    When the dialog closes
+    Then a drawer opened next still yields only the default dock width
+
+  @regression @integration
+  Scenario: A drawer open with a companion dialog keeps the default gap
+    Given I widened the docked Langy panel beyond its default width
+    And a companion dialog is open
+    When a right-anchored drawer opens
+    Then the panel drops to its default width beside the drawer
+    And the drawer and the dialog both yield only the default dock width
+
+  # Regression: the panel sits above a companion dialog, so a dock wider than the window less the
+  # dialog's room covered all but a sliver of it (at 1280px, a 1053px dock left 214px showing).
+  @regression @integration
+  Scenario: A companion dialog beside the widest dock keeps its minimum room
+    Given I widened the docked Langy panel as far as it goes, to the viewport less 24px
+    When a companion dialog opens
+    Then the panel narrows to the window less the narrowest dialog width and its margins (480px)
+    And the dialog keeps that room beside the panel, never under it
+    When I widen the window
+    Then the panel and the dialog's room follow the window
+    When the dialog closes
+    Then the panel returns to the width I dragged it to
+
+  # Regression: on a window under 800px the dock held its 320px minimum but the dialog still left
+  # room for a 392px dock, so it was squeezed although the panel had shrunk.
+  @regression @integration
+  Scenario: A companion dialog on a window under 800px sits beside the dock at its minimum
+    Given the window is narrower than 800px, the dock's 320px minimum plus the dialog's 480px room
+    And the docked Langy panel is open
+    When a companion dialog opens
+    Then the panel holds at its 320px minimum width rather than the window less 480px
+    And the dialog takes all the room left of the panel, less than 480px, never under it
 
   @integration
   Scenario: The docked companion keeps its own Minimise

@@ -2,46 +2,42 @@
  * How an evaluator's check on the PII redaction model is read and keyed (ADR-213).
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */
-import type { PiiModelFinding } from "@langwatch/data-privacy-contract";
+import type { PiiEvaluationOnModelInput } from "@langwatch/data-privacy-contract";
 import { z } from "zod";
 
-import { maskedEvaluationText } from "./pii-redaction-split.rules.ts";
+import type { PieceAnswerScope } from "./pii-piece-answers.rules.ts";
 
+/** Offsets are any integers here: one outside the text still names a finding, placed later. */
 const findingSchema = z.object({
   entity_type: z.string().min(1),
   score: z.number(),
-  start: z.number().int().nonnegative(),
-  end: z.number().int().nonnegative(),
+  start: z.number().int(),
+  end: z.number().int(),
 });
 
 /** No list is no answer: a check never reads a missing list as a clean text. */
 const findingsSchema = z.array(findingSchema);
+
+/** What a check's answer depends on, besides its text: its project and settings (ADR-213 v3). */
+export function evaluationScopeOf(input: PiiEvaluationOnModelInput): PieceAnswerScope {
+  return {
+    projectId: input.projectId,
+    piiRedactionLevel: "STRICT",
+    entities: input.entities,
+    minThreshold: input.minThreshold,
+  };
+}
 
 /** Whether the model sent a readable list of findings, an empty one included. */
 export function isPiiModelFindings(raw: unknown): boolean {
   return findingsSchema.validate(raw);
 }
 
-/** The model's findings for one text; throws when the answer holds no list of them. */
-export function piiModelFindingsOf(raw: unknown): PiiModelFinding[] {
-  const parsed = findingsSchema.safeParse(raw);
-  if (!parsed.success) {
+/** Throws when the answer holds no readable list of findings, so it counts as a failed call. */
+export function assertPiiModelFindings(raw: unknown): void {
+  if (!isPiiModelFindings(raw)) {
     throw new Error("the model answered an evaluator check without a list of findings");
   }
-  return parsed.data;
-}
-
-/** The model's masked text, or the text masked from its findings when it sent none. */
-export function piiModelAnonymizedOf({
-  raw,
-  text,
-  findings,
-}: {
-  raw: unknown;
-  text: string;
-  findings: readonly PiiModelFinding[];
-}): string {
-  return typeof raw === "string" ? raw : maskedEvaluationText({ text, findings });
 }
 
 /**

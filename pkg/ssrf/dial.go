@@ -17,6 +17,13 @@ func SystemLookup(ctx context.Context, host string) ([]netip.Addr, error) {
 	return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 }
 
+// NameNotFound reports whether err says the name has no address (NXDOMAIN or
+// no records), as opposed to a resolver that failed to answer.
+func NameNotFound(err error) bool {
+	var dnsErr *net.DNSError
+	return errors.As(err, &dnsErr) && dnsErr.IsNotFound
+}
+
 // Check judges every address one dial resolved for host, the name the caller
 // asked for. A nil error admits all of them.
 type Check func(host string, addrs []netip.Addr) error

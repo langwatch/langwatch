@@ -1,6 +1,12 @@
-import type { InstantEvalJudgement } from "@langwatch/instant-eval-judge-contract";
+import {
+  type InstantEvalJudgement,
+  instantEvalSkipped,
+  isInstantEvalGeminiDecisionsModel,
+} from "@langwatch/instant-eval-judge-contract";
+import type { Logger } from "@langwatch/observability";
 import type { Dispatcher } from "undici";
 
+import { INSTANT_EVAL_OPENAI_EU_ORIGIN } from "../../rules/instant-eval-eu-endpoint.rules.ts";
 import type { InstantEvalDecisionModelChannel } from "../instant-eval-decision-model.channel.ts";
 import type {
   InstantEvalHostedDecisionsChannel,
@@ -8,7 +14,7 @@ import type {
 } from "../instant-eval-hosted-decisions.channel.ts";
 import { HttpInstantEvalDecisionModelChannel } from "./http.instant-eval-decision-model.channel.ts";
 
-const DECISIONS_ENDPOINT = "https://api.openai.com/v1/decisions";
+const LANGWATCH_MODEL_PREFIX = "langwatch/";
 
 /**
  * The own decision model channel, held with LangWatch's key and its billed tokens kept. One send
@@ -18,39 +24,84 @@ const DECISIONS_ENDPOINT = "https://api.openai.com/v1/decisions";
 export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedDecisionsChannel {
   private constructor(
     private readonly decisionModels: InstantEvalDecisionModelChannel,
-    private readonly apiKey: string,
+    private readonly route: {
+      apiKey: string;
+      endpoint: string;
+      geminiEndpoint: string | undefined;
+      isViaGateway: boolean;
+    },
+    private readonly gatewayGuard: (() => Promise<boolean>) | undefined,
   ) {}
 
   /** `dispatcher` is a suite's stand-in for the socket; undici's global pool otherwise. */
   static create({
     apiKey,
     dispatcher,
+    gatewayBaseUrl,
+    gatewayGuard,
+    logger,
+    openAiOrigin = INSTANT_EVAL_OPENAI_EU_ORIGIN,
   }: {
     apiKey: string;
     dispatcher?: Dispatcher;
+    /** Set, the call goes to the gateway's `/v1/decisions` with its virtual key. */
+    gatewayBaseUrl?: string;
+    /** Asked before each gateway send; false skips the leg. */
+    gatewayGuard?: () => Promise<boolean>;
+    logger?: Pick<Logger, "warn" | "error">;
+    /** Where the call goes off the gateway; OpenAI's EU host unless an operator names one. */
+    openAiOrigin?: string;
   }): HttpInstantEvalHostedDecisionsChannel {
     const decisionModels = HttpInstantEvalDecisionModelChannel.create({
       maxAttempts: 1,
+      ...(logger ? { logger } : {}),
       ...(dispatcher ? { dispatcher } : {}),
     });
-    return new HttpInstantEvalHostedDecisionsChannel(decisionModels, apiKey);
+    const origin = gatewayBaseUrl?.replace(/\/+$/, "");
+    const endpoint = origin ? `${origin}/v1/decisions` : `${openAiOrigin}/v1/decisions`;
+    const geminiEndpoint = origin ? `${origin}/v1beta/decisions` : undefined;
+    return new HttpInstantEvalHostedDecisionsChannel(
+      decisionModels,
+      {
+        apiKey,
+        endpoint,
+        geminiEndpoint,
+        isViaGateway: Boolean(gatewayBaseUrl),
+      },
+      gatewayGuard,
+    );
   }
 
-  classify(
+  async classify(
     { text, questions, model }: InstantEvalHostedDecisionsRequest,
     signal?: AbortSignal,
   ): Promise<InstantEvalJudgement> {
+    if (this.gatewayGuard && !(await this.gatewayGuard())) {
+      return instantEvalSkipped("classifier_provider_unavailable");
+    }
+    // A LangWatch model would loop back into the gateway's models door; the table names none.
+    if (model.startsWith(LANGWATCH_MODEL_PREFIX)) {
+      return instantEvalSkipped("classifier_not_configured");
+    }
+    const isGemini = isInstantEvalGeminiDecisionsModel(model);
+    // Gemini decisions have no direct key on this leg: the gateway's Gemini surface or nothing.
+    if (isGemini && !this.route.geminiEndpoint) {
+      return instantEvalSkipped("classifier_not_configured");
+    }
     return this.decisionModels.classify(
       {
         text,
         questions,
         isBilledToLangWatch: true,
         decisionModel: {
-          model: `openai/decisions:${model}`,
-          wire: "openai_decisions",
+          model: isGemini ? `gemini/decisions:${model}` : `openai/decisions:${model}`,
+          wire: isGemini ? "gemini_decisions" : "openai_decisions",
           providerModel: model,
-          endpoint: DECISIONS_ENDPOINT,
-          apiKey: this.apiKey,
+          endpoint: (isGemini ? this.route.geminiEndpoint : undefined) ?? this.route.endpoint,
+          ...(isGemini ? { authHeader: "goog_api_key" as const } : {}),
+          apiKey: this.route.apiKey,
+          // The gateway applies its own limits, so a refusal is read as the gateway's.
+          ...(this.route.isViaGateway ? { meteredBy: "gateway" as const } : {}),
         },
       },
       ...(signal ? [signal] : []),

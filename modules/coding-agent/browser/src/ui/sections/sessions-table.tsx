@@ -76,7 +76,8 @@ export function SessionsTable({
     );
   }
 
-  if (rows.length === 0) {
+  // A picked period with nothing in it keeps the toolbar, so the period can be changed back.
+  if (rows.length === 0 && periodSelection === null) {
     return (
       <NoDataInfoBlock
         title="No sessions recorded yet"
@@ -137,6 +138,7 @@ const ListedSessions: React.FC<{
         (row) =>
           matchesSessionSearch({ row, query: search }) &&
           isWithinPeriod({
+            startedAtMs: row.startedAtMs,
             lastUpdateAtMs: row.lastUpdateAtMs,
             period: periodSelection?.period ?? null,
           }),
@@ -278,8 +280,8 @@ const OnePageOfSessions: React.FC<{
               onOpenPullRequest={(pullRequest) =>
                 router.setQueryParams({
                   [PULL_REQUEST_QUERY_KEY]: encodePullRequestRef({
-                    repositoryHost: row.repositoryHost,
-                    repositoryFullName: row.repositoryFullName,
+                    repositoryHost: pullRequest.repositoryHost,
+                    repositoryFullName: pullRequest.repositoryFullName,
                     prNumber: pullRequest.number,
                   }),
                 })

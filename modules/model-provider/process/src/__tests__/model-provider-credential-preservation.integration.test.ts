@@ -55,6 +55,7 @@ describe.skipIf(!DB_URL)(
       ModelProviderAuthorizationService.create(alwaysPermitAuthz),
     );
     const command = ModelProviderCommandService.create({
+      privateEndpoints: { bindingsForOrganization: async () => [] },
       repository,
       scopes,
       writeAuthorization,
@@ -112,7 +113,7 @@ describe.skipIf(!DB_URL)(
 
     describe("given an azure provider with stored credentials", () => {
       describe("when the payload carries only an extra header", () => {
-        /** @scenario A header-only payload is refused instead of dropping credentials */
+        /** @scenario A payload that leaves the endpoint out is refused instead of dropping the key */
         it("is refused and the stored credentials survive", async () => {
           const created = await command.upsert({
             projectId: fixture.projectId,
@@ -136,7 +137,7 @@ describe.skipIf(!DB_URL)(
               customKeys: { "api-key": "header-secret" },
               scopes: [{ scopeType: "PROJECT", scopeId: fixture.projectId }],
             } as never),
-          ).rejects.toMatchObject({ code: "model_provider_credentials_would_be_dropped" });
+          ).rejects.toMatchObject({ code: "model_provider_key_required_for_new_endpoint" });
 
           const stored = await repository.getById({
             id: created.id,

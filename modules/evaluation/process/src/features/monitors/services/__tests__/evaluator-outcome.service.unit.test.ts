@@ -31,6 +31,10 @@ class ProjectRowsRepository extends MonitorPerformanceRepository {
     throw new Error("not read by this suite");
   }
 
+  findTypeVersionRows(): never {
+    throw new Error("not read by this suite");
+  }
+
   async findTypeProjectRows(
     input: EvaluatorProjectUsageRowQuery,
   ): Promise<EvaluatorProjectUsageRow[]> {

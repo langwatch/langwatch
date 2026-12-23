@@ -24,7 +24,6 @@ const full = {
   setup: block("def execute(input):\n    return {'state': {'accountId': 'acc_1'}}\n"),
   teardown: block("def execute(input):\n    return {'deleted': 1}\n"),
   secretNames: ["SHOP_ADMIN_KEY", "SHOP_BASE_URL"],
-  fixturesDatasetId: "dataset_1",
   timeoutMs: 30_000,
 };
 

@@ -1,4 +1,5 @@
-import { EvaluatorExecutionError } from "@langwatch/evaluation-contract";
+import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
+import { EvaluatorExecutionError, evaluatorFailureHintOf } from "@langwatch/evaluation-contract";
 import { nowInstant } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
@@ -47,7 +48,7 @@ describe("an evaluation whose evaluator service is not up", () => {
         data: {
           evaluationId: command.data.evaluationId,
           attempt: 1,
-          error: "Evaluator cannot be reached",
+          error: evaluatorFailureHintOf("evaluator_provider_unavailable"),
         },
       });
       const [event] = events;
@@ -157,8 +158,53 @@ describe("an evaluation whose evaluator service timed out", () => {
           type: "lw.evaluation.reported",
           data: expect.objectContaining({
             status: "error",
-            error: "Evaluator timed out: 504 Gateway Timeout",
+            error: evaluatorFailureHintOf("evaluator_timeout"),
           }),
+        }),
+      );
+      expect(deps.retries.retryEvaluation).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("an online evaluation whose run key's grants have not landed", () => {
+  const pendingGrant = () =>
+    new AuthzGrantNotConfirmedError({ retryable: true, retryAfterMs: 8_000 });
+
+  describe("when an attempt fails inside the retry window", () => {
+    /** @scenario "An online run whose run key is still waiting for its access is retried, not recorded as an error" */
+    it("sends the next attempt after the wait the refusal asked for, recording no result", async () => {
+      const deps = buildExecutionDeps({ executionError: pendingGrant() });
+      const command = issuedAgo(60_000);
+
+      const events = await EvaluationExecutionIntentService.create(deps).handle(command);
+
+      expect(events).toEqual([
+        expect.objectContaining({
+          type: "lw.evaluation.attempt_failed",
+          data: expect.objectContaining({ attempt: 1 }),
+        }),
+      ]);
+      expect(deps.retries.retryEvaluation).toHaveBeenCalledWith({
+        data: { ...command.data, attempt: 2 },
+        delayMs: 8_000,
+      });
+    });
+  });
+
+  describe("when it still fails once the retry window has ended", () => {
+    /** @scenario "An online run whose run key is still waiting for its access is retried, not recorded as an error" */
+    it("is recorded as an error and sends no further attempt", async () => {
+      const deps = buildExecutionDeps({ executionError: pendingGrant() });
+
+      const events = await EvaluationExecutionIntentService.create(deps).handle(
+        issuedAgo(DEFAULT_RETRY_WINDOW_MS + 1, 9),
+      );
+
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: "lw.evaluation.reported",
+          data: expect.objectContaining({ status: "error" }),
         }),
       );
       expect(deps.retries.retryEvaluation).not.toHaveBeenCalled();

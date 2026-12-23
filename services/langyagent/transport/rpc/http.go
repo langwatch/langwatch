@@ -9,6 +9,7 @@ package rpc
 import (
 	"crypto/subtle"
 	"net/http"
+	"strings"
 
 	"go.uber.org/zap"
 
@@ -82,6 +83,11 @@ func NewRouter(deps RouterDeps) http.Handler {
 		secrets,
 		httprpc.Handle(rpc.maxBodyBytes, rpc.HandleProbe),
 	))
+	// Turn state tells the liveness sweep whether a silent turn is still held.
+	mux.Handle("POST /worker/turn-state", requireInternalSecret(
+		secrets,
+		httprpc.Handle(rpc.maxBodyBytes, rpc.HandleTurnState),
+	))
 	// Cancel aborts the named in-flight turn on the conversation's worker, the
 	// token-burn half of the user's Stop (ADR-078). Fire-and-forget: 204
 	// whether or not anything was left to halt.
@@ -126,9 +132,14 @@ func requireInternalSecret(secrets []string, next http.Handler) http.Handler {
 	})
 }
 
-// acceptedSecrets lists the current secret, then the previous one when set.
+// minPreviousSecretLength is the shortest previous secret accepted; a shorter
+// one is a placeholder such as "unset", never a real key.
+const minPreviousSecretLength = 32
+
+// acceptedSecrets lists the current secret, then the previous one when set
+// and at least minPreviousSecretLength long.
 func acceptedSecrets(current, previous string) []string {
-	if previous == "" {
+	if len(strings.TrimSpace(previous)) < minPreviousSecretLength {
 		return []string{current}
 	}
 	return []string{current, previous}

@@ -1,5 +1,6 @@
-import type { ModelCostRate } from "../model-provider.ts";
+import type { ModelCostRate, ModelCostRateTier } from "../model-provider.ts";
 import { isCodexModel } from "./codex-restrictions.ts";
+import { DECISION_MODELS } from "./decision-models.ts";
 import { llmModels } from "./model-catalog.ts";
 import type { LLMModelPricing } from "./model-catalog.types.ts";
 
@@ -94,6 +95,7 @@ export function getStaticModelCostRates(): readonly ModelCostRate[] {
           inputCostPerCharacter: model.pricing.inputCostPerCharacter,
           inputCostPerSecond: model.pricing.inputCostPerSecond,
           webSearchCostPerQuery: model.pricing.webSearchCostPerQuery,
+          ...(model.pricing.tiers?.length ? { tiers: rateTiersOf(model.pricing.tiers) } : {}),
         },
       ];
     })
@@ -106,10 +108,61 @@ export function getStaticModelCostRates(): readonly ModelCostRate[] {
       );
     })
     .filter((rate) => !rate.model.includes("openrouter/"))
+    .concat(decisionModelGatewayRates())
     .toSorted(compareSpecificity);
 
   cachedRates = rates;
   return cachedRates;
+}
+
+const TOKENS_PER_MILLION = 1_000_000;
+
+/** A decision model the gateway relays, priced as `<provider>/<providerModel>`. */
+function decisionModelGatewayRates(): ModelCostRate[] {
+  return DECISION_MODELS.flatMap(({ provider, providerModel, gatewayPrice }) => {
+    if (!gatewayPrice || !providerModel) return [];
+    const model = `${provider}/${providerModel}`;
+    return [
+      {
+        model,
+        regex: modelPattern(model),
+        inputCostPerToken: gatewayPrice.usdPerMillionInputTokens / TOKENS_PER_MILLION,
+        outputCostPerToken: gatewayPrice.usdPerMillionOutputTokens / TOKENS_PER_MILLION,
+      },
+    ];
+  });
+}
+
+/** The catalogue's tiers in the rate's words, lowest threshold first. */
+function rateTiersOf(tiers: NonNullable<LLMModelPricing["tiers"]>): ModelCostRateTier[] {
+  return tiers
+    .map((tier) => ({
+      promptTokensAbove: tier.promptTokensAbove,
+      inputCostPerToken: tier.inputCostPerToken,
+      outputCostPerToken: tier.outputCostPerToken,
+      cacheReadCostPerToken: tier.inputCacheReadPerToken,
+      cacheCreationCostPerToken: tier.inputCacheWritePerToken,
+      cacheCreation1hCostPerToken: tier.inputCacheWrite1hPerToken,
+      inputAudioCostPerToken: tier.audioCostPerToken,
+    }))
+    .toSorted((left, right) => left.promptTokensAbove - right.promptTokensAbove);
+}
+
+let cachedThresholds: readonly number[] | null = null;
+
+/**
+ * Every prompt size at which some catalogue model changes rate, ascending. Calls whose prompts
+ * pass the same number of these share their tier on every model, so a sum of them prices exactly.
+ */
+export function pricingTierThresholds(): readonly number[] {
+  cachedThresholds ??= [
+    ...new Set(
+      getStaticModelCostRates().flatMap((rate) =>
+        (rate.tiers ?? []).map((tier) => tier.promptTokensAbove),
+      ),
+    ),
+  ].toSorted((left, right) => left - right);
+  return cachedThresholds;
 }
 
 function hasPrice(pricing: {

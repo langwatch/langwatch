@@ -87,6 +87,8 @@ export class TestUserApi implements UserApi {
     this.overrides.searchForOperators?.(input) ?? this.unimplemented("searchForOperators");
   findByEmail: UserApi["findByEmail"] = (input) =>
     this.overrides.findByEmail?.(input) ?? this.unimplemented("findByEmail");
+  findInboxHolders: UserApi["findInboxHolders"] = (input) =>
+    this.overrides.findInboxHolders?.(input) ?? this.unimplemented("findInboxHolders");
   findCreatedSince: UserApi["findCreatedSince"] = (input) =>
     this.overrides.findCreatedSince?.(input) ?? this.unimplemented("findCreatedSince");
   findAccountsOnDomain: UserApi["findAccountsOnDomain"] = (input) =>
@@ -141,6 +143,9 @@ export class TestUserApi implements UserApi {
   listLinkedAccounts: UserApi["listLinkedAccounts"] = (input) =>
     this.overrides.listLinkedAccounts?.(input) ?? this.unimplemented("listLinkedAccounts");
 
+  findHeldBackSignInMethods: UserApi["findHeldBackSignInMethods"] = () =>
+    this.overrides.findHeldBackSignInMethods?.() ?? this.unimplemented("findHeldBackSignInMethods");
+
   unlinkAccount: UserApi["unlinkAccount"] = (input) =>
     this.overrides.unlinkAccount?.(input) ?? this.unimplemented("unlinkAccount");
 
@@ -150,6 +155,19 @@ export class TestUserApi implements UserApi {
   adoptUnconfirmedAccount: UserApi["adoptUnconfirmedAccount"] = (input) =>
     this.overrides.adoptUnconfirmedAccount?.(input) ??
     this.unimplemented("adoptUnconfirmedAccount");
+
+  markEmailConfirmed: UserApi["markEmailConfirmed"] = (input) =>
+    this.overrides.markEmailConfirmed?.(input) ?? this.unimplemented("markEmailConfirmed");
+
+  adoptByPasswordReset: UserApi["adoptByPasswordReset"] = (input) =>
+    this.overrides.adoptByPasswordReset?.(input) ?? this.unimplemented("adoptByPasswordReset");
+
+  adoptByFederatedSignIn: UserApi["adoptByFederatedSignIn"] = (input) =>
+    this.overrides.adoptByFederatedSignIn?.(input) ?? this.unimplemented("adoptByFederatedSignIn");
+
+  countFederatedAdoptionDrops: UserApi["countFederatedAdoptionDrops"] = (input) =>
+    this.overrides.countFederatedAdoptionDrops?.(input) ??
+    this.unimplemented("countFederatedAdoptionDrops");
 
   deactivate: UserApi["deactivate"] = (input) =>
     this.overrides.deactivate?.(input) ?? this.unimplemented("deactivate");

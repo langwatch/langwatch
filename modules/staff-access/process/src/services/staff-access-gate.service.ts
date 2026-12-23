@@ -28,6 +28,7 @@ import type {
   StaffAccessEventRepository,
   StaffAccessRequestRow,
 } from "../repositories/staff-access.repository.ts";
+import { customerAuditAddress } from "../rules/staff-access-audit-address.rules.ts";
 import { hasPassed } from "../rules/staff-access.rules.ts";
 import type { StaffAccessAvailabilityService } from "./staff-access-availability.service.ts";
 import type { StaffAccessRefusalTrailService } from "./staff-access-refusal-trail.service.ts";
@@ -103,7 +104,7 @@ export class StaffAccessGateService implements RestStaffAccessGate {
           action: "staffAccess.write",
           targetKind: "staffAccess",
           targetId: live.id,
-          ...(request.ipAddress ? { ipAddress: request.ipAddress } : {}),
+          ...customerAuditAddress({ address: request.ipAddress }),
           ...(request.userAgent ? { userAgent: request.userAgent } : {}),
           metadata: {
             principal: STAFF_ACCESS_PRINCIPAL,

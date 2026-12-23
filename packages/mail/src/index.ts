@@ -18,6 +18,7 @@ export type { PlatformOperatorChangeEmailProps } from "./templates/platform-oper
 export type { UpgradeAlertEmailProps } from "./templates/upgrade-alert-email.tsx";
 export type { MonitorAutoPausedEmailProps } from "./templates/monitor-auto-paused-email.tsx";
 export type { StaffAccessNoticeEmailProps } from "./templates/staff-access-notice-email.tsx";
+export type { TraceErasureCompletedEmailProps } from "./templates/trace-erasure-completed-email.tsx";
 export type {
   DigestWeekEvaluator,
   DigestWeekFoldedRow,
@@ -61,8 +62,10 @@ export {
   sendIdpRefusedSignInEmail,
   sendSeatRequestAnsweredEmail,
   sendSeatRequestEmail,
+  sendTeamAccessRequestEmail,
   type SeatRequestAnsweredProps,
   type SeatRequestProps,
+  type TeamAccessRequestProps,
 } from "./templates/seat-request-emails.tsx";
 export { sendLicenseEmail } from "./templates/license-email.tsx";
 export { sendResetPasswordEmail } from "./templates/reset-password-email.tsx";
@@ -88,3 +91,18 @@ export {
   sendBillingFixedEmail,
   type BillingFixedEmailProps,
 } from "./templates/billing-fixed-email.tsx";
+export {
+  creditsAutoTopUpEmailProps,
+  sendCreditsAutoTopUpEmail,
+  type CreditsAutoTopUpEmailProps,
+} from "./templates/credits-auto-top-up-email.tsx";
+export {
+  creditPaymentFailedEmailProps,
+  sendCreditPaymentFailedEmail,
+  type CreditPaymentFailedEmailProps,
+} from "./templates/credit-payment-failed-email.tsx";
+export {
+  creditsRanOutEmailProps,
+  sendCreditsRanOutEmail,
+  type CreditsRanOutEmailProps,
+} from "./templates/credits-ran-out-email.tsx";

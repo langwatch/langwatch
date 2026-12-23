@@ -14,7 +14,7 @@ import {
   DEFAULT_AZURE_API_VERSION,
   expandLatestAlias,
   findModelProviderDefinition,
-  ModelProviderCredentialsUnreadableError,
+  MASKED_KEY_PLACEHOLDER,
   ModelProviderNotFoundError,
   ModelDefaultNotFoundError,
 } from "@langwatch/model-provider-contract";
@@ -29,6 +29,8 @@ import { MemoryModelProviderCodexGatewayPingChannel } from "../../channels/memor
 import { MemoryModelProviderConnectionPingChannel } from "../../channels/memory/memory.model-provider-connection-ping.channel.ts";
 import { CodexTokenRefresher } from "../../features/codex/services/codex-oauth-model-provider-token-refresher.service.ts";
 import { ModelProviderConnectionRateLimiter } from "../../features/credential-probe/services/windowed-model-provider-connection-rate-limiter.service.ts";
+import { PrivateModelEndpointService } from "../../features/private-endpoint/services/private-model-endpoint.service.ts";
+import { MemoryPrivateModelEndpointRepository } from "../../repositories/memory/memory.private-model-endpoint.repository.ts";
 import type { ModelCostRepository } from "../../repositories/model-cost.repository.ts";
 import type {
   ModelDefaultConfigSaveInput,
@@ -394,6 +396,7 @@ const project = projectWithTeamSchema.parse({
 function createProjects(): ProjectApi {
   return createApiFixture<ProjectApi>(
     {
+      findOrganizationId: () => Promise.resolve(project.team.organizationId),
       getWithTeam: () => Promise.resolve(project),
       findWithTeam: () => Promise.resolve(project),
       listNamesByIds: () =>
@@ -801,72 +804,15 @@ class CredentialPolicy extends ModelProviderCredentialPolicy {
   normalizeKeys(_provider: string, value: Record<string, unknown> | null) {
     return value;
   }
-  merge(input: {
-    incoming: Record<string, unknown> | null;
-    stored: Record<string, unknown> | null;
-  }) {
-    const edited = Object.fromEntries(
-      Object.entries(input.incoming ?? {}).map(([key, value]) => [
-        key,
-        value === "••••" ? input.stored?.[key] : value,
-      ]),
-    );
-    const preserved = Object.entries(input.stored ?? {}).filter(
-      ([key]) => key === "apiKey" && !(key in edited),
-    );
-
-    return { ...edited, ...Object.fromEntries(preserved) };
-  }
   toMaskedKeys(value: Record<string, unknown> | null) {
-    return value ? { ...value, apiKey: "••••" } : null;
-  }
-  hasUsableReplacement(value: Record<string, unknown> | null): boolean {
-    return Object.values(value ?? {}).some(
-      (field) => typeof field === "string" && field.length > 0 && field !== "••••",
-    );
+    return value ? { ...value, apiKey: MASKED_KEY_PLACEHOLDER } : null;
   }
   /** This suite's rows hold invented key names, so every provider here counts as keyed. */
   hasUsableCredentials(): boolean {
     return true;
   }
-  assertCredentialsCanBeSaved(input: {
-    storedCredentialsUnreadable: boolean;
-    incoming: Record<string, unknown> | null;
-  }): void {
-    if (input.storedCredentialsUnreadable && !this.hasUsableReplacement(input.incoming)) {
-      throw new ModelProviderCredentialsUnreadableError("openai");
-    }
-  }
-  endpointMoved(): boolean {
-    return false;
-  }
-  mergeHeaders(input: {
-    incoming: { key: string; value: string }[];
-    stored: { key: string; value: string }[];
-  }) {
-    return input.incoming.length > 0 ? input.incoming : input.stored;
-  }
   maskHeaders(value: { key: string; value: string }[]) {
-    return value.map(({ key }) => ({ key, value: "••••" }));
-  }
-}
-class HeaderCredentialPolicy extends CredentialPolicy {
-  mergeHeaders(input: {
-    incoming: { key: string; value: string }[];
-    stored: { key: string; value: string }[];
-  }): { key: string; value: string }[] {
-    const incomingKeys = new Set(input.incoming.map(({ key }) => key));
-    return input.incoming.flatMap((header, index) => {
-      if (header.value !== "••••") return [header];
-
-      const storedByKey = input.stored.find(({ key }) => key === header.key);
-      if (storedByKey) return [{ key: header.key, value: storedByKey.value }];
-
-      const storedAtPosition = input.stored[index];
-      const canReusePosition =
-        storedAtPosition !== undefined && !incomingKeys.has(storedAtPosition.key);
-      return canReusePosition ? [{ key: header.key, value: storedAtPosition.value }] : [];
-    });
+    return value.map(({ key }) => ({ key, value: MASKED_KEY_PLACEHOLDER }));
   }
 }
 function service(
@@ -881,6 +827,7 @@ function service(
   return ModelProviderService.create({
     isOwnDecisionModelAllowed: () => Promise.resolve(false),
     isJudgePreviewAllowed: () => Promise.resolve(false),
+    privateEndpoints: noPrivateEndpoints(),
     repository: providers,
     projects: createProjects(),
     organizations: organizationApi(),
@@ -1254,7 +1201,7 @@ describe("ModelProviderService", () => {
   /** @scenario "provider summaries never expose credentials" */
   it("masks credentials in frontend summaries", async () => {
     const result = await service().listForProject({ projectId: "project_1" });
-    expect(result[0]?.customKeys).toEqual({ apiKey: "••••" });
+    expect(result[0]?.customKeys).toEqual({ apiKey: MASKED_KEY_PLACEHOLDER });
   });
   /** @scenario "A stored provider reads disabledByDefault from its registry default" */
   it("marks a stored provider disabled by default when its registry default is off", async () => {
@@ -1282,7 +1229,7 @@ describe("ModelProviderService", () => {
     providers.rows = [provider({ langySkipPermissionsModels: ["^gpt-5"] })];
     const [row] = await service(providers).findAllAccessibleForProject({ projectId: "project_1" });
     expect(row?.langySkipPermissionsModels).toEqual(["^gpt-5"]);
-    expect(row?.customKeys).toEqual({ apiKey: "••••" });
+    expect(row?.customKeys).toEqual({ apiKey: MASKED_KEY_PLACEHOLDER });
   });
   /** @scenario "an unknown provider cannot be persisted" */
   it("rejects unknown providers before persistence", async () => {
@@ -1431,6 +1378,7 @@ describe("ModelProviderService", () => {
     const modelProviders = ModelProviderService.create({
       isOwnDecisionModelAllowed: () => Promise.resolve(false),
       isJudgePreviewAllowed: () => Promise.resolve(false),
+      privateEndpoints: noPrivateEndpoints(),
       repository: new Providers(),
       projects: createProjects(),
       organizations: organizationApi(),
@@ -1468,6 +1416,7 @@ describe("ModelProviderService", () => {
     const modelProviders = ModelProviderService.create({
       isOwnDecisionModelAllowed: () => Promise.resolve(false),
       isJudgePreviewAllowed: () => Promise.resolve(false),
+      privateEndpoints: noPrivateEndpoints(),
       repository: providers,
       projects: createProjects(),
       organizations: organizationApi(),
@@ -1937,7 +1886,7 @@ describe("ModelProviderService", () => {
       provider: "openai",
       enabled: true,
       name: "Renamed",
-      customKeys: { apiKey: "••••", publicBaseUrl: "https://example.test" },
+      customKeys: { apiKey: MASKED_KEY_PLACEHOLDER, publicBaseUrl: "https://example.test" },
     });
 
     expect(providers.rows[0]?.customKeys).toEqual({
@@ -2040,6 +1989,7 @@ describe("ModelProviderService", () => {
     const modelProviders = ModelProviderService.create({
       isOwnDecisionModelAllowed: () => Promise.resolve(false),
       isJudgePreviewAllowed: () => Promise.resolve(false),
+      privateEndpoints: noPrivateEndpoints(),
       repository: providers,
       projects: createProjects(),
       organizations: organizationApi(),
@@ -2093,6 +2043,7 @@ describe("ModelProviderService", () => {
     await ModelProviderService.create({
       isOwnDecisionModelAllowed: () => Promise.resolve(false),
       isJudgePreviewAllowed: () => Promise.resolve(false),
+      privateEndpoints: noPrivateEndpoints(),
       repository: providers,
       projects: createProjects(),
       organizations: organizationApi(),
@@ -2372,7 +2323,7 @@ describe("ModelProviderService", () => {
         projectId: "project_1",
         provider: "openai",
         enabled: true,
-        customKeys: { apiKey: "••••" },
+        customKeys: { apiKey: MASKED_KEY_PLACEHOLDER },
       }),
     ).rejects.toMatchObject({ code: "model_provider_credentials_unreadable" });
     expect(providers.rows[0]?.customKeys).toBeNull();
@@ -2547,105 +2498,13 @@ describe("ModelProviderService", () => {
       }),
     ).resolves.toMatchObject({ id: "embedding-row" });
   });
-
-  /** @scenario Preserve original extra header values when saving with masked placeholders */
-  it("restores each masked header by name through the canonical save path", async () => {
-    const providers = new Providers();
-    providers.rows = [
-      provider({
-        extraHeaders: [
-          { key: "Authorization", value: "Bearer stored" },
-          { key: "X-Tenant", value: "tenant-1" },
-        ],
-      }),
-    ];
-
-    await service(
-      providers,
-      new Catalog(),
-      new CodexRefresher(),
-      undefined,
-      new ConnectionRateLimiter(),
-      new HeaderCredentialPolicy(),
-    ).upsert({
-      id: "mp_1",
-      projectId: "project_1",
-      provider: "openai",
-      enabled: true,
-      extraHeaders: [
-        { key: "Authorization", value: "••••" },
-        { key: "X-Tenant", value: "••••" },
-      ],
-    });
-
-    expect(providers.rows[0]?.extraHeaders).toEqual([
-      { key: "Authorization", value: "Bearer stored" },
-      { key: "X-Tenant", value: "tenant-1" },
-    ]);
-  });
-
-  it("allows a renamed masked header to reuse only its unclaimed position", async () => {
-    const providers = new Providers();
-    providers.rows = [
-      provider({
-        extraHeaders: [
-          { key: "Authorization", value: "Bearer stored" },
-          { key: "X-Tenant", value: "tenant-1" },
-        ],
-      }),
-    ];
-
-    await service(
-      providers,
-      new Catalog(),
-      new CodexRefresher(),
-      undefined,
-      new ConnectionRateLimiter(),
-      new HeaderCredentialPolicy(),
-    ).upsert({
-      id: "mp_1",
-      projectId: "project_1",
-      provider: "openai",
-      enabled: true,
-      extraHeaders: [
-        { key: "X-Auth", value: "••••" },
-        { key: "X-Tenant", value: "••••" },
-      ],
-    });
-
-    expect(providers.rows[0]?.extraHeaders).toEqual([
-      { key: "X-Auth", value: "Bearer stored" },
-      { key: "X-Tenant", value: "tenant-1" },
-    ]);
-  });
-
-  /** @scenario Preserve original extra header values when saving with masked placeholders */
-  it("does not assign a claimed header secret to an unrelated masked header", async () => {
-    const providers = new Providers();
-    providers.rows = [
-      provider({ extraHeaders: [{ key: "Authorization", value: "Bearer stored" }] }),
-    ];
-
-    await service(
-      providers,
-      new Catalog(),
-      new CodexRefresher(),
-      undefined,
-      new ConnectionRateLimiter(),
-      new HeaderCredentialPolicy(),
-    ).upsert({
-      id: "mp_1",
-      projectId: "project_1",
-      provider: "openai",
-      enabled: true,
-      extraHeaders: [
-        { key: "X-New", value: "••••" },
-        { key: "Authorization", value: "••••" },
-      ],
-    });
-
-    expect(providers.rows[0]?.extraHeaders).toEqual([
-      { key: "Authorization", value: "Bearer stored" },
-    ]);
-  });
 });
+
+/** No organization in these suites binds a hostname. */
+function noPrivateEndpoints(): PrivateModelEndpointService {
+  return PrivateModelEndpointService.create({
+    repository: MemoryPrivateModelEndpointRepository.create(),
+    ids: { generate: () => "pvtendpoint_unused" },
+    projects: createProjects(),
+  });
+}

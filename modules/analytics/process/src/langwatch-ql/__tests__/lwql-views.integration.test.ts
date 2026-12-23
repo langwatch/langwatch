@@ -49,6 +49,7 @@ import {
   startLangWatchQLPostgres,
   UNMAPPED_KEY_HASH,
 } from "./lwql-clickhouse-harness.ts";
+import { mapConcurrently, startSideBySide } from "./lwql-concurrent-reads.ts";
 import { validateLangWatchQL } from "./lwql-validate.ts";
 import { LangWatchQLAccessAuditService } from "./support/langwatch-ql-access-audit.service.ts";
 
@@ -146,10 +147,15 @@ beforeAll(async () => {
   // PostgreSQL-resident half cannot be created until the engine tables they
   // read exist. Stood up before the views for that reason, not because this
   // suite is about PostgreSQL — `postgresEngineIsolation` is.
-  postgres = await startLangWatchQLPostgres();
-  harness = await startLangWatchQLClickHouse({
-    suite: "views",
-    facts: "migrated",
+  await startSideBySide({
+    postgres: startLangWatchQLPostgres(),
+    clickhouse: startLangWatchQLClickHouse({ suite: "views", facts: "migrated" }),
+    keepPostgres: (started) => {
+      postgres = started;
+    },
+    keepClickHouse: (started) => {
+      harness = started;
+    },
   });
   database = harness.names.database;
   facts = harness.factDatabase;
@@ -160,6 +166,41 @@ beforeAll(async () => {
     keyHash: harness.tenantA.keyHash,
   });
 }, 600_000);
+
+/**
+ * The declared key is the source's sort key, and every grain column is one it sorts by. A
+ * grouped settled view, or one that regroups a superseding source (analytics ADR-011), keys
+ * by its own grain instead, so neither claim applies to it.
+ */
+function expectDeclaredKeySorted({
+  view,
+  sortingKey: engineSortingKey,
+  settled,
+}: {
+  view: (typeof LWQL_VIEW_CATALOG)[number];
+  sortingKey: string;
+  settled: boolean;
+}): void {
+  const groupedSettled =
+    (settled && view.dedup.aggregating === true) || view.dedup.regroups === true;
+  // A settled source appends its version column to the sort key (analytics ADR-007).
+  const sortingKey = engineSortingKey
+    .split(", ")
+    .filter((column) => !settled || column !== view.dedup.versionColumn);
+  if (groupedSettled) return;
+  const declaredKey = view.dedup.keyColumns.map((key) => catalogShapes.physicalColumn(view, key));
+  expect(declaredKey, `${view.name} declares a key its source does not sort by`).toEqual(
+    sortingKey,
+  );
+  for (const column of catalogShapes
+    .grainColumns(view)
+    .map((key) => catalogShapes.physicalColumn(view, key))) {
+    expect(
+      sortingKey,
+      `${view.name} calls ${column} part of its grain, but ${view.sourceTable} does not sort by it`,
+    ).toContain(column);
+  }
+}
 
 afterAll(async () => {
   await harness?.stop();
@@ -273,31 +314,7 @@ describe("given the LangWatchQL views provisioned over the shipped fact tables w
       // the sort key; the catalogue keeps that column out (analytics ADR-007). A settled view
       // that sums its signs groups by its grain, so its key is that grain, not the source's.
       const settled = view.dedup.strategy === "settled";
-      const groupedSettled = settled && view.dedup.aggregating === true;
-      const sortingKey = source!.sorting_key
-        .split(", ")
-        .filter((column) => !settled || column !== view.dedup.versionColumn);
-
-      // The catalog names its keys as callers see them; the engine sorts by the source columns.
-      const declaredKey = view.dedup.keyColumns.map((key) =>
-        catalogShapes.physicalColumn(view, key),
-      );
-      expect(
-        groupedSettled ? sortingKey : declaredKey,
-        `${view.name} declares a key its source does not sort by`,
-      ).toEqual(sortingKey);
-
-      // The grain can be narrower than the sort key — that is what a
-      // time-leading analytics table is — but never something the engine does
-      // not sort by, which would be a row identity no dedup shape can honour.
-      for (const column of (groupedSettled ? [] : catalogShapes.grainColumns(view)).map((key) =>
-        catalogShapes.physicalColumn(view, key),
-      )) {
-        expect(
-          sortingKey,
-          `${view.name} calls ${column} part of its grain, but ${view.sourceTable} does not sort by it`,
-        ).toContain(column);
-      }
+      expectDeclaredKeySorted({ view, sortingKey: source!.sorting_key, settled });
 
       // The engine family, both ways round: an entry says its rows are summed
       // or superseded, and the table has to be the engine that does it.
@@ -306,7 +323,7 @@ describe("given the LangWatchQL views provisioned over the shipped fact tables w
       expect(
         source!.engine.includes("AggregatingMergeTree"),
         `${view.name} declares aggregating=${String(Boolean(view.dedup.aggregating))} over ${source!.engine}`,
-      ).toBe(Boolean(view.dedup.aggregating) && !settled);
+      ).toBe(Boolean(view.dedup.aggregating) && !settled && view.dedup.regroups !== true);
       const writtenOnce = WRITTEN_ONCE_OVER_REPLACING.has(view.name);
       expect(
         writtenOnce ? [view.dedup.strategy, view.dedup.versionColumn] : ["none", undefined],
@@ -363,8 +380,12 @@ describe("given the LangWatchQL views provisioned over the shipped fact tables w
 
       const timeColumn = view.timeColumn ?? "";
       expect(timeColumn, `${view.name} advertises no time column`).not.toBe("");
+      // A grouped view's time column is an aggregate of the source column that partitions.
+      const physical = view.dedup.regroups
+        ? catalogShapes.physicalColumn(view, timeColumn)
+        : timeColumn;
       expect(
-        partitionKey.includes(timeColumn),
+        partitionKey.includes(physical),
         `${view.name} advertises ${timeColumn} but ${view.sourceTable} partitions by ${partitionKey}`,
       ).toBe(true);
     }
@@ -376,26 +397,29 @@ describe("given the LangWatchQL views provisioned over the shipped fact tables w
   /** @scenario "A LangWatchQL view returns only the calling tenant's rows" */
   /** @scenario "A judgement written by one project is invisible to another" */
   it("returns its own tenant's rows and none of the other tenant's, for every view", async () => {
-    for (const view of LWQL_VIEW_CATALOG) {
-      await recordSeedControl({
-        harness,
-        table: view.sourceTable,
-        // A PostgreSQL-engine table sits in the LangWatchQL database, which is
-        // `recordSeedControl`'s default; only the fact tables live elsewhere.
-        ...(catalogShapes.isPostgresResident(view) ? {} : { database: facts }),
-        tenantColumn: view.tenantColumn ?? "TenantId",
-      });
-      const rows = await selectRows<{ TenantId: string }>(
-        tenantA,
-        `SELECT DISTINCT TenantId FROM ${database}.${view.name}`,
-      );
-      expectOnlyTenantA({
-        rows,
-        tenantColumn: "TenantId",
-        harness,
-        context: `${view.name} view`,
-      });
-    }
+    await mapConcurrently({
+      items: LWQL_VIEW_CATALOG,
+      run: async (view) => {
+        await recordSeedControl({
+          harness,
+          table: view.sourceTable,
+          // A PostgreSQL-engine table sits in the LangWatchQL database, which is
+          // `recordSeedControl`'s default; only the fact tables live elsewhere.
+          ...(catalogShapes.isPostgresResident(view) ? {} : { database: facts }),
+          tenantColumn: view.tenantColumn ?? "TenantId",
+        });
+        const rows = await selectRows<{ TenantId: string }>(
+          tenantA,
+          `SELECT DISTINCT TenantId FROM ${database}.${view.name}`,
+        );
+        expectOnlyTenantA({
+          rows,
+          tenantColumn: "TenantId",
+          harness,
+          context: `${view.name} view`,
+        });
+      },
+    });
   });
 
   /** @scenario "A floored twin returns only the calling tenant's rows" */
@@ -405,10 +429,45 @@ describe("given the LangWatchQL views provisioned over the shipped fact tables w
     const twins = LWQL_VIEW_CATALOG.filter((view) => flooredViewNames([view]).length > 0);
     expect(twins.length, "no floored twin in the catalog to check").toBeGreaterThan(0);
     expect(twins.map((view) => flooredViewName(view.name))).toEqual([
+      "traces__floor",
+      "spans__floor",
+      "evaluations__floor",
+      "simulations__floor",
       "trace_metrics__floor",
       "evaluation_metrics__floor",
       "trace_evaluation_metrics__floor",
       "trace_evaluation_checks__floor",
+      "conversations__floor",
+      "coding_sessions__floor",
+      "coding_session_events__floor",
+      "coding_tool_results__floor",
+      "billing_events__floor",
+      "coding_trace_sessions__floor",
+      "trace_platform_labels__floor",
+      "dspy_optimizer_steps__floor",
+      "experiment_items__floor",
+      "experiment_run_results__floor",
+      "gateway_budget_ledger__floor",
+      "gateway_request_spend__floor",
+      "governance_cost_restatements__floor",
+      "governance_daily_cost_rollup__floor",
+      "governance_hourly_kpis__floor",
+      "governance_security_events__floor",
+      "langy_conversation_messages__floor",
+      "langy_usage_events__floor",
+      "legacy_log_records__floor",
+      "legacy_metric_records__floor",
+      "log_ingestion_usage__floor",
+      "logs__floor",
+      "metric_ingestion_usage__floor",
+      "metric_points__floor",
+      "metric_rollups__floor",
+      "metric_series_definitions__floor",
+      "objects__floor",
+      "session_metrics__floor",
+      "simulation_metric_rollups__floor",
+      "simulation_trace_metrics__floor",
+      "test_suite_runs__floor",
     ]);
     for (const view of twins) {
       const twin = flooredViewName(view.name);
@@ -416,7 +475,7 @@ describe("given the LangWatchQL views provisioned over the shipped fact tables w
         harness,
         table: view.sourceTable,
         database: facts,
-        tenantColumn: "TenantId",
+        tenantColumn: view.tenantColumn ?? "TenantId",
       });
       const rows = await selectRows<{ TenantId: string }>(
         tenantA,
@@ -431,6 +490,7 @@ describe("given the LangWatchQL views provisioned over the shipped fact tables w
     const twins = LWQL_VIEW_CATALOG.filter(hasTraceIdsTwin);
     expect(twins.map((view) => traceIdsViewName(view.name))).toEqual([
       "traces__ids",
+      "evaluations__ids",
       "trace_metrics__ids",
       "simulation_trace_metrics__ids",
     ]);
@@ -445,7 +505,7 @@ describe("given the LangWatchQL views provisioned over the shipped fact tables w
       // Both tenants' trace ids: the cut must not be what keeps the other tenant out.
       const traceIds = await selectRows<{ TraceId: string }>(
         harness.admin,
-        `SELECT DISTINCT TraceId FROM ${facts}.${view.sourceTable}`,
+        `SELECT DISTINCT TraceId FROM ${facts}.${view.sourceTable} WHERE TraceId IS NOT NULL`,
       );
       const ids = traceIds.map(({ TraceId }) => clickHouseLiteral(TraceId)).join(", ");
       const rows = await selectRows<{ TenantId: string }>(
@@ -467,16 +527,19 @@ describe("given the LangWatchQL views provisioned over the shipped fact tables w
     const garbage = await harness.restrictedClient({
       keyHash: UNMAPPED_KEY_HASH,
     });
-    for (const view of LWQL_VIEW_CATALOG) {
-      const count = await selectScalar<string>(
-        garbage,
-        `SELECT count() AS value FROM ${database}.${view.name}`,
-      );
-      expect(
-        Number(count),
-        `${view.name} answered a garbage key while ${control.tenantA + control.tenantB} trace rows exist`,
-      ).toBe(0);
-    }
+    await mapConcurrently({
+      items: LWQL_VIEW_CATALOG,
+      run: async (view) => {
+        const count = await selectScalar<string>(
+          garbage,
+          `SELECT count() AS value FROM ${database}.${view.name}`,
+        );
+        expect(
+          Number(count),
+          `${view.name} answered a garbage key while ${control.tenantA + control.tenantB} trace rows exist`,
+        ).toBe(0);
+      },
+    });
   });
 
   /** @scenario "A caller that sends no tenant context at all reads nothing" */
@@ -703,16 +766,19 @@ describe("given the LangWatchQL views provisioned over the shipped fact tables w
    */
   /** @scenario "A LangWatchQL view returns one row per logical record, the latest version" */
   it("returns exactly one row per record for every view", async () => {
-    for (const view of LWQL_VIEW_CATALOG) {
-      const keys = catalogShapes.grainColumns(view).join(", ");
-      const duplicated = await selectScalar<string>(
-        tenantA,
-        `SELECT count() AS value FROM (` +
-          `SELECT ${keys}, count() AS versions FROM ${database}.${view.name} ` +
-          `GROUP BY ${keys} HAVING versions > 1)`,
-      );
-      expect(Number(duplicated), `${view.name} returns more than one row for some key`).toBe(0);
-    }
+    await mapConcurrently({
+      items: LWQL_VIEW_CATALOG,
+      run: async (view) => {
+        const keys = catalogShapes.grainColumns(view).join(", ");
+        const duplicated = await selectScalar<string>(
+          tenantA,
+          `SELECT count() AS value FROM (` +
+            `SELECT ${keys}, count() AS versions FROM ${database}.${view.name} ` +
+            `GROUP BY ${keys} HAVING versions > 1)`,
+        );
+        expect(Number(duplicated), `${view.name} returns more than one row for some key`).toBe(0);
+      },
+    });
   });
 });
 

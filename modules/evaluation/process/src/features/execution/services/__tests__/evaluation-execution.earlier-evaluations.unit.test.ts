@@ -58,7 +58,7 @@ function buildService({ earlier }: { earlier: TraceEvaluationData[] }) {
     runs: { findTraceEvaluations },
     authz: { authorizeInternal },
     spanDigest: { format: async () => "", formatThread: async () => "" },
-    modelEnvResolver: { resolveForEvaluator: async () => ({}) },
+    modelEnvResolver: { resolveForEvaluator: async () => ({ env: {}, headers: {} }) },
     langevalsClient: { evaluate: async () => ({ status: "processed", passed: true }) },
     evaluators: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),
     workflowExecutor: {
@@ -70,9 +70,14 @@ function buildService({ earlier }: { earlier: TraceEvaluationData[] }) {
       judge: () => {
         throw new Error("no judge here");
       },
+      routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
-    judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },
+    judgeRouting: {
+      isRouted: async () => false,
+      isInstantRouted: async () => false,
+      isHostedOff: async () => false,
+    },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
     installEnvironment: {},

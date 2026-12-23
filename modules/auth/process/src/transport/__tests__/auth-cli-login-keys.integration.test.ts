@@ -161,6 +161,7 @@ async function loginWorld() {
           : Promise.reject(new ProjectNotFoundError()),
       listActiveOrganizationIds: () => Promise.resolve([...memberOf]),
       findLiveProjectAnywhere: () => Promise.resolve(null),
+      isHeldForReview: () => Promise.resolve(false),
     }),
     session: () => Promise.resolve(person),
     apiKeys: () => apiKeys,

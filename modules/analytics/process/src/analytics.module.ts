@@ -7,6 +7,8 @@ import { defineMigrationStep } from "@langwatch/upgrade/step";
 import { AnalyticsModule } from "./app/analytics.app.ts";
 import { analyticsChannels } from "./channels/analytics-channels.registry.ts";
 import { lwqlReconvergenceEventing } from "./eventing/analytics-lwql-reconvergence.pipeline.ts";
+import { analyticsTraceErasureEventing } from "./eventing/analytics-trace-erasure.pipeline.ts";
+import { analyticsTraceRemovalHoldsEventing } from "./eventing/analytics-trace-removal-holds.pipeline.ts";
 import { analyticsRepositories } from "./repositories/analytics-repositories.registry.ts";
 import { ANALYTICS_ID_INDEXES } from "./repositories/clickhouse/clickhouse.analytics-id-indexes.database.ts";
 import { keyDoorOfClient } from "./rules/langwatch-ql-key-caller.rules.ts";
@@ -43,6 +45,10 @@ export const analyticsProcessModule: PublishedProcessModule<
   })
   // Worker-hosted: the access-model reconvergence watch (ADR-159) and the key-map row (§9).
   .withEventing(lwqlReconvergenceEventing)
+  // Its part of a GDPR erasure: trace's marked chunks, its own evaluation_analytics rows (ADR-217).
+  .withEventing(analyticsTraceErasureEventing)
+  // Archived, restored or erased traces void their project's cached answers on every replica.
+  .withEventing(analyticsTraceRemovalHoldsEventing)
   .withTasks(({ app }) => [LwqlKeyMapConflictClearTask.create({ conflicts: app })])
   .withMigrations(({ app }) => [
     defineMigrationStep({
@@ -52,6 +58,55 @@ export const analyticsProcessModule: PublishedProcessModule<
       description: "Fills LangWatchQL's key map with every project's key that it lacks.",
       // Level-triggered: a rerun reads the map again and inserts only what is still missing.
       run: ({ dryRun }) => app.fillLwqlProjectKeys({ dryRun }),
+    }),
+    // The catalog SQL changed without a migration. The upgrade reconciler applies it.
+    defineMigrationStep({
+      id: "analytics:reprovision-lwql-session-interval-views",
+      kind: "data",
+      mode: "blocking",
+      description:
+        "Runs the upgrade so the LangWatchQL reconciler replaces the coding session event views with the interval definitions.",
+      run: async () => ({ reconciler: "langwatchql" }),
+    }),
+    defineMigrationStep({
+      id: "analytics:reprovision-lwql-metric-points-final",
+      kind: "data",
+      mode: "blocking",
+      description:
+        "Runs the upgrade so the LangWatchQL reconciler replaces metric_points and its floored twin with their FINAL definitions.",
+      run: async () => ({ reconciler: "langwatchql" }),
+    }),
+    defineMigrationStep({
+      id: "analytics:reprovision-lwql-evaluations-ids-twin",
+      kind: "data",
+      mode: "blocking",
+      description:
+        "Runs the upgrade so the LangWatchQL reconciler creates the evaluations__ids twin and grants it.",
+      run: async () => ({ reconciler: "langwatchql" }),
+    }),
+    defineMigrationStep({
+      id: "analytics:reprovision-lwql-conversations-view",
+      kind: "data",
+      mode: "blocking",
+      description:
+        "Runs the upgrade so the LangWatchQL reconciler creates the conversations view and its floored twin and grants them.",
+      run: async () => ({ reconciler: "langwatchql" }),
+    }),
+    defineMigrationStep({
+      id: "analytics:reprovision-lwql-evaluator-template-columns",
+      kind: "data",
+      mode: "blocking",
+      description:
+        "Runs the upgrade so the LangWatchQL reconciler adds TemplateId and TemplateVersion to the evaluators view.",
+      run: async () => ({ reconciler: "langwatchql" }),
+    }),
+    defineMigrationStep({
+      id: "analytics:reprovision-lwql-batch-evaluation-nullable-results",
+      kind: "data",
+      mode: "blocking",
+      description:
+        "Runs the upgrade so the LangWatchQL reconciler replaces the batch evaluations view with a nullable Score and Passed.",
+      run: async () => ({ reconciler: "langwatchql" }),
     }),
   ])
   .withIdIndexes(ANALYTICS_ID_INDEXES, {

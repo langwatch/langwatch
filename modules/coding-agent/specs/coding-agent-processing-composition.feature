@@ -116,8 +116,9 @@ Feature: Composing durable coding-agent session processing
     And both deliveries share one deduplication identity, apart from any other point
 
   @unit
-  Scenario: A session's read-window miss widens back to 30 days, then rebuilds from the log
-    Given a session event whose committed row the 7-day read window misses
+  Scenario: A session's read-window miss reads the row by its id, however long ago it started
+    Given a session that started 45 days before the event being folded
+    And the 7-day read window around the event misses its committed row
     When the session fold retries the read
-    Then it reads windows reaching 21 and then 30 days back, never every partition
-    And a miss at 30 days rebuilds the session from its event history
+    Then it reads the row by session id, bounded by the session id index rather than by a lookback
+    And the fold continues from the stored totals instead of rebuilding or starting empty

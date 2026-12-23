@@ -18,6 +18,7 @@ import {
   useAgentCodeEditor,
   type AgentCodeEditorOptions,
 } from "../../behavior/use-agent-code-editor.ts";
+import { AGENT_EDITOR_WIDTH_KEY } from "../../model/get-agent-editor-drawer.ts";
 import { RunParametersEditor } from "../blocks/run-parameters-editor.tsx";
 
 type MappingChange = (identifier: string, mapping: AgentInputBinding | undefined) => void;
@@ -102,6 +103,8 @@ export function AgentCodeEditorDrawer(props: AgentCodeEditorDrawerProps) {
         onBack={props.onGoBack}
         backButtonTestId="back-button"
         size="lg"
+        resizable
+        widthKey={AGENT_EDITOR_WIDTH_KEY}
         title={agentId ? "Edit Code Agent" : "New Code Agent"}
         loading={Boolean(agentId && props.isLoading && !props.errorMessage)}
         error={props.errorMessage ? { title: props.errorMessage } : void 0}

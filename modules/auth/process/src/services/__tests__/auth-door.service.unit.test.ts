@@ -90,6 +90,7 @@ function door(overrides: Partial<AuthDoorDeps> = {}) {
       classifyRefusedSignIn: async () => ({ organizationId: null, idp: null, outcome: "refused" }),
     }),
     newReferenceId: () => "ref_generated",
+    humanCheck: null,
     ...overrides,
   });
 

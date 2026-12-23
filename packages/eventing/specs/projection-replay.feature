@@ -35,11 +35,46 @@ Feature: Projection replay
     Then only events of the selected projections' types are read from the event history
     And the unconsumed events do not count towards the replay's processed total
 
+  @unit
   Scenario: Live events at or before the cutoff are skipped during replay
     Given a replay of the "spanStorage" projection is in progress
     When a live event arrives that is at or before the replay cutoff
-    Then the live handler does not write a record for that event
-    And the replay produces the record for that event instead
+    Then the live handler defers it while the replay is writing its aggregate
+    And once the replay has written the aggregate the event is skipped, the replay having produced its record
+    And a replay that finishes between the marker reads and the lease read still gets the event skipped
+    And if the replay fails instead, the event is processed live
+
+  @unit
+  Scenario: A killed replay stops holding live folds back once its lease lapses
+    Given a replay recorded cutoff markers for a batch and was then killed
+    When its lease on the projection lapses
+    Then live events of the batch's unfinished aggregates are processed live, not deferred
+    And the step's next run replays those unfinished aggregates again
+
+  @unit
+  Scenario: A later replay never revives a dead run's cutoffs
+    Given a replay of one tenant was killed, leaving cutoff markers on the projection
+    When a replay of another tenant runs on the same projection
+    Then each cutoff names the run that wrote it and counts only while that run's own lease holds
+    And the dead run's cutoffs stop deferring once its lease lapsed, whatever the other run does
+
+  @unit
+  Scenario: A replay whose lease lapsed never starts another write
+    Given a running replay whose lease lapsed, even if only for a while
+    When the replay reaches a write that has not started
+    Then the lease is extended right before each store call and a lapsed lease is never revived
+    And the batch stops before writing, its markers are cleared and later batches stop too
+    And while the replay reads, its lease is renewed in the background so a long read keeps it
+    And a store call that started under the lease must finish within the lease's 120 seconds
+    And one that stalls past them can land over live folds; ClickHouse fold tables keep the newest row by version
+    And the fold cache keeps a live fold's row that landed meanwhile, never the replay's older state
+
+  @unit
+  Scenario: A replay deferral goes back to the queue without spending an attempt
+    Given a replay of a projection is writing an aggregate
+    When a live job for that aggregate is deferred by the replay markers
+    Then the job is handed back to the queue rather than failed
+    And for the queue's 30-minute hand-back window, waiting out the replay uses none of its retries
 
   Scenario: Live events after the cutoff are deferred until the replay completes
     Given a replay of the "spanStorage" projection is in progress

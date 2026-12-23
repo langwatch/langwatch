@@ -22,6 +22,49 @@ const ISSUER = "credential";
 const EMAIL = "ada@example.com";
 
 describe.each(backends)("given the $name user repositories", ({ create }) => {
+  describe("when accounts hold inboxes under several spellings", () => {
+    it("answers each inbox's accounts, and none for another inbox", async () => {
+      const { users } = create();
+      const john = await users.create({ name: "John", email: "j.ohn@gmail.com" });
+      const anna = await users.create({ name: "Anna", email: "anna+old@googlemail.com" });
+      const jo = await users.create({ name: "Jo", email: "j.ohn@outlook.example" });
+      const sam = await users.create({ name: "Sam", email: "sam+a@mailbox.example" });
+
+      await expect(users.findInboxHolders({ inbox: "john@gmail.com" })).resolves.toEqual([
+        { userId: john.id, email: "j.ohn@gmail.com", createdBy: null },
+      ]);
+      await expect(users.findInboxHolders({ inbox: "anna@gmail.com" })).resolves.toEqual([
+        { userId: anna.id, email: "anna+old@googlemail.com", createdBy: null },
+      ]);
+      await expect(users.findInboxHolders({ inbox: "j.ohn@outlook.example" })).resolves.toEqual([
+        { userId: jo.id, email: "j.ohn@outlook.example", createdBy: null },
+      ]);
+      await expect(users.findInboxHolders({ inbox: "sam@mailbox.example" })).resolves.toEqual([
+        { userId: sam.id, email: "sam+a@mailbox.example", createdBy: null },
+      ]);
+      await expect(users.findInboxHolders({ inbox: "john@outlook.example" })).resolves.toEqual([]);
+      await expect(users.findInboxHolders({ inbox: "johnny@gmail.com" })).resolves.toEqual([]);
+    });
+  });
+
+  describe("when a directory mints an account on an inbox under SCIM's actor", () => {
+    /** @scenario "A directory-provisioned account on a taken inbox stays active" */
+    it("answers who created each holder of the inbox", async () => {
+      const { users } = create();
+      const sam = await users.create({ name: "Sam", email: "sam@acme.example" });
+      const svc = await users.create({
+        name: "Svc",
+        email: "sam+svc@acme.example",
+        actor: { type: "system", id: "system:scim" },
+      });
+
+      await expect(users.findInboxHolders({ inbox: "sam@acme.example" })).resolves.toEqual([
+        { userId: sam.id, email: "sam@acme.example", createdBy: null },
+        { userId: svc.id, email: "sam+svc@acme.example", createdBy: "system:scim" },
+      ]);
+    });
+  });
+
   describe("when nobody has been created", () => {
     /** @scenario "The memory and Postgres user repositories answer alike" */
     it("answers absence for a user id nobody minted", async () => {
@@ -522,6 +565,73 @@ describe.each(backends)("given the $name credential repository", ({ create }) =>
       await expect(
         credentials.findCredentialAccount({ userId: created.id }),
       ).resolves.toMatchObject({ passwordHash: "replacement" });
+    });
+  });
+
+  describe("when an address proof confirms an account's address", () => {
+    it("confirms it, keeps the password, and a second proof changes nothing", async () => {
+      const { users } = create();
+      const account = await users.createCredentialUser({
+        name: "Ada",
+        email: EMAIL,
+        passwordHash: "hash",
+        issuer: ISSUER,
+        emailVerified: false,
+      });
+
+      await expect(users.markEmailConfirmed({ id: account.id, email: EMAIL })).resolves.toBe(
+        "confirmed",
+      );
+      await expect(users.markEmailConfirmed({ id: account.id, email: EMAIL })).resolves.toBe(
+        "already_confirmed",
+      );
+
+      await expect(users.findById(account.id)).resolves.toMatchObject({ emailVerified: true });
+      await expect(users.hasPassword(account.id)).resolves.toBe(true);
+    });
+
+    it("matches the held address case aside", async () => {
+      const { users } = create();
+      const account = await users.createPasskeyUser({
+        email: EMAIL,
+        issuer: ISSUER,
+        emailVerified: false,
+      });
+
+      await expect(
+        users.markEmailConfirmed({ id: account.id, email: EMAIL.toUpperCase() }),
+      ).resolves.toBe("confirmed");
+    });
+
+    it("refuses a proof for an address the account no longer holds, changing nothing", async () => {
+      const { users } = create();
+      const account = await users.createCredentialUser({
+        name: "Ada",
+        email: EMAIL,
+        passwordHash: "hash",
+        issuer: ISSUER,
+        emailVerified: false,
+      });
+
+      await expect(
+        users.markEmailConfirmed({ id: account.id, email: "someone-else@example.com" }),
+      ).resolves.toBe("not_held");
+      await expect(users.markEmailConfirmed({ id: "user-nobody", email: EMAIL })).resolves.toBe(
+        "not_held",
+      );
+      await expect(users.findById(account.id)).resolves.toMatchObject({ emailVerified: false });
+    });
+  });
+
+  describe("when a directory mints an account", () => {
+    it("is born confirmed only when the caller says its proof holds", async () => {
+      const { users } = create();
+
+      const vouched = await users.create({ name: "Ada", email: EMAIL, addressConfirmed: true });
+      const typed = await users.create({ name: "Grace", email: "grace@example.com" });
+
+      expect(vouched.emailVerified).toBe(true);
+      expect(typed.emailVerified).toBe(false);
     });
   });
 

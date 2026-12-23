@@ -37,6 +37,9 @@
       "path": "../../../packages/secrets/tsconfig.build.json"
     },
     {
+      "path": "../../../packages/redis-client/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/redaction/tsconfig.build.json"
     },
     {
@@ -80,6 +83,9 @@
     },
     {
       "path": "../../entitlement/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../../enterprise/modules/billing/contract/tsconfig.build.json"
     },
     {
       "path": "../contract/tsconfig.build.json"

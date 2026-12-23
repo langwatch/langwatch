@@ -189,6 +189,48 @@ describe("the launcher at the end of a session", () => {
   });
 });
 
+describe("the launcher after a Bash call", () => {
+  describe("given a call that declares the session's context", () => {
+    it("runs the CLI with the hook's stdin and waits for it", async () => {
+      writeCliConfig({ node: process.execPath, entry: fakeRecordedEntry() });
+      const payload = {
+        session_id: "session-1",
+        hook_event_name: "PostToolUse",
+        agent_id: "agent-a",
+        tool_name: "Bash",
+        tool_input: { command: "cd /repo/wt && langwatch ingest context" },
+        tool_response: { stdout: "Declaring wt. [langwatch-ref 0123456789abcdef]" },
+      };
+
+      const run = await runLauncher({ hook: "tool-context", payload });
+
+      expect(run.exitCode).toBe(0);
+      const ran = readProbe();
+      expect(ran?.argv).toEqual(["ingest", "hook", "claude-code"]);
+      expect(JSON.parse(ran?.stdin ?? "{}")).toEqual(payload);
+    });
+  });
+
+  describe("given any other Bash call", () => {
+    it("runs no CLI", async () => {
+      writeCliConfig({ node: process.execPath, entry: fakeRecordedEntry() });
+
+      const run = await runLauncher({
+        hook: "tool-context",
+        payload: {
+          session_id: "session-1",
+          hook_event_name: "PostToolUse",
+          tool_name: "Bash",
+          tool_input: { command: "git status" },
+        },
+      });
+
+      expect(run.exitCode).toBe(0);
+      expect(readProbe()).toBeNull();
+    });
+  });
+});
+
 describe("the launcher's resolution order", () => {
   describe("given a recorded location that exists and a langwatch on PATH", () => {
     /** @scenario "The launcher runs the CLI at its recorded location before the one on PATH" */
@@ -344,6 +386,54 @@ describe("the launcher's exit-zero guarantee", () => {
 
       expect(run.exitCode).toBe(0);
       expect(readProbe()?.via).toBe("path");
+    });
+  });
+});
+
+describe("the launcher on a prompt", () => {
+  const prompt = { session_id: "session-1", hook_event_name: "UserPromptSubmit", prompt: "hi" };
+
+  describe("given no attribute providers installed", () => {
+    /** @scenario "No providers, no cost" */
+    it("runs no CLI", async () => {
+      const bin = fakePathCli();
+
+      const run = await runLauncher({ hook: "session-attributes", path: [bin], payload: prompt });
+
+      expect(run.exitCode).toBe(0);
+      expect(readProbe()).toBeNull();
+    });
+  });
+
+  describe("given only files the CLI would not run in the providers folder", () => {
+    it("runs no CLI", async () => {
+      const providers = join(home, ".langwatch", "attribute-providers");
+      mkdirSync(join(providers, "kanban.d"), { recursive: true });
+      writeFileSync(join(providers, "README.md"), "notes\n", { mode: 0o644 });
+      writeFileSync(join(providers, "laze"), "#!/bin/sh\n", { mode: 0o644 });
+      writeFileSync(join(providers, "langwatch"), "#!/bin/sh\n", { mode: 0o755 });
+      writeCliConfig({ node: process.execPath, entry: fakeRecordedEntry() });
+
+      const run = await runLauncher({ hook: "session-attributes", payload: prompt });
+
+      expect(run.exitCode).toBe(0);
+      expect(readProbe()).toBeNull();
+    });
+  });
+
+  describe("given a provider in the folder beside the CLI config", () => {
+    it("runs the CLI's hook command with the prompt payload", async () => {
+      const providers = join(home, ".langwatch", "attribute-providers");
+      mkdirSync(providers, { recursive: true });
+      writeFileSync(join(providers, "kanban"), "#!/bin/sh\n", { mode: 0o755 });
+      writeCliConfig({ node: process.execPath, entry: fakeRecordedEntry() });
+
+      const run = await runLauncher({ hook: "session-attributes", payload: prompt });
+
+      expect(run.exitCode).toBe(0);
+      const ran = readProbe();
+      expect(ran?.argv).toEqual(["ingest", "hook", "claude-code"]);
+      expect(JSON.parse(ran?.stdin ?? "{}")).toMatchObject({ prompt: "hi" });
     });
   });
 });

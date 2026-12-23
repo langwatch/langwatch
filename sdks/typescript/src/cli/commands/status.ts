@@ -1,6 +1,10 @@
 import chalk from "chalk";
 
 import { resolveControlPlaneUrl } from "@/cli/utils/governance/resolveEndpoint";
+import {
+  isFailedResponse,
+  type ResponseStatus,
+} from "@/client-sdk/services/_shared/failed-response";
 import { formatApiErrorMessage } from "@/client-sdk/services/_shared/format-api-error";
 import { ExperimentsApiService } from "@/client-sdk/services/experiments/experiments-api.service";
 import { GatewayBudgetsApiService } from "@/client-sdk/services/gateway-budgets/gateway-budgets-api.service";
@@ -398,12 +402,13 @@ function printFetchFailure({
   const statuses = Object.values(results)
     .map((r) => r.status)
     .filter((s): s is number => typeof s === "number");
-  const allUnauthorized = statuses.length > 0 && statuses.every((s) => s === 401 || s === 403);
+  const allRefused = statuses.length > 0 && statuses.every((s) => s === 401 || s === 403);
+  const allForbidden = statuses.length > 0 && statuses.every((s) => s === 403);
   console.log();
   console.log(chalk.red("  ✗ Could not fetch any project resources."));
   console.log(chalk.gray(`    Reason: ${sampleError}`));
   console.log();
-  if (allUnauthorized && isUserScopedApiKey(apiKey) && !process.env.LANGWATCH_PROJECT_ID) {
+  if (allRefused && isUserScopedApiKey(apiKey) && !process.env.LANGWATCH_PROJECT_ID) {
     console.log(
       chalk.gray(`    Your PAT requires ${chalk.cyan("LANGWATCH_PROJECT_ID")} to be set.`),
     );
@@ -413,7 +418,15 @@ function printFetchFailure({
     console.log(
       chalk.gray(`    Or add to .env: ${chalk.cyan("LANGWATCH_PROJECT_ID=<your-project-id>")}`),
     );
-  } else if (allUnauthorized) {
+  } else if (allForbidden) {
+    // A 403 means the key authenticated but lacks access, so a re-login would not help.
+    // A 401 anywhere means the key itself is refused, so that case falls through to re-login.
+    console.log(
+      chalk.gray(
+        `    Your key works but lacks access to this project's resources. Ask a project admin for access, or check which project the key belongs to.`,
+      ),
+    );
+  } else if (allRefused) {
     console.log(
       chalk.gray(
         `    Your API key appears to be invalid or revoked. Re-run ${chalk.cyan("langwatch login")} or check ${chalk.cyan("LANGWATCH_API_KEY")}.`,
@@ -605,7 +618,7 @@ export const statusCommand = async (options?: RawOutputFlags): Promise<void> => 
       data?: unknown;
       error?: unknown;
       status?: number;
-      response?: { status?: number };
+      response?: ResponseStatus;
     }>;
   }[] = [
     { key: "evaluators", fn: () => apiClient.GET("/api/v1/evaluators") },
@@ -642,10 +655,8 @@ export const statusCommand = async (options?: RawOutputFlags): Promise<void> => 
       try {
         const result = await withTimeout(fn, LIST_CALL_TIMEOUT_MS);
         const { data, error } = result;
-        const status =
-          (result as { status?: number; response?: { status?: number } }).status ??
-          (result as { response?: { status?: number } }).response?.status;
-        if (error) {
+        const status = result.status ?? result.response?.status;
+        if (isFailedResponse({ error, response: { ok: result.response?.ok, status } })) {
           results[key] = {
             count: 0,
             error: formatApiErrorMessage({ error, options: { status } }),

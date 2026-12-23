@@ -5,6 +5,7 @@ import {
 } from "@langwatch/auth-contract";
 import { HStack, Text } from "@langwatch/design-system/primitives";
 import type { RoutingDecision, SignInMethod } from "@langwatch/identity-contract";
+import type { FirstTouch } from "@langwatch/onboarding-contract";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
 import { authApi as api } from "../../behavior/auth-api.ts";
@@ -22,6 +23,7 @@ import { usePasskeyCeremony } from "../../behavior/passkey-ceremony.store.ts";
 import { useSearchParams } from "../../behavior/use-route.ts";
 import { useSignInRouting } from "../../behavior/use-sign-in-routing.ts";
 import { useSignUpChallenge } from "../../behavior/use-sign-up-challenge.ts";
+import { useSignUpFirstTouch } from "../../behavior/use-sign-up-first-touch.ts";
 import { forgetCarriedEmail, readCarriedEmail } from "../../model/carried-email.ts";
 import type { FrontDoorDepth } from "../../model/ground-palette.ts";
 import { usePublishFrontDoorStage } from "../../model/ground-stage.ts";
@@ -106,6 +108,7 @@ async function spendSignUpLink({
 async function requestSignUpLink({
   email,
   callbackUrl,
+  firstTouch,
   challengeInput,
   request,
   decide,
@@ -117,6 +120,8 @@ async function requestSignUpLink({
   email: string;
   /** Rides on the emailed link, so a sign-up finished in a fresh tab lands where this one went. */
   callbackUrl: string | undefined;
+  /** Rides on the emailed link too, so the tab it opens, on any device, keeps the campaign. */
+  firstTouch: FirstTouch | undefined;
   /** The Turnstile token, where the deployment asks for one (ADR-211). */
   challengeInput: { captchaToken?: string };
   request: RequestSignUpVerification;
@@ -130,6 +135,7 @@ async function requestSignUpLink({
     const result = await request({
       email,
       ...(callbackUrl ? { callbackUrl } : {}),
+      ...(firstTouch ? { firstTouch } : {}),
       ...challengeInput,
     });
     if (!result.sent) {
@@ -248,6 +254,11 @@ export function VerificationFirstSignUp() {
   useEffect(forgetCarriedEmail, []);
 
   const requestVerification = api.auth.requestSignUpVerification.useMutation();
+  const firstTouch = useSignUpFirstTouch();
+  // Where the finished sign-up goes, with the first touch on it for the page it lands on.
+  const landing =
+    firstTouch.destination({ callbackUrl, fallback: JOIN_BEFORE_CREATE_PATH }) ??
+    JOIN_BEFORE_CREATE_PATH;
   // One challenge for whichever address step is showing; each answered request spends its token.
   const challenge = useSignUpChallenge();
   // Spent against the Better Auth endpoint, which can set a cookie; its refusal is held here.
@@ -299,7 +310,7 @@ export function VerificationFirstSignUp() {
     spent.current = true;
     void spendSignUpLink({
       token: verifyToken,
-      callbackUrl,
+      callbackUrl: landing,
       decide,
       resolveEnrollment,
       onAnswered: () => dropQueryParameter("verify"),
@@ -310,14 +321,14 @@ export function VerificationFirstSignUp() {
       },
       onProofSpent: setProofRecoveryEmail,
     }).catch(setLinkError);
-  }, [verifyToken, callbackUrl, decide, resolveEnrollment]);
+  }, [verifyToken, landing, decide, resolveEnrollment]);
 
   const handOff = useSignedInHandOff({
     signedInAs,
     verifyToken,
     linkError,
     readyAccount: { email: verifiedEmail, isReady: accountIsReady },
-    callbackUrl,
+    callbackUrl: landing,
   });
 
   const instanceMethods = useInstanceMethods({ decide, verifyToken });
@@ -325,7 +336,7 @@ export function VerificationFirstSignUp() {
   const dialFederated = (method: SignInMethod) => {
     rememberPendingMethod(method);
     return signIn(method.id, {
-      callbackUrl: callbackUrl ?? JOIN_BEFORE_CREATE_PATH,
+      callbackUrl: landing,
       // The routed address prefills the provider's screen as the OIDC login hint.
       loginHint: routedEmail?.trim() || undefined,
     });
@@ -335,6 +346,7 @@ export function VerificationFirstSignUp() {
     requestSignUpLink({
       email,
       callbackUrl,
+      firstTouch: firstTouch.read(),
       challengeInput: challenge.tokenInput,
       request: requestVerification.mutateAsync,
       decide,
@@ -440,7 +452,7 @@ export function VerificationFirstSignUp() {
         email={verifiedEmail}
         decision={routing.decision}
         lastUsedMethodId={lastUsedMethodId}
-        callbackUrl={callbackUrl ?? JOIN_BEFORE_CREATE_PATH}
+        callbackUrl={landing}
         onFederatedMethodChosen={dialFederated}
       />
     );
@@ -454,7 +466,7 @@ export function VerificationFirstSignUp() {
         addressConfirmed={addressConfirmed}
         enrollment={enrollment}
         lastUsedMethodId={lastUsedMethodId}
-        callbackUrl={callbackUrl ?? JOIN_BEFORE_CREATE_PATH}
+        callbackUrl={landing}
         onFederatedMethodChosen={dialFederated}
       />
     );
@@ -494,7 +506,7 @@ export function VerificationFirstSignUp() {
       <RoutedToConnection
         decision={routing.decision}
         onContinue={dialFederated}
-        callbackUrl={callbackUrl ?? JOIN_BEFORE_CREATE_PATH}
+        callbackUrl={landing}
         loginHint={routedEmail.trim() || undefined}
         title="Create your LangWatch account"
         footer={<LogInLink callbackUrl={callbackUrl} label="Or log in instead" />}

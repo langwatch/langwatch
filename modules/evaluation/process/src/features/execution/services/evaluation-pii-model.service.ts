@@ -1,8 +1,11 @@
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
-import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import {
+  type EvaluatorApi,
+  PII_DETECTION_EVALUATOR,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 
 import {
-  PII_DETECTION_EVALUATOR,
   PII_EVALUATION_EMPTY_RESULT,
   piiEvaluationErrorOf,
   piiEvaluationResultOf,

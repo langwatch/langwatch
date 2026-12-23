@@ -5,10 +5,7 @@ import { motion } from "motion/react";
 import { type ComponentProps, type ReactNode, type RefObject, useEffect, useState } from "react";
 
 import { useLangyStore } from "../../../../../behavior/langy.store.ts";
-import {
-  type LangyResizablePlacement,
-  resolvePanelWidthBounds,
-} from "../../../../../model/langy-panel-resize.ts";
+import type { LangyResizablePlacement } from "../../../../../model/langy-panel-resize.ts";
 import {
   FLOATING_PEEK_NEAR_PX,
   SIDEBAR_PEEK_NEAR_PX,
@@ -145,10 +142,7 @@ export function LangyPanelFrame({
   const edge = placement.floatingDodgesDrawer ? "right" : "left";
   const sizing = floating ? "floating" : "sidebar";
   const resizable = isOpen && !peek.peeking && !isDrawerCompanion;
-  const bounds = resolvePanelWidthBounds({
-    placement: sizing,
-    viewportWidth: placement.viewportWidth,
-  });
+  const bounds = placement.widthBounds;
   const { resizing, widthPx, handleProps } = useLangyPanelDrag({
     resizable,
     sizing,

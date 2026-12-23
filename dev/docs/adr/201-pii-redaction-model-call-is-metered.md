@@ -8,8 +8,15 @@
 confirmed, there is no free monthly amount, no minimum per call (assumed, the owner may still set
 one), and the free list stays with no end date (decisions 12 to 14).
 
+**Amended 2026-12-09:** a row names the public id `langwatch/pii-redaction-1` and carries the
+characters as its input characters (decision 3). Rows written before keep `pii-redaction-model`
+and input characters 0, with the characters still in the metadata; no backfill.
+
 **Revised 2026-11-25:** a span of 8,001 to 32,000 characters is split across model calls by the
 caller (ADR-207) and stays one priced batch: decisions 2, 6 and 12 say how.
+
+**Revised 2026-12-07:** a split span has no upper length (ADR-207 v7), so spans over 32,000
+characters are answered and priced too.
 
 **Revised 2026-11-26:** usage is billed only from the moment the PII redaction price line was
 added to the Stripe subscription, never from the month's first day (decision 15).
@@ -30,6 +37,19 @@ before).
 currency, on the same meter at the same unit amount, and both Stripe modes map every price
 (decision 11, ADR-174 v24). A pending total older than Stripe's 24-hour identifier window is held
 for an operator instead of replayed, so a live replay never charges twice.
+
+**Revised 2026-12-09:** a connected contract's PII redaction usage counts the whole month: it is
+still reported only to a subscription carrying the line, but the day the line was added never
+narrows its month; the acceptance still does (decisions 12 and 15, ADR-174 decision 26).
+
+**Revised 2026-12-14:** [ADR-250](./250-prepaid-credits-are-spent-first.md) (prepaid credits)
+amends three parts of this record. For organisations with `release_strict_credits` on, decision 12:
+the meter reports the billable total minus the part prepaid credits paid, never below what it sent;
+and routing reads billing's payer as well as the flag and the level. For every organisation, flag
+on or off, decision 5: a priced fact is written up to three times, each write abandoned after
+500 ms, with waits of 100 and 200 ms between, before it is logged and the batch returned: recording
+never blocks beyond about 1.8 s. The free list (decisions 7 and 14) still comes first and never
+draws credits.
 
 > One line: every strict batch the PII redaction model answers is priced in data-privacy at a
 > published rate per character and recorded as a priced fact; gateway writes it to
@@ -66,8 +86,9 @@ for an operator instead of replayed, so a live replay never charges twice.
 3. **data-privacy records a priced fact; gateway writes the ledger row** (ADR-174 decision 13).
    data-privacy appends `lw.data_privacy.pii_redaction_spend_priced` on the organization's
    aggregate. Gateway's peer subscriber writes one confirmed `gateway_spend` row, request type
-   `pii_redaction`, model `pii-redaction-model`, no virtual key, input tokens zero, cost the
-   customer price, our estimated cost and the characters in the metadata. Gateway looks up the
+   `pii_redaction`, model `langwatch/pii-redaction-1`, no virtual key, input tokens zero, input
+   characters the characters priced, cost the customer price, our estimated cost and the
+   characters in the metadata. Gateway looks up the
    team itself, as for the judge.
 4. **The request id is derived from the record and the batch.** A hash of the project, the
    record's own key and the texts sent. A span's key is its trace and span ids; a log record's
@@ -132,11 +153,12 @@ for an operator instead of replayed, so a live replay never charges twice.
     lookup key). It quotes no price at all until a plan answers; a refresh that fails keeps the
     last answer. A rule saved at Strict meanwhile waits, reading the plan again, then asks.
 12. **No free monthly amount.** Every character the model is sent is priced from the first one
-    of the month, or of its price line when that was added later (decision 15); the meter reports
+    of the month, or of its price line when that was added later on a Cloud subscription (decision
+    15; a connected contract keeps the whole month); the meter reports
     that whole total, nothing taken off. The characters
     are counted as sent, after the in-process standard detection has masked what it finds (a
     phone number is counted as its marker), so the customer pays for the text the model read. The
-    length caps (8,000 characters for one call, 32,000 for a split span, ADR-207) are measured on
+    length cap (8,000 characters for one call, a longer span being split, ADR-207) is measured on
     that masked text too, and a split span is priced on its texts' characters once, as if sent in
     one call: the 200-character overlap between pieces is never billed.
 13. **No minimum per call.** A batch is priced at its characters times the rate and never raised
@@ -155,6 +177,11 @@ for an operator instead of replayed, so a live replay never charges twice.
     below what it already sent. Usage while no line existed on any subscription is never billed, and
     a line with no creation time is refused as a failed read. The rule, its replacement handling and
     its trade-offs are ADR-174 decision 26, shared by both usage meters.
+
+    **A connected contract keeps the whole month (revised 2026-12-09).** A self-hosted install on a
+    sales contract is still reported only to a subscription carrying the line (decision 10), but
+    the line's creation never narrows its month, as before the line date: its month starts at the
+    later of the month's start and the acceptance below.
 
     **Only an organization whose admin accepted the price is priced.** On Cloud, a Strict batch of
     an organization with the flag reaches the model when the organization is on the free list
@@ -210,8 +237,7 @@ A free list with no end date (decision 14) keeps the promise made to the organiz
 used the model before it was priced. The cost is our model spend with no revenue for as long as
 they stay; every free row keeps our cost in its metadata, so a margin report sees it.
 
-Spans over 32,000 characters go to Presidio and are priced for nobody (decision 2). Spans of
-8,001 to 32,000 characters, which fell back for free before ADR-207, are now answered and priced
+Spans over 8,000 characters, which fell back for free before ADR-207, are answered and priced
 at the same rate per character: the customer on Strict pays for the model on them.
 
 The model's routing reads the flag and the level, never the subscription. A Strict project of an
@@ -269,6 +295,6 @@ delta's identifier repeats.
 
 ## References
 
-- Related ADRs: [ADR-174](./174-instant-evals-judge-call-is-metered.md),
+- Related ADRs: [ADR-174](./174-instant-evals-judge-call-is-metered.md), [ADR-250](./250-prepaid-credits-are-spent-first.md),
   [ADR-190](./190-instant-evals-routed-judgement-is-priced-from-summed-call-cost.md).
 - Spec: `modules/data-privacy/specs/pii-redaction-billing.feature`.

@@ -8,6 +8,7 @@ import {
   CHART_FRAME_HEARTBEAT_INTERVAL_MS,
   CHART_FRAME_MAX_HEIGHT_PX,
   CHART_FRAME_MIN_HEIGHT_PX,
+  CHART_FRAME_STACKED_CLASS,
   CHART_QUERY_MAX_RETRIES,
 } from "./chart-frame-protocol.ts";
 import {
@@ -33,7 +34,7 @@ export function buildShimScript(): string {
   var resolveReady;
   var ready = new Promise(function (resolve) { resolveReady = resolve; });
 
-  function applyColors(context) {
+  function applyHostContext(context) {
     LW.theme = context.theme;
     if (typeof document === "undefined" || !document.documentElement) return;
     if (context.theme === "light" || context.theme === "dark") {
@@ -42,6 +43,12 @@ export function buildShimScript(): string {
     Object.keys(context.colors || {}).forEach(function (name) {
       document.documentElement.style.setProperty("--chakra-colors-" + name.split(".").join("-"), context.colors[name]);
     });
+  }
+
+  // Stacking only restyles the root: it never reaches the context feed useChartQuery re-runs on.
+  function applyStacked(stacked) {
+    if (typeof document === "undefined" || !document.documentElement) return;
+    document.documentElement.classList.toggle(${JSON.stringify(CHART_FRAME_STACKED_CLASS)}, stacked === true);
   }
 
   // Only the frame knows a query waits behind a retry timer or code not yet loaded.
@@ -382,10 +389,12 @@ export function buildShimScript(): string {
       if (failed) { delete pending[data.requestId]; failed.reject(data.error); }
     } else if (data.type === "lw:dashboard-context-change") {
       LW.dashboardContext = data.dashboardContext;
-      applyColors(data.dashboardContext);
+      applyHostContext(data.dashboardContext);
       dashboardContextCallbacks.forEach(function (callback) {
         try { callback(data.dashboardContext); } catch (callbackError) { LW.error(callbackError); }
       });
+    } else if (data.type === "lw:stacked-change") {
+      applyStacked(data.stacked);
     }
   }
 
@@ -419,7 +428,8 @@ export function buildShimScript(): string {
     port = event.ports[0];
     port.onmessage = onPortMessage;
     LW.dashboardContext = data.dashboardContext;
-    applyColors(data.dashboardContext);
+    applyHostContext(data.dashboardContext);
+    applyStacked(data.stacked);
     LW.params = data.params;
     LW.theme = data.dashboardContext.theme;
     // The widget source rides on init (the frame document carries none), where

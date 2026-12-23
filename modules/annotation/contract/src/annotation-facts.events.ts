@@ -10,6 +10,11 @@ export const ANNOTATION_DELETED_EVENT_TYPE = "lw.annotation.deleted" as const;
 export const ANNOTATION_SCORE_DEFINED_EVENT_TYPE = "lw.annotation.score_defined" as const;
 export const ANNOTATION_SCORE_RENAMED_EVENT_TYPE = "lw.annotation.score_renamed" as const;
 export const ANNOTATION_FACTS_EVENT_VERSION = "2026-10-08" as const;
+/** Annotation erased its rows of traces deleted forever; trace folds it (ADR-217). */
+export const ANNOTATION_TRACE_ROWS_ERASED_EVENT_TYPE = "lw.annotation.trace_rows_erased" as const;
+export const ANNOTATION_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE =
+  "lw.annotation.trace_rows_erase_failed" as const;
+export const ANNOTATION_TRACE_ERASURE_EVENT_VERSION = "2026-12-02" as const;
 
 const epochMillisSchema = z.number().int().nonnegative();
 

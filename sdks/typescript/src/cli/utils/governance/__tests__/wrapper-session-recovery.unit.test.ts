@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { handledErrorFrom } from "@/internal/api/errors";
+
 import { GovernanceCliError } from "../cli-api";
 import type { GovernanceConfig } from "../config";
 import {
@@ -37,6 +39,27 @@ describe("classifyIngestionSetupError", () => {
   it("keeps the both-paths-off policy error separate from an expiry", () => {
     const err = new GovernanceCliError(403, "tool_disabled", "disabled");
     expect(classifyIngestionSetupError(err)).toBe("tool_disabled");
+  });
+
+  /** @scenario "A 403 never offers a fresh login" */
+  it.each(["forbidden", "unauthorized"])(
+    "never reads a 403 as an expired session, even coded %s",
+    (code) => {
+      const err = new GovernanceCliError(403, code, "Forbidden");
+      expect(classifyIngestionSetupError(err)).toBe("other");
+    },
+  );
+
+  /** @scenario "A mint refused because the membership ended offers a fresh login" */
+  it("reads the mint's 403 membership_ended refusal as an ended login", () => {
+    const err = handledErrorFrom({
+      body: {
+        error: "membership_ended",
+        error_description: "Your access to this organization has ended.",
+      },
+      status: 403,
+    });
+    expect(classifyIngestionSetupError(err)).toBe("expired_session");
   });
 
   it("treats a plain network failure as neither", () => {

@@ -163,7 +163,8 @@ func TestControlPlaneMaterialiserEmitsTheBudgetContract(t *testing.T) {
 
 	for _, needle := range []string{
 		`principal_id`,
-		`providers_allowed: config.providersAllowed`,
+		`providers_allowed: routing.providersAllowed`,
+		`this.scopeRouting(vk, config.providersAllowed)`,
 		`routing_mode: routingModeToWire(vk.routingMode)`,
 	} {
 		if !strings.Contains(src, needle) {
@@ -264,10 +265,10 @@ func TestSpanAttributeContractForProviderAttribution(t *testing.T) {
 	}
 
 	debits := readControlPlaneSource(t,
-		"modules", "gateway", "process", "src", "eventing",
-		"gateway-debit.process.ts")
+		"modules", "gateway", "process", "src", "rules",
+		"gateway-debit.rules.ts")
 	if !regexp.MustCompile(commandField + `:\s*\w+\.` + commandField).MatchString(debits) {
-		t.Error("gateway-debit.process.ts no longer carries model_provider_id into the debit payload, so provider-filtered budgets stop accruing")
+		t.Error("gateway-debit.rules.ts no longer carries model_provider_id into the debit payload, so provider-filtered budgets stop accruing")
 	}
 }
 

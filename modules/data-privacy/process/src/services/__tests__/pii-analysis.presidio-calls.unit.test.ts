@@ -59,7 +59,7 @@ describe("given redaction batches the PII model did not clear", () => {
   describe("when one value is longer than one analysis pass", () => {
     /** @scenario "A value longer than one analysis pass is scanned in several" */
     it("analyses every part and joins the value back", async () => {
-      const service = setup();
+      const service = setup({ splitFlag: false });
       service.presidio.answerWith({
         kind: "detected",
         results: [
@@ -82,7 +82,7 @@ describe("given redaction batches the PII model did not clear", () => {
   describe("when one holds more characters than a Presidio request carries", () => {
     /** @scenario "A large batch reaches Presidio in requests of bounded size" */
     it("sends it in bounded requests and returns every text's result in order", async () => {
-      const service = setup();
+      const service = setup({ splitFlag: false });
       const answer = (anonymized: string) => ({
         status: "processed" as const,
         raw_response: { anonymized },

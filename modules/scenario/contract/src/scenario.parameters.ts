@@ -3,7 +3,11 @@ import { z } from "zod";
 
 export const MAX_SCENARIO_PARAMETER_DEFINITIONS = 20;
 export const MAX_RUN_PARAMETER_KEYS = 50;
-export const MAX_RUN_PARAMETER_BYTES = 16_384;
+/**
+ * All of a run's values together, serialized. 64 KiB, the same cap as a connector block's state,
+ * so a run's values fit what its setup may return for them.
+ */
+export const MAX_RUN_PARAMETER_BYTES = 65_536;
 export const MAX_PARAMETER_VALUE_LENGTH = 4096;
 export const MAX_PARAMETER_NAME_LENGTH = 64;
 export const MAX_PARAMETER_DESCRIPTION_LENGTH = 500;
@@ -26,12 +30,89 @@ const parameterNameMessage =
   "Parameter names start with a letter or underscore and may contain only letters, digits and underscores";
 const reservedNameMessage = `Parameter names cannot be ${[...reservedParameterNames].join(", ")}`;
 
-const parameterValueSchema = z.union([
+const scalarParameterValueSchema = z.union([
   z.string().max(MAX_PARAMETER_VALUE_LENGTH),
   z.number(),
   z.boolean(),
 ]);
+/** A string, number or boolean: what an option list holds. */
+export type ScalarParameterValue = z.infer<typeof scalarParameterValueSchema>;
+
+// A value is a scalar or any JSON object or list (decision 2026-12-10):
+// LangWatch passes it on as it is; only the agent gives it meaning.
+
+/** A JSON value inside an object or list parameter value. */
+export type JsonParameterField =
+  | string
+  | number
+  | boolean
+  | null
+  | JsonParameterList
+  | { [key: string]: JsonParameterField };
+/**
+ * A JSON list. An interface, not `JsonParameterField[]`: TypeScript maps an array type's element
+ * eagerly, so react-hook-form's deep types recursed on one without end (TS2589).
+ */
+export interface JsonParameterList extends Array<JsonParameterField> {}
+/** An object or list parameter value: any JSON the agent reads. */
+export type JsonParameterValue = { [key: string]: JsonParameterField } | JsonParameterList;
+
+const jsonFieldSchema: z.ZodType<JsonParameterField> = z.json();
+const jsonParameterValueSchema = z.union([
+  z.record(z.string(), jsonFieldSchema),
+  z.array(jsonFieldSchema),
+]);
+
+/** How deep objects and lists may nest in one parameter value, the value itself counted as one. */
+export const MAX_PARAMETER_VALUE_DEPTH = 32;
+const depthMessage = `A parameter value nests at most ${MAX_PARAMETER_VALUE_DEPTH} levels of objects and lists`;
+
+/**
+ * Whether a value nests past the limit or names a field after a reserved name, measured over a
+ * stack so no depth can overflow it.
+ */
+function findValueFault(value: unknown): string | undefined {
+  const pending: { node: unknown; depth: number }[] = [{ node: value, depth: 1 }];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const { node, depth } = next;
+    if (typeof node !== "object" || node === null) continue;
+    if (depth > MAX_PARAMETER_VALUE_DEPTH) return depthMessage;
+    for (const [key, child] of Object.entries(node)) {
+      if (!Array.isArray(node) && reservedParameterNames.has(key)) {
+        return `A field inside a parameter value cannot be named ${key}`;
+      }
+      pending.push({ node: child, depth: depth + 1 });
+    }
+  }
+  return undefined;
+}
+
+const parameterValueUnionSchema = z.union([scalarParameterValueSchema, jsonParameterValueSchema]);
+// The walk refuses first, so z.json() never recurses past the depth limit.
+const parameterValueSchema = z.preprocess<
+  unknown,
+  typeof parameterValueUnionSchema,
+  z.input<typeof parameterValueUnionSchema>
+>((value, context) => {
+  const fault = findValueFault(value);
+  if (fault !== undefined) context.addIssue({ code: "custom", message: fault });
+  return value;
+}, parameterValueUnionSchema);
+export interface ScenarioParameterValueSchema extends Named<typeof parameterValueSchema> {}
+/** One run parameter value, for a peer that carries run values under its own record. */
+export const scenarioParameterValueSchema: ScenarioParameterValueSchema = parameterValueSchema;
+/** A scalar, or any JSON object or list. */
 export type ScenarioParameterValue = z.infer<typeof parameterValueSchema>;
+
+/** Whether a value is a JSON object or list rather than a scalar. */
+export function isJsonParameterValue(value: ScenarioParameterValue): value is JsonParameterValue {
+  return typeof value === "object";
+}
+
+/** A value as one line of text: a scalar as itself, an object or list as its JSON. */
+export function parameterValueText(value: ScenarioParameterValue): string {
+  return isJsonParameterValue(value) ? JSON.stringify(value) : String(value);
+}
 
 /** What a secret parameter with a default value is refused with. */
 export const SECRET_PARAMETER_DEFAULT_MESSAGE = "A secret parameter cannot carry a default value";
@@ -63,7 +144,7 @@ const scenarioParameterDefinitionSchemaDefinition = z
      * value outside the list is refused before anything is scheduled.
      */
     options: z
-      .array(parameterValueSchema)
+      .array(scalarParameterValueSchema)
       .max(MAX_PARAMETER_OPTIONS, `A parameter can list at most ${MAX_PARAMETER_OPTIONS} options`)
       .optional(),
     /**
@@ -122,6 +203,11 @@ export interface ScenarioParameterDefinitionsSchema extends Named<
 export const scenarioParameterDefinitionsSchema: ScenarioParameterDefinitionsSchema =
   scenarioParameterDefinitionsSchemaDefinition;
 
+/** The UTF-8 size of a run's values as they are sent on: what `MAX_RUN_PARAMETER_BYTES` caps. */
+export function runParameterBytes(values: Readonly<Record<string, unknown>>): number {
+  return new TextEncoder().encode(JSON.stringify(values)).length;
+}
+
 const runParameterKeySchema = z.string().refine((name) => !reservedParameterNames.has(name), {
   message: reservedNameMessage,
 });
@@ -145,7 +231,7 @@ const runParameterValuesObjectSchema = z
         message: `A run can supply at most ${MAX_RUN_PARAMETER_KEYS} parameter values`,
       });
     }
-    if (new TextEncoder().encode(JSON.stringify(values)).length > MAX_RUN_PARAMETER_BYTES) {
+    if (runParameterBytes(values) > MAX_RUN_PARAMETER_BYTES) {
       context.addIssue({
         code: "custom",
         message: `Parameter values are limited to ${MAX_RUN_PARAMETER_BYTES} bytes in total`,
@@ -190,7 +276,10 @@ export function parseRunParametersJson(raw: string): RunParameterValues {
   for (const [name, value] of Object.entries(parsed)) {
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
       values[name] = value;
+      continue;
     }
+    const parsedValue = parameterValueSchema.safeParse(value);
+    if (parsedValue.success) values[name] = parsedValue.data;
   }
   return values;
 }
@@ -230,7 +319,10 @@ export function withoutParameterNames({
   return Object.fromEntries(Object.entries(values).filter(([name]) => !names.has(name)));
 }
 
-/** Resolves declared defaults, overridden by caller-provided values. */
+/**
+ * Resolves declared defaults, overridden by caller-provided values, in declaration order: the
+ * first declaration of a name places it, so values reach the agent in the order declared.
+ */
 export function mergeRunParameters({
   definitions,
   values,
@@ -247,7 +339,14 @@ export function mergeRunParameters({
   for (const [name, value] of Object.entries(values ?? {})) {
     if (isUsableParameterName(name)) resolved.set(name, value);
   }
-  return Object.fromEntries(resolved);
+  const declaredAt = new Map<string, number>();
+  for (const [position, { name }] of definitions.entries()) {
+    if (!declaredAt.has(name)) declaredAt.set(name, position);
+  }
+  const placeOf = (name: string) => declaredAt.get(name) ?? Number.POSITIVE_INFINITY;
+  return Object.fromEntries(
+    [...resolved].toSorted(([left], [right]) => placeOf(left) - placeOf(right)),
+  );
 }
 
 /** Lists supplied names that no scenario in a run declares. */

@@ -68,7 +68,7 @@ export class PostgresGatewayRepositories {
     const audit = PrismaGatewayAuditRepository.create(prisma);
 
     return {
-      virtualKeys: PrismaGatewayVirtualKeyRepository.create(prisma),
+      virtualKeys: PrismaGatewayVirtualKeyRepository.create(prisma, encryption),
       transactions: PrismaGatewayTransactionRepository.create({ database: prisma }),
       keyBudgets: PrismaGatewayKeyBudgetRepository.create({ database: prisma }),
       changeEvents,

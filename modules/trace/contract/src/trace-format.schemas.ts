@@ -887,6 +887,17 @@ export type ElasticSearchTrace = Omit<Trace, "metadata" | "timestamps" | "events
   retention_holdouts?: string[] | null;
 };
 
+/** A trace's `langwatch.origin` as a REST body names it: a lowercase name such as `application`. */
+const collectorTraceOriginSchemaDefinition = z
+  .string()
+  .max(64)
+  .regex(/^[a-z][a-z0-9_]*$/, "origin must be a lowercase name, such as application");
+export interface CollectorTraceOriginSchema extends Named<
+  typeof collectorTraceOriginSchemaDefinition
+> {}
+export const collectorTraceOriginSchema: CollectorTraceOriginSchema =
+  collectorTraceOriginSchemaDefinition;
+
 const collectorRESTParamsSchemaDefinition = z.object({
   trace_id: z.union([z.string(), z.undefined()]).optional().nullable(),
   spans: z.array(langWatchSpanSchema),
@@ -905,6 +916,7 @@ const collectorRESTParamsSchemaDefinition = z.object({
     .and(customMetadataSchema)
     .optional(),
   expected_output: z.string().optional().nullable(),
+  origin: collectorTraceOriginSchema.optional().nullable(),
   evaluations: z.array(rESTEvaluationSchema).optional(),
 });
 export interface CollectorRESTParamsSchema extends Named<

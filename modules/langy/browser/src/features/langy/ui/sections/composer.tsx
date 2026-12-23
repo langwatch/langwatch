@@ -570,15 +570,15 @@ function composerKeyHandler({
     }
     if (event.key !== "Enter" || event.shiftKey) return;
     event.preventDefault();
-    // No queue: Enter is a no-op mid-turn (canSend is false while a turn is in
-    // flight), so nothing is sent until the turn finishes.
+    // Mid-turn the panel queues the message to go next (held for Send now while a stop
+    // settles); /feedback is ignored. See sendRouteOf.
     if (canSend) onSend(input);
   };
 }
 
 /**
- * What the empty field says, in the state the composer is actually in — never a promise to
- * send (there's no queue), and pointed at the open card rather than blaming Langy for the wait.
+ * What the empty field says, in the state the composer is actually in: mid-turn it says the
+ * message goes next, and it points at the open card rather than blaming Langy for the wait.
  * A card holds a turn, so a pending entry with no turn in flight is a leftover: read idle.
  */
 export function composerPlaceholder({

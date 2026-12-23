@@ -35,7 +35,9 @@ export function fakeRunnerDeps(overrides: Partial<TopicClusteringRunnerDeps> = {
         model: "text-embedding-3-small",
         modelProvider: { enabled: true },
       }),
-      prepareLitellmParams: vi.fn().mockResolvedValue({ model: "gpt-5-mini" }),
+      prepareModelCall: vi
+        .fn()
+        .mockResolvedValue({ parameters: { model: "gpt-5-mini" }, headers: {} }),
     },
     evaluations: {
       requestTopicClustering: vi.fn().mockResolvedValue({
@@ -54,6 +56,7 @@ export function fakeRunnerDeps(overrides: Partial<TopicClusteringRunnerDeps> = {
       findProjectsWithTopicsPage: vi.fn().mockResolvedValue([]),
       findEligibleProjectsPage: vi.fn().mockResolvedValue([]),
       findOwnedTopicModelProjectIds: vi.fn().mockResolvedValue([]),
+      findMaxDailyClusteringSpend: vi.fn().mockResolvedValue(0),
     },
     migration: {
       seedProjectTopicModel: vi.fn().mockResolvedValue("skipped" as const),

@@ -9,10 +9,10 @@ import type { DatasetColumns, DatasetRecordEntry } from "@langwatch/dataset-cont
 import { Drawer } from "@langwatch/design-system/drawer";
 import { Box, Button, VStack } from "@langwatch/design-system/primitives";
 import { toaster } from "@langwatch/design-system/toaster";
+import { useFloatingLangyAtOpen } from "@langwatch/langy-client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type SubmitHandler, useForm } from "react-hook-form";
 
-import { useLangyStore } from "../../../behavior/langy/langy.store.ts";
 import { useDatasets } from "../../../behavior/reads/use-project-reads.ts";
 import { useTracesWithSpans } from "../../../behavior/reads/use-trace-mapping-reads.ts";
 import { useLocalStorageSelectedDataSetId } from "../../../behavior/use-local-storage-selected-dataset-id.ts";
@@ -40,6 +40,8 @@ interface AddDatasetRecordDrawerProps {
    * The traces a bulk selection is adding.
    */
   selectedTraceIds?: string[] | string;
+  /** The dataset to start on, such as one the reader just created for these traces. */
+  datasetId?: string;
 }
 
 /** The traces a bulk selection or a single trace is adding, blanks dropped. */
@@ -141,7 +143,7 @@ export function AddDatasetRecordDrawer(props: AddDatasetRecordDrawerProps) {
     setValue,
   } = useForm<FormValues>({
     defaultValues: {
-      datasetId: localStorageDatasetId,
+      datasetId: props.datasetId || localStorageDatasetId,
     },
   });
 
@@ -182,8 +184,7 @@ export function AddDatasetRecordDrawer(props: AddDatasetRecordDrawerProps) {
       onClose: goBack,
     });
 
-  const floatingLangyOpen = useLangyStore((s) => s.isOpen && s.panelMode === "floating");
-  const [waitForFloatingLangy] = useState(() => floatingLangyOpen);
+  const waitForFloatingLangy = useFloatingLangyAtOpen();
 
   const handleOnClose = () => {
     goBack();

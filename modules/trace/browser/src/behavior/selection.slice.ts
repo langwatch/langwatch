@@ -1,3 +1,4 @@
+import { addressesATrace } from "@langwatch/trace-contract";
 import type { StateCreator } from "zustand";
 
 import type { ExplorerStore } from "./explorer.store.ts";
@@ -37,12 +38,6 @@ export interface SelectionSlice {
   /** Record the view the selection now belongs to. */
   setSelectionViewKey: (key: string) => void;
 }
-
-/**
- * An id made of nothing addresses no trace, and every bulk action downstream
- * would carry it to the server as if it did.
- */
-const addressesATrace = (traceId: string): boolean => traceId.trim().length > 0;
 
 /**
  * The selection with `traceIds` added or removed. Leaving all-matching mode

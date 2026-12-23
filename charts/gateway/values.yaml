@@ -111,6 +111,16 @@ secrets:
   internalSecretPreviousKey: ""
   jwtSecretPreviousKey: ""
 
+# Sealed control plane answers: the X25519 private key the gateway opens the
+# config and Codex refresh answers with. Kept in its own Secret, never the one
+# holding LW_GATEWAY_INTERNAL_SECRET. Empty existingSecretName holds no key and
+# reads plain answers. The app gets only the public key.
+configSealing:
+  existingSecretName: ""
+  privateKeyKey: LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY
+  # Set only while the key rotates.
+  previousPrivateKeyKey: ""
+
 cache:
   lruSize: 50000
   refreshInterval: 60s

@@ -385,10 +385,18 @@ Feature: Credential Validation
     And I am not told the provider could not be reached
 
   @unit
-  Scenario: A private base URL refused by the outbound policy names the setting that allows it
-    Given the instance blocks local calls and a base URL that resolves to a private address
-    When validation runs
-    Then I am told an administrator can allow the host with ALLOWED_PROXY_HOSTS
+  Scenario: A refused base URL reads the same whatever the policy's reason
+    Given the instance blocks local calls
+    When validation runs for a base URL on a cloud provider domain, one resolving to a private address and one that does not resolve
+    Then each is refused with no reason attached
+    And each is told the same thing, naming ALLOWED_PROXY_HOSTS for a self-hosted administrator
+
+  @unit
+  Scenario: A base URL that is not an http or https address says so
+    Given a base URL that does not parse or is not http or https
+    When validation runs or the provider is saved
+    Then the answer says to use a full http or https address
+    And it does not blame the outbound policy, since the address is what was written
 
   @integration
   Scenario: A base URL refused by the outbound policy offers no Save anyway
@@ -579,6 +587,21 @@ Feature: Credential Validation
     Then one generation of a single token is sent through the same path the product uses
     And it runs the cheapest chat model the provider lists
     And it runs against the credential on the row I asked about, not another row of the same provider
+
+  # A music or image model answers a one-token generation with no text, which
+  # would read as a refusal of a credential that works.
+  @unit
+  Scenario: The connection test never pings a model that answers in audio or images
+    Given I have a configured chat provider whose cheapest chat model answers in audio
+    When I test the connection
+    Then the generation runs on the cheapest model that answers in text
+
+  @unit
+  Scenario: A model the provider retired does not fail the connection test
+    Given I have a configured chat provider that answers its cheapest chat model is not found
+    When I test the connection
+    Then the next cheapest chat model is pinged
+    And I am told the connection works when that one answers
 
   @unit
   Scenario: An account with no credit left is reported as out of credit

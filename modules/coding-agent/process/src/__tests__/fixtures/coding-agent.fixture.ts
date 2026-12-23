@@ -54,6 +54,10 @@ import {
   SessionMetricSeriesRepository,
   type SessionMetricTotal,
 } from "../../repositories/session-metric-series.repository.ts";
+import {
+  byLastActivityDesc,
+  isSessionActiveWithin,
+} from "../../rules/coding-agent-session-activity.rules.ts";
 
 export const TEST_NOW_MS = CODING_AGENT_TEST_NOW_MS;
 
@@ -308,6 +312,7 @@ export function sessionEventRecord(
     repositoryName: "",
     branch: "",
     ...NO_ACCOUNT_COLUMNS,
+    attributes: {},
     ...overrides,
   });
 }
@@ -344,12 +349,6 @@ export class TestSessions extends CodingAgentSessionRepository {
   recentInputs: {
     tenantId: string;
     userId?: string;
-    fromMs: number;
-    toMs: number;
-    limit: number;
-  }[] = [];
-  fencedInputs: {
-    authorization: Authorization;
     fromMs: number;
     toMs: number;
     limit: number;
@@ -442,7 +441,6 @@ export class TestSessions extends CodingAgentSessionRepository {
     toMs: number;
     limit: number;
   }): Promise<CodingAgentSession[]> {
-    this.fencedInputs.push(input);
     const fence = fenceFor({ authorization: input.authorization, reads: "traces" });
     const rowsOf = (tenantId: string) => this.recentRowsByTenant.get(tenantId) ?? this.rows;
     const own = fence.own.flatMap((tenantId) =>
@@ -457,7 +455,10 @@ export class TestSessions extends CodingAgentSessionRepository {
       ),
     );
     return [...own, ...shared]
-      .filter((row) => row.startedAtMs >= input.fromMs && row.startedAtMs <= input.toMs)
+      .filter((row) =>
+        isSessionActiveWithin({ row, window: { fromMs: input.fromMs, toMs: input.toMs } }),
+      )
+      .toSorted(byLastActivityDesc)
       .slice(0, input.limit);
   }
 
@@ -480,6 +481,12 @@ export class TestSessions extends CodingAgentSessionRepository {
   }): Promise<CodingAgentSessionBranchRecord[]> {
     this.bySessionIdInputs.push(input);
     return this.bySessionIdRows;
+  }
+
+  async deleteSession(input: { tenantId: string; sessionId: string }): Promise<void> {
+    this.rows = this.rows.filter(
+      (row) => row.tenantId !== input.tenantId || row.sessionId !== input.sessionId,
+    );
   }
 
   async countUsage(): Promise<{ sessions: number }> {
@@ -510,6 +517,12 @@ export class TestTraceSessions extends CodingAgentTraceSessionRepository {
   inputs: { tenantId: string; traceId: string }[] = [];
 
   async ensure(): Promise<void> {}
+
+  async eraseTraces(): Promise<void> {}
+
+  async sessionIdsOfTraces(): Promise<string[]> {
+    return this.mapping ? [this.mapping.sessionId] : [];
+  }
 
   async findByTraceId(input: {
     tenantId: string;

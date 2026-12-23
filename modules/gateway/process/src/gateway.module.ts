@@ -21,6 +21,7 @@ import { gatewayPiiRedactionSpendEventing } from "./eventing/gateway-pii-redacti
 import { gatewayPulledUsageLedgerEventing } from "./eventing/gateway-pulled-usage-ledger.pipeline.ts";
 import { gatewayRealtimeSessionEventing } from "./eventing/gateway-realtime-session.pipeline.ts";
 import { gatewaySpendEventing } from "./eventing/gateway-spend.pipeline.ts";
+import { gatewayTraceErasureEventing } from "./eventing/gateway-trace-erasure.pipeline.ts";
 import {
   GatewayBudgetChangeDedupeService,
   type BudgetChangeEventDedupeService,
@@ -71,6 +72,7 @@ export const gatewayProcessModule: PublishedProcessModule<
   .withEventing(gatewayInstantEvalJudgeSpendEventing)
   .withEventing(gatewayPiiRedactionSpendEventing)
   .withEventing(gatewayConnectManagedKeyEventing)
+  .withEventing(gatewayTraceErasureEventing)
   .withTasks(({ repositories }) => [
     TraceDestinationReportTask.create({ repository: () => repositories.traceDestinationReport }),
   ])

@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { createLogger } from "@langwatch/observability";
 import { nowEpochMs } from "@langwatch/time";
 import { SpanKind } from "@opentelemetry/api";
@@ -46,9 +48,13 @@ import {
   ValidationError,
 } from "./services/errorHandling.ts";
 import {
+  COMMAND_HANDOFF_PROCESS_NAME,
+  HANDOFF_COMMAND_INTENT,
+} from "./services/handoff/commandHandoff.ts";
+import {
   HANDOFF_PROCESS_NAME,
   handoffLaneKindSchema,
-  handoffPayloadSchema,
+  handoffPipelineSchema,
 } from "./services/handoff/failedHandoff.ts";
 import { JOB_ROUTING_FIELD, type JobTenants, readJobRouting } from "./services/queues/jobLane.ts";
 import type { JobRegistryEntry } from "./services/queues/queueManager.ts";
@@ -139,6 +145,9 @@ type CommandsToProcessors<Commands extends RegisteredCommand> = {
  * Central event sourcing infrastructure: event store, global queue, projection registry.
  * Supports lazy initialization, graceful degradation, and dependency injection.
  */
+/** How long a refold's jobs may stand still before the wait for them fails. */
+const REFOLD_STANDSTILL_TIMEOUT_MS = 60_000;
+
 export class EventSourcing {
   private readonly tracer = getLangWatchTracer("langwatch.event-sourcing.runtime");
   private readonly pipelines = new Map<string, RegisteredCommandSenders>();
@@ -185,6 +194,11 @@ export class EventSourcing {
   >();
   /** The process managers this producer registered and will not run. */
   private readonly _unrunProcessManagers = new Set<string>();
+  /** Each registered pipeline's refold of its own aggregates' fold rows, by pipeline name. */
+  private readonly refolds = new Map<
+    string,
+    (input: { tenantId: string; aggregateIds: readonly string[] }) => Promise<void>
+  >();
 
   constructor(options: EventSourcingOptions = {}) {
     this._enabled = options.enabled ?? true;
@@ -293,6 +307,11 @@ export class EventSourcing {
   /** The one-event read this process composed beside its store; absent where it composed none. */
   get eventReadSeat(): EventReadSeat | undefined {
     return this._eventReadSeat;
+  }
+
+  /** Holds live folds back while a replay rebuilds their aggregate; absent where not composed. */
+  get replayMarkerChecker(): ReplayMarkerChecker | undefined {
+    return this._replayMarkerChecker;
   }
 
   get globalQueue(): EventSourcedQueueProcessor<Record<string, unknown>> | undefined {
@@ -621,6 +640,7 @@ export class EventSourcing {
       pipelineName: definition.metadata.name,
       redeliver: (message) => pipeline.service.redeliverHandoff({ message }),
     });
+    this.refolds.set(definition.metadata.name, (input) => pipeline.service.refoldAggregates(input));
 
     // Get command dispatchers
     const commandProcessors = pipeline.service.getCommandQueues();
@@ -635,8 +655,8 @@ export class EventSourcing {
   }
 
   /**
-   * Routes each recorded hand-off row to its pipeline's re-drive. One outbox
-   * worker serves every pipeline, hosted when the first one registers.
+   * Routes each recorded hand-off row to its pipeline's re-drive. One outbox worker
+   * per hand-off outbox serves every pipeline, hosted when the first one registers.
    */
   private hostHandoffRedrive({
     pipelineName,
@@ -649,7 +669,7 @@ export class EventSourcing {
     this.handoffRedrives.set(pipelineName, redeliver);
     if (this.handoffRedrives.size > 1) return;
     const route: IntentHandler = async ({ message }) => {
-      const { pipeline } = handoffPayloadSchema.parse(message.payload);
+      const { pipeline } = handoffPipelineSchema.parse(message.payload);
       const redrive = this.handoffRedrives.get(pipeline);
       if (!redrive) {
         throw new DispatchError({
@@ -662,6 +682,40 @@ export class EventSourcing {
     this.processRuntime.hostOutbox({
       processName: HANDOFF_PROCESS_NAME,
       handlers: Object.fromEntries(handoffLaneKindSchema.options.map((kind) => [kind, route])),
+    });
+    this.processRuntime.hostOutbox({
+      processName: COMMAND_HANDOFF_PROCESS_NAME,
+      handlers: { [HANDOFF_COMMAND_INTENT]: route },
+    });
+  }
+
+  /**
+   * Refolds a pipeline's own aggregates on its fold lanes after an erasure took some of their
+   * events (ADR-217 §12), and returns once every refold job ran: each runs in its aggregate's
+   * group, ahead of other groups' backlog. A pipeline not registered here refuses by name.
+   */
+  async refoldAggregates({
+    pipeline,
+    tenantId,
+    aggregateIds,
+  }: {
+    pipeline: string;
+    tenantId: string;
+    aggregateIds: readonly string[];
+  }): Promise<void> {
+    const refold = this.refolds.get(pipeline);
+    if (!refold) {
+      throw new ConfigurationError(
+        "EventSourcing.refoldAggregates",
+        `Pipeline "${pipeline}" is not registered in this process, so it cannot refold.`,
+        { pipeline },
+      );
+    }
+    if (aggregateIds.length === 0) return;
+    await this.runListedWork({
+      name: `refold:${pipeline}:${randomUUID()}`,
+      timeoutMs: REFOLD_STANDSTILL_TIMEOUT_MS,
+      work: () => refold({ tenantId, aggregateIds }),
     });
   }
 

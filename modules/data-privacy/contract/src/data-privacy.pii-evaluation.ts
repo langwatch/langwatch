@@ -4,8 +4,9 @@
  */
 
 /**
- * The longest text the PII model takes from any caller. A longer evaluator, guardrail or API text
- * is refused with `PiiTextTooLongError`; trace processing redacts this much and truncates the rest.
+ * The longest text the PII model takes, in UTF-16 code units (`text.length`), as it is cut and
+ * billed: most emoji count as two. A longer evaluator, guardrail or API text is refused with
+ * `PiiTextTooLongError`; trace processing redacts this much and truncates the rest.
  */
 export const PII_MODEL_MAX_TEXT_CHARACTERS = 1_000_000;
 
@@ -26,7 +27,10 @@ export type PiiEvaluationOnModelInput = Readonly<{
   signal?: AbortSignal | undefined;
 }>;
 
-/** One finding the model reported, as Presidio's analyzer reports it. */
+/**
+ * One finding the model reported, as Presidio's analyzer reports it, in code points of the text.
+ * Where its position cannot be trusted it covers the whole piece of the text it was found in.
+ */
 export type PiiModelFinding = Readonly<{
   entity_type: string;
   score: number;
@@ -68,5 +72,10 @@ export type PiiEvaluationOnModel =
       findings: readonly PiiModelFinding[];
       /** The text with each finding masked, when the model sent one. */
       anonymized: string | undefined;
+      /**
+       * What the PII model meter billed for this check: 0 on the free list and self-hosted,
+       * absent when its priced fact could not be recorded.
+       */
+      priceUsd?: number | undefined;
     }>
   | Readonly<{ kind: "failed"; reason: PiiEvaluationFailure }>;

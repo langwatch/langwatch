@@ -1,3 +1,6 @@
+import type { Named } from "@langwatch/module";
+import { z } from "zod";
+
 /**
  * First-touch acquisition attribution field names. The canonical list — the
  * browser half's capture/read behaviour and this contract's sign-up schema
@@ -65,4 +68,54 @@ export function toAttributionProperties(
   }
 
   return properties;
+}
+
+/** A PostHog distinct id as posthog-js mints it (a UUID); anything else is not a visitor id. */
+export const POSTHOG_DISTINCT_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Present on a link that carries the whole first touch: the page's referrer is not one. */
+export const FIRST_TOUCH_LINK_MARKER = "lw_ft";
+
+/** An http(s) address with a host: the only kind of referrer a first touch names. */
+const WEB_ADDRESS = /^https?:\/\/[^\s/?#]+[^\s]*$/i;
+
+const firstTouchValue = z.string().trim().min(1).max(512);
+
+const firstTouchSchemaDefinition = z.object({
+  leadSource: firstTouchValue.optional(),
+  utmSource: firstTouchValue.optional(),
+  utmMedium: firstTouchValue.optional(),
+  utmCampaign: firstTouchValue.optional(),
+  utmTerm: firstTouchValue.optional(),
+  utmContent: firstTouchValue.optional(),
+  referrer: firstTouchValue.regex(WEB_ADDRESS).optional(),
+  websiteDistinctId: z.string().regex(POSTHOG_DISTINCT_ID).optional(),
+});
+/** The first touch a sign-up request hands the server to carry on its confirmation link. */
+export interface FirstTouchSchema extends Named<typeof firstTouchSchemaDefinition> {}
+export const firstTouchSchema: FirstTouchSchema = firstTouchSchemaDefinition;
+export type FirstTouch = z.infer<typeof firstTouchSchema>;
+
+const FIELD_TO_URL_PARAM = Object.fromEntries(
+  Object.entries(URL_PARAM_TO_FIELD).map(([param, field]) => [field, param]),
+) as Record<AttributionField, string>;
+
+/**
+ * The query params a confirmation link carries, so the tab it opens on any device records the
+ * first touch the sign-up began with. Ends with the marker even for an empty first touch, so the
+ * mail client that opened the link is never taken for the referrer.
+ */
+export function firstTouchLinkParams({
+  firstTouch,
+}: {
+  firstTouch: FirstTouch | undefined;
+}): readonly (readonly [string, string])[] {
+  const params: (readonly [string, string])[] = [];
+  for (const field of ATTRIBUTION_FIELDS) {
+    const value = firstTouch?.[field];
+    if (value) params.push([FIELD_TO_URL_PARAM[field], value]);
+  }
+  params.push([FIRST_TOUCH_LINK_MARKER, "1"]);
+  return params;
 }

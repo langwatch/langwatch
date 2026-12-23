@@ -6,7 +6,14 @@
 import type { FirstTouchAttribution } from "@langwatch/onboarding-client";
 import { toAttributionProperties } from "@langwatch/onboarding-contract";
 
-import { type AttributionField, readAttribution, readUrlAttribution } from "./attribution.ts";
+import {
+  type AttributionField,
+  carryFirstTouch,
+  readAttribution,
+  readFirstTouch,
+  readUrlAttribution,
+  rememberLeadSource,
+} from "./attribution.ts";
 import { useAttributionCapture } from "./use-attribution-capture.ts";
 
 /** The fields that name a campaign; the site's referrer and visitor id are not one. */
@@ -21,7 +28,7 @@ const CAMPAIGN_FIELDS: readonly AttributionField[] = [
 
 /**
  * Attribution from one source as a whole, so two campaigns are never mixed:
- * the campaign params of the current URL when it has any, otherwise the stored
+ * the campaign params of the current URL when it has any, otherwise the held
  * first-touch fields. The site's referrer and visitor id on the URL apply either way.
  */
 function attributionEventProperties(): Readonly<Record<string, string>> {
@@ -36,4 +43,7 @@ function attributionEventProperties(): Readonly<Record<string, string>> {
 export const onboardingFirstTouchAttribution: FirstTouchAttribution = {
   useCapture: useAttributionCapture,
   eventProperties: attributionEventProperties,
+  firstTouch: readFirstTouch,
+  carry: carryFirstTouch,
+  rememberLeadSource,
 };

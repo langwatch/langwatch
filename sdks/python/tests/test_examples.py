@@ -171,10 +171,10 @@ async def test_example(example_file: str):
             "langchain_rag_bot_vertex_ai.py is broken due to a bug in current langchain version of global state mutation when running together with other langchain"
         )
     if example_file == "azure_openai_stream_bot.py" and not os.getenv(
-        "AZURE_OPENAI_DEPLOYMENT"
+        "AZURE_OPENAI_DEPLOYMENT_NAME"
     ):
         pytest.skip(
-            "azure_openai_stream_bot.py needs AZURE_OPENAI_DEPLOYMENT, the name of"
+            "azure_openai_stream_bot.py needs AZURE_OPENAI_DEPLOYMENT_NAME, the name of"
             " a chat deployment on the AZURE_OPENAI_ENDPOINT resource"
         )
     if example_file == "litellm_bot.py":

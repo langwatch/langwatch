@@ -12,10 +12,15 @@ import { InProcessTenantStatementLimiter } from "@langwatch/limiter";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { clickHouseClientDouble } from "@langwatch/test-harness/client-doubles/clickhouse";
 import { addDays, differenceInCalendarDays, nowInstant, Temporal } from "@langwatch/time";
-import { describe, expect, it, vi } from "vitest";
+import {
+  traceRemovalReadsOverMemory,
+  type TraceRemovalReadsOverMemory,
+} from "@langwatch/trace-process/testing";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AnalyticsService } from "../../services/analytics.service.ts";
 import { NullAnalyticsEvaluationRepository } from "../analytics-persistence.repository.ts";
+import { AnalyticsTraceRemovalHoldRepository } from "../analytics-trace-removal-hold.repository.ts";
 import {
   AnalyticsRepository,
   type AnalyticsTableReadScope,
@@ -28,6 +33,7 @@ import {
 import { ClickHouseAnalyticsEvaluationRepository } from "../clickhouse/clickhouse.analytics-persistence.repository.ts";
 import { pickAnalyticsTable } from "../clickhouse/clickhouse.analytics-route-table.mapper.ts";
 import { ClickHouseAnalyticsRepository } from "../clickhouse/clickhouse.analytics.repository.ts";
+import { MemoryAnalyticsTraceRemovalHoldRepository } from "../memory/memory.analytics-trace-removal-hold.repository.ts";
 import { analyticsProof, analyticsTestAuthz } from "./analytics-proof.fixture.ts";
 
 const tenantLimiter = ({ maxConcurrent = 4 }: { maxConcurrent?: number } = {}) =>
@@ -711,6 +717,176 @@ describe("AnalyticsService under a proof (ADR-177)", () => {
       });
 
       await expect(repeat).rejects.toMatchObject({ code: "authorization_expired" });
+      expect(repository.queries).toHaveLength(1);
+    });
+  });
+});
+
+describe("AnalyticsService after a trace removal (ADR-217 §4)", () => {
+  afterEach(() => void vi.useRealTimers());
+
+  /** A service over the recording repository, trace's memory removals and a hold store. */
+  function harness({
+    holds = MemoryAnalyticsTraceRemovalHoldRepository.create(),
+  }: { holds?: AnalyticsTraceRemovalHoldRepository } = {}) {
+    const repository = new RecordingRepository();
+    const removals = traceRemovalReadsOverMemory();
+    const service = AnalyticsService.create({
+      repository,
+      evaluationRepository: NullAnalyticsEvaluationRepository.create(),
+      authz: analyticsTestAuthz(),
+      tenantLimiter: tenantLimiter(),
+      removedTraceHolders: removals.api,
+      traceRemovalHolds: holds,
+    });
+    return { repository, removals, service };
+  }
+
+  describe("given a series cached a moment before a trace of its project was archived", () => {
+    /** @scenario "A chart read just before an archive does not show the trace from its cache" */
+    it("reads the series again instead of answering it from the cache", async () => {
+      const { repository, service } = harness();
+      await service.getTimeseries(input());
+      await service.getTimeseries(input());
+      expect(repository.queries).toHaveLength(1);
+
+      await service.holdRemovedTraceAnswers({ projectId: "project-1" });
+      await service.getTimeseries(input());
+
+      expect(repository.queries).toHaveLength(2);
+    });
+
+    /** @scenario "A chart read just before an archive does not show the trace from its cache" */
+    it("asks trace again whether the project holds removed traces, so the rollup is left at once", async () => {
+      const { repository, removals, service } = harness();
+      // A duration chart: cost and token sums keep a removed trace and stay on the rollup.
+      const durations = input({
+        series: [{ metric: "performance.completion_time", aggregation: "avg" }],
+      });
+      await service.getTimeseries(durations);
+      expect(repository.lastQuery?.table).toBe("trace_analytics_rollup");
+
+      await removals.record({ projectId: "project-1", traceId: "trace-1", state: "archived" });
+      await service.holdRemovedTraceAnswers({ projectId: "project-1" });
+      await service.getTimeseries(durations);
+      expect(repository.lastQuery?.table).not.toBe("trace_analytics_rollup");
+
+      await removals.record({ projectId: "project-1", traceId: "trace-1", state: "restored" });
+      await service.getTimeseries(durations);
+      expect(repository.lastQuery?.table).toBe("trace_analytics_rollup");
+    });
+  });
+
+  describe("given a series of another project", () => {
+    it("keeps answering it from the cache", async () => {
+      const { repository, service } = harness();
+      await service.getTimeseries(input());
+
+      await service.holdRemovedTraceAnswers({ projectId: "project-2" });
+      await service.getTimeseries(input());
+
+      expect(repository.queries).toHaveLength(1);
+    });
+  });
+
+  describe("given a hold store that stops answering", () => {
+    /** The memory holds behind a switch: "failing" rejects, "silent" never settles. */
+    class SwitchableHolds extends AnalyticsTraceRemovalHoldRepository {
+      state: "answering" | "failing" | "silent" = "answering";
+      readonly #holds = MemoryAnalyticsTraceRemovalHoldRepository.create();
+
+      hold(input: { projectIds: readonly string[]; ms: number }): Promise<void> {
+        return this.state === "answering" ? this.#holds.hold(input) : this.#refuse();
+      }
+
+      findHeld(input: { projectIds: readonly string[] }): Promise<string[]> {
+        return this.state === "answering" ? this.#holds.findHeld(input) : this.#refuse();
+      }
+
+      #refuse(): Promise<never> {
+        return this.state === "silent"
+          ? new Promise<never>(() => {})
+          : Promise.reject(new Error("hold store down"));
+      }
+    }
+
+    let holds: SwitchableHolds;
+    let repository: RecordingRepository;
+    let service: AnalyticsService;
+    let removals: TraceRemovalReadsOverMemory;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      holds = new SwitchableHolds();
+      ({ repository, removals, service } = harness({ holds }));
+    });
+
+    /** @scenario "Charts keep their cache for ten seconds while removals cannot be checked" */
+    it("answers from the cache for ten seconds, then reads once and caches that for ten more", async () => {
+      await service.getTimeseries(input());
+
+      holds.state = "failing";
+      vi.advanceTimersByTime(9_000);
+      await service.getTimeseries(input());
+      expect(repository.queries).toHaveLength(1);
+
+      vi.advanceTimersByTime(2_000);
+      await service.getTimeseries(input());
+      await service.getTimeseries(input());
+      expect(repository.queries).toHaveLength(2);
+
+      vi.advanceTimersByTime(11_000);
+      await service.getTimeseries(input());
+      expect(repository.queries).toHaveLength(3);
+    });
+
+    /** @scenario "A chart first read during the outage leaves the archived trace out at once" */
+    it("asks trace again which projects hold removed traces, rather than its cached answer", async () => {
+      const durations = (timeZone: string) =>
+        input({
+          timeZone,
+          series: [{ metric: "performance.completion_time", aggregation: "avg" }],
+        });
+      await service.getTimeseries(durations("UTC"));
+      expect(repository.lastQuery?.table).toBe("trace_analytics_rollup");
+
+      holds.state = "failing";
+      await removals.record({ projectId: "project-1", traceId: "trace-1", state: "archived" });
+      vi.advanceTimersByTime(1_000);
+      await service.getTimeseries(durations("Europe/Amsterdam"));
+
+      expect(repository.lastQuery?.table).not.toBe("trace_analytics_rollup");
+    });
+
+    /** @scenario "A chart cached before the outage does not come back once removals are readable" */
+    it("reads again a series cached before the outage, once the store answers again", async () => {
+      const other = input({ timeZone: "UTC" });
+      await service.getTimeseries(input());
+      vi.advanceTimersByTime(1_000);
+
+      // Another chart finds the store down; the archive's own hold is lost with it.
+      holds.state = "failing";
+      await service.getTimeseries(other);
+      await expect(service.holdRemovedTraceAnswers({ projectId: "project-1" })).rejects.toThrow(
+        "hold store down",
+      );
+      holds.state = "answering";
+      vi.advanceTimersByTime(11_000);
+
+      await service.getTimeseries(input());
+      await service.getTimeseries(other);
+      expect(repository.queries).toHaveLength(4);
+    });
+
+    /** @scenario "Charts keep their cache for ten seconds while removals cannot be checked" */
+    it("waits half a second for a store that never answers", async () => {
+      await service.getTimeseries(input());
+
+      holds.state = "silent";
+      const repeat = service.getTimeseries(input());
+      await vi.advanceTimersByTimeAsync(500);
+
+      await expect(repeat).resolves.toEqual(result);
       expect(repository.queries).toHaveLength(1);
     });
   });

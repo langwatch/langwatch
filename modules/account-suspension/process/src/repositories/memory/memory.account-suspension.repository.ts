@@ -30,6 +30,10 @@ export class MemoryAccountSuspensionRepository implements AccountSuspensionRepos
       .slice(0, 1);
   }
 
+  async findForUser({ userId }: { userId: string }): Promise<AccountSuspensionRow[]> {
+    return this.#newestFirst().filter((row) => row.userId === userId);
+  }
+
   async findById({ id }: { id: string }): Promise<AccountSuspensionRow[]> {
     const row = this.#rows.get(id);
     return row ? [row] : [];

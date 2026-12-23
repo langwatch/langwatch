@@ -89,3 +89,32 @@ Feature: Model provider and gateway key chain ops functions
     Given only one organization is named "Globex"
     When a request names "globex"
     Then it resolves to that organization
+
+  @integration
+  Scenario: gateway.virtual_keys_by_id answers which organization owns each key id
+    Given ACME has a virtual key and Globex has a revoked product-managed virtual key
+    And a redeemed "ops:read" session naming "gateway.virtual_keys_by_id"
+    When the agent calls "gateway.virtual_keys_by_id" with both key ids and an id no key has
+    Then each found id answers its organization's id, slug, name and creation time
+    And the key's name, status, purpose, created, revoked and disabled times, principal user id, trace project id and scopes
+    And the unknown id answers not found, every id in the order asked
+    And no key secret, hashed secret, display prefix, config or email
+
+  @integration
+  Scenario: gateway.virtual_keys_by_id takes 1 to 100 key ids
+    When the agent calls "gateway.virtual_keys_by_id" with no ids, or with 101
+    Then it is refused 422 with "staff_function_bad_input"
+
+  @integration
+  Scenario: gateway.virtual_keys_by_id is refused to a session that did not sign it
+    Given a redeemed "org:metadata" session on ACME naming "org.model_providers"
+    When the agent calls "gateway.virtual_keys_by_id"
+    Then it is refused 403 with "staff_function_not_approved"
+
+  @integration
+  Scenario: The gateway reads virtual keys by id across organizations from Postgres
+    Given keys of two organizations, one revoked, one disabled and one product-managed
+    When the gateway reads them by id with an id no key has
+    Then each key answers its organization, state, times, principal, trace project and scopes, oldest first
+    And the id no key has is left out
+    And no key secret, hashed secret, display prefix or config is read

@@ -4,6 +4,7 @@ import {
   ClickHouseColumns,
   ownProjectIdOf,
   tenantScope,
+  withoutRemovedTraces,
 } from "@langwatch/clickhouse-client";
 /**
  * Evaluation's `evaluation_runs`, shared with trace for reading (R40, EF-5): each
@@ -27,6 +28,9 @@ import type {
   TraceClickHouseResolver,
 } from "./clickhouse.trace-member-client.repository.ts";
 import { chNumber, chString } from "./stored-span-row.mapper.ts";
+
+/** An unfenced read hides archived and deleted traces as the fence does (ADR-217 §4). */
+const HIDES_REMOVED = withoutRemovedTraces("TenantId = {tenantId:String}");
 
 const EVALUATION_RUNS_TABLE = "evaluation_runs" as const;
 const RUNS = "runs" as const;
@@ -57,6 +61,13 @@ const ATTEMPT_COLUMNS = {
   LastAttemptError: "CAST(NULL AS Nullable(String))",
   NextAttemptAt: "CAST(NULL AS Nullable(DateTime64(3)))",
 } as const;
+
+/**
+ * Why a run happened (goose 00141), NULL until the tenant's target has it. Trace views leave out
+ * `audit` runs, a stronger model re-judging a sample: only the review checks read those.
+ */
+const ORIGIN_COLUMN = { Origin: "CAST(NULL AS Nullable(String))" } as const;
+const NOT_AUDIT = "ifNull(Origin, '') != 'audit'";
 
 /** The attempt moments in epoch ms, read off the attempt columns' aliases. */
 const ATTEMPT_MOMENTS = [
@@ -290,15 +301,20 @@ export class ClickHouseTraceEvaluationRunsRepository extends TraceEvaluationRuns
     if (input.traceIds.length === 0) return [];
     try {
       const client = this.clickhouse.as(input.authorization, { reads: "traces" });
+      const origin = await this.columnsOf({
+        authorization: input.authorization,
+        columns: ORIGIN_COLUMN,
+      });
       // ID_BOUND_SKIP: evaluation's index, registered by evaluation; moves there with trace-review.
       const result = await client.query({
         query: `
           SELECT TenantId, EvaluationId, EvaluatorId, EvaluatorType, EvaluatorName,
-            TraceId, IsGuardrail, Status, Score, Passed, Label
+            TraceId, IsGuardrail, Status, Score, Passed, Label, ${origin}
           FROM ${EVALUATION_RUNS_TABLE}
           WHERE ${tenantScope("ScheduledAt")}
             AND ScheduledAt >= fromUnixTimestamp64Milli({since:Int64})
             AND TraceId IN ({traceIds:Array(String)})
+            AND ${NOT_AUDIT}
             AND (TenantId, EvaluationId, UpdatedAt) IN (
               SELECT TenantId, EvaluationId, max(UpdatedAt)
               FROM ${EVALUATION_RUNS_TABLE}
@@ -396,19 +412,30 @@ export class ClickHouseTraceEvaluationRunsRepository extends TraceEvaluationRuns
   }: {
     authorization: Authorization;
   }): Promise<string> {
+    return this.columnsOf({ authorization, alias: RUNS, columns: ATTEMPT_COLUMNS });
+  }
+
+  /** The late columns the proof's own target answers, the missing ones as their defaults. */
+  private async columnsOf({
+    authorization,
+    alias,
+    columns,
+  }: {
+    authorization: Authorization;
+    alias?: string;
+    columns: Readonly<Record<string, string>>;
+  }): Promise<string> {
+    const input = { table: EVALUATION_RUNS_TABLE, alias, columns };
     const client = await this.resolveClient(
       ownProjectIdOf({ authorization, reads: "traces" }),
     ).catch(() => undefined);
-    if (!client) {
-      return ClickHouseColumns.named({ alias: RUNS, columns: ATTEMPT_COLUMNS });
-    }
-    return this.attemptColumns({ client });
+    return (await client?.select?.(input)) ?? ClickHouseColumns.named(input);
   }
 
   private async ownTenant(tenantId: string) {
     return {
       client: await this.resolveClient(tenantId),
-      tenantPredicate: `${RUNS}.TenantId = {tenantId:String}`,
+      tenantPredicate: `${RUNS}.TenantId = {tenantId:String} AND ${HIDES_REMOVED}`,
       dedupTenantPredicate: "TenantId = {tenantId:String}",
       params: { tenantId },
     };

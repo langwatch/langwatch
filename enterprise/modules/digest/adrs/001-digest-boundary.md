@@ -1,6 +1,6 @@
 # ADR-001: Digest owns the weekly email and sends it through our own mailer
 
-**Status:** Accepted (2026-11-19). Amended 2026-11-26 by [ADR-002](./002-per-organization-email-for-everyone.md): no enrolment, one email per organization, a settings switch. Amended 2026-11-27 by [ADR-003](./003-one-feed-email.md): one feed email of capped rows replaces the five templates.
+**Status:** Accepted (2026-11-19). Amended 2026-11-26 by [ADR-002](./002-per-organization-email-for-everyone.md): no enrolment, one email per organization, a settings switch. Amended 2026-11-27 by [ADR-003](./003-one-feed-email.md): one feed email of capped rows replaces the five templates. Amended 2026-12-09 by [ADR-006](./006-release-flag-rollout.md): a release flag per organization replaces the `armed` switch.
 
 **Behavioural contract:** [Weekly digest emails](../specs/digest.feature)
 
@@ -16,7 +16,7 @@ anyone can unsubscribe in one click or turn it off in their settings.
 ## Decision
 
 `digest` is an enterprise module that owns the weekly digest end to end: the week's folds, the
-template rules (first eligible template wins), the switch, the send and the opt-out.
+template rules (first eligible template wins), the release flag check, the send and the opt-out.
 
 - The email is one of the five `@langwatch/mail` digest templates, rendered in this process and
   sent through our own mailer, `NotificationApi.sendEmail`. No third party sends it.
@@ -44,14 +44,14 @@ template rules (first eligible template wins), the switch, the send and the opt-
 - A member's email shows only the projects they hold `project:view` on (`AuthzApi`): the busiest
   project is picked from those, and no other project's name or numbers reach them.
 - A template with nothing to show sends nothing: no email and no `DigestSend` row.
-- Safe by default: the send is disarmed, so installing the module sends nothing until an operator
-  arms it. Every organization is in once armed; there is no enrolment (ADR-002).
+- Safe by default: the release flag `release_weekly_digest_enabled` is off for every organization, so installing the module sends nothing (ADR-006).
+  Every organization the flag is on for is in; there is no enrolment (ADR-002).
 
 ## Public surfaces and transports
 
 `DigestApi`, implemented by `DigestModule`.
 
-- tRPC `digest`, Cloud admin only: arm or disarm the send, and send a member's email for an
+- tRPC `digest`, Cloud admin only: send a member's email for an
   organization to the operator as a test. The signed-in person's own `getMyPreference` and
   `setMyPreference` need no staff grant: they read and write the person's opt-out only. The platform door needs `ops:manage` and hides
   the router from non-staff; the app admits through `OpsApi.admitCloudAdmin`, so it answers
@@ -81,8 +81,8 @@ Channel binding: `NotificationApi`, for `sendEmail` only.
 
 Postgres, owned by digest: `DigestSubscription` (a person's opt-out and the send it came from; no row is subscribed),
 `DigestProjectWeek` and `DigestUserWeek` (the folds), `DigestSend` (one row per person, organization and week,
-id `userId:organizationId:isoWeek`, claimed just before the email is handed to the mailer) and `DigestSettings` (`armed`,
-the last planned week). Rows hold ids and numbers only: names and addresses are read from their
+id `userId:organizationId:isoWeek`, claimed just before the email is handed to the mailer) and `DigestSettings` (the last planned week; its `armed` column is unread,
+ADR-006). Rows hold ids and numbers only: names and addresses are read from their
 owners when an email is rendered and never stored. Folds older than the sent week's four-week
 baseline are swept every hour.
 
@@ -105,9 +105,9 @@ baseline are swept every hour.
   is not in them, and a client's clock skew or a backfill can put a span in another week.
 - `digest_send`: a scheduled process manager wakes hourly and, from Monday 08:00 UTC, hands the
   outbox one plan of last week; before 08:00 on Monday it hands none. A plan of any other week
-  than the one its slot may send is refused. Armed and not yet planned, the plan asks one send
-  per member of every organization; each ask becomes one `sendDigest` intent keyed by the
-  person, organization and week. The send is skipped when the switch is off, the member opted
+  than the one its slot may send is refused. Not yet planned, the plan asks one send
+  per member of every organization the release flag is on for; each ask becomes one `sendDigest` intent keyed by the
+  person, organization and week. The send is skipped when the flag is off for the organization, the member opted
   out since the plan, left the organization, or has no address.
 
 ## Environment and configuration
@@ -147,7 +147,7 @@ A person in several organizations is sent one email a week for each, about that 
 week alone, with the organization's name leading the subject so they tell apart. There is no
 ranking: each organization's send stands on its own. A pick that cannot be built falls through to
 the next eligible template. A deactivated profile is not mailed. Each organization is planned
-as its own intent (ADR-002), so one that cannot be read fails and retries alone; requests already
+as its own intent (ADR-002), so one that cannot be read fails and retries alone (a flag read that fails resolves to off, ADR-006); requests already
 made are keyed and not repeated.
 
 Resubscribing uses the same purpose-bound, expiring token as unsubscribing; it only restores an

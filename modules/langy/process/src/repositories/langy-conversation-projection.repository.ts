@@ -1,5 +1,6 @@
-import type { LangyUsageCount } from "@langwatch/langy-contract";
+import type { LangyConversationVisibility, LangyUsageCount } from "@langwatch/langy-contract";
 
+import type { LangyConversationOwnership } from "../rules/langy-conversation-scope.rules.ts";
 import type { LangyTurnFactRow, LangyTurnOutcomeRow } from "../rules/langy-turn-facts.rules.ts";
 
 export interface LangyConversationRow {
@@ -9,6 +10,8 @@ export interface LangyConversationRow {
   isShared: boolean;
   /** `interactive` or `run`, as the fold stored it. */
   origin: string;
+  /** `team` or `private`; a row folded before the column reads as private. */
+  visibility: LangyConversationVisibility;
   status: string;
   /**
    * The turn the conversation has IN FLIGHT right now, or null when none.
@@ -24,7 +27,10 @@ export interface LangyConversationRow {
   lastModel: string | null;
   messageCount: number;
   lastActivityAtMs: number;
-  /** Raw nullable sort value; unlike lastActivityAtMs, this never falls back. */
+  /**
+   * Raw nullable value the read ordered by; unlike lastActivityAtMs, this never falls back. The
+   * last activity, or the creation time for `findVisibleTeamRowsByCreation`.
+   */
   cursorActivityAtMs?: number | null;
   createdAtMs: number;
   /**
@@ -40,10 +46,19 @@ export interface LangyConversationResumeState {
   runToken: string | null;
 }
 
-/** Stable keyset cursor for the recent-conversations ordering. */
+/** Stable keyset cursor for the recent-conversations ordering: the row's list time and id. */
 export interface LangyConversationListCursor {
   lastActivityAtMs: number | null;
   id: string;
+}
+
+/** Which team rows a list read holds: every one (a member), or none. Absent: own and shared. */
+export type LangyConversationListTeamRows = "all" | "none";
+
+/** Where a read by creation time resumes; a null id keeps every row created at that time. */
+export interface LangyConversationCreatedBefore {
+  createdAtMs: number;
+  id: string | null;
 }
 
 /** Application-facing reads over the rebuildable operational projection. */
@@ -77,27 +92,58 @@ export abstract class LangyConversationRepository {
     conversationId: string;
   }): Promise<boolean>;
 
-  /** Throws `LangyConversationNotFoundError` when missing, archived or not visible to the user. */
+  /**
+   * The user's own conversation, a shared one, or with `includeTeam` a team one: the caller asked
+   * membership live (ADR-232). Throws `LangyConversationNotFoundError` for anything else.
+   */
   abstract getVisibleById(params: {
     id: string;
     projectId: string;
     userId: string;
+    includeTeam?: boolean;
   }): Promise<LangyConversationRow>;
 
   abstract findOwnership(params: {
     id: string;
     projectId: string;
     userId: string;
-  }): Promise<"owned" | "other" | "archived" | "missing">;
+  }): Promise<LangyConversationOwnership>;
 
+  /** Own and shared conversations, plus or minus the team ones, newest activity first. */
   abstract findAllForUser(params: {
     projectId: string;
     userId: string;
+    teamRows?: LangyConversationListTeamRows;
     limit: number;
     cursor?: LangyConversationListCursor;
     query?: string;
   }): Promise<LangyConversationRow[]>;
 
+  /**
+   * Team conversations the reader started, newest created first, keyed by creation time: a former
+   * member's closed rows, which today are the only team chats they could write in (ADR-232 d9).
+   */
+  abstract findVisibleTeamRowsByCreation(params: {
+    projectId: string;
+    userId: string;
+    limit: number;
+    before?: LangyConversationCreatedBefore;
+    query?: string;
+  }): Promise<LangyConversationRow[]>;
+
+  /**
+   * The project's unarchived team conversations, most recently active first. The caller asked
+   * membership live (ADR-232): the read itself checks no reader.
+   */
+  abstract findRecentTeamConversationIds(params: {
+    projectId: string;
+    limit: number;
+  }): Promise<string[]>;
+
+  /**
+   * The user's own unarchived conversations, shared ones included; team ones belong to the
+   * team.
+   */
   abstract findActiveOwnedIds(params: { projectId: string; userId: string }): Promise<string[]>;
 
   /** Throws `LangyConversationNotFoundError` when the conversation is missing or archived. */

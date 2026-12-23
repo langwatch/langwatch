@@ -222,8 +222,8 @@ Feature: Hono API endpoint authorization and tenant isolation
     So a write route asks for what it does. A create asks to create. An update
     asks to update. A RUN asks to create, because it produces a run and leaves
     the definition it ran untouched — running a suite is not administering it.
-    Destruction stays at manage, the only grain that carries it, so a
-    read-and-write credential never inherits the power to delete.
+    Destruction asks for delete or manage, never for create or update, so a
+    create-and-update credential never inherits the power to delete.
 
     Nobody loses access when a route moves to a finer grain: manage still implies
     it. Nobody gains access either, except a principal an administrator
@@ -253,6 +253,58 @@ Feature: Hono API endpoint authorization and tenant isolation
       When it is checked against the suite run route
       Then it is admitted
       And it is still refused the route that archives the suite
+
+  # ============================================================================
+  Rule: An action asks for the same permission on every door
+
+    The UI calls tRPC; SDKs, the CLI and the MCP server call REST. When the two
+    doors of one action ask different grains, a credential is admitted on one
+    and refused on the other for the same change. Evaluators, monitors, running
+    an evaluator and triggers each ask the finest grain that names the action,
+    on both doors: create asks create, update asks update, delete asks delete,
+    and running an evaluator asks create, because it records a result.
+    Moving manage to a finer grain removes nobody: manage still implies it.
+
+    @unit
+    Scenario: Creating an evaluator asks evaluations:create on both doors
+      Given the evaluator create route and the evaluators.create procedure
+      Then both ask for "evaluations:create"
+
+    @unit
+    Scenario: Updating an evaluator asks evaluations:update on both doors
+      Given the evaluator update route and the evaluators.update procedure
+      Then both ask for "evaluations:update"
+
+    @unit
+    Scenario: Deleting an evaluator asks evaluations:delete on both doors
+      Given the evaluator delete route and the evaluators.delete procedure
+      Then both ask for "evaluations:delete"
+
+    @unit
+    Scenario: Deleting a monitor asks evaluations:delete on both doors
+      Given the monitor delete route and the monitors.delete procedure
+      Then both ask for "evaluations:delete"
+
+    @unit
+    Scenario: Running an evaluator asks evaluations:create on every door
+      Given the evaluate and guardrail routes and the evaluations.runEvaluation procedure
+      Then each asks for "evaluations:create"
+
+    @unit
+    Scenario: Creating a trigger asks triggers:create on every door
+      Given the trigger create route, the Slack trigger route and the automation.create procedure
+      Then each asks for "triggers:create"
+
+    @unit
+    Scenario: Deleting a trigger asks triggers:delete on both doors
+      Given the trigger delete route and the automation.deleteById procedure
+      Then both ask for "triggers:delete"
+
+    @unit
+    Scenario: No built-in role loses an aligned action
+      Given every permission the aligned routes and procedures ask
+      When the built-in member and admin roles are checked against each
+      Then both are admitted to every one, and the viewer to none
 
   # ============================================================================
   Rule: A credential for one tenant cannot reach another tenant's data

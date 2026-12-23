@@ -62,6 +62,8 @@ export const modelProviderRest = defineRestRouter(ModelProviderApi)
   // Write scope, mirroring the tRPC modelProvider update.
   .put("/:provider", "putApiModelProvidersByProvider")
   .keepsRecords()
+  // Every save asks the stored provider's model list, at its saved address too (ADR-220, 223).
+  .sendsToUrl({ when: () => true })
   .withParams(modelProviderRestParamsSchema)
   .withInput(updateModelProviderInputSchema)
   .withPermission("project:update")
@@ -89,6 +91,7 @@ export const modelProviderRest = defineRestRouter(ModelProviderApi)
       customKeys: data.customKeys,
       customModels: toCanonicalCustomModelList(data.customModels, "chat"),
       customEmbeddingsModels: toCanonicalCustomModelList(data.customEmbeddingsModels, "embedding"),
+      clearedSecrets: data.clearedSecrets,
       extraHeaders: data.extraHeaders,
       defaultModel: deriveQualifiedDefaultModel({ provider, model: data.defaultModel }),
       requestedBy: modelProviderRequesterOf({ credential }),
@@ -124,6 +127,8 @@ export const modelProviderRest = defineRestRouter(ModelProviderApi)
 
   .put("/organization/:provider", "putApiModelProvidersOrganizationByProvider")
   .keepsRecords()
+  // Every save asks the provider's model list at its saved address (ADR-223), as the project PUT.
+  .sendsToUrl({ when: () => true })
   .withCredential("api_key")
   .withParams(modelProviderRestParamsSchema)
   .withInput(updateOrganizationModelProviderInputSchema)
@@ -151,6 +156,7 @@ export const modelProviderRest = defineRestRouter(ModelProviderApi)
       customKeys: data.customKeys,
       customModels: toCanonicalCustomModelList(data.customModels, "chat"),
       customEmbeddingsModels: toCanonicalCustomModelList(data.customEmbeddingsModels, "embedding"),
+      clearedSecrets: data.clearedSecrets,
       extraHeaders: data.extraHeaders,
       defaultModel: deriveQualifiedDefaultModel({ provider, model: data.defaultModel }),
       requestedBy: caller,
@@ -178,7 +184,12 @@ function isOrganizationRow({
 function publishedOrganizationProvider(
   provider: PublishableProvider,
 ): ApiResponseOrganizationModelProvider {
-  return { ...publishedProvider(provider), id: provider.id, name: provider.name };
+  return {
+    ...publishedProvider(provider),
+    id: provider.id,
+    name: provider.name,
+    updatedAt: provider.updatedAt.toISOString(),
+  };
 }
 
 /**
@@ -235,6 +246,7 @@ function publishedProvider(provider: PublishableProvider): ApiResponseModelProvi
       provider.customEmbeddingsModels.length > 0
         ? toCustomModelEntries(provider.customEmbeddingsModels, "embedding")
         : null,
+    updatedAt: provider.updatedAt.toISOString(),
   };
 }
 

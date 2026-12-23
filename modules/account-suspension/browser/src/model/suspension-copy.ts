@@ -30,8 +30,9 @@ export const STEP_LABEL: Readonly<Record<AccountSuspensionStep, string>> = {
   audit: "Audit row",
 };
 
-/** Which agent ran it and who approved it, or the operator who ran it from this page. */
+/** Which agent ran it and who approved it, the operator who ran it here, or the screening. */
 export function actorLine({ actor }: Pick<AccountSuspensionView, "actor">): string {
+  if (actor.kind === "screening") return "The sign-up screening, which refused a company name";
   if (actor.kind === "agent")
     return `Agent ${actor.requesterName}, approved by ${actor.operatorUserId}`;
   return `From Ops by ${actor.operatorUserId}`;

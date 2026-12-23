@@ -73,6 +73,11 @@ const unusedRunRepository: ExperimentRunRepository = {
   listPage: notReached,
   findRun: notReached,
   findWorkflowVersions: notReached,
+  findCellsOfTraces: notReached,
+  eraseVerdicts: notReached,
+  eraseTraces: notReached,
+  findStoredCells: notReached,
+  findCellOfTrace: notReached,
 };
 
 const unusedDspyRepository: ExperimentDspyRepository = {

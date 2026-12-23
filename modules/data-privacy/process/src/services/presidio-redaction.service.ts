@@ -1,14 +1,20 @@
 import { LangevalsPiiDetectionError } from "@langwatch/evaluation-contract";
+import type { BatchEvaluationResult } from "@langwatch/evaluator-contract";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import { canSplit, type PresidioChannel } from "../channels/presidio.channel.ts";
 import { clearingOfAnswer, presidioEntitiesFor } from "../rules/pii-analysis.rules.ts";
-import { failureOutcomeOf } from "../rules/pii-redaction-model.rules.ts";
+import {
+  type AttemptVerdict,
+  attemptVerdictOf,
+  failureOutcomeOf,
+  type PieceCallContext,
+  withErrorDetail,
+} from "../rules/pii-redaction-model.rules.ts";
 import type {
   PiiAnalysisMethod,
   PiiAnalysisMetricsOtelService,
 } from "./pii-analysis-metrics-otel.service.ts";
-import type { AttemptVerdict } from "./pii-redaction-model-retry.service.ts";
 
 /** One batch for `clear`, as the redaction pass hands it over. */
 type PresidioClearInput = {
@@ -53,17 +59,6 @@ export class PresidioRedactionService {
     return canSplit(this.deps.presidio);
   }
 
-  /** `stage` under one time cap from now, shared by every request it sends with its signal. */
-  async withinOneTimeout<T>(stage: (signal: AbortSignal) => Promise<T>): Promise<T> {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), this.deps.timeoutMs);
-    try {
-      return await stage(controller.signal);
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-
   /** Asked once, with an empty batch that sends nothing; a failed answer is asked again. */
   isConfigured(): Promise<boolean> {
     this.#configured ??= this.deps.presidio
@@ -82,19 +77,36 @@ export class PresidioRedactionService {
   }
 
   /**
-   * One try of a clearing on the model (ADR-207 v6): answered, or why not and what that says of
-   * the model, for the caller to retry once.
+   * One try of a single call of pieces, on the call's own context: each piece's findings and masked
+   * text, or why not (ADR-207 decisions 15 and 16).
    */
-  async clearAttempt(input: PresidioClearInput): Promise<SingleAttempt> {
+  async answersAttempt<Piece>(input: {
+    pieces: readonly Piece[];
+    textOf: (piece: Piece) => string;
+    piiRedactionLevel: PIIRedactionLevel;
+    entities?: readonly string[] | undefined;
+    projectId?: string | undefined;
+  }): Promise<AnswersAttempt<Piece>> {
     const startedAt = performance.now();
     try {
-      const { cleared, findings } = await this.clearCounting(input);
+      this.deps.metrics.analysisCalled(this.deps.method);
+      const outcome = await this.#detect({ ...input, texts: input.pieces.map(input.textOf) });
+      this.deps.metrics.analysisObserved(performance.now() - startedAt, this.deps.method);
+      if (outcome.kind === "not_configured") {
+        throw new Error("LANGEVALS_ENDPOINT is not set, PII check cannot be performed");
+      }
+      // A text the model skipped stays as it was, as a single call has always left it.
+      const answers = this.#piecesAnswered({ pieces: input.pieces, results: outcome.results }).map(
+        (answer, i) =>
+          outcome.results[i]?.status === "skipped"
+            ? { ...answer, findings: [], anonymized: input.textOf(answer.piece) }
+            : answer,
+      );
       const durationMs = Math.round(performance.now() - startedAt);
-      return { kind: "answered", cleared, findings, durationMs };
+      return { kind: "answered", answers, durationMs };
     } catch (error) {
       const reason = failureOutcomeOf(error);
-      const verdict = reason === "error" ? "refusal" : "unavailable";
-      return { kind: "failed", reason, verdict, error };
+      return { kind: "failed", reason, verdict: attemptVerdictOf(reason), error };
     }
   }
 
@@ -116,9 +128,16 @@ export class PresidioRedactionService {
     let findings = 0;
     const cleared = input.texts.map((text, i) => {
       const result = outcome.results[i];
-      if (!result) throw new Error(`Presidio returned no result for text ${i}`);
+      if (!result) {
+        throw withErrorDetail({
+          error: new Error(`Presidio returned no result for text ${i}`),
+          detail: "malformed",
+        });
+      }
       this.deps.metrics.analysisFinished(result.status, this.deps.method);
-      if (result.status === "error") throw new Error(result.details);
+      if (result.status === "error") {
+        throw withErrorDetail({ error: new Error(result.details), detail: "result_error" });
+      }
       if (result.status !== "processed") return null;
       findings += findingsIn(result.raw_response);
       const clearing = clearingOfAnswer({
@@ -170,8 +189,8 @@ export class PresidioRedactionService {
   }
 
   /**
-   * The service's raw answer per piece of a split span (ADR-207): its findings and its own masked
-   * text, sent as a split call on the one channel. Aborted by `signal` or at the time cap; any
+   * The service's raw answer per piece of a cut text (ADR-207): its findings and its own masked
+   * text, sent under `context` on the one channel. Aborted by `signal` or at the time cap; any
    * refusal, a missing result or a channel that cannot split throws.
    */
   async answers<Piece>(input: {
@@ -183,6 +202,8 @@ export class PresidioRedactionService {
     minThreshold?: number | undefined;
     projectId?: string | undefined;
     signal: AbortSignal;
+    /** Whose piece it is, as the channel names the call. */
+    context: PieceCallContext;
     /** The caller may run its calls one at a time, so a channel that cannot split takes them. */
     oneAtATime?: boolean | undefined;
   }): Promise<{ piece: Piece; findings: unknown; anonymized: unknown }[]> {
@@ -200,20 +221,68 @@ export class PresidioRedactionService {
       projectId: input.projectId,
       signal: input.signal,
       send: (request) =>
-        canSplit(channel) ? channel.detect(request, { context: "split" }) : channel.detect(request),
+        canSplit(channel)
+          ? channel.detect(request, { context: input.context })
+          : channel.detect(request),
     });
     this.deps.metrics.analysisObserved(performance.now() - startedAt, this.deps.method);
     if (outcome.kind === "not_configured") throw new Error("the model is not configured");
-    return input.pieces.map((piece, i) => {
-      const result = outcome.results[i];
-      if (!result) throw new Error(`the model returned no result for split text ${i}`);
+    return this.#piecesAnswered({ pieces: input.pieces, results: outcome.results });
+  }
+
+  /** Each piece's raw answer from its result; a refusal or a missing result throws. */
+  #piecesAnswered<Piece>({
+    pieces,
+    results,
+  }: {
+    pieces: readonly Piece[];
+    results: BatchEvaluationResult;
+  }): { piece: Piece; findings: unknown; anonymized: unknown }[] {
+    return pieces.map((piece, i) => {
+      const result = results[i];
+      if (!result) {
+        throw withErrorDetail({
+          error: new Error(`the model returned no result for split text ${i}`),
+          detail: "malformed",
+        });
+      }
       this.deps.metrics.analysisFinished(result.status, this.deps.method);
-      if (result.status === "error") throw new Error(result.details);
+      if (result.status === "error") {
+        throw withErrorDetail({ error: new Error(result.details), detail: "result_error" });
+      }
       return {
         piece,
         ...pieceAnswerOf(result.status === "processed" ? result.raw_response : undefined),
       };
     });
+  }
+
+  /** One whole text's raw answer in one call; a model refusal throws LangevalsPiiDetectionError. */
+  async answer(input: {
+    text: string;
+    piiRedactionLevel: PIIRedactionLevel;
+    entities?: readonly string[] | undefined;
+    projectId: string;
+  }): Promise<{ findings: unknown; anonymized: unknown }> {
+    this.deps.metrics.analysisCalled(this.deps.method);
+    const startedAt = performance.now();
+    const outcome = await this.#detect({ ...input, texts: [input.text] });
+    this.deps.metrics.analysisObserved(performance.now() - startedAt, this.deps.method);
+    if (outcome.kind === "not_configured") {
+      throw new LangevalsPiiDetectionError("the model is not configured");
+    }
+    const result = outcome.results[0];
+    if (!result) throw new LangevalsPiiDetectionError("the model returned no result");
+    this.deps.metrics.analysisFinished(result.status, this.deps.method);
+    if (result.status === "error") throw new LangevalsPiiDetectionError(result.details);
+    const response =
+      result.status === "processed" && typeof result.raw_response === "object"
+        ? (result.raw_response ?? {})
+        : {};
+    return {
+      findings: "results" in response ? response.results : undefined,
+      anonymized: "anonymized" in response ? response.anonymized : null,
+    };
   }
 
   async #detect(input: {
@@ -270,12 +339,11 @@ function findingsIn(rawResponse: unknown): number {
   return Array.isArray(results) ? results.length : 0;
 }
 
-/** One try of a single call: the clearing, or why it failed and what that says of the model. */
-export type SingleAttempt =
+/** One try of a single call of pieces: each one's raw answer, or why it failed. */
+export type AnswersAttempt<Piece> =
   | Readonly<{
       kind: "answered";
-      cleared: (string | null)[];
-      findings: number;
+      answers: { piece: Piece; findings: unknown; anonymized: unknown }[];
       durationMs: number;
     }>
   | Readonly<{

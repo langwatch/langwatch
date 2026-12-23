@@ -238,7 +238,9 @@ describe("ApiKeyLifecycleService.revokeForSuspension", () => {
       });
 
       expect(answer).toEqual({ revoked: 0 });
-      await expect(repository.activate({ id: pending.id })).rejects.toMatchObject({
+      await expect(
+        repository.activate({ id: pending.id, organizationId: pending.organizationId }),
+      ).rejects.toMatchObject({
         code: "api_key_already_revoked",
       });
       const row = await repository.findById({ id: pending.id });
@@ -269,7 +271,9 @@ describe("given a key written to wait for its activation more than a day ago", (
     });
     memory.replaceKey({ ...pending, revokedAt: new Date(Date.UTC(2020, 0, 1)) });
 
-    await expect(repository.activate({ id: pending.id })).rejects.toMatchObject({
+    await expect(
+      repository.activate({ id: pending.id, organizationId: pending.organizationId }),
+    ).rejects.toMatchObject({
       code: "api_key_already_revoked",
     });
   });

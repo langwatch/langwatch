@@ -1,18 +1,28 @@
 import type {
   Board,
+  DashboardDataFrom,
   DashboardHomeProduct,
   DashboardScope,
+  DashboardSidebarArea,
+  DashboardSidebarPlacement,
   DashboardStar,
   DashboardSummary,
   StarredDashboard,
 } from "@langwatch/dashboard-contract";
+
+import type {
+  ProductSidebar,
+  SidebarPlacementRow,
+} from "../rules/sidebar-placement-column.rules.ts";
+
+export type { ProductSidebar, SidebarPlacementRow };
 
 /** A Dashboards board as DashboardsV2 stores it; `order` is always 0, since stars order them. */
 export type BoardRecord = Board;
 
 /** The stored summary: `graphCount` is its widgets; stars and the owner are per reader. */
 export type BoardSummaryRecord = DashboardSummary &
-  Pick<Board, "homeProduct" | "myDashboardOfUserId">;
+  Pick<Board, "homeProduct" | "myDashboardOfUserId" | "dataFrom">;
 
 /** The editable fields of a stored board; an absent key is left as it is. */
 export type BoardUpdate = Readonly<{
@@ -24,6 +34,8 @@ export type BoardUpdate = Readonly<{
   homeProduct?: DashboardHomeProduct;
   /** Marks the board as this member's own My dashboard. */
   myDashboardOfUserId?: string;
+  /** Where its widgets read; once picked, a board always has one. */
+  dataFrom?: DashboardDataFrom;
 }>;
 
 /**
@@ -45,12 +57,15 @@ export type MemberStars = Readonly<{
   sharedProjectIds?: readonly string[];
 }>;
 
-/** Whose sidebar order this is: one member, in one organization, for one product's section. */
+/** Whose sidebar order this is: one member, in one organization, for one area's sidebar. */
 export type SidebarOrderKey = Readonly<{
   organizationId: string;
   userId: string;
-  homeProduct: DashboardHomeProduct;
+  homeProduct: DashboardSidebarArea;
 }>;
+
+/** Whose placements these are: one member, in one organization. */
+export type SidebarPlacementKey = Readonly<{ organizationId: string; userId: string }>;
 
 /**
  * The Dashboards area's boards (DashboardsV2) and each member's stars on them. A write naming a
@@ -92,6 +107,11 @@ export interface BoardRepository {
   findStarred(input: MemberStars): Promise<StarredDashboard[]>;
   /** The board ids the member has starred, for marking a list. */
   findStarredDashboardIds(input: MemberStars): Promise<string[]>;
+  /** The board ids the member starred whose star rows these projects hold, oldest star first. */
+  findStarredBoardIdsInProjects(input: {
+    userId: string;
+    projectIds: readonly string[];
+  }): Promise<string[]>;
   /**
    * Appends a star at the end of the member's order; a no-op when already starred. `projectId`
    * is where the row is stored; `listedInProjectId` is where it was starred, when that differs.
@@ -105,10 +125,23 @@ export interface BoardRepository {
   removeStar(input: { projectId: string; userId: string; star: DashboardStar }): Promise<void>;
   /** Sets each given star's position from the order given; other stars are untouched. */
   reorderStars(input: MemberStars & { stars: DashboardStar[] }): Promise<void>;
-  /** The member's own order of a product sidebar's section; empty when none is stored. */
+  /** The member's own order of an area sidebar; empty when none is stored. */
   findSidebarOrder(input: SidebarOrderKey): Promise<string[]>;
-  /** Replaces the member's own order of a product sidebar's section. */
+  /** Replaces the member's own order of an area sidebar. */
   setSidebarOrder(input: SidebarOrderKey & { dashboardIds: readonly string[] }): Promise<void>;
+  /** The member's placements on every product sidebar, the oldest placement first. */
+  findSidebarPlacements(input: SidebarPlacementKey): Promise<SidebarPlacementRow[]>;
+  /**
+   * Places each board as given on one sidebar, replacing the member's earlier placement of it
+   * there; a board already placed so keeps its place in the order.
+   */
+  placeOnSidebar(
+    input: SidebarPlacementKey & {
+      sidebar: ProductSidebar;
+      dashboardIds: readonly string[];
+      placement: DashboardSidebarPlacement;
+    },
+  ): Promise<void>;
   /** How many members other than this one starred the board. */
   countOtherStars(input: {
     projectId: string;

@@ -22,6 +22,14 @@ Peers call these through the token, declared at `../contract/src/agent.api.ts:47
 listWorkflowConfigs(input: AgentWorkflowInput): Promise<AgentWorkflowConfig[]>;
 ```
 
+#### `listLinkedWorkflowIds`
+
+Ids of the workflows the project's live agents run, read in one query.
+
+```typescript
+listLinkedWorkflowIds(input: { projectId: string }): Promise<string[]>;
+```
+
 #### `updateWorkflowConfig`
 
 ```typescript
@@ -632,8 +640,8 @@ Answers at `/api/v1/agents/:id/call`.
 
 ```typescript
 type Params = z.infer<typeof agentRestParamsSchema>; // ../contract/src/agent-rest.schemas.ts:18
-type Body = z.infer<typeof relayCallBodySchema>; // ../contract/src/connected-agent.call.ts:59
-type Response = z.infer<typeof relayCallResponseSchema>; // ../contract/src/connected-agent.call.ts:79
+type Body = z.infer<typeof relayCallBodySchema>; // ../contract/src/connected-agent.call.ts:61
+type Response = z.infer<typeof relayCallResponseSchema>; // ../contract/src/connected-agent.call.ts:81
 ```
 
 ## tRPC transport

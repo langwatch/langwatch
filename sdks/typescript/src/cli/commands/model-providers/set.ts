@@ -49,7 +49,7 @@ const readProcessStdin = async (): Promise<string> => {
   return Buffer.concat(chunks).toString("utf8");
 };
 
-function scopeOf(scope: string | undefined): ModelProviderScope {
+export function scopeOf(scope: string | undefined): ModelProviderScope {
   if (scope === undefined || scope === "project") return "project";
   if (scope === "organization") return "organization";
   throw new CustomKeyInputError(`--scope must be "project" or "organization", got "${scope}".`);

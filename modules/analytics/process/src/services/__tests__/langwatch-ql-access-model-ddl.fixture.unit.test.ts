@@ -49,13 +49,30 @@ describe("the definition-driven access DDL", () => {
     });
 
     it("identifies the restricted user by sha256 hash, never the plaintext (AC5)", () => {
-      const userStatement = ddl.find((statement) => statement.startsWith("CREATE USER OR REPLACE"));
-      expect(userStatement).toBe(
-        `CREATE USER OR REPLACE ${NAMES.restrictedUser} ` +
-          `IDENTIFIED WITH sha256_hash BY '${HEX}' ` +
-          `SETTINGS PROFILE ${NAMES.settingsProfile}`,
+      const identity =
+        `IDENTIFIED WITH sha256_hash BY '${HEX}' ` + `SETTINGS PROFILE ${NAMES.settingsProfile}`;
+      const userStatements = ddl.filter((statement) => / USER /.test(` ${statement}`));
+      expect(userStatements).toEqual([
+        `CREATE USER IF NOT EXISTS ${NAMES.restrictedUser} ${identity}`,
+        `ALTER USER ${NAMES.restrictedUser} ${identity}`,
+      ]);
+      expect(userStatements.join("\n")).not.toContain("sha256_password");
+    });
+
+    /** @scenario "Re-provisioning LangWatch SQL never leaves its reader without a grant" */
+    it("alters the profile and user in place and replaces every grant in one statement", () => {
+      expect(
+        ddl.filter((statement) => /OR REPLACE (USER|SETTINGS PROFILE)\b/.test(statement)),
+      ).toEqual([]);
+      expect(ddl.some((statement) => /^(DROP|REVOKE)\b/.test(statement))).toBe(false);
+      const grants = ddl.filter((statement) => statement.startsWith("GRANT"));
+      expect(grants).toHaveLength(1);
+      expect(grants[0]).toMatch(
+        new RegExp(`\\n {2}TO ${NAMES.restrictedUser} WITH REPLACE OPTION$`),
       );
-      expect(userStatement).not.toContain("sha256_password");
+      for (const grant of definition.grants) {
+        expect(grants[0]).toMatch(new RegExp(` ON ${grant.database}\\.${grant.table}(,|\\n)`));
+      }
     });
 
     it("orders every row policy before every grant (fail-closed)", () => {

@@ -1,15 +1,21 @@
+import { withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import { INSTANT_EVAL_RESULTS_CEILING } from "@langwatch/instant-eval-contract";
 import { createLogger } from "@langwatch/observability";
 import { z } from "zod";
 
 import type {
   EvalResultRecord,
+  EvalResultsMatchKey,
   EvalResultsRecallQuery,
   EvalResultsRepository,
   EvalResultsTraceQuery,
   EvalTraceResult,
   RecalledEvalResult,
 } from "../eval-results.repository.ts";
+import {
+  EVAL_RESULTS_BY_QUESTION_TABLE,
+  EVAL_RESULTS_FILLED_MARKER,
+} from "./clickhouse.eval-results-fill.repository.ts";
 import {
   evalResultsInsertBatches,
   evalResultsRecallParameters,
@@ -20,9 +26,14 @@ import {
   toEvalTraceResult,
   toRecalledEvalResult,
 } from "./clickhouse.eval-results.mapper.ts";
-import type { InstantEvalClickHouseResolver } from "./clickhouse.instant-eval-session.store.ts";
+import type {
+  InstantEvalClickHouseMember,
+  InstantEvalClickHouseResolver,
+} from "./clickhouse.instant-eval-session.store.ts";
 
 const TABLE_NAME = "eval_results" as const;
+/** The same rows sorted by question: a view copies each insert, the fill step the older rows. */
+const BY_QUESTION_TABLE_NAME = EVAL_RESULTS_BY_QUESTION_TABLE;
 
 const totalRowsSchema = z.array(z.object({ Total: z.string() }));
 const traceRowsSchema = z.array(evalTraceResultRowSchema);
@@ -32,10 +43,10 @@ const logger = createLogger("langwatch:instant-evals:eval-results-repository");
 
 /**
  * The latest judged row per key, read as one tuple: an aggregate over a Nullable column skips
- * its NULLs, so a separate argMax per column could mix two rows into one verdict. The inner read
- * carries the tenant and the trace-time window; the key columns lead the sort key.
+ * its NULLs, so a separate argMax per column could mix two rows into one verdict. On the copy
+ * sorted by question, one question over many traces reads only that question's granules.
  */
-const RECALL_QUERY = `
+const recallQuery = (table: string): string => `
   SELECT
     TraceId,
     SpanId,
@@ -58,7 +69,7 @@ const RECALL_QUERY = `
         (SourceId, Score, Label, Probability, Probabilities, JudgedAt, UpdatedAt),
         (JudgedAt, UpdatedAt, SourceId)
       ) AS Latest
-    FROM ${TABLE_NAME}
+    FROM ${table}
     WHERE TenantId = {tenantId:String}
       AND OccurredAt >= {occurredFrom:DateTime64(3)}
       AND OccurredAt <= {occurredUntil:DateTime64(3)}
@@ -109,20 +120,60 @@ const TRACE_QUERY = `
       AND TraceId = {traceId:String}
       AND KeyVersion = {keyVersion:UInt16}
       AND Source != {monitor:String}
+      AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
     GROUP BY SpanId, QuestionHash, JudgedColumn
   )
   ORDER BY LatestJudgedAt DESC, SpanId, QuestionHash, JudgedColumn
   LIMIT ${INSTANT_EVAL_RESULTS_CEILING}`;
 
+type EvalResultsMember = Pick<InstantEvalClickHouseMember, "command"> &
+  Partial<Pick<InstantEvalClickHouseMember, "query">>;
+
+const keyOf = (key: EvalResultsMatchKey): string =>
+  JSON.stringify([key.traceId, key.spanId, key.questionHash, key.inputHash]);
+
 export class ClickHouseEvalResultsRepository implements EvalResultsRepository {
-  private constructor(private readonly resolveClient: InstantEvalClickHouseResolver) {}
+  /** Tenants whose server's copy holds the older rows too; a filled copy stays filled. */
+  readonly #filledTenants = new Set<string>();
+
+  private constructor(
+    private readonly resolveClient: InstantEvalClickHouseResolver,
+    private readonly clickhouse: EvalResultsMember | undefined,
+  ) {}
 
   static create({
     resolveClient,
+    clickhouse,
   }: {
     resolveClient: InstantEvalClickHouseResolver;
+    /** The routing member: the erasure's delete, and the read of the copy's filled mark. */
+    clickhouse?: EvalResultsMember;
   }): ClickHouseEvalResultsRepository {
-    return new ClickHouseEvalResultsRepository(resolveClient);
+    return new ClickHouseEvalResultsRepository(resolveClient, clickhouse);
+  }
+
+  /** Deletes every result of these traces, waiting for every replica (ADR-217). */
+  async eraseTraces({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<void> {
+    if (traceIds.length === 0) return;
+    if (!this.clickhouse) {
+      throw new Error("The Instant Evals results repository was built without its writer");
+    }
+    for (const table of [TABLE_NAME, BY_QUESTION_TABLE_NAME]) {
+      await this.clickhouse.command({
+        tenantId,
+        table,
+        kind: "write",
+        sql: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}`,
+        params: { tenantId, traceIds: [...traceIds] },
+        settings: { mutations_sync: 2 },
+      });
+    }
   }
 
   async insert(records: readonly EvalResultRecord[]): Promise<void> {
@@ -154,16 +205,52 @@ export class ClickHouseEvalResultsRepository implements EvalResultsRepository {
     );
   }
 
+  /**
+   * Reads the copy sorted by question. Until the fill step has marked the tenant's server filled,
+   * the keys the copy misses are read from eval_results too, so a text judged before the copy
+   * existed is never judged, and billed, again.
+   */
   async findLatestJudged(query: EvalResultsRecallQuery): Promise<readonly RecalledEvalResult[]> {
     if (query.keys.length === 0) return [];
+    const copied = await this.#recall({ table: BY_QUESTION_TABLE_NAME, query });
+    const found = new Set(copied.map(keyOf));
+    const missed = query.keys.filter((key) => !found.has(keyOf(key)));
+    if (missed.length === 0 || (await this.#isCopyFilled(query.tenantId))) return copied;
+    const older = await this.#recall({ table: TABLE_NAME, query: { ...query, keys: missed } });
+    return [...copied, ...older.filter((result) => !found.has(keyOf(result)))];
+  }
+
+  async #recall({
+    table,
+    query,
+  }: {
+    table: string;
+    query: EvalResultsRecallQuery;
+  }): Promise<RecalledEvalResult[]> {
     const client = await this.resolveClient(query.tenantId);
     const result = await client.query({
-      query: RECALL_QUERY,
+      query: recallQuery(table),
       query_params: evalResultsRecallParameters(query),
       format: "JSONEachRow",
     });
-
     return recalledRowsSchema.parse(await result.json()).map(toRecalledEvalResult);
+  }
+
+  /** Whether the fill step marked the tenant's server filled; without the member, never. */
+  async #isCopyFilled(tenantId: string): Promise<boolean> {
+    if (this.#filledTenants.has(tenantId)) return true;
+    if (!this.clickhouse?.query) return false;
+    const { rows } = await this.clickhouse.query<{ filled: number }>({
+      tenantId,
+      sql:
+        `SELECT 1 AS filled FROM ${BY_QUESTION_TABLE_NAME} ` +
+        "WHERE TenantId = '' AND QuestionHash = {filledMark:String} LIMIT 1",
+      params: { filledMark: EVAL_RESULTS_FILLED_MARKER },
+      // The mark belongs to no tenant; the tenant only routes the read to its own server.
+      SKIP_TENANT_CHECK: true,
+    });
+    if (rows.length > 0) this.#filledTenants.add(tenantId);
+    return rows.length > 0;
   }
 
   async findLatestByTrace(query: EvalResultsTraceQuery): Promise<readonly EvalTraceResult[]> {

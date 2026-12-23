@@ -18,15 +18,15 @@ Datasets and their records: creating, naming, mapping and reading them by slug o
 
 | Kind            | Name                                                                                                                                     | Declared at                                                                     |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Postgres table  | `BatchEvaluation`                                                                                                                        | `process/src/repositories/prisma/prisma.batch-evaluation.repository.ts:19`      |
+| Postgres table  | `BatchEvaluation`                                                                                                                        | `process/src/repositories/prisma/prisma.batch-evaluation.repository.ts:20`      |
 | Postgres table  | `Dataset`                                                                                                                                | `process/src/repositories/prisma/prisma.dataset-content.repository.ts:55`       |
 | Postgres table  | `DatasetRecord`                                                                                                                          | `process/src/repositories/prisma/prisma.dataset-content.repository.ts:55`       |
 | Postgres table  | `Dataset`                                                                                                                                | `process/src/repositories/prisma/prisma.dataset-count.repository.ts:8`          |
 | Postgres table  | `DatasetRecord`                                                                                                                          | `process/src/repositories/prisma/prisma.dataset-count.repository.ts:8`          |
 | Postgres table  | `BatchEvaluation`                                                                                                                        | `process/src/repositories/prisma/prisma.dataset-count.repository.ts:8`          |
 | Postgres table  | `DatasetRecord`                                                                                                                          | `process/src/repositories/prisma/prisma.dataset-record-content.repository.ts:8` |
-| Postgres table  | `DatasetRecord`                                                                                                                          | `process/src/repositories/prisma/prisma.dataset-record.repository.ts:44`        |
-| Postgres table  | `Dataset`                                                                                                                                | `process/src/repositories/prisma/prisma.dataset-record.repository.ts:44`        |
+| Postgres table  | `DatasetRecord`                                                                                                                          | `process/src/repositories/prisma/prisma.dataset-record.repository.ts:45`        |
+| Postgres table  | `Dataset`                                                                                                                                | `process/src/repositories/prisma/prisma.dataset-record.repository.ts:45`        |
 | Postgres table  | `DatasetVersion`                                                                                                                         | `process/src/repositories/prisma/prisma.dataset-version.repository.ts:29`       |
 | Postgres table  | `DatasetVersionRun`                                                                                                                      | `process/src/repositories/prisma/prisma.dataset-version.repository.ts:29`       |
 | Postgres table  | `Dataset`                                                                                                                                | `process/src/repositories/prisma/prisma.dataset.repository.ts:33`               |
@@ -47,6 +47,6 @@ Anything else dataset needs belongs to another module and is reached through its
 
 ## Who depends on dataset
 
-[automation](../automation/README.md), [evaluation](../evaluation/README.md), [experiment](../experiment/README.md), [langy](../langy/README.md), [onboarding](../onboarding/README.md), [ops](../ops/README.md), [scenario](../scenario/README.md), [staff-access](../staff-access/README.md), [workflow](../workflow/README.md) (as a peer).
+[automation](../automation/README.md), [evaluation](../evaluation/README.md), [experiment](../experiment/README.md), [langy](../langy/README.md), [onboarding](../onboarding/README.md), [ops](../ops/README.md), [staff-access](../staff-access/README.md), [workflow](../workflow/README.md) (as a peer).
 
 <!-- readme:generated:end -->

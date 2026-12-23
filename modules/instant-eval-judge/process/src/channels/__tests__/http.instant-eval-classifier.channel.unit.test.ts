@@ -544,6 +544,59 @@ describe("given a judge that is down for every send", () => {
     });
   });
 
+  describe("when a caller whose sends do not count toward the breaker keeps failing", () => {
+    let sends: number;
+    let classify: ReturnType<typeof judge>["classify"];
+
+    beforeEach(() => {
+      sends = 0;
+      endpoint()
+        .intercept({ path: "/v1/systemone", method: "POST" })
+        .reply(500, () => {
+          sends += 1;
+          return "upstream down";
+        })
+        .persist();
+      classify = judge(undefined, () => 0).classify;
+    });
+
+    /** @scenario "Sends that do not count toward the breaker never stop sends" */
+    it("never stops sending, for that caller or any other", async () => {
+      for (let i = 0; i < TEXTS; i++) {
+        await classify({
+          projectId: "platform:signup.screening",
+          text: `sign-up ${i}`,
+          questions: [QUESTION],
+          countsTowardBreaker: false,
+        });
+      }
+      const before = sends;
+      await classify({ projectId: "project-1", text: "customer text", questions: [QUESTION] });
+
+      expect(before).toBe(TEXTS * 5);
+      expect(sends).toBe(before + 5);
+    });
+
+    /** @scenario "Sends that do not count toward the breaker never stop sends" */
+    it("holds that caller's texts back while other callers have opened the breaker", async () => {
+      for (let i = 0; i < 4; i++) {
+        await classify({ projectId: "project-1", text: `text ${i}`, questions: [QUESTION] });
+      }
+      const opened = sends;
+
+      const judgement = await classify({
+        projectId: "platform:signup.screening",
+        text: "sign-up",
+        questions: [QUESTION],
+        countsTowardBreaker: false,
+      });
+
+      expect(opened).toBe(16);
+      expect(sends).toBe(opened);
+      expect(judgement.skippedReason).toBe("classifier_failed");
+    });
+  });
+
   describe("when one text fails all five of its sends", () => {
     /** @scenario "One text failing on every attempt does not stop the others" */
     it("still sends the next text", async () => {

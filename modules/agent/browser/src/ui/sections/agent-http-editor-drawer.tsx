@@ -9,6 +9,7 @@ import {
   HTTP_FIXED_VARIABLE_IDS,
   type HttpAgentEditorOptions,
 } from "../../behavior/use-http-agent-editor.ts";
+import { AGENT_EDITOR_WIDTH_KEY } from "../../model/get-agent-editor-drawer.ts";
 import { HttpMethodSelector } from "../elements/http-method-selector.tsx";
 import {
   AgentHttpEditorTabs,
@@ -103,6 +104,8 @@ export function AgentHttpEditorDrawer(props: AgentHttpEditorDrawerProps) {
       onBack={props.onGoBack}
       backButtonTestId="back-button"
       size="lg"
+      resizable
+      widthKey={AGENT_EDITOR_WIDTH_KEY}
       title={props.agentId ? "Edit HTTP Agent" : "New HTTP Agent"}
       body="flush"
       bodyScroll="content"

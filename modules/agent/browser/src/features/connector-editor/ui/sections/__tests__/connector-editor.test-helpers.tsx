@@ -28,7 +28,6 @@ export function resetConnectorState(): void {
   connectorState.agentByIdError = void 0;
   connectorState.savePending = false;
   connectorState.secrets = [];
-  connectorState.datasets = [];
 }
 
 /** Renders the drawer open; `rerender` changes its props, as the routed drawer does. */

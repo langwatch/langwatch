@@ -12,12 +12,28 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`ApiKeyApi`)
 
-Peers call these through the token, declared at `../contract/src/api-key.api.ts:148`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/api-key.api.ts:156`; nothing else in this package is public.
 
 #### `create`
 
 ```typescript
 create(input: CreateApiKeyInput): Promise<{ token: string; apiKey: ApiKey }>;
+```
+
+#### `createHeld`
+
+`create` for a caller that is retried: the key is written once per `holdKey`, and a retry grants that same key again. Throws a retryable `AuthzGrantNotConfirmedError` (with `retryAfterMs`) until its grants land. `created` marks the call that activated the key.
+
+```typescript
+createHeld(input: CreateHeldApiKeyInput): Promise<{ token: string; apiKeyId: string; created: boolean }>;
+```
+
+#### `releaseHeld`
+
+Drops a held key's entry, so the next `createHeld` mints; call it when the key is revoked.
+
+```typescript
+releaseHeld(input: { organizationId: string; holdKey: string }): Promise<void>;
 ```
 
 #### `update`
@@ -646,7 +662,7 @@ interface Response {
 
 Get an API key
 
-Permission `organization:view`. Declared at `src/transport/api-key.rest.ts:384`.
+Permission `organization:view`. Declared at `src/transport/api-key.rest.ts:385`.
 
 Answers at `/api/api-keys/:id`, `/api/v1/api-keys/:id`; also, undocumented, `/api/api-keys/2026-08-07/:id`, `/api/v1/api-keys/2026-08-07/:id`, `/api/api-keys/latest/:id`, `/api/v1/api-keys/latest/:id`.
 
@@ -662,7 +678,7 @@ type Response = z.infer<typeof apiKeyRestDetailSchema>; // ../contract/src/api-k
 
 Update an API key
 
-Permission `organization:manage`. Declared at `src/transport/api-key.rest.ts:419`.
+Permission `organization:manage`. Declared at `src/transport/api-key.rest.ts:420`.
 
 Answers at `/api/api-keys/:id`, `/api/v1/api-keys/:id`; also, undocumented, `/api/api-keys/2026-08-07/:id`, `/api/v1/api-keys/2026-08-07/:id`, `/api/api-keys/latest/:id`, `/api/v1/api-keys/latest/:id`.
 
@@ -687,7 +703,7 @@ type Response = z.infer<typeof apiKeyRestDetailSchema>; // ../contract/src/api-k
 
 Revoke an API key
 
-Permission `organization:manage`. Declared at `src/transport/api-key.rest.ts:477`.
+Permission `organization:manage`. Declared at `src/transport/api-key.rest.ts:478`.
 
 Answers at `/api/api-keys/:id`, `/api/v1/api-keys/:id`; also, undocumented, `/api/api-keys/2026-08-07/:id`, `/api/v1/api-keys/2026-08-07/:id`, `/api/api-keys/latest/:id`, `/api/v1/api-keys/latest/:id`.
 
@@ -703,7 +719,7 @@ interface Response {
 
 Create an ingestion API key
 
-Permission `traces:create`. Credential `project`. Declared at `src/transport/api-key.rest.ts:515`.
+Permission `traces:create`. Credential `project`. Declared at `src/transport/api-key.rest.ts:516`.
 
 Answers at `/api/api-keys/ingestion`, `/api/v1/api-keys/ingestion`; also, undocumented, `/api/api-keys/2026-08-07/ingestion`, `/api/v1/api-keys/2026-08-07/ingestion`, `/api/api-keys/latest/ingestion`, `/api/v1/api-keys/latest/ingestion`.
 
@@ -716,7 +732,7 @@ type Response = z.infer<typeof apiKeyRestMintedSchema>; // ../contract/src/api-k
 
 Create a full-access API key
 
-Permission `project:manage`. Credential `project`. Declared at `src/transport/api-key.rest.ts:559`.
+Permission `project:manage`. Credential `project`. Declared at `src/transport/api-key.rest.ts:561`.
 
 Answers at `/api/api-keys/full-access`, `/api/v1/api-keys/full-access`; also, undocumented, `/api/api-keys/2026-08-07/full-access`, `/api/v1/api-keys/2026-08-07/full-access`, `/api/api-keys/latest/full-access`, `/api/v1/api-keys/latest/full-access`.
 
@@ -965,10 +981,10 @@ Declared at `src/eventing/docs-playground-revocation.pipeline.ts:37`.
 
 | Kind   | Leaf                 | Environment variable          | Declared at                            |
 | ------ | -------------------- | ----------------------------- | -------------------------------------- |
-| secret | `pepper`             | `API_KEY_PEPPER`              | `src/app/api-key.app.ts:214`           |
-| secret | `pepperFallback`     | `CREDENTIALS_SECRET`          | `src/app/api-key.app.ts:215`           |
-| secret | `pepperLastFallback` | `NEXTAUTH_SECRET`             | `src/app/api-key.app.ts:216`           |
-| secret | `pepperPrevious`     | `CREDENTIALS_SECRET_PREVIOUS` | `src/app/api-key.app.ts:218`           |
+| secret | `pepper`             | `API_KEY_PEPPER`              | `src/app/api-key.app.ts:217`           |
+| secret | `pepperFallback`     | `CREDENTIALS_SECRET`          | `src/app/api-key.app.ts:218`           |
+| secret | `pepperLastFallback` | `NEXTAUTH_SECRET`             | `src/app/api-key.app.ts:219`           |
+| secret | `pepperPrevious`     | `CREDENTIALS_SECRET_PREVIOUS` | `src/app/api-key.app.ts:221`           |
 | config | `docsOrigins`        | `LANGWATCH_DOCS_ORIGINS`      | `../contract/src/api-key.config.ts:23` |
 | config | `isSaas`             | `IS_SAAS`                     | `../contract/src/api-key.config.ts:25` |
 | config | `publicBaseUrl`      | `BASE_HOST`                   | `../contract/src/api-key.config.ts:27` |

@@ -104,6 +104,18 @@ describe.each(ARRIVALS)("given a gen_ai.evaluation.result %s", (_arrival, hear) 
     });
   });
 
+  describe("when its trace was deleted forever before it arrived", () => {
+    /** @scenario An evaluation that finishes after its trace was deleted stores nothing */
+    it("stores no evaluation", async () => {
+      const evaluation = await installedEvaluation();
+      evaluation.deleteTraceForever();
+
+      await hear(evaluation, RESULT);
+
+      expect(await evaluation.runs()).toEqual([]);
+    });
+  });
+
   describe("when it has no evaluation name", () => {
     /** @scenario "A result without the required name is no evaluation" */
     it("stores nothing", async () => {
@@ -230,3 +242,151 @@ describe("given a span with gen_ai.evaluation.result events", () => {
     });
   });
 });
+
+/** A result carrying every attribute of the langwatch.evaluation extension. */
+const EXTENDED = {
+  ...RESULT,
+  "langwatch.evaluation.id": "eval_sdk_1",
+  "langwatch.evaluation.evaluator_id": "evaluator_answer_check",
+  "langwatch.evaluation.passed": "true",
+  "langwatch.evaluation.is_guardrail": "true",
+  "langwatch.evaluation.cost_id": "cost_1",
+  "langwatch.evaluation.cost.amount": "0.002",
+  "langwatch.evaluation.cost.currency": "USD",
+};
+
+describe.each(ARRIVALS)(
+  "given a gen_ai.evaluation.result %s with the extension",
+  (_arrival, hear) => {
+    describe("when it carries every extension attribute", () => {
+      /** @scenario "Every extension attribute is read" */
+      it("stores the pass, both ids, the guardrail flag and the US dollar cost", async () => {
+        const evaluation = await installedEvaluation();
+
+        await hear(evaluation, EXTENDED);
+
+        expect(await evaluation.runs()).toMatchObject([
+          {
+            evaluationId: "eval_sdk_1",
+            evaluatorId: "evaluator_answer_check",
+            evaluatorName: "studio.probe",
+            evaluatorType: "custom",
+            isGuardrail: true,
+            status: "processed",
+            score: 0.5,
+            passed: true,
+            label: "relevant",
+            details: "It answers the question.",
+            costId: "cost_1",
+            costUsd: 0.002,
+          },
+        ]);
+      });
+    });
+
+    describe("when it is delivered twice", () => {
+      /** @scenario "An evaluation id the sender gives is the evaluation's id on every delivery" */
+      it("stores one evaluation under the sender's id", async () => {
+        const evaluation = await installedEvaluation();
+
+        await hear(evaluation, EXTENDED);
+        vi.setSystemTime(new Date(OCCURRED_AT + THIRTY_MINUTES_MS));
+        await hear(evaluation, EXTENDED);
+
+        expect(await evaluation.runs()).toMatchObject([{ evaluationId: "eval_sdk_1" }]);
+      });
+    });
+
+    describe("when its cost names no currency or another one", () => {
+      /** @scenario "A cost with no currency is in US dollars and any other currency records none" */
+      it.each([
+        [undefined, 0.002],
+        ["usd", 0.002],
+        ["EUR", null],
+      ])("records the cost in %s as %s US dollars", async (currency, costUsd) => {
+        const evaluation = await installedEvaluation();
+        const { "langwatch.evaluation.cost.currency": _usd, ...withoutCurrency } = EXTENDED;
+
+        await hear(
+          evaluation,
+          currency === undefined
+            ? withoutCurrency
+            : { ...EXTENDED, "langwatch.evaluation.cost.currency": currency },
+        );
+
+        expect(await evaluation.runs()).toMatchObject([{ costUsd }]);
+      });
+    });
+
+    describe("when it names status processed beside an error", () => {
+      /** @scenario "A named status wins over the error type" */
+      it("stores a processed run with its verdict and the error message", async () => {
+        const evaluation = await installedEvaluation();
+
+        await hear(evaluation, {
+          ...EXTENDED,
+          "langwatch.evaluation.status": "processed",
+          "error.type": "_OTHER",
+          "error.message": "judge retried once",
+        });
+
+        expect(await evaluation.runs()).toMatchObject([
+          { status: "processed", score: 0.5, passed: true, error: "judge retried once" },
+        ]);
+      });
+    });
+
+    describe("when it is skipped with a stray verdict", () => {
+      /** @scenario "A skipped result has no verdict" */
+      it("stores a skipped run with no score, label or pass", async () => {
+        const evaluation = await installedEvaluation();
+
+        await hear(evaluation, { ...EXTENDED, "langwatch.evaluation.status": "skipped" });
+
+        expect(await evaluation.runs()).toMatchObject([
+          { status: "skipped", score: null, label: null, passed: null },
+        ]);
+      });
+    });
+
+    describe("when it carries an error message and a stack trace", () => {
+      /** @scenario "An error message and stack trace are the evaluation's error" */
+      it("stores the message as the error and the stack trace as its details", async () => {
+        const evaluation = await installedEvaluation();
+
+        await hear(evaluation, {
+          ...RESULT,
+          "error.type": "TimeoutError",
+          "exception.message": "TimeoutError('judge took too long')",
+          "exception.stacktrace": "line 1\nline 2",
+        });
+
+        expect(await evaluation.runs()).toMatchObject([
+          {
+            status: "error",
+            error: "TimeoutError('judge took too long')",
+            errorDetails: "line 1\nline 2",
+            score: null,
+          },
+        ]);
+      });
+    });
+
+    describe("when an extension value is not of its kind", () => {
+      /** @scenario "An extension value that is not of its kind is ignored" */
+      it.each([
+        ["langwatch.evaluation.passed", "yes", { passed: null, status: "processed" }],
+        ["langwatch.evaluation.passed", "constructor", { passed: null }],
+        ["langwatch.evaluation.is_guardrail", "__proto__", { isGuardrail: false }],
+        ["langwatch.evaluation.status", "finished", { status: "processed", passed: true }],
+        ["langwatch.evaluation.cost.amount", "-1", { costUsd: null }],
+      ])("reads %s %j as absent", async (key, value, expected) => {
+        const evaluation = await installedEvaluation();
+
+        await hear(evaluation, { ...EXTENDED, [key]: value });
+
+        expect(await evaluation.runs()).toMatchObject([expected]);
+      });
+    });
+  },
+);

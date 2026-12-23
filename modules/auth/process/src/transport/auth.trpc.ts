@@ -28,7 +28,7 @@ export const callerEmailContext = defineMiddlewareContext("callerEmail", z.strin
 /**
  * The headers this request arrived with, bound by auth's own install. The
  * procedures that read it hand better-auth the caller's own cookie, and sign-up reads
- * Cloudflare's country header for the blocked sign-up card.
+ * Cloudflare's country header for a refusal auth records as its own.
  */
 export const authRequestHeadersContext = defineMiddlewareContext(
   "authRequestHeaders",
@@ -139,9 +139,10 @@ export const authTrpcTransport: TrpcRouterDeclaration<AuthApi, typeof authTrpc> 
       max: 20,
       refusal: "Too many signup attempts. Please try again later.",
       onRefused: () =>
-        app.announceBlockedSignUp({
+        app.recordBlockedSignUp({
           email: input.email,
           reason: "caller_rate_limited",
+          door: "email",
           country: callerCountry,
         }),
     });
@@ -149,6 +150,7 @@ export const authTrpcTransport: TrpcRouterDeclaration<AuthApi, typeof authTrpc> 
     return app.requestNewAccountVerification({
       email: input.email,
       ...(input.callbackUrl === undefined ? {} : { callbackUrl: input.callbackUrl }),
+      ...(input.firstTouch === undefined ? {} : { firstTouch: input.firstTouch }),
       ...(input.captchaToken === undefined ? {} : { captchaToken: input.captchaToken }),
       ...(callerCountry === null ? {} : { callerCountry }),
     });

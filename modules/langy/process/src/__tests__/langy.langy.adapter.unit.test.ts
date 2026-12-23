@@ -26,6 +26,7 @@ import {
   type RecordingMeterProvider,
 } from "@langwatch/observability/metrics/testing";
 import type { OnboardingApi } from "@langwatch/onboarding-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { PresenceApi } from "@langwatch/presence-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { PromptApi } from "@langwatch/prompt-contract";
@@ -46,6 +47,7 @@ import { MemoryLangyRepositories } from "../repositories/memory/memory.langy.rep
 import type { LangyDatabase } from "../repositories/prisma/langy-database.mapper.ts";
 import { PrismaLangyRepositories } from "../repositories/prisma/prisma.langy.repositories.ts";
 import { LangyBlockMetricsOtelService } from "../services/langy-block-metrics-otel.service.ts";
+import { LangyFinalPartsService } from "../services/langy-final-parts.service.ts";
 import type { LangyEventingMembers } from "../services/langy-postgres.service.ts";
 import { LangyPostgresService } from "../services/langy-postgres.service.ts";
 import type { LangyConversationCommands } from "../services/langy.service.ts";
@@ -97,6 +99,7 @@ function composition(
     commands: commands(),
     credentials: {
       sessionKeys: { mint: vi.fn(), revokeManaged: vi.fn() },
+      teamKeys: { mintRunKey: vi.fn() },
       virtualKeys: { provision: vi.fn() },
       github: { enabled: false, findTurnTokens: vi.fn() },
       runtime: {
@@ -187,6 +190,69 @@ describe("LangyPostgresService", () => {
           metrics.uninstall();
         }
       });
+    });
+  });
+
+  describe("given a turn the watchdog cut after it said and ran something", () => {
+    describe("when its failure is ingested", () => {
+      /** @scenario "A turn the watchdog stopped keeps what it said and ran" */
+      it.each(["turn_timeout", "turn_idle"])(
+        "records the failed turn (%s) with the parts it streamed, shaped like a completed turn",
+        async (errorCode) => {
+          const options = compositionOptions();
+          const at = { conversationId: "conversation-1", turnId: "turn-1" };
+          const buffer = options.turns.tokenBuffer;
+          await buffer.appendChunk({ ...at, text: "Here is the plan." });
+          await buffer.appendTool({
+            ...at,
+            id: "call-1",
+            name: "bash",
+            phase: "start",
+            input: { command: "langwatch trace search" },
+          });
+          await buffer.appendTool({ ...at, id: "call-1", name: "bash", phase: "end", output: "3" });
+          await buffer.appendChunk({ ...at, text: "Three traces match." });
+          const service = LangyPostgresService.create({
+            repositories: PrismaLangyRepositories.create(undefined!),
+          }).build(options);
+
+          await service.ingestAgentTurnResult({
+            projectId: "project-1",
+            ...at,
+            status: "failed",
+            errorCode,
+          });
+
+          expect(options.commands.failAgentResponse).not.toHaveBeenCalled();
+          expect(options.commands.recordAgentResponse).toHaveBeenCalledTimes(1);
+          const recorded = vi.mocked(options.commands.recordAgentResponse).mock.calls[0]![0];
+          expect(recorded).toMatchObject({ outcome: "failed", turnId: "turn-1" });
+          expect(recorded.error).toContain(`langy_${errorCode}`);
+          expect(recorded.parts.map((part) => part.type)).toEqual([
+            "text",
+            "tool-langwatch.trace.search",
+            "text",
+          ]);
+          expect(recorded.parts).toEqual(
+            LangyFinalPartsService.create().build({
+              text: "Three traces match.",
+              toolCalls: [
+                {
+                  id: "call-1",
+                  name: "bash",
+                  input: { command: "langwatch trace search" },
+                  output: "3",
+                },
+              ],
+              order: [
+                { kind: "text", text: "Here is the plan." },
+                { kind: "tool", id: "call-1" },
+                { kind: "text", text: "Three traces match." },
+              ],
+            }),
+          );
+        },
+      );
     });
   });
 
@@ -326,6 +392,7 @@ async function createApp(): Promise<LangyModule> {
       modelProviders: createApiFixture<ModelProviderApi>(),
       apiKeys: createApiFixture<ApiKeyApi>(),
       authz: createApiFixture<AuthzApi>(),
+      organizations: createApiFixture<OrganizationApi>(),
       projects: createApiFixture<ProjectApi>({ getOrganizationId: async () => "org_1" }),
       plans: createApiFixture<EntitlementApi>(),
       onboarding: createApiFixture<OnboardingApi>(),

@@ -103,6 +103,13 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When a user picks PII detection in the evaluator drawer
       Then the drawer says PII detection needs a paid plan and links to the plans page
 
+    @unit
+    Scenario: An organization without a plan is refused whatever the text
+      Given a Cloud organization on the free plan and not on the free list
+      When data-privacy is asked to check an empty text or one of only whitespace
+      Then the check is refused with the code pii_model_plan_required
+      And the model is not called
+
   Rule: A check the model does not answer ends in error, never on Presidio
 
     @unit
@@ -116,16 +123,48 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
     @unit
     Scenario: A model call that fails is tried once more before the check fails
       Given a Cloud organization on a paid plan
-      And the model fails one call with a timeout, a throttle, a full slot queue or an error
+      And the model fails one call with an error or a timeout, a single call's timeout being the third in a row
       When the PII evaluator checks a text
       Then the model is called once more, with a fresh time cap, while the caller's deadline holds
+      And of a long check only the piece that failed is sent again
       And the check is answered from that retry and billed once
       And a check stopped by the caller's deadline or met by an open breaker is not retried
+      And a single-call check whose timeout is the first or second in a row fails as timeout without a retry, while a piece of a long check is still sent again
 
     @unit
-    Scenario: A timeout opens the breaker, so the next check fails without a call
+    Scenario: A throttled check waits for room and is sent again until the model answers
       Given a Cloud organization on a paid plan
-      And the model timed out on the last check and on its retry
+      And the model throttles the call several times, then has room
+      When the PII evaluator checks a short text
+      Then the call waits a quarter of a second, then twice as long each time up to 4 seconds, plus a jitter of up to as much again
+      And the check is answered and billed once
+
+    @unit
+    Scenario: A throttled piece of a long check waits for room and uses up none of its tries
+      Given the model throttles one piece of a check more often than its two tries, then has room
+      When the PII evaluator checks a long text
+      Then only that piece waits and is sent again, with the waits of a short check
+      And when it is then refused once, it is still sent once more
+      And the check is answered
+
+    @unit
+    Scenario: A check still throttled at its caller's deadline fails as a timeout
+      Given the model throttles every call
+      When the PII evaluator checks a short or a long text with a deadline of 15 seconds
+      Then data-privacy answers at 15 seconds that the check failed as a timeout
+      And nothing is sent after it, nothing is billed and Presidio is not called
+
+    @unit
+    Scenario: Throttles never open the breakers of checks
+      Given the model throttled every call of earlier checks, short and long
+      When the PII evaluator checks a text after them
+      Then the model is called
+      And a throttled call that was the one try after a cool-down lets the next call try
+
+    @unit
+    Scenario: Three timeouts in a row open the breaker, so the next check fails without a call
+      Given a Cloud organization on a paid plan
+      And the model timed out on the last three checks, the third of which opened the breaker, and on that check's retry
       When the PII evaluator checks a text
       Then data-privacy answers that the check failed with the breaker open
 
@@ -134,8 +173,16 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Given a Cloud organization on a paid plan
       And the caller's deadline has passed when the model call ends
       When the PII evaluator checks a text
-      Then data-privacy answers that the check failed as a timeout
+      Then data-privacy answers that the check failed as a timeout, even if the model answered late
+      And nothing is billed
       And the next check still calls the model
+
+    @unit
+    Scenario: A check whose retry the caller's deadline ends fails as a timeout
+      Given a Cloud organization on a paid plan
+      And the model refuses the first call and the caller's deadline passes before or during the retry
+      When the PII evaluator checks a text
+      Then data-privacy answers that the check failed as a timeout, not by the first call's reason
 
     @unit
     Scenario: A check already past its deadline never reaches the model or the breaker
@@ -151,21 +198,51 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then the breaker stays open until the next cool-down's own probe answers
 
     @unit
-    Scenario: A call never sends while the breaker that admitted it has since opened
-      Given a long check or a long redaction batch admitted by the split breaker
-      And another call opens that breaker while it waits for split slots
-      When a slot is freed
-      Then its next call is not sent and it fails as breaker_open, without a retry
-      And a run that already sent calls stops the same way before its next call
-      And a try that found no slots is retried only if the breaker admits it again
-      And a probe keeps its retry only while its own cool-down is the current one
+    Scenario: A probe its caller's deadline ends lets the next call try the model at once
+      Given the breaker's cool-down has passed and a check is the one call that tries the model
+      When the check's own deadline ends that call
+      Then the breaker stays open and the next call tries the model without a new cool-down
+      And a cool-down a later failure opened is not cut short
 
     @unit
-    Scenario: A long check cut by a full queue after a call went out is not retried
-      Given a long check whose first call went out before the slot queue was found full
-      When the check fails as busy
-      Then it is not tried again, so no piece is sent twice
-      And a check that sent nothing before the queue was full is still retried
+    Scenario: A probe the model answers after the caller's deadline closes the breaker
+      Given the breaker's cool-down has passed and a short check is the one call that tries the model
+      When the model answers it after the check's own deadline
+      Then the check fails as a timeout, is not billed and is not retried
+      And the breaker closes, as it does for a long check, and the next calls go to the model
+
+    @unit
+    Scenario: A retry its caller's deadline ends keeps the cool-down its own timeout opened
+      Given a check's call timed out, which opened the breaker, and its retry is running
+      When the check's own deadline ends the retry
+      Then the next call is refused until the cool-down has passed
+
+    @unit
+    Scenario: A call that fails during the retry does not keep the breaker open
+      Given a call timed out, which opened the single-call breaker, and its retry is running
+      When a call sent before the breaker opened fails too
+      And the retry is answered
+      Then the breaker closes and the next call goes to the model
+
+    @unit
+    Scenario: A cut check never waits for an open breaker
+      Given every check slot of the process is taken
+      When a cut check meets an open check breaker, or other calls open it while the check waits
+      Then the check fails as breaker_open at once, before any slot is freed, without a call
+      And a check that already sent calls stops the same way before its next call
+
+    @unit
+    Scenario: A piece that failed before the breaker opened names its own failure
+      Given a piece of a long check timed out and the check breaker opens before its retry
+      When the check ends without the retry
+      Then it fails as a timeout, its first failure, as a short check does
+
+    @unit
+    Scenario: A long check refused by a full slot queue fails as busy
+      Given every check slot of the process is taken and its slot queue is full
+      When the PII evaluator checks a long text
+      Then data-privacy answers that the check failed as busy without a call
+      And the breaker is not opened
 
     @unit
     Scenario: A caller who stops while the organization's plan is read is answered at once
@@ -193,20 +270,165 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When the gateway runs a PII guardrail check
       Then the check's result has the error status, so the guardrail's on-error policy decides
 
-  Rule: A text over 8,000 characters is split and sent in parallel, up to 1,000,000 characters
+  Rule: A PII guardrail on the evaluate API never passes a text it could not check
+
+    The evaluate API's guardrail mode answers `passed: true` for most evaluators that error, so a
+    judge outage does not block the caller's traffic. A PII check that did not run has not read the
+    text, so letting it through would leak exactly what the guardrail is there to stop.
+
+    @integration
+    Scenario: A PII guardrail on a deployment without the model does not pass
+      Given a self-hosted deployment that names no PII model
+      When the guardrails API checks a text with PII detection
+      Then the answer has the error status and passed is false
+      And the details say the deployment has no PII model configured
+
+    @integration
+    Scenario: A PII guardrail refused for its plan does not pass
+      Given a self-hosted organization without an Enterprise licence
+      When the guardrails API checks a text with PII detection
+      Then the answer has the error status and passed is false
+      And the details say PII detection needs an Enterprise licence
+
+    @integration
+    Scenario: Another evaluator's guardrail that errors still passes
+      Given an exact match guardrail whose evaluator errors
+      When the guardrails API runs it
+      Then the answer has the error status and passed is true
+
+    @unit
+    Scenario: A PII guardrail whose request fails does not pass in the Python SDK
+      Given the evaluate API cannot be reached or answers with a server error
+      When the Python SDK runs presidio/pii_detection as a guardrail
+      Then the result has the error status and passed is false
+
+    @unit
+    Scenario: Another guardrail whose request fails still passes in the Python SDK
+      Given the evaluate API cannot be reached or answers with a server error
+      When the Python SDK runs another evaluator as a guardrail
+      Then the result has the error status and passed is true
+
+    @unit
+    Scenario: A PII guardrail whose request fails is not recorded as passed by the TypeScript SDK
+      Given the evaluate API cannot be reached or answers with a server error
+      When the TypeScript SDK runs presidio/pii_detection as a guardrail
+      Then the call throws
+      And the guardrail span records the error status with passed false
+
+    @unit
+    Scenario: Another guardrail whose request fails is still recorded as passed by the TypeScript SDK
+      Given the evaluate API cannot be reached or answers with a server error
+      When the TypeScript SDK runs another evaluator as a guardrail
+      Then the call throws
+      And the guardrail span records the error status with passed true
+
+  Rule: A check over 1,000 characters is cut into pieces that run at the same time
+
+    The model's time grows with the length of a call, so a check is sent in pieces of at most 1,000
+    characters that overlap by 200. The pieces have 40 slots per process, at most 10 of them at once
+    for one check, and a breaker of their own, so trace redaction and checks do not hold each other up.
+
+    @unit
+    Scenario: A check of 1,000 characters is one call and one of 1,001 is cut
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks a text of 1,000 characters and one of 1,001
+      Then the first is one call and the second is two
+      And a value at the end of either text is answered at its own place
+
+    @unit
+    Scenario: A check of 8,001 characters is cut as one of 8,000 is
+      When the PII evaluator checks a text of 8,000 characters and one of 8,001
+      Then both are cut into ten pieces of at most 1,000 characters
+
+    @unit
+    Scenario: The pieces of a check run at the same time
+      Given the model takes about two seconds for a piece
+      When a guardrail checks a text of 8,000 characters
+      Then its ten calls are in flight together
+      And the check is answered when one call's time has passed
+
+    @unit
+    Scenario: A value across a cut is whole in one piece of a check
+      Given a name or an address that stands across a cut, wide gaps between its words included
+      When the PII evaluator checks the text
+      Then one piece holds the whole value
+      And the value is answered once
+
+    @unit
+    Scenario: A name found in one piece of a check is found in its other pieces
+      Given the model finds "Ana Silva" in the first piece and nothing on a bare "Ana" in the last
+      When the PII evaluator checks a text of about 3,000 characters
+      Then both are answered as a person and masked
+
+    @unit
+    Scenario: A guardrail is answered while every slot of trace redaction is taken
+      Given a long trace span whose calls hold every split slot of the process
+      When a guardrail checks a text of 8,000 characters
+      Then it is answered while the span's calls still run
+
+    @unit
+    Scenario: A very long check leaves slots for a short one
+      Given a check of 300,000 characters is running with ten calls at once
+      When a guardrail checks a text of 8,000 characters
+      Then its ten calls start at once, beside the ten of the long check
+      And at most 40 calls of checks run at once, the rest waiting for a slot
+
+    @unit
+    Scenario: Checks their callers stopped give their slots back within seconds
+      Given the callers of four checks stop waiting after 800 milliseconds or 15 seconds, with all 40 slots taken
+      When a guardrail checks another text
+      Then its calls start five seconds after the callers stopped, not a minute
+      And not before, as the model may still be running the stopped ones
+
+    @unit
+    Scenario: Failing long spans do not fail a check, nor failing checks a span
+      Given the model throttles every piece of a long trace span, so the split breaker is open
+      When a guardrail checks a text of 8,000 characters
+      Then it is answered
+      And when the pieces of checks time out instead, the next cut check fails as breaker_open
+      And a long span and a check of 1,000 characters still go to the model
+
+    @unit
+    Scenario: A cut check is billed once, for the characters of its text
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks a text of 5,000 characters
+      Then one priced fact for 5,000 characters is recorded, the overlap of the pieces not counted
+
+    @unit
+    Scenario: A check fails as a whole when one of its pieces fails twice
+      Given the model refuses one piece of a check and answers the others
+      When a guardrail checks the text
+      Then the piece is sent twice and data-privacy answers that the check failed with an error
+      And nothing is billed and Presidio is not called
+
+    @unit
+    Scenario: A model endpoint that takes one request at a time gets long pieces
+      Given a deployment whose model endpoint takes one request at a time
+      When the PII evaluator checks texts of 1,001, 8,000 and 8,001 characters
+      Then the first two are one call each
+      And the third is sent in pieces of at most 4,000 characters, one after another
+
+    @unit
+    Scenario: A JSON text with escaped characters fails a check as it did in one call
+      Given a JSON text of more than 1,000 characters with a value after an escaped line break
+      When the PII evaluator checks it
+      Then every value is answered, also from a piece that reads as JSON on its own
+      And where each piece can be placed, the masked text is still valid JSON
+
+  Rule: A check takes up to 1,000,000 characters
 
     @unit
     Scenario: A long evaluator text is split into pieces and their findings are merged
       Given a Cloud organization on a paid plan
       When the PII evaluator checks a text of 12,000 characters
-      Then the model is sent the text in pieces of at most 4,000 characters
+      Then the model is sent the text in pieces of at most 1,000 characters
       And the findings of every piece are merged in the text's own offsets
       And one priced fact for all 12,000 characters is recorded
 
     @unit
     Scenario: A text over 1,000,000 characters is refused as too long
       Given a Cloud organization on a paid plan
-      When an evaluator, guardrail or API check sends a text of 1,000,001 characters
+      When an evaluator, guardrail or API check sends a text of 1,000,001 characters that is not only whitespace
       Then the check is refused with the code pii_text_too_long and the status 413
       And the model is not called and nothing is recorded
 
@@ -227,19 +449,20 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
     Scenario: A long text is checked in as many pieces as it needs
       Given a Cloud organization on a paid plan
       When the PII evaluator checks a text of more than 100,000 characters
-      Then the model is sent the text in pieces of at most 4,000 characters
+      Then the model is sent the text in pieces of at most 1,000 characters
       And one priced fact for every character is recorded
 
     @unit
     Scenario: A long text's findings count code points, as a short text's do
-      Given a text over 8,000 characters that holds an emoji before an email address
+      Given a text over 1,000 characters that holds an emoji before an email address
       When the PII evaluator checks it
       Then the finding's offsets count the emoji as one character
       And the masked text replaces exactly the email address
 
     @unit
-    Scenario: A long text of only whitespace passes without a call
-      Given a text of more than 8,000 whitespace characters
+    Scenario: An empty text or one of only whitespace passes without a call
+      Given a Cloud organization on a paid plan
+      And a text that is empty, or holds only whitespace, of any length, over 1,000,000 characters included
       When the PII evaluator checks it
       Then it is answered with no finding, the model is not called and nothing is recorded
 
@@ -256,21 +479,50 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then data-privacy answers that the check failed and nothing is recorded
 
     @unit
-    Scenario: A long text whose offsets cannot be trusted has findings and no masked text
-      Given a piece of a long text the model may have unfolded as JSON before it looked
+    Scenario: Two kinds of finding on the same characters are both answered
+      Given the model finds an email address and a person on the same characters of a long text
       When the PII evaluator checks the text
-      Then the findings are answered without a masked text
+      Then both findings are answered, and a repeat from a piece's overlap is answered once
+      And the masked text replaces those characters once
 
     @unit
-    Scenario: A long check waits for a split slot while the process is busy
-      Given every split slot of the process is taken
+    Scenario: A name found in one piece of a long check is a finding wherever else it stands
+      Given the model finds "Ana Silva" in one piece of a long text and nothing on a bare "Ana" in another
+      When the PII evaluator checks the text
+      Then the bare "Ana" is answered as a person too, with a likelihood of 1, and is masked
+      And a name the other piece found itself is answered once, with its own likelihood
+
+    @unit
+    Scenario: A name whose place cannot be trusted is not looked for in the rest of a long check
+      Given a piece of a long text that names a person at offsets that cannot be trusted
+      When the PII evaluator checks the text
+      Then the person is answered over the whole piece and no other finding is added for that name
+
+    @unit
+    Scenario: A long text whose offsets cannot be trusted has findings and no masked text
+      Given a piece of a long text the model may have unfolded as JSON before it looked
+      Or a piece whose findings lie outside it or do not rebuild the model's own masked piece
+      When the PII evaluator checks the text
+      Then every finding of that piece is answered, its offsets covering the whole piece
+      And no masked text is answered
+
+    @unit
+    Scenario: A short text whose offsets cannot be trusted keeps its findings and the model's masked text
+      Given a text of 1,000 characters or less the model may have unfolded as JSON before it looked
+      When the PII evaluator checks the text
+      Then every finding is answered, its offsets covering the whole text
+      And the masked text is the model's own
+
+    @unit
+    Scenario: A long check waits for a slot while the process is busy
+      Given every check slot of the process is taken
       When the PII evaluator checks a text of 12,000 characters
       Then no call is sent while the slots stay taken
       And the check is answered once a slot is freed
 
     @unit
     Scenario: A long check still waiting at the caller's deadline fails as a timeout
-      Given every split slot of the process is taken
+      Given every check slot of the process is taken
       When the PII evaluator checks a text of 12,000 characters
       And the caller's deadline passes before a slot is freed
       Then the check fails without calling the model
@@ -283,9 +535,22 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Given the model found a phone number and an email address in the evaluated input and output
       When the evaluation runs
       Then the result is processed, failed, with a score of 2
-      And its details name each finding with its likelihood
+      And its details name each finding as its typed marker, such as [PHONE_NUMBER], with its likelihood
       And its raw response carries the findings and the anonymized text
       And langevals is not called
+
+    @unit
+    Scenario: A PII evaluation's cost is what the PII model meter bills for it
+      Given a paid organization, and an evaluation whose input and output are 45 characters
+      When the evaluation runs
+      Then its result carries a cost in USD of 45 characters at the PII model's rate per character
+      And on the free list or self-hosted its cost is 0, the price the meter records
+
+    @unit
+    Scenario: A PII charge the meter could not record is not reported as a cost
+      Given the model answered, but the priced fact for the check could not be recorded
+      When the evaluation result is made
+      Then the result carries no cost
 
     @unit
     Scenario: A clean model answer passes with a score of zero
@@ -311,6 +576,120 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Given a Cloud organization on a paid plan
       When the gateway or the API runs a PII guardrail check
       Then the model answers the check and the call is billed
+
+  Rule: A national ID proven by its check digit is found even when the model misses it
+
+    The model may not know an Indian Aadhaar number, a Brazilian CPF or another country's
+    national ID or tax number. The native recognizers default redaction runs find them by check
+    digit, so a check that asks for them finds them too, and the guardrail blocks on them. All
+    are on by default. Saved settings merge over the defaults, so a saved check that never named
+    one gains it. A check saved before the CPF switch existed holds Aadhaar off as that time's
+    default, not as a choice, so it reads as on.
+
+    @unit
+    Scenario: A check-digit-valid Aadhaar number and CPF the model missed are findings
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks a text holding a valid Aadhaar number and a valid CPF, asking for both
+      Then each is a finding of score 1 at its place in the text
+      And the anonymized text masks each with its entity
+
+    @unit
+    Scenario: A national ID the check did not ask for is not added
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks a text holding a valid CPF, asking only for email addresses
+      Then the answer holds only the model's findings
+
+    @unit
+    Scenario: A check on default settings flags an Aadhaar number and a CPF
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks a text holding a valid Aadhaar number and a valid CPF with default settings
+      Then the result fails, naming IN_AADHAAR and BR_CPF
+
+    @unit
+    Scenario: A check saved before the CPF switch existed finds Aadhaar numbers and CPFs
+      Given a saved PII evaluator whose settings turn Aadhaar numbers off and say nothing of CPF
+      When it checks a text holding a valid Aadhaar number and a valid CPF
+      Then both are findings
+
+    @unit
+    Scenario: An API or guardrail call of a check saved before the CPF switch keeps Aadhaar on
+      Given a saved PII evaluator whose settings turn Aadhaar numbers off and say nothing of CPF
+      When the API or a guardrail runs it and its settings are parsed with their defaults
+      Then Aadhaar numbers, CPFs and the national ID numbers are all asked for
+
+    @integration
+    Scenario: The evaluator editor opens a check saved before the CPF switch as it runs
+      Given a saved PII evaluator whose settings turn Aadhaar numbers off and say nothing of CPF
+      When it is opened in the evaluator editor
+      Then the Aadhaar, CPF and national ID switches show on and the other switches it turned off show off
+
+    @integration
+    Scenario: Saving a check saved before the CPF switch stores the switches the editor showed
+      Given a saved PII evaluator whose settings turn Aadhaar numbers off and say nothing of CPF
+      When it is saved again from the evaluator editor
+      Then the saved settings turn Aadhaar numbers and CPFs on
+
+    @integration
+    Scenario: The legacy check edit page opens a check saved before the CPF switch as it runs
+      Given a saved PII check whose settings turn Aadhaar numbers off and say nothing of CPF
+      When it is opened on the legacy check edit page
+      Then the Aadhaar, CPF and national ID switches show on and the other switches it turned off show off
+
+    @integration
+    Scenario: The workflow studio opens a check saved before the CPF switch as it runs
+      Given a saved PII evaluator, or an unsaved studio draft of one, whose settings turn Aadhaar numbers off and say nothing of CPF
+      When it is opened in the workflow studio and saved
+      Then the editor gets and the saved settings hold Aadhaar numbers and CPFs on
+
+    @unit
+    Scenario: A check saved with the CPF switch keeps its own Aadhaar choice
+      Given a saved PII evaluator whose settings turn Aadhaar numbers off and CPF on
+      When it checks a text holding a valid Aadhaar number and a valid CPF
+      Then only the CPF is a finding
+
+    @unit
+    Scenario: A saved check finds national ID numbers it never named
+      Given a saved PII evaluator whose settings name neither CPF nor any other national ID
+      When it checks a text holding a valid Spanish DNI and a valid UK National Insurance number
+      Then both are findings
+
+    @unit
+    Scenario: A saved check that turned one national ID off keeps it off
+      Given a saved PII evaluator whose settings turn the Spanish DNI off
+      When it checks a text holding a valid Spanish DNI and a valid UK National Insurance number
+      Then only the National Insurance number is a finding
+
+    @unit
+    Scenario: The evaluator reports a national ID number the model missed
+      Given a Cloud organization on a paid plan
+      When the model misses a valid Spanish DNI in a text it rewrote
+      Then the DNI is a finding of score 1
+      And the rewritten text masks it with its entity
+
+    @unit
+    Scenario: A number that fails its check digit is not a national ID finding
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks a text holding an Aadhaar-shaped number with a wrong check digit
+      Then the answer holds only the model's findings
+
+    @unit
+    Scenario: A number inside a longer grouped number is not a national ID finding
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks "Aadhaar 2345 6789 0124 5678"
+      Then the answer adds no national ID finding
+
+    @unit
+    Scenario: A found number the model only partly covered is masked whole
+      Given a Cloud organization on a paid plan
+      When the model reports part of a valid CPF under another entity
+      Then the CPF is added as a finding over the whole number
+      And the anonymized text shows none of its digits
+
+    @unit
+    Scenario: Found numbers stay masked however the model rewrote the text
+      Given a Cloud organization on a paid plan
+      When the model's anonymized text writes two side-by-side CPFs or regroups an Aadhaar number
+      Then each found number is masked in the anonymized text
 
   Rule: Every Presidio PII call that remains is logged at error and counted
 

@@ -19,6 +19,9 @@ const { runReads } = vi.hoisted(() => ({
 vi.mock("@langwatch/browser-host/drawer", () => ({
   useDrawer: () => ({ openDrawer: vi.fn() }),
 }));
+vi.mock("../../../../behavior/result-feedback-scope.tsx", () => ({
+  ResultFeedbackScope: ({ children }: { children: unknown }) => children,
+}));
 vi.mock("@langwatch/browser-host/use-router", () => ({
   useRouter: () => ({ query: { compare: "run-1,run-2,run-3", runId: "run-2" }, pathname: "/" }),
 }));

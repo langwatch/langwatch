@@ -221,3 +221,111 @@ describe("given another organization is named like ACME's slug", () => {
     });
   });
 });
+
+describe("given virtual keys of ACME and Globex", () => {
+  /** A redeemed `ops:read` session naming gateway.virtual_keys_by_id, and a caller for it. */
+  async function opsReadSession() {
+    const w = staffAccessWorld({ repositories: MemoryStaffAccessRepositories.create() });
+    const session = await redeemedSession({
+      world: w,
+      scopes: ["ops:read"],
+      functions: ["gateway.virtual_keys_by_id"],
+    });
+    return {
+      providers: w.state.providers,
+      call: (input: unknown) =>
+        w.app.callFunction({ session, name: "gateway.virtual_keys_by_id", input }),
+    };
+  }
+
+  describe("when the agent calls gateway.virtual_keys_by_id with both ids and an unknown one", () => {
+    /** @scenario "gateway.virtual_keys_by_id answers which organization owns each key id" */
+    it("answers each key's organization and facts in the order asked, the unknown as not found", async () => {
+      const { call, providers } = await opsReadSession();
+
+      const answered = await call({ ids: ["vk_globex", "vk_missing", "vk_acme_one", "vk_globex"] });
+
+      expect(answered.output).toEqual({
+        items: [
+          {
+            virtualKeyId: "vk_globex",
+            found: true,
+            organizationId: GLOBEX.id,
+            organizationSlug: GLOBEX.slug,
+            organizationName: GLOBEX.name,
+            organizationCreatedAt: "2025-01-01T00:00:00.000Z",
+            name: "Langy",
+            status: "REVOKED",
+            purpose: "LANGY",
+            createdAt: "2026-10-02T00:00:00.000Z",
+            revokedAt: "2026-11-02T00:00:00.000Z",
+            disabledAt: null,
+            principalUserId: null,
+            traceProjectId: null,
+            scopes: [`PROJECT:${GLOBEX.id}_project`],
+          },
+          {
+            virtualKeyId: "vk_missing",
+            found: false,
+            organizationId: null,
+            organizationSlug: null,
+            organizationName: null,
+            organizationCreatedAt: null,
+            name: null,
+            status: null,
+            purpose: null,
+            createdAt: null,
+            revokedAt: null,
+            disabledAt: null,
+            principalUserId: null,
+            traceProjectId: null,
+            scopes: [],
+          },
+          {
+            virtualKeyId: "vk_acme_one",
+            found: true,
+            organizationId: ACME.id,
+            organizationSlug: ACME.slug,
+            organizationName: ACME.name,
+            organizationCreatedAt: "2025-01-01T00:00:00.000Z",
+            name: "Support bot",
+            status: "ACTIVE",
+            purpose: "USER",
+            createdAt: "2026-10-01T00:00:00.000Z",
+            revokedAt: null,
+            disabledAt: null,
+            principalUserId: "user_acme_ben",
+            traceProjectId: PROJECT,
+            scopes: [`ORGANIZATION:${ACME.id}`, `PROJECT:${PROJECT}`],
+          },
+        ],
+        total: 3,
+        truncated: false,
+        nextCursor: null,
+      });
+      expect(providers.opsFactAsks).toEqual([["vk_globex", "vk_missing", "vk_acme_one"]]);
+    });
+  });
+
+  describe("when the agent names no ids, or more than 100", () => {
+    /** @scenario "gateway.virtual_keys_by_id takes 1 to 100 key ids" */
+    it("refuses the input", async () => {
+      const { call } = await opsReadSession();
+      const tooMany = Array.from({ length: 101 }, (_, index) => `vk_${index}`);
+
+      await expect(codeOf(call({ ids: [] }))).resolves.toBe("staff_function_bad_input");
+      await expect(codeOf(call({ ids: tooMany }))).resolves.toBe("staff_function_bad_input");
+    });
+  });
+
+  describe("when a session that did not sign it calls gateway.virtual_keys_by_id", () => {
+    /** @scenario "gateway.virtual_keys_by_id is refused to a session that did not sign it" */
+    it("refuses it as not approved", async () => {
+      const { call } = await sessionFor({ functions: ["org.model_providers"] });
+
+      await expect(
+        codeOf(call("gateway.virtual_keys_by_id", { ids: ["vk_acme_one"] })),
+      ).resolves.toBe("staff_function_not_approved");
+    });
+  });
+});

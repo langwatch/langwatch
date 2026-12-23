@@ -172,7 +172,7 @@ export class LangWatchQLPassRunService {
     if (pass.kind === "page") {
       const cut = restrict(LWQL_HYDRATION_TRACE_IDS_ARGUMENT);
       return this.#readTwin({
-        twin: cut.twin,
+        twins: cut.twins,
         cut: langWatchQLPassSql({ sql: cut.sql, pass }),
         asWritten: langWatchQLPassSql({ sql, pass }),
         query,
@@ -182,19 +182,19 @@ export class LangWatchQLPassRunService {
     const single = langWatchQLPassSql({ sql, pass });
     if (
       !readsKeysByTraceIds(pass) ||
-      cut.twin === undefined ||
+      cut.twins.length === 0 ||
       declaresPassTraceIdsParameter(sql)
     ) {
       return query(single);
     }
-    const { twin } = cut;
+    const { twins } = cut;
     const columns = langWatchQLPassRowIdColumns(pass);
     // Each step reads its own `now()`: a moving window can drop a picked row before step two.
     for (let attempt = 0; attempt < TWO_STEP_ATTEMPTS; attempt++) {
       const picked = (await query(langWatchQLPassRowIdsSql({ sql, pass }))).rows;
       const traceIds = traceIdsOf(picked);
       const keys = await this.#readTwin({
-        twin,
+        twins,
         cut: langWatchQLPassKeysOfTracesSql({ sql: cut.sql, pass, traceIds }),
         asWritten: langWatchQLPassKeysOfTracesSql({ sql, pass, traceIds }),
         query,
@@ -205,21 +205,22 @@ export class LangWatchQLPassRunService {
     return query(single);
   }
 
-  /** Reads `cut`, or `asWritten` when the statement reads no twin or the twin is not readable. */
+  /** Reads `cut`, or `asWritten` when the statement reads no twin or a twin is not readable. */
   async #readTwin<Result>({
-    twin,
+    twins,
     cut,
     asWritten,
     query,
   }: {
-    twin: string | undefined;
+    twins: readonly string[];
     cut: LangWatchQLComposedPass;
     asWritten: LangWatchQLComposedPass;
     query: LangWatchQLPassQuery<Result>;
   }): Promise<Result> {
-    if (twin === undefined) return query(asWritten);
+    if (twins.length === 0) return query(asWritten);
     return query(cut).catch((error: unknown) => {
-      if (!isTwinNotReady({ error, twin })) throw error;
+      const twin = twins.find((name) => isTwinNotReady({ error, twin: name }));
+      if (twin === undefined) throw error;
       logger.warn(
         { twin },
         "LangWatchQL trace-ids view not readable yet; sent the pass as written",

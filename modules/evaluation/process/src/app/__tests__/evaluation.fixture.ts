@@ -19,6 +19,8 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
+import type { NotificationService } from "@langwatch/notification-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -29,6 +31,7 @@ import {
   ownProof,
   ownProofAuthorizer,
 } from "../../__tests__/support/authorization-proofs.fixture.ts";
+import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
 import { MemoryLangevalsChannel } from "../../channels/memory/memory.langevals.channel.ts";
 import { evaluationProcessModule } from "../../evaluation.module.ts";
 import { EvaluationProcessingStoresAdapter } from "../../eventing/evaluation-processing-stores.pipeline.ts";
@@ -41,6 +44,7 @@ import type { EvaluationRepositories } from "../../repositories/evaluation.repos
 import type { EvaluationRetentionLookup } from "../../repositories/evaluation.repository.ts";
 import { MemoryEvaluationRepositories } from "../../repositories/memory/memory.evaluation.repositories.ts";
 import type { EvaluationCommandDispatcherService } from "../../services/evaluation-command-dispatcher.service.ts";
+import { EvaluationErasedTraceService } from "../../services/evaluation-erased-trace.service.ts";
 import { EvaluationRunProjectionService } from "../../services/evaluation-run-projection.service.ts";
 import {
   EvaluationModule,
@@ -155,7 +159,7 @@ function unreachable(what: string): () => never {
 
 export function createEvaluationTestDoorInfrastructure(): Pick<
   EvaluationInfrastructure,
-  "slugs" | "savedEvaluators" | "models" | "ledger" | "runner"
+  "slugs" | "savedEvaluators" | "models" | "ledger" | "runner" | "draftTests"
 > {
   return {
     slugs: {
@@ -169,6 +173,10 @@ export function createEvaluationTestDoorInfrastructure(): Pick<
       recordDatasetRow: unreachable("cost ledger"),
     },
     runner: { runEvaluation: unreachable("evaluator runtime") },
+    draftTests: {
+      test: unreachable("online evaluation test runtime"),
+      preview: unreachable("online evaluation test runtime"),
+    },
   };
 }
 
@@ -207,6 +215,8 @@ export function createEvaluationTestApp(
       judges: InstantEvalJudgeApi;
       authz: AuthzApi;
       projects: ProjectApi;
+      organizations: OrganizationApi;
+      notifications: NotificationService;
       privacy: DataPrivacyApi;
     }>;
     clustering?: LangevalsClusteringService;
@@ -236,6 +246,8 @@ export function createEvaluationTestApp(
           authorizeInternal: async ({ projectId }) => ownProof({ projectId }),
         }),
       projects: input.dependencies?.projects ?? createApiFixture<ProjectApi>(),
+      organizations: input.dependencies?.organizations ?? createApiFixture<OrganizationApi>(),
+      notifications: input.dependencies?.notifications ?? createApiFixture<NotificationService>(),
       privacy:
         input.dependencies?.privacy ??
         createApiFixture<DataPrivacyApi>({
@@ -267,6 +279,8 @@ export function createEvaluationTestApp(
       defaultRetentionDays: () => 30,
       tenantRetention: { resolve: async () => null },
       authorizeFoldRead: ownProofAuthorizer,
+      erasedTraces: EvaluationErasedTraceService.create({ traces: new ErasedTraces().api }),
+      eraseTraces: async () => {},
     }),
   });
 }

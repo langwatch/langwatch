@@ -4,6 +4,7 @@
  * @see specs/agents/agent-test-run.feature
  */
 
+import type { PrivateEndpointsHeaders } from "@langwatch/model-provider-contract";
 import {
   AGENT_TEST_USER_MESSAGE,
   agentTestScenarioConfig,
@@ -42,6 +43,8 @@ interface AgentTestReads {
   agentName: () => Promise<string | null>;
   /** The key the test's child calls LangWatch with, minted for the adapter it runs. */
   runKey: (adapter: TargetAdapterData) => Promise<string>;
+  /** The bindings signed for the run; empty when the organization bound none (ADR-203). */
+  privateEndpointsHeaders: () => Promise<PrivateEndpointsHeaders>;
 }
 
 /** A prefetch whose job always names the route a code or workflow turn posts along. */
@@ -106,10 +109,12 @@ export class AgentTestPrefetchService {
       };
     }
 
-    const [project, adapterResult, agentName] = await Promise.all([
+    const [project, adapterResult, agentName, privateEndpointsHeaders] = await Promise.all([
       reads.project(),
       reads.adapter(),
       reads.agentName(),
+      // Only a workflow agent's model calls honour bindings; HTTP and code keep the global policy.
+      target.type === "workflow" ? reads.privateEndpointsHeaders() : Promise.resolve({}),
     ]);
 
     if (!project.success) {
@@ -156,6 +161,7 @@ export class AgentTestPrefetchService {
         }),
         target,
         script: { kind: "agent_test", userMessage: AGENT_TEST_USER_MESSAGE },
+        ...(Object.keys(privateEndpointsHeaders).length > 0 ? { privateEndpointsHeaders } : {}),
       },
       telemetry,
       // An agent test run resolves no model: no simulator plays the person and

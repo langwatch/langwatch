@@ -24,6 +24,13 @@ Feature: Rotating the gateway internal secret without downtime
     Then the control plane refuses it as invalid_signature
 
   @unit
+  Scenario: the control plane ignores a previous internal secret shorter than the minimum length
+    Given the previous internal secret is set to a placeholder such as "unset"
+    When a gateway call arrives signed with that placeholder
+    Then the control plane refuses it as invalid_signature
+    And a call signed with the current internal secret is still admitted
+
+  @unit
   Scenario: without a previous internal secret the control plane accepts the current one only
     Given the previous internal secret is empty
     When a gateway call arrives signed with any secret other than the current one

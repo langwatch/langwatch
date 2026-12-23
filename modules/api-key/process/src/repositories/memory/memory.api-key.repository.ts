@@ -1,5 +1,6 @@
 import {
   ApiKeyAlreadyRevokedError,
+  ApiKeyNotFoundError,
   CLI_LOGIN_KEY_NAME_PREFIX,
   isSystemApiKey,
   type ApiKeyRevocationCause,
@@ -57,11 +58,12 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
     return structuredClone(key);
   }
 
-  async activate(input: { id: string }): Promise<ApiKeyRow> {
+  async activate(input: { id: string; organizationId: string }): Promise<ApiKeyRow> {
     return this.#write(input.id, (key) => {
       const expired =
         key.revokedAt !== null &&
         key.revokedAt.getTime() <= nowEpochMs() - API_KEY_PENDING_WINDOW_MS;
+      if (key.organizationId !== input.organizationId) throw new ApiKeyNotFoundError(input.id);
       if (key.revocationCause != null || expired) throw new ApiKeyAlreadyRevokedError(input.id);
       return { ...key, revokedAt: null };
     });

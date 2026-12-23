@@ -13,7 +13,7 @@ import {
   SimpleSpanProcessor,
   BatchSpanProcessor,
   type SpanProcessor,
-} from "@opentelemetry/sdk-trace-base";
+} from "@opentelemetry/sdk-trace";
 
 import { resolveEndpoint } from "@/internal/endpoint";
 
@@ -23,12 +23,17 @@ import { initializeObservabilitySdkConfig } from "../../config";
 import { LangWatchLogsExporter, LangWatchTraceExporter } from "../../exporters";
 import { setLangWatchLoggerProvider } from "../../logger";
 import {
+  getBatchLogRecordProcessorOptionsFromEnv,
+  getBatchSpanProcessorOptionsFromEnv,
+} from "../../otel-env";
+import {
+  appendToProcessorRegistry,
   callMember,
   createMergedResource,
   getConcreteProvider,
   isConcreteProvider,
-  listProcessorRegistryCandidates,
   readMember,
+  removeFromProcessorRegistries,
 } from "../utils";
 import { NodeSdk } from "./node-sdk";
 import { loadInstrumentation } from "./optional-peers";
@@ -343,13 +348,7 @@ function attachToExistingProviderOrNoOp(
 }
 
 function detachProcessors(provider: unknown, addedProcessors: SpanProcessor[]): void {
-  for (const arr of listProcessorRegistryCandidates(provider)) {
-    if (!Array.isArray(arr)) continue;
-    for (const p of addedProcessors) {
-      const idx = arr.indexOf(p);
-      if (idx !== -1) arr.splice(idx, 1);
-    }
-  }
+  removeFromProcessorRegistries({ provider, processors: addedProcessors });
 }
 
 function addBraidProcessors({
@@ -388,8 +387,8 @@ function setupDedicatedProvider(
   const addProcessor = (processor: SpanProcessor) => {
     if (hasPublicApi) {
       callMember(provider, "addSpanProcessor", [processor]);
-    } else if (Array.isArray(internalArray)) {
-      internalArray.push(processor);
+    } else if (!appendToProcessorRegistry({ provider, processor })) {
+      throw new Error("Could not add a span processor to the tracer provider");
     }
   };
 
@@ -403,8 +402,11 @@ function setupDedicatedProvider(
 
     const processor =
       langwatch.processorType === "batch"
-        ? new BatchSpanProcessor(traceExporter)
-        : new SimpleSpanProcessor(traceExporter);
+        ? new BatchSpanProcessor({
+            ...getBatchSpanProcessorOptionsFromEnv(),
+            exporter: traceExporter,
+          })
+        : new SimpleSpanProcessor({ exporter: traceExporter });
 
     addedProcessors.push(processor);
     addProcessor(processor);
@@ -412,7 +414,7 @@ function setupDedicatedProvider(
   }
 
   if (options.traceExporter) {
-    const p = new SimpleSpanProcessor(options.traceExporter);
+    const p = new SimpleSpanProcessor({ exporter: options.traceExporter });
     addedProcessors.push(p);
     addProcessor(p);
   }
@@ -468,8 +470,8 @@ function attachToExistingProvider(
   const addProcessor = (processor: SpanProcessor) => {
     if (hasPublicApi) {
       callMember(provider, "addSpanProcessor", [processor]);
-    } else if (Array.isArray(internalArray)) {
-      internalArray.push(processor);
+    } else if (!appendToProcessorRegistry({ provider, processor })) {
+      throw new Error("Could not add a span processor to the tracer provider");
     }
   };
 
@@ -486,8 +488,11 @@ function attachToExistingProvider(
 
     const processor =
       langwatch.processorType === "batch"
-        ? new BatchSpanProcessor(traceExporter)
-        : new SimpleSpanProcessor(traceExporter);
+        ? new BatchSpanProcessor({
+            ...getBatchSpanProcessorOptionsFromEnv(),
+            exporter: traceExporter,
+          })
+        : new SimpleSpanProcessor({ exporter: traceExporter });
 
     addedProcessors.push(processor);
     addProcessor(processor);
@@ -495,7 +500,7 @@ function attachToExistingProvider(
   }
 
   if (options.traceExporter) {
-    const traceExporterProcessor = new SimpleSpanProcessor(options.traceExporter);
+    const traceExporterProcessor = new SimpleSpanProcessor({ exporter: options.traceExporter });
     addedProcessors.push(traceExporterProcessor);
     addProcessor(traceExporterProcessor);
     logger.debug("Attached user-provided traceExporter to existing provider");
@@ -527,33 +532,46 @@ function attachToExistingProvider(
 function applyNextJsProviderWorkaround(logger: Logger): void {
   // Fix for Next.js 15: Explicitly verify and register provider if still proxy
   // See: https://github.com/langwatch/langwatch/issues/753
-  if (process.env.NEXT_RUNTIME === "nodejs") {
-    // Wait a tick to ensure SDK initialization completes
-    setImmediate(() => {
-      const globalProvider = trace.getTracerProvider();
+  if (process.env.NEXT_RUNTIME !== "nodejs") return;
 
-      // Check if provider is still a proxy (Next.js 15 issue)
-      if (globalProvider.constructor.name === "ProxyTracerProvider") {
-        logger.warn(
-          "Global provider is still ProxyTracerProvider after SDK start - applying Next.js 15 workaround",
-        );
+  // Wait a tick to ensure SDK initialization completes
+  setImmediate(() => {
+    const globalProvider = trace.getTracerProvider();
 
-        // Access the real provider from the delegate
-        const realProvider: unknown = Reflect.get(globalProvider, "_delegate");
+    // Check if provider is still a proxy (Next.js 15 issue)
+    if (globalProvider.constructor.name !== "ProxyTracerProvider") {
+      logger.debug(`Provider registered correctly: ${globalProvider.constructor.name}`);
+      return;
+    }
 
-        if (isNodeTracerProvider(realProvider)) {
-          // Explicitly register the real provider globally
-          trace.setGlobalTracerProvider(realProvider);
-          logger.info("Successfully registered NodeTracerProvider globally for Next.js 15");
-        } else {
-          logger.error(
-            "Could not find NodeTracerProvider in proxy delegate - spans may not be exported",
-          );
-        }
-      } else {
-        logger.debug(`Provider registered correctly: ${globalProvider.constructor.name}`);
-      }
-    });
+    logger.warn(
+      "Global provider is still ProxyTracerProvider after SDK start - applying Next.js 15 workaround",
+    );
+    registerProxyDelegate({ globalProvider, logger });
+  });
+}
+
+function registerProxyDelegate({
+  globalProvider,
+  logger,
+}: {
+  globalProvider: apiModule.TracerProvider;
+  logger: Logger;
+}): void {
+  const realProvider: unknown = Reflect.get(globalProvider, "_delegate");
+
+  if (!isAttachableTracerProvider(realProvider)) {
+    logger.error(
+      "Could not find a tracer provider in the proxy delegate - spans may not be exported",
+    );
+    return;
+  }
+
+  // The API refuses a second registration; the proxy then keeps its delegate.
+  if (trace.setGlobalTracerProvider(realProvider)) {
+    logger.info("Successfully registered the tracer provider globally for Next.js 15");
+  } else {
+    logger.debug("The global proxy already delegates to the tracer provider");
   }
 }
 
@@ -579,7 +597,7 @@ export function createAndStartNodeSdk(
 
   // Console processors
   if (options.debug?.consoleTracing) {
-    spanProcessors.push(new SimpleSpanProcessor(new ConsoleSpanExporter()));
+    spanProcessors.push(new SimpleSpanProcessor({ exporter: new ConsoleSpanExporter() }));
     logger.debug("Console tracing enabled; adding console span exporter");
   }
   if (options.debug?.consoleLogging) {
@@ -598,13 +616,23 @@ export function createAndStartNodeSdk(
     });
 
     if (langwatch.processorType === "batch") {
-      spanProcessors.push(new BatchSpanProcessor(traceExporter));
-      logProcessors.push(new BatchLogRecordProcessor({ exporter: logExporter }));
+      spanProcessors.push(
+        new BatchSpanProcessor({
+          ...getBatchSpanProcessorOptionsFromEnv(),
+          exporter: traceExporter,
+        }),
+      );
+      logProcessors.push(
+        new BatchLogRecordProcessor({
+          ...getBatchLogRecordProcessorOptionsFromEnv(),
+          exporter: logExporter,
+        }),
+      );
       logger.debug(
         `Added LangWatch ${langwatch.processorType} SpanProcessor and LogRecordProcessor to SDK`,
       );
     } else {
-      spanProcessors.push(new SimpleSpanProcessor(traceExporter));
+      spanProcessors.push(new SimpleSpanProcessor({ exporter: traceExporter }));
       logProcessors.push(new SimpleLogRecordProcessor({ exporter: logExporter }));
       logger.debug(
         `Added LangWatch ${langwatch.processorType} SpanProcessor and LogRecordProcessor to SDK`,
@@ -613,7 +641,7 @@ export function createAndStartNodeSdk(
   }
 
   if (options.traceExporter) {
-    spanProcessors.push(new SimpleSpanProcessor(options.traceExporter));
+    spanProcessors.push(new SimpleSpanProcessor({ exporter: options.traceExporter }));
     logger.debug(`Added user-provided SpanProcessor to SDK`);
   }
 
@@ -712,8 +740,7 @@ export const ensureSetup = (): ObservabilityHandle => {
   return setupObservability();
 };
 
-function isNodeTracerProvider(value: unknown): value is apiModule.TracerProvider {
-  return (
-    typeof value === "object" && value !== null && value.constructor.name === "NodeTracerProvider"
-  );
+/** Matched by shape, not class name: OpenTelemetry JS 3.x has one `TracerProvider`. */
+function isAttachableTracerProvider(value: unknown): value is apiModule.TracerProvider {
+  return isConcreteProvider(value) && typeof readMember(value, "getTracer") === "function";
 }

@@ -128,6 +128,26 @@ describe("the organization model-providers routes", () => {
     });
   });
 
+  describe("when a key lists rows that were saved before", () => {
+    /** @scenario Provider lists say when each stored row was last saved */
+    it("says when each organization row was last saved", async () => {
+      const { send } = mount({
+        listForOrganization: async () => [
+          row({
+            id: "mp_bedrock",
+            provider: "bedrock",
+            updatedAt: new Date("2026-12-04T17:18:09.123Z"),
+          }),
+        ],
+      });
+
+      const response = await send("GET", "/api/model-providers/organization");
+
+      const body = (await response.json()) as { providers: Record<string, unknown>[] };
+      expect(body.providers[0]?.updatedAt).toBe("2026-12-04T17:18:09.123Z");
+    });
+  });
+
   describe("when a key writes an organization-level provider", () => {
     /** @scenario An API key saves an organization-level provider's credentials */
     it("upserts it at the key's organization, named by the key it came in on", async () => {

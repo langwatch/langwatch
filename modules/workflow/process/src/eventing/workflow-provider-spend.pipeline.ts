@@ -12,6 +12,10 @@ import {
   type Projection,
   type StaticPipelineDefinition,
 } from "@langwatch/eventing";
+import {
+  PROVIDER_USAGE_RETRY_MAX_ATTEMPTS,
+  providerUsageRetryDelayMs,
+} from "@langwatch/gateway-contract";
 
 import type { WorkflowModule } from "../app/workflow.app.ts";
 import type { WorkflowRepositories } from "../repositories/workflow-repositories.registry.ts";
@@ -28,9 +32,7 @@ import {
 import {
   onProviderUsageWriteRequested,
   WORKFLOW_PROVIDER_SPEND_INITIAL_STATE,
-  WORKFLOW_PROVIDER_SPEND_MAX_ATTEMPTS,
   WORKFLOW_PROVIDER_SPEND_PROCESS_NAME,
-  workflowProviderSpendRetryDelayMs,
   workflowProviderSpendStateSchema,
   WRITE_PROVIDER_USAGE_INTENT,
 } from "./workflow-provider-spend.process.ts";
@@ -60,8 +62,8 @@ export function buildWorkflowProviderSpendPipeline({
         )
         .on(providerUsageWriteRequestedEventSchema, onProviderUsageWriteRequested)
         .outbox({
-          maxAttempts: WORKFLOW_PROVIDER_SPEND_MAX_ATTEMPTS,
-          retryDelayMs: workflowProviderSpendRetryDelayMs,
+          maxAttempts: PROVIDER_USAGE_RETRY_MAX_ATTEMPTS,
+          retryDelayMs: providerUsageRetryDelayMs,
           concurrency: 4,
         }),
     )

@@ -180,6 +180,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 
 		v1.Group(func(v1 chi.Router) {
 			v1.Use(AuthMiddleware(deps.App.Auth()))
+			v1.Use(LangWatchModelsReachMiddleware(deps.Logger))
 			v1.Use(DispatchMetaMiddleware())
 			v1.Use(CustomerTraceMiddleware())
 			v1.Use(TraceRegistryMiddleware(deps.TraceRegistry, deps.DefaultExportEndpoint))
@@ -188,6 +189,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 			v1.Post("/responses", responsesHandler(deps))
 			v1.Post("/embeddings", embeddingsHandler(deps))
 			v1.Post("/decisions", decisionsHandler(deps))
+			v1.Post("/systemone", systemOneRouteHandler(deps))
 			v1.Post("/audio/speech", speechHandler(deps))
 			v1.Post("/audio/transcriptions", transcriptionsHandler(deps))
 			v1.Post("/images/generations", imageGenerationsHandler(deps))
@@ -227,6 +229,8 @@ func NewRouter(deps RouterDeps) http.Handler {
 			v1.Post("/instant-evals/classify", hostedServiceHandler(deps, domain.HostedInstantEvalsClassify))
 			v1.Get("/usage", hostedServiceHandler(deps, domain.HostedUsage))
 			v1.Put("/budget", hostedServiceHandler(deps, domain.HostedBudget))
+			v1.Post("/pii/detect", hostedModelsHandler(deps, domain.HostedModelsPIIDetect))
+			v1.Post("/pii/redact", hostedModelsHandler(deps, domain.HostedModelsPIIRedact))
 		})
 	})
 
@@ -234,6 +238,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 		r.Route("/a2a", func(a2a chi.Router) {
 			a2a.Use(noStoreMiddleware)
 			a2a.Use(AuthMiddleware(deps.App.Auth()))
+			a2a.Use(LangWatchModelsReachMiddleware(deps.Logger))
 			a2a.Use(CustomerTraceMiddleware())
 			a2a.Use(TraceRegistryMiddleware(deps.TraceRegistry, deps.DefaultExportEndpoint))
 			a2a.Handle("/*", deps.A2A)
@@ -249,9 +254,14 @@ func NewRouter(deps RouterDeps) http.Handler {
 	// cachedContents/*) is accepted by the same handler.
 	r.Route("/v1beta", func(v1beta chi.Router) {
 		v1beta.Use(AuthMiddleware(deps.App.Auth()))
+		v1beta.Use(LangWatchModelsReachMiddleware(deps.Logger))
 		v1beta.Use(DispatchMetaMiddleware())
 		v1beta.Use(CustomerTraceMiddleware())
 		v1beta.Use(TraceRegistryMiddleware(deps.TraceRegistry, deps.DefaultExportEndpoint))
+		// Google's Decisions API names its model in the body, so it cannot go
+		// through the path-model passthrough below. chi matches the static
+		// route before the wildcard.
+		v1beta.Post("/decisions", geminiDecisionsHandler(deps))
 		v1beta.HandleFunc("/*", geminiPassthroughHandler(deps))
 	})
 
@@ -295,6 +305,16 @@ func chatHandler(deps RouterDeps) http.HandlerFunc {
 		}
 
 		model := app.PeekModel(body)
+		if bundle.LangWatchModelsOnly || app.IsLicenceHostedModelCall(bundle, model) {
+			answerHostedModelsCall(deps, domain.HostedModelsChat, readCall{w: w, r: r, bundle: bundle, body: body})
+			return
+		}
+		if app.ForwardsLangWatchModel(bundle, model) {
+			if err := app.RefuseLangWatchModelsIdempotencyKey(r.Context(), idempotencyKey(r)); err != nil {
+				writeError(deps.Logger, w, r.Context(), err)
+				return
+			}
+		}
 		if app.PeekStream(body) {
 			result, err := deps.App.HandleChatStream(r.Context(), bundle, bytes.NewReader(body), model)
 			if err != nil {
@@ -403,6 +423,16 @@ func responsesHandler(deps RouterDeps) http.HandlerFunc {
 		}
 
 		model := app.PeekModel(body)
+		if bundle.LangWatchModelsOnly || app.IsLicenceHostedModelCall(bundle, model) {
+			answerHostedModelsCall(deps, domain.HostedModelsResponses, readCall{w: w, r: r, bundle: bundle, body: body})
+			return
+		}
+		if app.ForwardsLangWatchModel(bundle, model) {
+			if err := app.RefuseLangWatchModelsIdempotencyKey(r.Context(), idempotencyKey(r)); err != nil {
+				writeError(deps.Logger, w, r.Context(), err)
+				return
+			}
+		}
 		if app.PeekStream(body) {
 			result, err := deps.App.HandleResponsesStream(r.Context(), bundle, bytes.NewReader(body), model)
 			if err != nil {
@@ -450,11 +480,53 @@ func embeddingsHandler(deps RouterDeps) http.HandlerFunc {
 	}
 }
 
-// decisionsHandler terminates POST /v1/decisions (OpenAI Decisions API). The
-// body is small JSON and the answer is the provider's JSON, relayed as it
-// came. Never streams. The full body is read because the model field may sit
-// after a long input.
+// decisionsHandler terminates POST /v1/decisions (OpenAI Decisions API) for
+// both of its callers, as /v1/systemone does. A LangWatch key, or a body
+// naming a langwatch/* model, goes to LangWatch's own hosted models as
+// operation "decisions"; any other call is relayed to the key's OpenAI
+// provider as it came. Never streams.
 func decisionsHandler(deps RouterDeps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		bundle, ok := requireBundle(w, r, deps.Logger)
+		if !ok {
+			return
+		}
+		limit := deps.MaxRequestBodyBytes
+		if bundle.LangWatchModelsOnly {
+			limit = maxHostedServiceBodyBytes
+		}
+		body, ok := readFullBody(deps.Logger, w, r, limit)
+		if !ok {
+			return
+		}
+		call := readCall{w: w, r: r, bundle: bundle, body: body}
+		model := app.PeekModel(body)
+		if app.ForwardsLangWatchModel(bundle, model) {
+			if err := app.RefuseLangWatchModelsIdempotencyKey(r.Context(), idempotencyKey(r)); err != nil {
+				writeError(deps.Logger, w, r.Context(), err)
+				return
+			}
+			answerRelayedJSON(deps, deps.App.HandleForwardedDecisions, call)
+			return
+		}
+		if !app.IsLangWatchModelsCall(bundle, model) {
+			answerRelayedJSON(deps, deps.App.HandleDecisions, call)
+			return
+		}
+		if err := app.RefuseHostedDecisionsEndUser(r.Context(), customertracebridge.EndUserID(r.Context())); err != nil {
+			writeError(deps.Logger, w, r.Context(), err)
+			return
+		}
+		answerHostedModelsCall(deps, domain.HostedModelsDecisions, call)
+	}
+}
+
+// geminiDecisionsHandler terminates POST /v1beta/decisions (Google's Decisions
+// API) the way decisionsHandler terminates its OpenAI twin: the model comes
+// from the body, the call runs the shared auth, budget, spend, guardrail and
+// trace path, and the key's Gemini provider answers it as it came. A LangWatch
+// key never gets here: the reach middleware refuses it first. Never streams.
+func geminiDecisionsHandler(deps RouterDeps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		bundle, ok := requireBundle(w, r, deps.Logger)
 		if !ok {
@@ -464,16 +536,64 @@ func decisionsHandler(deps RouterDeps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		result, hw, err := withHeartbeat(r.Context(), w, deps.HeartbeatInterval, func() (*app.CompletionResult, error) {
-			return deps.App.HandleDecisions(r.Context(), bundle, body, app.PeekModel(body))
-		})
-		if err != nil {
-			writeError(deps.Logger, hw, r.Context(), err)
+		answerRelayedJSON(deps, deps.App.HandleGeminiDecisions, readCall{w: w, r: r, bundle: bundle, body: body})
+	}
+}
+
+// systemOneRouteHandler serves POST /v1/systemone for both of its callers. A
+// LangWatch key, or a body naming a langwatch/* model, goes to LangWatch's own
+// hosted models; any other call is relayed to the key's TypeSafe provider (TypeSafe
+// Jev's System One wire, with no heartbeat: a 429 or 401 reads as the provider sent it).
+func systemOneRouteHandler(deps RouterDeps) http.HandlerFunc {
+	deps.HeartbeatInterval = -1
+	return func(w http.ResponseWriter, r *http.Request) {
+		bundle, ok := requireBundle(w, r, deps.Logger)
+		if !ok {
 			return
 		}
-		setMetaHeaders(hw, result.Meta)
-		writeJSONResponse(hw, result.Response)
+		limit := deps.MaxRequestBodyBytes
+		if bundle.LangWatchModelsOnly {
+			limit = maxHostedServiceBodyBytes
+		}
+		body, ok := readFullBody(deps.Logger, w, r, limit)
+		if !ok {
+			return
+		}
+		call := readCall{w: w, r: r, bundle: bundle, body: body}
+		model := app.PeekModel(body)
+		if app.ForwardsLangWatchModel(bundle, model) {
+			if err := app.RefuseLangWatchModelsIdempotencyKey(r.Context(), idempotencyKey(r)); err != nil {
+				writeError(deps.Logger, w, r.Context(), err)
+				return
+			}
+			answerRelayedJSON(deps, deps.App.HandleForwardedSystemOne, call)
+			return
+		}
+		if app.IsLangWatchModelsCall(bundle, model) {
+			answerHostedModelsCall(deps, domain.HostedModelsSystemOne, call)
+			return
+		}
+		answerRelayedJSON(deps, deps.App.HandleSystemOne, call)
 	}
+}
+
+// answerRelayedJSON hands a read JSON body to one passthrough Handle method
+// and writes the provider's answer as it came.
+func answerRelayedJSON(
+	deps RouterDeps,
+	handle func(context.Context, *domain.Bundle, []byte, string) (*app.CompletionResult, error),
+	c readCall,
+) {
+	ctx := c.r.Context()
+	result, hw, err := withHeartbeat(ctx, c.w, deps.HeartbeatInterval, func() (*app.CompletionResult, error) {
+		return handle(ctx, c.bundle, c.body, app.PeekModel(c.body))
+	})
+	if err != nil {
+		writeError(deps.Logger, hw, ctx, err)
+		return
+	}
+	setMetaHeaders(hw, result.Meta)
+	writeJSONResponse(hw, result.Response)
 }
 
 // speechHandler terminates POST /v1/audio/speech (OpenAI-wire TTS). The
@@ -1566,7 +1686,7 @@ func modelsHandler(deps RouterDeps) http.HandlerFunc {
 		// int / string.
 		data := make([]map[string]any, 0, len(models))
 		for _, m := range models {
-			data = append(data, map[string]any{
+			entry := map[string]any{
 				"id":     m.ID,
 				"object": "model",
 				// A gateway model list has no creation date to report:
@@ -1575,7 +1695,11 @@ func modelsHandler(deps RouterDeps) http.HandlerFunc {
 				// inventing a timestamp that would churn on every call.
 				"created":  0,
 				"owned_by": modelOwnedBy(m),
-			})
+			}
+			if m.Pricing != nil {
+				entry["pricing"] = listedPricing(*m.Pricing)
+			}
+			data = append(data, entry)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = sonic.ConfigDefault.NewEncoder(w).Encode(map[string]any{
@@ -1601,6 +1725,47 @@ func modelOwnedBy(m domain.Model) string {
 		return "langwatch"
 	}
 	return string(m.ProviderID)
+}
+
+// listedPricing is the pricing object of a LangWatch model in the list: only
+// the prices its unit has, an explicit 0 kept, and whether they are averages.
+func listedPricing(p domain.HostedModelPricing) map[string]any {
+	out := map[string]any{"is_average": p.IsAverage}
+	if p.PricingVersion != "" {
+		out["pricing_version"] = p.PricingVersion
+	}
+	if p.InputPer1MTokensUSD != nil {
+		out["input_per_1m_tokens_usd"] = *p.InputPer1MTokensUSD
+	}
+	if p.OutputPer1MTokensUSD != nil {
+		out["output_per_1m_tokens_usd"] = *p.OutputPer1MTokensUSD
+	}
+	if p.Per1MCharactersUSD != nil {
+		out["per_1m_characters_usd"] = *p.Per1MCharactersUSD
+	}
+	if len(p.Tiers) > 0 {
+		out["tiers"] = listedTiers(p.Tiers)
+	}
+	return out
+}
+
+// listedTiers is a tiered price's steps as listed, each with only the fields it names.
+func listedTiers(tiers []domain.HostedModelPriceTier) []map[string]any {
+	out := make([]map[string]any, 0, len(tiers))
+	for _, tier := range tiers {
+		step := map[string]any{"input_per_1m_tokens_usd": tier.InputPer1MTokensUSD}
+		if tier.BelowInputTokens != nil {
+			step["below_input_tokens"] = *tier.BelowInputTokens
+		}
+		if tier.PricingVersion != "" {
+			step["pricing_version"] = tier.PricingVersion
+		}
+		if tier.ChargedFrom != "" {
+			step["charged_from"] = tier.ChargedFrom
+		}
+		out = append(out, step)
+	}
+	return out
 }
 
 // formatDiscoveryGaps renders gaps as "provider:reason" tokens, comma
@@ -2282,10 +2447,15 @@ func registerErrorStatusesOnce() {
 	herr.RegisterStatus(domain.ErrHostedServiceUnavailable, http.StatusServiceUnavailable)
 	herr.RegisterStatus(domain.ErrRateLimited, http.StatusTooManyRequests)
 	herr.RegisterStatus(domain.ErrBudgetExceeded, http.StatusPaymentRequired)
+	herr.RegisterStatus(domain.ErrCreditsRequired, http.StatusPaymentRequired)
+	herr.RegisterStatus(domain.ErrCreditsExhausted, http.StatusPaymentRequired)
 	herr.RegisterStatus(domain.ErrGuardrailBlocked, http.StatusForbidden)
 	herr.RegisterStatus(domain.ErrGuardrailUpstreamUnavailable, http.StatusServiceUnavailable)
 	herr.RegisterStatus(domain.ErrPolicyViolation, http.StatusForbidden)
 	herr.RegisterStatus(domain.ErrModelNotAllowed, http.StatusBadRequest)
+	herr.RegisterStatus(domain.ErrOperationUnsupported, http.StatusBadRequest)
+	herr.RegisterStatus(domain.ErrPermissionDenied, http.StatusForbidden)
+	herr.RegisterStatus(domain.ErrProjectRequired, http.StatusBadRequest)
 	herr.RegisterStatus(domain.ErrProviderNotBound, http.StatusBadRequest)
 	herr.RegisterStatus(domain.ErrModelNotRecognized, http.StatusBadRequest)
 	herr.RegisterStatus(domain.ErrProviderError, http.StatusBadGateway)

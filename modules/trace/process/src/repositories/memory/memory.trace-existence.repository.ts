@@ -1,23 +1,48 @@
-import type { TraceCost, TracePresence, TraceUsageCount } from "@langwatch/trace-contract";
+import type {
+  TraceCost,
+  TracePresence,
+  TraceStartTime,
+  TraceUsageCount,
+} from "@langwatch/trace-contract";
 
+import {
+  latestRemovalRows,
+  removalStateOf,
+} from "../../features/removal/rules/trace-removal.rules.ts";
 import { TraceExistenceRepository, type TraceProjectCount } from "../trace-existence.repository.ts";
+import type { MemoryTraceRemovalRepository } from "./memory.trace-removal.repository.ts";
 import type { MemoryTraceSpanStore } from "./memory.trace-span.store.ts";
 
 /**
  * Set membership over the spans a memory process has written. It shares the
  * one store the span storage row writes into, so a trace exists here exactly
- * when a span of it was written.
+ * when a span of it was written. Removed traces are the removal twin's rows.
  */
 export class MemoryTraceExistenceRepository extends TraceExistenceRepository {
   readonly #store: MemoryTraceSpanStore;
 
-  static create(store: MemoryTraceSpanStore): MemoryTraceExistenceRepository {
-    return new MemoryTraceExistenceRepository(store);
+  readonly #removals: Pick<MemoryTraceRemovalRepository, "rows">;
+
+  static create({
+    spans,
+    removals,
+  }: {
+    spans: MemoryTraceSpanStore;
+    removals: Pick<MemoryTraceRemovalRepository, "rows">;
+  }): MemoryTraceExistenceRepository {
+    return new MemoryTraceExistenceRepository({ spans, removals });
   }
 
-  private constructor(store: MemoryTraceSpanStore) {
+  private constructor({
+    spans,
+    removals,
+  }: {
+    spans: MemoryTraceSpanStore;
+    removals: Pick<MemoryTraceRemovalRepository, "rows">;
+  }) {
     super();
-    this.#store = store;
+    this.#store = spans;
+    this.#removals = removals;
   }
 
   async findExistingTraceIds(input: {
@@ -40,6 +65,19 @@ export class MemoryTraceExistenceRepository extends TraceExistenceRepository {
     return input.projectIds.filter((projectId) => holding.has(projectId));
   }
 
+  async findProjectsHoldingRemovedTraces({
+    projectIds,
+  }: {
+    projectIds: readonly string[];
+  }): Promise<string[]> {
+    return [...new Set(projectIds)].filter((projectId) => {
+      const rows = this.#removals.rows.filter((row) => row.tenantId === projectId);
+      return [...latestRemovalRows(rows).values()].some(
+        (row) => removalStateOf(row).state !== "visible",
+      );
+    });
+  }
+
   /** A trace's cost is the sum of its written spans' costs, as the summary fold adds them. */
   async findTraceCosts(input: {
     projectId: string;
@@ -57,6 +95,23 @@ export class MemoryTraceExistenceRepository extends TraceExistenceRepository {
       const costs = own.flatMap((span) => (span.cost === null ? [] : [span.cost]));
       const totalCost = costs.length === 0 ? null : costs.reduce((sum, cost) => sum + cost, 0);
       return [{ traceId, totalCost }];
+    });
+  }
+
+  async findTraceStartTimes(input: {
+    projectId: string;
+    traceIds: readonly string[];
+    occurredAt: { from: number; to: number };
+  }): Promise<TraceStartTime[]> {
+    const spans = this.#store
+      .findByTenants({ tenantIds: [input.projectId] })
+      .filter((span) => input.traceIds.includes(span.traceId));
+    return input.traceIds.flatMap((traceId) => {
+      const own = spans.filter((span) => span.traceId === traceId);
+      if (own.length === 0) return [];
+      const startedAt = Math.min(...own.map((span) => span.startTimeUnixMs));
+      if (startedAt < input.occurredAt.from || startedAt > input.occurredAt.to) return [];
+      return [{ traceId, startedAt }];
     });
   }
 

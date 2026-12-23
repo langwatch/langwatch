@@ -54,9 +54,13 @@ export const accountSuspensionReasonSchema = z
   .min(1)
   .max(ACCOUNT_SUSPENSION_REASON_MAX_LENGTH);
 
-/** Who ran it: an operator in Ops, or an operator's agent their passkey approved (ADR-202). */
+/**
+ * Who ran it: an operator in Ops, an operator's agent their passkey approved (ADR-202), or the
+ * sign-up screening refusing a company in enforce, with no operator behind it (ADR-223).
+ */
 const accountSuspensionActorSchemaDefinition = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("operator"), operatorUserId: z.string().min(1) }).strict(),
+  z.object({ kind: z.literal("screening"), screeningId: z.string().min(1) }).strict(),
   z
     .object({
       kind: z.literal("agent"),

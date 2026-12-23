@@ -58,6 +58,7 @@ function storedProviders() {
         customEmbeddingsModels: [],
         models: null,
         embeddingsModels: null,
+        updatedAt: new Date("2026-12-04T17:18:09.123Z"),
       },
     ]),
   );
@@ -211,6 +212,28 @@ describe("the model-providers read route", () => {
         customModels: null,
         customEmbeddingsModels: null,
       });
+    });
+
+    /** @scenario Provider lists say when each stored row was last saved */
+    it("says when each stored row was last saved, and leaves it off a registry default", async () => {
+      const { get } = mount({
+        getForProject: async () => ({
+          openai: summary({
+            id: "mp_openai",
+            provider: "openai",
+            updatedAt: new Date("2026-12-04T17:18:09.123Z"),
+          }),
+          anthropic: summary({ id: "system_anthropic", provider: "anthropic", isSystem: true }),
+        }),
+      });
+
+      const body = (await (await get("/api/model-providers")).json()) as Record<
+        string,
+        Record<string, unknown>
+      >;
+
+      expect(body.openai?.updatedAt).toBe("2026-12-04T17:18:09.123Z");
+      expect(body.anthropic).not.toHaveProperty("updatedAt");
     });
 
     /** @scenario "GET /api/model-providers returns no credential value for any provider" */

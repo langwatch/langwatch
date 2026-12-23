@@ -1,0 +1,359 @@
+/**
+ * @vitest-environment node
+ * A trace-level monitor's stored match plan deciding which settled traces it judges. ADR-239.
+ */
+import type { MonitorMatchPlan } from "@langwatch/monitor-contract";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { QUERY_MATCH_SKIP } from "../rules/evaluation-query-match.rules.ts";
+import { buildMonitor } from "./support/evaluation-execution.fixtures.ts";
+import {
+  CHANNEL_WEB,
+  LABELLED_REFUND,
+  MODEL_LUNA,
+  PRECONDITIONS_UNMET,
+  REFUSING_PRECONDITIONS,
+  SPAN_REFUND,
+  SUMMARY,
+  call,
+  column,
+  literal,
+  matchHarness,
+  planOf,
+  prepare,
+  queryMonitor,
+  skippedBecause,
+} from "./support/evaluation-query-match.fixtures.ts";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("a trace-level monitor with a stored match plan", () => {
+  describe("when the settled trace meets the plan", () => {
+    /** @scenario "A trace that meets every condition of the plan is judged" */
+    /** @scenario "The plan decides instead of the preconditions" */
+    it("judges it, though its old preconditions would refuse the trace", async () => {
+      const harness = matchHarness();
+
+      const { deps } = await prepare({
+        monitor: queryMonitor({ plan: planOf([CHANNEL_WEB, MODEL_LUNA]) }),
+        harness,
+      });
+
+      expect(harness.traces.matchesFilterQuery).toHaveBeenCalledWith(
+        expect.objectContaining({
+          query: 'trace.attribute.metadata.channel:"web" AND model:"gpt-6-luna"',
+          foldState: SUMMARY,
+        }),
+      );
+      expect(deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  /** @scenario "A trace that misses a condition of the plan is not judged" */
+  it("drops a trace that misses a condition and records no result", async () => {
+    const harness = matchHarness({ matches: ({ query }) => !query.includes("gpt-6-luna") });
+
+    const { deps, events } = await prepare({
+      monitor: queryMonitor({ plan: planOf([CHANNEL_WEB, MODEL_LUNA]) }),
+      harness,
+      attempt: 1,
+    });
+
+    expect(events).toEqual([]);
+    expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+  });
+
+  it("ends a retry that misses a condition as skipped, so it stops retrying", async () => {
+    const harness = matchHarness({ matches: ({ query }) => !query.includes("gpt-6-luna") });
+
+    const { deps, events } = await prepare({
+      monitor: queryMonitor({ plan: planOf([CHANNEL_WEB, MODEL_LUNA]) }),
+      harness,
+      attempt: 2,
+    });
+
+    expect(events).toEqual(skippedBecause(QUERY_MATCH_SKIP.noMatch));
+    expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+  });
+
+  describe("when the plan does not decide", () => {
+    /** @scenario "Without the flag the preconditions decide" */
+    it("leaves the preconditions in charge without the flag and reads no summary", async () => {
+      const harness = matchHarness({ flag: false });
+
+      const { deps, events } = await prepare({
+        monitor: queryMonitor({ plan: planOf([CHANNEL_WEB]) }),
+        harness,
+      });
+
+      expect(events).toEqual([PRECONDITIONS_UNMET]);
+      expect(harness.traces.findSummary).not.toHaveBeenCalled();
+      expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A flag that cannot be read leaves the preconditions in charge" */
+    it("reads an unreadable flag as off", async () => {
+      const harness = matchHarness({ flag: new Error("flag store down") });
+
+      const { events } = await prepare({
+        monitor: queryMonitor({ plan: planOf([CHANNEL_WEB]) }),
+        harness,
+      });
+
+      expect(events).toEqual([PRECONDITIONS_UNMET]);
+      expect(harness.traces.findSummary).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A monitor without a query runs on its preconditions" */
+    it("runs a monitor with no query on its preconditions", async () => {
+      const harness = matchHarness();
+
+      const { events } = await prepare({
+        monitor: queryMonitor({ plan: planOf([CHANNEL_WEB]), query: null }),
+        harness,
+      });
+
+      expect(events).toEqual([PRECONDITIONS_UNMET]);
+      expect(harness.traces.findSummary).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A conversation-level monitor keeps its own path" */
+    it("runs a conversation-level monitor on its preconditions", async () => {
+      const harness = matchHarness();
+
+      const { events } = await prepare({
+        monitor: queryMonitor({ plan: planOf([CHANNEL_WEB]), level: "thread" }),
+        harness,
+      });
+
+      expect(events).toEqual([PRECONDITIONS_UNMET]);
+      expect(harness.traces.findSummary).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the plan reads more than the summary", () => {
+    /** @scenario "A span condition reads the span names of the matched trace" */
+    it("reads the span names of that trace only and judges it", async () => {
+      const spans = [{ name: "issue_refund", statusCode: 1, attributes: {} }];
+      const harness = matchHarness({
+        spans,
+        matches: ({ spans: read }) => read?.some((span) => span.name === "issue_refund") ?? false,
+      });
+
+      const { deps } = await prepare({
+        monitor: queryMonitor({ plan: planOf([SPAN_REFUND]) }),
+        harness,
+      });
+
+      expect(harness.traces.getEvaluationMatchSpans).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tenantId: "project-evaluation-test",
+          traceId: "trace-evaluation-test",
+        }),
+      );
+      expect(deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
+    });
+
+    /** @scenario "A trace too large to read whole is not judged on part of its spans" */
+    it("drops a trace whose span read hit its row cap instead of matching part of it", async () => {
+      const harness = matchHarness({
+        spans: [{ name: "issue_refund", statusCode: 1, attributes: {} }],
+        spansComplete: false,
+      });
+
+      const { deps, events } = await prepare({
+        monitor: queryMonitor({ plan: planOf([SPAN_REFUND]) }),
+        harness,
+      });
+
+      expect(events).toEqual(skippedBecause(QUERY_MATCH_SKIP.spansTruncated));
+      expect(harness.traces.matchesFilterQuery).not.toHaveBeenCalled();
+      expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A plan without span conditions reads no span names" */
+    it("reads no spans and no results for a summary-only plan", async () => {
+      const harness = matchHarness();
+
+      await prepare({ monitor: queryMonitor({ plan: planOf([CHANNEL_WEB]) }), harness });
+
+      expect(harness.traces.getEvaluationMatchSpans).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the plan cannot run on the arriving trace", () => {
+    const textSearch = call(
+      "greater",
+      call("positionCaseInsensitive", column("CapturedInput"), literal("refund")),
+      { kind: "literal", value: 0 },
+    );
+
+    /** @scenario "A plan that needs the micro-batch judges nothing on the arriving trace" */
+    it("leaves it to the micro-batch, recording nothing and reading no summary", async () => {
+      const harness = matchHarness();
+
+      const { deps, events } = await prepare({
+        monitor: queryMonitor({ plan: planOf([textSearch]) }),
+        harness,
+        attempt: 1,
+      });
+
+      expect(events).toEqual([]);
+      expect(harness.traces.findSummary).not.toHaveBeenCalled();
+      expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+    });
+
+    it("ends a retry of a micro-batch plan as skipped, so the run stops retrying", async () => {
+      const harness = matchHarness();
+
+      const { events } = await prepare({
+        monitor: queryMonitor({ plan: planOf([textSearch]) }),
+        harness,
+        attempt: 2,
+      });
+
+      expect(events).toEqual(skippedBecause(QUERY_MATCH_SKIP.microbatch));
+    });
+
+    /** @scenario "A condition on another monitor's result waits for the micro-batch" */
+    it("drops a plan that reads another monitor's result for the micro-batch", async () => {
+      const harness = matchHarness();
+
+      const { events } = await prepare({
+        monitor: queryMonitor({ plan: planOf([CHANNEL_WEB, LABELLED_REFUND]) }),
+        harness,
+        attempt: 1,
+      });
+
+      expect(events).toEqual([]);
+      expect(harness.traces.findSummary).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A plan derived before the trace filters judges nothing until the monitor is saved again" */
+    it("drops a plan stored without trace filters", async () => {
+      const harness = matchHarness();
+      const current = planOf([CHANNEL_WEB]);
+      const stored: MonitorMatchPlan = {
+        ...current,
+        version: 1,
+        conditions: current.conditions.map(({ filter: _filter, ...rest }) => rest),
+      };
+
+      const { events } = await prepare({ monitor: queryMonitor({ plan: stored }), harness });
+
+      expect(events).toEqual(skippedBecause(QUERY_MATCH_SKIP.stale));
+    });
+
+    /** @scenario "A trace whose summary cannot be read is not judged" */
+    it("drops a trace whose summary cannot be found", async () => {
+      const harness = matchHarness({ summary: null });
+
+      const { events } = await prepare({
+        monitor: queryMonitor({ plan: planOf([CHANNEL_WEB]) }),
+        harness,
+      });
+
+      expect(events).toEqual(skippedBecause(QUERY_MATCH_SKIP.noTrace));
+      expect(harness.traces.matchesFilterQuery).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the evaluator's mappings are chosen", () => {
+    /** @scenario "The query's variables fill the evaluator" */
+    it("reads each variable from where the arriving trace has it", async () => {
+      const harness = matchHarness();
+      const plan = planOf(
+        [CHANNEL_WEB],
+        [
+          { text: "CapturedInput AS question", alias: "question", appFunction: null },
+          {
+            text: "llm_readable_trace(TraceId) AS transcript",
+            alias: "transcript",
+            appFunction: "llm_readable_trace",
+          },
+        ],
+      );
+
+      const { deps } = await prepare({ monitor: queryMonitor({ plan }), harness });
+
+      expect(deps.evaluations.executeForTrace.mock.calls[0]?.[0]).toMatchObject({
+        mappings: {
+          mapping: {
+            question: { source: "input" },
+            transcript: { source: "formatted_trace" },
+          },
+        },
+      });
+    });
+
+    /** @scenario "A readable trace with a literal token budget is judged on arrival" */
+    it("judges the arriving trace and hands the evaluator the digest's budget", async () => {
+      const harness = matchHarness();
+      const plan = planOf(
+        [CHANNEL_WEB],
+        [
+          {
+            text: "llm_readable_trace(TraceId, 8000) AS trace",
+            alias: "trace",
+            appFunction: "llm_readable_trace",
+          },
+        ],
+      );
+
+      expect(plan.mode).toBe("streaming");
+      const { deps } = await prepare({ monitor: queryMonitor({ plan }), harness });
+
+      expect(deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
+      expect(deps.evaluations.executeForTrace.mock.calls[0]?.[0]).toMatchObject({
+        mappings: { mapping: { trace: { source: "formatted_trace", maxTokens: 8000 } } },
+      });
+    });
+
+    /** @scenario "A plan without variables keeps the evaluator's own mappings" */
+    it("keeps the monitor's own mappings when the query names no variable", async () => {
+      const harness = matchHarness();
+      const own = { mapping: { input: { source: "output" } }, expansions: [] };
+      const monitor = buildMonitor({
+        query: "FROM traces WHERE ...",
+        matchPlan: planOf([CHANNEL_WEB]),
+        mappings: own,
+        preconditions: REFUSING_PRECONDITIONS,
+      });
+
+      const { deps } = await prepare({ monitor, harness });
+
+      expect(deps.evaluations.executeForTrace.mock.calls[0]?.[0]).toMatchObject({ mappings: own });
+    });
+  });
+
+  /** @scenario "Sampling is decided by the trace id before anything is read" */
+  it("samples by the trace id the same way every time, and reads nothing when sampled out", async () => {
+    const runs: { traceId: string; judged: boolean; summaryReads: number }[] = [];
+    for (const traceId of Array.from({ length: 20 }, (_, index) => `trace-${index}`)) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const harness = matchHarness();
+        const { deps } = await prepare({
+          monitor: queryMonitor({ plan: planOf([CHANNEL_WEB]), sample: 0.5 }),
+          harness,
+          attempt: 1,
+          traceId,
+        });
+        runs.push({
+          traceId,
+          judged: deps.evaluations.executeForTrace.mock.calls.length > 0,
+          summaryReads: harness.traces.findSummary.mock.calls.length,
+        });
+      }
+    }
+
+    const judgedOf = (traceId: string) =>
+      runs.filter((run) => run.traceId === traceId).map((run) => run.judged);
+    expect(runs.map((run) => new Set(judgedOf(run.traceId)).size)).toEqual(runs.map(() => 1));
+    expect(new Set(runs.map((run) => run.judged))).toEqual(new Set([true, false]));
+    expect(runs.filter((run) => !run.judged).map((run) => run.summaryReads)).toEqual(
+      runs.filter((run) => !run.judged).map(() => 0),
+    );
+  });
+});

@@ -17,7 +17,7 @@ import {
 } from "@langwatch/config";
 import { defineBrowserConfig } from "@langwatch/config/public-app-config";
 import type { Named } from "@langwatch/module";
-import { Secret } from "@langwatch/secrets/secret";
+import { internalSlackBotToken } from "@langwatch/secrets/shared-secrets";
 import { z } from "zod";
 
 import type { OpsApi } from "./ops.api.ts";
@@ -88,7 +88,7 @@ export const opsConfig = Config.define((c) => ({
 
 /** Posts the new-bug-report alert; absent, intake stays silent. */
 export const opsSecrets = {
-  slackBugReportsBotToken: Secret.load("SLACK_BUG_REPORTS_BOT_TOKEN", { optional: true }),
+  slackBugReportsBotToken: internalSlackBotToken,
 } as const;
 
 export type OpsServerConfig = ConfigOf<typeof opsConfig>;

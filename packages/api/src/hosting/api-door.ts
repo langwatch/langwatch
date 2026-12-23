@@ -84,6 +84,8 @@ function isApiDoorBinding(binding: MiddlewareBinding): binding is ApiDoorBinding
 export type RestResolvedInternalCredential = Readonly<{
   type: "internalSecret";
   secretName: string;
+  /** The node the caller named itself as (the gateway's node id): a lead, never a proof. */
+  callerNode?: string;
 }>;
 
 /** Who the family's own door authenticated, and what its credential resolved. */
@@ -206,6 +208,8 @@ export type RestAuditRow = Readonly<{
   /** Where the call came from, as the door resolved it, and the caller's user agent. */
   ipAddress?: string;
   userAgent?: string;
+  /** The deployment secret that admitted a call naming no tenant, and the node it named. */
+  internal?: RestResolvedInternalCredential;
 }>;
 
 /** One mutation on the deployment's trail, as this transport leaves it. */

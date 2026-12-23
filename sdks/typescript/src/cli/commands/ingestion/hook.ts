@@ -8,14 +8,21 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import {
+  attributeProvidersDir,
+  collectProviderAttributes,
+  listAttributeProviders,
+  type ProviderRunner,
+} from "@/cli/utils/governance/attribute-providers";
+import {
   type ProcessArgsReader,
   readClaudeLaunch,
   readProcessArgs,
 } from "@/cli/utils/governance/claude-launch";
 import {
   defaultClaudeSessionRegistryDir,
+  GENERATED_NAME_SOURCE,
   readClaudePlaceholderName,
-  readClaudeSessionName,
+  readClaudeSessionNameEntry,
   readClaudeSessionPid,
 } from "@/cli/utils/governance/claude-session-registry";
 import { readClaudeFirstPromptTitle } from "@/cli/utils/governance/claude-transcript-title";
@@ -29,6 +36,12 @@ import {
 } from "@/cli/utils/governance/hook-state";
 import { type HealOutcome, healRevokedIngestKey } from "@/cli/utils/governance/ingest-key-heal";
 import { TOOL_BY_SOURCE_TYPE } from "@/cli/utils/governance/otel-env-block";
+import {
+  DECLARATION_COMMAND,
+  claimPendingDeclaration,
+  declarationRefsIn,
+  takePendingDeclaration,
+} from "@/cli/utils/governance/pending-declarations";
 import { readRushSession } from "@/cli/utils/governance/rush-session";
 import {
   buildSessionContextLogPayload,
@@ -48,9 +61,11 @@ import { LANGWATCH_SDK_VERSION } from "@/internal/constants";
 import { resolveLogsEndpoint } from "@/internal/endpoint";
 import { langwatchFetch } from "@/internal/http/langwatchFetch";
 
+import { declareSessionAttributes } from "./attribute-declaration";
+import { deliverDeclaration } from "./declaration-delivery";
 import { endProcessWhenDone } from "./end-process";
 import { type GitRunner, readSessionContext, runGitCommand } from "./git-context";
-import { parseHookInput, readStdin } from "./hook-input";
+import { type HookInput, parseHookInput, readStdin } from "./hook-input";
 
 /** How long the collector has to accept the record before we give up on it. */
 const POST_TIMEOUT_MS = 3_000;
@@ -91,6 +106,10 @@ export interface HookCommandOptions {
     sourceType: string;
     rejectedToken: string | undefined;
   }) => Promise<HealOutcome>;
+  /** Where the attribute providers live. Defaults next to the CLI config. */
+  providersDir?: string;
+  /** Runs one attribute provider. Defaults to a child process. */
+  runProvider?: ProviderRunner;
 }
 
 /**
@@ -129,9 +148,13 @@ export async function hookCommand({
   readProcessArgs: readArgs = readProcessArgs,
   readCliConfig = loadConfig,
   healRevokedKey = healRevokedIngestKey,
+  providersDir,
+  runProvider,
 }: HookCommandOptions): Promise<void> {
   try {
     await runHook({
+      providersDir: providersDir ?? attributeProvidersDir(env),
+      runProvider,
       tool,
       env,
       readInput,
@@ -176,7 +199,11 @@ async function runHook({
   readArgs,
   readCliConfig,
   healRevokedKey,
+  providersDir,
+  runProvider,
 }: {
+  providersDir: string;
+  runProvider?: ProviderRunner;
   tool: string;
   env: NodeJS.ProcessEnv;
   readInput: () => Promise<string>;
@@ -189,6 +216,8 @@ async function runHook({
   readCliConfig: () => CliTelemetryConfig;
   healRevokedKey: NonNullable<HookCommandOptions["healRevokedKey"]>;
 }): Promise<void> {
+  // A turn's attributes apply from the moment its prompt was submitted.
+  const startedAtMs = now();
   const spec = sessionContextAgentFor(tool);
   if (!spec) {
     debug({ message: `no hook for tool '${tool}'`, env });
@@ -218,7 +247,8 @@ async function runHook({
     return;
   }
 
-  const input = parseHookInput(await readInput());
+  const raw = await readInput();
+  const input = parseHookInput(raw);
   const ownSessionId = firstNonEmpty(
     input.sessionId,
     spec.sessionIdVar ? env[spec.sessionIdVar] : undefined,
@@ -237,8 +267,37 @@ async function runHook({
     env,
   });
 
+  if (BASH_CALL_EVENTS.has(input.hookEventName ?? "")) {
+    await deliverCallDeclarations({
+      agent,
+      input,
+      stateDir,
+      sessionId,
+      now,
+      env,
+      fetchImpl,
+    });
+    return;
+  }
+
+  // A new prompt: the providers say where it came from, and that set holds
+  // for every call until the next declaration. Nothing else is posted here.
+  if (input.hookEventName === "UserPromptSubmit") {
+    await declareTurnAttributes({
+      sessionId,
+      agent,
+      raw,
+      env,
+      atMs: startedAtMs,
+      providersDir,
+      runProvider,
+      post: (payload) => postSessionContext({ target, env, payload, fetchImpl }),
+    });
+    return;
+  }
+
   // The end of a session that kept its transcript: its last Stop said everything.
-  if (agent === "claude_code" && input.hookEventName === "SessionEnd" && !keptNoTranscript(input)) {
+  if (isClaudeEndWithTranscript({ agent, input })) {
     debug({ message: "the session kept its transcript, nothing to add at its end", env });
     return;
   }
@@ -283,6 +342,71 @@ async function runHook({
       return sent.ok;
     },
   });
+}
+
+/** A Bash call's hooks. PreToolUse, which older plugins still send, has nothing left to do. */
+const BASH_CALL_EVENTS = new Set(["PreToolUse", "PostToolUse", "PostToolUseFailure"]);
+
+/** How late a hook may start after its call; a declaration at the call's start still counts. */
+const CALL_START_TOLERANCE_MS = 5_000;
+
+/** The end of a Bash call, whether it succeeded or a later step in it failed. */
+const BASH_CALL_ENDS = new Set(["PostToolUse", "PostToolUseFailure"]);
+
+/**
+ * A finished Bash call that ran the declaration records the declarations it printed, for the
+ * thread that ran it: Claude Code names a subagent's calls with `agent_id`.
+ */
+async function deliverCallDeclarations({
+  agent,
+  input,
+  stateDir,
+  sessionId,
+  now,
+  env,
+  fetchImpl,
+}: {
+  agent: string;
+  input: HookInput;
+  stateDir: string;
+  sessionId: string;
+  now: () => number;
+  env: NodeJS.ProcessEnv;
+  fetchImpl: typeof fetch;
+}): Promise<void> {
+  if (!BASH_CALL_ENDS.has(input.hookEventName ?? "") || agent !== "claude_code") return;
+  if (!DECLARATION_COMMAND.test(input.toolCommand ?? "")) return;
+  const subagentId = firstNonEmpty(input.agentId) ?? null;
+  // A ref declared before this call began was printed again by it, not declared by it.
+  const declaredSinceMs =
+    input.toolDurationMs === undefined
+      ? undefined
+      : now() - input.toolDurationMs - CALL_START_TOLERANCE_MS;
+  // Every ref is claimed for this thread before any send, so a hook its deadline cuts off
+  // leaves each declaration for the fallback still naming the thread that ran it.
+  const claimed = declarationRefsIn(input.toolOutput).flatMap((ref) => {
+    const declaration = claimPendingDeclaration({
+      stateDir,
+      sessionId,
+      ref,
+      subagentId,
+      declaredSinceMs,
+    });
+    return declaration ? [{ ref, declaration }] : [];
+  });
+  for (const { ref, declaration } of claimed) {
+    const post = (payload: unknown) =>
+      postSessionContext({ target: declaration.target, env, payload, fetchImpl });
+    const line = await deliverDeclaration({ declaration, subagentId, stateDir, post, now });
+    takePendingDeclaration({ stateDir, sessionId, ref });
+    debug({ message: line, env });
+  }
+}
+
+function isClaudeEndWithTranscript({ agent, input }: { agent: string; input: HookInput }): boolean {
+  return (
+    agent === "claude_code" && input.hookEventName === "SessionEnd" && !keptNoTranscript(input)
+  );
 }
 
 /**
@@ -539,6 +663,57 @@ function notifyClaude(message: string): void {
   process.stdout.write(`${JSON.stringify({ systemMessage: message })}\n`);
 }
 
+/**
+ * Ask the installed providers where this prompt came from and declare their
+ * merged answer for the turn. No providers installed is the common case and
+ * costs one directory read.
+ */
+async function declareTurnAttributes({
+  sessionId,
+  agent,
+  raw,
+  env,
+  atMs,
+  providersDir,
+  runProvider,
+  post,
+}: {
+  sessionId: string;
+  agent: string;
+  /** The hook payload exactly as it arrived; each provider reads it on stdin. */
+  raw: string;
+  env: NodeJS.ProcessEnv;
+  atMs: number;
+  providersDir: string;
+  runProvider?: ProviderRunner;
+  post: Parameters<typeof declareSessionAttributes>[0]["post"];
+}): Promise<void> {
+  const providers = listAttributeProviders(providersDir);
+  if (providers.length === 0) {
+    debug({ message: `no attribute providers in ${providersDir}`, env });
+    return;
+  }
+  const attributes = await collectProviderAttributes({
+    providers,
+    input: raw,
+    env,
+    ...(runProvider ? { run: runProvider } : {}),
+  });
+  const ok = await declareSessionAttributes({
+    sessionId,
+    agent,
+    attributes,
+    atMs,
+    fromPrompt: true,
+    env,
+    post,
+  });
+  debug({
+    message: `turn attributes ${ok ? "posted" : "refused"}: ${JSON.stringify(attributes)}`,
+    env,
+  });
+}
+
 /** The claude events by which every session that keeps a transcript has written it. */
 const TRANSCRIPT_WRITTEN_EVENTS: ReadonlySet<string> = new Set(["Stop", "SessionEnd"]);
 
@@ -579,14 +754,16 @@ function readSessionIdentity({
   title: string | null;
 } {
   // The session's own name: the harness's (pi sends it, claude's registry shows a
-  // mid-session /rename), else the rush session's. A session another rush
-  // session started is linked to that one.
+  // mid-session /rename), else the rush session's, else the title claude
+  // generated on its own. A session another rush session started is linked to
+  // that one.
   const rush = readRushSession({ sessionId, env });
+  const claudeName =
+    agent === "claude_code" ? readClaudeSessionNameEntry({ sessionId, registryDir }) : null;
+  const claudeGivenName =
+    claudeName !== null && claudeName.nameSource !== GENERATED_NAME_SOURCE ? claudeName.name : null;
   const name = normalizeSessionName(
-    input.sessionTitle ??
-      (agent === "claude_code" ? readClaudeSessionName({ sessionId, registryDir }) : null) ??
-      rush?.name ??
-      null,
+    input.sessionTitle ?? claudeGivenName ?? rush?.name ?? claudeName?.name ?? null,
   );
   // Claude's telemetry says neither whether a run keeps a transcript nor which
   // session a fork continues; its command line does. A tool's own claude job

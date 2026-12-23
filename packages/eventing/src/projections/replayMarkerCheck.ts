@@ -3,6 +3,8 @@ import {
   CUTOFF_KEY_PREFIX,
   doneMarkerKey,
   isAtOrBeforeCutoffMarker,
+  parseCutoffMarker,
+  replayLeaseKey,
 } from "../replay/replayConstants.ts";
 import { RecoverableError } from "../services/errorHandling.ts";
 
@@ -42,6 +44,7 @@ interface ReplayMarkerPipeline {
 }
 interface ReplayMarkerRedis {
   pipeline(): ReplayMarkerPipeline;
+  get(key: string): Promise<string | null>;
 }
 
 export class RedisReplayMarkerChecker implements ReplayMarkerChecker {
@@ -59,8 +62,13 @@ export class RedisReplayMarkerChecker implements ReplayMarkerChecker {
       .get(doneMarkerKey(projectionName, aggregateKey))
       .exec();
 
-    const cutoff = (results?.[0]?.[1] ?? null) as string | null;
-    const done = (results?.[1]?.[1] ?? null) as string | null;
+    const marked = (results?.[0]?.[1] ?? null) as string | null;
+    const cutoff = marked === null ? null : await this.heldCutoff({ projectionName, marked });
+    // A lease gone since the pipeline may mean the run just finished: read its done marker again.
+    const done =
+      marked !== null && cutoff === null
+        ? await this.redis.get(doneMarkerKey(projectionName, aggregateKey))
+        : ((results?.[1]?.[1] ?? null) as string | null);
 
     // Active replay for this aggregate takes precedence over a stale done marker.
     if (cutoff) {
@@ -72,14 +80,14 @@ export class RedisReplayMarkerChecker implements ReplayMarkerChecker {
         );
       }
 
-      if (isAtOrBeforeCutoffMarker(event.createdAt, event.id, cutoff)) {
-        return "skip";
-      }
-
+      // Deferred even at or before the cutoff: a skip acks the job, and a replay that then
+      // fails clears its markers without the event. Skipped only once the done marker says so.
       throw new ReplayDeferralError(
         projectionName,
         aggregateKey,
-        "replay in progress, deferring event past cutoff",
+        isAtOrBeforeCutoffMarker(event.createdAt, event.id, cutoff)
+          ? "replay in progress, deferring event covered by the cutoff until it is written"
+          : "replay in progress, deferring event past cutoff",
       );
     }
 
@@ -92,6 +100,20 @@ export class RedisReplayMarkerChecker implements ReplayMarkerChecker {
     }
 
     return "process";
+  }
+
+  /** A cutoff counts only while the run that wrote it holds its lease. */
+  private async heldCutoff({
+    projectionName,
+    marked,
+  }: {
+    projectionName: string;
+    marked: string;
+  }): Promise<string | null> {
+    const { runId, value } = parseCutoffMarker(marked);
+    if (runId === undefined) return value;
+    const lease = await this.redis.get(replayLeaseKey({ projectionName, runId }));
+    return lease === null ? null : value;
   }
 }
 

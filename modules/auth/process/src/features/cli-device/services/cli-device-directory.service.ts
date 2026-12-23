@@ -41,6 +41,8 @@ export interface CliDeviceDirectory {
   }): Promise<AuthDirectoryProject>;
   /** Every organization the person holds an enabled seat in. */
   listActiveOrganizationIds(userId: string): Promise<string[]>;
+  /** Whether the account waits on sign-up review, as a credential mint asks it: fail-closed. */
+  isHeldForReview(params: { userId: string }): Promise<boolean>;
   /** An unarchived project in whichever organization holds it; null when there is none. */
   findLiveProjectAnywhere(
     projectId: string,
@@ -59,6 +61,7 @@ interface CliDeviceDirectoryServiceDeps {
     | "isMember"
     | "getMember"
     | "organizationIdsForMember"
+    | "isUnderReview"
   >;
   projects: CliDeviceProjects;
 }
@@ -143,6 +146,10 @@ export class CliDeviceDirectoryService implements CliDeviceDirectory {
     const person = await this.deps.users.findById({ id: userId });
     if (person === null || person.deactivatedAt !== null) return [];
     return this.deps.organizations.organizationIdsForMember({ userId, activeOnly: true });
+  }
+
+  isHeldForReview({ userId }: { userId: string }): Promise<boolean> {
+    return this.deps.organizations.isUnderReview({ userId, failClosed: true });
   }
 
   async findLiveProjectAnywhere(

@@ -45,3 +45,28 @@ export const resolveLogsEndpoint = (env: NodeJS.ProcessEnv = process.env): strin
 
   return null;
 };
+
+export const CLOUD_GATEWAY_URL = "https://gateway.langwatch.ai";
+export const LOCAL_GATEWAY_URL = "http://localhost:5563";
+const LOCAL_ENDPOINT = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+
+/**
+ * The AI gateway for an endpoint: the one named, the Cloud gateway for the Cloud endpoint, the
+ * local one for a localhost endpoint, else `null`, so a key never reaches a host its owner did
+ * not choose. Spec: specs/typescript-sdk/models-helper.feature.
+ */
+export const resolveGatewayUrl = ({
+  gatewayUrl,
+  endpoint,
+}: {
+  gatewayUrl?: string | null;
+  endpoint: string;
+}): string | null => {
+  for (const candidate of [gatewayUrl, process.env.LANGWATCH_GATEWAY_URL]) {
+    if (isSet(candidate)) return normalizeEndpoint(candidate);
+  }
+  const normalized = normalizeEndpoint(endpoint);
+  if (normalized === normalizeEndpoint(DEFAULT_ENDPOINT)) return CLOUD_GATEWAY_URL;
+  if (LOCAL_ENDPOINT.test(normalized)) return LOCAL_GATEWAY_URL;
+  return null;
+};

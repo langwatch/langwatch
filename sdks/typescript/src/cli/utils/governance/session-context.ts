@@ -4,6 +4,13 @@
  * Kept separate from its two callers (hook, codex harvest) for testability.
  */
 
+import {
+  SESSION_ATTRIBUTES_ATTR,
+  SESSION_ATTRIBUTES_FROM_PROMPT_ATTR,
+  type SessionAttributes,
+  serializeSessionAttributes,
+} from "./session-attributes";
+
 /** The event every session-context record carries, on the record and as an attribute. */
 export const SESSION_CONTEXT_EVENT_NAME = "langwatch.session_context";
 
@@ -71,6 +78,13 @@ export function sessionTitleFromPrompt(text: string): string | null {
   if (collapsed === "") return null;
   return collapsed.slice(0, MAX_PROMPT_TITLE_CHARS);
 }
+
+/**
+ * The key a subagent's id rides on. Claude Code stamps the same key on every
+ * call and tool event a subagent makes, which is what lets the platform pair
+ * a declaration with the calls it covers.
+ */
+const SUBAGENT_ID_ATTR = "agent_id";
 
 /** INFO, from the OTel log data model severity numbers. */
 const SEVERITY_INFO = 9;
@@ -257,6 +271,9 @@ export function buildSessionContextLogPayload({
   parentSessionId,
   auxiliary,
   placeholderName,
+  subagentId,
+  attributes: customAttributes,
+  attributesFromPrompt = false,
 }: {
   sessionId: string;
   agent: string;
@@ -274,6 +291,19 @@ export function buildSessionContextLogPayload({
   auxiliary?: boolean;
   /** Claude's made-up placeholder for an unnamed session, so the platform can drop it. */
   placeholderName?: string | null;
+  /**
+   * The subagent that declared this context from its own shell, under the
+   * key Claude Code stamps on that subagent's calls, so the platform charges
+   * those calls here and leaves the main thread's stamp alone.
+   */
+  subagentId?: string | null;
+  /**
+   * The custom attributes in effect from this record on, replacing the set
+   * before it. `{}` clears; absent leaves the set as it was.
+   */
+  attributes?: SessionAttributes | null;
+  /** The prompt hook's set, for the turn its prompt started. */
+  attributesFromPrompt?: boolean;
 }): OtlpLogsPayload {
   const attributes: OtlpKeyValue[] = [
     attribute({ key: "event.name", value: SESSION_CONTEXT_EVENT_NAME }),
@@ -310,6 +340,20 @@ export function buildSessionContextLogPayload({
   }
   if (placeholderName) {
     attributes.push(attribute({ key: SESSION_PLACEHOLDER_NAME_ATTR, value: placeholderName }));
+  }
+  if (subagentId) {
+    attributes.push(attribute({ key: SUBAGENT_ID_ATTR, value: subagentId }));
+  }
+  if (customAttributes) {
+    attributes.push(
+      attribute({
+        key: SESSION_ATTRIBUTES_ATTR,
+        value: serializeSessionAttributes(customAttributes),
+      }),
+    );
+    if (attributesFromPrompt) {
+      attributes.push(attribute({ key: SESSION_ATTRIBUTES_FROM_PROMPT_ATTR, value: "true" }));
+    }
   }
 
   return {

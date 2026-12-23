@@ -1,0 +1,631 @@
+/**
+ * @vitest-environment node
+ * @see modules/evaluation/specs/online-evaluation-llm-judge.feature
+ */
+import type { EvaluatorJudgeEngine } from "@langwatch/evaluator-contract";
+import { estimateTokensFromBytes } from "@langwatch/trace-contract";
+import { describe, expect, it } from "vitest";
+
+import {
+  fitContexts,
+  LLM_JUDGE_ANSWER_RESERVE_TOKENS,
+  llmJudgeTokenBudgetOf,
+} from "../evaluation-llm-judge-budget.rules.ts";
+import {
+  failOnApplied,
+  llmJudgeRequestOf,
+  llmJudgeResultOf,
+  llmJudgeSettingsOf,
+  llmJudgeVerdictSchemaOf,
+} from "../evaluation-llm-judge.rules.ts";
+
+/** A catalogue model whose input window is 128000 tokens. */
+const WINDOW_128K_MODEL = "mistralai/mistral-small-3.1-24b-instruct";
+
+const CATEGORIES = [
+  { name: "solved", description: "The agent solved the problem" },
+  { name: "unsolved", description: "The agent did not solve it" },
+];
+
+function askOf(request: ReturnType<typeof llmJudgeRequestOf>) {
+  if (request.kind !== "ask") throw new Error(`expected a call, got a skip: ${request.details}`);
+  return request;
+}
+
+function userTextOf(request: ReturnType<typeof askOf>): string {
+  const [turn] = request.messages;
+  if (turn?.role !== "user") throw new Error("expected one user turn");
+  return turn.content.map((part) => (part.type === "text" ? part.text : "")).join("");
+}
+
+const judge = (engine: Omit<EvaluatorJudgeEngine, "kind">): EvaluatorJudgeEngine => ({
+  kind: "llm_judge",
+  ...engine,
+});
+
+describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
+  describe("given a judge whose prompt names {{output}}", () => {
+    describe("when it judges a trace with an input and an output", () => {
+      /** @scenario The judge reads the prompt as instructions and the mapped trace data as content */
+      it("fills {{output}} only in the user turn, and sends the output once", () => {
+        const settings = llmJudgeSettingsOf({
+          resultType: "pass_fail",
+          settings: { model: "openai/gpt-6-luna", prompt: "Return false when {{output}} is rude" },
+        });
+        const request = askOf(
+          llmJudgeRequestOf({
+            resultType: "pass_fail",
+            settings,
+            data: { input: "hi", output: "go away" },
+          }),
+        );
+
+        expect(userTextOf(request)).toBe(
+          "# Input\nhi\n\n# Task\nReturn false when go away is rude",
+        );
+        expect(request.system).toContain("Return false when {{output}} is rude");
+        expect(request.system).not.toContain("go away");
+        expect(request.system).toContain("never invert it");
+        expect(request.schema.parse({ reasoning: "r", result: false })).toEqual({
+          reasoning: "r",
+          result: false,
+        });
+      });
+    });
+  });
+
+  describe("given a category judge with the categories solved and unsolved", () => {
+    describe("when it judges a trace", () => {
+      /** @scenario A category judge lists its categories and may only answer one of them */
+      it("lists both categories and accepts only those labels", () => {
+        const settings = llmJudgeSettingsOf({
+          resultType: "category",
+          settings: { prompt: "Did the agent solve it?", categories: CATEGORIES },
+        });
+        const request = askOf(
+          llmJudgeRequestOf({ resultType: "category", settings, data: { output: "Done!" } }),
+        );
+
+        expect(request.system).toBe(
+          "Did the agent solve it?. Always output a valid json for the function call",
+        );
+        expect(userTextOf(request)).toBe(
+          "# Output\nDone!\n\n# Task\nDid the agent solve it?\n\n# Categories\n- solved: The agent solved the problem\n- unsolved: The agent did not solve it",
+        );
+        expect(request.schema.validate({ reasoning: "r", label: "solved" })).toBe(true);
+        expect(request.schema.validate({ reasoning: "r", label: "maybe" })).toBe(false);
+      });
+    });
+  });
+
+  describe("given a category judge with the categories not applicable and Pass", () => {
+    const schema = llmJudgeVerdictSchemaOf({
+      resultType: "category",
+      categories: [
+        { name: "not applicable", description: "" },
+        { name: "Pass", description: "" },
+      ],
+    });
+
+    describe("when the judge answers a category in other case, spacing or quotes", () => {
+      /** @scenario A category label in other case, spacing or quotes is read as that category */
+      it("records the category's own name", () => {
+        const labelOf = (label: string) =>
+          (schema.parse({ reasoning: "r", label }) as { label: string }).label;
+
+        expect(labelOf("Not  Applicable")).toBe("not applicable");
+        expect(labelOf(" pass ")).toBe("Pass");
+        expect(labelOf('"Pass"')).toBe("Pass");
+        expect(schema.validate({ reasoning: "r", label: "partial" })).toBe(false);
+      });
+    });
+
+    describe("when two categories fold to the same label", () => {
+      it("refuses the answer rather than pick one", () => {
+        const twins = llmJudgeVerdictSchemaOf({
+          resultType: "category",
+          categories: [
+            { name: "Pass", description: "" },
+            { name: "pass", description: "" },
+          ],
+        });
+
+        expect(twins.validate({ reasoning: "r", label: "PASS" })).toBe(false);
+        expect(twins.validate({ reasoning: "r", label: "pass" })).toBe(true);
+      });
+    });
+  });
+
+  describe("given a trace whose mapped input, output and contexts are all empty", () => {
+    /** @scenario A judge with nothing to read is skipped without a call */
+    it("skips with No content to evaluate", () => {
+      const settings = llmJudgeSettingsOf({ resultType: "pass_fail", settings: {} });
+
+      expect(
+        llmJudgeRequestOf({
+          resultType: "pass_fail",
+          settings,
+          data: { input: "", output: null, contexts: [" "] },
+        }),
+      ).toEqual({ kind: "skip", details: "No content to evaluate" });
+    });
+  });
+
+  describe("given a prompt that names a filled variable and no input, output or contexts", () => {
+    /** @scenario A judge whose prompt names a filled variable reads it as its content */
+    it("asks the model with the variable's text in the task", () => {
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: { prompt: "Read {{conversation}}. Pass if resolved." },
+      });
+
+      const request = askOf(
+        llmJudgeRequestOf({
+          resultType: "pass_fail",
+          settings,
+          data: { input: "", output: "", conversation: "**User:** hi\n**Agent:** done" },
+        }),
+      );
+
+      expect(JSON.stringify(request.messages)).toContain("**User:** hi");
+    });
+  });
+
+  describe("given a category judge whose settings list no categories", () => {
+    /** @scenario A category judge with no categories is skipped without a call */
+    it("skips, and reads the catalogue default only when the setting is unset", () => {
+      const fromDefault = llmJudgeSettingsOf({ resultType: "category", settings: {} });
+      expect(fromDefault.categories.length).toBeGreaterThan(0);
+
+      const saved = llmJudgeSettingsOf({
+        resultType: "category",
+        settings: { prompt: "Classify", categories: [] },
+      });
+      const request = llmJudgeRequestOf({
+        resultType: "category",
+        settings: saved,
+        data: { output: "x" },
+      });
+      expect(saved.categories).toEqual([]);
+      expect(request.kind).toBe("skip");
+    });
+  });
+
+  describe("given a judge whose max tokens is far below a long output", () => {
+    /** @scenario Content over the judge's max tokens is cut keeping both ends */
+    it("cuts the output keeping its opening and ending, and notes what was left out", () => {
+      const output = `OPENING ${"filler ".repeat(4_000)}ENDING`;
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: { prompt: "Rude?", max_tokens: 1_000 },
+      });
+      const request = askOf(
+        llmJudgeRequestOf({ resultType: "pass_fail", settings, data: { output } }),
+      );
+      const text = userTextOf(request);
+
+      expect(text.length).toBeLessThan(output.length / 4);
+      expect(text).toContain("OPENING");
+      expect(text).toContain("ENDING");
+      expect(request.note).toMatch(/tokens were omitted .* maximum of 1000 tokens/);
+    });
+
+    /** @scenario A prompt that leaves no room within the max tokens skips the run */
+    it("skips when the prompt alone fills the budget", () => {
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: { prompt: "word ".repeat(400), max_tokens: 300 },
+      });
+
+      const request = llmJudgeRequestOf({
+        resultType: "pass_fail",
+        settings,
+        data: { output: "x" },
+      });
+
+      expect(request).toMatchObject({ kind: "skip" });
+      expect(request.kind === "skip" && request.details).toContain("leaves no room");
+    });
+
+    /** @scenario Max tokens of 0 reads as the default budget */
+    it("reads max tokens 0 as the default budget, never a skip", () => {
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: { prompt: "Rude?", max_tokens: 0 },
+      });
+
+      const request = askOf(
+        llmJudgeRequestOf({ resultType: "pass_fail", settings, data: { output: "x" } }),
+      );
+
+      expect(request.note).toBeUndefined();
+    });
+  });
+
+  describe("given a judge on a model whose window is 128k tokens and a trace over it", () => {
+    /** @scenario The judge's budget is capped by its model's window less room for the answer */
+    it("cuts the content to the window less the answer reserve", () => {
+      const output = `OPENING ${"filler ".repeat(100_000)}ENDING`;
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: { model: WINDOW_128K_MODEL, prompt: "Rude?" },
+      });
+
+      const request = askOf(
+        llmJudgeRequestOf({ resultType: "pass_fail", settings, data: { output } }),
+      );
+
+      expect(llmJudgeTokenBudgetOf({ maxTokens: undefined, model: WINDOW_128K_MODEL })).toBe(
+        128_000 - LLM_JUDGE_ANSWER_RESERVE_TOKENS,
+      );
+      expect(estimateTokensFromBytes(userTextOf(request))).toBeLessThanOrEqual(119_808);
+      expect(userTextOf(request)).toContain("ENDING");
+      expect(request.note).toMatch(/maximum of 119808 tokens/);
+    });
+  });
+
+  describe("given a prompt naming {{output}} and a trace whose output is over the budget", () => {
+    /** @scenario Content the prompt names is fitted to the budget and sent once */
+    it("fills the prompt with the cut output, counted once, and keeps it out of the system turn", () => {
+      const output = `OPENING ${"filler ".repeat(4_000)}ENDING`;
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: { prompt: "Return false when {{output}} is rude", max_tokens: 2_000 },
+      });
+
+      const request = askOf(
+        llmJudgeRequestOf({ resultType: "pass_fail", settings, data: { output } }),
+      );
+      const text = userTextOf(request);
+
+      expect(text.startsWith("# Task\nReturn false when OPENING")).toBe(true);
+      expect(text.match(/OPENING/g)).toHaveLength(1);
+      expect(text).toContain("ENDING is rude");
+      expect(estimateTokensFromBytes(text) + estimateTokensFromBytes(request.system)).toBeLessThan(
+        2_000,
+      );
+      expect(request.system).not.toContain("filler");
+      expect(request.note).toMatch(/maximum of 2000 tokens/);
+    });
+  });
+
+  describe("given many contexts over their share of the budget", () => {
+    /** @scenario Contexts over the budget keep whole contexts from both ends with a marker */
+    it("keeps whole contexts from the start and the end and marks the ones left out", () => {
+      const contexts = Array.from(
+        { length: 10 },
+        (_, index) => `context ${index} ${"x".repeat(400)}`,
+      );
+
+      const fitted = fitContexts({ contexts, budget: 450 });
+
+      expect(fitted.contexts[0]).toBe(contexts[0]);
+      expect(fitted.contexts.at(-1)).toBe(contexts[9]);
+      expect(fitted.contexts).toContain(
+        `[... 6 contexts, ${fitted.omitted} tokens, omitted from the middle to fit the length limit ...]`,
+      );
+      expect(fitted.contexts).toHaveLength(5);
+    });
+
+    it("cuts a single context larger than its half keeping its own ends", () => {
+      const only = `START ${"y".repeat(8_000)} FINISH`;
+
+      const fitted = fitContexts({ contexts: [only], budget: 400 });
+
+      expect(fitted.contexts).toHaveLength(1);
+      expect(fitted.contexts[0]).toContain("START");
+      expect(fitted.contexts[0]).toContain("FINISH");
+      expect(fitted.omitted).toBeGreaterThan(0);
+    });
+  });
+
+  describe("given a judge result whose failing answers were already applied", () => {
+    /** @scenario A decision model's answer reads the judge's failing answers too */
+    it("reads the same verdict when applied again", () => {
+      const engine = judge({ resultType: "pass_fail", failOn: ["true"] });
+      const once = failOnApplied({
+        engine,
+        result: { status: "processed", passed: true, score: 1 },
+      });
+
+      expect(once).toMatchObject({ passed: false, score: 0, label: "true" });
+      expect(failOnApplied({ engine, result: once })).toEqual(once);
+    });
+  });
+
+  describe("given a pass/fail judge", () => {
+    /** @scenario A pass/fail judge fails on false unless the evaluator marks another answer */
+    it("fails on false by default and on true when failOn says so", () => {
+      const plain = judge({ resultType: "pass_fail" });
+      const inverted = judge({ resultType: "pass_fail", failOn: ["true"] });
+      const answer = (engine: EvaluatorJudgeEngine, result: boolean) =>
+        llmJudgeResultOf({ engine, verdict: { reasoning: "r", result }, costUsd: null });
+
+      expect(answer(plain, true)).toMatchObject({ passed: true, score: 1 });
+      expect(answer(plain, false)).toMatchObject({ passed: false, score: 0 });
+      expect(answer(inverted, true)).toMatchObject({ passed: false, score: 0 });
+      expect(answer(inverted, false)).toMatchObject({ passed: true, score: 1 });
+    });
+  });
+
+  describe("given a category judge whose failOn is unsolved", () => {
+    /** @scenario A category answer marked as failing fails the run */
+    it("fails unsolved and passes solved, recording the label", () => {
+      const engine = judge({ resultType: "category", failOn: ["unsolved"] });
+      const answer = (label: string) =>
+        llmJudgeResultOf({ engine, verdict: { reasoning: "r", label }, costUsd: null });
+
+      expect(answer("unsolved")).toMatchObject({ label: "unsolved", passed: false });
+      expect(answer("solved")).toMatchObject({ label: "solved", passed: true });
+    });
+  });
+
+  describe("given a category judge with no failOn", () => {
+    /** @scenario A category judge with no failing answers records its label with no verdict */
+    it("records the label and no pass or fail", () => {
+      const result = llmJudgeResultOf({
+        engine: judge({ resultType: "category" }),
+        verdict: { reasoning: "r", label: "solved" },
+        costUsd: null,
+      });
+
+      expect(result).toEqual({ status: "processed", details: "r", label: "solved" });
+    });
+  });
+
+  describe("given a score judge", () => {
+    /** @scenario A score judge records its score with no verdict */
+    it("records the score and no pass or fail", () => {
+      const result = llmJudgeResultOf({
+        engine: judge({ resultType: "score" }),
+        verdict: { reasoning: "r", score: 0.7 },
+        costUsd: null,
+      });
+
+      expect(result).toEqual({ status: "processed", details: "r", score: 0.7 });
+    });
+  });
+
+  describe("given a judge call that answered with a justification and a cost", () => {
+    /** @scenario The judge's justification and cost are recorded on the run */
+    it("records the justification as details and the cost in USD, and no cost when unpriced", () => {
+      const engine = judge({ resultType: "pass_fail" });
+      const verdict = { reasoning: "The output thanks the user.", result: true };
+
+      expect(llmJudgeResultOf({ engine, verdict, costUsd: 0.0004 })).toMatchObject({
+        details: "The output thanks the user.",
+        cost: { amount: 0.0004, currency: "USD" },
+      });
+      expect(llmJudgeResultOf({ engine, verdict, costUsd: null })).not.toHaveProperty("cost");
+    });
+  });
+});
+
+describe("Feature: An online evaluation's LLM judge reuses a cached prompt prefix", () => {
+  const SYSTEM_PROMPT = "You are ACME's support agent. Never promise refunds.";
+  const settings = llmJudgeSettingsOf({
+    resultType: "pass_fail",
+    settings: {
+      model: "anthropic/claude-sonnet-4-5",
+      prompt: "Return false when {{output}} breaks a rule in {{system_prompt}}",
+    },
+  });
+
+  function partsOf(request: ReturnType<typeof askOf>) {
+    const [turn] = request.messages;
+    if (turn?.role !== "user") throw new Error("expected one user turn");
+    return turn.content.map((part) => (part.type === "text" ? part : null));
+  }
+
+  function requestFor(data: Record<string, unknown>) {
+    return askOf(
+      llmJudgeRequestOf({
+        resultType: "pass_fail",
+        settings,
+        data,
+        stableVariables: ["system_prompt"],
+      }),
+    );
+  }
+
+  describe("given two traces with the same stable system prompt and different content", () => {
+    /** @scenario The cached prefix is byte-identical across traces that share their stable content */
+    it("sends the same system turn and the same stable part, and only the part after differs", () => {
+      const first = requestFor({
+        system_prompt: SYSTEM_PROMPT,
+        input: "hi",
+        output: "Refund done",
+      });
+      const second = requestFor({ system_prompt: SYSTEM_PROMPT, input: "yo", output: "No refund" });
+
+      expect(first.system).toBe(second.system);
+      const [stableA, traceA] = partsOf(first);
+      const [stableB, traceB] = partsOf(second);
+      expect(stableA).toEqual(stableB);
+      expect(stableA).toMatchObject({ cacheBreakpoint: true });
+      expect(stableA?.text).toContain(`## system_prompt\n${SYSTEM_PROMPT}`);
+      expect(stableA?.text).not.toContain("hi");
+      expect(traceA?.text).not.toBe(traceB?.text);
+    });
+  });
+
+  describe("given a prompt that names a stable variable", () => {
+    /** @scenario A stable variable is sent once, in the stable block, and the task points at it */
+    it("fills its placeholder with a pointer to the stable block, not the value again", () => {
+      const request = requestFor({ system_prompt: SYSTEM_PROMPT, input: "hi", output: "ok" });
+
+      const [, trace] = partsOf(request);
+      expect(trace?.text).toContain('"system_prompt" in the stable context above');
+      expect(trace?.text).not.toContain(SYSTEM_PROMPT);
+      expect(trace).not.toHaveProperty("cacheBreakpoint");
+    });
+  });
+
+  describe("given a stable variable the run does not carry or carries empty", () => {
+    /** @scenario A stable variable the run does not carry sends no stable block */
+    it("sends one unmarked part, as a judge with nothing stable does", () => {
+      for (const data of [{ output: "ok" }, { output: "ok", system_prompt: "  " }]) {
+        const parts = partsOf(requestFor(data));
+        expect(parts).toHaveLength(1);
+        expect(parts[0]).not.toHaveProperty("cacheBreakpoint");
+      }
+    });
+  });
+
+  describe("given a judge whose only content is stable", () => {
+    /** @scenario A judge whose only content is stable still asks */
+    it("asks instead of skipping with no content", () => {
+      const request = llmJudgeRequestOf({
+        resultType: "pass_fail",
+        settings,
+        data: { input: "The whole conversation" },
+        stableVariables: ["input"],
+      });
+
+      expect(request.kind).toBe("ask");
+    });
+
+    /** @scenario A judge whose only content is stable still asks */
+    it("asks under a small token budget too", () => {
+      const tight = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: { model: "anthropic/claude-sonnet-4-5", prompt: "Judge it", max_tokens: 400 },
+      });
+
+      const request = llmJudgeRequestOf({
+        resultType: "pass_fail",
+        settings: tight,
+        data: { system_instructions: "Never promise refunds. ".repeat(200) },
+        stableVariables: ["system_instructions"],
+      });
+
+      expect(request.kind).toBe("ask");
+    });
+
+    /** @scenario A stable-only judge whose budget leaves no room for the stable content says so */
+    it("skips naming the token budget when no stable value fits", () => {
+      const tiny = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: { model: "anthropic/claude-sonnet-4-5", prompt: "Judge it", max_tokens: 120 },
+      });
+
+      const request = llmJudgeRequestOf({
+        resultType: "pass_fail",
+        settings: tiny,
+        data: { rubric: "Never promise refunds. ".repeat(200) },
+        stableVariables: ["rubric"],
+      });
+
+      expect(request).toEqual({
+        kind: "skip",
+        details: "The maximum of 120 tokens leaves no room for the stable content",
+      });
+    });
+  });
+
+  describe("given a stable value larger than the judge's whole budget", () => {
+    const small = llmJudgeSettingsOf({
+      resultType: "pass_fail",
+      settings: {
+        model: "anthropic/claude-sonnet-4-5",
+        prompt: "Judge {{output}}",
+        max_tokens: 2000,
+      },
+    });
+    const huge = `start ${"policy line. ".repeat(4000)} end`;
+
+    function oversizedFor(output: string) {
+      return llmJudgeRequestOf({
+        resultType: "pass_fail",
+        settings: small,
+        data: { system_prompt: huge, input: "hi", output },
+        stableVariables: ["system_prompt"],
+      });
+    }
+
+    /** @scenario A stable value too large for the budget is cut, and the judge still asks */
+    it("cuts the stable value keeping both ends and still asks", () => {
+      const request = askOf(oversizedFor("Refund done"));
+
+      const [stable, trace] = partsOf(request);
+      expect(stable?.text.length).toBeLessThan(huge.length);
+      expect(stable?.text).toContain("start");
+      expect(stable?.text).toContain("end");
+      expect(trace?.text).toContain("Refund done");
+    });
+
+    /** @scenario A stable value too large for the budget is cut, and the judge still asks */
+    it("leaves the per-trace content its room when the task itself is long", () => {
+      const longTask = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: {
+          model: "anthropic/claude-sonnet-4-5",
+          prompt: `${"rule ".repeat(560)}{{output}}`,
+          max_tokens: 2000,
+        },
+      });
+
+      const request = llmJudgeRequestOf({
+        resultType: "pass_fail",
+        settings: longTask,
+        data: { system_prompt: huge, input: "hi", output: "Refund done" },
+        stableVariables: ["system_prompt"],
+      });
+
+      expect(request.kind).toBe("ask");
+    });
+
+    /** @scenario A stable value too large for the budget is cut, and the judge still asks */
+    it("asks with an oversized stable value whenever it would ask without one", () => {
+      const kinds = Array.from({ length: 300 }, (_, step) => {
+        const settingsOf = llmJudgeSettingsOf({
+          resultType: "pass_fail",
+          settings: {
+            model: "anthropic/claude-sonnet-4-5",
+            prompt: `${"rule ".repeat(600 + step)}{{output}}`,
+            max_tokens: 2000,
+          },
+        });
+        const data = { input: "hi", output: "Refund done" };
+        const without = llmJudgeRequestOf({ resultType: "pass_fail", settings: settingsOf, data });
+        const withStable = llmJudgeRequestOf({
+          resultType: "pass_fail",
+          settings: settingsOf,
+          data: { ...data, system_prompt: huge },
+          stableVariables: ["system_prompt"],
+        });
+        return { without: without.kind, withStable: withStable.kind };
+      });
+
+      expect(kinds.some(({ without }) => without === "ask")).toBe(true);
+      expect(kinds.filter(({ without }) => without === "ask")).toEqual(
+        kinds
+          .filter(({ without }) => without === "ask")
+          .map(() => ({ without: "ask", withStable: "ask" })),
+      );
+    });
+
+    /** @scenario A stable value too large for the budget is cut, and the judge still asks */
+    it("cuts it the same way for every trace, so the prefix stays byte-identical", () => {
+      const [stableA] = partsOf(askOf(oversizedFor("Refund done")));
+      const [stableB] = partsOf(askOf(oversizedFor("No refund")));
+
+      expect(stableA).toEqual(stableB);
+    });
+
+    /** @scenario A stable value too large for the budget is cut, and the judge still asks */
+    it("cuts it the same way for a trace whose input and output are empty", () => {
+      const [withContent] = partsOf(askOf(oversizedFor("Refund done")));
+      const stableOnly = askOf(
+        llmJudgeRequestOf({
+          resultType: "pass_fail",
+          settings: small,
+          data: { system_prompt: huge, input: "", output: "" },
+          stableVariables: ["system_prompt"],
+        }),
+      );
+
+      expect(partsOf(stableOnly)[0]).toEqual(withContent);
+    });
+  });
+});

@@ -1,4 +1,4 @@
-import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import { type ClickHouseQueryClient, withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import type {
   TraceAttributedTrace,
   TraceAttributeUsageBucket,
@@ -230,7 +230,7 @@ export class ClickHouseTraceAttributeSpendRepository extends TraceAttributeSpend
             argMax(ContainsErrorStatus, UpdatedAt) AS HasError,
             argMax(BlockedByGuardrail, UpdatedAt) AS Blocked
           FROM trace_summaries
-          ${where}
+          ${where} AND ${withoutRemovedTraces("TenantId IN ({tenantIds:Array(String)})")}
           GROUP BY TenantId, TraceId
         )
         ${modelFilter}

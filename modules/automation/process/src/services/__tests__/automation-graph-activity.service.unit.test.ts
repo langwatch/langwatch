@@ -14,6 +14,7 @@ import {
   SilentLogger,
   TestDispatchErrors,
 } from "../../__tests__/fixtures/graph-activity.fixture.ts";
+import { fixedQueryFlag } from "../../__tests__/testing.ts";
 import { AutomationGraphActivityService } from "../../features/graph-alert/services/automation-graph-activity.service.ts";
 import { AutomationGraphDeliveryService } from "../../features/graph-alert/services/automation-graph-delivery.service.ts";
 import { AutomationEmailCapService } from "../../features/runaway/services/email-cap.service.ts";
@@ -36,6 +37,7 @@ const storesConfig: StoresConfig = {
   queueConcurrency: undefined,
   queueTenantCap: undefined,
   queueGlobalBudget: undefined,
+  queueTenantBacklogBound: undefined,
   clickhouseStatementLaneReserveShare: undefined,
   clickhousePasswordFile: undefined,
   clickhousePool: {
@@ -132,6 +134,7 @@ function compose(
     }),
     logger,
     dispatchErrors: new TestDispatchErrors(),
+    queryFlag: fixedQueryFlag(false),
     latestEvaluations: { record: async () => undefined },
     baseHost: "https://app.langwatch.test",
     emailHourlyCap: 100,

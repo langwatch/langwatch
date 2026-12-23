@@ -19,6 +19,7 @@ import {
   EvaluatorApi,
   evaluatorIdOrSlugParamsSchema,
   evaluatorIdParamsSchema,
+  evaluatorTemplateSchema,
   evaluatorWireSchema,
   EvaluatorNotFoundError,
   EvaluatorTypeImmutableError,
@@ -215,6 +216,16 @@ export function createEvaluatorRest(): Readonly<{
         );
       })
 
+      .get("/templates", "getApiEvaluatorsTemplates")
+      .withPermission("evaluations:view", { legacyKey: "legacy_project_key_evaluations" })
+      .withOutput(z.array(evaluatorTemplateSchema))
+      .withDocs({
+        summary: "List evaluator templates",
+        description:
+          "List the evaluator templates that ship with LangWatch: what each one asks, the level and query it reads and how it judges. Turn them on with POST /api/monitors/templates/apply.",
+      })
+      .handle(({ app, scope }) => app.listTemplates({ projectId: scope.id }))
+
       .get("/:idOrSlug", "getApiEvaluatorsByIdOrSlug")
       .withParams(evaluatorIdOrSlugParamsSchema)
       .withQuery(evaluatorRestGetQuerySchema)
@@ -252,6 +263,7 @@ export function createEvaluatorRest(): Readonly<{
       .withPermission("evaluations:create")
       // An evaluator's config picks the model a monitor or run pays for.
       .spends()
+      .runsCode()
       .withOutput(evaluatorWireSchema)
       .withDocs({
         description:
@@ -277,6 +289,7 @@ export function createEvaluatorRest(): Readonly<{
       .withPermission("evaluations:update")
       // Live monitors run the evaluator's current config, so changing it changes what they spend.
       .spends()
+      .runsCode()
       .withOutput(evaluatorWireSchema)
       .withDocs({
         description: "Update an existing evaluator",
@@ -293,12 +306,11 @@ export function createEvaluatorRest(): Readonly<{
         }),
       )
 
-      // Archiving deliberately stays at `:manage`.
       .delete("/:id", "deleteApiEvaluatorsById")
       .withAudit("evaluators.delete")
       .withParams(evaluatorIdParamsSchema)
       .withCredential("project", { key: true })
-      .withPermission("evaluations:manage")
+      .withPermission("evaluations:delete")
       .withConfirmation({
         resource: "evaluator",
         action: "delete",

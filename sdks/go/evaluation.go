@@ -1,10 +1,13 @@
 package langwatch
 
 import (
-	"encoding/json"
-	"log"
+	"strings"
+	"time"
 
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
+
+	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 )
 
 // EvaluationError captures a failed evaluation, matching the server's error shape.
@@ -39,9 +42,14 @@ type Evaluation struct {
 	Timestamps   *EvaluationTimestamps `json:"timestamps,omitempty"`
 }
 
-// RecordEvaluation attaches an evaluation result to the span as a
-// langwatch.evaluation.custom span event — the mechanism the server reads to
-// sync evaluations to a trace. Status defaults to "processed" when unset.
+// unclassifiedErrorType is the error.type the semantic conventions name for an
+// error with no class of its own.
+const unclassifiedErrorType = "_OTHER"
+
+// RecordEvaluation attaches an evaluation result to the span as OpenTelemetry's
+// gen_ai.evaluation.result span event, with LangWatch's langwatch.evaluation.*
+// attributes for what the convention lacks (pass/fail, status, cost, ids). Status
+// defaults to "processed"; the event is timed at Timestamps.FinishedAt when set.
 //
 //	span.RecordEvaluation(langwatch.Evaluation{
 //	    Name:   "answer relevancy",
@@ -52,13 +60,56 @@ func (s *Span) RecordEvaluation(eval Evaluation) *Span {
 	if eval.Status == "" {
 		eval.Status = EvaluationStatusProcessed
 	}
-	payload, err := json.Marshal(eval)
-	if err != nil {
-		log.Default().Printf("langwatch: error marshalling evaluation: %v", err)
-		return s
+	options := []trace.EventOption{trace.WithAttributes(evaluationAttributes(eval)...)}
+	if eval.Timestamps != nil && eval.Timestamps.FinishedAt != nil {
+		options = append(options, trace.WithTimestamp(time.UnixMilli(*eval.Timestamps.FinishedAt)))
 	}
-	s.AddEvent(string(AttributeLangWatchEvaluationCustom), trace.WithAttributes(
-		AttributeEvaluationPayload.String(string(payload)),
-	))
+	s.AddEvent(EventGenAIEvaluationResult, options...)
 	return s
+}
+
+// evaluationAttributes returns the event's attributes: the convention's, then
+// LangWatch's extension. Fields left unset are left off the event.
+func evaluationAttributes(eval Evaluation) []attribute.KeyValue {
+	attrs := []attribute.KeyValue{
+		semconv.GenAIEvaluationNameKey.String(eval.Name),
+		AttributeLangWatchEvaluationStatus.String(string(eval.Status)),
+	}
+	if eval.Score != nil {
+		attrs = append(attrs, semconv.GenAIEvaluationScoreValueKey.Float64(*eval.Score))
+	}
+	if eval.Label != "" {
+		attrs = append(attrs, semconv.GenAIEvaluationScoreLabelKey.String(eval.Label))
+	}
+	if eval.Details != "" {
+		attrs = append(attrs, semconv.GenAIEvaluationExplanationKey.String(eval.Details))
+	}
+	if eval.EvaluationID != "" {
+		attrs = append(attrs, AttributeLangWatchEvaluationID.String(eval.EvaluationID))
+	}
+	if eval.Type != "" {
+		attrs = append(attrs, AttributeLangWatchEvaluationType.String(eval.Type))
+	}
+	if eval.Passed != nil {
+		attrs = append(attrs, AttributeLangWatchEvaluationPassed.Bool(*eval.Passed))
+	}
+	if eval.IsGuardrail != nil {
+		attrs = append(attrs, AttributeLangWatchEvaluationIsGuardrail.Bool(*eval.IsGuardrail))
+	}
+	if eval.Cost != nil {
+		attrs = append(attrs,
+			AttributeLangWatchEvaluationCostAmount.Float64(eval.Cost.Amount),
+			AttributeLangWatchEvaluationCostCurrency.String(eval.Cost.Currency),
+		)
+	}
+	if eval.Error != nil {
+		attrs = append(attrs,
+			semconv.ErrorTypeKey.String(unclassifiedErrorType),
+			semconv.ExceptionMessageKey.String(eval.Error.Message),
+		)
+		if len(eval.Error.Stacktrace) > 0 {
+			attrs = append(attrs, semconv.ExceptionStacktraceKey.String(strings.Join(eval.Error.Stacktrace, "\n")))
+		}
+	}
+	return attrs
 }

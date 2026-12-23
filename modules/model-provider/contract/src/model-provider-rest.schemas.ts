@@ -7,6 +7,7 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import { customModelEntrySchema } from "./custom-model.ts";
+import { modelProviderHeaderWriteSchema } from "./model-provider.ts";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // `/api/model-providers`
@@ -27,7 +28,8 @@ const updateModelProviderInputSchemaDefinition = z.object({
   customEmbeddingsModels: z
     .union([z.array(customModelEntrySchema), z.array(z.string())])
     .optional(),
-  extraHeaders: z.array(z.object({ key: z.string(), value: z.string() })).optional(),
+  clearedSecrets: z.array(z.string()).optional(),
+  extraHeaders: z.array(modelProviderHeaderWriteSchema).optional(),
   defaultModel: z.string().optional(),
 });
 export interface UpdateModelProviderInputSchema extends Named<
@@ -54,6 +56,8 @@ const apiResponseModelProviderSchemaDefinition = z.object({
   customEmbeddingsModels: z.array(customModelEntrySchema).nullable().optional(),
   disabledByDefault: z.boolean().optional(),
   extraHeaders: z.array(extraHeaderSchema).nullable().optional(),
+  /** When the stored row, keys included, was last saved (ISO 8601); a registry default has none. */
+  updatedAt: z.string().datetime().optional(),
 });
 export interface ApiResponseModelProviderSchema extends Named<
   typeof apiResponseModelProviderSchemaDefinition
@@ -95,6 +99,7 @@ const apiResponseOrganizationModelProviderSchemaDefinition = z.object({
   ...apiResponseModelProviderSchema.shape,
   id: z.string(),
   name: z.string(),
+  updatedAt: z.string().datetime(),
 });
 export interface ApiResponseOrganizationModelProviderSchema extends Named<
   typeof apiResponseOrganizationModelProviderSchemaDefinition

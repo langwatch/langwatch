@@ -127,6 +127,7 @@ class MemoryExperimentRepository implements ExperimentRepository {
   ): ReturnType<ExperimentRepository["findBySlugOrId"]> {
     throw new Error("Experiment lookup is not configured for this test repository");
   }
+  async touch() {}
   async findRowState(input: { projectId: string; id: string }) {
     return this.states.get(`${input.projectId}:${input.id}`) ?? null;
   }
@@ -297,6 +298,17 @@ class MemoryExperimentRepository implements ExperimentRepository {
 
 class MemoryExperimentRunRepository extends ExperimentRunRepository {
   values: Record<string, ExperimentRun[]> = {};
+  async findCellsOfTraces() {
+    return [];
+  }
+  async eraseVerdicts() {}
+  async eraseTraces() {}
+  async findCellOfTrace() {
+    return null;
+  }
+  async findStoredCells() {
+    return [];
+  }
   async findAll() {
     return this.values;
   }

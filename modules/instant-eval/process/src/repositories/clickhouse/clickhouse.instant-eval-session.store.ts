@@ -35,11 +35,22 @@ export type InstantEvalClickHouseMember = {
     params?: Record<string, unknown>;
     settings?: Record<string, string | number>;
     tenantIds?: readonly string[];
+    /** A tenantless row read on the tenant's own server, such as a fill's mark. */
+    SKIP_TENANT_CHECK?: true;
   }): Promise<{ rows: T[] }>;
   insert(input: {
     tenantId: string;
     table: string;
     rows: Record<string, unknown>[];
+    settings?: Record<string, string | number>;
+  }): Promise<unknown>;
+  /** A statement that returns no rows, such as the erasure's `ALTER TABLE ... DELETE`. */
+  command(input: {
+    tenantId: string;
+    table: string;
+    kind: "write";
+    sql: string;
+    params?: Record<string, unknown>;
     settings?: Record<string, string | number>;
   }): Promise<unknown>;
 };

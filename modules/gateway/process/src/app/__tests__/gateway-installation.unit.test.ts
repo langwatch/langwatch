@@ -545,6 +545,30 @@ describe("gateway app installation", () => {
         await resources.close();
       }
     });
+
+    /** @scenario "The erasure sweep deletes tombstones only past the late-report window" */
+    it("builds the erased voice session sweep as a process manager scheduled once an hour", async () => {
+      const { state, resources } = await installGateway();
+
+      try {
+        const app = state.provided;
+        if (!(app instanceof GatewayModule)) {
+          throw new Error("Gateway installation did not provide GatewayModule");
+        }
+        const maintenance = gatewayRealtimeSessionEventing.build({
+          repositories: unreadRepositories,
+          app,
+          processStore: createApiFixture<ProcessStore>(),
+          participation: "consume",
+        });
+
+        expect(
+          maintenance.processManagers.get("gatewayRealtimeSessionErasureSweep")?.config.schedule,
+        ).toEqual({ everyMs: 60 * 60 * 1000 });
+      } finally {
+        await resources.close();
+      }
+    });
   });
 
   // Each callback's collaborator is built in GatewayModule's own composition; an install that

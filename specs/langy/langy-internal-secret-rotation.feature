@@ -17,3 +17,4 @@ Feature: LANGY_INTERNAL_SECRET rotates without refused calls
     Then the agent admits the call
     And a call with any other value is refused as unauthorized
     And with no previous value set, the retired value is refused
+    And a previous value shorter than 32 characters, such as "unset", is ignored

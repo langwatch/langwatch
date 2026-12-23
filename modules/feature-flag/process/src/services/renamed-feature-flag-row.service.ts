@@ -1,8 +1,7 @@
 import type { FeatureFlagRegistry, FeatureFlagWrite } from "@langwatch/feature-flag-contract";
 
-import type { FeatureFlagRow } from "../app/feature-flag.app.ts";
 import type { FeatureFlagRepository } from "../repositories/feature-flag.repository.ts";
-import type { FeatureFlagRowStore } from "./cached-feature-flag-row.service.ts";
+import type { FeatureFlagRowRead, FeatureFlagRowStore } from "./cached-feature-flag-row.service.ts";
 
 type Stores = {
   rows: FeatureFlagRowStore;
@@ -19,7 +18,7 @@ export class RenamedFeatureFlagRowService {
   }
 
   /** The row under the flag's key, or else the one under its old key. */
-  async findRow(key: string): Promise<FeatureFlagRow | null> {
+  async findRow(key: string): Promise<FeatureFlagRowRead> {
     const row = await this.stores.rows.findRow(key);
     if (row !== null) return row;
     const oldKey = this.oldKeyOf(key);
@@ -29,17 +28,13 @@ export class RenamedFeatureFlagRowService {
   /** Copies the old row to the flag's key, so a first write there keeps the rest of it. */
   async adopt({ key, lastEditedBy }: FeatureFlagWrite): Promise<void> {
     const oldKey = this.oldKeyOf(key);
-    const old = oldKey ? await this.stores.repository.findByKey(oldKey) : null;
-    if (!old) return;
-    await this.stores.repository.insertIfAbsent({
-      key,
-      enabled: old.enabled,
-      rules: old.rules,
-      lastEditedBy,
-    });
+    if (oldKey) await this.stores.repository.copyIfAbsent({ fromKey: oldKey, key, lastEditedBy });
   }
 
-  /** Old row first: the current one answers until it is gone, so the old value never returns. */
+  /**
+   * Old row first: the current one answers until it is gone, and a write copying the old row at
+   * the same time has stored its copy before the current one is deleted.
+   */
   async clear(key: string): Promise<void> {
     const oldKey = this.oldKeyOf(key);
     for (const storedKey of oldKey ? [oldKey, key] : [key]) {

@@ -182,6 +182,24 @@ export type ModelProviderTextGenerationInput = Readonly<{
   reasoningEffort?: "low" | "medium" | "high";
 }>;
 
+/** Texts to embed with a feature's configured embeddings model (ADR-262). */
+export type ModelProviderEmbeddingInput = Readonly<{
+  projectId: string;
+  featureKey: string;
+  texts: readonly string[];
+  signal?: JudgeCallSignal;
+}>;
+
+/** One vector per text, in order; the model that ran, the tokens it read and what they cost. */
+export type ModelProviderEmbeddingResult = Readonly<{
+  embeddings: number[][];
+  /** The model that ran, provider prefixed. */
+  model: string;
+  tokens: number;
+  /** Null when no project rule and no catalogue rate prices the model. */
+  costUsd: number | null;
+}>;
+
 const modelProviderTenantInputSchemaDefinition = z
   .object({
     projectId: z.string().min(1).optional(),
@@ -209,6 +227,23 @@ export const modelProviderRequesterSchema: ModelProviderRequesterSchema =
   modelProviderRequesterSchemaDefinition;
 export type ModelProviderRequester = z.infer<typeof modelProviderRequesterSchema>;
 
+/**
+ * One extra header a save sends. A header without a value keeps the value stored under
+ * `storedKey` (its own name when left out), so a stored value never has to travel back.
+ * Rule: specs/model-providers/provider-configuration.feature.
+ */
+const modelProviderHeaderWriteSchemaDefinition = z.object({
+  key: z.string(),
+  value: z.string().optional(),
+  storedKey: z.string().optional(),
+});
+export interface ModelProviderHeaderWriteSchema extends Named<
+  typeof modelProviderHeaderWriteSchemaDefinition
+> {}
+export const modelProviderHeaderWriteSchema: ModelProviderHeaderWriteSchema =
+  modelProviderHeaderWriteSchemaDefinition;
+export type ModelProviderHeaderWrite = z.infer<typeof modelProviderHeaderWriteSchema>;
+
 const modelProviderWriteInputSchemaDefinition = modelProviderTenantInputSchema
   .safeExtend({
     id: z.string().min(1).optional(),
@@ -220,10 +255,9 @@ const modelProviderWriteInputSchemaDefinition = modelProviderTenantInputSchema
     customKeys: providerCredentialSchema.nullable().optional(),
     customModels: z.array(modelSchema).nullable().optional(),
     customEmbeddingsModels: z.array(modelSchema).nullable().optional(),
-    extraHeaders: z
-      .array(z.object({ key: z.string(), value: z.string() }).strict())
-      .nullable()
-      .optional(),
+    /** Secret credential fields to remove; an empty or masked field never removes one. */
+    clearedSecrets: z.array(z.string()).optional(),
+    extraHeaders: z.array(modelProviderHeaderWriteSchema).nullable().optional(),
     routingHandle: z.string().max(32).nullable().optional(),
     langySkipPermissionsModels: z.array(z.string()).nullable().optional(),
     scopes: z.array(modelProviderScopeSchema).min(1).optional(),
@@ -695,6 +729,22 @@ export interface ModelCostSchema extends Named<typeof modelCostSchemaDefinition>
 export const modelCostSchema: ModelCostSchema = modelCostSchemaDefinition;
 export type ModelCost = z.infer<typeof modelCostSchema>;
 
+/** The rates a call is priced at once its prompt passes `promptTokensAbove`; the rest stay base. */
+const modelCostRateTierSchemaDefinition = z
+  .object({
+    promptTokensAbove: z.number().int().positive(),
+    inputCostPerToken: z.number().optional(),
+    outputCostPerToken: z.number().optional(),
+    cacheReadCostPerToken: z.number().optional(),
+    cacheCreationCostPerToken: z.number().optional(),
+    cacheCreation1hCostPerToken: z.number().optional(),
+    inputAudioCostPerToken: z.number().optional(),
+  })
+  .strict();
+export interface ModelCostRateTierSchema extends Named<typeof modelCostRateTierSchemaDefinition> {}
+export const modelCostRateTierSchema: ModelCostRateTierSchema = modelCostRateTierSchemaDefinition;
+export type ModelCostRateTier = z.infer<typeof modelCostRateTierSchema>;
+
 /** A catalog rate used to price one observed model invocation. */
 const modelCostRateSchemaDefinition = z
   .object({
@@ -718,6 +768,8 @@ const modelCostRateSchemaDefinition = z
     inputCostPerSecond: z.number().optional(),
     /** USD per web search tool call, billed apart from the tokens the search results add. */
     webSearchCostPerQuery: z.number().optional(),
+    /** Long-context rates, lowest threshold first (model-price-long-context-tiers.feature). */
+    tiers: z.array(modelCostRateTierSchema).optional(),
   })
   .strict();
 export interface ModelCostRateSchema extends Named<typeof modelCostRateSchemaDefinition> {}
@@ -748,6 +800,8 @@ const modelCostEstimateInputSchemaDefinition = z
     model: z.string().optional(),
     promptTokens: z.number().nullable(),
     completionTokens: z.number().nullable(),
+    /** One call's prompt size, for counts summed over calls sharing a tier; 0 prices base. */
+    promptTokensForTier: z.number().min(0).optional(),
   })
   .strict();
 export interface ModelCostEstimateInputSchema extends Named<
@@ -820,7 +874,7 @@ export function hasEnabledModelProvider(
 export const CODEX_OAUTH_ISSUER = "https://auth.openai.com";
 export const CODEX_OAUTH_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
 export const CODEX_VERIFICATION_URL = `${CODEX_OAUTH_ISSUER}/codex/device`;
-export const CODEX_SIGN_IN_TTL_MS = 15 * 60 * 1000;
+export const CODEX_SIGN_IN_TTL_MS = 10 * 60 * 1000;
 
 const codexTokenKeysSchemaDefinition = z
   .object({
@@ -836,3 +890,106 @@ const codexTokenKeysSchemaDefinition = z
 export interface CodexTokenKeysSchema extends Named<typeof codexTokenKeysSchemaDefinition> {}
 export const codexTokenKeysSchema: CodexTokenKeysSchema = codexTokenKeysSchemaDefinition;
 export type CodexTokenKeys = z.infer<typeof codexTokenKeysSchema>;
+
+/** How long a judge's cached prompt prefix lasts at the provider (ADR-249). */
+export const JUDGE_PROMPT_CACHE_TTLS = ["5m", "1h"] as const;
+export type JudgePromptCacheTtl = (typeof JUDGE_PROMPT_CACHE_TTLS)[number];
+
+/** One part of a judge message. Media arrives as base64 bytes the caller already resolved. */
+const judgeContentPartSchemaDefinition = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z.literal("text"),
+      text: z.string(),
+      /** The prompt-cached prefix ends after this part, when the call asks for `promptCache`. */
+      cacheBreakpoint: z.literal(true).optional(),
+    })
+    .strict(),
+  z
+    .object({ type: z.literal("image"), data: z.string().min(1), mediaType: z.string().min(1) })
+    .strict(),
+  z
+    .object({ type: z.literal("audio"), data: z.string().min(1), mediaType: z.string().min(1) })
+    .strict(),
+]);
+export interface JudgeContentPartSchema extends Named<typeof judgeContentPartSchemaDefinition> {}
+export const judgeContentPartSchema: JudgeContentPartSchema = judgeContentPartSchemaDefinition;
+export type JudgeContentPart = z.infer<typeof judgeContentPartSchema>;
+
+/** The audio media types the execution proxy handle can send; any other clip is refused. */
+export const JUDGE_AUDIO_MEDIA_TYPES: readonly string[] = ["audio/wav", "audio/mp3", "audio/mpeg"];
+
+/** The media kinds a judge message may carry besides text. */
+export type JudgeMediaKind = Exclude<JudgeContentPart["type"], "text">;
+
+/** A user turn carries text and media; an assistant turn (a few-shot answer) carries text only. */
+const judgeMessageSchemaDefinition = z.discriminatedUnion("role", [
+  z.object({ role: z.literal("user"), content: z.array(judgeContentPartSchema).min(1) }).strict(),
+  z.object({ role: z.literal("assistant"), content: z.string() }).strict(),
+]);
+export interface JudgeMessageSchema extends Named<typeof judgeMessageSchemaDefinition> {}
+export const judgeMessageSchema: JudgeMessageSchema = judgeMessageSchemaDefinition;
+export type JudgeMessage = z.infer<typeof judgeMessageSchema>;
+
+/** Token quantities of one judge call, disjoint: `input` excludes the cached prompt tokens. */
+const judgeUsageSchemaDefinition = z
+  .object({
+    inputTokens: z.number().int().min(0),
+    cacheReadInputTokens: z.number().int().min(0),
+    cacheWriteInputTokens: z.number().int().min(0),
+    outputTokens: z.number().int().min(0),
+    reasoningTokens: z.number().int().min(0),
+  })
+  .strict();
+export interface JudgeUsageSchema extends Named<typeof judgeUsageSchemaDefinition> {}
+export const judgeUsageSchema: JudgeUsageSchema = judgeUsageSchemaDefinition;
+export type JudgeUsage = z.infer<typeof judgeUsageSchema>;
+
+/** The caller's abort signal, as much of it as a judge call reads. */
+export interface JudgeCallSignal {
+  readonly aborted: boolean;
+  readonly reason: unknown;
+  addEventListener(type: "abort", listener: () => void, options?: { once?: boolean }): void;
+}
+
+/** One structured judge call (ADR-236). */
+export type ModelProviderJudgeStructuredInput<Schema extends z.ZodType> = Readonly<{
+  projectId: string;
+  /** Names the caller in the spend ledger and resolves the model when `model` is absent. */
+  featureKey: string;
+  /** Runs this model instead of the feature's default: the evaluator's own model. */
+  model?: string;
+  system: string;
+  messages: readonly JudgeMessage[];
+  schema: Schema;
+  timeoutMs: number;
+  /** Stops the call early, on top of `timeoutMs`: the caller's own deadline. */
+  signal?: JudgeCallSignal;
+  maxRetries?: number;
+  /** Left out where the catalogue says the resolved model refuses a temperature. */
+  temperature?: number;
+  /**
+   * Temperature 0 where the catalogue says the resolved model accepts one and no `temperature`
+   * is given; an explicit `temperature` wins. None where the model refuses one or is unknown.
+   */
+  deterministic?: boolean;
+  /**
+   * Prompt caching (ADR-249). `key` groups the calls that share a prefix where the provider routes
+   * by one (OpenAI's `prompt_cache_key`). With `ttl`, the prefix up to the part marked
+   * `cacheBreakpoint` (else the system turn) carries a cache marker that lasts that long.
+   */
+  promptCache?: Readonly<{ key: string; ttl?: JudgePromptCacheTtl }>;
+}>;
+
+/** The verdict parsed by the caller's schema, what the call used, and what it cost. */
+export type ModelProviderJudgeStructuredResult<Output> = Readonly<{
+  object: Output;
+  /** The model that ran, provider prefixed. */
+  model: string;
+  usage: JudgeUsage;
+  /**
+   * Null when no project rule and no catalogue rate prices the model, no usage came back, or the
+   * project's cost rules could not be read.
+   */
+  costUsd: number | null;
+}>;

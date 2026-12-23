@@ -20,7 +20,7 @@ from __future__ import annotations
 import scenario
 import dspy
 
-scenario.configure(default_model="openai/gpt-5-mini", max_turns=12)
+scenario.configure(default_model="openai/gpt-6-luna", max_turns=12)
 
 SCENARIOS = [
     {

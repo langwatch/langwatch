@@ -1,6 +1,12 @@
+import "./internal/otel-api-guard";
 import { ConsoleLogger, NoOpLogger } from "./logger";
 
-export { getLangWatchTracer, getLangWatchLogger, attributes } from "./observability-sdk";
+export {
+  getLangWatchTracer,
+  getLangWatchLogger,
+  attributes,
+  endConversation,
+} from "./observability-sdk";
 
 export {
   FilterableBatchSpanProcessor,
@@ -47,10 +53,17 @@ export {
   type ExperimentConcurrencyOptions,
   type PrintSummaryOptions,
   type ExperimentRowResult,
+  type ExperimentResultFeedback,
+  type ExperimentFeedbackStatus,
   type ExperimentRunWithResults,
   ExperimentError,
   ExperimentInitError,
   ExperimentApiError,
+  ExperimentsError,
+  ExperimentNotFoundError,
+  ExperimentTimeoutError,
+  ExperimentRunFailedError,
+  ExperimentsApiError,
   TargetMetadataConflictError,
   ComparisonError,
   EvaluatorError,

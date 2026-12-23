@@ -72,10 +72,13 @@ export function rateSpendNanoUsd({
   model,
   usage,
   rateVersion,
+  promptTokensForTier,
 }: {
   model: string;
   usage: SpendUsage;
   rateVersion?: string;
+  /** One call's prompt size when `usage` sums calls; unset, the usage is one request's. */
+  promptTokensForTier?: number;
 }): { costNanoUsd: number; rateVersion: string } {
   const rate = findMatchingModelCost(model, getStaticModelCostRates())[0];
   const usd = rate
@@ -94,6 +97,7 @@ export function rateSpendNanoUsd({
         // The one conversion of the duration quantity: integer milliseconds everywhere else.
         audioSeconds: usage.audio_ms / 1000,
         webSearchRequests: usage.web_search_requests,
+        ...(promptTokensForTier === undefined ? {} : { promptTokensForTier }),
       })
     : 0;
   const costNanoUsd = Math.round((usd ?? 0) * NANO_USD_PER_USD);

@@ -8,6 +8,8 @@ type Model struct {
 	// Handle is the routing handle of the provider instance that served this
 	// model, when the operator set one. Empty when the instance has no handle.
 	Handle string
+	// Pricing is the listed price of a LangWatch model, nil for any other.
+	Pricing *HostedModelPricing
 }
 
 // ListingSpelling is the model string a caller sends to reach exactly this

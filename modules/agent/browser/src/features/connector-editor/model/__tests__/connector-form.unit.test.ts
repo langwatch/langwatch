@@ -27,7 +27,6 @@ describe("formFromAgent", () => {
           setup: { language: "python", code: "setup()" },
           teardown: { language: "python", code: "teardown()" },
           secretNames,
-          fixturesDatasetId: "dataset_1",
           timeoutMs: 30_000,
           description: "kept as stored",
         },
@@ -39,7 +38,6 @@ describe("formFromAgent", () => {
         setupCode: "setup()",
         teardownCode: "teardown()",
         secretNames,
-        fixturesDatasetId: "dataset_1",
         timeoutSeconds: "30",
         runParameters: { rows: [], touched: false },
         kept: { description: "kept as stored" },
@@ -103,5 +101,33 @@ describe("checkConnectorForm", () => {
       expect(check.ok).toBe(false);
       expect(!check.ok && check.errors.runParameters?.rows[0]).toBeDefined();
     });
+  });
+});
+
+describe("given a connector saved with fixture types and a fixtures dataset", () => {
+  const call = { language: "python", code: "call()" };
+  const users = {
+    name: "users",
+    list: true,
+    schema: { type: "object", properties: { role: { type: "string", default: "member" } } },
+  };
+  const saved = {
+    name: "Shop connector",
+    config: { call, secretNames: [], fixtureTypes: [users, "unreadable"], fixturesDatasetId: "d1" },
+  };
+
+  /** @scenario "The connector editor form drops a saved connector's fixture types on save" */
+  it("loads the connector and saves it without either key", () => {
+    const form = formFromAgent(saved);
+
+    expect(form.kept).toEqual({});
+    expect(checkConnectorForm(form)).toEqual({ ok: true, config: { call, secretNames: [] } });
+  });
+
+  /** @scenario "The connector editor form drops a saved connector's fixture types on save" */
+  it("saves no fixtureTypes key for a new connector", () => {
+    const check = checkConnectorForm(formFromAgent({ name: "New", config: { call } }));
+
+    expect(check.ok && "fixtureTypes" in check.config).toBe(false);
   });
 });

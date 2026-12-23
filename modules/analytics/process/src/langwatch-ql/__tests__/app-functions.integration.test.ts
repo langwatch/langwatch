@@ -163,6 +163,26 @@ describe("given the LangWatchQL app functions provisioned on a real server", () 
     });
   });
 
+  describe("when span_output appears in a tenant-scoped query", () => {
+    /** @scenario "span_output runs verbatim under the row policy and reads only the calling tenant's rows" */
+    it("reads only the calling tenant's rows and carries each row's trace id", async () => {
+      const rows = await selectRows<Record<string, unknown>>(
+        tenantA,
+        `SELECT TenantId, TraceId, span_output(TraceId, 'get_order', '$.status') AS status ` +
+          `FROM ${database}.traces ORDER BY TraceId LIMIT 50`,
+      );
+
+      expect(rows.length).toBeGreaterThan(0);
+      for (const row of rows) expect(row.status).toBe(row.TraceId);
+      expectOnlyTenantA({
+        rows,
+        tenantColumn: "TenantId",
+        harness,
+        context: "span_output must not widen the row policy",
+      });
+    });
+  });
+
   describe("when an eval function is called", () => {
     /** @scenario "The eval functions are provisioned as projection UDFs like every other app function" */
     it("holds one of our own SQL user-defined functions for every declared name", async () => {

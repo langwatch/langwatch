@@ -289,6 +289,7 @@ Feature: Transport declaration split
     Then the door admits the caller
     And any other secret is refused as unverified
     And with no previous secret, or a blank one, the retired secret is refused
+    And a previous secret shorter than 32 characters, such as "unset", is ignored
 
   @unit
   Scenario: A family behind a deployment secret publishes the secret's own scheme

@@ -35,7 +35,7 @@ import {
 import { runScenarioAndLog } from "./scenario-logger";
 import { lastAssistantText } from "./scenario-transcript";
 
-const model = openai("gpt-5-mini");
+const model = openai("gpt-6-luna");
 
 /** Groups every run in this file under one Simulation Set in the UI. */
 const SET_ID = "langy-quality";

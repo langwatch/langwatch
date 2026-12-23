@@ -124,133 +124,147 @@ function signUp({
   })(accountFor(providerId, accountId), null);
 }
 
-describe("a native social sign-up at a domain a live connection proved", () => {
-  /** @scenario "A native social sign-up on a proved domain is refused" */
-  it("refuses before the Google identity is attached", async () => {
-    await expect(signUp({ providerId: "google" })).rejects.toMatchObject({
-      body: { code: "SSO_REQUIRED_BY_ORGANIZATION" },
+/** Claude is a native social button too (ADR-268): every guard here holds for it as for Google. */
+const NATIVE_BUTTONS = ["google", "github", "claude"] as const;
+
+describe.each(NATIVE_BUTTONS)("pressed on %s", (provider) => {
+  describe("given a native social sign-up at a domain a live connection proved", () => {
+    /** @scenario "A native social sign-up on a proved domain is refused" */
+    it("refuses before the provider identity is attached", async () => {
+      await expect(signUp({ providerId: provider })).rejects.toMatchObject({
+        body: { code: "SSO_REQUIRED_BY_ORGANIZATION" },
+      });
+    });
+
+    /** @scenario "The refusal names the connection, so it can be walked into" */
+    it("carries the connection as the refusal's message", async () => {
+      await expect(signUp({ providerId: provider })).rejects.toMatchObject({
+        body: { code: "SSO_REQUIRED_BY_ORGANIZATION", message: CONNECTION },
+      });
+    });
+
+    /** @scenario "The connection dialling itself is not a native button" */
+    it("lets the connection itself through", async () => {
+      await expect(signUp({ providerId: CONNECTION })).resolves.toBeUndefined();
+    });
+
+    /** @scenario "A brokered sign-in mid-migration is left alone" */
+    it("lets the broker through on another connection", async () => {
+      await expect(
+        signUp({ providerId: "auth0", accountId: "waad|other-conn|sam" }),
+      ).resolves.toBeUndefined();
+    });
+
+    it("lets an address no connection governs through", async () => {
+      await expect(
+        signUp({ providerId: provider, repo: repoFor({ email: "sam@notacme.com" }).repo }),
+      ).resolves.toBeUndefined();
     });
   });
 
-  /** @scenario "The refusal names the connection, so it can be walked into" */
-  it("carries the connection as the refusal's message", async () => {
-    await expect(signUp({ providerId: "github" })).rejects.toMatchObject({
-      body: { code: "SSO_REQUIRED_BY_ORGANIZATION", message: CONNECTION },
+  describe("given a native social sign-in on an already-linked account", () => {
+    /** @scenario "An already-linked native account is refused on the sign-in path too" */
+    it("is refused on the update seam, which is the only one a returning sign-in passes", async () => {
+      const admit = vi.fn(async () => undefined);
+      await expect(
+        afterAccountUpdate({
+          repo: repoFor().repo,
+          account: accountFor(provider),
+          assertedEmail: null,
+          collaborators: collaborators({ admit }),
+          findGoverningConnections: acmeGoverned,
+        }),
+      ).rejects.toMatchObject({
+        body: { code: "SSO_REQUIRED_BY_ORGANIZATION", message: CONNECTION },
+      });
+      expect(admit).not.toHaveBeenCalled();
     });
-  });
 
-  /** @scenario "The connection dialling itself is not a native button" */
-  it("lets the connection itself through", async () => {
-    await expect(signUp({ providerId: CONNECTION })).resolves.toBeUndefined();
-  });
-
-  /** @scenario "A brokered sign-in mid-migration is left alone" */
-  it("lets the broker through on another connection", async () => {
-    await expect(
-      signUp({ providerId: "auth0", accountId: "waad|other-conn|sam" }),
-    ).resolves.toBeUndefined();
-  });
-
-  it("lets an address no connection governs through", async () => {
-    await expect(
-      signUp({ providerId: "google", repo: repoFor({ email: "sam@notacme.com" }).repo }),
-    ).resolves.toBeUndefined();
-  });
-});
-
-describe("a native social sign-in on an already-linked account", () => {
-  /** @scenario "An already-linked native account is refused on the sign-in path too" */
-  it("is refused on the update seam, which is the only one a returning sign-in passes", async () => {
-    const admit = vi.fn(async () => undefined);
-    await expect(
-      afterAccountUpdate({
+    it("admits the connection's own returning sign-in", async () => {
+      const admit = vi.fn(async () => undefined);
+      await afterAccountUpdate({
         repo: repoFor().repo,
-        account: accountFor("google"),
+        account: accountFor(CONNECTION),
+        assertedEmail: null,
         collaborators: collaborators({ admit }),
         findGoverningConnections: acmeGoverned,
-      }),
-    ).rejects.toMatchObject({
-      body: { code: "SSO_REQUIRED_BY_ORGANIZATION", message: CONNECTION },
+      });
+      expect(admit).toHaveBeenCalledWith(expect.objectContaining({ connectionId: CONNECTION }));
     });
-    expect(admit).not.toHaveBeenCalled();
   });
 
-  it("admits the connection's own returning sign-in", async () => {
-    const admit = vi.fn(async () => undefined);
-    await afterAccountUpdate({
-      repo: repoFor().repo,
-      account: accountFor(CONNECTION),
-      collaborators: collaborators({ admit }),
-      findGoverningConnections: acmeGoverned,
+  describe("given the legacy ssoDomain columns", () => {
+    const LEGACY = {
+      id: "org_acme",
+      name: "Acme",
+      ssoDomain: "acme.com",
+      ssoProvider: "waad|acme",
+    };
+    const nobodyGoverns: FindGoverningConnections = async () => [];
+
+    /** @scenario "A native social sign-in at an SSO-enforced domain is refused" */
+    it("refuses a native provider for an existing member and leaves pendingSsoSetup alone", async () => {
+      const { repo, organizations, flagPendingSsoSetup } = repoFor({ organization: LEGACY });
+      await expect(
+        createBeforeAccountCreateHook({
+          repo,
+          linkProposals: createApiFixture<LinkProposals>(),
+          organizations,
+          federation: licensed,
+          findGoverningConnections: nobodyGoverns,
+        })(accountFor(provider), null),
+      ).rejects.toMatchObject({ body: { code: "SSO_PROVIDER_NOT_ALLOWED" } });
+      expect(flagPendingSsoSetup).not.toHaveBeenCalled();
     });
-    expect(admit).toHaveBeenCalledWith(expect.objectContaining({ connectionId: CONNECTION }));
-  });
-});
 
-describe("the legacy ssoDomain columns", () => {
-  const LEGACY = { id: "org_acme", name: "Acme", ssoDomain: "acme.com", ssoProvider: "waad|acme" };
-  const nobodyGoverns: FindGoverningConnections = async () => [];
+    /** @scenario A connection reached through the broker refuses without bouncing */
+    it("leaves a brokered connection to the legacy guard instead of bouncing to it", async () => {
+      const { repo, organizations } = repoFor({ organization: LEGACY });
+      await expect(
+        createBeforeAccountCreateHook({
+          repo,
+          linkProposals: createApiFixture<LinkProposals>(),
+          organizations,
+          federation: licensed,
+          findGoverningConnections: acmeBrokered,
+        })(accountFor(provider), null),
+      ).rejects.toMatchObject({ body: { code: "SSO_PROVIDER_NOT_ALLOWED" } });
+    });
 
-  /** @scenario "A native social sign-in at an SSO-enforced domain is refused" */
-  it("refuses a native provider for an existing member and leaves pendingSsoSetup alone", async () => {
-    const { repo, organizations, flagPendingSsoSetup } = repoFor({ organization: LEGACY });
-    await expect(
-      createBeforeAccountCreateHook({
+    /** @scenario "A native social sign-in on an already-linked account is refused too" */
+    it("refuses a native provider on the update seam", async () => {
+      const { repo, organizations } = repoFor({ organization: LEGACY });
+      await expect(
+        afterAccountUpdate({
+          repo,
+          account: accountFor(provider),
+          assertedEmail: null,
+          collaborators: collaborators({ organizations }),
+          findGoverningConnections: nobodyGoverns,
+        }),
+      ).rejects.toMatchObject({ body: { code: "SSO_PROVIDER_NOT_ALLOWED" } });
+    });
+
+    /** @scenario "An organization pinned to Google still signs in with Google" */
+    it("lets an organization pinned to the provider sign in with it on both seams", async () => {
+      const { repo, organizations, flagPendingSsoSetup } = repoFor({
+        organization: { ...LEGACY, ssoProvider: provider },
+      });
+      await createBeforeAccountCreateHook({
         repo,
         linkProposals: createApiFixture<LinkProposals>(),
         organizations,
         federation: licensed,
         findGoverningConnections: nobodyGoverns,
-      })(accountFor("google"), null),
-    ).rejects.toMatchObject({ body: { code: "SSO_PROVIDER_NOT_ALLOWED" } });
-    expect(flagPendingSsoSetup).not.toHaveBeenCalled();
-  });
-
-  /** @scenario A connection reached through the broker refuses without bouncing */
-  it("leaves a brokered connection to the legacy guard instead of bouncing to it", async () => {
-    const { repo, organizations } = repoFor({ organization: LEGACY });
-    await expect(
-      createBeforeAccountCreateHook({
+      })(accountFor(provider), null);
+      await afterAccountUpdate({
         repo,
-        linkProposals: createApiFixture<LinkProposals>(),
-        organizations,
-        federation: licensed,
-        findGoverningConnections: acmeBrokered,
-      })(accountFor("google"), null),
-    ).rejects.toMatchObject({ body: { code: "SSO_PROVIDER_NOT_ALLOWED" } });
-  });
-
-  /** @scenario "A native social sign-in on an already-linked account is refused too" */
-  it("refuses a native provider on the update seam", async () => {
-    const { repo, organizations } = repoFor({ organization: LEGACY });
-    await expect(
-      afterAccountUpdate({
-        repo,
-        account: accountFor("google"),
+        account: accountFor(provider),
+        assertedEmail: null,
         collaborators: collaborators({ organizations }),
         findGoverningConnections: nobodyGoverns,
-      }),
-    ).rejects.toMatchObject({ body: { code: "SSO_PROVIDER_NOT_ALLOWED" } });
-  });
-
-  /** @scenario "An organization pinned to Google still signs in with Google" */
-  it("lets an organization pinned to Google sign in with Google on both seams", async () => {
-    const { repo, organizations, flagPendingSsoSetup } = repoFor({
-      organization: { ...LEGACY, ssoProvider: "google" },
+      });
+      expect(flagPendingSsoSetup).not.toHaveBeenCalled();
     });
-    await createBeforeAccountCreateHook({
-      repo,
-      linkProposals: createApiFixture<LinkProposals>(),
-      organizations,
-      federation: licensed,
-      findGoverningConnections: nobodyGoverns,
-    })(accountFor("google"), null);
-    await afterAccountUpdate({
-      repo,
-      account: accountFor("google"),
-      collaborators: collaborators({ organizations }),
-      findGoverningConnections: nobodyGoverns,
-    });
-    expect(flagPendingSsoSetup).not.toHaveBeenCalled();
   });
 });

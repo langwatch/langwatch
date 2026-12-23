@@ -4,7 +4,11 @@ import {
   type RoutingDecision,
   type SignInMethod,
 } from "@langwatch/identity-contract";
-import { signUpRefusalFor, type SignUpVerdict } from "@langwatch/organization-contract";
+import {
+  type SignUpCardDoor,
+  signUpRefusalFor,
+  type SignUpVerdict,
+} from "@langwatch/organization-contract";
 
 import { decideLocalSignUp, isSettledByRouting } from "../rules/local-sign-up.rules.ts";
 
@@ -19,7 +23,7 @@ interface SignUpEnrollmentServiceDeps {
   resolveDefaultMethods(): Promise<readonly SignInMethod[]>;
   passwordIsAllowed(): Promise<boolean>;
   /** Whether the installation admits a new account for this address. */
-  checkSignUp(input: Readonly<{ email: string }>): Promise<SignUpVerdict>;
+  checkSignUp(input: Readonly<{ email: string; door?: SignUpCardDoor }>): Promise<SignUpVerdict>;
 }
 
 /**
@@ -77,7 +81,7 @@ export class SignUpEnrollmentService {
     const decision = await this.localDecision({ email });
     if (decision.outcome !== "enroll") return decision;
 
-    const verdict = await this.deps.checkSignUp({ email });
+    const verdict = await this.deps.checkSignUp({ email, door: "email" });
     if (!verdict.allowed) throw signUpRefusalFor({ reason: verdict.reason });
 
     return decision;

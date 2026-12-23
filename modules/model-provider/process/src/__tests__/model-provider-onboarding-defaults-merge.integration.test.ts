@@ -145,6 +145,7 @@ describe.skipIf(!DB_URL)(
           ModelProviderAuthorizationService.create(alwaysPermitAuthz),
         );
         const command = ModelProviderCommandService.create({
+          privateEndpoints: { bindingsForOrganization: async () => [] },
           repository,
           scopes,
           writeAuthorization,

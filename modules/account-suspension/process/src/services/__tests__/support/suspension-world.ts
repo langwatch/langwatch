@@ -62,6 +62,8 @@ export class SuspensionWorld {
   readonly runners = new Map<string, "running" | "stopped">();
   readonly signedIn = new Set<string>();
   readonly audit: AuditLogEntry[] = [];
+  /** Who each deactivation was recorded under, in order. */
+  readonly deactivatedBy: { id: string; actor: { type: string; id: string | null } }[] = [];
   /** Owner operations that throw, by name, to model a failed step. */
   readonly failing = new Set<string>();
   /** Runs once just before the named owner call takes effect, to model a race with it. */
@@ -72,6 +74,10 @@ export class SuspensionWorld {
   readonly seatless = new Set<string>();
   /** Organizations whose seat lease another change holds: a retryable refusal. */
   readonly busy = new Set<string>();
+  /** Accounts whose sign-up review still waits on staff (ADR-223); staff accepting clears one. */
+  readonly waitingOnReview = new Set<string>();
+  /** Accounts holding a seat in a paying organization: the sign-up gate never holds them. */
+  readonly payingMembers = new Set<string>();
   readonly repository = MemoryAccountSuspensionRepository.create();
   #clock = T0;
   #ids = 0;
@@ -222,9 +228,10 @@ export class SuspensionWorld {
 
   private auth(): Pick<AuthApi, "deactivateUser"> {
     return createApiFixture<AuthApi>({
-      deactivateUser: async ({ id }) => {
+      deactivateUser: async ({ id, actor }) => {
         const user = this.users.get(id);
         if (!user) throw new UserNotFoundError(id);
+        this.deactivatedBy.push({ id, actor });
         await this.#before("deactivate");
         user.deactivatedAt = this.#clock;
         this.signedIn.delete(id);
@@ -239,7 +246,10 @@ export class SuspensionWorld {
         const user = this.users.get(id);
         return user ? profileOf(user) : null;
       },
-      isOperator: async ({ userId }) => this.operators.has(userId),
+      isOperator: async ({ userId }) => {
+        this.#fail("isOperator");
+        return this.operators.has(userId);
+      },
       setSuspensionHold: async ({ id, held, suspensionId, from }) => {
         const user = this.users.get(id);
         if (!user) throw new UserNotFoundError(id);
@@ -271,10 +281,23 @@ export class SuspensionWorld {
     | "getMember"
     | "findProvisioningSummary"
     | "setMemberDisabled"
+    | "findSignUpReviews"
+    | "isUnderReview"
   > {
     return createApiFixture<OrganizationApi>({
+      isUnderReview: async ({ userId }) =>
+        this.waitingOnReview.has(userId) && !this.payingMembers.has(userId),
+      findSignUpReviews: async ({ userIds }) =>
+        userIds.map((userId) => ({
+          userId,
+          screeningId: "screening_1",
+          decision: "refuse" as const,
+          underReview: this.waitingOnReview.has(userId),
+          review: this.waitingOnReview.has(userId) ? null : ("accepted" as const),
+        })),
       organizationIdsForMember: async ({ userId }) => {
         this.#fail("standing");
+        await this.#before("standing");
         return this.memberships
           .filter((row) => row.userId === userId)
           .map((row) => row.organizationId);

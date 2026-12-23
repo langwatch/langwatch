@@ -21,8 +21,14 @@ export class ClickHouseInstantEvalRepositories {
 
     return {
       runs: ClickHouseInstantEvalRunRepository.create({ resolveClient }),
-      judgments: ClickHouseInstantEvalJudgmentsRepository.create({ resolveClient }),
-      evalResults: ClickHouseEvalResultsRepository.create({ resolveClient }),
+      judgments: ClickHouseInstantEvalJudgmentsRepository.create({
+        resolveClient,
+        clickhouse: members.clickhouse,
+      }),
+      evalResults: ClickHouseEvalResultsRepository.create({
+        resolveClient,
+        clickhouse: members.clickhouse,
+      }),
     };
   }
 }

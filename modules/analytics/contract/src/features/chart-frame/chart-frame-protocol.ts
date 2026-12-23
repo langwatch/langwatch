@@ -56,6 +56,12 @@ export interface ChartFrameDashboardContext {
 }
 
 /**
+ * The frame's root carries this class while the host's grid is stacked, so its style can follow
+ * it. Stacking travels outside the dashboard context: a change to it must re-run no query.
+ */
+export const CHART_FRAME_STACKED_CLASS = "lw-stacked";
+
+/**
  * A snapshot of the widget's author-declared parameters at their current (default) values --
  * there is no dashboard-side UI to override them yet. Delivered on `lw:init` only.
  */
@@ -100,6 +106,11 @@ export interface ChartQueryError {
    * they lack, such as "cost:view". The host then shows "no access", not a failure.
    */
   readonly missingGates?: readonly string[];
+  /**
+   * The server's own next step for this refusal, naming the view and the fix: a limit
+   * refusal's lead tip, or a `TIME_RANGE_REQUIRED` rewrite. Shown to a reader who can edit.
+   */
+  readonly hint?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -117,6 +128,8 @@ export interface LwInitMessage {
    * receives its own author code over this message.
    */
   readonly source: string;
+  /** Whether the host's grid shows its cards as one full-width column as the frame loads. */
+  readonly stacked: boolean;
 }
 
 export interface LwQueryResultMessage {
@@ -136,11 +149,18 @@ export interface LwDashboardContextChangeMessage {
   readonly dashboardContext: ChartFrameDashboardContext;
 }
 
+/** The host's grid stacked or unstacked its cards; the frame only restyles its root. */
+export interface LwStackedChangeMessage {
+  readonly type: "lw:stacked-change";
+  readonly stacked: boolean;
+}
+
 export type ParentToFrameMessage =
   | LwInitMessage
   | LwQueryResultMessage
   | LwQueryErrorMessage
-  | LwDashboardContextChangeMessage;
+  | LwDashboardContextChangeMessage
+  | LwStackedChangeMessage;
 
 // ---------------------------------------------------------------------------
 // Frame → parent (over the transferred port)

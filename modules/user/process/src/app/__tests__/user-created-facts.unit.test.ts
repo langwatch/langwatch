@@ -185,6 +185,28 @@ describe("user's created fact", () => {
     });
   });
 
+  describe("when a directory mints an account under its system actor", () => {
+    /** @scenario "A directory-provisioned account on a taken inbox stays active" */
+    it("stamps that actor on the created fact, so peers tell a directory push apart", async () => {
+      const { app, processStore } = appOverStore();
+      const scim = { type: "system", id: "system:scim" } as const;
+
+      const minted = await app.create({ name: "Svc", email: "svc@example.com", actor: scim });
+
+      expect(await userFactsIn({ processStore, userIds: [minted.id] })).toEqual([
+        {
+          type: "recordCreated",
+          data: {
+            tenantId: minted.id,
+            userId: minted.id,
+            occurredAt: expect.any(Number),
+            actor: scim,
+          },
+        },
+      ]);
+    });
+  });
+
   describe("when Better Auth wrote the account itself", () => {
     /** @scenario "An account Better Auth wrote records user's created fact once" */
     it("commits one created fact, stamped with the row's stored creation, however often asked", async () => {

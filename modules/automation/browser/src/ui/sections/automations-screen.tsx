@@ -70,9 +70,12 @@ import {
 } from "../../features/overview/ui/elements/automation-table-cells.tsx";
 import { AutomationUseCaseStrip } from "../../features/overview/ui/elements/automation-use-case-strip.tsx";
 import { useAutomationHost } from "../../model/automation-host.ts";
+import { provesDatasetDeletion } from "../../model/dataset-list.ts";
 import { formatTimeAgo } from "../../model/relative-time.ts";
+import { editDrawerOf, opensInStatementEditor } from "../../model/statement-trigger-draft.ts";
 import { ClampedText } from "../elements/clamped-text.tsx";
 import { AutomationsLayout, type AutomationSection } from "./automations-layout.tsx";
+import { TriggerListWithNames } from "./trigger-list-section.tsx";
 
 /** A monitor as the browser holds one: the wire carries its instants as strings. */
 type Monitor = WireOf<StoredMonitor>;
@@ -99,6 +102,8 @@ function triggerNoun(trigger: EnhancedTrigger): string {
  */
 const EDIT_DRAWER = "automation" as const;
 const VIEW_DRAWER = "viewAutomation" as const;
+/** The one-statement editor, behind release_online_evaluations_editor. */
+const STATEMENT_DRAWER = "automationStatement" as const;
 
 /** The prefills a create can be opened with, as the query carries them. */
 type AutomationCreatePrefill = {
@@ -251,18 +256,19 @@ function overviewOf<S extends TriggerStatRow>({
 function datasetLinkOf({
   projectSlug,
   datasets,
+  complete,
   actionParams,
 }: {
   projectSlug: string | undefined;
   datasets: { id: string; name: string }[] | undefined;
+  /** The list holds every dataset, so one missing from it was deleted. */
+  complete: boolean;
   actionParams: TriggerActionParams;
 }) {
   if (!actionParams.datasetId) return "";
-  return (
-    <Link href={`/${projectSlug}/datasets/${actionParams.datasetId}`}>
-      {datasets?.find((dataset) => dataset.id === actionParams.datasetId)?.name}
-    </Link>
-  );
+  const name = datasets?.find((dataset) => dataset.id === actionParams.datasetId)?.name;
+  if (!name) return complete ? "Deleted dataset" : "";
+  return <Link href={`/${projectSlug}/datasets/${actionParams.datasetId}`}>{name}</Link>;
 }
 
 /**
@@ -287,6 +293,12 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
     host.openDrawer({ drawer: VIEW_DRAWER, params: { automationId } });
   const openCreate = (prefill: AutomationCreatePrefill) =>
     host.openDrawer({ drawer: EDIT_DRAWER, params: prefill });
+  const isStatementEditorOn = host.isQueryEditorEnabled() === true;
+  const openStatement = (automationId?: string) =>
+    host.openDrawer({ drawer: STATEMENT_DRAWER, params: automationId ? { automationId } : {} });
+  const openers = { statement: openStatement, view: openView, edit: openEdit };
+  const editTrigger = (trigger: EnhancedTrigger) =>
+    openers[editDrawerOf({ trigger, isStatementEditorOn })](trigger.id);
 
   // Held as the row, not its id, so the dialog and toast name it (#6716).
   const [pendingDelete, setPendingDelete] = useState<EnhancedTrigger | undefined>(undefined);
@@ -410,6 +422,7 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
         return datasetLinkOf({
           projectSlug: project?.slug,
           datasets: getDatasets.data,
+          complete: provesDatasetDeletion(getDatasets),
           actionParams,
         });
       case "SEND_WEBHOOK":
@@ -423,7 +436,7 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
     <RowActionsMenu
       trigger={trigger}
       onView={() => openView(trigger.id)}
-      onEdit={() => openEdit(trigger.id)}
+      onEdit={() => editTrigger(trigger)}
       onDelete={() => setPendingDelete(trigger)}
     />
   );
@@ -517,7 +530,26 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
                     rowActionsMenu={rowActionsMenu}
                   />
                 )}
-                {section === "automations" && (
+                {section === "automations" && isStatementEditorOn && (
+                  <TriggerListWithNames
+                    projectId={projectId}
+                    triggers={automations}
+                    statsByTriggerId={statsByTriggerId}
+                    actionName={triggerActionName}
+                    destinationOf={(trigger) =>
+                      actionItems(trigger.action, trigger.actionParams as TriggerActionParams)
+                    }
+                    activeCell={activeCell}
+                    rowActionsMenu={rowActionsMenu}
+                    onOpen={(trigger) =>
+                      opensInStatementEditor(trigger)
+                        ? openStatement(trigger.id)
+                        : openView(trigger.id)
+                    }
+                    onCreate={() => openStatement()}
+                  />
+                )}
+                {section === "automations" && !isStatementEditorOn && (
                   <AutomationsSection
                     automations={automations}
                     openCreate={openCreate}

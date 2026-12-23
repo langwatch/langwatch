@@ -1,5 +1,6 @@
 import {
   ApiKeyAlreadyRevokedError,
+  ApiKeyNotFoundError,
   CLI_LOGIN_KEY_NAME_PREFIX,
   HIDDEN_SYSTEM_KEY_NAMES,
   RESERVED_SYSTEM_KEY_NAMES,
@@ -48,7 +49,7 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
     });
   }
   /** The waiting window is read on the database's clock, the one a suspension's stamp uses. */
-  async activate(input: { id: string }): Promise<ApiKeyRow> {
+  async activate(input: { id: string; organizationId: string }): Promise<ApiKeyRow> {
     const windowSeconds = API_KEY_PENDING_WINDOW_MS / 1000;
     const count = await this.database.$executeRaw`
       ${skipTenantCheck({
@@ -58,12 +59,18 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
       UPDATE "ApiKey"
          SET "revokedAt" = NULL, "updatedAt" = now()
        WHERE "id" = ${input.id}
+         AND "organizationId" = ${input.organizationId}
          AND "revocationCause" IS NULL
          AND ("revokedAt" IS NULL
               OR "revokedAt" > now() - make_interval(secs => ${windowSeconds}::float8))
     `;
+    const row = await this.database.apiKey.findFirst({ where: { id: input.id } });
+    // Another organization's key is no key to this caller: a refusal no retry changes.
+    if (!row || row.organizationId !== input.organizationId) {
+      throw new ApiKeyNotFoundError(input.id);
+    }
     if (count === 0) throw new ApiKeyAlreadyRevokedError(input.id);
-    return this.database.apiKey.findUniqueOrThrow({ where: { id: input.id } });
+    return row;
   }
   findByLookupId(input: { lookupId: string }): Promise<ApiKeyRow | null> {
     return this.database.apiKey.findFirst({

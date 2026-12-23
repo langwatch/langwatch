@@ -3,12 +3,12 @@
  * on a memory eventing runtime, and is recorded once or left dead; never dropped.
  * Spec: modules/workflow/specs/workflow-provider-spend.feature
  */
+import {
+  PROVIDER_USAGE_RETRY_MAX_ATTEMPTS,
+  providerUsageRetryDelayMs,
+} from "@langwatch/gateway-contract";
 import { afterEach, describe, expect, it } from "vitest";
 
-import {
-  WORKFLOW_PROVIDER_SPEND_MAX_ATTEMPTS,
-  workflowProviderSpendRetryDelayMs,
-} from "../workflow-provider-spend.process.ts";
 import {
   type Answer,
   answer,
@@ -96,12 +96,12 @@ describe("given a project the gateway cannot attribute to a team", () => {
 describe("given a workflow node's usage whose every ledger write fails", () => {
   /** @scenario "A ledger write that keeps failing ends dead in the outbox, not dropped" */
   it("keeps retrying for over six hours before it gives up", () => {
-    const delays = Array.from({ length: WORKFLOW_PROVIDER_SPEND_MAX_ATTEMPTS - 1 }, (_, index) =>
-      workflowProviderSpendRetryDelayMs({ attempt: index + 1 }),
+    const delays = Array.from({ length: PROVIDER_USAGE_RETRY_MAX_ATTEMPTS - 1 }, (_, index) =>
+      providerUsageRetryDelayMs({ attempt: index + 1 }),
     );
     const spanSeconds = delays.reduce((sum, delay) => sum + delay, 0) / 1000;
 
-    expect(WORKFLOW_PROVIDER_SPEND_MAX_ATTEMPTS).toBe(21);
+    expect(PROVIDER_USAGE_RETRY_MAX_ATTEMPTS).toBe(21);
     expect(Math.max(...delays)).toBe(30 * 60 * 1000);
     expect(spanSeconds).toBe(6 * 3600 + 12 * 60 + 35);
   });
@@ -113,13 +113,13 @@ describe("given a workflow node's usage whose every ledger write fails", () => {
     expect(await spend.firstAttempt()).toMatchObject({ status: "pending", attempts: 1 });
     await spend.stop();
 
-    await spend.drain({ passes: WORKFLOW_PROVIDER_SPEND_MAX_ATTEMPTS + 2 });
+    await spend.drain({ passes: PROVIDER_USAGE_RETRY_MAX_ATTEMPTS + 2 });
 
     const [message, ...rest] = await spend.messages();
     expect(rest).toEqual([]);
     expect(message).toMatchObject({
       status: "dead",
-      attempts: WORKFLOW_PROVIDER_SPEND_MAX_ATTEMPTS,
+      attempts: PROVIDER_USAGE_RETRY_MAX_ATTEMPTS,
       payload: {
         entry: {
           requestId: REQUEST_ID,
@@ -129,21 +129,21 @@ describe("given a workflow node's usage whose every ledger write fails", () => {
         },
       },
     });
-    expect(spend.ledger.recorded).toHaveLength(1 + WORKFLOW_PROVIDER_SPEND_MAX_ATTEMPTS);
+    expect(spend.ledger.recorded).toHaveLength(1 + PROVIDER_USAGE_RETRY_MAX_ATTEMPTS);
   });
 
   /** @scenario "A ledger write that keeps failing ends dead in the outbox, not dropped" */
   it("is written once an operator redrives it after the ledger is back", async () => {
     const spend = lane({
       ledgerAnswers: [
-        ...Array<Answer>(1 + WORKFLOW_PROVIDER_SPEND_MAX_ATTEMPTS).fill("throw"),
+        ...Array<Answer>(1 + PROVIDER_USAGE_RETRY_MAX_ATTEMPTS).fill("throw"),
         "recorded",
       ],
     });
     await spend.run();
     await spend.firstAttempt();
     await spend.stop();
-    await spend.drain({ passes: WORKFLOW_PROVIDER_SPEND_MAX_ATTEMPTS + 2 });
+    await spend.drain({ passes: PROVIDER_USAGE_RETRY_MAX_ATTEMPTS + 2 });
 
     expect(await spend.redrive()).toBe(1);
     await spend.drain();

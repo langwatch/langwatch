@@ -385,7 +385,7 @@ const AZURE_API_VERSION = process.env.AZURE_API_VERSION ?? "2024-10-21";
 const LANGY_MODEL = process.env.LANGY_MODEL ?? "";
 
 /** The model the harness's judge and simulator use when the provider is OpenAI. */
-const HARNESS_OPENAI_MODEL = "gpt-5-mini";
+const HARNESS_OPENAI_MODEL = "gpt-6-luna";
 
 function requiredEnv(name: string): string {
   const value = process.env[name];

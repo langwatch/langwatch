@@ -65,7 +65,7 @@ Feature: A2A proxy on the gateway
   Scenario: a target URL that reaches a non-public address is refused at save time
     Given the deployment refuses calls to non-public addresses
     When an admin creates or edits a target whose upstream or Agent Card URL names a cloud metadata endpoint, a loopback, private or link-local address in any spelling, a name that resolves to one, or a name that does not resolve
-    Then the target is refused with a message that names the URL and why
+    Then the target is refused with a message that names the URL field, and the same message whatever the reason
     And nothing is stored, announced or audited
 
   @unit

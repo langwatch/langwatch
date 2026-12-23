@@ -27,6 +27,7 @@ import {
   type AnalyticsFailureNotice,
   type AnalyticsHostProject,
   type AnalyticsLangyAskRequest,
+  type AnalyticsLangyChatStart,
   type AnalyticsLangyDraftAbout,
   type AnalyticsReleaseFlag,
   type AnalyticsRouteReading,
@@ -38,6 +39,22 @@ import { analyticsApi } from "./analytics-api.ts";
 
 /** Main's cadence: a role changed elsewhere reaches the section within a focus. */
 const GRANTS_STALE_TIME_MS = 30_000;
+
+/** The shell's one-shot switch: specs/ai-gateway/governance/org-query-param-switch.feature. */
+const ORGANIZATION_SWITCH_PARAM = "org";
+
+function withOrganizationSwitch({
+  path,
+  organizationSlug,
+}: {
+  path: string;
+  organizationSlug: string;
+}): string {
+  const [pathname = "", search = ""] = path.split("?");
+  const query = new URLSearchParams(search);
+  query.set(ORGANIZATION_SWITCH_PARAM, organizationSlug);
+  return `${pathname}?${query.toString()}`;
+}
 
 class CapabilityAnalyticsHost extends AnalyticsHostApi {
   private readonly project_: AnalyticsHostProject | undefined;
@@ -142,6 +159,10 @@ class CapabilityAnalyticsHost extends AnalyticsHostApi {
     return this.live.now(this.route());
   }
 
+  pathname(): string {
+    return this.routeCapability.reading().pathname ?? "";
+  }
+
   setQuery(
     next: Readonly<Record<string, string | undefined>>,
     options?: { replace?: boolean },
@@ -154,6 +175,14 @@ class CapabilityAnalyticsHost extends AnalyticsHostApi {
     this.live.navigated();
     if (options?.replace) this.navigationCapability.replace(to);
     else this.navigationCapability.navigate(to);
+  }
+
+  /**
+   * The shell selects the organization, clears the team and project left behind,
+   * then strips it.
+   */
+  switchOrganization({ organizationSlug, path }: { organizationSlug: string; path: string }): void {
+    this.navigate(withOrganizationSwitch({ path, organizationSlug }));
   }
 
   openAutomationDrawer(request: AnalyticsAlertAuthoring): void {
@@ -178,6 +207,14 @@ class CapabilityAnalyticsHost extends AnalyticsHostApi {
   showLangy(about: AnalyticsLangyDraftAbout | null): void {
     if (!this.langy) return;
     void this.langy().then((langy) => langy.onScreen(about));
+  }
+
+  startLangyChat(start: AnalyticsLangyChatStart): void {
+    if (!this.langy) return;
+    // The board this chat is about is already made; a chat Langy cannot start changes nothing.
+    void this.langy()
+      .then((langy) => langy.startChat(start))
+      .catch(() => void 0);
   }
 }
 

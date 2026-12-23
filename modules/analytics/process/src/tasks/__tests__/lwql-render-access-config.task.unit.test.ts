@@ -92,6 +92,16 @@ describe("renderLwqlAccessConfig", () => {
       expect(configD).toEqual(["lwql-named-collection.yaml"]);
     });
 
+    /** @scenario "The private render target lists its unpoliced views from the image" */
+    it("does not write the unpoliced view list for the shared target", async () => {
+      const result = await writeLwqlAccessConfig({ outDir, source: FULL_ENV });
+
+      expect((await readdir(outDir)).toSorted()).toEqual(["config.d", "users.d"]);
+      expect(result.files.map((file) => file.relativePath)).not.toContain(
+        "lwql-unfiltered-views.txt",
+      );
+    });
+
     it("renders the sha256 hash of the password, never the password itself", async () => {
       await writeLwqlAccessConfig({ outDir, source: FULL_ENV });
 
@@ -250,18 +260,55 @@ describe("renderLwqlAccessConfig", () => {
           postgresKeyMap: true,
         })
         .filter((statement) =>
-          /^(CREATE (SETTINGS PROFILE|USER|ROW POLICY)|GRANT) /.test(statement),
+          /^(CREATE (SETTINGS PROFILE|USER|ROW POLICY)|ALTER (SETTINGS PROFILE|USER)|GRANT) /.test(
+            statement,
+          ),
         );
     }
 
     /** @scenario "The render task renders a private ClickHouse's reader as a users.d file, offline" */
-    it("writes users.d/lwql-access.yaml alone, with no named-collection file and no connection input", async () => {
+    it("writes users.d/lwql-access.yaml and the view list, with no named-collection file and no connection input", async () => {
       const result = await writeLwqlAccessConfig({ outDir, source: PRIVATE_ENV });
 
-      expect(await readdir(outDir)).toEqual(["users.d"]);
+      expect((await readdir(outDir)).toSorted()).toEqual(["lwql-unfiltered-views.txt", "users.d"]);
       expect(await readdir(join(outDir, "users.d"))).toEqual(["lwql-access.yaml"]);
-      expect(result.files.map((file) => file.relativePath)).toEqual(["users.d/lwql-access.yaml"]);
+      expect(result.files.map((file) => file.relativePath)).toEqual([
+        "users.d/lwql-access.yaml",
+        "lwql-unfiltered-views.txt",
+      ]);
       expect(result.secretLength).toBe(64);
+    });
+
+    /** @scenario "The private render target lists its unpoliced views from the image" */
+    it("lists exactly the definition's grants that carry no row policy, sorted one per line", async () => {
+      const definition = lwqlPrivateAccessModelDefinitionFromSource({
+        organizationId: ORGANIZATION_ID,
+        source: PRIVATE_ENV,
+      });
+      const policed = new Set(
+        definition.rowPolicies.map((policy) => `${policy.database}.${policy.table}`),
+      );
+      const unpoliced = [
+        ...new Set(
+          definition.grants
+            .filter((grant) => !policed.has(`${grant.database}.${grant.table}`))
+            .map((grant) => grant.table),
+        ),
+      ].toSorted();
+
+      await writeLwqlAccessConfig({ outDir, source: PRIVATE_ENV });
+      const contents = await readFile(join(outDir, "lwql-unfiltered-views.txt"), "utf8");
+
+      expect(unpoliced.length).toBeGreaterThan(0);
+      expect(contents).toBe(`${unpoliced.join("\n")}\n`);
+    });
+
+    /** @scenario "The private render target lists its unpoliced views from the image" */
+    it("writes the view list owner-only, like users.d", async () => {
+      await writeLwqlAccessConfig({ outDir, source: PRIVATE_ENV });
+
+      const mode = (await stat(join(outDir, "lwql-unfiltered-views.txt"))).mode & 0o777;
+      expect(mode).toBe(0o600);
     });
 
     /** @scenario "The render task renders a private ClickHouse's reader as a users.d file, offline" */

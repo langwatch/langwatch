@@ -9,6 +9,7 @@ import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import { BearerIdentity, bindRestCredential, RestHost } from "@langwatch/api/rest";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { OpsApi } from "@langwatch/ops-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -66,6 +67,7 @@ async function mount({ configured }: { configured: string | undefined }) {
         "UserApi",
       ),
       entitlement: createApiFixture<EntitlementApi>({}, "EntitlementApi"),
+      featureFlags: createApiFixture<FeatureFlagApi>({}, "FeatureFlagApi"),
     },
     config: {
       publicBaseUrl: "https://app.example.test",

@@ -61,6 +61,7 @@ function rotationWorld() {
     getLiveProject: () => Promise.reject(new ProjectNotFoundError()),
     listActiveOrganizationIds: () => Promise.resolve([]),
     findLiveProjectAnywhere: () => Promise.resolve(null),
+    isHeldForReview: () => Promise.resolve(false),
     getLiveProjectByRef: () =>
       state.otherProjectReachable
         ? Promise.resolve(OTHER_PROJECT)

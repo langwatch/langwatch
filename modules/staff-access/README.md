@@ -11,20 +11,21 @@ Staff access lets a platform operator's coding agent reach production for one ho
 | Classification | core (`modules/catalogue.json`)                                                                                          |
 | Subjects       | staff-access                                                                                                             |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser)                                                 |
-| Api token      | `StaffAccessApi` = `moduleApi<StaffAccessApi>()("staff-access")`, `contract/src/staff-access.api.ts:148` (24 operations) |
+| Api token      | `StaffAccessApi` = `moduleApi<StaffAccessApi>()("staff-access")`, `contract/src/staff-access.api.ts:171` (26 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                                               |
 
 ## What staff-access owns
 
-| Kind            | Name                        | Declared at                                                                        |
-| --------------- | --------------------------- | ---------------------------------------------------------------------------------- |
-| Postgres table  | `StaffAccessChallenge`      | `process/src/repositories/prisma/prisma.staff-access-challenge.repository.ts:17`   |
-| Postgres table  | `StaffAccessCopyLedger`     | `process/src/repositories/prisma/prisma.staff-access-copy-ledger.repository.ts:14` |
-| Postgres table  | `StaffAccessEvent`          | `process/src/repositories/prisma/prisma.staff-access-event.repository.ts:14`       |
-| Postgres table  | `StaffAccessRequest`        | `process/src/repositories/prisma/prisma.staff-access-request.repository.ts:19`     |
-| Postgres table  | `StaffAccessRequester`      | `process/src/repositories/prisma/prisma.staff-access-requester.repository.ts:17`   |
-| Stores required | prisma                      | `process/src/repositories/prisma/prisma.staff-access.repositories.ts:15`           |
-| Config          | `publicBaseUrl` (BASE_HOST) | `contract/src/staff-access.config.ts:5`                                            |
+| Kind            | Name                                                                                                                            | Declared at                                                                        |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Postgres table  | `StaffAccessChallenge`                                                                                                          | `process/src/repositories/prisma/prisma.staff-access-challenge.repository.ts:17`   |
+| Postgres table  | `StaffAccessCopyLedger`                                                                                                         | `process/src/repositories/prisma/prisma.staff-access-copy-ledger.repository.ts:14` |
+| Postgres table  | `StaffAccessEvent`                                                                                                              | `process/src/repositories/prisma/prisma.staff-access-event.repository.ts:14`       |
+| Postgres table  | `StaffAccessRequest`                                                                                                            | `process/src/repositories/prisma/prisma.staff-access-request.repository.ts:19`     |
+| Postgres table  | `StaffAccessRequester`                                                                                                          | `process/src/repositories/prisma/prisma.staff-access-requester.repository.ts:17`   |
+| Stores required |                                                                                                                                 | `process/src/channels/http/http.staff-access.channels.ts:9`                        |
+| Stores required | prisma                                                                                                                          | `process/src/repositories/prisma/prisma.staff-access.repositories.ts:15`           |
+| Config          | `publicBaseUrl` (BASE_HOST), `prometheusQueryEndpoint` (PROMETHEUS_QUERY_ENDPOINT), `tempoQueryEndpoint` (TEMPO_QUERY_ENDPOINT) | `contract/src/staff-access.config.ts:19`                                           |
 
 Anything else staff-access needs belongs to another module and is reached through its `*Api`.
 
@@ -36,11 +37,13 @@ Anything else staff-access needs belongs to another module and is reached throug
 | `apiKeys`            | `ApiKeyApi`            | [api-key](../api-key/README.md)                       |
 | `auditLog`           | `AuditLogApi`          | [audit-log](../audit-log/README.md)                   |
 | `auth`               | `AuthApi`              | [auth](../auth/README.md)                             |
+| `automations`        | `AutomationApi`        | [automation](../automation/README.md)                 |
 | `billing`            | `BillingApi`           | [billing](../../enterprise/modules/billing/README.md) |
 | `codingAgents`       | `CodingAgentApi`       | [coding-agent](../coding-agent/README.md)             |
 | `dataPrivacy`        | `DataPrivacyApi`       | [data-privacy](../data-privacy/README.md)             |
 | `dataRetention`      | `DataRetentionApi`     | [data-retention](../data-retention/README.md)         |
 | `datasets`           | `DatasetApi`           | [dataset](../dataset/README.md)                       |
+| `digest`             | `DigestApi`            | [digest](../../enterprise/modules/digest/README.md)   |
 | `entitlements`       | `EntitlementApi`       | [entitlement](../entitlement/README.md)               |
 | `evaluations`        | `EvaluationApi`        | [evaluation](../evaluation/README.md)                 |
 | `evaluators`         | `EvaluatorApi`         | [evaluator](../evaluator/README.md)                   |
@@ -57,6 +60,7 @@ Anything else staff-access needs belongs to another module and is reached throug
 | `projects`           | `ProjectApi`           | [project](../project/README.md)                       |
 | `prompts`            | `PromptApi`            | [prompt](../prompt/README.md)                         |
 | `scenarios`          | `ScenarioApi`          | [scenario](../scenario/README.md)                     |
+| `topics`             | `TopicApi`             | [topic](../topic/README.md)                           |
 | `traces`             | `TraceApi`             | [trace](../trace/README.md)                           |
 | `users`              | `UserApi`              | [user](../user/README.md)                             |
 

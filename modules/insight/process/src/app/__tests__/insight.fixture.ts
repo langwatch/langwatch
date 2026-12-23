@@ -19,6 +19,9 @@ import {
 } from "@langwatch/insight-contract";
 import { generate, KSUID_RESOURCES } from "@langwatch/ksuid";
 import type { LangyApi } from "@langwatch/langy-contract";
+import type { NotificationService } from "@langwatch/notification-contract";
+import { notificationsOverMemory } from "@langwatch/notification-process/testing";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import { createApp } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -51,6 +54,9 @@ export type InsightRunPeers = Readonly<{
   dashboard?: DashboardApi;
   langy?: LangyApi;
   analytics?: AnalyticsApi;
+  /** Left out, the installation sends no email, so no run asks who confirmed (ADR-220). */
+  organization?: OrganizationApi;
+  notification?: NotificationService;
 }>;
 
 export async function installInsight({
@@ -68,6 +74,8 @@ export async function installInsight({
   const gateAsks: string[] = [];
   /** Every line written to the audit log, oldest first; a key written twice is one line. */
   const auditLines: RecordAuditLogCommand[] = [];
+  const notification =
+    peers.notification ?? (await notificationsOverMemory({ sendsEmail: false })).notifications;
   const runtime = await createApp({ role: "worker" })
     .withModules([insightProcessModule])
     .withStores(memoryStores())
@@ -88,6 +96,8 @@ export async function installInsight({
       dashboard: peers.dashboard ?? createApiFixture<DashboardApi>(),
       langy: peers.langy ?? createApiFixture<LangyApi>(),
       analytics: peers.analytics ?? createApiFixture<AnalyticsApi>(),
+      organization: peers.organization ?? createApiFixture<OrganizationApi>(),
+      notification,
       "audit-log": createApiFixture<AuditLogApi>({
         record: async (line) => {
           const known = auditLines.some((held) => held.idempotencyKey === line.idempotencyKey);

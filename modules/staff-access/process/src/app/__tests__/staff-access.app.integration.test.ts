@@ -22,6 +22,7 @@ import type { MemoryStaffAccessEventRepository } from "../../repositories/memory
 import { MemoryStaffAccessRepositories } from "../../repositories/memory/memory.staff-access.repositories.ts";
 import { PostgresStaffAccessRepositories } from "../../repositories/prisma/prisma.staff-access.repositories.ts";
 import type { StaffAccessRepositories } from "../../repositories/staff-access.repositories.ts";
+import { STAFF_ACCESS_REQUESTS_PER_HOUR } from "../../rules/staff-access.rules.ts";
 import {
   ACME,
   AGENT_IP,
@@ -236,8 +237,8 @@ function scenarios(backend: Backend): void {
         ).resolves.toMatchObject({ organizationId: ACME.id, organizationName: ACME.name });
       });
 
-      /** @scenario "A sixth request in one hour is refused" */
-      it("refuses the sixth request in an hour with 429", async () => {
+      /** @scenario "A sixteenth request in one hour is refused" */
+      it("refuses the sixteenth request in an hour with 429", async () => {
         const w = world();
         const agent = await w.enrol();
         const ask = () =>
@@ -245,7 +246,7 @@ function scenarios(backend: Backend): void {
             session: agent.session,
             body: requestBody({ scopes: ["ops:read"] }),
           });
-        for (let index = 0; index < 5; index += 1) await ask();
+        for (let index = 0; index < STAFF_ACCESS_REQUESTS_PER_HOUR; index += 1) await ask();
 
         const refused = await ask().catch((error: { code: string; httpStatus: number }) => error);
         expect(refused).toMatchObject({ code: "staff_access_rate_limited", httpStatus: 429 });
@@ -390,6 +391,7 @@ function scenarios(backend: Backend): void {
       });
 
       /** @scenario "An approval lands in the customer's audit log and notifies the other operators" */
+      /** @scenario "A customer's audit log shows the staff agent's network, not its machine" */
       it("writes staffAccess.approved to ACME's log and emails the other operators", async () => {
         const w = world();
         const { requestId } = await pending(w, ["org:support"]);
@@ -404,6 +406,7 @@ function scenarios(backend: Backend): void {
             organizationId: ACME.id,
             action: "staffAccess.approved",
             userId: OLIVIA,
+            ipAddress: "203.0.113.0/24",
             metadata: expect.objectContaining({
               principal: "LangWatch Support",
               approvedBy: expect.objectContaining({ name: "Olivia" }),
@@ -536,6 +539,7 @@ function scenarios(backend: Backend): void {
         ).resolves.toBe("staff_spend_not_approved");
       });
 
+      /** @scenario "A customer's audit log shows the staff agent's network, not its machine" */
       it("admits a spending route once spend was approved and writes staffAccess.write", async () => {
         const w = world();
         const { requestId } = await redeemed(w, { scopes: ["org:support"], spendApproved: true });
@@ -557,6 +561,7 @@ function scenarios(backend: Backend): void {
           action: "staffAccess.write",
           organizationId: ACME.id,
           userId: OLIVIA,
+          ipAddress: "203.0.113.0/24",
           metadata: { principal: "LangWatch Support", reason: "fix ACME's broken evaluator" },
         });
         await expect(w.repositories.events.findByRequest({ requestId })).resolves.toEqual([
@@ -849,7 +854,7 @@ function scenarios(backend: Backend): void {
         const w = world();
         await redeemed(w, { scopes: ["org:content"] });
         const apiKeyId = w.state.minted[0]?.apiKeyId ?? "";
-        w.state.operators = [PEDRO];
+        await w.revokeOperator(OLIVIA);
 
         await expect(codeOf(w.app.staffAccessGate.admit(gateRequest({ apiKeyId })))).resolves.toBe(
           "staff_access_operator_lost",

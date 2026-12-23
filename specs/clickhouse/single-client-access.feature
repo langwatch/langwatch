@@ -190,6 +190,16 @@ Feature: One ClickHouse client, reached one way, bounded where it can be seen
       Then the budget it divides is the whole cluster's capacity, not one node's
       And a fleet of the same size is allowed a proportionally larger bound
 
+    @integration
+    Scenario: The Helm chart sizes the bound from the bundled ClickHouse's own limit
+      Given a Helm install whose ClickHouse the chart runs, with no concurrent-query limit set
+      When the chart tells the app and the workers the cluster's concurrent-query budget
+      Then the budget is the limit the ClickHouse image derives from its CPU, 25 queries a core and at most 200
+      And a limit the operator sets for that ClickHouse is the budget instead
+      # Telling the clients 300 against a server that admits 50 sized every pool for six
+      # times the capacity: a burst of traces turned into thousands of "Too many
+      # simultaneous queries" refusals and retries.
+
     @unit
     Scenario: A single-node cluster is sized exactly as before
       Given a deployment that does not say how many nodes its cluster has
@@ -352,11 +362,11 @@ Feature: One ClickHouse client, reached one way, bounded where it can be seen
       And the same read sent without the read-only settings keeps running
 
     @integration
-    Scenario: A timed-out read that is retried never runs twice on the server at once
-      Given a routed read that outlasts the request timeout on every attempt
-      When the retry policy tries it three times
-      Then the server runs three queries, one at a time
-      And none is still running after the last attempt fails
+    Scenario: A timed-out read is not retried in place and leaves nothing running on the server
+      Given a routed read that outlasts the request timeout
+      When it times out under a retry policy that allows three attempts
+      Then the server runs that query once
+      And it is not still running after the read fails
 
     # A readonly=1 user refuses every setting change, so no routed client may connect as one; the
     # vendor client's own defaults already fail there. ADR-197.

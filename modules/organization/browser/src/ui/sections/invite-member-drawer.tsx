@@ -1,6 +1,7 @@
 // biome-ignore lint/suspicious/noEmptyBlockStatements: empty blocks are deliberate.
 
 import { Drawer } from "@langwatch/design-system/drawer";
+import { TurnstileChallenge } from "@langwatch/design-system/turnstile-challenge";
 import type { UiInviteMemberDrawerProps } from "@langwatch/organization-contract";
 import type React from "react";
 import { useRef, useState } from "react";
@@ -67,7 +68,7 @@ export function InviteMemberDrawer({
     value: team.id,
   }));
 
-  const { onSubmit, isSubmitting } = useInviteActions({
+  const { onSubmit, isSubmitting, humanCheck } = useInviteActions({
     organizationId: organization?.id ?? "",
     hasEmailProvider,
     // Created invite links stay reachable via the invites table's row actions;
@@ -124,6 +125,7 @@ export function InviteMemberDrawer({
           {...(initialSeat === BILLING_ONLY_SEAT ? { initialSeat: BILLING_ONLY_SEAT } : {})}
         />
       )}
+      {humanCheck ? <TurnstileChallenge key={humanCheck.round} {...humanCheck} /> : null}
     </Drawer>
   );
 }

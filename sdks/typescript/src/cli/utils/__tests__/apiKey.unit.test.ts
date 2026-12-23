@@ -403,6 +403,33 @@ describe("resolveCredentials()", () => {
       expect(mockedSaveConfig).not.toHaveBeenCalled();
     });
 
+    describe("when the revalidation is refused with 401", () => {
+      /** @scenario device-session revocation severs CLI access and wipes the cached key */
+      it("clears the personal project, the login key and its scope", async () => {
+        const cfg = loggedInConfig({
+          ...stalePersonal(),
+          cli_api_key: "sk-lw-lookup01_secret01",
+          cli_api_key_scope: { kind: "organization", project_ids: [] },
+        });
+        mockedLoadConfig.mockReturnValue(cfg as never);
+        mockedFetchPersonalProject.mockRejectedValue(
+          new SessionApiError(401, "unauthorized", "Session expired or revoked"),
+        );
+
+        await expect(resolveCredentials()).rejects.toThrow("process.exit called");
+
+        const stored = cfg as {
+          personal_project?: unknown;
+          cli_api_key?: unknown;
+          cli_api_key_scope?: unknown;
+        };
+        expect(stored.personal_project).toBeUndefined();
+        expect(stored.cli_api_key).toBeUndefined();
+        expect(stored.cli_api_key_scope).toBeUndefined();
+        expect(mockedSaveConfig).toHaveBeenCalled();
+      });
+    });
+
     it("keeps a legacy-server key (404) and quiets the clock", async () => {
       mockedLoadConfig.mockReturnValue(loggedInConfig(stalePersonal()) as never);
       mockedFetchPersonalProject.mockResolvedValue(null as never); // 404: endpoint missing

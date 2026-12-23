@@ -30,6 +30,7 @@ import {
   type ConnectDeploymentView,
   type DomainClaimLicenseAuthority,
   type ConnectService,
+  type ConnectServiceAccess,
   type ConnectServiceState,
   type ConnectStatus,
   type ConnectUpstream,
@@ -48,6 +49,7 @@ import {
   type LicenseTermsInput,
   type LicensingServerConfig,
   type SsoGateStatus,
+  type PlatformSsoLicence,
   licensingConfig,
   licensingSecrets,
   type PlatformLicenseAccess,
@@ -454,6 +456,10 @@ export class LicensingModule implements LicensingApiContract {
     return this.#service.isPlatformSsoLicensed({ isSaas: this.#isSaas });
   }
 
+  getPlatformSsoLicence(): Promise<PlatformSsoLicence> {
+    return this.#service.getPlatformSsoLicence({ isSaas: this.#isSaas });
+  }
+
   getDomainClaimAuthority(): Promise<DomainClaimLicenseAuthority> {
     return this.#domainClaims.getDomainClaimAuthority();
   }
@@ -741,6 +747,13 @@ export class LicensingModule implements LicensingApiContract {
     service: ConnectService;
   }): Promise<ConnectServiceState> {
     return this.#install.getServiceState(input);
+  }
+
+  getConnectServiceAccess(input: {
+    organizationId: string;
+    service: ConnectService;
+  }): Promise<ConnectServiceAccess> {
+    return this.#install.getServiceAccess(input);
   }
 
   classifyThroughConnect(input: {

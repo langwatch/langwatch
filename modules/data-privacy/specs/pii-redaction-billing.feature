@@ -168,7 +168,8 @@ Feature: A PII redaction model call is priced per character, written to the spen
     ADR-201 decision 15. Spend recorded before an organization admin accepted the price (by a
     release that routed Strict organizations to the model without asking) is never billed: the
     month starts at the latest of its first day, the growth seat's start, the price line's creation
-    (ADR-174 decision 26) and the acceptance, and counts nothing without one. A month the acceptance
+    (ADR-174 decision 26, never for a connected contract) and the acceptance, and counts nothing
+    without one. A month the acceptance
     narrows never reports below what it already sent, so no PII redaction delta goes negative.
 
     @unit
@@ -261,16 +262,15 @@ Feature: A PII redaction model call is priced per character, written to the spen
 
     @unit
     Scenario: A split span with a failed call is priced for nobody
-      Given a split span one of whose calls fails
+      Given a split span one of whose pieces fails all its tries
       When Presidio redacts it instead
       Then no priced fact is recorded
 
     @unit
-    Scenario: A span over 32,000 characters is redacted by Presidio and priced for nobody
-      Given an organization with a Strict project and splitting on
-      When it sends a span of 40,000 characters
-      Then Presidio redacts the span and no model is called
-      And no priced fact is recorded
+    Scenario: A span over 32,000 characters is split and priced once on its characters
+      Given a paying Cloud organization with a Strict project and splitting on
+      When the model answers a span of 40,000 characters
+      Then one priced fact is recorded with 40,000 characters and the price of 40,000 characters
 
     @unit
     Scenario: An organization that declined Strict at a price stays on Essential and is never priced
@@ -298,9 +298,16 @@ Feature: A PII redaction model call is priced per character, written to the spen
     Scenario: The ledger row carries the price as its cost and names the PII redaction model
       Given a priced fact for a project of a team
       When gateway handles it
-      Then it writes one confirmed row of request type pii_redaction, model pii-redaction-model and no virtual key
+      Then it writes one confirmed row of request type pii_redaction, model langwatch/pii-redaction-1 and no virtual key
       And its cost is the customer price in nano dollars and its input tokens are zero
+      And its input characters are the characters the model was sent, the ones the price was counted on
       And its metadata carries the characters, the number of texts and our own cost in dollars
+
+    @unit
+    Scenario: A fact priced before the public id keeps the model name it was priced under
+      Given a priced fact stored before this change, naming the model pii-redaction-model
+      When gateway handles it again
+      Then its row names pii-redaction-model, so no earlier row is renamed
 
     @unit
     Scenario: A fact for a project with no team is logged, not written

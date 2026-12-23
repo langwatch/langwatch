@@ -88,6 +88,13 @@ Feature: The daily insights run
       Then their inbox holds no insight
       And they read no run
 
+    @unit
+    Scenario: A run starts its turn as the person, with a key that outlives the run's lease
+      Given a member with analytics:view and a board with widgets
+      When a run is carried out for them on that board
+      Then one unattended turn is started as them, keyed by the run
+      And it asks for a held key with at least 25 minutes left: the 20 minute lease and 5 to settle
+
   Rule: With the flag off nothing runs
 
     @unit
@@ -123,7 +130,7 @@ Feature: The daily insights run
     @unit
     Scenario: A board that cannot be read in the project skips the run
       Given a project where dashboards or custom charts are off
-      When a run is requested on a board
+      When a run is requested on a stored board or on a From LangWatch board
       Then it is recorded as skipped with the reason board_unreadable
       And Langy is never called
 
@@ -135,11 +142,20 @@ Feature: The daily insights run
       And Langy is never called
 
     @unit
-    Scenario: A From LangWatch board is skipped with its own reason
+    Scenario: A From LangWatch board is read from the catalogue
       Given a run requested on a From LangWatch board, named by its template id
       When the run is carried out
-      Then it is recorded as skipped with the reason template_board
-      And the run's row names the template board
+      Then Langy is briefed on the board's widgets from the catalogue, in reading order
+      And each widget is named template:<templateId>:<key>
+      And the run's row names the template board by its name now
+      And a finding it files keeps the board as curated/<templateId> and the widget by its key
+
+    @unit
+    Scenario: A From LangWatch board no longer offered reads as unreadable
+      Given a run requested on a template id the catalogue no longer offers
+      When the run is carried out
+      Then it is recorded as skipped with the reason board_unreadable
+      And the schedule is not turned off by that run alone
       And Langy is never called
 
     @unit
@@ -548,9 +564,17 @@ Feature: The daily insights run
     @unit
     Scenario: A run that cannot start is retried, then recorded on the last attempt
       Given Langy cannot start the turn
-      When the run is carried out on an attempt that is not the last
-      Then the failure is thrown for the retry and no outcome is recorded
-      And on the last attempt the run is recorded as failed
+      When the run is carried out on its first, second and third attempts
+      Then the failure is thrown for the retry each time and no outcome is recorded
+      And on the fourth and last attempt the run is recorded as failed
+
+    @unit
+    Scenario: A held key whose grant has not landed is retried at the pace it asked for
+      Given Langy cannot start the turn because its held key's grant has not landed
+      And the refusal asks for a retry after 40 seconds
+      When the run is carried out on its first attempt
+      Then the refusal is thrown for the retry with its 40 second pace
+      And no outcome is recorded
 
   Rule: Delivery is at least once
 
@@ -890,6 +914,13 @@ Feature: The daily insights run
       And a stored board with the same id is still undecided
 
     @integration
+    Scenario: A From LangWatch board is named by the catalogue, and one not offered is refused
+      Given a template id the catalogue offers, sent with another name
+      When a member turns its daily run on
+      Then the schedule keeps the catalogue's name for it
+      And a template id the catalogue does not offer is refused as not found, with nothing recorded
+
+    @integration
     Scenario: A setting a schedule does not take is refused
       Given an hour outside 0 to 23, a time zone that is no IANA zone name, or a maximum that is not 1, 3, 5 or 10
       When a member sends it as their daily run's setting
@@ -1160,10 +1191,10 @@ Feature: The daily insights run
       Then their setting stays as it was
 
     @unit
-    Scenario: A From LangWatch board that is on is skipped each day and stays on
+    Scenario: A From LangWatch board that is on runs each day and stays on
       Given a member turned their daily run on for a From LangWatch board
       When the slot's run is carried out
-      Then it is recorded as skipped with the reason template_board
+      Then Langy reads the board and the run files what it found
       And the member reads on, and the next day's slot is armed
 
   Rule: A reconcile pass arms a schedule that lost its wake
@@ -1281,6 +1312,13 @@ Feature: The daily insights run
       Then the control says 2 new
 
     @integration
+    Scenario: A From LangWatch board counts the unseen insights kept under its curated id
+      Given a From LangWatch board that is on, with 2 unseen insights kept under its curated id
+      And 1 unseen insight kept under its bare template id
+      When the member looks at the board's header
+      Then the control says 2 new
+
+    @integration
     Scenario: A board that is on with no widgets waits
       Given a board that is on and lost its last widget
       When the member opens the dropdown
@@ -1304,22 +1342,7 @@ Feature: The daily insights run
       Given a From LangWatch board
       When a member turns its daily run on
       Then the setting is sent with the kind template and the template's id
-      And after a run it says calmly that Langy cannot read From LangWatch boards yet
-
-    @integration
-    Scenario: Turning on a From LangWatch board says no run reads it yet
-      Given a From LangWatch board that a member never turned on
-      When they turn it on from the quiet control
-      Then the message says Langy cannot read From LangWatch boards yet and a run files nothing for now
-      And it does not say Langy reads the board every day
-      And turning on a stored board still says Langy reads it every day
-
-    @integration
-    Scenario: A From LangWatch board's settings say no run reads it yet
-      Given a From LangWatch board that a member turned on
-      When they open Settings from the dropdown
-      Then it says Langy cannot read From LangWatch boards yet and a run files nothing for now
-      And the settings of a stored board say no such thing
+      And the toast says Langy reads the board every day
 
     @integration
     Scenario: The control is absent without the flag, the grant or a project that takes runs
@@ -1355,7 +1378,7 @@ Feature: The daily insights run
       Given a board that is on, and a member who may ask Langy
       When they open the dropdown in the board's header
       Then a stored board with widgets offers Run now
-      And a From LangWatch board does not, since a run on it always ends skipped with template_board
+      And a From LangWatch board with widgets offers Run now, since a run reads it from the catalogue
       And a board with no widgets does not, since a run on it always ends skipped with board_empty
       And a board whose widgets have not loaded does not, until they have
       And a member who may not ask Langy is offered no Run now
@@ -1643,3 +1666,81 @@ Feature: The daily insights run
       Given a project whose unattended turns reached their window
       When an Insights run asks Langy for its turn
       Then the turn starts
+
+  # Team Langy (modules/insight/adrs/004-daily-run.md, amendment 2026-12-11). The rules above
+  # describe today's per-person runs; these describe project schedules, which replace them on a
+  # Project board. ADR-232 decision 18 proposes keeping a project schedule's run to reads; it waits
+  # for the product owner's sign-off, and these rules hold until then.
+  Rule: On a Project board, Daily insights is a project schedule that may write
+
+    @unit @unimplemented
+    Scenario: Turning on Daily insights on a Project board creates a project schedule
+      Given a team member and a board at Project scope
+      When they turn its daily run on
+      Then the schedule belongs to the project, not to the person
+      And it names the board in its instructions
+
+    @unit @unimplemented
+    Scenario: A person without full project access cannot turn on a project schedule
+      Given a member who lacks one of the permissions of the project's team key
+      When they turn on the daily run of a board at Project scope
+      Then the request is refused and no schedule is created
+
+    @unit @unimplemented
+    Scenario: A project schedule's run uses the project's team key
+      Given a project schedule
+      When its run starts a Langy turn
+      Then the turn runs on the project's team key, which may read and write in the project
+      And no person's access is asked for
+
+    @unit @unimplemented
+    Scenario: A project schedule's run is not skipped when a person loses access
+      Given a project schedule a member turned on
+      When that member is made a lite member
+      Then the next run still starts and files to the team feed
+
+    @unit @unimplemented
+    Scenario: A project schedule's runs continue one team conversation
+      Given a project schedule that ran yesterday
+      When it runs today
+      Then its turn is posted into the schedule's team conversation
+      And the conversation is a team conversation, not a person's own
+
+    @unit @unimplemented
+    Scenario: A project schedule's run files into the team feed
+      Given a project schedule
+      When its run files a finding
+      Then the insight is filed to the project's team feed with no owner
+
+    @unit @unimplemented
+    Scenario: A project schedule's run never files from Langy's prose
+      Given a project schedule whose run answer holds findings in prose and no insights card
+      When the answer is read
+      Then nothing is filed, as for any run
+
+  Rule: On a board above Project scope, Daily insights stays a personal schedule
+
+    # Decided in ADR-232, decisions 13 and 15 (product owner, 2026-12-11).
+    @unit @unimplemented
+    Scenario: Daily insights on a board above Project scope stays the person's own
+      Given a team member and a board at Organization scope
+      When they turn its daily run on
+      Then the schedule is their own
+      And its run uses their own access and files to their personal feed
+
+  # ADR-232, decision 16: a project schedule stops when its board turns Only me.
+  Rule: A project schedule whose board turns Only me stops
+
+    @unit @unimplemented
+    Scenario: A project schedule whose board turns Only me is not run again
+      Given a project schedule for a board at Project scope
+      When the board's author changes its scope to Only me
+      Then the schedule's next run is not started
+      And nothing is filed to the team feed
+
+    @unit @unimplemented
+    Scenario: A project schedule's run files nothing when its board turned Only me during the turn
+      Given a project schedule's run whose Langy turn has started
+      When the board's scope is changed to Only me before the answer is filed
+      Then the gate asked before filing reads the board, on the team key, as deleted
+      And the run ends skipped and files nothing

@@ -8,6 +8,9 @@ export type {
   FeatureEventing,
   FeatureEventingSetup,
   OwnAggregateEvents,
+  OwnAggregatesErase,
+  OwnAggregatesOfTraces,
+  OwnAggregatesRebuild,
   OwnAggregatesFind,
   OwnAggregatesQuery,
   OwnEventsAppend,
@@ -17,7 +20,11 @@ export type {
   ReadHintMap,
   ReadHintTarget,
 } from "./pipeline/feature-eventing.ts";
-export { PipelineEventStore, type OwnEventLog } from "./stores/pipelineEventStore.ts";
+export {
+  PipelineEventStore,
+  type OwnAggregateRefold,
+  type OwnEventLog,
+} from "./stores/pipelineEventStore.ts";
 export {
   type EventUpcast,
   type PipelineUpcasts,
@@ -208,6 +215,7 @@ export * from "./process-manager/index.ts";
 export * from "./process-manager/failureDiagnostic.ts";
 export * from "./process-manager/metrics.ts";
 export * from "./process-manager/processRuntime.ts";
+export { COMMAND_HANDOFF_PROCESS_NAME } from "./services/handoff/commandHandoff.ts";
 export { HANDOFF_PROCESS_NAME } from "./services/handoff/failedHandoff.ts";
 export * from "./projections/abstractFoldProjection.ts";
 export * from "./projections/foldProjectionExecutor.ts";

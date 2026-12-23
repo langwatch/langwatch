@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Portable User use cases exposed to process peers and transports.
 
-Peers call these through the token, declared at `../contract/src/user.api.ts:60`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/user.api.ts:65`; nothing else in this package is public.
 
 #### `findById`
 
@@ -138,6 +138,14 @@ The account holding an address, matched on its stored lower-cased form, however 
 findByEmail(input: UserEmailInput): Promise<UserProfile | null>;
 ```
 
+#### `findInboxHolders`
+
+The accounts stored under any spelling of one inbox (`inboxOf` in organization-contract), oldest first.
+
+```typescript
+findInboxHolders(input: Readonly<{ inbox: string }>): Promise<InboxHolder[]>;
+```
+
 #### `findSignInAccounts`
 
 The accounts behind one address, matched the way sign-in matches it, as ids, method codes, flags and times only (ADR-202). Empty when there is none or the text is no address.
@@ -176,6 +184,38 @@ An address proof adopts the unfinished account on it: one transaction confirms t
 
 ```typescript
 adoptUnconfirmedAccount(input: UserEmailInput): Promise<AdoptUnconfirmedAccountOutcome>;
+```
+
+#### `markEmailConfirmed`
+
+Confirms the account's address in place, only while it still holds `email`, keeping every sign-in method. Called by the owner of a flow that proved it (ADR-220 decisions 6 and 7).
+
+```typescript
+markEmailConfirmed(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
+```
+
+#### `adoptByPasswordReset`
+
+A completed password reset proves the address: an unconfirmed account drops every link, passkey and two-step enrolment but the password the reset set, in one transaction, and stays unconfirmed for the caller to confirm last. A confirmed account keeps them all (ADR-220, 6).
+
+```typescript
+adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<ProofAdoption>;
+```
+
+#### `adoptByFederatedSignIn`
+
+A single sign-on that vouches for the address proves it: an unconfirmed account drops every way in and two-step enrolment but `vouchedBy`, in one transaction, and stays unconfirmed for the caller to confirm last. A confirmed account keeps them all (ADR-220 decision 6).
+
+```typescript
+adoptByFederatedSignIn(input: AdoptByFederatedSignInInput): Promise<ProofAdoption>;
+```
+
+#### `countFederatedAdoptionDrops`
+
+What that adoption would remove now, committing nothing: each way in but `vouchedBy`, each passkey and two-step enrolment. Zero once confirmed or holding another address.
+
+```typescript
+countFederatedAdoptionDrops(input: AdoptByFederatedSignInInput): Promise<number>;
 ```
 
 #### `registerCredentialAccount`
@@ -264,6 +304,14 @@ findAuth0DatabaseAccount(input: { userId: string; }): Promise<{ providerAccountI
 
 ```typescript
 listLinkedAccounts(input: { userId: string }): Promise<UserLinkedAccount[]>;
+```
+
+#### `findHeldBackSignInMethods`
+
+Mounted sign-in providers a release flag holds back, so Settings offers none of them.
+
+```typescript
+findHeldBackSignInMethods(): Promise<string[]>;
 ```
 
 #### `unlinkAccount`
@@ -503,7 +551,7 @@ type Response = unknown;
 
 ### `user`
 
-Contract `../contract/src/user.trpc.ts:40`, router `src/transport/user.trpc.ts:36`.
+Contract `../contract/src/user.trpc.ts:41`, router `src/transport/user.trpc.ts:40`.
 
 | Procedure                             | Kind     | Gate                                                                                                                                                           | Input                                         | Output                                  |
 | ------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | --------------------------------------- |
@@ -517,6 +565,7 @@ Contract `../contract/src/user.trpc.ts:40`, router `src/transport/user.trpc.ts:3
 | `user.getSsoStatus`                   | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userSsoStatusSchema`                   |
 | `user.getAccountInfo`                 | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userAccountInfoSchema`                 |
 | `user.getLinkedAccounts`              | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userApiLinkedAccountsSchema`           |
+| `user.getHeldBackSignInMethods`       | query    | No permission: the same answer for every signed-in person on this deployment, no tenant's data                                                                 | `userApiEmptyInputSchema`                     | `userApiHeldBackSignInMethodsSchema`    |
 | `user.secureAccountNudge`             | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userSecureAccountOfferSchema`          |
 | `user.dismissSecureAccountNudge`      | mutation | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userApiSuccessSchema`                  |
 | `user.updateName`                     | mutation | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiUpdateNameInputSchema`                | `userApiUpdatedNameSchema`              |
@@ -531,7 +580,7 @@ Contract `../contract/src/user.trpc.ts:40`, router `src/transport/user.trpc.ts:3
 ```typescript
 // user.getAvatarUrl
 type Input = z.infer<typeof userAvatarRestParamsSchema>; // ../contract/src/user-rest.schemas.ts:32
-// Output: userAvatarUrlSchema, ../contract/src/user.ts:419
+// Output: userAvatarUrlSchema, ../contract/src/user.ts:500
 interface Output {
   url: string;
 }
@@ -539,7 +588,7 @@ interface Output {
 // user.getTraceExplorerTourPreference
 // Input: userApiEmptyInputSchema, ../contract/src/user.schemas.ts:18
 type Input = Record<string, unknown>;
-// Output: userTourPreferenceSchema, ../contract/src/user.ts:292
+// Output: userTourPreferenceSchema, ../contract/src/user.ts:373
 interface Output {
   dismissed: boolean;
   dismissedAt: unknown | null;
@@ -547,14 +596,14 @@ interface Output {
 
 // user.dismissTraceExplorerTour
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-type Output = z.infer<typeof userTourPreferenceSchema>; // ../contract/src/user.ts:292
+type Output = z.infer<typeof userTourPreferenceSchema>; // ../contract/src/user.ts:373
 
 // user.getNotificationPreference
 // Input: userApiNotificationTopicInputSchema, ../contract/src/user.schemas.ts:28
 interface Input {
   topic: "langy" | "staff-access";
 }
-// Output: userNotificationPreferenceSchema, ../contract/src/user.ts:317
+// Output: userNotificationPreferenceSchema, ../contract/src/user.ts:398
 interface Output {
   topic: "langy" | "staff-access";
   choice: "enabled" | "declined" | null;
@@ -566,7 +615,7 @@ interface Input {
   topic: "langy" | "staff-access";
   choice: "enabled" | "declined";
 }
-// Output: userNotificationPreferenceSavedSchema, ../contract/src/user.ts:335
+// Output: userNotificationPreferenceSavedSchema, ../contract/src/user.ts:416
 interface Output {
   topic: "langy" | "staff-access";
   choice: "enabled" | "declined";
@@ -585,30 +634,37 @@ type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.sc
 
 // user.getSsoStatus
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userSsoStatusSchema, ../contract/src/user.ts:279
+// Output: userSsoStatusSchema, ../contract/src/user.ts:360
 interface Output {
   pendingSsoSetup: boolean;
 }
 
 // user.getAccountInfo
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userAccountInfoSchema, ../contract/src/user.ts:264
+// Output: userAccountInfoSchema, ../contract/src/user.ts:345
 interface Output {
   createdAt: unknown;
 }
 
 // user.getLinkedAccounts
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userApiLinkedAccountsSchema, ../contract/src/user.responses.ts:59
+// Output: userApiLinkedAccountsSchema, ../contract/src/user.responses.ts:69
 type Output = {
   id: string;
   provider: string;
   providerAccountId: string;
 }[];
 
+// user.getHeldBackSignInMethods
+type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
+// Output: userApiHeldBackSignInMethodsSchema, ../contract/src/user.responses.ts:32
+interface Output {
+  heldBack: string[];
+}
+
 // user.secureAccountNudge
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userSecureAccountOfferSchema, ../contract/src/user.ts:547
+// Output: userSecureAccountOfferSchema, ../contract/src/user.ts:628
 interface Output {
   offer: boolean;
   passkey: boolean;
@@ -628,14 +684,14 @@ interface Output {
 interface Input {
   name: string;
 }
-// Output: userApiUpdatedNameSchema, ../contract/src/user.responses.ts:38
+// Output: userApiUpdatedNameSchema, ../contract/src/user.responses.ts:48
 interface Output {
   name: string;
 }
 
 // user.hasPassword
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userApiHasPasswordSchema, ../contract/src/user.responses.ts:30
+// Output: userApiHasPasswordSchema, ../contract/src/user.responses.ts:40
 interface Output {
   hasPassword: boolean;
 }
@@ -653,7 +709,7 @@ interface Input {
   organizationId: string;
   imageDataUrl: string;
 }
-// Output: userAvatarResultSchema, ../contract/src/user.ts:413
+// Output: userAvatarResultSchema, ../contract/src/user.ts:494
 interface Output {
   image: string;
 }
@@ -673,7 +729,7 @@ interface Input {
   period?: string;
   message?: string;
 }
-// Output: userApiBudgetIncreaseRequestedSchema, ../contract/src/user.responses.ts:69
+// Output: userApiBudgetIncreaseRequestedSchema, ../contract/src/user.responses.ts:79
 interface Output {
   ok: true;
   sentTo: string;
@@ -694,7 +750,7 @@ interface Output {
 interface Input {
   organizationId: string;
 }
-// Output: userApiHomePagePickerStateSchema, ../contract/src/user.responses.ts:82
+// Output: userApiHomePagePickerStateSchema, ../contract/src/user.responses.ts:92
 interface Output {
   lastHomePath: string | null;
   firstProjectSlug: string | null;
@@ -709,16 +765,16 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `user_lifecycle` (aggregate `user_account`)
 
-Declared at `src/eventing/user-lifecycle.pipeline.ts:57`. Events: `userDeactivatedEventSchema`, `userReactivatedEventSchema`, `userRegisteredEventSchema`, `userCreatedEventSchema`, `userErasedEventSchema`.
+Declared at `src/eventing/user-lifecycle.pipeline.ts:63`. Events: `userDeactivatedEventSchema`, `userReactivatedEventSchema`, `userRegisteredEventSchema`, `userCreatedEventSchema`, `userErasedEventSchema`.
 
 | Kind            | Name                    | Handles                                                                                                                                              | Declared at                                  |
 | --------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| command         | `recordUserDeactivated` | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:68` |
-| command         | `recordUserReactivated` | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:69` |
-| command         | `recordUserRegistered`  | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:70` |
-| command         | `recordUserCreated`     | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:71` |
-| command         | `recordUserErased`      | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:72` |
-| process manager | `userLifecycleFacts`    | every 1 d (`USER_FACTS_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `pruneFacts`, `recordErased`, `recordRegistered`, `recordCreated` (outbox) | `src/eventing/user-lifecycle.pipeline.ts:73` |
+| command         | `recordUserDeactivated` | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:74` |
+| command         | `recordUserReactivated` | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:75` |
+| command         | `recordUserRegistered`  | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:76` |
+| command         | `recordUserCreated`     | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:77` |
+| command         | `recordUserErased`      | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:78` |
+| process manager | `userLifecycleFacts`    | every 1 d (`USER_FACTS_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `pruneFacts`, `recordErased`, `recordRegistered`, `recordCreated` (outbox) | `src/eventing/user-lifecycle.pipeline.ts:79` |
 
 ## Configuration
 

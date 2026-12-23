@@ -104,6 +104,8 @@ const MEMBER_ADDITIONS: readonly AuthzPermission[] = [
   // Agent cache — a member runs agents, and an agent writes its own run state.
   "agentCache:view",
   "agentCache:manage",
+  // LangWatch's own models through the gateway: a member's key may run them, a viewer's never.
+  "models:call",
   "virtualKeys:create",
   "virtualKeys:update",
   "virtualKeys:rotate",
@@ -145,16 +147,20 @@ const ADMIN_ADDITIONS: readonly AuthzPermission[] = [
   "playground:view",
   // Project admins may braid out of their own project (Alex, 2026-10-21, ADR-201 §2).
   "braids:manage",
+  // Archiving traces and filing GDPR erasure requests (ADR-217).
+  "traces:delete",
 ];
 
 /**
  * Lite member (legacy EXTERNAL org role): viewer-ish, minus every gateway
- * grant, plus annotation create/update — leadership and support users can
+ * grant, plus cost reads and annotation create/update — leadership and support users can
  * comment but not configure. Mirrors EXTERNAL_MEMBER_PERMISSIONS.
  */
 const LITE_MEMBER: readonly AuthzPermission[] = [
   "project:view",
   "analytics:view",
+  // A Lite seat reads dashboards, and most of them chart cost.
+  "cost:view",
   "traces:view",
   "annotations:view",
   "annotations:create",
@@ -256,6 +262,8 @@ export const PLATFORM_OPERATOR_PERMISSIONS: readonly AuthzPermission[] = [
   "opsCopy:create",
   "opsSuspend:create",
   "opsBanDomain:create",
+  "opsFeatureFlag:update",
+  "opsPlusDomain:manage",
 ];
 
 const ROLE_PERMISSION_SETS: Record<BuiltinRoleKey, ReadonlySet<string>> = {

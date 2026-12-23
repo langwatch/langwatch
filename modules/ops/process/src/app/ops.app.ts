@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+
 import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { AnnotationApi } from "@langwatch/annotation-contract";
 import { ApiKeyApi, type ApiKeyApi as ApiKeyApiContract } from "@langwatch/api-key-contract";
@@ -87,6 +89,7 @@ import {
   type AnomalyKind,
   type BugReport,
   type BugReportListing,
+  type BugReportScreeningSummary,
   type DashboardData,
   type DeadLetterCount,
   type DeadOutboxMessageView,
@@ -275,8 +278,15 @@ import {
   type ClickHouseQueryErrorGroup,
   type ClickHouseQueryErrorsInput,
   type ClickHouseServerHealth,
+  type OpsPlusAddressDomainCaller,
+  type OpsPlusAddressDomainCeremony,
+  type OpsPlusAddressDomainSignedDecision,
 } from "@langwatch/ops-contract";
-import { OrganizationApi } from "@langwatch/organization-contract";
+import {
+  OrganizationApi,
+  type PlusAddressDomainDecision,
+  type PlusAddressDomainsChanged,
+} from "@langwatch/organization-contract";
 import type { FeatureSetup, ResourceOwnership, ServerRole } from "@langwatch/process";
 import {
   ProjectApi,
@@ -311,11 +321,13 @@ import { UpgradeDiagnosticsService } from "#features/upgrades/services/upgrade-d
 import { OpsExplainClickHouseRepository } from "#repositories/clickhouse/clickhouse.ops-explain.repository";
 import type { OpsExplainClients } from "#repositories/ops-explain.repository";
 import type { OpsRepositories } from "#repositories/ops.repositories";
+import { callerBucketKeyOf } from "#rules/bug-report-screening.rules";
 import { installationOf, installationPageOf } from "#rules/installation-name.rules";
 import { toCallerKey, toDoorStatus, toExplainDoorAnswer } from "#rules/ops-door.rules";
 import { OPS_OPERATOR_DOOR } from "#rules/ops-intake-refusal.rules";
 import { BugReportInboxService } from "#services/bug-report-inbox.service";
 import { BugReportIntakeService } from "#services/bug-report-intake.service";
+import { BugReportScreeningService } from "#services/bug-report-screening.service";
 import { ClickHouseServerReadService } from "#services/clickhouse-server-read.service";
 import { OpsExplainService } from "#services/ops-clickhouse-explain.service";
 
@@ -348,6 +360,7 @@ import type { StorageFootprintRepository } from "../repositories/storage-footpri
 import { decideCloudOps } from "../rules/cloud-ops.rules.ts";
 import { buildExplainQuery, redactQueryForAudit } from "../rules/ops-clickhouse-explain.rules.ts";
 import { grantsAreStaffOnly } from "../rules/platform-operator-staff.rules.ts";
+import { ownOperatorOf } from "../rules/plus-address-domain-signing.rules.ts";
 import { MOVED_TO_OWNERS } from "../rules/system-migration-support.rules.ts";
 import {
   type AdminAccess,
@@ -384,6 +397,7 @@ import {
   type PlatformOperatorSeedOutcome,
   type PlatformOperatorSeedSettings,
 } from "../services/platform-operators.service.ts";
+import { PlusAddressDomainSigningService } from "../services/plus-address-domain-signing.service.ts";
 import { ProcessAuditService } from "../services/process-audit.service.ts";
 import { ProcessFleetCollectionService } from "../services/process-fleet-collection.service.ts";
 import { QueueAuditService } from "../services/queue-audit.service.ts";
@@ -694,6 +708,8 @@ export interface QueueAuditSink {
 
 export interface BugReportNotifier {
   notify(input: { report: BugReport }): Promise<void>;
+  /** One notice that further reports this window are stored without an alert. */
+  notifyAlertCapReached(input: { cap: number; windowSeconds: number }): Promise<void>;
 }
 
 /** The registered projections and event subscribers, as the process knows them. */
@@ -761,6 +777,8 @@ type OpsRuntimeDependencies = Readonly<{
   systemMigrationRollbackFacts: SystemMigrationRollbackFactsService;
   inbox: BugReportInboxService;
   intake: BugReportIntakeService;
+  /** The intake screening's summary read, for the staff ops function. */
+  screening: BugReportScreeningService;
   explain: OpsExplainService;
   /** The shared ClickHouse's query log and health, for ops functions. */
   clickhouseServer: ClickHouseServerReadService;
@@ -781,6 +799,8 @@ type OpsRuntimeDependencies = Readonly<{
   signUpHealth: SignUpHealthService | undefined;
   /** The Operators page, the recovery task and the seed; absent where a composition built none. */
   platformOperators: PlatformOperatorsService | undefined;
+  /** The signed Ops door to the plus-address allowlist; absent where a composition built none. */
+  plusAddressDomainSigning: PlusAddressDomainSigningService | undefined;
   /** The Upgrades pages' reads over the upgrade ledger. */
   upgrades: OpsUpgradeService;
   /** The check `ops_upgrade_alerts` runs hourly; absent where a composition built none. */
@@ -900,6 +920,7 @@ export class OpsModule implements OpsApi {
       // Only the worker runs listed work; a tasks pass keeps reading the whole queue's depth.
       runListedWork: setup.role === "worker" ? setup.runListedWork : undefined,
       reportsFleetGauges: setup.role === "worker",
+      collectsQueueMetrics: setup.role !== "tasks",
       processFleet,
       logger,
       config: setup.config,
@@ -1023,6 +1044,12 @@ export class OpsModule implements OpsApi {
       infrastructure,
       dependencies,
       repositories,
+      callerBucketKey: await setup.secrets.into(OpsModule.secrets.credentials, (credentials) =>
+        setup.secrets.into(OpsModule.secrets.credentialsFallback, (session) => {
+          const secret = (credentials ?? session)?.trim();
+          return secret ? callerBucketKeyOf({ secret }) : undefined;
+        }),
+      ),
       checkup,
       anomalies,
       storageStats,
@@ -1033,6 +1060,11 @@ export class OpsModule implements OpsApi {
         identity: dependencies.identity,
       }),
       platformOperators,
+      plusAddressDomainSigning: PlusAddressDomainSigningService.create({
+        auth: dependencies.auth,
+        organizations: dependencies.organizations,
+        now: nowInstant,
+      }),
       upgradeAlerts: UpgradeAlertsService.create({
         ledger: repositories.upgradeLedger,
         operators: platformOperators,
@@ -1060,6 +1092,8 @@ export class OpsModule implements OpsApi {
     infrastructure: OpsAppInfrastructure;
     dependencies: OpsAppRuntimeDependencies;
     repositories: OpsRepositories;
+    /** Keys stored bug report caller buckets; without a deployment secret, one per process. */
+    callerBucketKey?: string;
     checkup?: OpsCheckupService;
     anomalies?: AnomalyDetectorService;
     storageStats?: StorageStatsCollectionService;
@@ -1067,6 +1101,7 @@ export class OpsModule implements OpsApi {
     seatSharing?: SeatSharingCheckService;
     signUpHealth?: SignUpHealthService;
     platformOperators?: PlatformOperatorsService;
+    plusAddressDomainSigning?: PlusAddressDomainSigningService;
     upgradeAlerts?: UpgradeAlertsService;
     upgradeDiagnostics?: UpgradeDiagnosticsService;
     featureFlagTargets?: FeatureFlagTargetDirectoryService;
@@ -1075,6 +1110,11 @@ export class OpsModule implements OpsApi {
     const { infrastructure: members, dependencies, repositories } = setup;
 
     const inbox = BugReportInboxService.create({ reports: repositories.bugReports });
+    const screening = BugReportScreeningService.create({
+      reports: repositories.bugReports,
+      counters: repositories.bugReportRateLimit,
+      callerBucketKey: setup.callerBucketKey ?? randomBytes(32).toString("hex"),
+    });
     const systemMigrationPassRequests = SystemMigrationPassRequestsService.create();
     const systemMigrationRollbackFacts = SystemMigrationRollbackFactsService.create();
 
@@ -1086,7 +1126,9 @@ export class OpsModule implements OpsApi {
         reports: repositories.bugReports,
         rateLimiter: repositories.bugReportRateLimit,
         notifier: members.bugReportNotifier,
+        screening,
       }),
+      screening,
       apiKeys: dependencies.apiKeys,
       featureFlags: dependencies.featureFlags,
       projects: dependencies.projects,
@@ -1125,6 +1167,7 @@ export class OpsModule implements OpsApi {
       }),
       signUpHealth: setup.signUpHealth,
       platformOperators: setup.platformOperators,
+      plusAddressDomainSigning: setup.plusAddressDomainSigning,
       upgradeAlerts: setup.upgradeAlerts,
       upgradeDiagnostics: setup.upgradeDiagnostics,
       featureFlagTargets: setup.featureFlagTargets,
@@ -2055,6 +2098,14 @@ export class OpsModule implements OpsApi {
     }
   }
 
+  /** Screening counts only: callers as hashes, title shapes as fingerprints, no reporter text. */
+  summarizeBugReportScreening(input: {
+    since: number;
+    until: number;
+  }): Promise<BugReportScreeningSummary> {
+    return this.#dependencies.screening.summarize(input);
+  }
+
   /**
    * Written BEFORE the answer, and awaited: reports carry reporter-submitted
    * transcripts and contact addresses, so who opened one is itself a fact
@@ -2338,6 +2389,42 @@ export class OpsModule implements OpsApi {
     });
   }
 
+  plusAddressDomainOptions({
+    actor,
+    ...decision
+  }: OpsPlusAddressDomainCaller &
+    PlusAddressDomainDecision): Promise<OpsPlusAddressDomainCeremony> {
+    return this.#plusAddressDomainSigning().options({
+      operatorUserId: ownOperatorOf({ actor }),
+      decision,
+    });
+  }
+
+  decidePlusAddressDomains({
+    actor,
+    issuedAtMs,
+    nonce,
+    assertion,
+    ...decision
+  }: OpsPlusAddressDomainCaller &
+    OpsPlusAddressDomainSignedDecision): Promise<PlusAddressDomainsChanged> {
+    return this.#plusAddressDomainSigning().decide({
+      operatorUserId: ownOperatorOf({ actor }),
+      decision,
+      issuedAtMs,
+      nonce,
+      assertion,
+    });
+  }
+
+  #plusAddressDomainSigning(): PlusAddressDomainSigningService {
+    const { plusAddressDomainSigning } = this.#dependencies;
+    if (!plusAddressDomainSigning) {
+      throw new OpsCapabilityUnavailableError("the plus-address allowlist");
+    }
+    return plusAddressDomainSigning;
+  }
+
   #platformOperators(): PlatformOperatorsService {
     const { platformOperators } = this.#dependencies;
     if (!platformOperators) throw new OpsCapabilityUnavailableError("platform operators");
@@ -2586,38 +2673,21 @@ function sharedStorageStatsInstance(storage: StorageFootprintRepository): Storag
   return { target: "shared", storage };
 }
 
-/** Builds the {@link OpsAppInfrastructure} `OpsModule.create` composes over. */
-function buildOpsInfrastructure(input: {
-  bugReportNotifier: BugReportNotifier;
+/**
+ * Every serving role, lease-elected across the fleet (ADR-090); stopped before the stores close,
+ * so the lease is handed back rather than left to lapse.
+ */
+function ownQueueMetricsWriter({
+  logger,
+  resources,
+  repositories,
+  input,
+}: {
   logger: Logger;
-  config: OpsServerConfig;
   resources: ResourceOwnership;
   repositories: OpsRepositories;
-  featureFlags: Pick<FeatureFlagApi, "isEnabled"> | undefined;
-  cloudOps: boolean;
-  /** The kernel's feed (S6-FEED); ops keeps only the tenant steps. */
-  declaredMigrationSteps: (() => readonly unknown[]) | undefined;
-  runListedWork: SystemMigrationRunnerDeps["runListedWork"];
-  /** Only the worker binds the pm_* gauges, so api and tasks pods never read the fleet counts. */
-  reportsFleetGauges: boolean;
-  /** The one fleet service: ops_storage_stats collects through it, the gauges read it. */
-  processFleet: ProcessFleetCollectionService;
-}): OpsAppInfrastructure {
-  const { logger, config, resources, repositories } = input;
-  const introspection = EventingIntrospectionService.create(() =>
-    repositories.pipelineDefinitions.findAll(),
-  );
-
-  const snapshots = DefaultOpsSnapshotService.create(repositories.snapshots);
-  // Polling starts here rather than on first read: the dashboard, the badge and
-  // the live stream all read the last artifact this process pulled.
-  snapshots.start().catch((error: unknown) => {
-    logger.error({ error }, "failed to start the ops snapshot reader");
-  });
-  resources.own("api ops snapshot reader", () => snapshots.stop());
-
-  // Every serving role, lease-elected across the fleet (ADR-090); stopped before the
-  // stores close, so the lease is handed back rather than left to lapse.
+  input: { featureFlags: Pick<FeatureFlagApi, "isEnabled"> | undefined };
+}): void {
   const queueMetricsWriter = OpsMetricsCollectorService.create({
     metrics: repositories.metrics,
     ops: new QueueOpsMetricsSource(QueueService.create({ repo: repositories.queues })),
@@ -2634,6 +2704,41 @@ function buildOpsInfrastructure(input: {
     },
     stop: () => queueMetricsWriter.stop(),
   });
+}
+
+/** Builds the {@link OpsAppInfrastructure} `OpsModule.create` composes over. */
+function buildOpsInfrastructure(input: {
+  bugReportNotifier: BugReportNotifier;
+  logger: Logger;
+  config: OpsServerConfig;
+  resources: ResourceOwnership;
+  repositories: OpsRepositories;
+  featureFlags: Pick<FeatureFlagApi, "isEnabled"> | undefined;
+  cloudOps: boolean;
+  /** The kernel's feed (S6-FEED); ops keeps only the tenant steps. */
+  declaredMigrationSteps: (() => readonly unknown[]) | undefined;
+  runListedWork: SystemMigrationRunnerDeps["runListedWork"];
+  /** Only the worker binds the pm_* gauges, so api and tasks pods never read the fleet counts. */
+  reportsFleetGauges: boolean;
+  /** The serving roles scan the queues for the dashboard; a tasks pass runs once and exits. */
+  collectsQueueMetrics: boolean;
+  /** The one fleet service: ops_storage_stats collects through it, the gauges read it. */
+  processFleet: ProcessFleetCollectionService;
+}): OpsAppInfrastructure {
+  const { logger, config, resources, repositories } = input;
+  const introspection = EventingIntrospectionService.create(() =>
+    repositories.pipelineDefinitions.findAll(),
+  );
+
+  const snapshots = DefaultOpsSnapshotService.create(repositories.snapshots);
+  // Polling starts here rather than on first read: the dashboard, the badge and
+  // the live stream all read the last artifact this process pulled.
+  snapshots.start().catch((error: unknown) => {
+    logger.error({ error }, "failed to start the ops snapshot reader");
+  });
+  resources.own("api ops snapshot reader", () => snapshots.stop());
+
+  if (input.collectsQueueMetrics) ownQueueMetricsWriter({ logger, resources, repositories, input });
 
   // pm_instances / pm_outbox_* report nothing until a source is bound. The source reads the
   // counts `ops_storage_stats` shares, never the tables, and refuses them once stale.

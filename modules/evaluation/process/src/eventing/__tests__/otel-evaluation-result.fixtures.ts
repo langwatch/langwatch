@@ -27,6 +27,8 @@ import {
 } from "@langwatch/log-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
+import type { NotificationService } from "@langwatch/notification-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { OtlpSpan } from "@langwatch/otlp/trace-request";
 import { createApp } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
@@ -37,6 +39,7 @@ import type { WorkflowApi } from "@langwatch/workflow-contract";
 import { onTestFinished, vi } from "vitest";
 
 import { ownProof } from "../../__tests__/support/authorization-proofs.fixture.ts";
+import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
 import {
   EVALUATION_TEST_CONFIG,
   installableEvaluation,
@@ -113,7 +116,7 @@ export function resultLogRecord({
 }
 
 /** The modules evaluation calls. None of them plays a part in a reported result. */
-function peers() {
+function peers({ erasedTraces }: { erasedTraces: ErasedTraces }) {
   return {
     authz: createApiFixture<AuthzApi>({
       authorizeInternal: async ({ projectId }) => ownProof({ projectId }),
@@ -121,6 +124,7 @@ function peers() {
     workflow: createApiFixture<WorkflowApi>(),
     trace: createApiFixture<TraceApi>({
       findSummary: async () => createFoldState({ traceId: RESULT_TRACE_ID }),
+      findErasedTraceIds: erasedTraces.findErasedTraceIds,
     }),
     "model-provider": createApiFixture<ModelProviderApi>(),
     "feature-flag": createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
@@ -133,8 +137,11 @@ function peers() {
       upsertEvaluationAnalytics: async () => undefined,
       upsertEvaluationAnalyticsBatch: async () => undefined,
       appendEvaluationAnalyticsRollup: async () => undefined,
+      appendEvaluationAnalyticsRollupBatch: async () => undefined,
     }),
-    project: createApiFixture<ProjectApi>(),
+    project: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
+    organization: createApiFixture<OrganizationApi>(),
+    notification: createApiFixture<NotificationService>(),
     "data-privacy": createApiFixture<DataPrivacyApi>(),
     "data-retention": createApiFixture<DataRetentionApi>({
       getPlatformDefaultRetentionDays: () => 30,
@@ -147,13 +154,18 @@ function peers() {
  * Evaluation under fake time, starting when the results were accepted. Every delivery is a new
  * event, as a re-sent export's is, so only the evaluation id keeps a result from doubling.
  */
-export async function installedEvaluation() {
+export async function installedEvaluation(
+  /** Peers a test plays a part with, in place of the ones above. */
+  overrides: Partial<ReturnType<typeof peers>> = {},
+) {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: OCCURRED_AT });
   onTestFinished(() => {
     vi.useRealTimers();
   });
+  const erasedTraces = new ErasedTraces();
+  const eventStore = EventStoreMemory.createForTesting();
   const eventing = new EventSourcing({
-    eventStore: EventStoreMemory.createForTesting(),
+    eventStore,
     processStore: InMemoryProcessStore.createForTesting(),
     executionTarget: "worker",
     consumersEnabled: true,
@@ -173,7 +185,7 @@ export async function installedEvaluation() {
     .withConfig({ evaluation: EVALUATION_TEST_CONFIG })
     .withStores(memoryStores())
     .withEventing(eventing)
-    .provide(peers())
+    .provide({ ...peers({ erasedTraces }), ...overrides })
     .boot();
   onTestFinished(() => runtime.stop());
 
@@ -222,6 +234,8 @@ export async function installedEvaluation() {
         ),
       );
     },
+    deleteTraceForever: () =>
+      erasedTraces.deleteForever({ projectId: TENANT_ID, traceId: RESULT_TRACE_ID }),
     /** The evaluations stored on the trace, by evaluator name. */
     async runs(): Promise<EvaluationRunData[]> {
       const runs = await runtime

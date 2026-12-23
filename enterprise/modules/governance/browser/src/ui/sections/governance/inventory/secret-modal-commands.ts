@@ -35,11 +35,14 @@ export function buildClaudeCodeEnvBlock({
   details,
   otlpUrl,
 }: {
-  details: SecretDetails;
+  details: Pick<SecretDetails, "secret">;
   otlpUrl: string;
 }): string {
   return [
     `export CLAUDE_CODE_ENABLE_TELEMETRY=1`,
+    // Claude Code emits its llm_request spans only with this on; without spans a session's
+    // cost is never computed (specs/trace-processing/coding-agent-cost.feature).
+    `export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1`,
     `export OTEL_TRACES_EXPORTER=otlp`,
     `export OTEL_LOGS_EXPORTER=otlp`,
     `export OTEL_METRICS_EXPORTER=otlp`,

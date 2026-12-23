@@ -264,6 +264,9 @@
       "path": "../../modules/presence/contract/tsconfig.build.json"
     },
     {
+      "path": "../../modules/trace/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../modules/organization/contract/tsconfig.build.json"
     },
     {

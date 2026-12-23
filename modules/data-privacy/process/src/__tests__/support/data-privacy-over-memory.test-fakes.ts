@@ -10,6 +10,7 @@ import {
   type PiiRedactionSpendPricedEventData,
   piiRedactionSpendPricedEventDataSchema,
 } from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import type { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { entitlementOverMemory } from "@langwatch/entitlement-process/testing";
 import type { PiiDetectionOutcome, PiiDetectionRequest } from "@langwatch/evaluation-contract";
 import { createTenantId, EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
@@ -68,18 +69,28 @@ type DataPrivacyOverMemoryOrganization = {
   /** Whether the model's channel splits; an HTTP endpoint answers one request at a time. */
   splits?: boolean;
   /** How the first calls fail, in order; later calls are answered by the fake model. */
-  failures?: ("refused" | "aborted" | "unlisted")[];
+  failures?: ("refused" | "aborted" | "throttled" | "unlisted")[];
+  /** A call holding this text is always answered without a list of findings. */
+  unlistedText?: string;
   /** Runs as each model call starts. */
   onModelCall?: () => void;
   /** Awaited inside the entitlement module's plan read, to hold routing open. */
   planRead?: () => Promise<void>;
 };
 
+/** Each failure as the Lambda channel names it. */
+const FAILURE_NAMES = {
+  refused: "Error",
+  aborted: "AbortError",
+  throttled: "TooManyRequestsException",
+} as const;
+
 /** The model's channel: its scripted failures first, then the fake model's answers. */
 function modelOverMemory({
   modelConfigured = true,
   splits = true,
   failures = [],
+  unlistedText,
   onModelCall = () => undefined,
 }: DataPrivacyOverMemoryOrganization) {
   const sent: PiiDetectionRequest[] = [];
@@ -93,7 +104,8 @@ function modelOverMemory({
       sent.push(request);
       onModelCall();
       const failure = pending.shift();
-      if (failure === "unlisted") {
+      const unlisted = unlistedText && request.texts.some((text) => text.includes(unlistedText));
+      if (failure === "unlisted" || unlisted) {
         return {
           kind: "detected",
           results: [{ status: "processed", raw_response: { anonymized: "x" } }],
@@ -101,7 +113,7 @@ function modelOverMemory({
       }
       if (failure !== undefined) {
         const error = new Error("the model call failed");
-        error.name = failure === "aborted" ? "AbortError" : "Error";
+        error.name = FAILURE_NAMES[failure];
         throw error;
       }
       running.now += 1;
@@ -146,6 +158,8 @@ function peersOf({
     organizations: createApiFixture<OrganizationApi>({
       isPiiRedactionModelAccepted: async () => false,
     }),
+    // Credits are never released here (the flag answers off), so billing is never asked.
+    billing: createApiFixture<BillingApi>(),
   };
   return { dependencies, flagReads };
 }
@@ -193,6 +207,7 @@ export async function dataPrivacyOverMemory(organization: DataPrivacyOverMemoryO
       isSaas: !organization.selfHosted,
       langevalsEndpoint: "http://langevals:5562",
       piiRedactionModelEndpoint: "http://pii-redaction-model:8080",
+      modelDataResidency: "any" as const,
     },
     channels: {
       presidio,

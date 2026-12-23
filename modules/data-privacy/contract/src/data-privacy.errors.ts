@@ -17,7 +17,7 @@ export class ScopeOutsideOrganizationError extends HandledError {
   constructor() {
     super(
       "data_privacy_scope_outside_organization",
-      "That privacy scope belongs to a different organization than this project.",
+      "That privacy scope belongs to a different organization.",
       { httpStatus: 400 },
     );
     this.name = "ScopeOutsideOrganizationError";
@@ -90,6 +90,47 @@ export class DepartmentScopeOwnershipUnavailableError extends HandledError {
   }
 }
 
+/** A public PII call before any organization admin accepted the PII Redaction 1 price. */
+export class PiiPriceNotAcceptedError extends HandledError {
+  declare readonly code: "pii_price_not_accepted";
+
+  constructor() {
+    super(
+      "pii_price_not_accepted",
+      "An organization admin must accept the PII Redaction 1 price before PII calls run.",
+      { httpStatus: 403 },
+    );
+    this.name = "PiiPriceNotAcceptedError";
+  }
+}
+
+/** A public PII call nobody pays for once credits are released (ADR-250); nothing was charged. */
+export class PiiCreditsRequiredError extends HandledError {
+  declare readonly code: "pii_credits_required";
+
+  constructor() {
+    super(
+      "pii_credits_required",
+      "PII calls for this organization need prepaid credits; nothing was charged.",
+      { httpStatus: 402 },
+    );
+    this.name = "PiiCreditsRequiredError";
+  }
+}
+
+/** The PII model gave no usable answer, failed or is off; nothing was charged, so a retry may. */
+export class PiiModelUnansweredError extends HandledError {
+  declare readonly code: "hosted_service_unavailable";
+
+  constructor(message = "The PII model answered no redacted text; retry the call.") {
+    super("hosted_service_unavailable", message, {
+      httpStatus: 503,
+      fault: "provider",
+    });
+    this.name = "PiiModelUnansweredError";
+  }
+}
+
 /**
  * The PII evaluator and guardrail run on the PII model (ADR-213), which needs a paid plan on
  * Cloud and the Enterprise licence self-hosted. The organization can act: upgrade.
@@ -123,5 +164,22 @@ export class PiiTextTooLongError extends HandledError {
       { httpStatus: 413, fault: "customer", ...remediation("pii_text_too_long") },
     );
     this.name = "PiiTextTooLongError";
+  }
+}
+
+/**
+ * A model scope written to a rule whose own level is not Strict or Custom, to no rule, or to a
+ * rule the project's policy never reads (a personal-only rule of a project that is not personal).
+ */
+export class PiiModelScopeNeedsStrictError extends HandledError {
+  declare readonly code: "data_privacy_pii_model_scope_needs_strict";
+
+  constructor({ scopeType, personalOnly }: { scopeType: string; personalOnly: boolean }) {
+    super(
+      "data_privacy_pii_model_scope_needs_strict",
+      `The ${scopeType.toLowerCase()} rule sets no Strict or Custom PII level for this project.`,
+      { httpStatus: 422, fault: "customer", meta: { scopeType, personalOnly } },
+    );
+    this.name = "PiiModelScopeNeedsStrictError";
   }
 }

@@ -55,4 +55,36 @@ describe("TurnstileChallenge", () => {
       await waitFor(() => expect(document.querySelectorAll(SCRIPT)).toHaveLength(1));
     });
   });
+
+  describe("given the interaction-only appearance", () => {
+    /** @scenario "A Turnstile challenge can stay hidden until Cloudflare asks for an interaction" */
+    it("asks Cloudflare for it and reserves no space, where the default reserves the widget's height", async () => {
+      const turnstile = installFakeTurnstile();
+
+      const { getAllByTestId } = renderWithDesignSystem(
+        <>
+          <TurnstileChallenge
+            siteKey={SITE_KEY}
+            onToken={() => undefined}
+            onExpire={() => undefined}
+            appearance="interaction-only"
+          />
+          <TurnstileChallenge
+            siteKey={SITE_KEY}
+            onToken={() => undefined}
+            onExpire={() => undefined}
+          />
+        </>,
+      );
+
+      await waitFor(() => expect(turnstile.widgets).toHaveLength(2));
+      expect(turnstile.widgets).toEqual([
+        { siteKey: SITE_KEY, removed: false, appearance: "interaction-only" },
+        { siteKey: SITE_KEY, removed: false },
+      ]);
+      const [hidden, shown] = getAllByTestId("turnstile-challenge");
+      expect(getComputedStyle(hidden!).minHeight).not.toBe("65px");
+      expect(getComputedStyle(shown!).minHeight).toBe("65px");
+    });
+  });
 });

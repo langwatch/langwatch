@@ -182,6 +182,8 @@ export const instantEvalRest = defineRestRouter(InstantEvalApi)
 
   .get("/:id/sample", "sampleInstantEvalRun")
   .withPermission("analytics:view")
+  // Each sampled row holds the text that was judged.
+  .servesContent()
   .withParams(instantEvalIdParamsSchema)
   .withQuery(instantEvalSampleQuerySchema)
   .withMiddlewareContext(instantEvalRestCredential)

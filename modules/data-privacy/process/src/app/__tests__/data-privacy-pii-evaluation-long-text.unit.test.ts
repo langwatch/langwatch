@@ -45,7 +45,48 @@ describe("given an evaluator text checked on the PII model", () => {
     });
   });
 
-  describe("when the text is over 8,000 characters", () => {
+  describe("when the text is cut into pieces", () => {
+    /** @scenario "A check of 1,000 characters is one call and one of 1,001 is cut" */
+    it.each([
+      { characters: 1_000, calls: 1 },
+      { characters: 1_001, calls: 2 },
+      { characters: 8_000, calls: 10 },
+      { characters: 8_001, calls: 10 },
+    ])("checks $characters characters in $calls calls", async ({ characters, calls }) => {
+      const org = await dataPrivacyOverMemory();
+      const text = `${"lorem ipsum ".repeat(1_000).slice(0, characters - 16)} ana@example.com`;
+      expect(text).toHaveLength(characters);
+
+      const answer = await org.app.evaluatePiiOnModel({ ...CHECK, text });
+
+      expect(org.modelCalls()).toHaveLength(calls);
+      expect(answer).toEqual({
+        kind: "answered",
+        findings: [
+          { entity_type: "EMAIL_ADDRESS", score: 1, start: characters - 15, end: characters },
+        ],
+        anonymized: text.replace("ana@example.com", "<EMAIL_ADDRESS>"),
+        priceUsd: expect.closeTo(characters * 0.0000005, 12),
+      });
+    });
+
+    /** @scenario "A cut check is billed once, for the characters of its text" */
+    it("bills a cut text once, at the price of its characters and not of its pieces", async () => {
+      const org = await dataPrivacyOverMemory();
+
+      await org.app.evaluatePiiOnModel({ ...CHECK, text: "lorem ips ".repeat(500) });
+
+      expect(
+        org
+          .modelCalls()
+          .flatMap(({ texts }) => texts)
+          .join("").length,
+      ).toBeGreaterThan(5_000);
+      const facts = await org.priced();
+      expect(facts).toHaveLength(1);
+      expect(facts[0]).toMatchObject({ characters: 5_000, texts: 1, priceNanoUsd: 2_500_000 });
+    });
+
     /** @scenario "A long evaluator text is split into pieces and their findings are merged" */
     it("sends it in pieces and merges every piece's findings in the text's offsets", async () => {
       const org = await dataPrivacyOverMemory();
@@ -62,8 +103,8 @@ describe("given an evaluator text checked on the PII model", () => {
       const answer = await org.app.evaluatePiiOnModel({ ...CHECK, text });
 
       const pieces = org.modelCalls().flatMap((call) => call.texts);
-      expect(pieces.length).toBeGreaterThan(2);
-      expect(pieces.every((piece) => piece.length <= 4_000)).toBe(true);
+      expect(pieces.length).toBeGreaterThan(12);
+      expect(pieces.every((piece) => piece.length <= 1_000)).toBe(true);
       expect(answer).toMatchObject({ kind: "answered" });
       if (answer.kind !== "answered") return;
       expect(answer.findings.map((finding) => text.slice(finding.start, finding.end))).toEqual([
@@ -86,8 +127,8 @@ describe("given an evaluator text checked on the PII model", () => {
       const answer = await org.app.evaluatePiiOnModel({ ...CHECK, text });
 
       const pieces = org.modelCalls().flatMap((call) => call.texts);
-      expect(pieces.length).toBeGreaterThan(25);
-      expect(pieces.every((piece) => piece.length <= 4_000)).toBe(true);
+      expect(pieces.length).toBeGreaterThan(100);
+      expect(pieces.every((piece) => piece.length <= 1_000)).toBe(true);
       expect(answer).toMatchObject({ kind: "answered" });
       if (answer.kind !== "answered") return;
       expect(answer.findings.map((finding) => text.slice(finding.start, finding.end))).toEqual([
@@ -112,17 +153,22 @@ describe("given an evaluator text checked on the PII model", () => {
         kind: "answered",
         findings: [{ entity_type: "EMAIL_ADDRESS", score: 1, start, end: start + 15 }],
         anonymized: `${before}<EMAIL_ADDRESS> and more`,
+        priceUsd: expect.closeTo(text.length * 0.0000005, 12),
       });
     });
 
-    /** @scenario "A long text of only whitespace passes without a call" */
-    it("answers a text of only whitespace with no finding, no call and no spend", async () => {
+    /** @scenario "An empty text or one of only whitespace passes without a call" */
+    it.each([
+      ["an empty text", ""],
+      ["a short text of only whitespace", " \n\t"],
+      ["a long text of only whitespace", " ".repeat(9_000)],
+      ["a text of only whitespace over the length limit", " ".repeat(1_000_001)],
+    ])("answers %s with no finding, no call and no spend", async (_what, text) => {
       const org = await dataPrivacyOverMemory();
-      const text = " ".repeat(9_000);
 
       const answer = await org.app.evaluatePiiOnModel({ ...CHECK, text });
 
-      expect(answer).toEqual({ kind: "answered", findings: [], anonymized: text });
+      expect(answer).toEqual({ kind: "answered", findings: [], anonymized: text, priceUsd: 0 });
       expect(org.modelCalls()).toEqual([]);
       expect(await org.priced()).toEqual([]);
     });
@@ -138,21 +184,43 @@ describe("given an evaluator text checked on the PII model", () => {
         kind: "answered",
         findings: [{ entity_type: "EMAIL_ADDRESS" }],
       });
-      expect(org.modelCalls().length).toBeGreaterThan(1);
+      expect(org.modelCalls()).toHaveLength(4);
       expect(org.mostCallsAtOnce()).toBe(1);
       expect(await org.priced()).toHaveLength(1);
     });
 
+    /** @scenario "A model endpoint that takes one request at a time gets long pieces" */
+    it.each([
+      { characters: 1_001, calls: 1 },
+      { characters: 8_000, calls: 1 },
+      { characters: 8_001, calls: 3 },
+    ])(
+      "sends $characters characters in $calls calls to an endpoint that cannot split",
+      async ({ characters, calls }) => {
+        const org = await dataPrivacyOverMemory({ splits: false });
+
+        const answer = await org.app.evaluatePiiOnModel({
+          ...CHECK,
+          text: `${"lorem ipsum ".repeat(1_000).slice(0, characters - 1)}.`,
+        });
+
+        expect(answer.kind).toBe("answered");
+        expect(org.modelCalls()).toHaveLength(calls);
+        expect(org.mostCallsAtOnce()).toBe(1);
+      },
+    );
+
     /** @scenario "A piece answered without a list of findings fails the whole check" */
     it("fails the check when a piece comes back without a list of findings, retry included", async () => {
-      const org = await dataPrivacyOverMemory({ failures: Array(10).fill("unlisted") });
+      const org = await dataPrivacyOverMemory({ unlistedText: "zed@example.com" });
+      const text = `ana@example.com ${"lorem ipsum ".repeat(1_000)}zed@example.com`;
 
-      const answer = await org.app.evaluatePiiOnModel({
-        ...CHECK,
-        text: "lorem ipsum ".repeat(1_000),
-      });
+      const answer = await org.app.evaluatePiiOnModel({ ...CHECK, text });
 
       expect(answer).toEqual({ kind: "failed", reason: "error" });
+      const pieces = org.modelCalls().flatMap((call) => call.texts);
+      expect(pieces.filter((piece) => piece.includes("zed@example.com"))).toHaveLength(2);
+      expect(pieces.filter((piece) => piece.includes("ana@example.com"))).toHaveLength(1);
       expect(await org.priced()).toEqual([]);
     });
   });

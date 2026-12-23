@@ -31,13 +31,11 @@ export interface FeatureFlagRepository {
     lastEditedBy: string | null;
   }): Promise<void>;
 
-  /** Writes the row only when the key has none, so a row another writer just saved is kept. */
-  insertIfAbsent(input: {
-    key: string;
-    enabled: boolean;
-    rules: FeatureFlagRules;
-    lastEditedBy: string | null;
-  }): Promise<void>;
+  /**
+   * Copies `fromKey`'s row to `key` when `key` has none, as one step: a delete of `fromKey` either
+   * comes first and nothing is copied, or waits until the copy is stored and can be deleted too.
+   */
+  copyIfAbsent(input: { fromKey: string; key: string; lastEditedBy: string | null }): Promise<void>;
 
   deleteByKey(key: string): Promise<void>;
 }

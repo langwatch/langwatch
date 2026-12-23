@@ -1,6 +1,7 @@
 import { DATA_PRIVACY_PRESIDIO_TIMEOUT_MS, type PiiLevel } from "@langwatch/data-privacy-contract";
 import type { PiiRedactionSpendPricedEventData } from "@langwatch/data-privacy-contract/pii-redaction-spend";
-import type { EntitlementApi } from "@langwatch/entitlement-contract";
+import { type BillingApi, STRICT_CREDITS_FLAG } from "@langwatch/enterprise-billing-contract";
+import { entitlementOverMemory } from "@langwatch/entitlement-process/testing";
 import type { PiiDetectionOutcome } from "@langwatch/evaluation-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ConcurrencyLimiter } from "@langwatch/limiter";
@@ -16,6 +17,10 @@ import { MemoryGoogleDlpChannel } from "../../channels/memory/memory.google-dlp.
 import { MemoryPresidioChannel } from "../../channels/memory/memory.presidio.channel.ts";
 import type { PresidioChannel, SplittingPresidioChannel } from "../../channels/presidio.channel.ts";
 import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
+import type { PiiPieceAnswerRepository } from "../../repositories/pii-piece-answer.repository.ts";
+import { layoutOf } from "../../rules/pii-line-layout.rules.ts";
+import { planBatch } from "../../rules/pii-line-plan.rules.ts";
+import { piiPieceAnswerKey } from "../../rules/pii-piece-answers.rules.ts";
 import {
   type ModelCallContext,
   PII_REDACTION_MODEL_FREE_FLAG,
@@ -23,18 +28,22 @@ import {
   PII_REDACTION_MODEL_TIMEOUT_MS,
 } from "../../rules/pii-redaction-model.rules.ts";
 import { piiRedactionRequestIdKey } from "../../rules/pii-redaction-spend.rules.ts";
-import { planSpan, type SplitCall } from "../../rules/pii-redaction-split.rules.ts";
+import { packCalls, type SplitCall } from "../../rules/pii-redaction-split.rules.ts";
 import { DataPrivacyProjectScopeService } from "../data-privacy-project-scope.service.ts";
 import { GoogleDlpRedactionService } from "../google-dlp-redaction.service.ts";
 import type {
+  PiiPieceAnswerOutcome,
+  PiiRedactionModelFallbackDetail,
   PiiRedactionModelFallbackReason,
+  PiiModelMetrics,
   PiiRedactionModelPressure,
+  PiiSlotWait,
 } from "../pii-analysis-metrics-otel.service.ts";
 import { PiiAnalysisService, type PresidioCallsLine } from "../pii-analysis.service.ts";
-import {
-  type PiiRedactionModelUsage,
-  PiiRedactionModelService,
-} from "../pii-redaction-model.service.ts";
+import { PiiPieceAnswersService } from "../pii-piece-answers.service.ts";
+import type { PiiRedactionModelUsage } from "../pii-redaction-model-usage.service.ts";
+import { PiiRedactionModelService } from "../pii-redaction-model.service.ts";
+import { PiiRedactionPayerService } from "../pii-redaction-payer.service.ts";
 import { PiiRedactionSpendService } from "../pii-redaction-spend.service.ts";
 import { PresidioRedactionService } from "../presidio-redaction.service.ts";
 import { type FakeTurn, fakePiiModel, type PlantedValue } from "./pii-redaction-split.fixture.ts";
@@ -49,6 +58,14 @@ export const metrics = {
   analysisFinished: () => void 0,
 };
 
+/** A slot wait timer that keeps each wait in `waits`, timed by the (fake) monotonic clock. */
+export function slotWaitsInto(waits: PiiSlotWait[]): PiiModelMetrics["slotWaitStarted"] {
+  return (context) => {
+    const askedAt = performance.now();
+    return (outcome) => waits.push({ context, outcome, waitedMs: performance.now() - askedAt });
+  };
+}
+
 /** Presidio's answer for a batch of `count` texts: each one cleared to {@link PRESIDIO_MASK}. */
 export const presidioAnswer = (count: number): PiiDetectionOutcome => ({
   kind: "detected",
@@ -58,18 +75,24 @@ export const presidioAnswer = (count: number): PiiDetectionOutcome => ({
   })),
 });
 
-/** The calls the planner makes for `texts` when splitting is on. */
+/** The calls a split batch of `texts` makes when nothing of it is held. */
 export function planSpanCalls(texts: readonly string[]): readonly SplitCall[] {
-  const plan = planSpan({ texts, splitting: true });
-  return plan.kind === "split" ? plan.calls : [];
+  const layouts = texts.map(layoutOf);
+  const held = texts.map(() => []);
+  return packCalls(planBatch({ texts, layouts, held, splitting: true }).pieces);
 }
 
 /** What a test reads back: fallbacks, usage lines, priced facts, call contexts, flag reads. */
 function observations() {
   return {
     fallbacks: [] as PiiRedactionModelFallbackReason[],
+    /** Each fallback's `detail` label, undefined where it has none. */
+    fallbackDetails: [] as (PiiRedactionModelFallbackDetail | undefined)[],
     pressure: [] as PiiRedactionModelPressure[],
+    slotWaits: [] as PiiSlotWait[],
     usage: [] as PiiRedactionModelUsage[],
+    /** Each batch the model answered or held, as the per-day usage tally counts it. */
+    cleared: [] as { outcome: string; sizes: unknown }[],
     priced: [] as PiiRedactionSpendPricedEventData[],
     contexts: [] as ModelCallContext[],
     warnings: [] as string[],
@@ -77,19 +100,23 @@ function observations() {
     /** The level of every batch Presidio analysed, and the error lines it logged. */
     presidioLevels: [] as string[],
     presidioLines: [] as { fields: PresidioCallsLine; message: string }[],
+    /** Pieces counted per reuse outcome (ADR-213 v3). */
+    pieceAnswers: {} as Partial<Record<PiiPieceAnswerOutcome, number>>,
   };
 }
 type Observations = ReturnType<typeof observations>;
 
-/** The one model channel; the two fakes only keep each context's calls and turns apart. */
+/** The one model channel; the fakes only keep each context's calls and turns apart. */
 function modelChannel({
   single,
   splitModel,
+  checkModel,
   split,
   seen,
 }: {
   single: ReturnType<typeof fakePiiModel>;
   splitModel: ReturnType<typeof fakePiiModel>;
+  checkModel: ReturnType<typeof fakePiiModel>;
   split: boolean;
   seen: Observations;
 }): PresidioChannel {
@@ -98,7 +125,7 @@ function modelChannel({
     detect: (input, options) => {
       const context = options?.context ?? "single";
       if (input.texts.length > 0) seen.contexts.push(context);
-      return { single, split: splitModel }[context].channel.detect(input);
+      return { single, split: splitModel, check: checkModel }[context].channel.detect(input);
     },
   };
   return split ? splitting : single.channel;
@@ -111,70 +138,99 @@ function analysisOver({
   slots,
   splitFlag,
   seen,
+  pieceAnswers,
+  keyPepper,
 }: {
   presidio: MemoryPresidioChannel;
   channel: PresidioChannel;
   slots: ConcurrencyLimiter | undefined;
   splitFlag: boolean | "unreadable";
   seen: Observations;
+  pieceAnswers: PiiPieceAnswerRepository | undefined;
+  keyPepper: boolean;
 }) {
-  return PiiAnalysisService.create({
+  const featureFlags = createApiFixture<FeatureFlagApi>({
+    isEnabled: async (key) => {
+      // A paying organization: off the free list, so its accepted calls are priced.
+      if (key === PII_REDACTION_MODEL_FREE_FLAG || key === STRICT_CREDITS_FLAG) return false;
+      if (key !== PII_REDACTION_MODEL_SPLIT_FLAG) return true;
+      seen.splitFlagReads++;
+      if (splitFlag === "unreadable") throw new Error("feature flag service unreachable");
+      return splitFlag;
+    },
+  });
+  const model = PiiRedactionModelService.create({
+    pieceAnswers:
+      pieceAnswers &&
+      PiiPieceAnswersService.create({
+        repository: pieceAnswers,
+        key: keyPepper ? piiPieceAnswerKey("test-key-pepper") : undefined,
+        model: "test-model",
+        metrics: {
+          pieceAnswers: (outcome, pieces) => {
+            seen.pieceAnswers[outcome] = (seen.pieceAnswers[outcome] ?? 0) + pieces;
+          },
+        },
+        log: { warn: (_fields, message) => seen.warnings.push(message) },
+      }),
+    model: PresidioRedactionService.create({
+      presidio: channel,
+      metrics,
+      timeoutMs: PII_REDACTION_MODEL_TIMEOUT_MS,
+      method: "pii_redaction_model",
+    }),
+    splitSlots: slots,
+    featureFlags,
+    // Credits are not released here, so billing is never asked who pays.
+    payers: PiiRedactionPayerService.create({
+      featureFlags,
+      billing: createApiFixture<BillingApi>(),
+    }),
+    organizations: createApiFixture<OrganizationApi>({
+      isPiiRedactionModelAccepted: async () => true,
+    }),
+    scopes: DataPrivacyProjectScopeService.create({
+      repository: MemoryDataPrivacyProjectScopeRepository.create({
+        projects: [dataPrivacyTestPlacement()],
+      }),
+    }),
+    selfHosted: false,
+    entitlements: entitlementOverMemory({ paidPlan: "GROWTH" }),
+    spend: PiiRedactionSpendService.create({
+      requestIdKey: KEY,
+      recordSpendPriced: async (fact) => {
+        seen.priced.push(fact);
+      },
+    }),
+    metrics: {
+      modelFellBack: (reason, scope) => {
+        seen.fallbacks.push(reason);
+        seen.fallbackDetails.push(scope?.detail);
+      },
+      modelRepeatsHeld: () => {},
+      evaluationFailed: () => {},
+      evaluationTallied: () => {},
+      modelPressure: (kind) => seen.pressure.push(kind),
+      slotWaitStarted: slotWaitsInto(seen.slotWaits),
+      modelCleared: ({ outcome, sizes }) => seen.cleared.push({ outcome, sizes }),
+    },
+    log: {
+      info: (fields) => seen.usage.push(fields as PiiRedactionModelUsage),
+      warn: (fields, message) => {
+        // A redaction batch never logs an evaluator check's line.
+        if ("outcome" in fields) seen.usage.push(fields as PiiRedactionModelUsage);
+        else seen.warnings.push(message);
+      },
+    },
+    now: () => Date.now(),
+  });
+  const analysis = PiiAnalysisService.create({
     presidio: PresidioRedactionService.create({
       presidio,
       metrics,
       timeoutMs: DATA_PRIVACY_PRESIDIO_TIMEOUT_MS,
     }),
-    model: PiiRedactionModelService.create({
-      model: PresidioRedactionService.create({
-        presidio: channel,
-        metrics,
-        timeoutMs: PII_REDACTION_MODEL_TIMEOUT_MS,
-        method: "pii_redaction_model",
-      }),
-      splitSlots: slots,
-      featureFlags: createApiFixture<FeatureFlagApi>({
-        isEnabled: async (key) => {
-          // A paying organization: off the free list, so its accepted calls are priced.
-          if (key === PII_REDACTION_MODEL_FREE_FLAG) return false;
-          if (key !== PII_REDACTION_MODEL_SPLIT_FLAG) return true;
-          seen.splitFlagReads++;
-          if (splitFlag === "unreadable") throw new Error("feature flag service unreachable");
-          return splitFlag;
-        },
-      }),
-      organizations: createApiFixture<OrganizationApi>({
-        isPiiRedactionModelAccepted: async () => true,
-      }),
-      scopes: DataPrivacyProjectScopeService.create({
-        repository: MemoryDataPrivacyProjectScopeRepository.create({
-          projects: [dataPrivacyTestPlacement()],
-        }),
-      }),
-      selfHosted: false,
-      entitlements: createApiFixture<EntitlementApi>({}),
-      spend: PiiRedactionSpendService.create({
-        requestIdKey: KEY,
-        recordSpendPriced: async (fact) => {
-          seen.priced.push(fact);
-        },
-      }),
-      metrics: {
-        modelFellBack: (reason) => seen.fallbacks.push(reason),
-        modelRepeatsHeld: () => {},
-        evaluationFailed: () => {},
-        modelPressure: (kind) => seen.pressure.push(kind),
-        modelCleared: () => {},
-      },
-      log: {
-        info: (fields) => seen.usage.push(fields as PiiRedactionModelUsage),
-        warn: (fields, message) => {
-          // A redaction batch never logs an evaluator check's line.
-          if ("outcome" in fields) seen.usage.push(fields as PiiRedactionModelUsage);
-          else seen.warnings.push(message);
-        },
-      },
-      now: () => Date.now(),
-    }),
+    model,
     metrics: { presidioCalled: (level) => seen.presidioLevels.push(level) },
     log: { error: (fields, message) => seen.presidioLines.push({ fields, message }) },
     now: () => Date.now(),
@@ -184,6 +240,7 @@ function analysisOver({
       metrics,
     }),
   });
+  return { analysis, model };
 }
 
 export function setup({
@@ -192,7 +249,16 @@ export function setup({
   split = true,
   splitFlag = true,
   slots,
+  singleTurnOf,
+  splitTurnOf,
+  checkTurnOf,
+  pieceAnswers,
+  keyPepper = true,
 }: {
+  /** Where earlier piece answers are kept (ADR-213 v3); none are reused when absent. */
+  pieceAnswers?: PiiPieceAnswerRepository;
+  /** Whether the deployment has a key pepper; without one no answer is read or kept. */
+  keyPepper?: boolean;
   planted?: readonly PlantedValue[];
   turns?: FakeTurn[];
   /** Whether the one model channel can split: a Lambda channel can, an HTTP one cannot. */
@@ -200,15 +266,46 @@ export function setup({
   /** The organization's split flag (ADR-207 decision 9); `unreadable` when its read throws. */
   splitFlag?: boolean | "unreadable";
   slots?: ConcurrencyLimiter;
+  /** How the model meets each context's calls that `turns` does not script. */
+  singleTurnOf?: (texts: readonly string[]) => FakeTurn;
+  splitTurnOf?: (texts: readonly string[]) => FakeTurn;
+  checkTurnOf?: (texts: readonly string[]) => FakeTurn;
 } = {}) {
   const presidio = MemoryPresidioChannel.create({ endpoint: "http://langevals:5562" });
-  const single = fakePiiModel({ planted });
-  const splitModel = fakePiiModel({ planted, turns });
+  const single = fakePiiModel({ planted, turnOf: singleTurnOf });
+  const splitModel = fakePiiModel({ planted, turns, turnOf: splitTurnOf });
+  const checkModel = fakePiiModel({ planted, turnOf: checkTurnOf });
   const seen = observations();
-  const channel = modelChannel({ single, splitModel, split, seen });
+  const channel = modelChannel({ single, splitModel, checkModel, split, seen });
   // Two slots keep the slot mechanics small to drive; the default count is the rules table's.
-  const twoSlots = new ConcurrencyLimiter({ maxConcurrent: 2, maxQueued: 0 });
-  const analysis = analysisOver({ presidio, channel, slots: slots ?? twoSlots, splitFlag, seen });
+  const twoSlots = new ConcurrencyLimiter({ maxConcurrent: 2, maxQueued: 100 });
+  const { analysis, model } = analysisOver({
+    presidio,
+    channel,
+    slots: slots ?? twoSlots,
+    splitFlag,
+    seen,
+    pieceAnswers,
+    keyPepper,
+  });
+
+  /** An evaluator or guardrail check of one text (ADR-213), for names, places and addresses. */
+  const evaluate = (
+    text: string,
+    extra: {
+      signal?: AbortSignal;
+      projectId?: string;
+      entities?: string[];
+      minThreshold?: number;
+    } = {},
+  ) =>
+    model.evaluate({
+      projectId: PROJECT_ID,
+      text,
+      entities: ["person", "location", "email_address"],
+      minThreshold: 0.5,
+      ...extra,
+    });
 
   const clear = (
     texts: string[],
@@ -216,6 +313,7 @@ export function setup({
       spareNamesAndPlaces?: boolean[];
       recordKey?: string;
       effectivePiiLevel?: PiiLevel;
+      fields?: (string | undefined)[];
     } = {},
   ) =>
     analysis.clearPresidio({
@@ -227,19 +325,27 @@ export function setup({
     });
   return {
     clear,
+    /** The analysis graph itself, for a span redaction service to run over. */
+    analysis,
+    evaluate,
     presidio,
     presidioCalls: () => presidio.batches.filter((batch) => batch.texts.length > 0),
     single,
     splitModel,
+    checkModel,
     contexts: seen.contexts,
     flagReads: () => seen.splitFlagReads,
     fallbacks: seen.fallbacks,
+    fallbackDetails: seen.fallbackDetails,
     pressure: seen.pressure,
+    slotWaits: seen.slotWaits,
     usage: seen.usage,
+    cleared: seen.cleared,
     warnings: seen.warnings,
     priced: seen.priced,
     presidioLevels: seen.presidioLevels,
     presidioLines: seen.presidioLines,
+    pieceAnswers: seen.pieceAnswers,
   };
 }
 

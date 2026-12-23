@@ -21,7 +21,13 @@ export {
   type ProcessMemberSource,
 } from "./create-members.ts";
 export type { ProcessConfig } from "./config.ts";
-export { aesEncryption, resolvedSecrets, systemClock } from "./config-members.ts";
+export {
+  aesEncryption,
+  isSealedUnderAnotherKey,
+  resolvedSecrets,
+  SealedUnderAnotherKeyError,
+  systemClock,
+} from "./config-members.ts";
 export { redisRateLimiter } from "./redis-members.ts";
 export { memoryStores, type MemoryStores } from "./memory-stores.ts";
 export { memorySessionState } from "./memory-session-state.ts";

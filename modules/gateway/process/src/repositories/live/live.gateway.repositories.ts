@@ -3,10 +3,12 @@ import type { GatewayServerConfig } from "@langwatch/gateway-contract";
 import type { RedisConnection } from "@langwatch/redis-client";
 
 import { GatewayBudgetClickHouseRepository } from "../clickhouse/clickhouse.gateway-budget.repository.ts";
+import { ClickHouseGatewayLangWatchModelsSpendRepository } from "../clickhouse/clickhouse.gateway-langwatch-models-spend.repository.ts";
 import {
   ClickHouseGatewayOpenAdmissionsSweepRepository,
   type GatewayClickHouseInstance,
 } from "../clickhouse/clickhouse.gateway-open-admissions-sweep.repository.ts";
+import { ClickHouseGatewayPiiRedactionLedgerRepository } from "../clickhouse/clickhouse.gateway-pii-redaction-ledger.repository.ts";
 import { ClickHouseGatewayPrincipalSpendRepository } from "../clickhouse/clickhouse.gateway-principal-spend.repository.ts";
 import {
   ClickHouseGatewaySession,
@@ -17,6 +19,7 @@ import type { GatewayCipher, GatewayRepositories } from "../gateway.repositories
 import { PostgresGatewayRepositories } from "../prisma/prisma.gateway.repositories.ts";
 import { RedisGatewayAgentCacheEntryRepository } from "../redis/redis.gateway-agent-cache.repository.ts";
 import { RedisGatewayBudgetChangeDedupeRepository } from "../redis/redis.gateway-budget-change-dedupe.repository.ts";
+import { RedisGatewayInternalNonceRepository } from "../redis/redis.gateway-internal-nonce.repository.ts";
 import { RedisGatewaySpendFoldCacheRepository } from "../redis/redis.gateway-spend-fold-cache.repository.ts";
 
 /**
@@ -68,16 +71,22 @@ export class LiveGatewayRepositories {
       ...PostgresGatewayRepositories.create({ prisma, budgetSpend, encryption }),
       budgetSpend,
       principalSpend: ClickHouseGatewayPrincipalSpendRepository.create(resolveClickHouse),
-      spendEvents: ClickHouseGatewaySpendEventsRepository.create(resolveClickHouse),
+      spendEvents: ClickHouseGatewaySpendEventsRepository.create(resolveClickHouse, clickhouse),
       openAdmissions: ClickHouseGatewayOpenAdmissionsSweepRepository.create(() =>
         Promise.resolve(everyClickHouseServer(clickhouse)),
       ),
+      piiRedactionLedger: ClickHouseGatewayPiiRedactionLedgerRepository.create(() =>
+        Promise.resolve(everyClickHouseServer(clickhouse)),
+      ),
+      langwatchModelsSpend:
+        ClickHouseGatewayLangWatchModelsSpendRepository.create(resolveClickHouse),
       agentCache: RedisGatewayAgentCacheEntryRepository.create({ redis, cipher: encryption }),
       spendFoldCache: RedisGatewaySpendFoldCacheRepository.create({
         redis,
         ttlSeconds: config.foldCacheTtlSeconds,
       }),
       budgetChangeDedupe: RedisGatewayBudgetChangeDedupeRepository.create(redis),
+      internalNonces: RedisGatewayInternalNonceRepository.create(redis),
     };
   }
 }

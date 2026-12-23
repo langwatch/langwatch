@@ -18,6 +18,8 @@ import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
+import { NotificationService } from "@langwatch/notification-contract";
+import { OrganizationApi } from "@langwatch/organization-contract";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { bootInstalledProcess } from "@langwatch/process";
 import { memoryStores, type ObjectStorage } from "@langwatch/process-stores";
@@ -101,6 +103,11 @@ describe("given a process that installs the evaluation module over its repositor
             }),
           }),
           testPeer({ token: ProjectApi, instance: createApiFixture<ProjectApi>() }),
+          testPeer({ token: OrganizationApi, instance: createApiFixture<OrganizationApi>() }),
+          testPeer({
+            token: NotificationService,
+            instance: createApiFixture<NotificationService>(),
+          }),
           testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
           testPeer({
             token: DataRetentionApi,

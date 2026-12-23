@@ -390,7 +390,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/* Validate NextAuth OAuth provider secrets */}}
-{{- $oauthProviders := list "auth0" "azureAd" "cognito" "github" "gitlab" "google" "okta" "onelogin" "oidc" }}
+{{- $oauthProviders := list "auth0" "azureAd" "claude" "cognito" "github" "gitlab" "google" "okta" "onelogin" "oidc" }}
 {{- range $provider := $oauthProviders }}
   {{- $providerConfig := index $.Values.app.nextAuth.providers $provider }}
   {{- if $providerConfig }}
@@ -783,6 +783,26 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{/* ============================================================ */}}
 {{/* Common env vars shared between app and workers deployments */}}
 
+{{/* Private model endpoints (ADR-203): the app and the workers sign an organization's bindings with
+     the private key and hand the public key to each per-project NLP Lambda they create. Only those
+     two containers get them: a migrate job, a hook or the NLP service holding the signing key could
+     forge bindings. Optional keys of the app Secret, never generated: without them no bindings are
+     sent or honoured. Keys and rotation: .env.example and ADR-203. */}}
+{{- define "langwatch.privateEndpointsEnv" }}
+- name: LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "langwatch.appSecretName" . }}
+      key: LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY
+      optional: true
+- name: LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "langwatch.appSecretName" . }}
+      key: LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY
+      optional: true
+{{- end }}
+
 {{- define "langwatch.sharedEnv" }}
 - name: NODE_ENV
   value: {{ .Values.app.nodeEnv | default .Values.global.env | default "production" }}
@@ -813,7 +833,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   value: {{ ternary "true" "false" (eq (toString .Values.global.bedrockAmbientCredentials) "true") | quote }}
 
 - name: LANGWATCH_NLP_SERVICE
-  value: {{ .Values.app.upstreams.nlp.scheme | default "http" }}://{{ .Values.app.upstreams.nlp.name | default (printf "%s-langwatch-nlp" .Release.Name) }}:{{ .Values.app.upstreams.nlp.port | default 5561 }}
+  value: {{ include "langwatch.nlpServiceUrl" . }}
 
 {{/* Shared credential for the app -> NLP service hop. The app sends it on every
      NLP request and the NLP service refuses requests that do not carry it, so
@@ -951,7 +971,17 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- $serverMaxConcurrentQueries := int .Values.clickhouse.external.serverMaxConcurrentQueries }}
 {{- if .Values.clickhouse.chartManaged }}
   {{- $serverNodes = int .Values.clickhouse.replicas }}
-  {{- $serverMaxConcurrentQueries = int (index (.Values.clickhouse.env | default dict) "MAX_CONCURRENT_QUERIES" | default 300) }}
+  {{- /* The image's own default: 25 queries per core (cores rounded up), at most 200. */}}
+  {{- $cpu := toString .Values.clickhouse.cpu }}
+  {{- $cpuMillis := 0 }}
+  {{- if hasSuffix "m" $cpu }}
+    {{- $cpuMillis = int (trimSuffix "m" $cpu) }}
+  {{- else }}
+    {{- $cpuMillis = int (mulf (float64 $cpu) 1000) }}
+  {{- end }}
+  {{- $cores := max 1 (div (add $cpuMillis 999) 1000) }}
+  {{- $imageMaxConcurrentQueries := min (mul $cores 25) 200 }}
+  {{- $serverMaxConcurrentQueries = int (index (.Values.clickhouse.env | default dict) "MAX_CONCURRENT_QUERIES" | default $imageMaxConcurrentQueries) }}
 {{- end }}
 - name: CLICKHOUSE_CLIENT_REPLICAS
   value: {{ $clientReplicas | quote }}
@@ -1693,6 +1723,51 @@ containers:
 {{- end }}
 {{- end }}
 
+{{/* A Kubernetes quantity (250m, 1, 0.5, 4Gi, 512M) as a plain number in base
+     units, for comparing two sizes. A values file hands numbers over as floats. */}}
+{{- define "langwatch.quantityNumber" -}}
+{{- $q := toString . -}}
+{{- if not (regexMatch "^[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+|m|k|M|G|T|P|Ki|Mi|Gi|Ti|Pi)?$" $q) -}}
+{{- fail (printf "%q is not a Kubernetes quantity: use a number, an exponent or an m, k, M, G, T, P, Ki, Mi, Gi, Ti or Pi suffix" $q) -}}
+{{- end -}}
+{{- $unit := regexFind "[A-Za-z]+$" $q -}}
+{{- $multipliers := dict "" 1.0 "m" 0.001 "k" 1000.0 "M" 1000000.0 "G" 1000000000.0 "T" 1000000000000.0 "P" 1000000000000000.0 "Ki" 1024.0 "Mi" 1048576.0 "Gi" 1073741824.0 "Ti" 1099511627776.0 "Pi" 1125899906842624.0 -}}
+{{- printf "%f" (mulf (float64 (trimSuffix $unit $q)) (get $multipliers $unit)) -}}
+{{- end -}}
+
+{{/* The pre-roll migration Job's resources: app.migrations.resources when set.
+     Unset (also under --reuse-values from a release without the key), each
+     request and limit is the larger of 250m/2Gi requested, 1/4Gi limit and the
+     app's own, so an upgrade never gives the Job less than app.resources did.
+     specs/setup/helm-heap-ceiling.feature */}}
+{{- define "langwatch.migrationResources" -}}
+{{- $own := dig "migrations" "resources" dict .Values.app | default dict -}}
+{{- if $own -}}
+{{- toYaml $own -}}
+{{- else -}}
+{{- $app := .Values.app.resources | default dict -}}
+{{- $floor := dict "requests" (dict "cpu" "250m" "memory" "2Gi") "limits" (dict "cpu" "1000m" "memory" "4Gi") -}}
+{{- $out := dict -}}
+{{- range $kind := list "requests" "limits" -}}
+{{- $sized := dict -}}
+{{- range $resource := list "cpu" "memory" -}}
+{{- $pick := index $floor $kind $resource -}}
+{{- $candidates := list (dig $kind $resource "" $app) -}}
+{{- if eq $kind "limits" -}}{{- $candidates = append $candidates (index $out "requests" $resource) -}}{{- end -}}
+{{- range $candidate := $candidates -}}
+{{- if and (kindIs "float64" $candidate) (eq $candidate (floor $candidate)) -}}{{- $candidate = printf "%.0f" $candidate -}}{{- else if kindIs "float64" $candidate -}}{{- $candidate = printf "%v" $candidate -}}{{- end -}}
+{{- if and (ne (toString $candidate) "") (gt (float64 (include "langwatch.quantityNumber" $candidate)) (float64 (include "langwatch.quantityNumber" $pick))) -}}
+{{- $pick = toString $candidate -}}
+{{- end -}}
+{{- end -}}
+{{- $_ := set $sized $resource $pick -}}
+{{- end -}}
+{{- $_ := set $out $kind $sized -}}
+{{- end -}}
+{{- toYaml $out -}}
+{{- end -}}
+{{- end }}
+
 {{/* The worker container: the workers Deployment, or a sidecar in each app pod when workers.enabled is false. */}}
 {{- define "langwatch.workersContainer" -}}
 - name: {{ .Release.Name }}-workers
@@ -1705,6 +1780,7 @@ containers:
   args: ['run', 'start']
   env:
     {{- include "langwatch.sharedEnv" . | nindent 4 }}
+    {{- include "langwatch.privateEndpointsEnv" . | nindent 4 }}
     {{- include "langwatch.shutdownEnv" (dict "component" .Values.workers "name" "workers") | nindent 4 }}
     # See the app deployment — named per role so worker telemetry is
     # separable from the app's.
@@ -2084,6 +2160,18 @@ here, once, by name, so both consuming templates agree.
 - name: TRUST_CLOUDFLARE_CLIENT_IP
   value: "true"
 {{- end }}
+{{- if eq (toString .Values.app.internalRoutesPrivateNetworkOnly) "false" }}
+- name: INTERNAL_ROUTES_PRIVATE_NETWORK_ONLY
+  value: "false"
+{{- end }}
+{{- with .Values.app.internalRoutesExtraNetworks }}
+- name: INTERNAL_ROUTES_EXTRA_NETWORKS
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.app.internalRoutesNetworks }}
+- name: INTERNAL_ROUTES_NETWORKS
+  value: {{ . | quote }}
+{{- end }}
 
 # Content-hashed asset base (ADR-086). Empty by default → assets are
 # served same-origin from the pod. Set to a commit-prefixed CDN base
@@ -2262,13 +2350,14 @@ here, once, by name, so both consuming templates agree.
 {{- end }}
 {{- end }}
 
-# NextAuth - SSO OAuth providers (auth0, azureAd, cognito, github,
-# gitlab, google, okta, onelogin, oidc).
+# NextAuth - SSO OAuth providers (auth0, azureAd, claude, cognito,
+# github, gitlab, google, okta, onelogin, oidc).
 # These are this chart's values keys, which map to env prefixes; the
 # provider id the app selects on is app.nextAuth.provider.
 {{- $oauthProviders := list
   (dict "key" "auth0"    "prefix" "AUTH0"    "fields" (list "clientId" "clientSecret" "issuer"))
   (dict "key" "azureAd"  "prefix" "AZURE_AD" "fields" (list "clientId" "clientSecret" "tenantId"))
+  (dict "key" "claude"   "prefix" "CLAUDE"   "fields" (list "clientId" "clientSecret"))
   (dict "key" "cognito"  "prefix" "COGNITO"  "fields" (list "clientId" "clientSecret" "issuer"))
   (dict "key" "github"   "prefix" "GITHUB"   "fields" (list "clientId" "clientSecret"))
   (dict "key" "gitlab"   "prefix" "GITLAB"   "fields" (list "clientId" "clientSecret"))
@@ -2455,4 +2544,10 @@ envFrom:
 {{- if eq $override "" -}}{{- $bytes = divf $bytes 2.0 -}}{{- end -}}
 {{- printf "%d" (int64 (floor $bytes)) -}}
 {{- end -}}
+{{- end }}
+
+{{/* The NLP service URL. The app calls it, and langevals derives the one engine
+     proxy it may route a call through from it (ADR-203), so both read this. */}}
+{{- define "langwatch.nlpServiceUrl" -}}
+{{ .Values.app.upstreams.nlp.scheme | default "http" }}://{{ .Values.app.upstreams.nlp.name | default (printf "%s-langwatch-nlp" .Release.Name) }}:{{ .Values.app.upstreams.nlp.port | default 5561 }}
 {{- end }}

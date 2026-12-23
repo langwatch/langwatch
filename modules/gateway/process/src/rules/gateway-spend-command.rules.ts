@@ -25,7 +25,12 @@ export function pricedSpendCommandData(input: GatewayPricedSpend): Record<string
     tenantId: input.projectId,
     model: input.model,
     model_provider_id: "",
-    usage: { ...EMPTY_SPEND_USAGE, input_tokens: input.inputTokens },
+    usage: {
+      ...EMPTY_SPEND_USAGE,
+      input_tokens: input.inputTokens,
+      output_tokens: input.outputTokens ?? 0,
+      input_chars: input.inputChars ?? 0,
+    },
     rate_version: input.rateVersion,
     duration_ms: 0,
     organization_id: input.organizationId,
@@ -37,7 +42,7 @@ export function pricedSpendCommandData(input: GatewayPricedSpend): Record<string
     metadata: input.metadata ?? "",
     admitted_at: 0,
     cost_nano_usd: input.costNanoUsd,
-    principal_user_id: "",
+    principal_user_id: input.principalUserId ?? "",
     team_id: input.teamId,
   };
 }

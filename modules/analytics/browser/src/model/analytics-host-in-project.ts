@@ -16,6 +16,7 @@ import {
   type AnalyticsFailureNotice,
   type AnalyticsHostProject,
   type AnalyticsLangyAskRequest,
+  type AnalyticsLangyChatStart,
   type AnalyticsLangyDraftAbout,
   type AnalyticsReleaseFlag,
   type AnalyticsRouteReading,
@@ -75,6 +76,14 @@ class AnalyticsHostInProject extends AnalyticsHostApi {
     return this.host.addressNow();
   }
 
+  pathname(): string {
+    return this.host.pathname();
+  }
+
+  switchOrganization(target: { organizationSlug: string; path: string }): void {
+    this.host.switchOrganization(target);
+  }
+
   setQuery(
     next: Readonly<Record<string, string | undefined>>,
     options?: { replace?: boolean },
@@ -104,6 +113,10 @@ class AnalyticsHostInProject extends AnalyticsHostApi {
 
   showLangy(about: AnalyticsLangyDraftAbout | null): void {
     this.host.showLangy(about);
+  }
+
+  startLangyChat(start: AnalyticsLangyChatStart): void {
+    this.host.startLangyChat(start);
   }
 }
 

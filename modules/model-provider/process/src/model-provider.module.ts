@@ -12,6 +12,7 @@ import { defineMigrationStep } from "@langwatch/upgrade/step";
 
 import { ModelProviderModule } from "./app/model-provider.app.ts";
 import { modelProviderChannels } from "./channels/model-provider-channels.registry.ts";
+import { modelProviderPlatformSpendEventing } from "./eventing/model-provider-platform-spend.pipeline.ts";
 import { modelProviderRepositories } from "./repositories/model-provider-repositories.registry.ts";
 import { ModelProviderKeysSealService } from "./services/model-provider-keys-seal.service.ts";
 import { ModelProviderCustomModelsMigrateTask } from "./tasks/model-provider-custom-models-migrate.task.ts";
@@ -21,6 +22,7 @@ import { modelDefaultsRest } from "./transport/model-defaults.rest.ts";
 import { modelProviderRest } from "./transport/model-provider.rest.ts";
 import { modelProviderTrpcTransport } from "./transport/model-provider.trpc.ts";
 import { playgroundRest } from "./transport/playground.rest.ts";
+import { privateModelEndpointTrpcTransport } from "./transport/private-model-endpoint.trpc.ts";
 import { translateTrpcTransport } from "./transport/translate.trpc.ts";
 
 export const modelProviderProcessModule: PublishedProcessModule<
@@ -38,7 +40,9 @@ export const modelProviderProcessModule: PublishedProcessModule<
     modelProviderTrpcTransport,
     llmModelCostTrpcTransport,
     translateTrpcTransport,
+    privateModelEndpointTrpcTransport,
   )
+  .withEventing(modelProviderPlatformSpendEventing)
   .provideMiddlewareContext({
     modelDefaultsRestCredential: (request) => {
       const credential = projectCredentialOfRequest(request);

@@ -82,6 +82,22 @@ spec:
                   name: {{ .Values.secrets.existingSecretName }}
                   key: {{ .Values.secrets.internalSecretPreviousKey }}
             {{- end }}
+            {{- with .Values.configSealing }}
+            {{- if .existingSecretName }}
+            - name: LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .existingSecretName }}
+                  key: {{ .privateKeyKey }}
+            {{- if .previousPrivateKeyKey }}
+            - name: LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY_PREVIOUS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .existingSecretName }}
+                  key: {{ .previousPrivateKeyKey }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
             {{- if .Values.secrets.jwtSecretPreviousKey }}
             - name: LW_GATEWAY_JWT_SECRET_PREVIOUS
               valueFrom:

@@ -51,7 +51,23 @@ export class PrismaStaffAccessEventRepository
       where: { requestId },
       orderBy: { at: "asc" },
     });
-    return records.map((record: StaffAccessEvent) => ({ ...record, at: fromDate(record.at) }));
+    return records.map(rowOf);
+  }
+
+  async findUnfinished(input: {
+    requestId: string;
+    functionNames: readonly string[];
+    since: Instant;
+  }): Promise<StaffAccessEventRow[]> {
+    const records = await this.database.staffAccessEvent.findMany({
+      where: {
+        requestId: input.requestId,
+        functionName: { in: [...input.functionNames] },
+        at: { gte: toDate(input.since) },
+        status: null,
+      },
+    });
+    return records.map(rowOf);
   }
 
   async createWithinCap({
@@ -80,4 +96,8 @@ export class PrismaStaffAccessEventRepository
       return true;
     });
   }
+}
+
+function rowOf(record: StaffAccessEvent): StaffAccessEventRow {
+  return { ...record, at: fromDate(record.at) };
 }

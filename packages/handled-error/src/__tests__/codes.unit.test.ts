@@ -279,6 +279,8 @@ const UNCOPIED_CODES_BACKLOG = new Set<string>([
  */
 const RAISED_IN_AN_UNSCANNABLE_SHAPE = new Set<string>([
   "budget_not_found",
+  // Written as a CLI refusal body by governance-cli-gate.service.ts's `refuse(...)`.
+  "membership_ended",
   "suite_evaluator_mappings_missing",
 ]);
 

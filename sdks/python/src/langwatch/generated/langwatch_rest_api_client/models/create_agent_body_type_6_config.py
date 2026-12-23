@@ -42,7 +42,6 @@ class CreateAgentBodyType6Config:
         setup (CreateAgentBodyType6ConfigSetup | Unset):
         teardown (CreateAgentBodyType6ConfigTeardown | Unset):
         secret_names (list[str] | Unset):
-        fixtures_dataset_id (str | Unset):
         timeout_ms (int | Unset):
     """
 
@@ -60,7 +59,6 @@ class CreateAgentBodyType6Config:
     setup: CreateAgentBodyType6ConfigSetup | Unset = UNSET
     teardown: CreateAgentBodyType6ConfigTeardown | Unset = UNSET
     secret_names: list[str] | Unset = UNSET
-    fixtures_dataset_id: str | Unset = UNSET
     timeout_ms: int | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
@@ -119,8 +117,6 @@ class CreateAgentBodyType6Config:
         if not isinstance(self.secret_names, Unset):
             secret_names = self.secret_names
 
-        fixtures_dataset_id = self.fixtures_dataset_id
-
         timeout_ms = self.timeout_ms
 
         field_dict: dict[str, Any] = {}
@@ -156,8 +152,6 @@ class CreateAgentBodyType6Config:
             field_dict["teardown"] = teardown
         if secret_names is not UNSET:
             field_dict["secretNames"] = secret_names
-        if fixtures_dataset_id is not UNSET:
-            field_dict["fixturesDatasetId"] = fixtures_dataset_id
         if timeout_ms is not UNSET:
             field_dict["timeoutMs"] = timeout_ms
 
@@ -244,8 +238,6 @@ class CreateAgentBodyType6Config:
 
         secret_names = cast(list[str], d.pop("secretNames", UNSET))
 
-        fixtures_dataset_id = d.pop("fixturesDatasetId", UNSET)
-
         timeout_ms = d.pop("timeoutMs", UNSET)
 
         create_agent_body_type_6_config = cls(
@@ -263,7 +255,6 @@ class CreateAgentBodyType6Config:
             setup=setup,
             teardown=teardown,
             secret_names=secret_names,
-            fixtures_dataset_id=fixtures_dataset_id,
             timeout_ms=timeout_ms,
         )
 

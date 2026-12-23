@@ -24,6 +24,19 @@ export function budgetedTextOf({
   return { sent: text.slice(0, Math.max(0, end)), truncated: true };
 }
 
+/** Characters used after `budgeted`: a cut value spends the whole budget, so nothing follows it. */
+export function budgetUsedAfter({
+  budgeted,
+  used,
+  budget,
+}: {
+  budgeted: BudgetedText;
+  used: number;
+  budget: number;
+}): number {
+  return budgeted.truncated ? Math.max(used, budget) : used + budgeted.sent.length;
+}
+
 /** What is stored for a budgeted value: its cleared (or unchanged) part, then the marker if cut. */
 export function storedTextOf({
   budgeted,
@@ -34,6 +47,22 @@ export function storedTextOf({
 }): string {
   const head = cleared ?? budgeted.sent;
   return budgeted.truncated ? head + PII_TRUNCATION_MARKER : head;
+}
+
+/** A budgeted value as the analysis reads it: a cut value is no longer its field's whole value. */
+export function analysisItemOf({
+  budgeted,
+  isNameExempt,
+  field,
+}: {
+  budgeted: BudgetedText;
+  isNameExempt: boolean;
+  field: string | undefined;
+}): { text: string; isNameExempt: boolean; field?: string } {
+  const text = budgeted.sent;
+  return budgeted.truncated || field === undefined
+    ? { text, isNameExempt }
+    : { text, isNameExempt, field };
 }
 
 function isHighSurrogate(code: number): boolean {

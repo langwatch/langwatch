@@ -179,6 +179,15 @@ Feature: Langy recognises its own CLI behind a shell tool call
       When Langy's tool call is refused because the caller's access does not cover it
       Then the card says the access does not cover the action
 
+    # Langy runs inside a signed-in app, so a 403 with no error body is still
+    # missing access, never a reason to sign in (tasks#1132).
+    @unit
+    Scenario: A refusal the platform did not explain reads as missing access
+      When Langy's tool call is refused with a 403 that carries no error body
+      Then the CLI reads the failure as "forbidden", not "unauthorized"
+      And the card says the access does not cover the action
+      And it never tells the reader to sign in
+
     # 401 (unauthorized), missing_api_key and not_authenticated are Langy's own
     # sandbox key, which the reader cannot see or fix. 403 (forbidden) stays the
     # reader's access.

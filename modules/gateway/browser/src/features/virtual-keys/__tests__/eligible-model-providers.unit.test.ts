@@ -94,6 +94,33 @@ describe("firstEligibleDefaultModel", () => {
     });
   });
 
+  describe("when a TypeSafe provider sits at a broader scope than a chat provider", () => {
+    it("names the chat provider's model, never one only POST /v1/systemone serves", () => {
+      const typeSafe: OrgModelProvider = {
+        id: "mp-typesafe",
+        name: "TypeSafe",
+        provider: "typesafe",
+        enabled: true,
+        scopes: [{ scopeType: "ORGANIZATION", scopeId: "org-1" }],
+        models: ["jev-1.14.0"],
+      };
+      const chat: OrgModelProvider = {
+        ...customProvider,
+        id: "mp-2",
+        scopes: [{ scopeType: "TEAM", scopeId: "team-1" }],
+      };
+
+      expect(
+        firstEligibleDefaultModel({
+          scopes: [{ scopeType: "PROJECT", scopeId: "project-1" }],
+          providers: [typeSafe, chat],
+          availableProjects: [{ id: "project-1", teamId: "team-1" }],
+          organizationId: "org-1",
+        }),
+      ).toBe("custom/Qwen2.5-0.5B-Instruct");
+    });
+  });
+
   describe("when no provider is eligible at the key's scope", () => {
     it("returns undefined so the caller can fall back to a placeholder", () => {
       expect(

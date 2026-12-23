@@ -8,7 +8,7 @@ import { EventEmitter } from "node:events";
  */
 import type { AgentApi } from "@langwatch/agent-contract";
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
-import type { AuthzApi } from "@langwatch/authz-contract";
+import { AuthzGrantNotConfirmedError, type AuthzApi } from "@langwatch/authz-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { DatasetApi } from "@langwatch/dataset-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
@@ -27,6 +27,7 @@ import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { NotificationService } from "@langwatch/notification-contract";
 import type { OnboardingApi } from "@langwatch/onboarding-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import { resolveRequestBound } from "@langwatch/plans";
 import type { PresenceApi } from "@langwatch/presence-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -122,6 +123,7 @@ async function harness() {
       modelProviders: createApiFixture<ModelProviderApi>(),
       apiKeys: createApiFixture<ApiKeyApi>(),
       authz: createApiFixture<AuthzApi>(),
+      organizations: createApiFixture<OrganizationApi>(),
       projects: createApiFixture<ProjectApi>({
         getOrganizationId: async (projectId) =>
           projectId === "project-enterprise" ? "org-enterprise" : "org-free",
@@ -286,6 +288,24 @@ describe("LangyModule.startUnattendedTurn", () => {
         turnId: "turn_1",
       });
       expect(dispatched).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe("given a turn below the module refused while its held key's grant lands", () => {
+    /** @scenario "A held key's refusal reaches the caller with the pace it asked for" */
+    it("passes the refusal through to the caller with the pace it carries", async () => {
+      const { startUnattendedTurn, unattendedDispatched } = await harness();
+      unattendedDispatched.mockImplementationOnce(async (input) => {
+        await input.unattended.countTurn();
+        throw new AuthzGrantNotConfirmedError({ retryable: true, retryAfterMs: 40_000 });
+      });
+
+      await expect(startUnattendedTurn("project-free")).rejects.toMatchObject({
+        code: "authz_grant_not_confirmed",
+        retryable: true,
+        retryAfterMs: 40_000,
+        meta: { retryAfterMs: 40_000 },
+      });
     });
   });
 

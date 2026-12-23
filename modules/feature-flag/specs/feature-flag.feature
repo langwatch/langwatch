@@ -192,8 +192,23 @@ Feature: Resolve a feature flag, roll it out, and let people opt into experiment
     @unit
     Scenario: A database failure resolves the flag to its registry default
       Given the operator store cannot be read
-      When a caller resolves a registered flag
+      When a caller resolves a registered flag not marked off when unreadable
       Then the flag resolves to its registry default rather than raising
+
+    @unit
+    Scenario: A flag marked off when unreadable resolves to off when the store cannot be read
+      Given a flag whose registry entry is marked off when unreadable
+      And the operator store cannot be read, in a process that has or has not read the flag before
+      When a caller resolves the flag
+      Then the flag resolves to off rather than its registry default
+      And an env override for the flag still wins
+
+    @unit
+    Scenario: A caller that retries can tell an unreadable flag from an off one
+      Given the operator store cannot be read
+      When a caller asks for the flag's state instead of whether it is enabled
+      Then the state is unreadable, never the registry default
+      And an env override for the flag still answers on or off
 
     @unit
     Scenario: A malformed stored rules payload is ignored
@@ -245,6 +260,13 @@ Feature: Resolve a feature flag, roll it out, and let people opt into experiment
       Given a renamed flag has a row under its old key and another under its new key
       When an operator clears the flag
       Then the old key's row is deleted first
+
+    @integration
+    Scenario: A renamed flag cleared while another operator saves it does not get its old value back
+      Given a renamed flag whose row is still stored under its old key
+      When one operator clears the flag while another operator's write copies the old row
+      Then no row is copied once the old row is deleted
+      And the old row is not deleted until a copy already started is stored
 
     @unit
     Scenario: Clearing a renamed flag clears the row stored under its old key
