@@ -13,6 +13,7 @@ import {
   type FailureReason,
   MATCHED_RESULT_LABEL,
   type OnlineEvaluationFailureReasonQuery,
+  type OnlineEvaluationBatchConversationsQuery,
   type OnlineEvaluationBatchCountsQuery,
   type OnlineEvaluationBatchTracesQuery,
   type OnlineEvaluationLatestResultQuery,
@@ -114,6 +115,19 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
     return input.traceIds.filter((traceId) => judged.has(traceId));
   }
 
+  async findBatchConversationIds(
+    input: OnlineEvaluationBatchConversationsQuery,
+  ): Promise<string[]> {
+    const judged = new Set(
+      this.runs
+        .findTenantRuns({ tenantId: input.tenantId })
+        .filter((run) => run.evaluatorId === input.monitorId)
+        .filter((run) => run.batchPeriodEnd === input.periodEndMs)
+        .map((run) => run.conversationId),
+    );
+    return input.conversationIds.filter((id) => judged.has(id));
+  }
+
   async findBatchCounts(
     input: OnlineEvaluationBatchCountsQuery,
   ): Promise<(BatchWindowRunCounts | null)[]> {
@@ -125,7 +139,10 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
         run.batchPeriodEnd === periodEndMs
           ? [
               {
-                traceId: run.traceId ?? run.evaluationId,
+                item:
+                  (input.byConversation ? run.conversationId : null) ??
+                  run.traceId ??
+                  run.evaluationId,
                 status: run.status,
                 reason: run.reason ?? null,
                 updatedAt: run.updatedAt,

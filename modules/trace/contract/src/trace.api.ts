@@ -577,7 +577,8 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
   countLateTraces(input: LateTraceCountInput): Promise<number[]>;
   /**
    * Traces stored after a window holding their start was read, once per such window. Only those
-   * that arrived within {@link LATE_TRACE_LIMIT_MS} of their start; a rebuilt summary is none.
+   * that arrived within {@link LATE_TRACE_LIMIT_MS} of their start. A summary rebuilt after the
+   * read is none when its trace arrived over a day before it.
    */
   findLateArrivals(input: LateArrivalsInput): Promise<LateArrival[]>;
   /** Each named trace's latest summary cost inside `occurredAt` (epoch ms); unknown ids absent. */

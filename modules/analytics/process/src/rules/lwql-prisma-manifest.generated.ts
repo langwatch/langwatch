@@ -802,6 +802,7 @@ export interface LwqlPrismaRows {
     readonly finishedAt: "DateTime?";
     readonly reportedAt: "DateTime?";
     readonly lateReadAt: "DateTime?";
+    readonly lateItems: "String[]";
   };
   readonly Cost: {
     readonly id: "String";

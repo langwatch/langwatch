@@ -464,7 +464,8 @@ export type BatchWindowRunCounts = BatchItemCounts & BatchVerdicts;
 
 /** A batch run as its window's counts read it. */
 export type BatchItemRun = Readonly<{
-  traceId: string;
+  /** What counts once: its trace, or its conversation in an evaluation over conversations. */
+  item: string;
   status: string;
   reason: string | null;
   updatedAt: number;
@@ -473,14 +474,14 @@ export type BatchItemRun = Readonly<{
 }>;
 
 /**
- * A window's counts over its runs: each trace once, as its latest run's outcome, so a replay or
+ * A window's counts over its runs: each item once, as its latest run's outcome, so a replay or
  * a resend under a new evaluation id never counts twice.
  */
 export function batchCountsOfRuns(runs: readonly BatchItemRun[]): BatchWindowRunCounts {
   const latest = new Map<string, BatchItemRun>();
   for (const run of runs) {
-    const known = latest.get(run.traceId);
-    if (!known || run.updatedAt >= known.updatedAt) latest.set(run.traceId, run);
+    const known = latest.get(run.item);
+    if (!known || run.updatedAt >= known.updatedAt) latest.set(run.item, run);
   }
   const counts = { judged: 0, capped: 0, skipped: 0, failed: 0 };
   const verdicts = { passed: 0, withVerdict: 0, scored: 0, scoreSum: 0 };

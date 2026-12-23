@@ -15,6 +15,7 @@ import {
   type FailureReason,
   MATCHED_RESULT_LABEL,
   type OnlineEvaluationFailureReasonQuery,
+  type OnlineEvaluationBatchConversationsQuery,
   type OnlineEvaluationBatchCountsQuery,
   type OnlineEvaluationBatchTracesQuery,
   type OnlineEvaluationLatestResultQuery,
@@ -276,15 +277,16 @@ const scoreBinsSql = (late: string): string => `
   ORDER BY Bin
 `;
 
-/** Goose 00141 and 00147 columns a window's counts read, NULL while the target lacks them. */
+/** Goose 00141, 00144 and 00147 columns a window's counts read, NULL while the target lacks them. */
 const BATCH_LATE_COLUMNS = {
   Reason: "CAST(NULL AS Nullable(String))",
+  ConversationId: "CAST(NULL AS Nullable(String))",
   BatchPeriodEnd: "CAST(NULL AS Nullable(DateTime64(3)))",
 } as const;
 
 /**
- * Each window's runs, one per trace at its latest revision across every evaluation id, so a
- * replay or a resend counts once. A batch run is scheduled on its window's last millisecond, or
+ * Each window's runs, one per item at its latest revision across every evaluation id, so a replay
+ * or a resend counts once. An item is a trace, or a conversation when asked. A batch run is scheduled on its window's last millisecond, or
  * after it by an older release, which bounds the partitions read.
  */
 const batchCountsSql = (late: string): string => `
@@ -308,7 +310,8 @@ const batchCountsSql = (late: string): string => `
     FROM (
       SELECT
         toUnixTimestamp64Milli(BatchPeriodEnd) AS PeriodEndMs,
-        TraceId,
+        if({byConversation:UInt8} = 1 AND ifNull(ConversationId, '') != '',
+          concat('conversation:', ConversationId), concat('trace:', TraceId)) AS Item,
         argMax(tuple(Status, Reason, Passed, Score), UpdatedAt) AS Latest
       FROM (
         SELECT
@@ -322,7 +325,7 @@ const batchCountsSql = (late: string): string => `
       )
       WHERE BatchPeriodEnd IS NOT NULL
         AND toUnixTimestamp64Milli(BatchPeriodEnd) IN {periodEndsMs:Array(Int64)}
-      GROUP BY PeriodEndMs, TraceId
+      GROUP BY PeriodEndMs, Item
     )
   )
   GROUP BY PeriodEndMs
@@ -470,6 +473,20 @@ const batchTracesSql = (late: string): string => `
       AND ScheduledAt >= {earliestRun:DateTime64(3)}
   )
   WHERE toUnixTimestamp64Milli(BatchPeriodEnd) = {periodEndMs:Int64}
+`;
+
+/** The listed conversations with a run in one window, whichever its outcome. */
+const batchConversationsSql = (late: string): string => `
+  SELECT DISTINCT ifNull(ConversationId, '') AS Conversation
+  FROM (
+    SELECT ${late}
+    FROM ${TABLE_NAME} AS ${RUNS}
+    WHERE TenantId = {tenantId:String}
+      AND EvaluatorId = {monitorId:String}
+      AND ScheduledAt >= {earliestRun:DateTime64(3)}
+  )
+  WHERE toUnixTimestamp64Milli(BatchPeriodEnd) = {periodEndMs:Int64}
+    AND Conversation IN {conversationIds:Array(String)}
 `;
 
 type ClickHouseBatchCountsRow = {
@@ -647,6 +664,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
         periodEndsMs: [...input.periodEndsMs],
         earliestRun: clickHouseMomentOf(Math.min(...input.periodEndsMs) - 1),
         capReasons: [...EVALUATION_SPEND_SKIP_REASONS],
+        byConversation: input.byConversation ? 1 : 0,
       },
     });
     const byEnd = new Map(rows.map((row) => [Number(row.PeriodEndMs), row]));
@@ -689,6 +707,34 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
       },
     });
     return rows.map((row) => row.TraceId);
+  }
+
+  async findBatchConversationIds(
+    input: OnlineEvaluationBatchConversationsQuery,
+  ): Promise<string[]> {
+    if (input.conversationIds.length === 0) return [];
+    EventUtils.validateTenantId(
+      { tenantId: input.tenantId },
+      "ClickHouseOnlineEvaluationResultsRepository.findBatchConversationIds",
+    );
+    const { ConversationId, BatchPeriodEnd } = BATCH_LATE_COLUMNS;
+    const rows = await this.read<{ Conversation: string }>({
+      tenantId: input.tenantId,
+      monitorCount: 1,
+      query: batchConversationsSql(
+        await this.lateColumns({
+          tenantId: input.tenantId,
+          columns: { ConversationId, BatchPeriodEnd },
+        }),
+      ),
+      params: {
+        monitorId: input.monitorId,
+        conversationIds: [...input.conversationIds],
+        periodEndMs: input.periodEndMs,
+        earliestRun: clickHouseMomentOf(input.periodEndMs - 1),
+      },
+    });
+    return rows.map((row) => row.Conversation);
   }
 
   async findTopicOutcomeOverlap(

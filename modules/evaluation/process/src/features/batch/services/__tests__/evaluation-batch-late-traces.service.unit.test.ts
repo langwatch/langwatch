@@ -43,13 +43,18 @@ describe("a batch evaluation's late traces", () => {
   /** What the read answers, when not every late trace is in the last window. */
   let arrivals: LateArrival[] | undefined;
   let alreadyJudged: string[];
+  let judgedConversations: string[];
+  /** Traces the evaluation's query does not match. */
+  let leftOut: string[];
   /** Each trace's conversation, and each conversation's latest trace. */
   let conversationsOf: Record<string, string>;
   let latestOf: Record<string, string>;
+  let turnsOf: Record<string, string[]>;
   let asked: LateArrivalsInput[];
   let pages: LangWatchQLTextHydrationInput[];
   let isSpent: boolean;
   let failure: Error | undefined;
+  let sentRows: Record<string, unknown>[];
   let sent: { traceId: string; periodEndMs: number }[];
 
   const analytics = createApiFixture<AnalyticsApi>({
@@ -65,8 +70,14 @@ describe("a batch evaluation's late traces", () => {
     hydrateLangWatchQLTextPage: async (input) => {
       pages.push(input);
       const rows = input.conversationIds
-        ? input.conversationIds.map((id) => ({ TraceId: latestOf[id], ConversationId: id }))
-        : input.traceIds.map((TraceId) => ({ TraceId, question: "a refund please" }));
+        ? input.conversationIds.map((id) => ({
+            TraceId: latestOf[id],
+            ConversationId: id,
+            turns: turnsOf[id],
+          }))
+        : input.traceIds
+            .filter((id) => !leftOut.includes(id))
+            .map((TraceId) => ({ TraceId, question: "a refund please" }));
       return {
         rows: rows.filter(({ TraceId }) => TraceId && input.traceIds.includes(TraceId)),
         isComplete: true,
@@ -86,8 +97,12 @@ describe("a batch evaluation's late traces", () => {
         },
       }),
       results: {
-        findBatchTraceIds: async ({ traceIds }) =>
-          traceIds.filter((id) => alreadyJudged.includes(id)),
+        findBatchTraceIds: async ({ traceIds }) => {
+          const known = new Set(alreadyJudged);
+          return traceIds.filter((id) => known.has(id));
+        },
+        findBatchConversationIds: async ({ conversationIds }) =>
+          conversationIds.filter((id) => judgedConversations.includes(id)),
       },
     });
 
@@ -105,6 +120,7 @@ describe("a batch evaluation's late traces", () => {
       isSpent: async () => isSpent,
       send: async ({ window, row }) => {
         sent.push({ traceId: String(row.TraceId), periodEndMs: window.endMs });
+        sentRows.push(row);
       },
     });
 
@@ -136,8 +152,12 @@ describe("a batch evaluation's late traces", () => {
     late = ["trace-late"];
     arrivals = undefined;
     alreadyJudged = [];
+    judgedConversations = [];
+    leftOut = [];
     conversationsOf = {};
     latestOf = {};
+    turnsOf = {};
+    sentRows = [];
     asked = [];
     pages = [];
     isSpent = false;
@@ -177,6 +197,35 @@ describe("a batch evaluation's late traces", () => {
       await judge();
 
       expect(pages).toEqual([]);
+    });
+  });
+
+  describe("when the run starts again before the results are stored", () => {
+    /** @scenario "A late trace sent twice counts once" */
+    it("counts each late trace once", async () => {
+      await record();
+      late = ["trace-late", "trace-later"];
+
+      await judge();
+      await judge();
+
+      expect(sent).toHaveLength(4);
+      expect(await recorded()).toMatchObject({ matched: 3, sent: 3 });
+    });
+  });
+
+  describe("when more traces were stored than the window has room for", () => {
+    /** @scenario "A late trace is found behind many that are not sent" */
+    it("judges the late trace behind the judged ones and the ones the query leaves out", async () => {
+      await record({ count: 9_998 });
+      alreadyJudged = ["judged-1", "judged-2", "judged-3"];
+      leftOut = ["left-out-1", "left-out-2"];
+      late = [...alreadyJudged, ...leftOut, "trace-late"];
+
+      await judge();
+
+      expect(sent.map(({ traceId }) => traceId)).toEqual(["trace-late"]);
+      expect(await recorded()).toMatchObject({ sent: 9_999 });
     });
   });
 
@@ -250,7 +299,7 @@ describe("a batch evaluation's late traces", () => {
       const first = WINDOW_END - DAY_MS;
       await record({ endMs: first });
       await record();
-      alreadyJudged = Array.from({ length: 9_999 }, (_, index) => `known-${index}`);
+      alreadyJudged = Array.from({ length: 99_999 }, (_, index) => `known-${index}`);
       arrivals = [
         { traceId: "trace-first", windowEndMs: first },
         ...alreadyJudged.map((traceId) => ({ traceId, windowEndMs: WINDOW_END })),
@@ -276,12 +325,30 @@ describe("a batch evaluation's late traces", () => {
       late = ["last-of-a", "middle-of-b"];
       conversationsOf = { "last-of-a": "a", "middle-of-b": "b" };
       latestOf = { a: "last-of-a", b: "last-of-b" };
+      turnsOf = { a: ["hello", "a refund please"], b: ["hi", "thanks"] };
 
       await judge({ byConversation: true });
 
       expect(pages[0]?.conversationIds).toEqual(["a", "b"]);
       expect(sent.map(({ traceId }) => traceId)).toEqual(["last-of-a"]);
+      expect(sentRows).toMatchObject([
+        { ConversationId: "a", turns: ["hello", "a refund please"] },
+      ]);
       expect(await recorded()).toMatchObject({ matched: 2, sent: 2 });
+    });
+
+    /** @scenario "A conversation judged again in its window counts once, at its latest result" */
+    it("judges a conversation of the window again without counting it again", async () => {
+      await record();
+      late = ["last-of-a"];
+      conversationsOf = { "last-of-a": "a" };
+      latestOf = { a: "last-of-a" };
+      judgedConversations = ["a"];
+
+      await judge({ byConversation: true });
+
+      expect(sent.map(({ traceId }) => traceId)).toEqual(["last-of-a"]);
+      expect(await recorded()).toMatchObject({ matched: 1, sent: 1 });
     });
   });
 

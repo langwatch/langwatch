@@ -21,6 +21,7 @@ import {
   type BatchWindow,
   type BatchWindowStatus,
 } from "../../../rules/evaluation-batch.rules.ts";
+import { DRAFT_CONVERSATION_KEY } from "../../../rules/evaluation-draft-test.rules.ts";
 import {
   BatchWindowHaltedError,
   EvaluationBatchPageService,
@@ -32,13 +33,22 @@ const logger = createLogger("langwatch:evaluation:batch-late-traces");
 /** A window read to its end or its limit; any other is running or stopped part way. */
 const READ_STATUSES: readonly BatchWindowStatus[] = ["judged", "capped", "limited"];
 
+/** The most traces one run's read returns, judged ones and ones the query leaves out included. */
+const LATE_ARRIVALS_PER_READ = 100_000;
+
 /** How long a window waits for a run that can judge its late traces: a monthly one's next two. */
 const LATE_RETRY_MS = 70 * 24 * 60 * 60 * 1000;
 
 type EvaluationBatchLateTracesDeps = Readonly<{
-  windows: Pick<EvaluationBatchWindowRepository, "findEndingAfter" | "addItems" | "markLateRead">;
+  windows: Pick<
+    EvaluationBatchWindowRepository,
+    "findEndingAfter" | "addLateItems" | "markLateRead"
+  >;
   traces: Pick<TraceApi, "findLateArrivals">;
-  results: Pick<OnlineEvaluationResultsRepository, "findBatchTraceIds">;
+  results: Pick<
+    OnlineEvaluationResultsRepository,
+    "findBatchTraceIds" | "findBatchConversationIds"
+  >;
   analytics: Pick<
     AnalyticsApi,
     "validateLangWatchQL" | "executeLangWatchQL" | "hydrateLangWatchQLTextPage"
@@ -78,7 +88,7 @@ function windowsOf({
   open: readonly BatchWindowRecord[];
   arrivals: readonly LateArrival[];
 }): { window: BatchWindowRecord; late: string[]; isWhole: boolean }[] {
-  const isFull = arrivals.length >= BATCH_MAX_ITEMS;
+  const isFull = arrivals.length >= LATE_ARRIVALS_PER_READ;
   const cutAt = isFull ? arrivals.at(-1)?.windowEndMs : undefined;
   const isOneWindow = arrivals[0]?.windowEndMs === cutAt;
   if (cutAt !== undefined && isOneWindow) {
@@ -97,6 +107,24 @@ function windowsOf({
         .map(({ traceId }) => traceId),
       isWhole: window.periodEndMs !== cutAt || isOneWindow,
     }));
+}
+
+/** What a row counts as: its conversation in an evaluation over conversations, else its trace. */
+function itemOf({
+  row,
+  conversations,
+  byConversation,
+}: {
+  row: Readonly<Record<string, unknown>>;
+  conversations: ReadonlyMap<string, string>;
+  byConversation: boolean;
+}): string {
+  const traceId = String(row.TraceId);
+  if (!byConversation) return traceId;
+  const conversationId = row[DRAFT_CONVERSATION_KEY];
+  return typeof conversationId === "string"
+    ? conversationId
+    : (conversations.get(traceId) ?? traceId);
 }
 
 /**
@@ -145,7 +173,7 @@ export class EvaluationBatchLateTracesService {
         endMs: window.periodEndMs,
         readAtMs: window.lateReadAtMs ?? window.startedAtMs,
       })),
-      limit: BATCH_MAX_ITEMS,
+      limit: LATE_ARRIVALS_PER_READ,
     });
     const finished: number[] = [];
     try {
@@ -209,7 +237,7 @@ export class EvaluationBatchLateTracesService {
     return "done";
   }
 
-  /** Sends at most `room` of the page's matching rows, adds them to the window and counts them. */
+  /** Sends the page's matching rows until `room` new ones are in the window; returns how many. */
   private async judgePage({
     input,
     window,
@@ -244,19 +272,41 @@ export class EvaluationBatchLateTracesService {
       byConversation,
       timeWindow,
     });
-    let count = 0;
-    try {
-      for (const row of rows.slice(0, room)) {
-        await send({ window: batchWindow, row, conversations });
-        count += 1;
+    const { projectId, monitorId, periodEndMs } = window;
+    const items = rows.map((row) => itemOf({ row, conversations, byConversation }));
+    const judged = byConversation ? await this.judgedConversations({ window, items }) : new Set();
+    let added = 0;
+    for (let from = 0; from < rows.length && added < room;) {
+      const next = rows.slice(from, from + room - added);
+      const sent: string[] = [];
+      try {
+        for (const [index, row] of next.entries()) {
+          await send({ window: batchWindow, row, conversations });
+          sent.push(items[from + index]!);
+        }
+      } finally {
+        added += await this.deps.windows.addLateItems({
+          projectId,
+          monitorId,
+          periodEndMs,
+          items: sent.filter((item) => !judged.has(item)),
+        });
       }
-    } finally {
-      if (count > 0) {
-        const { projectId, monitorId, periodEndMs } = window;
-        await this.deps.windows.addItems({ projectId, monitorId, periodEndMs, count });
-      }
+      from += next.length;
     }
-    return count;
+    return added;
+  }
+
+  /** The conversations the window has a result of, which a new one replaces: read before a send. */
+  private async judgedConversations({
+    window: { projectId, monitorId, periodEndMs },
+    items,
+  }: {
+    window: BatchWindowRecord;
+    items: readonly string[];
+  }): Promise<Set<string>> {
+    const query = { tenantId: projectId, monitorId, periodEndMs, conversationIds: items };
+    return new Set(await this.deps.results.findBatchConversationIds(query));
   }
 
   /**

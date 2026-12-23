@@ -170,7 +170,8 @@ export class PrismaEvaluationBatchWindowRepository
       UPDATE "OnlineEvaluationBatchWindow"
       SET "status" = 'running', "periodStart" = ${new Date(periodStartMs)},
         "startedAt" = ${new Date(nowMs)}, "finishedAt" = NULL, "error" = NULL,
-        "matched" = 0, "sent" = 0, "reportedAt" = NULL, "lateReadAt" = ${new Date(nowMs)}
+        "matched" = 0, "sent" = 0, "reportedAt" = NULL, "lateReadAt" = ${new Date(nowMs)},
+        "lateItems" = '{}'
       WHERE "projectId" = ${key.projectId}
         AND "monitorId" = ${key.monitorId}
         AND "periodEnd" = ${new Date(key.periodEndMs)}
@@ -258,6 +259,7 @@ export class PrismaEvaluationBatchWindowRepository
     const rows = await this.prisma.onlineEvaluationBatchWindow.findMany({
       where: { projectId, monitorId, periodEnd: { gt: new Date(afterMs) } },
       orderBy: { periodEnd: "desc" },
+      omit: { lateItems: true },
       take: BATCH_WINDOWS_ENDING_LIMIT,
     });
     return rows.map(recordOf).toReversed();
@@ -281,11 +283,36 @@ export class PrismaEvaluationBatchWindowRepository
     });
   }
 
-  async addItems({ count, ...key }: BatchWindowKey & { count: number }): Promise<void> {
-    await this.prisma.onlineEvaluationBatchWindow.updateMany({
-      where: whereOf(key),
-      data: { matched: { increment: count }, sent: { increment: count } },
-    });
+  async addLateItems({
+    items,
+    ...key
+  }: BatchWindowKey & { items: readonly string[] }): Promise<number> {
+    if (items.length === 0) return 0;
+    const [added] = await this.database.$queryRaw<{ count: number }[]>`
+      WITH held AS (
+        SELECT "id", coalesce("lateItems", '{}') AS "items"
+        FROM "OnlineEvaluationBatchWindow"
+        WHERE "projectId" = ${key.projectId}
+          AND "monitorId" = ${key.monitorId}
+          AND "periodEnd" = ${new Date(key.periodEndMs)}
+        FOR UPDATE
+      ), fresh AS (
+        SELECT held."id", held."items" || new."items" AS "items", cardinality(new."items") AS "count"
+        FROM held, LATERAL (
+          SELECT ARRAY(
+            SELECT DISTINCT item FROM unnest(${[...items]}::text[]) AS item
+            WHERE NOT item = ANY(held."items")
+          ) AS "items"
+        ) AS new
+      )
+      UPDATE "OnlineEvaluationBatchWindow" AS recorded
+      SET "matched" = recorded."matched" + fresh."count", "sent" = recorded."sent" + fresh."count",
+        "lateItems" = fresh."items"
+      FROM fresh
+      WHERE recorded."projectId" = ${key.projectId} AND recorded."id" = fresh."id"
+      RETURNING fresh."count" AS "count"
+    `;
+    return added?.count ?? 0;
   }
 
   async findRecent({
@@ -300,6 +327,7 @@ export class PrismaEvaluationBatchWindowRepository
     const rows = await this.prisma.onlineEvaluationBatchWindow.findMany({
       where: { projectId, monitorId },
       orderBy: { periodEnd: "desc" },
+      omit: { lateItems: true },
       take: limit,
     });
     return rows.map(recordOf);

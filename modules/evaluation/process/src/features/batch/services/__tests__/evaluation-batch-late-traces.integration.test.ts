@@ -150,6 +150,7 @@ describe.skipIf(!clickHouseUrl)("a trace that arrives after its batch window ran
           ),
       }),
       results: {
+        findBatchConversationIds: async () => [],
         findBatchTraceIds: async ({ periodEndMs, traceIds }) =>
           sent
             .filter((item) => item.batch?.periodEndMs === periodEndMs)

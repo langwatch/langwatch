@@ -15,6 +15,7 @@ function keyOf({ projectId, monitorId, periodEndMs }: BatchWindowKey): string {
 export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWindowRepository {
   readonly #rows = new Map<string, BatchWindowRecord>();
   readonly #reported = new Set<string>();
+  readonly #lateItems = new Map<string, ReadonlySet<string>>();
 
   static create(): MemoryEvaluationBatchWindowRepository {
     return new MemoryEvaluationBatchWindowRepository();
@@ -96,6 +97,7 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
     const row = this.#rows.get(keyOf(key));
     if (row?.status !== "failed" || row.error !== error) return false;
     this.#reported.delete(keyOf(key));
+    this.#lateItems.delete(keyOf(key));
     this.#rows.set(keyOf(key), {
       ...row,
       periodStartMs,
@@ -186,14 +188,22 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
     }
   }
 
-  async addItems({ count, ...key }: BatchWindowKey & { count: number }): Promise<void> {
+  async addLateItems({
+    items,
+    ...key
+  }: BatchWindowKey & { items: readonly string[] }): Promise<number> {
     const row = this.#rows.get(keyOf(key));
-    if (!row) return;
+    if (!row) return 0;
+    const held = this.#lateItems.get(keyOf(key)) ?? new Set<string>();
+    const all = new Set([...held, ...items]);
+    const count = all.size - held.size;
+    this.#lateItems.set(keyOf(key), all);
     this.#rows.set(keyOf(key), {
       ...row,
       matched: row.matched + count,
       sent: row.sent + count,
     });
+    return count;
   }
 
   async findRecent({

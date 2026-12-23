@@ -4,7 +4,7 @@ import {
   type OnlineEvaluationBatches,
   type OnlineEvaluationBatchesInput,
 } from "@langwatch/evaluation-contract";
-import type { MonitorApi } from "@langwatch/monitor-contract";
+import { type MonitorApi, readsConversationsView } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
@@ -83,11 +83,17 @@ export class EvaluationBatchResultsService {
     if (!(await this.deps.editorFlag.isOnStrictly(projectId))) {
       throw new OnlineEvaluationsEditorNotEnabledError();
     }
-    await this.deps.monitors.getById({ projectId, id: monitorId });
+    const monitor = await this.deps.monitors.getById({ projectId, id: monitorId });
+    const byConversation = !!monitor.query && readsConversationsView(monitor.query);
     const windows = await this.deps.windows.findRecent({ projectId, monitorId, limit });
     const periodEndsMs = windows.map((window) => window.periodEndMs);
     const [counts, tallies] = await Promise.all([
-      this.deps.results.findBatchCounts({ tenantId: projectId, monitorId, periodEndsMs }),
+      this.deps.results.findBatchCounts({
+        tenantId: projectId,
+        monitorId,
+        periodEndsMs,
+        byConversation,
+      }),
       this.deps.tallies.findTallies({ projectId, monitorId, periodEndsMs }),
     ]);
     const nowMs = this.deps.now ? this.deps.now() : nowInstant().epochMilliseconds;

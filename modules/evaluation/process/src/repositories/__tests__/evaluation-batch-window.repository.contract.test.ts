@@ -227,9 +227,20 @@ function contractCases(backend: Backend): void {
     const before = await ending();
     expect(before.map((window) => window.periodEndMs)).toEqual([END - HOUR_MS, END]);
 
-    await backend.repository().addItems({ ...keyOf(END, monitor), count: 2 });
+    await backend.repository().markReported({ ...keyOf(END, monitor), nowMs: END + HOUR_MS });
+    const add = (items: string[]) =>
+      backend.repository().addLateItems({ ...keyOf(END, monitor), items });
+
+    expect(await add(["trace-1", "trace-2"])).toBe(2);
 
     expect(await ending()).toEqual([before[0], { ...before[1], matched: 7, sent: 5 }]);
+    expect(
+      await backend.repository().findUnreported({ monitorIds: [monitor], finishedSinceMs: 0 }),
+    ).toEqual([]);
+
+    expect(await add(["trace-2", "trace-3", "trace-3"])).toBe(1);
+    expect(await add([])).toBe(0);
+    expect((await ending())[1]).toMatchObject({ matched: 8, sent: 6 });
   });
 }
 

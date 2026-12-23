@@ -203,7 +203,7 @@ Feature: Online evaluations judge traces that arrive late
       Then a trace of the window stored after the read is found, once
       And a trace stored before the read is not
       And a trace that arrived more than three days after it started is not
-      And a trace that arrived in time whose summary was rebuilt after the read is not
+      And a trace that arrived over a day before the read, its summary rebuilt after it, is not
 
     @integration
     Scenario: A late trace of a summary without its first arrival is found by its first write
@@ -226,6 +226,26 @@ Feature: Online evaluations judge traces that arrive late
       And its earlier status, times and settled mark stay as they were
 
     @unit
+    Scenario: A late trace sent twice counts once
+      Given a late trace that was sent to the judge and has no result yet
+      When the run starts again and sends it again
+      Then the window's matched and sent grow by it once
+
+    @unit
+    Scenario: A late trace is found behind many that are not sent
+      Given a window with room for 2 more items
+      And 5 traces stored since its last read that it judged already or its query leaves out
+      When a late trace of that window is looked for with them
+      Then the late trace is judged
+
+    @integration
+    Scenario: A conversation judged again in its window counts once, at its latest result
+      Given a batch evaluation over conversations that judged a conversation in its window
+      When a late trace makes the conversation judged again in that window
+      Then the window's matched and sent stay as they were
+      And its counts read only the conversation's latest result
+
+    @unit
     Scenario: Late traces kept out are judged by the next run that can
       Given late traces that a spent cap, a failed read or a full read kept from the judge
       When a later run of the evaluation is due and can judge them
@@ -244,7 +264,8 @@ Feature: Online evaluations judge traces that arrive late
       Given three windows of an evaluation, the latest capped with 3 of 5 sent
       When the windows ending after a time are listed, and 2 items are added to the latest
       Then the windows after that time come back oldest first
-      And the latest reads 7 matched and 5 sent, everything else as it was
+      And the latest reads 7 matched and 5 sent, everything else as it was, its settled mark too
+      And adding one of them again with a new one adds only the new one
       And its late traces are read from its claim until a run marks how far it got
 
     @unit

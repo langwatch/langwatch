@@ -1200,7 +1200,8 @@ export const prismaModelFieldCatalogue = {
     "startedAt",
     "finishedAt",
     "reportedAt",
-    "lateReadAt"
+    "lateReadAt",
+    "lateItems"
   ],
   "Cost": [
     "id",

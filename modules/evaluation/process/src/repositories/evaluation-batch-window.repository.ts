@@ -89,8 +89,11 @@ export interface EvaluationBatchWindowRepository {
     periodEndsMs: readonly number[];
     readAtMs: number;
   }): Promise<void>;
-  /** Adds items judged after the window finished to what it matched and sent. */
-  addItems(input: BatchWindowKey & { count: number }): Promise<void>;
+  /**
+   * Adds late items, each a trace or a conversation, to what the window matched and sent. An item
+   * already added counts once. Returns how many were new.
+   */
+  addLateItems(input: BatchWindowKey & { items: readonly string[] }): Promise<number>;
   /** The evaluation's windows, newest first. */
   findRecent(input: {
     projectId: string;

@@ -37,12 +37,14 @@ const OTHER_MONITOR = `batch-other-${suffix}`;
 const FIRST_END = Date.parse("2027-02-01T00:00:00.000Z");
 const SECOND_END = Date.parse("2027-02-02T00:00:00.000Z");
 const THIRD_END = Date.parse("2027-02-04T00:00:00.000Z");
+const FOURTH_END = Date.parse("2027-02-05T00:00:00.000Z");
 const EMPTY_END = Date.parse("2027-02-03T00:00:00.000Z");
 
 type Seed = {
   tenant?: string;
   evaluatorId?: string;
   traceId: string;
+  conversationId?: string;
   periodEndMs: number;
   status: "processed" | "skipped" | "error";
   reason?: string | null;
@@ -63,6 +65,7 @@ function row(seed: Seed) {
     EvaluatorId: seed.evaluatorId ?? MONITOR,
     EvaluatorType: "langevals/test",
     TraceId: seed.traceId,
+    ConversationId: seed.conversationId ?? null,
     Status: seed.status,
     IsGuardrail: 0,
     ScheduledAt: at,
@@ -194,6 +197,38 @@ describe.skipIf(!clickHouseUrl)("batch window counts on ClickHouse", () => {
     });
 
     expect(counts).toEqual([null]);
+  });
+
+  /** @scenario "A conversation judged again in its window counts once, at its latest result" */
+  it("counts a conversation once at its latest result, and names the ones it judged", async () => {
+    const run = { periodEndMs: FOURTH_END, status: "processed", conversationId: "a" } as const;
+    await clickHouse.insert({
+      table: "evaluation_runs",
+      values: [
+        row({ ...run, traceId: "turn-1", passed: false, score: 0.1 }),
+        row({ ...run, traceId: "turn-2", passed: true, score: 0.9, afterMs: HOUR_MS }),
+      ],
+      format: "JSONEachRow",
+    });
+    const window = { tenantId, monitorId: MONITOR };
+    const countsOf = async (byConversation: boolean) =>
+      (
+        await repositoryOver().findBatchCounts({
+          ...window,
+          periodEndsMs: [FOURTH_END],
+          byConversation,
+        })
+      )[0];
+
+    expect(await countsOf(true)).toMatchObject({ judged: 1, passed: 1, scoreSum: 0.9 });
+    expect(await countsOf(false)).toMatchObject({ judged: 2, passed: 1, scoreSum: 1 });
+    expect(
+      await repositoryOver().findBatchConversationIds({
+        ...window,
+        periodEndMs: FOURTH_END,
+        conversationIds: ["a", "b"],
+      }),
+    ).toEqual(["a"]);
   });
 
   /** @scenario "The traces a window already has results for are read from evaluation_runs" */
