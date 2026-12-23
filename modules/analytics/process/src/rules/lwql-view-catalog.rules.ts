@@ -2845,6 +2845,8 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
     table: "coding_agent_session_events",
     alias: "declared",
     kind: "LEFT",
+    // One relation row per declaration, each session's intervals `[TimeUnixMs, Until)` disjoint.
+    matchesAtMostOneRow: true,
     select: attributeDeclarationsSql,
     on:
       `declared.\`TenantId\` = ${LWQL_SOURCE_ALIAS}.\`TenantId\` AND ` +

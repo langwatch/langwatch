@@ -1,9 +1,12 @@
+import type { AuthzAccessBinding, AuthzApi } from "@langwatch/authz-contract";
 import type { MailSender } from "@langwatch/mail";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
+import type { UserApi } from "@langwatch/user-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import { userProfile } from "../../__tests__/fixtures/user-profile.fixture.ts";
 import { AutomationRunawayMetricsNullService } from "../../__tests__/support/automation-runaway-metrics-null.service.ts";
 import { AutomationRunawayService } from "../../features/runaway/services/automation-runaway.service.ts";
 import { MemoryAutomationContainmentClaimRepository } from "../../repositories/memory/memory.automation-containment-claim.repository.ts";
@@ -14,14 +17,39 @@ class NoopMailer implements MailSender {
   }
 }
 
-/** Olive and Carl are organization members, each ADMIN of the team of their own workspace only. */
-const PERSONAL_TEAM_ADMINS = ["olive", "carl"].flatMap((id) => {
-  const user = { id, email: `${id}@example.com` };
-  return [
-    { role: "MEMBER", scopeType: "ORGANIZATION", scopeId: "org-1", user },
-    { role: "ADMIN", scopeType: "TEAM", scopeId: `team-of-${id}`, user },
-  ];
-});
+const administrators = [
+  userProfile({ id: "ada", email: "ada@example.com" }),
+  userProfile({ id: "grace", email: "grace@example.com" }),
+  userProfile({ id: "gone", email: "gone@example.com", deactivatedAt: new Date(1) }),
+  userProfile({ id: "mailless", email: null }),
+];
+
+/** Every profile on record; Carl is a colleague with a personal project of his own. */
+const people = [
+  ...administrators,
+  userProfile({ id: "olive", email: "olive@example.com" }),
+  userProfile({ id: "carl", email: "carl@example.com" }),
+];
+
+const profilesOf: UserApi["getProfiles"] = async ({ userIds }) =>
+  people.filter(({ id }) => userIds.includes(id));
+
+const olivesBinding: AuthzAccessBinding = {
+  id: "binding-olive",
+  organizationId: "org-1",
+  userId: "olive",
+  groupId: null,
+  apiKeyId: null,
+  role: "MEMBER",
+  customRoleId: null,
+  scopeType: "ORGANIZATION",
+  scopeId: "org-1",
+  createdAt: new Date(0),
+  user: null,
+  group: null,
+  apiKey: null,
+  customRole: null,
+};
 
 function adapter(
   filterSuppressed: (input: {
@@ -29,7 +57,13 @@ function adapter(
     triggerId: string;
     emails: string[];
   }) => Promise<string[]>,
-  { personalOf = null }: { personalOf?: { ownerUserId: string | null } | null } = {},
+  {
+    getProfiles = profilesOf,
+    personalOf = null,
+  }: {
+    getProfiles?: UserApi["getProfiles"];
+    personalOf?: { ownerUserId: string | null } | null;
+  } = {},
 ) {
   return AutomationRunawayService.create({
     claims: MemoryAutomationContainmentClaimRepository.create(),
@@ -39,16 +73,12 @@ function adapter(
         findById: vi.fn().mockResolvedValue({ id: "project-1", name: "Project", slug: "project" }),
         findPersonalWorkspaceOwner: async () => personalOf,
       },
-      authorization: {
-        listOrganizationBindings: vi
-          .fn()
-          .mockResolvedValue([
-            { role: "ADMIN", user: { id: "ada", email: "ada@example.com" } },
-            { role: "ADMIN", user: { id: "grace", email: "grace@example.com" } },
-            { role: "MEMBER", user: { id: "member", email: "member@example.com" } },
-            ...(personalOf ? PERSONAL_TEAM_ADMINS : []),
-          ]),
-      },
+      // Each fixture throws on any other call, so a whole-organization read fails the test.
+      authorization: createApiFixture<AuthzApi>({
+        findActiveOrganizationAdministrators: async () => ["ada", "grace", "gone", "mailless"],
+        listUserBindings: async ({ userId }) => (userId === "olive" ? [olivesBinding] : []),
+      }),
+      users: createApiFixture<UserApi>({ getProfiles }),
     },
     suppression: { filterSuppressed },
     mailer: new NoopMailer(),
@@ -59,6 +89,21 @@ function adapter(
 }
 
 describe("given the project's automation limit-email recipients", () => {
+  describe("when the limit email is addressed", () => {
+    /** @scenario "Addressing a limit email reads only the organization's administrators" */
+    it("looks up the administrators alone and mails those who can sign in", async () => {
+      const getProfiles = vi.fn(profilesOf);
+      const recipients = await adapter(async ({ emails }) => emails, {
+        getProfiles,
+      }).notificationRecipients({ projectId: "project-1", triggerId: "trigger-1" });
+
+      expect(recipients).toEqual(["ada@example.com", "grace@example.com"]);
+      expect(getProfiles).toHaveBeenCalledExactlyOnceWith({
+        userIds: ["ada", "grace", "gone", "mailless"],
+      });
+    });
+  });
+
   describe("when an org admin has unsubscribed from this project's automations", () => {
     /** @scenario "An unsubscribed admin is not mailed about a limit" */
     it("is not among the recipients", async () => {
@@ -101,6 +146,11 @@ describe("given the project's automation limit-email recipients", () => {
     it("mails nobody where no owner is on record", async () => {
       await expect(addressed(null)).resolves.toEqual([]);
     });
+
+    /** @scenario "The limit email of a personal project goes to its owner alone" */
+    it("mails nobody once the owner holds nothing in the organization", async () => {
+      await expect(addressed("carl")).resolves.toEqual([]);
+    });
   });
 });
 
@@ -131,7 +181,8 @@ describe("given a worker holding an automation containment claim", () => {
           claims: MemoryAutomationContainmentClaimRepository.create(),
           directories: {
             projects: createApiFixture<ProjectApi>(),
-            authorization: { listOrganizationBindings: vi.fn() },
+            authorization: createApiFixture<AuthzApi>(),
+            users: createApiFixture<UserApi>(),
           },
           suppression: { filterSuppressed: vi.fn() },
           mailer: new NoopMailer(),
@@ -166,7 +217,8 @@ describe("given a project whose traces the runaway check counts", () => {
         claims: MemoryAutomationContainmentClaimRepository.create(),
         directories: {
           projects: createApiFixture<ProjectApi>(),
-          authorization: { listOrganizationBindings: vi.fn() },
+          authorization: createApiFixture<AuthzApi>(),
+          users: createApiFixture<UserApi>(),
         },
         suppression: { filterSuppressed: vi.fn() },
         mailer: new NoopMailer(),

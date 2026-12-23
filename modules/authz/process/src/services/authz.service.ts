@@ -155,11 +155,15 @@ export class AuthzService {
       policies: options.policies,
     });
 
+    const listings = AuthzListingService.create({ listing: options.listing });
+
     return new AuthzService({
       collector,
+      listings,
       bindingReader: AuthzGrantReaderService.create({
         bindings: options.bindings,
         listing: options.listing,
+        organizationBindings: listings,
       }),
       snapshots: AuthzGrantSnapshotService.create(collector, options),
       scopeLineage,
@@ -188,12 +192,14 @@ export class AuthzService {
 
   private constructor({
     collector,
+    listings,
     bindingReader,
     snapshots,
     scopeLineage,
     options,
   }: {
     collector: AuthzCollectorService;
+    listings: AuthzListingService;
     bindingReader: AuthzGrantReaderService;
     snapshots: AuthzGrantSnapshotService;
     scopeLineage: AuthzScopeLineageService;
@@ -201,7 +207,7 @@ export class AuthzService {
   }) {
     this.collector = collector;
     this.bindingReader = bindingReader;
-    this.listings = AuthzListingService.create({ listing: options.listing });
+    this.listings = listings;
     this.scopeLineage = scopeLineage;
     this.options = options;
     const { epoch } = options;

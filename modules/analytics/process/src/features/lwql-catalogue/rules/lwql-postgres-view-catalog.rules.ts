@@ -1030,6 +1030,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       MessageId: "inherit",
       Role: "inherit",
       Parts: { content: "output" },
+      UserId: "omit", // message authors are not offered to LangWatchQL yet
       SourceEventId: "inherit",
       OccurredAt: "inherit",
       AcceptedAt: "inherit",

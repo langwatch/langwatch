@@ -950,6 +950,10 @@ const presentations = {
     describe: () =>
       "Each person reads only their own insights. Use an API key you created for yourself.",
   },
+  insight_team_turn_unavailable: {
+    title: "The team's Langy can't answer this card yet",
+    describe: () => "Nothing was sent. Mark it done or postpone it, or ask Langy in your own chat.",
+  },
   insights_not_enabled: {
     title: "Insights aren't switched on here",
     describe: () => "This project doesn't have Insights enabled yet.",

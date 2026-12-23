@@ -23,6 +23,14 @@ Feature: The model catalogue keeps the prices traces depend on
       When the sync works out which previous models to keep
       Then the overlay entry is the one that stays
 
+  Rule: A price OpenRouter rounds up is corrected from the overlay
+
+    @unit
+    Scenario: A small OpenAI model's cache reads cost what OpenAI lists
+      Given calls to GPT-5 Nano, GPT-5 Mini and GPT-4.1 Nano that read tokens from the cache
+      When their cost is looked up in the catalogue
+      Then each cache read is priced at the rate on OpenAI's own model page
+
   Rule: A model only verified organisations can call is priced from the overlay
 
     @unit

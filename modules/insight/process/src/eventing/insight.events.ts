@@ -7,6 +7,7 @@ import { EventSchema } from "@langwatch/eventing";
 import {
   INSIGHT_EVENT_TYPES,
   INSIGHT_EVENT_VERSIONS,
+  insightActedEventDataSchema,
   insightFiledEventDataSchema,
   insightPostponedEventDataSchema,
   insightReaderEventDataSchema,
@@ -62,11 +63,20 @@ const InsightPostponedEventSchema = z.object({
 });
 type InsightPostponedEvent = z.infer<typeof InsightPostponedEventSchema>;
 
+export const InsightActedEventSchema = z.object({
+  ...EventSchema.shape,
+  type: z.literal(INSIGHT_EVENT_TYPES.ACTED),
+  version: z.literal(INSIGHT_EVENT_VERSIONS.ACTED),
+  data: insightActedEventDataSchema,
+});
+export type InsightActedEvent = z.infer<typeof InsightActedEventSchema>;
+
 type InsightReaderEvent =
   | InsightSeenEvent
   | InsightArchivedEvent
   | InsightKeptEvent
-  | InsightPostponedEvent;
+  | InsightPostponedEvent
+  | InsightActedEvent;
 
 export type InsightProcessingEvent = InsightFiledEvent | InsightRenewedEvent | InsightReaderEvent;
 
@@ -77,4 +87,5 @@ export const INSIGHT_EVENT_SCHEMAS = [
   InsightArchivedEventSchema,
   InsightKeptEventSchema,
   InsightPostponedEventSchema,
+  InsightActedEventSchema,
 ] as const;

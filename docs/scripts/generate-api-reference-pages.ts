@@ -191,6 +191,7 @@ const SKIP_PATHS: Record<string, string> = {
   "/api/v1/langy/conversations/{conversationId}/messages": UNDOCUMENTED_LANGY_CONVERSATIONS,
   "/api/v1/insights": UNDOCUMENTED_INSIGHTS,
   "/api/v1/insights/{insightId}": UNDOCUMENTED_INSIGHTS,
+  "/api/v1/insights/{insightId}/reactions": UNDOCUMENTED_INSIGHTS,
   "/api/v1/stored-objects/{storedObjectId}": UNDOCUMENTED_STORED_OBJECTS,
   "/api/v1/stored-objects/uploads": UNDOCUMENTED_STORED_OBJECTS,
   "/api/v1/stored-objects/uploads/{storedObjectId}/confirmation": UNDOCUMENTED_STORED_OBJECTS,

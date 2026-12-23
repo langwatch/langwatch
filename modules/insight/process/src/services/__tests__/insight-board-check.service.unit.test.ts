@@ -56,8 +56,10 @@ const storedAs = (filed: Filed, overrides: Partial<InsightEntry> = {}): InsightE
   lwql: null,
   replay: null,
   source: null,
+  turnSource: filed.turnSource,
   board: filed.board,
   filedVia: "run",
+  audience: filed.audience,
   ownerUserId: filed.ownerUserId,
   filedByUserId: null,
   findingKey: filed.findingKey,
@@ -185,8 +187,10 @@ describe("given a widget whose query is broken", () => {
         draft: null,
         actions: [],
         filedVia: "run",
+        audience: "person",
         ownerUserId: "user-1",
         filedByUserId: null,
+        turnSource: null,
       }),
     ]);
   });
