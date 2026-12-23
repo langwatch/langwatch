@@ -6,6 +6,10 @@
  */
 import type { ClickHouseClient } from "@clickhouse/client";
 import { ClickHouseQueryClient, type QueryDriver, TenantGuard } from "@langwatch/clickhouse-client";
+import {
+  EVALUATION_BUDGET_SKIP_REASON,
+  EVALUATION_DAILY_CAP_SKIP_REASON,
+} from "@langwatch/evaluation-contract";
 import { generate } from "@langwatch/ksuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -13,7 +17,6 @@ import {
   deleteSeededTenantRows,
   startMigratedClickHouse,
 } from "../../../__tests__/support/monitor-performance.fixtures.ts";
-import { DAILY_CAP_SKIP } from "../../../rules/evaluation-daily-cap.rules.ts";
 import { ClickHouseEvaluationSession } from "../clickhouse.evaluation-session.store.ts";
 import { ClickHouseOnlineEvaluationResultsRepository } from "../online-evaluation-results.repository.ts";
 
@@ -75,7 +78,8 @@ const SEEDS: Seed[] = [
   { traceId: "no-version", status: "processed", version: null },
   // None of these is a good result of the evaluation in the project.
   { traceId: "errored", status: "error" },
-  { traceId: "capped", status: "skipped", reason: DAILY_CAP_SKIP.reason },
+  { traceId: "capped", status: "skipped", reason: EVALUATION_DAILY_CAP_SKIP_REASON },
+  { traceId: "over-budget", status: "skipped", reason: EVALUATION_BUDGET_SKIP_REASON },
   { traceId: "tried-in-editor", status: "processed", origin: "evaluate" },
   { traceId: "other-evaluation", status: "processed", evaluatorId: `other-${suffix}` },
   { traceId: "other-project", status: "processed", tenant: otherTenantId },

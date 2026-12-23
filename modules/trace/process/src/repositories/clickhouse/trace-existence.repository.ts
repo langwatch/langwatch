@@ -398,7 +398,7 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
         limitMs: LATE_TRACE_LIMIT_MS,
       },
       format: "JSONEachRow",
-      clickhouse_settings: { max_execution_time: LATE_TRACE_COUNT_MAX_SECONDS },
+      clickhouse_settings: { max_execution_time: String(LATE_TRACE_COUNT_MAX_SECONDS) },
     });
     const totals = new Map(
       lateTraceRowsSchema.parse(await result.json()).map((row) => [row.SinceMs, row.Total]),

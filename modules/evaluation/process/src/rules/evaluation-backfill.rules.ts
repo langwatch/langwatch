@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 
 import {
+  EVALUATION_SPEND_SKIP_REASONS,
   type EvaluationResultColumns,
   type ExecuteEvaluationCommandData,
   ONLINE_EVALUATION_BACKFILL_MAX_CHECKED,
@@ -28,7 +29,6 @@ import type {
   BackfillCursor,
   BackfillRecord,
 } from "../repositories/evaluation-backfill.repository.ts";
-import { DAILY_CAP_SKIP } from "./evaluation-daily-cap.rules.ts";
 import { runsOnMicrobatch } from "./evaluation-microbatch.rules.ts";
 import { arrivingTracePlan } from "./evaluation-query-match.rules.ts";
 import { isEvaluationSampled } from "./evaluation-sampling.rules.ts";
@@ -77,7 +77,7 @@ export const BACKFILL_CHANGED_SKIP =
 
 /** Skips by what stopped the evaluation, not by its evaluator: the trace was never judged. */
 export const UNJUDGED_SKIP_REASONS: readonly string[] = [
-  DAILY_CAP_SKIP.reason,
+  ...EVALUATION_SPEND_SKIP_REASONS,
   BACKFILL_ENDED_SKIP.reason,
 ];
 
