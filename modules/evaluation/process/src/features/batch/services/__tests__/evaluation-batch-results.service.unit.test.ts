@@ -8,7 +8,6 @@ import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/
 import { MemoryEvaluationRunRepository } from "../../../../repositories/memory/memory.evaluation-run.repository.ts";
 import { MemoryOnlineEvaluationResultsRepository } from "../../../../repositories/memory/memory.online-evaluation-results.repository.ts";
 import { BATCH_STALE_REASON } from "../../../../rules/evaluation-batch.rules.ts";
-import { DAILY_CAP_SKIP } from "../../../../rules/evaluation-daily-cap.rules.ts";
 import { EvaluationBatchResultsService } from "../evaluation-batch-results.service.ts";
 
 const PROJECT = "project-batch";
@@ -101,7 +100,7 @@ describe("a batch evaluation's windows", () => {
       evaluationId: "eval-2",
       traceId: "trace-2",
       status: "skipped",
-      reason: DAILY_CAP_SKIP.reason,
+      reason: "daily_cap_reached",
     });
     await settle({ evaluationId: "eval-3", traceId: "trace-3", status: "error" });
     await settle({ evaluationId: "eval-4", traceId: "trace-4", status: "skipped" });

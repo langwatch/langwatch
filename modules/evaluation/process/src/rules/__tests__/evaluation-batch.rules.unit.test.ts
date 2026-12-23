@@ -9,7 +9,6 @@ import {
   batchWindowStatusOf,
   dueBatchWindows,
 } from "../evaluation-batch.rules.ts";
-import { DAILY_CAP_SKIP } from "../evaluation-daily-cap.rules.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DAILY_UTC = { cron: "0 0 * * *", timezone: "UTC" };
@@ -83,7 +82,7 @@ describe("batch windows", () => {
 
   it("reads a run's outcome off its status and its reason code, never its text", () => {
     expect(batchItemOutcomeOf({ status: "processed", reason: null })).toBe("judged");
-    expect(batchItemOutcomeOf({ status: "skipped", reason: DAILY_CAP_SKIP.reason })).toBe("capped");
+    expect(batchItemOutcomeOf({ status: "skipped", reason: "daily_cap_reached" })).toBe("capped");
     expect(batchItemOutcomeOf({ status: "skipped", reason: null })).toBe("skipped");
     expect(batchItemOutcomeOf({ status: "error", reason: null })).toBe("failed");
     expect(batchItemOutcomeOf({ status: "scheduled", reason: null })).toBe("pending");
@@ -108,7 +107,7 @@ describe("a batch window's counts", () => {
     const counts = batchCountsOfRuns([
       run("trace-1", "error", 1),
       run("trace-1", "processed", 2),
-      run("trace-2", "skipped", 1, DAILY_CAP_SKIP.reason),
+      run("trace-2", "skipped", 1, "daily_cap_reached"),
       run("trace-3", "skipped", 1),
     ]);
 

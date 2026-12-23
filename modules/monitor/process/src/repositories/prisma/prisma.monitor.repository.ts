@@ -490,6 +490,21 @@ export class PrismaMonitorRepository
     return count === 1;
   }
 
+  async clearCapped(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    until: Instant;
+  }): Promise<boolean> {
+    const { id, projectId } = input;
+    const revision = toDate(input.revision);
+    const { count } = await this.prisma.monitor.updateMany({
+      where: { id, projectId, updatedAt: revision, cappedUntil: toDate(input.until) },
+      data: { cappedUntil: null, updatedAt: revision },
+    });
+    return count === 1;
+  }
+
   async update(
     input: MonitorUpdateInput & {
       mappings: MonitorMappingState | null;

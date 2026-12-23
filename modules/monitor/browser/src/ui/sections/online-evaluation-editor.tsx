@@ -564,7 +564,12 @@ export function OnlineEvaluationEditor({
             // A deterministic evaluation calls no model, so it has no spend to cap (ADR-247).
             form.judge.engine === "query"
               ? undefined
-              : { value: form.dailyCap, onChange: form.setDailyCap, error: issues.dailyCap }
+              : {
+                  value: form.dailyCap,
+                  onChange: form.setDailyCap,
+                  error: issues.dailyCap,
+                  isWorkflow: origin?.monitor.evaluator?.type === "workflow",
+                }
           }
         />
       </Flex>

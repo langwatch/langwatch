@@ -19,6 +19,7 @@ import {
   type SingleEvaluationResult,
   isNativeEvaluatorType,
 } from "@langwatch/evaluator-contract";
+import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import { HandledError } from "@langwatch/handled-error";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { EvaluatorConfigError, type ModelProviderApi } from "@langwatch/model-provider-contract";
@@ -114,6 +115,7 @@ export interface EvaluationExecutionDeps {
 /** A queued command, and the monitor it runs for when a monitor queued it (ADR-189 section 5). */
 export type EvaluationExecutionCommand = ExecuteEvaluationCommand & {
   monitor?: EvaluationMonitorReference | undefined;
+  onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
 };
 
 /** What the evaluator dispatch is handed, in the engine's own terms. */
@@ -139,6 +141,8 @@ type TraceEvaluationParams = {
   /** The reader's redactions; a monitor or queued run reads with full access. */
   protections?: ReadProtections;
   monitor?: EvaluationMonitorReference | undefined;
+  /** The online evaluation the run is for, which every engine's spend row names (ADR-275). */
+  onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
 };
 
 /** What one trace gives an evaluator before any call, or the reason it gives nothing. */
@@ -185,6 +189,7 @@ type RunEvaluationParams = {
   guardrailDirection?: GuardrailCheckDirection | undefined;
   isGuardrail?: boolean | undefined;
   monitor?: EvaluationMonitorRun | undefined;
+  onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   /** The statement's variables as selected; the LLM judge reads its stable ones here. */
   variables?: Readonly<Record<string, unknown>> | undefined;
 };
@@ -293,6 +298,7 @@ export class EvaluationExecutionService {
       parentCausalityDepth,
       idempotencyKey,
       monitor: monitor === undefined ? undefined : { ...monitor, isThreadLevel },
+      onlineEvaluation: params.onlineEvaluation,
       variables: params.variables,
     });
 
@@ -432,7 +438,8 @@ export class EvaluationExecutionService {
 
     if (builtInType === PII_DETECTION_EVALUATOR) {
       const check = { projectId, data: data.data, settings, idempotencyKey, signal };
-      return this.piiModel.run({ ...check, droppedCategories });
+      const { onlineEvaluation } = params;
+      return this.piiModel.run({ ...check, onlineEvaluation, droppedCategories });
     }
 
     const evaluatorEnv = await this.deps.modelEnvResolver.resolveForEvaluator({
@@ -450,6 +457,7 @@ export class EvaluationExecutionService {
       headers: evaluatorEnv.headers,
       idempotencyKey,
       projectId,
+      onlineEvaluation: params.onlineEvaluation,
       signal,
     });
 

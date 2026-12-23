@@ -15,7 +15,6 @@ import type { EvaluationDependentPresenceService } from "../../dependent/service
 import type { AzureSafetyCredentialsService } from "../../evaluators/services/azure-safety-credentials.service.ts";
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
 import type { EvaluationConfirmedOrganizationService } from "./evaluation-confirmed-organization.service.ts";
-import type { EvaluationDailyCapService } from "./evaluation-daily-cap.service.ts";
 import { EvaluationExecutionOutcomeService } from "./evaluation-execution-outcome.service.ts";
 import {
   EvaluationExecutionPreparationService,
@@ -27,6 +26,7 @@ import type { EvaluationInputsOffload } from "./evaluation-inputs-offload.servic
 import type { EvaluationQueryMatchService } from "./evaluation-query-match.service.ts";
 import type { EvaluationResultColumnsService } from "./evaluation-result-columns.service.ts";
 import type { EvaluationSettingsRecoverySwitchService } from "./evaluation-settings-recovery-switch.service.ts";
+import type { OnlineEvaluationBudgetService } from "./online-evaluation-budget.service.ts";
 
 const logger = createLogger("langwatch:evaluation-processing:execute-evaluation");
 
@@ -50,7 +50,7 @@ export class EvaluationExecutionIntentService {
         retryWindowMs: deps.retryWindowMs,
         ...(deps.monitorErrorRates ? { monitorErrorRates: deps.monitorErrorRates } : {}),
         ...(deps.resultColumns ? { resultColumns: deps.resultColumns } : {}),
-        ...(deps.dailyCap ? { dailyCap: deps.dailyCap } : {}),
+        ...(deps.budgets ? { budgets: deps.budgets } : {}),
       }),
       reportedEvents,
       erasedTraces,
@@ -158,8 +158,8 @@ export interface ExecuteEvaluationCommandDeps {
     EvaluationQueryMatchService,
     "decide" | "samplesByConversation" | "microbatchFlagFor" | "withTraceContent"
   >;
-  /** Holds part of a monitor's daily cap around its judge call (ADR-241). */
-  dailyCap?: Pick<EvaluationDailyCapService, "hold" | "settle" | "release">;
+  /** Asked before a judge call, for the monitor's daily cap and the budgets over it (ADR-275). */
+  budgets?: Pick<OnlineEvaluationBudgetService, "check">;
   /** Whether anything runs after a result, stamped on its reported event (ADR-254). */
   dependents?: Pick<EvaluationDependentPresenceService, "dependentsOf">;
 }

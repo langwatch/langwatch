@@ -190,6 +190,23 @@ describe("EvaluationExecutionService with a judge on Instant Evals", () => {
       });
     });
 
+    /** @scenario "A judge call's spend row names the online evaluation it was made for" */
+    it("names the online evaluation on the judge's call", async () => {
+      const onlineEvaluation = { id: "monitor-1", name: "Tone of voice" };
+      const { service, calls } = buildService();
+
+      await service.executeForTrace({
+        projectId: PROJECT_ID,
+        traceId: "trace-1",
+        evaluatorType: "langevals/llm_boolean",
+        settings: BOOLEAN_SETTINGS,
+        mappings: null,
+        onlineEvaluation,
+      });
+
+      expect(calls).toEqual([expect.objectContaining({ onlineEvaluation })]);
+    });
+
     it("asks one boolean question over the trace's labelled text", async () => {
       const { service, calls } = buildService();
 
