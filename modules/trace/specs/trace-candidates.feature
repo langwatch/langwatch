@@ -1,0 +1,31 @@
+Feature: The stored traces of a project are listed page by page for a background job
+  A job over stored traces, such as an online evaluation's backfill (ADR-277), needs the ids and
+  times of a project's traces over a range without reading the project's history. The listing reads
+  trace_analytics, which is ordered by project, time and trace, newest first, and goes on after the
+  last trace of the page before. It lists the traces the evaluation trigger would judge: with an
+  origin, not made by an evaluation's own run, and not removed.
+
+  @integration
+  Scenario: A page of stored traces lists the newest first and the next page goes on after it
+    Given five traces of a project over two days and a trace of another project
+    When the traces are listed in pages of two
+    Then the pages hold each of the five traces once, newest first
+    And the other project's trace is in none
+
+  @integration
+  Scenario: The listing leaves out what the evaluation trigger does not judge
+    Given a trace with no origin, a trace an evaluation's own run made and a removed trace
+    When the project's traces are listed, counted and sampled
+    Then none of the three is read
+
+  @integration
+  Scenario: A page reads its own day, not the project's history
+    Given a project with traces over 20 weeks
+    When a page of the last day is listed
+    Then the read touches a small part of the project's rows
+
+  @integration
+  Scenario: A sample is spread over the range and is the same on every read
+    Given 400 traces over 20 days
+    When one in ten is sampled twice
+    Then both samples hold the same traces, from the first and the second half of the range

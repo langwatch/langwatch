@@ -28,6 +28,7 @@ import { MemoryTraceAnalyticsRollupRepository } from "./memory.trace-analytics-r
 import { MemoryTraceAnnotationScoresRepository } from "./memory.trace-annotation-scores.repository.ts";
 import { MemoryTraceAnnotationsRepository } from "./memory.trace-annotations.repository.ts";
 import { MemoryTraceAttributeSpendRepository } from "./memory.trace-attribute-spend.repository.ts";
+import { MemoryTraceCandidateRepository } from "./memory.trace-candidate.repository.ts";
 import { MemoryTraceDerivationSpanRepository } from "./memory.trace-derivation-span.repository.ts";
 import { MemoryTraceEditOverlayRepository } from "./memory.trace-edit-overlay.repository.ts";
 import { MemoryTraceErasureRequestRepository } from "./memory.trace-erasure-request.repository.ts";
@@ -176,6 +177,7 @@ export class MemoryTraceRepositories {
       spanStorage: MemorySpanStorageRepository.create(spans),
       spanTree: MemoryTraceProjectedReadRepository.create(),
       existence: MemoryTraceExistenceRepository.create({ spans, removals }),
+      candidates: MemoryTraceCandidateRepository.create({ spans }),
       derivationSpans: MemoryTraceDerivationSpanRepository.create(spans),
       summary: MemoryTraceSummaryRepository.create(),
       // Read-only over rows another module writes: with no writer in this

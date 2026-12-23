@@ -1,0 +1,233 @@
+/** @vitest-environment node */
+
+/**
+ * The stored traces a background job walks, read from `trace_analytics`.
+ * @see modules/trace/specs/trace-candidates.feature
+ */
+import type { ClickHouseClient } from "@clickhouse/client";
+import type { TraceCandidatePageInput } from "@langwatch/trace-contract";
+import { nanoid } from "nanoid";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { ClickHouseTraceCandidateRepository } from "../clickhouse.trace-candidate.repository.ts";
+import {
+  startMigratedTraceClickHouse,
+  testClickHouseConfigured,
+} from "./support/clickhouse-endpoint.support.ts";
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const run = nanoid(8);
+const now = Math.floor(Date.now() / DAY_MS) * DAY_MS;
+
+let ch: ClickHouseClient;
+let repo: ClickHouseTraceCandidateRepository;
+
+const clock = (ms: number): string => new Date(ms).toISOString().replace("T", " ").replace("Z", "");
+
+type Stored = {
+  traceId: string;
+  at: number;
+  origin?: string;
+  attributes?: Record<string, string>;
+  conversationId?: string;
+};
+
+async function store({ tenantId, traces }: { tenantId: string; traces: readonly Stored[] }) {
+  await ch.insert({
+    table: "trace_analytics",
+    values: traces.map((trace) => ({
+      TenantId: tenantId,
+      TraceId: trace.traceId,
+      Version: "v1",
+      OccurredAt: clock(trace.at),
+      CreatedAt: clock(trace.at),
+      UpdatedAt: clock(trace.at),
+      Origin: trace.origin ?? "application",
+      ConversationId: trace.conversationId ?? null,
+      Attributes: trace.attributes ?? {},
+    })),
+    format: "JSONEachRow",
+    clickhouse_settings: {
+      async_insert: 0,
+      wait_for_async_insert: 0,
+      date_time_input_format: "best_effort",
+    },
+  });
+}
+
+/** The rows ClickHouse plans to read for the page the listing asks. */
+async function rowsPlannedFor(input: TraceCandidatePageInput): Promise<number> {
+  const asked: { query: string; query_params?: Record<string, unknown> }[] = [];
+  const recording = ClickHouseTraceCandidateRepository.create({
+    resolveClient: async () =>
+      Object.assign(Object.create(ch), {
+        query: (statement: { query: string; query_params?: Record<string, unknown> }) => {
+          asked.push(statement);
+          return ch.query({ ...statement, format: "JSONEachRow" });
+        },
+      }),
+  });
+  await recording.findPage(input);
+  const [statement] = asked;
+  if (!statement) throw new Error("The listing asked nothing");
+  const plan = await ch.query({
+    query: `EXPLAIN ESTIMATE ${statement.query}`,
+    query_params: statement.query_params,
+    format: "JSONEachRow",
+  });
+  const rows = await plan.json<{ table: string; rows: string }>();
+  return rows
+    .filter((row) => row.table === "trace_analytics")
+    .reduce((sum, row) => sum + Number(row.rows), 0);
+}
+
+describe.skipIf(!testClickHouseConfigured())("the stored trace listing (real ClickHouse)", () => {
+  beforeAll(async () => {
+    ch = await startMigratedTraceClickHouse();
+    repo = ClickHouseTraceCandidateRepository.create({ resolveClient: async () => ch });
+  }, 280_000);
+
+  afterAll(async () => {
+    await ch?.command({
+      query: "ALTER TABLE trace_analytics DELETE WHERE endsWith(TenantId, {run:String})",
+      query_params: { run },
+    });
+  });
+
+  describe("given five traces over two days and another project's trace", () => {
+    const projectId = `candidates-pages-${run}`;
+    const range = { projectId, from: now - 2 * DAY_MS, to: now };
+
+    beforeAll(async () => {
+      const at = [40, 30, 20, 20, 2].map((hours) => now - hours * HOUR_MS);
+      await store({
+        tenantId: projectId,
+        traces: at.map((time, index) => ({
+          traceId: `t${index}`,
+          at: time,
+          ...(index === 4 ? { conversationId: "c1" } : {}),
+        })),
+      });
+      await store({
+        tenantId: `candidates-other-${run}`,
+        traces: [{ traceId: "other", at: now - HOUR_MS }],
+      });
+    });
+
+    /** @scenario "A page of stored traces lists the newest first and the next page goes on after it" */
+    it("holds each trace once over the pages, newest first", async () => {
+      const first = await repo.findPage({ ...range, limit: 2 });
+      const second = await repo.findPage({ ...range, limit: 2, before: first.at(-1) });
+      const third = await repo.findPage({ ...range, limit: 2, before: second.at(-1) });
+      const last = await repo.findPage({ ...range, limit: 2, before: third.at(-1) });
+
+      const pages = [first, second, third, last].map((page) => page.map((row) => row.traceId));
+      expect(pages).toEqual([["t4", "t3"], ["t2", "t1"], ["t0"], []]);
+      expect(first[0]).toEqual({
+        traceId: "t4",
+        occurredAt: now - 2 * HOUR_MS,
+        conversationId: "c1",
+      });
+      expect(first[1]?.conversationId).toBeNull();
+      expect(await repo.count(range)).toBe(5);
+    });
+  });
+
+  describe("given traces the evaluation trigger does not judge", () => {
+    const projectId = `candidates-guards-${run}`;
+    const range = { projectId, from: now - DAY_MS, to: now };
+
+    /** @scenario "The listing leaves out what the evaluation trigger does not judge" */
+    it("lists, counts and samples only the judgeable trace", async () => {
+      const at = now - HOUR_MS;
+      await store({
+        tenantId: projectId,
+        traces: [
+          { traceId: "kept", at },
+          { traceId: "no-origin", at, origin: "" },
+          { traceId: "own-run", at, attributes: { "langwatch.reserved.causality_depth": "1" } },
+          { traceId: "removed", at },
+        ],
+      });
+      await ch.insert({
+        table: "trace_removals",
+        values: [
+          {
+            TenantId: projectId,
+            TraceId: "removed",
+            State: "archived",
+            OccurredAt: clock(at),
+            RemovedAt: clock(now),
+            RemovedByUserId: "user-ana",
+            EraseAt: clock(now + 90 * DAY_MS),
+            RequestId: "",
+            UpdatedAt: clock(now),
+          },
+        ],
+        format: "JSONEachRow",
+        clickhouse_settings: { date_time_input_format: "best_effort" },
+      });
+
+      const listed = await repo.findPage({ ...range, limit: 10 });
+      const sampled = await repo.findSample({ ...range, everyNth: 1, limit: 10 });
+
+      expect(listed.map((row) => row.traceId)).toEqual(["kept"]);
+      expect(sampled.map((row) => row.traceId)).toEqual(["kept"]);
+      expect(await repo.count(range)).toBe(1);
+    });
+  });
+
+  describe("given a project with traces over 20 weeks", () => {
+    const projectId = `candidates-bounded-${run}`;
+
+    /** @scenario "A page reads its own day, not the project's history" */
+    it("reads a small part of the project's rows for a page of the last day", async () => {
+      const total = 140 * 1_000;
+      await ch.command({
+        query: `
+          INSERT INTO trace_analytics
+            (TenantId, TraceId, Version, OccurredAt, CreatedAt, UpdatedAt, Origin)
+          SELECT {tenantId:String}, toString(generateUUIDv4()), 'v1', At, At, At, 'application'
+          FROM (
+            SELECT fromUnixTimestamp64Milli(
+              toInt64({now:Int64} - (number + 1) * ${DAY_MS / 1_000})
+            ) AS At
+            FROM numbers(${total})
+          )`,
+        query_params: { tenantId: projectId, now },
+      });
+
+      const day = { projectId, from: now - DAY_MS, to: now, limit: 500 };
+
+      expect(await repo.findPage(day)).toHaveLength(500);
+      expect(await rowsPlannedFor(day)).toBeLessThan(total / 4);
+    }, 120_000);
+  });
+
+  describe("given 400 traces over 20 days", () => {
+    const projectId = `candidates-sample-${run}`;
+    const range = { projectId, from: now - 20 * DAY_MS, to: now };
+
+    /** @scenario "A sample is spread over the range and is the same on every read" */
+    it("samples the same traces twice, from both halves of the range", async () => {
+      await store({
+        tenantId: projectId,
+        traces: Array.from({ length: 400 }, (_, index) => ({
+          traceId: `sample-${index}`,
+          at: now - (index + 1) * ((20 * DAY_MS) / 401),
+        })),
+      });
+
+      const first = await repo.findSample({ ...range, everyNth: 10, limit: 1_000 });
+      const second = await repo.findSample({ ...range, everyNth: 10, limit: 1_000 });
+
+      const middle = now - 10 * DAY_MS;
+      expect(second).toEqual(first);
+      expect(first.length).toBeGreaterThan(15);
+      expect(first.length).toBeLessThan(80);
+      expect(first.some((row) => row.occurredAt < middle)).toBe(true);
+      expect(first.some((row) => row.occurredAt >= middle)).toBe(true);
+    });
+  });
+});
