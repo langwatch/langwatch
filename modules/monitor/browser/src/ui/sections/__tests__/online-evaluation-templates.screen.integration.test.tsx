@@ -128,6 +128,7 @@ const store = vi.hoisted(() => ({
   writes: [] as { procedure: string; input: Record<string, unknown> }[],
   spanNames: [] as { name: string; count: number }[],
   spanNamesRead: 0,
+  listReads: [] as { input: unknown; filters: unknown }[],
   applyRefusal: undefined as unknown,
 }));
 
@@ -181,7 +182,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
     monitorApi: {
       useUtils: () => ({
         monitors: {
-          getAllForProject: invalidate,
+          getAllForProject: {
+            invalidate: async (input: unknown, filters: unknown) => {
+              await Promise.resolve();
+              store.listReads.push({ input, filters });
+            },
+          },
           getById: invalidate,
           templateSpanNames: {
             fetch: async () => {
@@ -242,6 +248,7 @@ beforeEach(() => {
   store.writes = [];
   store.spanNames = [];
   store.spanNamesRead = 0;
+  store.listReads = [];
   store.applyRefusal = undefined;
 });
 
@@ -367,6 +374,26 @@ describe("given a project with the online evaluation editor on", () => {
         },
       ]);
       expect(host.successes).toEqual([{ title: "1 online evaluation turned on" }]);
+    });
+
+    /** @scenario "The list opens with the evaluation just saved" */
+    it("reads the list again, on screen or not, before it opens it", async () => {
+      const { host } = renderGallery();
+      const readsAtOpen: number[] = [];
+      const navigate = host.navigate.bind(host);
+      host.navigate = (href) => {
+        readsAtOpen.push(store.listReads.length);
+        navigate(href);
+      };
+
+      await tick("Task resolved");
+      await user().click(screen.getByTestId("templates-turn-on"));
+
+      await waitFor(() => expect(host.navigations).toEqual(["/web-app/online-evaluations"]));
+      expect(readsAtOpen).toEqual([1]);
+      expect(store.listReads).toEqual([
+        { input: { projectId: "proj-1" }, filters: { refetchType: "all" } },
+      ]);
     });
 
     /** @scenario "A failed Turn on keeps the selection and says why" */

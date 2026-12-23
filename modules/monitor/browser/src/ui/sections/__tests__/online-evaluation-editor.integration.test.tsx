@@ -166,6 +166,8 @@ const store = vi.hoisted(() => ({
     | undefined,
   turnOnRefusal: undefined as unknown,
   invalidated: [] as string[],
+  listReads: [] as { filters: unknown }[],
+  listReadFails: false,
 }));
 
 /** Fails a procedure the test listed in `failNext`, once. */
@@ -330,6 +332,12 @@ function dataPrivacyFixture() {
   );
 }
 
+/** The list's cache read again after a save, which can fail. */
+async function readListAgain(_input: unknown, filters: unknown): Promise<void> {
+  store.listReads.push({ filters });
+  if (store.listReadFails) throw new Error("offline");
+}
+
 vi.mock("../../../behavior/monitor-api.ts", () => {
   const invalidate = { invalidate: () => Promise.resolve() };
   const mutation = (procedure: string, answer: (input: Record<string, unknown>) => unknown) => ({
@@ -362,7 +370,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
     monitorApi: createApiFixture<MonitorApiMap & { useUtils: unknown }>(
       {
         useUtils: (() => ({
-          monitors: { getAllForProject: invalidate, getById: invalidate },
+          monitors: {
+            getAllForProject: { invalidate: readListAgain },
+            getById: invalidate,
+          },
           evaluators: { listVersions: invalidate },
           dataPrivacy: Object.fromEntries(
             ["getPiiRedactionLevel", "getSnapshot", "getOrganizationSnapshot"].map((read) => [
@@ -605,6 +616,8 @@ beforeEach(() => {
   store.piiUnavailable = undefined;
   store.turnOnRefusal = undefined;
   store.invalidated = [];
+  store.listReads = [];
+  store.listReadFails = false;
 });
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
@@ -1308,6 +1321,29 @@ describe("given Save on a new evaluation", () => {
     expect(host.navigations).toEqual(["/web-app/online-evaluations"]);
   });
 
+  /** @scenario "The list opens with the evaluation just saved" */
+  it.each([
+    ["is read again", false],
+    ["cannot be read", true],
+  ])("opens the list after the save when it %s", async (_case, fails) => {
+    store.listReadFails = fails;
+    const { host } = renderNew();
+    const readsAtOpen: number[] = [];
+    const navigate = host.navigate.bind(host);
+    host.navigate = (href) => {
+      readsAtOpen.push(store.listReads.length);
+      navigate(href);
+    };
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+
+    await waitFor(() => expect(host.navigations).toEqual(["/web-app/online-evaluations"]));
+    expect(readsAtOpen).toEqual([1]);
+    expect(store.listReads).toEqual([{ filters: { refetchType: "all" } }]);
+    expect(host.failures).toEqual([]);
+  });
+
   /** @scenario "The Sample slider sets the share of matches judged" */
   it("is off under Every match and writes the share it is moved to", async () => {
     renderNew();
@@ -1346,6 +1382,13 @@ describe("given Save on a new evaluation", () => {
     await user().click(screen.getByTestId("engine-specialised"));
     expect(view.host.overlays).toEqual([{ drawer: "onlineEvaluation" }]);
     expect(screen.getByTestId("engine-empty")).toHaveTextContent("Pick how to judge");
+  });
+
+  /** @scenario "The editor has no Cancel button" */
+  it("offers Save and no Cancel", () => {
+    renderNew();
+    expect(screen.getByTestId("save-evaluation")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   });
 
   /** @scenario "Save names what is missing" */

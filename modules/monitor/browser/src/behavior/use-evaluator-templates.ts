@@ -14,6 +14,7 @@ import {
   turnedOnTitleOf,
 } from "../model/online-evaluation-templates.ts";
 import { monitorApi } from "./monitor-api.ts";
+import { refreshOnlineEvaluationList } from "./refresh-online-evaluation-list.ts";
 
 export function useEvaluatorTemplates({ projectId }: { projectId: string }) {
   return monitorApi.evaluators.listTemplates.useQuery({ projectId });
@@ -104,7 +105,7 @@ export function useTurnOnTemplates({
         return;
       }
       const result = await apply.mutateAsync({ projectId, templates: [...plan.picks] });
-      void utils.monitors.getAllForProject.invalidate({ projectId });
+      await refreshOnlineEvaluationList({ list: utils.monitors.getAllForProject, projectId });
       const description = needsSpanLineOf(plan.needsSpan);
       host.succeeded({
         title: turnedOnTitleOf(result.created.length),

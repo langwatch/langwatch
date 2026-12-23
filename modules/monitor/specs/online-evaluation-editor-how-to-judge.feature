@@ -396,6 +396,11 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the member returns to the online evaluations page with "Online evaluation saved"
 
   @integration
+  Scenario: The editor has no Cancel button
+    When the member opens the editor
+    Then the header offers Save and no Cancel, because leaving without saving is just going back
+
+  @integration
   Scenario: Save names what is missing
     When the member presses Save without a name
     Then nothing is written
