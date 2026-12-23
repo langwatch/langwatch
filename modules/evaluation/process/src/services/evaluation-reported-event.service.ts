@@ -37,6 +37,16 @@ export type EvaluationReportedResult = {
   columns?: EvaluationResultColumns;
 };
 
+/**
+ * The evaluated trace's end, or the last millisecond of a batch item's window, so a late result
+ * is on the day it is about. Spec: monitor-evaluation-business-time.feature
+ */
+function businessTimeOf(
+  data: Pick<ExecuteEvaluationCommandData, "spanEndedAt" | "batch" | "occurredAt">,
+): number {
+  return data.spanEndedAt ?? (data.batch ? data.batch.periodEndMs - 1 : data.occurredAt);
+}
+
 export class EvaluationReportedEventService {
   static create({
     inputsOffload,
@@ -103,8 +113,7 @@ export class EvaluationReportedEventService {
       type: EVALUATION_REPORTED_EVENT_TYPE,
       version: EVALUATION_REPORTED_EVENT_VERSION_LATEST,
       data: eventData,
-      // Business time is the evaluated span's (spec: monitor-evaluation-business-time.feature)
-      occurredAt: data.spanEndedAt ?? data.occurredAt,
+      occurredAt: businessTimeOf(data),
       idempotencyKey: `${data.tenantId}:${data.evaluationId}:reported`,
     });
 

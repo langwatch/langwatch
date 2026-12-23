@@ -248,6 +248,19 @@ export type LateTraceCountInput = Readonly<{
   until: number;
 }>;
 
+/** One closed window of traces, by when they started, and when it was read; epoch ms. */
+export type ReadTraceWindow = Readonly<{ startMs: number; endMs: number; readAtMs: number }>;
+
+/** Which windows a late arrival read covers, and the most arrivals it answers with. */
+export type LateArrivalsInput = Readonly<{
+  projectId: string;
+  windows: readonly ReadTraceWindow[];
+  limit: number;
+}>;
+
+/** A trace that was not stored yet when its window, named by its end, was read. */
+export type LateArrival = Readonly<{ traceId: string; windowEndMs: number }>;
+
 /** The most trace ids one headline lookup names. */
 export const TRACE_HEADLINES_MAX_IDS = 50;
 

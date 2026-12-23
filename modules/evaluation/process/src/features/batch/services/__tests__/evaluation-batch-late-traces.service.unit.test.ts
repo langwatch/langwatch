@@ -1,0 +1,354 @@
+/**
+ * @vitest-environment node
+ * Which late traces a batch run judges, and what the run does when it cannot.
+ * @see modules/evaluation/specs/online-evaluation-late-traces.feature
+ */
+import {
+  type AnalyticsApi,
+  LangWatchQLRateLimitedError,
+  type LangWatchQLTextHydrationInput,
+} from "@langwatch/analytics-contract";
+import type { MonitorApi } from "@langwatch/monitor-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { LateArrivalsInput, TraceApi } from "@langwatch/trace-contract";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
+import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
+import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/memory/memory.evaluation-batch-window.repository.ts";
+import type { BatchWindowStatus } from "../../../../rules/evaluation-batch.rules.ts";
+import { EvaluationBatchLateTracesService } from "../evaluation-batch-late-traces.service.ts";
+import { EvaluationBatchRunService } from "../evaluation-batch-run.service.ts";
+
+const PROJECT = "project-late";
+const MONITOR = "monitor-late";
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const WINDOW_END = Date.parse("2026-12-18T00:00:00.000Z");
+const NOW = WINDOW_END + DAY_MS + MINUTE_MS;
+const SQL =
+  "SELECT TraceId, ComputedInput AS question FROM traces " +
+  "WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)} " +
+  "AND OccurredAt < {dashboard_context_period_end:DateTime64(3)}";
+const PROTECTIONS = {
+  catalogue: { permissions: [] },
+  canSeeCosts: true,
+  canSeeCapturedInput: true,
+  canSeeCapturedOutput: true,
+};
+
+describe("a batch evaluation's late traces", () => {
+  let windows: MemoryEvaluationBatchWindowRepository;
+  let late: string[];
+  let alreadyJudged: string[];
+  /** Each trace's conversation, and each conversation's latest trace. */
+  let conversationsOf: Record<string, string>;
+  let latestOf: Record<string, string>;
+  let asked: LateArrivalsInput[];
+  let pages: LangWatchQLTextHydrationInput[];
+  let isSpent: boolean;
+  let failure: Error | undefined;
+  let sent: { traceId: string; periodEndMs: number }[];
+
+  const analytics = createApiFixture<AnalyticsApi>({
+    validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
+    executeLangWatchQL: async ({ parameters }) => {
+      const ids = (parameters?.batch_page_trace_ids ?? []) as string[];
+      const rows = ids.flatMap((TraceId) => {
+        const ConversationId = conversationsOf[TraceId];
+        return ConversationId ? [{ TraceId, ConversationId }] : [];
+      });
+      return { columns: [], rows } as never;
+    },
+    hydrateLangWatchQLTextPage: async (input) => {
+      pages.push(input);
+      const rows = input.conversationIds
+        ? input.conversationIds.map((id) => ({ TraceId: latestOf[id], ConversationId: id }))
+        : input.traceIds.map((TraceId) => ({ TraceId, question: "a refund please" }));
+      return {
+        rows: rows.filter(({ TraceId }) => TraceId && input.traceIds.includes(TraceId)),
+        isComplete: true,
+      };
+    },
+  });
+
+  const lateTraces = () =>
+    EvaluationBatchLateTracesService.create({
+      windows,
+      analytics,
+      traces: createApiFixture<TraceApi>({
+        findLateArrivals: async (input) => {
+          asked.push(input);
+          if (failure) throw failure;
+          return late.map((traceId) => ({ traceId, windowEndMs: WINDOW_END }));
+        },
+      }),
+      results: {
+        findBatchTraceIds: async ({ traceIds }) =>
+          traceIds.filter((id) => alreadyJudged.includes(id)),
+      },
+    });
+
+  const judge = ({ byConversation = false } = {}) =>
+    lateTraces().judge({
+      monitor: buildMonitor({ id: MONITOR, projectId: PROJECT }),
+      sql: SQL,
+      byConversation,
+      latestEndMs: WINDOW_END,
+      admit: async () => ({
+        project: { id: PROJECT, lwqlKey: "batch-key" },
+        protections: PROTECTIONS,
+      }),
+      isSpent: async () => isSpent,
+      send: async ({ window, row }) => {
+        sent.push({ traceId: String(row.TraceId), periodEndMs: window.endMs });
+      },
+    });
+
+  async function record({
+    status = "judged",
+    count = 1,
+    endMs = WINDOW_END,
+  }: { status?: BatchWindowStatus; count?: number; endMs?: number } = {}) {
+    const key = { projectId: PROJECT, monitorId: MONITOR, periodEndMs: endMs };
+    await windows.claim({ ...key, periodStartMs: endMs - DAY_MS, nowMs: endMs + MINUTE_MS });
+    if (status === "running") return;
+    await windows.finish({
+      ...key,
+      status,
+      matched: count,
+      sent: count,
+      error: null,
+      nowMs: endMs + 2 * MINUTE_MS,
+    });
+  }
+
+  const recorded = async () => {
+    const [window] = await windows.findRecent({ projectId: PROJECT, monitorId: MONITOR, limit: 1 });
+    return window;
+  };
+
+  beforeEach(() => {
+    windows = MemoryEvaluationBatchWindowRepository.create();
+    late = ["trace-late"];
+    alreadyJudged = [];
+    conversationsOf = {};
+    latestOf = {};
+    asked = [];
+    pages = [];
+    isSpent = false;
+    failure = undefined;
+    sent = [];
+  });
+
+  describe("when its window was judged", () => {
+    /** @scenario "A window counts the late traces it judged" */
+    it("judges the trace in that window and adds it to the window's counts", async () => {
+      await record();
+      const before = await recorded();
+
+      await judge();
+
+      expect(sent).toEqual([{ traceId: "trace-late", periodEndMs: WINDOW_END }]);
+      expect(await recorded()).toEqual({ ...before, matched: 2, sent: 2 });
+    });
+
+    /** @scenario "A late trace that its window already judged is not judged again" */
+    it("reads and sends only the traces without a result in the window", async () => {
+      await record();
+      late = ["trace-known", "trace-late"];
+      alreadyJudged = ["trace-known"];
+
+      await judge();
+
+      expect(pages.map(({ traceIds }) => traceIds)).toEqual([["trace-late"]]);
+      expect(sent.map(({ traceId }) => traceId)).toEqual(["trace-late"]);
+    });
+
+    /** @scenario "A late trace that its window already judged is not judged again" */
+    it("reads no page when every late trace has a result", async () => {
+      await record();
+      alreadyJudged = late;
+
+      await judge();
+
+      expect(pages).toEqual([]);
+    });
+  });
+
+  describe("when windows ended over three days before the last one", () => {
+    it("looks only at the windows a trace that arrived since then may have started in", async () => {
+      for (const days of [5, 4, 3, 2, 1, 0]) await record({ endMs: WINDOW_END - days * DAY_MS });
+
+      await judge();
+
+      expect(asked[0]?.windows.map(({ endMs }) => (WINDOW_END - endMs) / DAY_MS)).toEqual([
+        2, 1, 0,
+      ]);
+      const lastRead = WINDOW_END + MINUTE_MS;
+      expect(asked[0]?.windows.map(({ readAtMs }) => lastRead - readAtMs)).toEqual([
+        60 * MINUTE_MS,
+        60 * MINUTE_MS,
+        0,
+      ]);
+    });
+  });
+
+  describe("when the evaluation is over conversations", () => {
+    /** @scenario "A conversation is judged again only when its latest trace arrived late" */
+    it("judges the conversation whose latest trace is late, not the one with a late middle", async () => {
+      await record();
+      late = ["last-of-a", "middle-of-b"];
+      conversationsOf = { "last-of-a": "a", "middle-of-b": "b" };
+      latestOf = { a: "last-of-a", b: "last-of-b" };
+
+      await judge({ byConversation: true });
+
+      expect(pages[0]?.conversationIds).toEqual(["a", "b"]);
+      expect(sent.map(({ traceId }) => traceId)).toEqual(["last-of-a"]);
+      expect(await recorded()).toMatchObject({ matched: 2, sent: 2 });
+    });
+  });
+
+  describe("when a limit is reached", () => {
+    /** @scenario "Late traces stop at the evaluation's limits" */
+    it("sends nothing once the daily cap is spent", async () => {
+      await record();
+      isSpent = true;
+
+      await judge();
+
+      expect(sent).toEqual([]);
+      expect(await recorded()).toMatchObject({ sent: 1 });
+    });
+
+    /** @scenario "Late traces stop at the evaluation's limits" */
+    it("fills a window up to 10,000 items and leaves a full one alone", async () => {
+      late = ["trace-1", "trace-2"];
+      await record({ count: 9_999 });
+
+      await judge();
+      await judge();
+
+      expect(sent.map(({ traceId }) => traceId)).toEqual(["trace-1"]);
+      expect(asked).toHaveLength(1);
+    });
+  });
+
+  describe("when its window failed or still runs", () => {
+    /** @scenario "A window that failed takes no late traces" */
+    it.each(["failed", "running"] as const)("does not look for a %s window's", async (status) => {
+      await record({ status });
+
+      await judge();
+
+      expect(asked).toEqual([]);
+    });
+  });
+
+  describe("when the next window is due", () => {
+    let isRefused: boolean;
+
+    async function runNext({ topics = false } = {}) {
+      const dispatched: string[] = [];
+      const monitor = buildMonitor({
+        id: MONITOR,
+        projectId: PROJECT,
+        executionMode: "ON_MESSAGE",
+        enabled: true,
+        level: "batch",
+        query: SQL,
+        matchPlan: {
+          version: 2,
+          mode: "scheduled",
+          conditions: [],
+          end: null,
+          reads: [],
+          dependsOn: [],
+          variables: [{ name: "question", appFunction: null, text: "ComputedInput", source: null }],
+        },
+        schedule: { cron: "0 0 * * *", timezone: "UTC" },
+        ...(topics ? { checkType: "langwatch/topic_clustering", evaluator: null } : {}),
+      });
+      await EvaluationBatchRunService.create({
+        windows,
+        flag: { isOnStrictly: async () => true },
+        monitors: createApiFixture<MonitorApi>({ findById: async () => monitor }),
+        analytics: createApiFixture<AnalyticsApi>({
+          resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
+          resolveProjectProtections: async () => PROTECTIONS,
+          assertLangWatchQLWithinBounds: async () => {
+            if (isRefused) throw new LangWatchQLRateLimitedError({ retryAfterSeconds: 30 });
+          },
+          validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
+          executeLangWatchQL: async () => ({ columns: [], rows: [] }) as never,
+          executeLangWatchQLPass: async ({ pass }) =>
+            ({
+              columns: [],
+              rows: pass.kind === "count" ? [{ total: 1 }] : [{ TraceId: "trace-on-time" }],
+            }) as never,
+          hydrateLangWatchQLTextPage: async ({ traceIds }) => ({
+            rows: traceIds.map((TraceId) => ({ TraceId, question: "" })),
+            isComplete: true,
+          }),
+        }),
+        dailyCap: {
+          isSpent: async () => false,
+          hold: async () => ({ kind: "uncapped", day: "2026-12-19" }),
+          settle: async () => undefined,
+          release: async () => undefined,
+        },
+        costs: { recordCost: async () => "cost" },
+        confirmedOrganization: { allowsUnattendedSpend: async () => true },
+        topics: MemoryEvaluationTopicsChannel.create(),
+        lateTraces: lateTraces(),
+        dispatch: async ({ traceId }) => void dispatched.push(traceId),
+        now: () => NOW,
+      }).runMonitor({ projectId: PROJECT, monitorId: MONITOR });
+      return dispatched;
+    }
+
+    beforeEach(() => {
+      isRefused = false;
+    });
+
+    it("looks for late traces once, and never on an evaluation's first window", async () => {
+      expect(await runNext()).toEqual(["trace-on-time"]);
+      expect(asked).toEqual([]);
+
+      windows = MemoryEvaluationBatchWindowRepository.create();
+      await record();
+      expect(await runNext()).toEqual(["trace-late", "trace-on-time"]);
+      expect(asked).toHaveLength(1);
+    });
+
+    /** @scenario "Late traces that cannot be read do not stop the window that is due" */
+    it("judges the due window when the late traces fail to read", async () => {
+      await record();
+      failure = new Error("trace_summaries unavailable");
+
+      expect(await runNext()).toEqual(["trace-on-time"]);
+      expect(await recorded()).toMatchObject({ status: "judged", sent: 1 });
+    });
+
+    /** @scenario "Late traces that cannot be read do not stop the window that is due" */
+    it("leaves both for the next tick when the project's query limit refuses the read", async () => {
+      await record();
+      isRefused = true;
+      expect(await runNext()).toEqual([]);
+      expect(await recorded()).toMatchObject({ periodEndMs: WINDOW_END });
+
+      isRefused = false;
+      expect(await runNext()).toEqual(["trace-late", "trace-on-time"]);
+    });
+
+    /** @scenario "Topic clustering leaves late traces out of the topics it already grouped" */
+    it("does not look for late traces of a topic clustering evaluation", async () => {
+      await record();
+
+      await runNext({ topics: true });
+
+      expect(asked).toEqual([]);
+    });
+  });
+});

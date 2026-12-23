@@ -19,6 +19,9 @@ export type BatchWindowRecord = BatchWindowKey &
     finishedAtMs: number | null;
   }>;
 
+/** The most windows one read of an evaluation's recent windows returns. */
+export const BATCH_WINDOWS_ENDING_LIMIT = 1_000;
+
 /** The end of an evaluation's latest window, and its earliest window by start. */
 export type BatchLatestEnd = Readonly<{
   monitorId: string;
@@ -71,6 +74,14 @@ export interface EvaluationBatchWindowRepository {
   }): Promise<BatchWindowRecord[]>;
   /** Marks the window's settled fact as recorded, so the clock leaves it. */
   markReported(input: BatchWindowKey & { nowMs: number }): Promise<void>;
+  /** The evaluation's windows that end after `afterMs`, oldest first, at most the newest 1,000. */
+  findEndingAfter(input: {
+    projectId: string;
+    monitorId: string;
+    afterMs: number;
+  }): Promise<BatchWindowRecord[]>;
+  /** Adds items judged after the window finished to what it matched and sent. */
+  addItems(input: BatchWindowKey & { count: number }): Promise<void>;
   /** The evaluation's windows, newest first. */
   findRecent(input: {
     projectId: string;

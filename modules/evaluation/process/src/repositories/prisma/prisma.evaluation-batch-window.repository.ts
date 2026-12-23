@@ -4,11 +4,12 @@ import { isUniqueConstraintError } from "@langwatch/prisma-client/errors";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 
 import type { BatchWindowStatus } from "../../rules/evaluation-batch.rules.ts";
-import type {
-  BatchLatestEnd,
-  BatchWindowKey,
-  BatchWindowRecord,
-  EvaluationBatchWindowRepository,
+import {
+  BATCH_WINDOWS_ENDING_LIMIT,
+  type BatchLatestEnd,
+  type BatchWindowKey,
+  type BatchWindowRecord,
+  type EvaluationBatchWindowRepository,
 } from "../evaluation-batch-window.repository.ts";
 
 const STATUSES: readonly BatchWindowStatus[] = ["running", "judged", "capped", "limited", "failed"];
@@ -239,6 +240,30 @@ export class PrismaEvaluationBatchWindowRepository
     await this.prisma.onlineEvaluationBatchWindow.updateMany({
       where: whereOf(key),
       data: { reportedAt: new Date(nowMs) },
+    });
+  }
+
+  async findEndingAfter({
+    projectId,
+    monitorId,
+    afterMs,
+  }: {
+    projectId: string;
+    monitorId: string;
+    afterMs: number;
+  }): Promise<BatchWindowRecord[]> {
+    const rows = await this.prisma.onlineEvaluationBatchWindow.findMany({
+      where: { projectId, monitorId, periodEnd: { gt: new Date(afterMs) } },
+      orderBy: { periodEnd: "desc" },
+      take: BATCH_WINDOWS_ENDING_LIMIT,
+    });
+    return rows.map(recordOf).toReversed();
+  }
+
+  async addItems({ count, ...key }: BatchWindowKey & { count: number }): Promise<void> {
+    await this.prisma.onlineEvaluationBatchWindow.updateMany({
+      where: whereOf(key),
+      data: { matched: { increment: count }, sent: { increment: count } },
     });
   }
 

@@ -19,6 +19,14 @@ export type PassCaller = Pick<LangWatchQLRunCaller, "project" | "protections"> &
   isInstantEvalsEnabled: false;
 };
 
+/** A read that could not start (the caller or the per-minute limit): the window runs again. */
+export class BatchWindowHaltedError extends Error {
+  constructor(readonly reason: unknown) {
+    super(reason instanceof Error ? reason.message : String(reason));
+    this.name = "BatchWindowHaltedError";
+  }
+}
+
 type BatchRow = Readonly<Record<string, unknown>>;
 
 type EvaluationBatchPageDeps = Readonly<{

@@ -134,6 +134,7 @@ describe("a topic clustering window", () => {
         },
       },
       confirmedOrganization: { allowsUnattendedSpend: async () => confirmed },
+      lateTraces: { judge: async () => undefined },
       topics,
       dispatch: async (data) => {
         sent.push(data);

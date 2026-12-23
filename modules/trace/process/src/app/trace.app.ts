@@ -172,6 +172,8 @@ import {
   type TraceAttributedValueComparison,
   type TraceAttributedValueSpend,
   type TraceAttributeMatch,
+  type LateArrival,
+  type LateArrivalsInput,
   type LateTraceCountInput,
   type TraceCost,
   type TraceHeadline,
@@ -3014,6 +3016,10 @@ export class TraceModule implements TraceApi, CollectorApp {
 
   countLateTraces(input: LateTraceCountInput): Promise<number[]> {
     return this.#dependencies.traces.existence.countLateTraces(input);
+  }
+
+  findLateArrivals(input: LateArrivalsInput): Promise<LateArrival[]> {
+    return this.#dependencies.traces.existence.findLateArrivals(input);
   }
 
   findProjectsHoldingRemovedTraces(input: { projectIds: readonly string[] }): Promise<string[]> {

@@ -97,6 +97,20 @@ level, customer copy says traces or conversations, never "runs".
 9. **Test it.** At batch level Test it binds the latest closed window of the draft's schedule (a
    day when the draft has none) and reads a few of its items, as at the other levels.
 10. **Flag.** Everything above reads `release_online_evaluations_editor`.
+11. **Late traces.** A window is read once, just after it closes, so a trace that reaches us later
+    was in no batch. When a window is due, and is claimed, the run first looks at the recorded
+    windows that end up to three days (`LATE_TRACE_LIMIT_MS`) before the latest one, and asks trace
+    for the traces stored since those windows were read (`TraceApi.findLateArrivals`, one read of
+    `trace_summaries`, at most 10,000 traces). Each is judged in the window it started in, unless
+    that window already has a run of it, and the window's matched and sent grow by it; its status,
+    times and settled fact stay. Only the late traces are read again, never the whole window, so a
+    capped window's unread items stay unread. A conversation is judged again only when its latest
+    trace is the late one. The daily cap and the 10,000 items of a window hold. A failed or running
+    window takes none, and topic clustering takes none, as it groups a whole window at once. A
+    weekly evaluation therefore judges a late trace with the next week's window.
+12. **The result's date.** A batch item's reported event occurs on its window's last millisecond, so
+    its result, rollup and retention are on the day it is about, late or not. An older release
+    dated it when it was judged, so readers bound a window's runs from that millisecond on.
 
 ## Rationale / Trade-offs
 
@@ -104,8 +118,8 @@ Paging inside one command keeps the window's progress in one place and reuses th
 and the micro-batch already use; the price is a long command for a large window, bounded at 10,000
 items. Counting from the runs, rather than a tally beside them, means the numbers a member reads
 are the results the Results tab shows; the price is one nullable column on `evaluation_runs` and
-one grouped read per page of windows, bounded below by the earliest window end (a batch run is
-scheduled after its window closed). Neither write goes to Postgres per judged item; the window
+one grouped read per page of windows, bounded below by the last millisecond of the earliest window
+(where its runs are dated, item 12). Neither write goes to Postgres per judged item; the window
 row stays the durable record of what was matched and sent. Binding the period parameters, rather than
 scoping every view, keeps a statement free to read before its window (a 4-week baseline).
 

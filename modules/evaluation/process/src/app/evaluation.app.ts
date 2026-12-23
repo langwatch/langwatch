@@ -82,6 +82,7 @@ import {
   EvaluationBatchItemInputsService,
   type StoredInputsResolution,
 } from "../features/batch/services/evaluation-batch-item-inputs.service.ts";
+import { EvaluationBatchLateTracesService } from "../features/batch/services/evaluation-batch-late-traces.service.ts";
 import { EvaluationBatchResultsService } from "../features/batch/services/evaluation-batch-results.service.ts";
 import { EvaluationBatchRunService } from "../features/batch/services/evaluation-batch-run.service.ts";
 import { EvaluationBatchSettleService } from "../features/batch/services/evaluation-batch-settle.service.ts";
@@ -601,6 +602,12 @@ export class EvaluationModule implements EvaluationApiContract {
           costs,
           confirmedOrganization,
           topics: channels.topics,
+          lateTraces: EvaluationBatchLateTracesService.create({
+            windows: repositories.batchWindows,
+            traces: dependencies.traces,
+            results: repositories.onlineResults,
+            analytics: dependencies.analytics,
+          }),
           dispatch: (data) => commands.sendBatchItem(data),
         }),
         monitors: dependencies.monitors,

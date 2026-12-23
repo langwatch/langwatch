@@ -1,9 +1,10 @@
 import type { BatchWindowStatus } from "../../rules/evaluation-batch.rules.ts";
-import type {
-  BatchLatestEnd,
-  BatchWindowKey,
-  BatchWindowRecord,
-  EvaluationBatchWindowRepository,
+import {
+  BATCH_WINDOWS_ENDING_LIMIT,
+  type BatchLatestEnd,
+  type BatchWindowKey,
+  type BatchWindowRecord,
+  type EvaluationBatchWindowRepository,
 } from "../evaluation-batch-window.repository.ts";
 
 function keyOf({ projectId, monitorId, periodEndMs }: BatchWindowKey): string {
@@ -147,6 +148,32 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
 
   async markReported(key: BatchWindowKey & { nowMs: number }): Promise<void> {
     if (this.#rows.has(keyOf(key))) this.#reported.add(keyOf(key));
+  }
+
+  async findEndingAfter({
+    projectId,
+    monitorId,
+    afterMs,
+  }: {
+    projectId: string;
+    monitorId: string;
+    afterMs: number;
+  }): Promise<BatchWindowRecord[]> {
+    return [...this.#rows.values()]
+      .filter((row) => row.projectId === projectId && row.monitorId === monitorId)
+      .filter((row) => row.periodEndMs > afterMs)
+      .toSorted((left, right) => left.periodEndMs - right.periodEndMs)
+      .slice(-BATCH_WINDOWS_ENDING_LIMIT);
+  }
+
+  async addItems({ count, ...key }: BatchWindowKey & { count: number }): Promise<void> {
+    const row = this.#rows.get(keyOf(key));
+    if (!row) return;
+    this.#rows.set(keyOf(key), {
+      ...row,
+      matched: row.matched + count,
+      sent: row.sent + count,
+    });
   }
 
   async findRecent({

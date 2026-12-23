@@ -1,6 +1,7 @@
 /**
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-batch-level.feature
+ * @see modules/evaluation/specs/online-evaluation-late-traces.feature
  * A batch window's counts read from the migrated `evaluation_runs` through the routed member and
  * its tenant guard: each trace once at its latest run, in one statement for the listed windows.
  */
@@ -36,6 +37,7 @@ const OTHER_MONITOR = `batch-other-${suffix}`;
 /** Window ends in the future, so no retention TTL drops the seeded rows. */
 const FIRST_END = Date.parse("2027-02-01T00:00:00.000Z");
 const SECOND_END = Date.parse("2027-02-02T00:00:00.000Z");
+const THIRD_END = Date.parse("2027-02-04T00:00:00.000Z");
 const EMPTY_END = Date.parse("2027-02-03T00:00:00.000Z");
 
 type Seed = {
@@ -193,5 +195,35 @@ describe.skipIf(!clickHouseUrl)("batch window counts on ClickHouse", () => {
     });
 
     expect(counts).toEqual([null]);
+  });
+
+  /** @scenario "The traces a window already has results for are read from evaluation_runs" */
+  it("returns the listed traces with a run in the window, on its day or the day it was judged", async () => {
+    await clickHouse.insert({
+      table: "evaluation_runs",
+      values: [
+        row({
+          traceId: "trace-on-its-day",
+          periodEndMs: THIRD_END,
+          status: "processed",
+          afterMs: -1,
+        }),
+        row({ traceId: "trace-judged-later", periodEndMs: THIRD_END, status: "skipped" }),
+      ],
+      format: "JSONEachRow",
+    });
+    const window = { tenantId, monitorId: MONITOR, periodEndMs: THIRD_END };
+    const traceIds = ["trace-judged-later", "trace-on-its-day", "trace-a", "trace-unknown"];
+
+    const judged = await repositoryOver().findBatchTraceIds({ ...window, traceIds });
+
+    expect(judged.toSorted()).toEqual(["trace-judged-later", "trace-on-its-day"]);
+    expect(await repositoryOver().findBatchTraceIds({ ...window, traceIds: [] })).toEqual([]);
+    const [counts] = await repositoryOver().findBatchCounts({
+      tenantId,
+      monitorId: MONITOR,
+      periodEndsMs: [THIRD_END],
+    });
+    expect(counts).toMatchObject({ judged: 1, skipped: 1 });
   });
 });

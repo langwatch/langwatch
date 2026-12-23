@@ -80,6 +80,8 @@ export abstract class OnlineEvaluationResultsRepository {
   abstract findBatchCounts(
     input: OnlineEvaluationBatchCountsQuery,
   ): Promise<(BatchWindowRunCounts | null)[]>;
+  /** Which of the listed traces have a run of the evaluation in the window that ends then. */
+  abstract findBatchTraceIds(input: OnlineEvaluationBatchTracesQuery): Promise<string[]>;
   /** How many of the topics' items each named evaluation has a verdict on; none-sharing omitted. */
   abstract findTopicOutcomeOverlap(
     input: OnlineEvaluationTopicOutcomeQuery,
@@ -161,6 +163,13 @@ export type TopicItemCounts = {
   conversations: number;
   judged: number;
   passed: number;
+};
+
+export type OnlineEvaluationBatchTracesQuery = {
+  tenantId: string;
+  monitorId: string;
+  periodEndMs: number;
+  traceIds: readonly string[];
 };
 
 export type OnlineEvaluationBatchCountsQuery = {

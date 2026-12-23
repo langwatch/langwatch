@@ -14,6 +14,7 @@ import {
   MATCHED_RESULT_LABEL,
   type OnlineEvaluationFailureReasonQuery,
   type OnlineEvaluationBatchCountsQuery,
+  type OnlineEvaluationBatchTracesQuery,
   type OnlineEvaluationLatestResultQuery,
   OnlineEvaluationResultsRepository,
   type OnlineEvaluationResultBucket,
@@ -100,6 +101,17 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
       counts[index] = (counts[index] ?? 0) + 1;
     }
     return { min, max, counts };
+  }
+
+  async findBatchTraceIds(input: OnlineEvaluationBatchTracesQuery): Promise<string[]> {
+    const judged = new Set(
+      this.runs
+        .findTenantRuns({ tenantId: input.tenantId })
+        .filter((run) => run.evaluatorId === input.monitorId)
+        .filter((run) => run.batchPeriodEnd === input.periodEndMs)
+        .map((run) => run.traceId),
+    );
+    return input.traceIds.filter((traceId) => judged.has(traceId));
   }
 
   async findBatchCounts(

@@ -17,6 +17,7 @@ import {
   MATCHED_RESULT_LABEL,
   type OnlineEvaluationFailureReasonQuery,
   type OnlineEvaluationBatchCountsQuery,
+  type OnlineEvaluationBatchTracesQuery,
   type OnlineEvaluationLatestResultQuery,
   OnlineEvaluationResultsRepository,
   type OnlineEvaluationResultBucket,
@@ -284,8 +285,8 @@ const BATCH_LATE_COLUMNS = {
 
 /**
  * Each window's runs, one per trace at its latest revision across every evaluation id, so a
- * replay or a resend counts once. A batch run is scheduled at or after its window's end, which
- * bounds the partitions read.
+ * replay or a resend counts once. A batch run is scheduled on its window's last millisecond, or
+ * after it by an older release, which bounds the partitions read.
  */
 const batchCountsSql = (late: string): string => `
   SELECT
@@ -318,7 +319,7 @@ const batchCountsSql = (late: string): string => `
         FROM ${TABLE_NAME} AS ${RUNS}
         WHERE TenantId = {tenantId:String}
           AND EvaluatorId = {monitorId:String}
-          AND ScheduledAt >= {earliestEnd:DateTime64(3)}
+          AND ScheduledAt >= {earliestRun:DateTime64(3)}
       )
       WHERE BatchPeriodEnd IS NOT NULL
         AND toUnixTimestamp64Milli(BatchPeriodEnd) IN {periodEndsMs:Array(Int64)}
@@ -457,6 +458,20 @@ type ClickHouseTopicCountsRow = {
   Judged: number | string;
   PassedItems: number | string;
 };
+
+/** The listed traces with a run in one window, whichever its outcome. */
+const batchTracesSql = (late: string): string => `
+  SELECT DISTINCT TraceId
+  FROM (
+    SELECT ${RUNS}.TraceId AS TraceId, ${late}
+    FROM ${TABLE_NAME} AS ${RUNS}
+    WHERE TenantId = {tenantId:String}
+      AND EvaluatorId = {monitorId:String}
+      AND TraceId IN {traceIds:Array(String)}
+      AND ScheduledAt >= {earliestRun:DateTime64(3)}
+  )
+  WHERE toUnixTimestamp64Milli(BatchPeriodEnd) = {periodEndMs:Int64}
+`;
 
 type ClickHouseBatchCountsRow = {
   PeriodEndMs: number | string;
@@ -631,7 +646,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
       params: {
         monitorId: input.monitorId,
         periodEndsMs: [...input.periodEndsMs],
-        earliestEnd: clickHouseMomentOf(Math.min(...input.periodEndsMs)),
+        earliestRun: clickHouseMomentOf(Math.min(...input.periodEndsMs) - 1),
         capReason: DAILY_CAP_SKIP.reason,
       },
     });
@@ -650,6 +665,31 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
         scoreSum: Number(row.ScoreTotal),
       };
     });
+  }
+
+  async findBatchTraceIds(input: OnlineEvaluationBatchTracesQuery): Promise<string[]> {
+    if (input.traceIds.length === 0) return [];
+    EventUtils.validateTenantId(
+      { tenantId: input.tenantId },
+      "ClickHouseOnlineEvaluationResultsRepository.findBatchTraceIds",
+    );
+    const rows = await this.read<{ TraceId: string }>({
+      tenantId: input.tenantId,
+      monitorCount: 1,
+      query: batchTracesSql(
+        await this.lateColumns({
+          tenantId: input.tenantId,
+          columns: { BatchPeriodEnd: BATCH_LATE_COLUMNS.BatchPeriodEnd },
+        }),
+      ),
+      params: {
+        monitorId: input.monitorId,
+        traceIds: [...input.traceIds],
+        periodEndMs: input.periodEndMs,
+        earliestRun: clickHouseMomentOf(input.periodEndMs - 1),
+      },
+    });
+    return rows.map((row) => row.TraceId);
   }
 
   async findTopicOutcomeOverlap(

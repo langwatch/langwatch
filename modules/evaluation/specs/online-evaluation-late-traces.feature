@@ -184,3 +184,99 @@ Feature: Online evaluations judge traces that arrive late
       Given the late traces read does not answer
       When the list and the Results tab are read
       Then both answer without a late traces count
+
+  # ADR-261 §11. A batch evaluation reads each window once, just after it closes, so its late
+  # traces are looked for when its next window is due and judged in the window they started in.
+  Rule: A batch evaluation judges a late trace in the window it started in
+
+    @integration
+    Scenario: A batch evaluation judges a trace that arrived after its window ran
+      Given a batch evaluation that runs every day, every hour or every week
+      And a trace that arrived after the window it started in was judged
+      When the evaluation's next window is due
+      Then the trace is judged once, as an item of the window it started in
+
+    @integration
+    Scenario: The traces that arrived after a window was read are found by when they were stored
+      Given a window read just after it closed
+      When its late traces are looked for
+      Then a trace of the window stored after the read is found, once
+      And a trace stored before the read is not
+      And a trace that arrived more than three days after it started is not
+      And a trace that arrived in time whose summary was rebuilt after the read is not
+
+    @integration
+    Scenario: A late trace of a summary without its first arrival is found by its first write
+      Given a trace summary stored by a release that did not record the first arrival
+      When the late traces of its window are looked for
+      Then the time its summary was first written counts as its arrival
+
+    @unit
+    Scenario: A late trace that its window already judged is not judged again
+      Given a trace whose summary was stored while its window was being read
+      And that already has a result in that window
+      When the evaluation's next window is due
+      Then the trace is not sent to the judge again
+
+    @unit
+    Scenario: A window counts the late traces it judged
+      Given a window that matched and sent 1 trace
+      When a late trace of that window is judged
+      Then the window reads 2 matched and 2 sent
+      And its earlier status, times and settled mark stay as they were
+
+    @unit
+    Scenario: The memory and Postgres batch window stores add late items alike
+      Given three windows of an evaluation, the latest capped with 3 of 5 sent
+      When the windows ending after a time are listed, and 2 items are added to the latest
+      Then the windows after that time come back oldest first
+      And the latest reads 7 matched and 5 sent, everything else as it was
+
+    @unit
+    Scenario: A conversation is judged again only when its latest trace arrived late
+      Given a batch evaluation over conversations
+      And two late traces, one the latest of its conversation and one in the middle of another
+      When the evaluation's next window is due
+      Then only the conversation whose latest trace arrived late is judged, with every turn
+
+    @unit
+    Scenario: Late traces stop at the evaluation's limits
+      Given an evaluation whose daily cap is spent, or a window that already judged 10,000 items
+      When the evaluation's next window is due
+      Then no late trace is sent to the judge
+
+    @unit
+    Scenario: A window that failed takes no late traces
+      Given a window that failed or is still running
+      When the evaluation's next window is due
+      Then its late traces are not looked for
+
+    @unit
+    Scenario: Late traces that cannot be read do not stop the window that is due
+      Given the read of late traces fails
+      When the evaluation's next window is due
+      Then that window is judged as usual
+      And when the project's query limit refuses the read, both wait for the next tick
+
+    @unit
+    Scenario: Topic clustering leaves late traces out of the topics it already grouped
+      Given a topic clustering evaluation, which groups a whole window at once
+      And a trace that arrived after its window was grouped
+      When the evaluation's next window is due
+      Then the late trace is not grouped
+
+    @integration
+    Scenario: The traces a window already has results for are read from evaluation_runs
+      Given runs of an evaluation in two windows
+      When the results of one window are looked up for a list of traces
+      Then only the listed traces with a run in that window are returned
+      And a run stored on the day it was judged is found like one stored on its window's day
+
+  Rule: A batch result is dated on its window
+
+    @integration
+    Scenario: A batch item's result is stored on its window's day
+      Given a batch item of a window that ended 16 hours ago
+      When it is judged now
+      Then its result is stored on the last millisecond of its window
+      And a trace-level result is stored on the end of its trace, as before

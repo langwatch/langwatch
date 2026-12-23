@@ -184,6 +184,32 @@ function contractCases(backend: Backend): void {
 
     expect((await unreported()).map((window) => window.periodEndMs)).toEqual([END]);
   });
+
+  /** @scenario "The memory and Postgres batch window stores add late items alike" */
+  it("lists the windows ending after a time, oldest first, and adds items to one", async () => {
+    const monitor = `monitor-${randomUUID()}`;
+    for (const hours of [2, 1, 0]) await claim(END - hours * HOUR_MS, monitor);
+    await backend.repository().finish({
+      ...keyOf(END, monitor),
+      status: "capped",
+      matched: 5,
+      sent: 3,
+      error: null,
+      nowMs: END + HOUR_MS,
+    });
+    const ending = () =>
+      backend.repository().findEndingAfter({
+        projectId: backend.projectId,
+        monitorId: monitor,
+        afterMs: END - 2 * HOUR_MS,
+      });
+    const before = await ending();
+    expect(before.map((window) => window.periodEndMs)).toEqual([END - HOUR_MS, END]);
+
+    await backend.repository().addItems({ ...keyOf(END, monitor), count: 2 });
+
+    expect(await ending()).toEqual([before[0], { ...before[1], matched: 7, sent: 5 }]);
+  });
 }
 
 describe("given the memory batch window store", () => {
