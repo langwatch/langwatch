@@ -372,12 +372,14 @@ function protectSpanIo({
   io,
   canSee,
   isToolCall,
+  isModelStep,
   toolsAudience,
   redactions,
 }: {
   io: LegacySpanInputOutput;
   canSee: boolean | null | undefined;
   isToolCall: boolean;
+  isModelStep: boolean;
   toolsAudience: CategoryAudience;
   redactions: Set<string>;
 }): LegacySpanInputOutput {
@@ -391,7 +393,12 @@ function protectSpanIo({
   const placeholder = redactedPlaceholder(toolsAudience.visibleTo);
   if (isToolCall || scrubbed.value == null) return { type: "text", value: placeholder };
 
-  return hideToolTurns({ value: scrubbed, placeholder, place: "value" }) as LegacySpanInputOutput;
+  return hideToolTurns({
+    value: scrubbed,
+    placeholder,
+    place: "value",
+    isModelStep,
+  }) as LegacySpanInputOutput;
 }
 
 /** A retrieved chunk under a hidden tools category: its plain text, unless a tool retrieved it. */
@@ -433,25 +440,28 @@ const PLACE_BY_ATTRIBUTE: ReadonlyMap<string, TextPlace> = new Map([
   ...CONTENT_KEY_CATALOG.system.map((key): [string, TextPlace] => [key, "content"]),
 ]);
 
-const redactorsByProtections = new WeakMap<AttributeProtections, Map<boolean, AttributeRedactor>>();
+const redactorsByProtections = new WeakMap<AttributeProtections, Map<string, AttributeRedactor>>();
 
 /**
  * What this viewer may read of attributes, for the reads and the facets alike, so a key cannot be
- * hidden on one and listed on the other. `showsMessages` only for a span that is no tool call:
- * elsewhere nothing says whose words a value holds. Built once per protections.
+ * hidden on one and listed on the other. `showsMessages` only for a span that is no tool call, as
+ * nothing else says whose words a value holds; `isModelStep` only for a model's. Built once each.
  */
 export function createSpanAttributeRedactor({
   protections,
   showsMessages,
+  isModelStep = false,
 }: {
   protections: AttributeProtections;
   showsMessages: boolean;
+  isModelStep?: boolean;
 }): AttributeRedactor {
-  const built = redactorsByProtections.get(protections) ?? new Map<boolean, AttributeRedactor>();
+  const built = redactorsByProtections.get(protections) ?? new Map<string, AttributeRedactor>();
   redactorsByProtections.set(protections, built);
+  const reading = `${showsMessages}:${isModelStep}`;
   const redactor =
-    built.get(showsMessages) ?? buildSpanAttributeRedactor({ protections, showsMessages });
-  built.set(showsMessages, redactor);
+    built.get(reading) ?? buildSpanAttributeRedactor({ protections, showsMessages, isModelStep });
+  built.set(reading, redactor);
 
   return redactor;
 }
@@ -460,9 +470,11 @@ export function createSpanAttributeRedactor({
 function buildSpanAttributeRedactor({
   protections,
   showsMessages,
+  isModelStep,
 }: {
   protections: AttributeProtections;
   showsMessages: boolean;
+  isModelStep: boolean;
 }): AttributeRedactor {
   const redact = createAttributeRedactor({ hidden: hiddenAttributeRules(protections) });
   const tools = hiddenCategoryAudience({ protections, category: "tools" });
@@ -470,6 +482,7 @@ function buildSpanAttributeRedactor({
   const door = {
     placeholder: redactedPlaceholder(tools.visibleTo),
     isVisible: isKnownSafeAttribute,
+    isModelStep,
     ...(showsMessages
       ? { placeOf: (path: string): TextPlace => PLACE_BY_ATTRIBUTE.get(path) ?? "data" }
       : {}),
@@ -552,12 +565,14 @@ export const applySpanProtections = ({
 }): Span => {
   const toolsAudience = hiddenCategoryAudience({ protections, category: "tools" });
   const isToolCall = isToolCallSpan(span);
+  const isModelStep = span.type === "llm";
   const transformedInput = !span.input
     ? span.input
     : protectSpanIo({
         io: span.input,
         canSee: protections.canSeeCapturedInput,
         isToolCall,
+        isModelStep,
         toolsAudience,
         redactions,
       });
@@ -567,6 +582,7 @@ export const applySpanProtections = ({
         io: span.output,
         canSee: protections.canSeeCapturedOutput,
         isToolCall,
+        isModelStep,
         toolsAudience,
         redactions,
       });
@@ -588,6 +604,7 @@ export const applySpanProtections = ({
   const transformedParams = createSpanAttributeRedactor({
     protections,
     showsMessages: !isToolCall,
+    isModelStep,
   })(redactObject(span.params as Record<string, unknown> | null | undefined, redactions));
 
   const transformed = {

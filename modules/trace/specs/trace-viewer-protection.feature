@@ -170,9 +170,10 @@ Scenario: A failed group membership read hides group-restricted trace content
 
   # The tools category covers a tool call's arguments and result, and the tool definitions sent
   # with a model request, wherever a trace read could show them. No list of shapes is complete, so
-  # a viewer outside the audience reads only what is known to be safe: the plain text of a system,
-  # user or assistant message, of a declared text value or of a retrieved passage, and the values
-  # of a fixed list of attribute keys. Anything else reads the audience placeholder.
+  # a viewer outside the audience reads only what is known to be safe: text when we know who said
+  # it, or when its field is named as speech and nothing in the whole captured value carries a tool
+  # mark; the plain text of a declared text value or of a retrieved passage; and the values of a
+  # fixed list of attribute keys. Anything else reads the audience placeholder.
 
   @unit
   Scenario: Content of an unknown shape is hidden
@@ -183,19 +184,91 @@ Scenario: A failed group membership read hides group-restricted trace content
     And a record nothing in which is known to be safe is hidden with its keys
     And a viewer who can see tool calls reads it as captured
 
-  # The cost of the rule above: structured answers, custom inputs and custom fields are hidden too.
+  # The cost of the rule above: a custom field with a name on no list is hidden too.
   @unit
   Scenario: Plain chat text and retrieved text stay visible
     Given "dave" cannot see tool calls, which are restricted to "Admins"
-    When "dave" opens a span with chat messages, retrieved passages and a custom input
-    Then a message and a passage of plain text are still visible to "dave"
-    And an assistant's JSON answer, a structured passage and the custom input read "[REDACTED] (visible to Admins)"
+    When "dave" opens a model call with chat messages, retrieved passages and a custom input
+    Then a message, an assistant's JSON answer and a passage of plain text are still visible to "dave"
+    And so is the question in the custom input
+    And a structured passage and the custom input's other fields read "[REDACTED] (visible to Admins)"
     And a viewer who can see tool calls reads all of them as captured
+
+  # What supported frameworks record of an ordinary step, as each sent it. A few stay hidden and
+  # are named with the reason: printed Python objects and prompts, an answer passed as a tool
+  # call's argument, names on no list, and text beside a tool's data in the same value.
+  @unit
+  Scenario: A supported framework's questions and answers stay visible
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" opens an ordinary step of a supported framework, over REST or in the drawer
+    Then every question and answer a viewer who can see tool calls reads there is visible to "dave", but for the named exceptions
+    And OTLP's key-value lists, OpenInference's numbered parts and lists of typed values are read as the messages they hold
+
+  # The names are a closed list, matched exactly: "sql_question" is not "question".
+  @unit
+  Scenario: A field named as speech is shown in a value with no tool mark
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads a step's input or output with text in a field named "question", "prompt", "system", "instructions", "user_msg" or "answer"
+    And nothing in that input or output marks a tool's data
+    Then that text is visible to "dave", up to the first line that is more than text
+    And a field with any other name reads "[REDACTED] (visible to Admins)"
+    And tools offered to a model, empty lists of calls and counts are no tool mark
+
+  # A mark is a call or a result by role, type or shape, an input beside an output, a key or a
+  # name with a tool's word in it, or a printed tool turn, at any depth and in JSON text.
+  @unit
+  Scenario: One tool mark hides every named field of a value
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads a step's input or output that holds a tool mark anywhere
+    Then every field of it named as speech reads "[REDACTED] (visible to Admins)", as an object and as JSON text
+    And a message whose speaker is known is still visible to "dave"
+
+  # A tool's argument is called "query" and its result "output" as often as a question and an
+  # answer are. A role our own intake wrote around a value is no evidence, and it leaves no trace,
+  # so a message that could be such a wrapper counts as one and fails closed.
+  @unit
+  Scenario: A name a tool's data has too is shown only where someone is known to speak
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads text in a field named "response", "output", "outputs", "input", "inputs", "query" or "query_str"
+    Then it is visible to "dave" on a model's step, or inside a message whose speaker the customer sent
+    And it reads "[REDACTED] (visible to Admins)" on any other step, an agent's too, beside such a message, and inside a message only our intake wrote
+    And messages and questions in a record of that name are still visible to "dave"
+
+  @unit
+  Scenario: LangChain's messages are shown by who spoke them
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads messages that name a human, an AI or the system by LangChain's type or class
+    Then their text is visible to "dave"
+    And a message of any other type or class is hidden, whatever its arguments claim
+
+  # A user's message can send a tool's result back, so its JSON is read by its names alone.
+  @unit
+  Scenario: An assistant's JSON answer is shown whole on a model's step alone
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads a message whose text is JSON with no tool mark and no role in it
+    Then every text in an assistant's is visible to "dave" on a model's step
+    And in a user's, or on any other step, only the fields named as speech are
+
+  @unit
+  Scenario: A value beyond the reading limits shows no named field
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads a value nested more than 64 levels deep, or holding more than 20,000 values
+    Then every field of it named as speech reads "[REDACTED] (visible to Admins)"
+    And the work of looking for tool marks grows no faster than the value
+
+  # The known limit. A step is a tool's when it says so; data that says nothing reads as an answer.
+  @unit
+  Scenario: Tool data that nothing marks is not recognised
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads a step that does not say it is a tool's and whose data carries no tool mark
+    Then plain text and a user's message under "output" are visible to "dave"
+    And so are a query, an output, a response and an assistant's JSON on a model's step alone
 
   # A role and a content prove nothing on their own: a tool can be given, or return, a record of
   # that shape. So a message counts only where a supported format keeps its messages: the value
-  # itself or a list of them, "messages", "choices[].message", a list of wrapped messages, and
-  # Gemini's "contents" and "candidates[].content".
+  # itself or a list of them, "messages", "choices[].message", a list of wrapped messages,
+  # Gemini's "contents" and "candidates[].content", and a closed list of names frameworks give what
+  # stands around a conversation, such as "output", "update" and "generations".
   @unit
   Scenario: Tool data shaped like a chat message is hidden
     Given "dave" cannot see tool calls, which are restricted to "Admins"

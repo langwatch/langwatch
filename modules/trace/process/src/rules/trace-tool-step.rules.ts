@@ -104,7 +104,7 @@ const isUnread = (path: string): boolean =>
   UNREAD_KEYS.some((key) => path === key || path.startsWith(`${key}.`));
 
 /** The words of a name in lower case, its dots apart: `ai.toolCall.id` is `ai . tool call . id`. */
-function wordsOf(name: string): string {
+export function wordsOf(name: string): string {
   return name
     .replace(/([a-z\d])([A-Z])/g, "$1 $2")
     .replace(/([A-Z])([A-Z][a-z])/g, "$1 $2")

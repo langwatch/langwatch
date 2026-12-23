@@ -168,7 +168,11 @@ const ORDINARY: [content: string, captured: Record<string, unknown>, shown: obje
     { input: { type: "chat_messages", value: [{ role: "user", content: "hello" }] } },
     { input: { type: "chat_messages", value: [{ role: "user", content: "hello" }] } },
   ],
-  ["an assistant's JSON answer", { output: reply('{"greeting":"Hallo"}') }, { output: reply(P) }],
+  [
+    "an assistant's JSON answer",
+    { output: reply('{"greeting":"Hallo"}') },
+    { output: reply('{"greeting":"Hallo"}') },
+  ],
   [
     "retrieved passages",
     {
@@ -187,8 +191,8 @@ const ORDINARY: [content: string, captured: Record<string, unknown>, shown: obje
   ],
   [
     "a custom input",
-    { input: { type: "json", value: { question: "What is 2+2?" } } },
-    { input: text(P) },
+    { input: { type: "json", value: { question: "What is 2+2?", ledger: "4471" } } },
+    { input: { type: "json", value: { question: "What is 2+2?", ledger: P } } },
   ],
 ];
 
