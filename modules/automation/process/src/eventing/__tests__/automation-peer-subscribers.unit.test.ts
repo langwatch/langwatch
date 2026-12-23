@@ -633,11 +633,11 @@ describe("AutomationEvaluationSubscriberService", () => {
       createdAt: NOW,
     };
 
-    /** @scenario "A result settled now on a trace older than a day fires no alert" */
-    it("records nothing when the trace started over a day ago", async () => {
+    /** @scenario "A result on a trace too old for online evaluations fires no alert" */
+    it("records nothing when the trace started over four days ago", async () => {
       const { reactions, sent } = service({
         runTraceId: "trace-1",
-        found: summary({ occurredAt: NOW - DAY - 1 }),
+        found: summary({ occurredAt: NOW - 4 * DAY - 1 }),
       });
 
       await reactions.handleEvaluationSettled(settledNow);
@@ -645,11 +645,11 @@ describe("AutomationEvaluationSubscriberService", () => {
       expect(sent).toEqual([]);
     });
 
-    /** @scenario "A result settled now on a trace older than a day fires no alert" */
+    /** @scenario "A result on a trace too old for online evaluations fires no alert" */
     it("falls back to the storage anchor when the trace has no start time", async () => {
       const { reactions, sent } = service({
         runTraceId: "trace-1",
-        found: summary({ occurredAt: 0, storageAnchorMs: NOW - DAY - 1 }),
+        found: summary({ occurredAt: 0, storageAnchorMs: NOW - 4 * DAY - 1 }),
       });
 
       await reactions.handleEvaluationSettled(settledNow);
@@ -657,11 +657,11 @@ describe("AutomationEvaluationSubscriberService", () => {
       expect(sent).toEqual([]);
     });
 
-    /** @scenario "A result settled now on a trace older than a day fires no alert" */
-    it("matches when the trace started within the day", async () => {
+    /** @scenario "A result on a trace too old for online evaluations fires no alert" */
+    it("matches when the trace started three days ago", async () => {
       const { reactions, sent } = service({
         runTraceId: "trace-1",
-        found: summary({ occurredAt: NOW - DAY + 60_000 }),
+        found: summary({ occurredAt: NOW - 3 * DAY - 60_000 }),
       });
 
       await reactions.handleEvaluationSettled(settledNow);
@@ -747,9 +747,13 @@ describe("AutomationEvaluationSubscriberService", () => {
       >[0]["result"];
       run?: Partial<EvaluationRunData>;
       queryFlagOn?: boolean;
+      traceStartedAt?: number;
     }) {
       const { reactions, sent } = service({
         triggers: [onFailures],
+        ...(input.traceStartedAt === undefined
+          ? {}
+          : { found: summary({ occurredAt: input.traceStartedAt }) }),
         runTraceId: "trace-1",
         run: input.run,
         queryFlagOn: input.queryFlagOn ?? true,
@@ -772,6 +776,19 @@ describe("AutomationEvaluationSubscriberService", () => {
           settle({
             result: { passed: false, origin: "online" },
             run: { evaluatorId: "monitor_1" },
+          }),
+        ).resolves.toEqual(["on-failures:trace-1"]);
+      });
+    });
+
+    describe("when an online result fails on a trace that arrived almost three days late", () => {
+      /** @scenario "A result on a trace too old for online evaluations fires no alert" */
+      it("records one match for its trace", async () => {
+        await expect(
+          settle({
+            result: { passed: false, origin: "online" },
+            run: { evaluatorId: "monitor_1" },
+            traceStartedAt: NOW - 71 * 60 * 60 * 1000,
           }),
         ).resolves.toEqual(["on-failures:trace-1"]);
       });

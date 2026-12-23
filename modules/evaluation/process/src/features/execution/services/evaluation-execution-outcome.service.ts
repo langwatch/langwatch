@@ -32,8 +32,8 @@ import {
   stableVariablesOf,
 } from "../../../rules/evaluation-prompt-cache.rules.ts";
 import {
-  evaluationRetryDelayMs,
-  isWithinEvaluationRetryWindow,
+  type PlannedEvaluationRetry,
+  plannedEvaluationRetryOf,
 } from "../../../rules/evaluation-retry-window.rules.ts";
 import { isCountedMonitorRun } from "../../../rules/monitor-error-rate.rules.ts";
 import type { EvaluationCommandDispatcherService } from "../../../services/evaluation-command-dispatcher.service.ts";
@@ -53,9 +53,6 @@ import type { EvaluationResultColumnsService } from "./evaluation-result-columns
 const defaultLogger = createLogger("langwatch:evaluation-processing:execute-evaluation");
 
 type OutcomeLogger = Pick<Logger, "info" | "warn" | "error">;
-
-/** The next attempt of an evaluation whose evaluator service was not up. */
-type PlannedRetry = { attempt: number; delayMs: number; nextAttemptAt: number };
 
 /**
  * A refusal that a later attempt clears: an evaluator service or judge provider that is not up,
@@ -382,8 +379,13 @@ export class EvaluationExecutionOutcomeService {
     const failure = evaluationFailureLogOf({ data, error, engine });
     if (HandledError.isHandled(error) && error.retryable) {
       if (!isRetriedLater(error)) throw error;
-      const retry = this.planRetry({ data, error });
-      if (retry) return this.retryLater({ data, error, retry, failure });
+      const retry = plannedEvaluationRetryOf({
+        data,
+        askedRetryAfterMs: error.meta.retryAfterMs,
+        now: nowInstant().epochMilliseconds,
+        windowMs: this.deps.retryWindowMs,
+      });
+      if (retry.inWindow) return this.retryLater({ data, error, retry, failure });
     }
 
     const columns = await this.deps.resultColumns?.forOnlineRun({
@@ -430,27 +432,6 @@ export class EvaluationExecutionOutcomeService {
     });
   }
 
-  /** The next attempt, unless it would start after the retry window, measured from the first. */
-  private planRetry({
-    data,
-    error,
-  }: {
-    data: ExecuteEvaluationCommandData;
-    error: HandledError;
-  }): PlannedRetry | undefined {
-    const attempt = data.attempt ?? 1;
-    const asked = error.meta.retryAfterMs;
-    const retryAfterMs = typeof asked === "number" && asked > 0 ? asked : undefined;
-    const delayMs = evaluationRetryDelayMs({ attempt, retryAfterMs });
-    const nextAttemptAt = nowInstant().epochMilliseconds + delayMs;
-    const inWindow = isWithinEvaluationRetryWindow({
-      occurredAt: data.occurredAt,
-      now: nextAttemptAt,
-      windowMs: this.deps.retryWindowMs,
-    });
-    return inWindow ? { attempt, delayMs, nextAttemptAt } : undefined;
-  }
-
   /** Sends the next attempt, delayed, and records this one as failed; no result yet. */
   private async retryLater({
     data,
@@ -460,7 +441,7 @@ export class EvaluationExecutionOutcomeService {
   }: {
     data: ExecuteEvaluationCommandData;
     error: HandledError;
-    retry: PlannedRetry;
+    retry: PlannedEvaluationRetry;
     failure: EvaluationFailureLog;
   }): Promise<EvaluationProcessingEvent[]> {
     if (await this.deps.erasedTraces.isErased(data)) return [];
@@ -469,7 +450,7 @@ export class EvaluationExecutionOutcomeService {
       "The evaluator could not answer; the evaluation is retried",
     );
     await this.deps.retries.retryEvaluation({
-      data: { ...data, attempt: retry.attempt + 1 },
+      data: { ...data, attempt: retry.attempt + 1, firstAttemptAt: retry.firstAttemptAt },
       delayMs: retry.delayMs,
     });
 
