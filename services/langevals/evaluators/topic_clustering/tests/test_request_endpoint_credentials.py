@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 import langevals_topic_clustering.batch_clustering as batch_clustering
 from langevals_core.engine_proxy import ENGINE_PROXY_API_KEY, ENGINE_PROXY_HEADER, ENGINE_SECRET_HEADER
 from langevals_core.litellm_patch import patch_litellm
+from langevals_core.request_env import bind_request_env
 
 SERVER_KEY = "server-dummy"
 REQUEST_KEY = "request-dummy"
@@ -129,6 +130,7 @@ def server_environment(monkeypatch):
     ):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("OPENAI_API_KEY", SERVER_KEY)
+    bind_request_env(None)  # an earlier test may have bound an evaluator's env
     patch_litellm()
 
 

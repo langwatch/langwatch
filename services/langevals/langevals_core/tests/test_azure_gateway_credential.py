@@ -19,7 +19,7 @@ import litellm
 import pytest
 
 from langevals_core.litellm_patch import RequestEndpointWithoutKeyError, patch_litellm
-from langevals_core.request_env import request_env
+from langevals_core.request_env import bind_request_env, request_env
 
 MESSAGES = [{"role": "user", "content": "Is the answer correct?"}]
 SERVER_KEY = "server-dummy"
@@ -101,6 +101,7 @@ def server_environment(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", SERVER_KEY)
     monkeypatch.setenv("OPENAI_ORG_ID", "org-server-dummy")
     monkeypatch.setenv("OPENAI_PROJECT_ID", "proj-server-dummy")
+    bind_request_env(None)  # an earlier test may have bound an evaluator's env
     patch_litellm()
 
 
