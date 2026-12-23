@@ -92,6 +92,13 @@ Feature: Automation reacts to trace's and evaluation's existing events from its 
     And a redelivered result keeps the same match identity
 
   @unit
+  Scenario: A failing result at the end of a settle window still sends its alert
+    Given a passing result of a trace opens a settle window
+    And a failing result of the same trace lands just before the window closes
+    When the match settles
+    Then the failing result is already stored, so the alert reads it
+
+  @unit
   Scenario: A non-terminal evaluation event never hides a settled one
     Given a settled evaluation of a trace is waiting in the evaluation lane
     When a non-terminal evaluation event for the same trace arrives

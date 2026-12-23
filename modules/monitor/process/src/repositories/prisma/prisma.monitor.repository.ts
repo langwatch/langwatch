@@ -281,6 +281,14 @@ export class PrismaMonitorRepository
     return row ? mapMonitorWithEvaluator(row) : undefined;
   }
 
+  async findByExperiment(input: { projectId: string; experimentId: string }): Promise<Monitor[]> {
+    const row = await this.prisma.monitor.findUnique({
+      where: { projectId: input.projectId, experimentId: input.experimentId },
+    });
+
+    return row ? [mapMonitor(row)] : [];
+  }
+
   async findBySlug(input: { projectId: string; slug: string }): Promise<MonitorWithEvaluator[]> {
     const row = await this.prisma.monitor.findUnique({
       where: { projectId_slug: { projectId: input.projectId, slug: input.slug } },
@@ -480,6 +488,21 @@ export class PrismaMonitorRepository
             }
           : {}),
       },
+    });
+    return count === 1;
+  }
+
+  async clearCapped(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    until: Instant;
+  }): Promise<boolean> {
+    const { id, projectId } = input;
+    const revision = toDate(input.revision);
+    const { count } = await this.prisma.monitor.updateMany({
+      where: { id, projectId, updatedAt: revision, cappedUntil: toDate(input.until) },
+      data: { cappedUntil: null, updatedAt: revision },
     });
     return count === 1;
   }
