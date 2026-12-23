@@ -21,6 +21,7 @@ import {
 } from "@langwatch/evaluator-contract";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
 import { Temporal } from "@langwatch/time";
+import { LATE_TRACE_LIMIT_MS } from "@langwatch/trace-contract";
 
 import { batchItemOf } from "./online-evaluation-batch.ts";
 import { reasonTextOf, skipDetailOf } from "./online-evaluation-skip-words.ts";
@@ -244,6 +245,7 @@ export function failureReasonRowsOf({
     });
 }
 
+const LATE_TRACE_LIMIT_DAYS = LATE_TRACE_LIMIT_MS / (24 * 60 * 60 * 1000);
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 const count = (value: number) => value.toLocaleString("en-US");
 
@@ -351,6 +353,15 @@ function scoreOrLabelOf({
     };
   }
   return { ...resultWords({ headline: "Waiting for traces" }), bar: [], waiting: true };
+}
+
+/** How many traces arrived too late to be judged; null when none did, or it was not counted. */
+export function lateTracesWordsOf(lateTraces: number | undefined): string | null {
+  if (!lateTraces) return null;
+  const isOne = lateTraces === 1;
+  const traces = `${count(lateTraces)} ${isOne ? "trace" : "traces"} in this project`;
+  const ran = `more than ${LATE_TRACE_LIMIT_DAYS} days after ${isOne ? "it" : "they"} ran`;
+  return `${traces} arrived ${ran}, so ${isOne ? "it wasn't" : "they weren't"} judged`;
 }
 
 /**

@@ -241,6 +241,13 @@ export const traceCostSchema: TraceCostSchema = traceCostSchemaDefinition;
 
 export type TraceCost = z.infer<typeof traceCostSchema>;
 
+/** Which arrivals a late trace count covers, epoch ms: one count per `since`, all to `until`. */
+export type LateTraceCountInput = Readonly<{
+  projectId: string;
+  since: readonly number[];
+  until: number;
+}>;
+
 /** The most trace ids one headline lookup names. */
 export const TRACE_HEADLINES_MAX_IDS = 50;
 

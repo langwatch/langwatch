@@ -59,11 +59,11 @@ Feature: Automation reacts to trace's and evaluation's existing events from its 
     And the same event created over an hour ago is still skipped as stale
 
   @unit
-  Scenario: A result settled now on a trace older than a day fires no alert
-    Given a trace that started more than a day ago
+  Scenario: A result on a trace too old for online evaluations fires no alert
+    Given a trace that started more than four days ago: the three days online evaluations wait for a late trace, and a day for its evaluation to run
     When a re-run or an SDK report settles an evaluation on it now
     Then the evaluation triggers are not matched
-    And a result on a trace that started within the day still matches
+    And a result on a trace that started three days ago still matches
 
   @unit
   Scenario: Project activity wakes the graph-alert sweep, the same on redelivery

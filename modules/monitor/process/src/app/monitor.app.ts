@@ -288,8 +288,8 @@ export class MonitorModule implements MonitorApi {
    * experiment publishes to exactly one monitor, keyed by experiment id — so
    * "Save as monitor" pressed twice edits the same monitor, not a second one.
    */
-  upsertForExperiment(input: MonitorExperimentUpsertInput): Promise<Monitor> {
-    return this.#monitors.upsertForExperiment(input);
+  async upsertForExperiment(input: MonitorExperimentUpsertInput): Promise<Monitor> {
+    return this.#saves.asReaderSees(await this.#monitors.upsertForExperiment(input));
   }
 
   /** Enables or disables a monitor the project actually has. */

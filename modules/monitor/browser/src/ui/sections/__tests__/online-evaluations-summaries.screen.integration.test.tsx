@@ -509,6 +509,21 @@ describe("given the online evaluations editor is on", () => {
       );
     });
 
+    /** @scenario "An evaluation that judged nothing because traces arrived too late says so" */
+    it("says how many traces arrived too late instead of waiting for traces", () => {
+      state.summaries = [summary({ metric: null, totals: totals({}), lateTraces: 120 })];
+      const { unmount } = renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      expect(within(rowOf("mon_judge")).getByTestId("monitor-result-mon_judge")).toHaveTextContent(
+        "120 traces in this project arrived more than 3 days after they ran, so they weren't judged",
+      );
+      unmount();
+
+      state.summaries = [summary({ metric: null, totals: totals({}), lateTraces: 0 })];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      expect(within(rowOf("mon_judge")).getByText("Waiting for traces")).toBeInTheDocument();
+    });
+
     /** @scenario An evaluation whose runs all errored says so instead of waiting for traces */
     it("says how many traces failed with an error", () => {
       state.summaries = [summary({ metric: null, totals: totals({ errors: 8 }) })];
