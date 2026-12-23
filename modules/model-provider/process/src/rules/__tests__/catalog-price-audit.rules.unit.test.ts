@@ -9,7 +9,7 @@ import {
   isPricedElsewhere,
   pricedUnits,
   renderAuditMarkdown,
-  withoutAcceptedCrossSource,
+  withoutAcceptedFindings,
   type AuditBaseline,
 } from "../catalog-price-audit.rules.ts";
 
@@ -232,16 +232,32 @@ describe("blockingFindings", () => {
     },
   };
 
-  it("blocks only on findings the baseline does not already carry", () => {
-    expect(blockingFindings(report, baseline)).toEqual(["no price: openai/brand-new"]);
+  it("blocks on nothing the baseline already carries", () => {
+    expect(blockingFindings(report, baseline)).toEqual([]);
   });
 
-  it("blocks on everything when there is no baseline", () => {
-    expect(blockingFindings(report, {})).toHaveLength(4);
+  /** @scenario "A price in the wrong unit still blocks" */
+  it("blocks on a wrong unit the baseline does not carry, and on nothing else", () => {
+    expect(blockingFindings(report, {})).toEqual([
+      "wrong unit: openai/gpt-4o-transcribe prices second, litellm bills token",
+    ]);
+  });
+
+  /** @scenario "A missing price and overlay drift are reported without blocking" */
+  it("reports a missing price and overlay drift without blocking on them", () => {
+    const reportOnly = { ...report, unitMismatch: [] };
+    const blocking = blockingFindings(reportOnly, {});
+    expect(blocking).toEqual([]);
+
+    const markdown = renderAuditMarkdown(reportOnly, blocking);
+    expect(markdown).toContain("`openai/brand-new`");
+    expect(markdown).toContain("`elevenlabs/eleven_multilingual_v2` | inputCostPerCharacter");
+    // The scheduled job reads these words as "a person is needed".
+    expect(markdown).not.toContain("need a decision before this merges");
   });
 
   it("never blocks on a disagreement between the two sources", () => {
-    const onlyCrossSource = { ...report, unpriced: [], unitMismatch: [], drift: [] };
+    const onlyCrossSource = { ...report, unitMismatch: [] };
     expect(blockingFindings(onlyCrossSource, {})).toEqual([]);
   });
 });
@@ -258,7 +274,7 @@ describe("renderAuditMarkdown", () => {
   };
 
   it("says so plainly when there is nothing to report", () => {
-    expect(renderAuditMarkdown(empty, [])).toContain("No findings");
+    expect(renderAuditMarkdown(empty, [])).toContain("No new findings");
   });
 
   it("leads with the findings that need a decision", () => {
@@ -266,6 +282,7 @@ describe("renderAuditMarkdown", () => {
       {
         ...empty,
         unpriced: ["openai/brand-new"],
+        multiUnit: [{ modelId: "openai/two-units", units: ["second", "token"] }],
         crossSource: [
           {
             modelId: "openai/gpt-audio-mini",
@@ -278,9 +295,9 @@ describe("renderAuditMarkdown", () => {
           },
         ],
       },
-      ["no price: openai/brand-new"],
+      ["two units: openai/two-units"],
     );
-    expect(markdown).toContain("1 new finding(s) need a decision");
+    expect(markdown).toContain("1 new finding(s) need a decision before this merges");
     expect(markdown).toContain("### No price (1)");
     expect(markdown).toContain("### The two price sources disagree (1)");
     expect(markdown).toContain("94%");
@@ -353,7 +370,7 @@ describe("auditCatalog, cache writes and overridden ids", () => {
   });
 });
 
-describe("withoutAcceptedCrossSource", () => {
+describe("withoutAcceptedFindings", () => {
   it("drops only the cross-source rows the baseline accepts", () => {
     const row = (modelId: string, field: string) => ({
       modelId,
@@ -379,10 +396,36 @@ describe("withoutAcceptedCrossSource", () => {
     const baseline: AuditBaseline = {
       disagreements: { "inception/mercury-2.5::inputCostPerToken": "vendor page confirms" },
     };
-    expect(withoutAcceptedCrossSource(report, baseline).crossSource.map((d) => d.field)).toEqual([
+    expect(withoutAcceptedFindings(report, baseline).crossSource.map((d) => d.field)).toEqual([
       "outputCostPerToken",
     ]);
-    expect(withoutAcceptedCrossSource(report, {}).crossSource).toHaveLength(2);
+    expect(withoutAcceptedFindings(report, {}).crossSource).toHaveLength(2);
+  });
+
+  it("drops the missing prices and overlay drift the baseline accepts", () => {
+    const report = {
+      unpriced: ["gemini/lyria-3-pro-preview", "openai/brand-new"],
+      unitMismatch: [],
+      multiUnit: [],
+      drift: ["inputCostPerToken", "outputCostPerToken"].map((field) => ({
+        modelId: "openai/gpt-realtime-2",
+        origin: "overlay" as const,
+        field,
+        catalog: 2.4e-5,
+        upstream: 1.6e-5,
+        gap: 0.33,
+        source: "litellm",
+      })),
+      crossSource: [],
+      overriding: [],
+      unrepresentable: [],
+    };
+    const remaining = withoutAcceptedFindings(report, {
+      unpriced: { "gemini/lyria-3-pro-preview": "priced per song" },
+      disagreements: { "openai/gpt-realtime-2::outputCostPerToken": "vendor page confirms" },
+    });
+    expect(remaining.unpriced).toEqual(["openai/brand-new"]);
+    expect(remaining.drift.map((d) => d.field)).toEqual(["inputCostPerToken"]);
   });
 });
 
@@ -417,9 +460,7 @@ describe("auditCatalog, image rates", () => {
         source: "litellm",
       },
     ]);
-    expect(blockingFindings(report, {})).toEqual([
-      "overlay drift: openai/gpt-image-1::imageOutputCostPerToken is 0.00004, litellm says 0.00008",
-    ]);
+    expect(blockingFindings(report, {})).toEqual([]);
   });
 
   it("stays quiet when the overlay and upstream agree on the image rates", () => {

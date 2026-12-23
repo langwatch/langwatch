@@ -258,7 +258,7 @@ export function auditCatalog({
 }
 
 export type AuditBaseline = {
-  /** Model ids allowed to carry no price, each with the reason. */
+  /** Model ids known to carry no price, left out of the report, each with the reason. */
   unpriced?: Record<string, string>;
   /** `modelId::field` keys allowed to disagree, each with the reason. */
   disagreements?: Record<string, string>;
@@ -267,33 +267,28 @@ export type AuditBaseline = {
 };
 
 /**
- * The report without the cross-source rows the baseline already accepts. Once the vendor's
- * own page has confirmed the catalog side, repeating the row every week buries the unchecked
- * ones. The reason stays in the baseline file.
+ * The report without the price rows the baseline already accepts. Once a person has looked at
+ * a row, repeating it every week buries the unchecked ones. The reason stays in the baseline.
  */
-export function withoutAcceptedCrossSource(
-  report: AuditReport,
-  baseline: AuditBaseline,
-): AuditReport {
+export function withoutAcceptedFindings(report: AuditReport, baseline: AuditBaseline): AuditReport {
+  const isUnchecked = (d: PriceDisagreement) =>
+    !baseline.disagreements?.[`${d.modelId}::${d.field}`];
   return {
     ...report,
-    crossSource: report.crossSource.filter(
-      (d) => !baseline.disagreements?.[`${d.modelId}::${d.field}`],
-    ),
+    unpriced: report.unpriced.filter((id) => !baseline.unpriced?.[id]),
+    drift: report.drift.filter(isUnchecked),
+    crossSource: report.crossSource.filter(isUnchecked),
   };
 }
 
 /**
- * Findings the baseline does not already account for. Cross-source
- * disagreements are reported but never blocking — a judgement call between
- * two third parties, not a defect with an obvious owner.
+ * Findings that stop the weekly update: a price in the wrong unit, or in two units, is off by a
+ * large factor on every call. Missing prices, overlay drift and cross-source disagreements are
+ * reported only, so they never keep the other price updates from landing.
  */
 export function blockingFindings(report: AuditReport, baseline: AuditBaseline): string[] {
   const blocking: string[] = [];
 
-  for (const id of report.unpriced) {
-    if (!baseline.unpriced?.[id]) blocking.push(`no price: ${id}`);
-  }
   for (const m of report.unitMismatch) {
     if (!baseline.unitMismatch?.[m.modelId]) {
       blocking.push(
@@ -305,12 +300,6 @@ export function blockingFindings(report: AuditReport, baseline: AuditBaseline): 
     blocking.push(
       `two units: ${m.modelId} prices ${m.units.join("+")}, a request would be charged twice`,
     );
-  }
-  for (const d of report.drift) {
-    const key = `${d.modelId}::${d.field}`;
-    if (!baseline.disagreements?.[key]) {
-      blocking.push(`overlay drift: ${key} is ${d.catalog}, ${d.source} says ${d.upstream}`);
-    }
   }
 
   return blocking;
@@ -341,10 +330,7 @@ export function renderAuditMarkdown(report: AuditReport, blocking: string[]): st
     report.crossSource.length === 0 &&
     report.unrepresentable.length === 0;
   if (nothing) {
-    out.push(
-      "",
-      "No findings. Every model has a price, in the unit the vendor bills, and both price sources agree.",
-    );
+    out.push("", "No new findings.");
     return out.join("\n");
   }
 

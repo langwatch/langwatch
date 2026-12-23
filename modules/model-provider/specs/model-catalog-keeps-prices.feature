@@ -50,3 +50,119 @@ Feature: The model catalogue keeps the prices traces depend on
       Given the batch entries of Claude Opus 5.6 and Claude Sonnet 5.6
       When their prices are read from the catalogue
       Then every token rate is half of the standard rate
+
+  Rule: A new model with no usable price stays out of the catalogue
+
+    @unit
+    Scenario: A new model that comes without a price is left out and reported
+      Given a source lists a new model at a price of zero
+      When the sync settles the catalogue
+      Then the model is not in the catalogue
+      And the report names it as left out
+
+    @unit
+    Scenario: The report names the shorter sibling a left out model is priced as
+      Given a new model without a price whose id starts with the id of a priced model
+      When the sync settles the catalogue
+      Then the report says calls to the new model are priced as that sibling
+
+    @unit
+    Scenario: A model already in the catalogue without a price stays there
+      Given the previous catalogue has a model priced at zero
+      When a source lists it at zero again
+      Then the model is still in the catalogue
+
+  Rule: A price the catalogue has never disappears through the sync
+
+    @unit
+    Scenario: A price a source stops sending keeps its old value
+      Given a catalogue model whose price field is missing or zero in this run
+      When the sync settles the catalogue
+      Then the field keeps its old value and the report names it as kept
+
+    @unit
+    Scenario: A model past its shutdown date keeps its prices
+      Given a model its provider has shut down
+      When the source stops sending one of its prices
+      Then the model keeps that price for the traces that still carry it
+
+    @unit
+    Scenario: A long prompt rate a source stops sending is kept
+      Given a catalogue model with a higher rate above a prompt size
+      When the source stops sending that rate
+      Then the rate is kept and the report names it as kept
+
+    @unit
+    Scenario: Keeping an old price never prices a model in two units
+      Given a catalogue model priced per second
+      When the source starts pricing it per token instead
+      Then the model keeps its old per second price only, and the report says so
+
+  Rule: A big price move at OpenAI, Anthropic or Gemini waits for a person
+
+    @unit
+    Scenario: A price that more than doubles or halves at a held provider is held
+      Given an OpenAI, Anthropic or Gemini model
+      When one of its prices more than doubles or more than halves
+      Then the old price stays and the report names the move as held
+
+    @unit
+    Scenario: A price that exactly doubles or halves goes through
+      Given an OpenAI model
+      When its prices exactly double and exactly halve
+      Then the new prices are written and no big move is reported
+
+    @unit
+    Scenario: A big move on an open weight model goes through
+      Given a gpt-oss or Gemma model, which many hosts serve at their own price
+      When its price more than halves
+      Then the new price is written and the report names the move
+
+    @unit
+    Scenario: A big move at any other provider goes through
+      Given a model of a provider whose prices are not held
+      When its price more than doubles
+      Then the new price is written and the report names the move
+
+  Rule: The sync writes only what changed
+
+    @unit
+    Scenario: The order of models and keys stays and new models go last
+      Given a source that lists the models and their fields in another order
+      When the sync settles the catalogue
+      Then every known model and key keeps its place
+      And new models follow, sorted by id
+
+    @unit
+    Scenario: The same input twice gives the same file
+      Given a catalogue the sync has just written
+      When the sync runs again on the same input at a later time
+      Then the file is byte for byte the same
+
+  Rule: Only a wrong billing unit stops the weekly update
+
+    @unit
+    Scenario: A missing price and overlay drift are reported without blocking
+      Given an audit with a missing price and an overlay price that drifted
+      When the blocking findings are worked out
+      Then there are none, and the report still lists both
+
+    @unit
+    Scenario: A price in the wrong unit still blocks
+      Given an audit with a model priced in a unit its vendor does not bill
+      When the blocking findings are worked out
+      Then the model is a blocking finding
+
+  Rule: The report reads well in a pull request
+
+    @unit
+    Scenario: The report lists each kind of change once
+      Given a run that added, removed, left out, kept, held and moved something
+      When the report is written
+      Then it has the counts and one short section for each kind of change
+
+    @unit
+    Scenario: A very long list in the report is cut
+      Given a run that kept a price on more models than a section lists
+      When the report is written
+      Then the section ends with how many more there are
