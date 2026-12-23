@@ -53,6 +53,7 @@ import {
   unreadVariablesOf,
 } from "../../model/online-evaluation-judge.ts";
 import { judgedOnOf } from "../../model/online-evaluation-judged-on.ts";
+import { optionalInputsOf } from "../../model/online-evaluation-own-inputs.ts";
 import {
   conditionsApplyOf,
   hasKeptConditions,
@@ -644,6 +645,10 @@ export function OnlineEvaluationEditor({
                 projectId,
                 draft: test.draft,
                 variables: form.variables,
+                optionalVariables: optionalInputsOf({
+                  ownInputs: form.ownInputs,
+                  judge: form.judge,
+                }),
                 blockedReason: test.blockedReason,
                 canViewCost,
                 monitorId: origin?.monitor.id,

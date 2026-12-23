@@ -7,7 +7,12 @@ import { effectiveEvaluatorMappings, type MappingState } from "@langwatch/datase
 import { AVAILABLE_EVALUATORS, isLlmJudgeEvaluator } from "@langwatch/evaluator-contract";
 
 import type { EditOrigin } from "./online-evaluation-edit.ts";
-import { judgeWriteOf, type JudgeDraft } from "./online-evaluation-judge.ts";
+import {
+  judgePromptText,
+  judgeWriteOf,
+  promptVariablesOf,
+  type JudgeDraft,
+} from "./online-evaluation-judge.ts";
 
 export type OwnInputs = Readonly<{
   evaluatorType: string;
@@ -55,6 +60,23 @@ export function ownInputsOf({
   const variables = isSavedCode ? codeInputs : reads.map(({ field }) => field);
   const shown = isSavedCode ? reads.filter(({ field }) => codeInputs.includes(field)) : reads;
   return { evaluatorType, mappings, settings, reads: shown, variables };
+}
+
+/**
+ * The own inputs a run may leave out, as a backtest does for a field the dataset has no column
+ * for: all but the ones the judge's prompt names. Code is called with every input it declares.
+ */
+export function optionalInputsOf({
+  ownInputs,
+  judge,
+}: {
+  ownInputs: OwnInputs | undefined;
+  judge: JudgeDraft;
+}): string[] {
+  if (!ownInputs || judge.engine === "code") return [];
+  const isPrompted = judge.engine === "llm_judge" || judge.engine === "decision";
+  const named = isPrompted ? promptVariablesOf(judgePromptText(judge)) : [];
+  return ownInputs.variables.filter((name) => !named.includes(name));
 }
 
 /** Each mapped field the evaluator takes, over the mappings a run of it would use. */

@@ -140,6 +140,26 @@ describe("Feature: Backtest an unsaved online evaluation on a dataset", () => {
     ]);
   });
 
+  /** @scenario "A moved evaluation is backtested on the fields its own mappings read" */
+  it.each([
+    { evaluatorType: "langevals/llm_boolean", settings: { prompt: "Is {{input}} a refund?" } },
+    { evaluatorType: "presidio/pii_detection", settings: { entities: { email_address: true } } },
+  ])("runs a moved $evaluatorType on the input its column gives", async (evaluator) => {
+    const { service, runs } = harness();
+    const draft = {
+      level: "trace" as const,
+      query: "SELECT TraceId FROM traces",
+      mappings: null,
+      ...evaluator,
+    };
+    await service.backtest({ input: inputOf({ draft, columns: { input: "question" } }), by: USER });
+
+    expect(runs.map((run) => run.data)).toEqual([
+      { type: "default", data: { input: "Can I get a refund?" } },
+      { type: "default", data: { input: "Where is my order?" } },
+    ]);
+  });
+
   /** @scenario "Each verdict is compared with the expected column" */
   it("agrees where the pass matches the label and counts the matches", async () => {
     const { service } = harness();

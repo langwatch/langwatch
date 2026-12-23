@@ -31,6 +31,13 @@ Feature: Backtest an unsaved online evaluation on past traces or a dataset
     And each row in the answer carries its row id and the variables it was run on
 
   @unit
+  Scenario: A moved evaluation is backtested on the fields its own mappings read
+    Given a draft whose query selects no variable, an LLM judge or PII detection
+    When the member backtests it on a dataset with input from "question"
+    Then the draft evaluator runs on each row with input read from that cell
+    And no trace is read
+
+  @unit
   Scenario: Each verdict is compared with the expected column
     Given a dataset whose "label" column holds yes for one row and no for another
     When the member backtests a pass or fail draft with "label" as the expected answer

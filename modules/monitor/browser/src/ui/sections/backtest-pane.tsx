@@ -75,6 +75,8 @@ export type BacktestPaneProps = Readonly<{
   draft: StartInput;
   /** The variables the query selects, which each read a column. */
   variables: readonly string[];
+  /** The variables the judge runs without, so they need no column. */
+  optionalVariables?: readonly string[] | undefined;
   /** Why the draft cannot be run, shared with Your traces. */
   blockedReason: string | undefined;
   canViewCost: boolean;
@@ -139,6 +141,7 @@ function VariableLabel({ name }: { name: string }) {
 function ColumnMapping({
   dataset,
   variables,
+  optional,
   columns,
   expectedColumn,
   onPick,
@@ -146,6 +149,7 @@ function ColumnMapping({
 }: {
   dataset: BacktestDataset;
   variables: readonly string[];
+  optional: readonly string[];
   columns: Readonly<Record<string, string>>;
   expectedColumn: string;
   onPick: (variable: string, column: string) => void;
@@ -165,7 +169,7 @@ function ColumnMapping({
               label={`Column for ${variable}`}
               value={columnOf({ columns, variable }) ?? ""}
               columns={dataset.columns}
-              emptyOption="Pick a column"
+              emptyOption={optional.includes(variable) ? "None, leave it out" : "Pick a column"}
               onChange={(column) => onPick(variable, column)}
               testId={`backtest-column-${variable}`}
             />
@@ -342,6 +346,7 @@ function DatasetBacktest({
   projectId,
   draft,
   variables,
+  optionalVariables: optional = [],
   blockedReason,
   canViewCost,
   source,
@@ -353,7 +358,8 @@ function DatasetBacktest({
   const expected = dataset?.columns.includes(expectedColumn) ? expectedColumn : "";
   const request = { draft, datasetId, columns, expectedColumn: expected };
   const run = backtest.runFor(request);
-  const waiting = blockedReason ?? backtestWaitingWordsOf({ datasetId, variables, columns });
+  const waiting =
+    blockedReason ?? backtestWaitingWordsOf({ datasetId, variables, optional, columns });
   const agreement =
     run.status === "done" ? agreementLineOf({ result: run.result, expectedColumn: expected }) : "";
   const start = () => void backtest.start(request);
@@ -402,6 +408,7 @@ function DatasetBacktest({
         <ColumnMapping
           dataset={dataset}
           variables={variables}
+          optional={optional}
           columns={columns}
           expectedColumn={expected}
           onPick={source.pickColumn}

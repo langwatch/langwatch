@@ -81,21 +81,28 @@ export function columnsForDataset({
   );
 }
 
-/** Why the backtest cannot run yet, in the words the pane shows; "" when it can. */
+/**
+ * Why the backtest cannot run yet, in the words the pane shows; "" when it can. A variable the
+ * judge runs without needs no column, as long as one variable has one.
+ */
 export function backtestWaitingWordsOf({
   datasetId,
   variables,
+  optional = [],
   columns,
 }: {
   datasetId: string;
   variables: readonly string[];
+  optional?: readonly string[];
   columns: BacktestColumns;
 }): string {
   if (datasetId === "") return "Pick a dataset to run the judge on.";
   if (variables.length === 0) return "Add a variable in What to evaluate first.";
   const unpicked = variables.filter((variable) => columnOf({ columns, variable }) === undefined);
-  if (unpicked.length === 0) return "";
-  return `Point ${unpicked.map((variable) => `{{${variable}}}`).join(", ")} at a column.`;
+  const needed = unpicked.filter((variable) => !optional.includes(variable));
+  if (needed.length === 0 && unpicked.length < variables.length) return "";
+  if (needed.length === 0) return "Point at least one variable at a column.";
+  return `Point ${needed.map((variable) => `{{${variable}}}`).join(", ")} at a column.`;
 }
 
 /**
