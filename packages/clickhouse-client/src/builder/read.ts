@@ -33,6 +33,7 @@ import {
   type RenderContext,
   renderContext,
   renderExpression,
+  type ReturnedRow,
   type ValueNode,
   type ValueOfExpression,
   expression,
@@ -777,7 +778,8 @@ export class ClickHouseRead<
     return { ...refs, $table: facts } as ClickHouseTable<Alias, DerivedColumns<Row>, "derived">;
   }
 
-  build(): StatementOf<Scope, Row> {
+  /** The statement, its row typed as ClickHouse returns it: a date as its text. */
+  build(): StatementOf<Scope, ReturnedRow<Row>> {
     const context = renderContext();
     const sql = renderStatement({ state: this.#state, context, nested: false, keys: undefined });
     refuseOverBudget({ statement: sql, params: context.params });
@@ -818,7 +820,7 @@ export class ClickHouseRead<
       });
     }
     // The scope's kind decided the statement above; the conditional type restates it.
-    return statement as StatementOf<Scope, Row>;
+    return statement as StatementOf<Scope, ReturnedRow<Row>>;
   }
 }
 

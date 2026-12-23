@@ -237,6 +237,19 @@ Feature: A typed ClickHouse read builder renders the tenant predicate and the te
     Then the column is compared as epoch milliseconds against one bound array
 
   @unit
+  Scenario: A selected date is typed as the text ClickHouse returns
+    Given a read selecting a DateTime64 column, a DateTime column, their max, a day start, an array of dates and an epoch conversion
+    When it is built
+    Then the row types each date, and each element of the array, as a string and the epoch conversion as a number
+    And the date still compares as bound epoch milliseconds, and a derived table's date column still takes date functions
+
+  @integration
+  Scenario: A selected date comes back as text on 26.8
+    Given ClickHouse 26.8, the reader identity and rows with DateTime and DateTime64 columns
+    When a read selecting the raw dates, a day start and an epoch conversion is built and sent
+    Then each date comes back as the text its row type says, and the conversion as epoch milliseconds
+
+  @unit
   Scenario: A derived table is read under its own scope and carries the predicate inside
     Given a read selecting from another read used as a table
     When it is built

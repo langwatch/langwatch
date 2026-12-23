@@ -61,8 +61,10 @@ export {
   type ConditionOps,
   type Conditions,
   type Direction,
+  type EpochMs,
   type Expression,
   type JsonObject,
+  type ReturnedRow,
 } from "./expression.ts";
 export { fn } from "./functions.ts";
 export { QueryBuilderError, type QueryBuilderViolation } from "./query-builder-error.ts";

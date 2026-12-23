@@ -13,6 +13,7 @@ import {
   type ColumnType,
   type Condition,
   type Direction,
+  type EpochMs,
   type Expression,
   type ExpressionNode,
   expression,
@@ -502,7 +503,12 @@ export const fn = {
   // Dates and times
   toUnixTimestamp64Milli: numeric("toUnixTimestamp64Milli", INT64),
   /** Epoch milliseconds as a DateTime64(3): a value compared with it binds as epoch ms. */
-  fromUnixTimestamp64Milli: numeric("fromUnixTimestamp64Milli", EPOCH_MS),
+  fromUnixTimestamp64Milli: <V extends Num, T extends string>(of: E<V, T>) =>
+    call<V extends null ? EpochMs | null : EpochMs, T>({
+      name: "fromUnixTimestamp64Milli",
+      args: [of.node],
+      binding: EPOCH_MS,
+    }),
   toUnixTimestamp: numeric("toUnixTimestamp", INT64),
   toDate: <T extends string>(of: E<Num, T>) =>
     call<string, T>({ name: "toDate", args: [of.node], binding: { paramType: "Date" } }),
@@ -518,7 +524,7 @@ export const fn = {
     { timeZone: zone }: { timeZone?: string } = {},
   ) => {
     const [unit, count] = intervalOf(width);
-    return call<number, T>({
+    return call<EpochMs, T>({
       name: "toStartOfInterval",
       args: [
         of.node,
@@ -539,7 +545,7 @@ export const fn = {
     of: E<Num, T>,
     { mode = 0, timeZone: zone }: { mode?: number; timeZone?: string } = {},
   ) =>
-    call<number, T>({
+    call<EpochMs, T>({
       name: "toStartOfWeek",
       args: [
         of.node,
@@ -552,13 +558,13 @@ export const fn = {
     of: E<Num, T>,
     { timeZone: zone }: { timeZone?: string } = {},
   ) =>
-    call<number, T>({
+    call<EpochMs, T>({
       name: "toStartOfMonth",
       args: [of.node, ...timeZone(zone)],
       binding: of.binding,
     }),
   toDateTime64: <T extends string>(of: E<unknown, T>, precision: number) =>
-    call<number, T>({
+    call<EpochMs, T>({
       name: "toDateTime64",
       args: [of.node, { kind: "literal", value: constant({ value: precision, min: 0, max: 9 }) }],
       binding: EPOCH_MS,
@@ -575,23 +581,23 @@ export const fn = {
       args: [bound(unit, STRING), from.node, to.node],
       binding: INT64,
     }),
-  now: () => call<number, never>({ name: "now", args: [], binding: EPOCH_MS }),
+  now: () => call<EpochMs, never>({ name: "now", args: [], binding: EPOCH_MS }),
   /** `addDays(of, days)`, as `of + INTERVAL days DAY`; the count is bound as a parameter. */
   addDays: <T extends string>(of: E<Num, T>, days: number) =>
-    call<number, T>({
+    call<EpochMs, T>({
       name: "addDays",
       args: [of.node, bound(wholeDays(days), UINT32)],
       binding: of.binding,
     }),
   /** `subtractDays(of, days)`, as `of - INTERVAL days DAY`; the count is bound as a parameter. */
   subtractDays: <T extends string>(of: E<Num, T>, days: number) =>
-    call<number, T>({
+    call<EpochMs, T>({
       name: "subtractDays",
       args: [of.node, bound(wholeDays(days), UINT32)],
       binding: of.binding,
     }),
   now64: (precision = 3) =>
-    call<number, never>({
+    call<EpochMs, never>({
       name: "now64",
       args: [{ kind: "literal", value: constant({ value: precision, min: 0, max: 9 }) }],
       binding: EPOCH_MS,

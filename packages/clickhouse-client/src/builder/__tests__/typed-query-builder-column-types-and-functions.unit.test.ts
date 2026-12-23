@@ -13,7 +13,7 @@ import {
   type ValueOfExpression,
 } from "../expression.ts";
 import { fn } from "../functions.ts";
-import { clickhouseRead } from "../read.ts";
+import { clickhouseRead, type ReaderReadStatement } from "../read.ts";
 import { tenantScope } from "../scope.ts";
 import { defineClickHouseTable } from "../table.ts";
 
@@ -96,6 +96,9 @@ const rollup = defineClickHouseTable({
 });
 
 const single = tenantScope.single({ tenantId: "proj_a" });
+
+/** The row type a built read promises. */
+type RowOf<Statement> = Statement extends ReaderReadStatement<infer Row> ? Row : never;
 
 /** The refusal a build throws, by code and violation kind, never by message. */
 function refusalOf(build: () => unknown): { code: unknown; kind: unknown } {
@@ -659,6 +662,54 @@ describe("the typed read builder, for column types, aggregate states, lambdas an
         // @ts-expect-error the default has the column's type
         otherwise: fn.nullAs(column.nullable(column.string())),
       });
+    });
+  });
+
+  describe("when a read selects dates", () => {
+    /** @scenario "A selected date is typed as the text ClickHouse returns" */
+    it("types each date as a string and an epoch conversion as a number", () => {
+      const built = clickhouseRead({ scope: single })
+        .from(spans)
+        .select({
+          StartTime: spans.StartTime,
+          Latest: fn.max(spans.UpdatedAt),
+          Day: fn.toStartOfDay(spans.StartTime, { timeZone: "UTC" }),
+          Events: spans["Events.Timestamp"],
+          Ms: fn.toUnixTimestamp64Milli(spans.StartTime),
+        })
+        .where(({ gte }) => gte(spans.StartTime, 1_766_000_000_000))
+        .groupBy(spans.StartTime, spans["Events.Timestamp"])
+        .build();
+      const hours = clickhouseRead({ scope: single })
+        .from(rollup)
+        .select({ HourBucket: rollup.HourBucket, LastSeen: rollup.LastSeen })
+        .build();
+
+      expectTypeOf<RowOf<typeof built>>().toEqualTypeOf<{
+        StartTime: string;
+        Latest: string;
+        Day: string;
+        Events: readonly string[];
+        Ms: number;
+      }>();
+      expectTypeOf<RowOf<typeof hours>>().toEqualTypeOf<{ HourBucket: string; LastSeen: string }>();
+      expect(built.sql).toContain("StartTime >= fromUnixTimestamp64Milli({v1:Int64})");
+      expect(built.params.v1).toBe(1_766_000_000_000);
+    });
+
+    /** @scenario "A selected date is typed as the text ClickHouse returns" */
+    it("keeps a derived table's date column a date its functions take", () => {
+      const inner = clickhouseRead({ scope: single })
+        .from(spans)
+        .select({ TenantId: spans.TenantId, StartTime: spans.StartTime })
+        .as("inner_spans");
+      const built = clickhouseRead({ scope: single })
+        .from(inner)
+        .select({ Day: fn.toStartOfDay(inner.StartTime, { timeZone: "UTC" }) })
+        .build();
+
+      expectTypeOf<RowOf<typeof built>>().toEqualTypeOf<{ Day: string }>();
+      expect(built.sql).toMatch(/^SELECT toStartOfDay\(StartTime, \{v0:String\}\) AS Day FROM \(/);
     });
   });
 });

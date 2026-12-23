@@ -8,7 +8,7 @@
  */
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { ClickHouseContainer, type StartedClickHouseContainer } from "@testcontainers/clickhouse";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, expectTypeOf, it } from "vitest";
 
 import {
   TEST_CLICKHOUSE_IMAGE,
@@ -18,7 +18,7 @@ import {
 import { TENANT_IDS_SETTING } from "../../identity/tenantSetting.ts";
 import { column } from "../expression.ts";
 import { fn } from "../functions.ts";
-import { clickhouseRead } from "../read.ts";
+import { clickhouseRead, type ReaderReadStatement } from "../read.ts";
 import { tenantScope } from "../scope.ts";
 import { defineClickHouseTable } from "../table.ts";
 
@@ -31,6 +31,9 @@ const POLICY =
   `splitByChar(',', getSetting('${TENANT_IDS_SETTING}'))), TenantId)`;
 const NOON = Date.UTC(2026, 11, 23, 12, 0, 0);
 const DAY = Date.UTC(2026, 11, 23);
+
+/** The row type a built read promises. */
+type RowOf<Statement> = Statement extends ReaderReadStatement<infer Row> ? Row : never;
 
 const at = (ms: number) => new Date(ms).toISOString().replace("T", " ").replace("Z", "");
 const second = (ms: number) => at(ms).slice(0, 19);
@@ -224,6 +227,33 @@ describe("given the expression layer's reads sent as a reader on ClickHouse 26.8
         .where(({ eq }) => eq(fn.map(["k", probes.Id]), { k: "r2" }))
         .build();
       expect(await idsOf(built)).toEqual(["r2"]);
+    });
+  });
+
+  describe("when a read selects raw dates, a day start and an epoch conversion", () => {
+    /** @scenario "A selected date comes back as text on 26.8" */
+    it("returns each date as the text its row type says", async () => {
+      const built = clickhouseRead({ scope: tenantScope.single({ tenantId: A }) })
+        .from(probes)
+        .select({
+          At: probes.At,
+          At64: probes.At64,
+          Day: fn.toStartOfDay(probes.At64, { timeZone: "UTC" }),
+          Ms: fn.toUnixTimestamp64Milli(probes.At64),
+        })
+        .where(({ eq }) => eq(probes.Id, "r1"))
+        .build();
+      expectTypeOf<RowOf<typeof built>>().toEqualTypeOf<{
+        At: string;
+        At64: string;
+        Day: string;
+        Ms: number;
+      }>();
+
+      const [row] = await rowsOf(built);
+
+      expect(row).toMatchObject({ At: second(NOON), At64: at(NOON + 5), Day: second(DAY) });
+      expect(Number(row?.Ms)).toBe(NOON + 5);
     });
   });
 });

@@ -29,6 +29,20 @@ export type ColumnType<Value> = Binding & {
   readonly [valueBrand]?: Value;
 };
 
+declare const dateBrand: unique symbol;
+/** A DateTime or DateTime64 value: compared as bound epoch ms, returned in a row as its text. */
+export type EpochMs = number & { readonly [dateBrand]?: true };
+/** What ClickHouse returns for a value in a JSON row: a date, even inside an array, as text. */
+export type ReturnedValue<Value> = Value extends unknown
+  ? typeof dateBrand extends keyof Value
+    ? string
+    : Value extends object
+      ? { [Key in keyof Value]: ReturnedValue<Value[Key]> }
+      : Value
+  : never;
+/** The row a read of `Row` returns. */
+export type ReturnedRow<Row> = { [Key in keyof Row]: ReturnedValue<Row[Key]> };
+
 const columnType = <Value>(spec: Binding & { clickhouse: string }): ColumnType<Value> => spec;
 /** A value of the JSON type: an object whose paths are read as Dynamic subcolumns. */
 export type JsonObject = Readonly<Record<string, unknown>>;
@@ -116,13 +130,13 @@ export const column = {
   float64: () => plain<number>("Float64"),
   date: () => plain<string>("Date"),
   dateTime64: ({ precision }: { precision: 3 | 6 | 9 }) =>
-    columnType<number>({
+    columnType<EpochMs>({
       clickhouse: `DateTime64(${precision})`,
       paramType: "Int64",
       conversion: "fromUnixTimestamp64Milli",
     }),
   dateTime: () =>
-    columnType<number>({
+    columnType<EpochMs>({
       clickhouse: "DateTime",
       paramType: "Int64",
       conversion: "fromUnixTimestamp64Milli",
@@ -654,7 +668,7 @@ export const param = {
   date: (value: string) => valueExpression<string>({ value, paramType: "Date" }),
   /** Epoch milliseconds as a DateTime64, the way a DateTime64 column binds. */
   epochMs: (value: number) =>
-    valueExpression<number>({ value, paramType: "Int64", conversion: "fromUnixTimestamp64Milli" }),
+    valueExpression<EpochMs>({ value, paramType: "Int64", conversion: "fromUnixTimestamp64Milli" }),
 } as const;
 
 function valueExpression<Value>({
