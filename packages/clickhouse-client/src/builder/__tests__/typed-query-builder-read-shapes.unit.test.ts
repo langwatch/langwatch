@@ -133,6 +133,29 @@ describe("the typed read builder, for the shapes the repositories issue", () => 
   });
 
   describe("when a read filters early, after grouping, or per key", () => {
+    /** @scenario "PREWHERE on a join is refused in every order" */
+    it("refuses PREWHERE after a join, a join after PREWHERE, and a PREWHERE election on a join", () => {
+      const joined = () =>
+        clickhouseRead({ scope: single })
+          .from(spans)
+          .innerJoin(summaries, ({ eq }) => eq(spans.TraceId, summaries.TraceId));
+
+      expect(refusalOf(() => joined().prewhere(({ eq }) => eq(spans.SpanId, "s1"))).kind).toBe(
+        "prewhere-in-join",
+      );
+      expect(
+        refusalOf(() =>
+          clickhouseRead({ scope: single })
+            .from(spans)
+            .prewhere(({ eq }) => eq(spans.SpanId, "s1"))
+            .innerJoin(summaries, ({ eq }) => eq(spans.TraceId, summaries.TraceId)),
+        ).kind,
+      ).toBe("prewhere-in-join");
+      expect(refusalOf(() => joined().latestVersion({ prewhere: true })).kind).toBe(
+        "prewhere-in-join",
+      );
+    });
+
     /** @scenario "PREWHERE, HAVING, DISTINCT and LIMIT BY render in their clauses" */
     it("renders PREWHERE before the scoped WHERE and HAVING after GROUP BY", () => {
       const built = clickhouseRead({ scope: single })

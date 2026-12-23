@@ -104,6 +104,18 @@ Feature: A typed ClickHouse read builder renders the tenant predicate and the te
     Then it is refused as a read whose shared windows would never apply
 
   @unit
+  Scenario: A proof-scoped read of a table the fence cannot window is refused
+    Given a read scoped from a proof
+    When it reads a table whose tenant column is not TenantId, or a table with no time column
+    Then it is refused by name, before any text is rendered
+
+  @unit
+  Scenario: PREWHERE on a join is refused in every order
+    Given a read with a join
+    When PREWHERE is added after the join, the join after PREWHERE, or the latest version elected in PREWHERE
+    Then each is refused as PREWHERE on a join
+
+  @unit
   Scenario: A braided read applies each braid's condition under the held-trace semi-join
     Given a proof carrying a braid on a span read
     When the read is built braided, narrowed to one held trace
@@ -518,7 +530,7 @@ Feature: A typed ClickHouse read builder renders the tenant predicate and the te
   Scenario: The metric successor seek runs on 26.8 as main's raw query does
     Given ClickHouse 26.8, the reader identity and metric_data_points created by its goose migration, another tenant reusing the series ids
     When the successor seek is built from bound span rows, a derived points read and an ordered union arm, and sent
-    Then it returns the rows main's raw query returns, also when the setting lists every tenant
+    Then it returns the rows the test pins as main's result, also when the setting lists every tenant
 
   @unit
   Scenario: A latest-version read elects on the column its engine replaces by
@@ -532,7 +544,7 @@ Feature: A typed ClickHouse read builder renders the tenant predicate and the te
   Scenario: An election on a named version column runs on 26.8 as main's read does
     Given ClickHouse 26.8, the reader identity and a span with two versions sharing its latest StartTime
     When the read elects on StartTime and is sent
-    Then both versions come back with the span's other keys, as main's raw read returns them, and an older StartTime does not
+    Then both versions come back with the span's other keys, as the test pins main's result, and an older StartTime does not
 
   @unit
   Scenario: An array literal of typed expressions shares one element type
@@ -560,7 +572,7 @@ Feature: A typed ClickHouse read builder renders the tenant predicate and the te
   Scenario: Trace's LangWatch signals read runs on 26.8 as main's raw query does
     Given ClickHouse 26.8, the reader identity, spans whose keys fill each bucket, a span whose latest version drops its signal, and another tenant holding every key
     When the signals read is built from an array literal and conditions, and sent
-    Then it returns the rows main's raw query returns, also when the setting lists every tenant
+    Then it returns the rows the test pins as main's result, also when the setting lists every tenant
 
   @unit
   Scenario: An approximate distinct count takes one or more expressions of any type
@@ -608,7 +620,7 @@ Feature: A typed ClickHouse read builder renders the tenant predicate and the te
   Scenario: Trace's remaining reads return main's rows on 26.8
     Given ClickHouse 26.8, the reader identity, unmerged versions, another tenant's rows, and an evaluation-runs target without the attempt columns
     When session-groups' count, page, and membership, instant-eval's run dating and evaluation-runs' attempts are built and sent
-    Then each returns the rows main's raw text returns, in main's order where main orders them
+    Then each returns the rows the test pins as main's result, in main's order where main orders them
 
   @unit
   Scenario: A braid's compiled condition is a plain condition binding every key and literal
@@ -627,7 +639,7 @@ Feature: A typed ClickHouse read builder renders the tenant predicate and the te
   Scenario: Trace braid's reads return main's rows on 26.8
     Given ClickHouse 26.8, the reader identity, a span whose latest version leaves the braid, a span outside a braid's window, and another tenant's spans
     When the owner activity, the marked spans and the attribute keys are built and sent
-    Then each returns the rows main's raw text returns, in main's order where main orders them
+    Then each returns the rows the test pins as main's result, in main's order where main orders them
 
   @unit
   Scenario: A set subquery tests membership under the read's own scope
@@ -654,7 +666,7 @@ Feature: A typed ClickHouse read builder renders the tenant predicate and the te
   Scenario: Analytics' and the trace filter's shapes return main's rows on 26.8
     Given ClickHouse 26.8, the reader identity, and another tenant's spans sharing trace ids
     When the set subquery, the full join, the zoned buckets, the percentiles, the day offset, the token sum and the JSON paths are built and sent
-    Then each returns the rows main's raw text returns, under the tenant's setting and under every tenant's
+    Then each returns the rows the test pins as main's result, under the tenant's setting and under every tenant's
     And an unscoped subquery admits the other tenant's keys where the built set does not
 
   @unit

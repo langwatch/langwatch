@@ -276,6 +276,46 @@ describe("the typed read builder", () => {
       expect(singleRead.sql).not.toContain("trace_removals");
     });
 
+    /** @scenario "A proof-scoped read of a table the fence cannot window is refused" */
+    it("refuses a proof read of a table without a TenantId column or a time column", () => {
+      const scope = proofScope({ grants: [own(), memberWindow] });
+      const byOrganization = defineClickHouseTable({
+        name: "organization_rows",
+        tenantColumn: "OrganizationId",
+        timeColumn: "OccurredAt",
+        sortKey: ["OrganizationId"],
+        columns: {
+          OrganizationId: column.string(),
+          OccurredAt: column.dateTime64({ precision: 3 }),
+        },
+      });
+      const timeless = defineClickHouseTable({
+        name: "timeless_rows",
+        tenantColumn: "TenantId",
+        sortKey: ["TenantId"],
+        columns: { TenantId: column.string() },
+      });
+
+      expect(
+        refusalOf(() =>
+          clickhouseRead({ scope })
+            .from(byOrganization)
+            .select({ id: byOrganization.OrganizationId })
+            .withinWindows()
+            .build(),
+        ).kind,
+      ).toBe("proof-needs-tenant-id-column");
+      expect(
+        refusalOf(() =>
+          clickhouseRead({ scope })
+            .from(timeless)
+            .select({ id: timeless.TenantId })
+            .withinWindows()
+            .build(),
+        ).kind,
+      ).toBe("no-time-column");
+    });
+
     /** @scenario "A proof-scoped read that names no window treatment is refused" */
     it("refuses a read that neither stays within windows nor reads braided", () => {
       const read = clickhouseRead({ scope: proofScope({ grants: [own(), memberWindow] }) })
