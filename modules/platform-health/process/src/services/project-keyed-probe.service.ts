@@ -122,7 +122,11 @@ export class ProjectKeyedProbeService {
     }
 
     if (request.check === "scenarios")
-      return this.#runScenarioCanary({ caller, requested: request.runPlanId });
+      return this.#runScenarioCanary({
+        caller,
+        requested: request.runPlanId,
+        signal: request.signal,
+      });
 
     return answerOf(await this.#run(request, { authToken, projectId, signal: request.signal }));
   }
@@ -154,9 +158,11 @@ export class ProjectKeyedProbeService {
   async #runScenarioCanary({
     caller,
     requested,
+    signal,
   }: {
     caller: ProbeCaller;
     requested: string | undefined;
+    signal: AbortSignal | undefined;
   }): Promise<Response> {
     const runPlanId = requested?.trim();
     if (runPlanId && runPlanId.length > MAX_CANARY_QUERY_PARAM_LENGTH) {
@@ -172,7 +178,7 @@ export class ProjectKeyedProbeService {
       apiKeyId: caller.apiKeyId,
     });
     const { projectId } = caller;
-    const outcome = await this.#scenarioCanary.run({ projectId, runPlanId, actor });
+    const outcome = await this.#scenarioCanary.run({ projectId, runPlanId, actor, signal });
     const { status, body } = canaryAnswer(outcome);
     return json(status, body);
   }

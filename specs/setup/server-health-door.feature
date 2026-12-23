@@ -106,6 +106,23 @@ Feature: The process boundary's built-in health door
       # A closed response is not a finished handler: an OTLP handler still sending spans
       # met closed queue staging and logged an error per span.
 
+    # The drain used a fixed 5.5 s whatever the pod was sized for, so every rolling deploy cut
+    # requests the pod still had time for and their next peer call met closed APIs (#10169).
+    @unit
+    Scenario: A request that fits the declared shutdown budget finishes before anything closes
+      Given a server that owns its process and was given a shutdown budget
+      And an application request still runs past the short drain grace, but within that budget
+      When the server closes
+      Then the request is answered 200
+      And no hosted component has heard shutdown begin or stopped before it finished
+
+    @unit
+    Scenario: The application drain follows the shutdown budget the deployment declared
+      Given the chart's shutdown env, a 25 s queue drain and a 45 s process deadline
+      When the application drain is resolved for a process that owns itself
+      Then in-flight requests get 25 s, the deadline less the 20 s the teardown keeps
+      And a server hosted inside another process, or one given no budget, keeps the 5.5 s grace
+
     @unit
     Scenario: A handler cut at the drain grace gets a short unwind before the stores close
       Given an application request outlives the drain grace
