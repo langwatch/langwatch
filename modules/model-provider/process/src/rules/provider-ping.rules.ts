@@ -1,5 +1,6 @@
 import {
   getModelsForProvider,
+  isPickableCatalogModel,
   type ModelProvider,
   type ModelProviderUncheckedReason,
 } from "@langwatch/model-provider-contract";
@@ -41,7 +42,7 @@ export function findPingModels(row: Pick<ModelProvider, "provider" | "customMode
       .flatMap((model) => [model.id, bareModelId(model.id)]),
   );
   const catalogued = chatModels
-    .filter((model) => !answersInMedia.has(model.id))
+    .filter((model) => !answersInMedia.has(model.id) && isPickableCatalogModel(model.id))
     .filter(
       (model) =>
         named.length === 0 || named.includes(bareModelId(model.id)) || named.includes(model.id),

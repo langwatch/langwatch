@@ -1,0 +1,106 @@
+/**
+ * @see specs/model-providers/model-picker-callable-ids.feature
+ */
+import { describe, expect, it } from "vitest";
+
+import { allModelOptions } from "../../model-options.ts";
+import { unlistedModelLabel } from "../../model-provider-display-names.ts";
+import {
+  modelSelectionFrom,
+  unavailableModelMark,
+  unavailableModelReason,
+} from "../../model-selection.ts";
+import { allLatestAliases, DEFAULT_MODEL } from "../latest-aliases.ts";
+import { findModelById, getPickableProviderModelOptions } from "../model-catalog.ts";
+import { isShutDownModel, modelIdsWithShutdownDate, modelShutdownOf } from "../model-shutdowns.ts";
+import { findRecommendedChatModels } from "../recommended-chat-models.ts";
+import { MODEL_TIERS, suggestTierTargets } from "../tier-targets.ts";
+
+const RETIRED = ["openai/gpt-5", "openai/gpt-5-mini", "openai/gpt-5-nano", "openai/o4-mini"];
+
+describe("given a model its provider shut down", () => {
+  describe("when the model picker options are built", () => {
+    /** @scenario A model its provider shut down is not offered */
+    it("leaves it out of every list and keeps its price", () => {
+      const listed = getPickableProviderModelOptions("openai", "chat").map(({ value }) => value);
+      const recommended = findRecommendedChatModels({ provider: "openai", limit: 500 });
+
+      for (const id of RETIRED) {
+        const bare = id.slice("openai/".length);
+        expect(allModelOptions, id).not.toContain(id);
+        expect(listed, id).not.toContain(bare);
+        expect(recommended, id).not.toContain(bare);
+        expect(findModelById(id)[0]?.pricing.inputCostPerToken, id).toBeGreaterThan(0);
+      }
+      expect(listed).toContain("gpt-6-luna");
+    });
+
+    /** @scenario A custom model an admin added is offered whatever its shutdown date */
+    it("offers it as a custom model an admin added", () => {
+      const { selectOptions } = modelSelectionFrom({
+        providers: [
+          {
+            provider: "openai",
+            enabled: true,
+            customModels: [{ modelId: "gpt-5", displayName: "gpt-5", mode: "chat" }],
+          },
+        ],
+        options: allModelOptions,
+        mode: "chat",
+        featureKey: undefined,
+      });
+
+      expect(selectOptions.map(({ value }) => value)).toContain("openai/gpt-5");
+    });
+  });
+
+  describe("when aliases, suggestions and the built-in fallback are resolved", () => {
+    /** @scenario No alias or built-in fallback resolves to a model that was shut down */
+    it("names none of them", () => {
+      const resolved = [
+        DEFAULT_MODEL,
+        ...allLatestAliases().flatMap((alias) => alias.resolved ?? []),
+        ...MODEL_TIERS.flatMap((tier) =>
+          suggestTierTargets({ tier, limit: 1000 }).map(({ modelId }) => modelId),
+        ),
+      ];
+
+      expect(resolved.length).toBeGreaterThan(20);
+      expect(resolved.filter(isShutDownModel)).toEqual([]);
+    });
+  });
+
+  describe("when a saved value names it", () => {
+    it("says who shut it down, when, and what to do", () => {
+      expect(unavailableModelMark({ model: "openai/gpt-5" })).toBe("Model no longer offered");
+      expect(unavailableModelReason({ model: "openai/gpt-5" })).toBe(
+        "OpenAI shut this model down on 11 December 2026. Pick a different model.",
+      );
+      expect(unlistedModelLabel({ fullModelId: "openai/gpt-5" })).toBe("gpt-5 (no longer offered)");
+      expect(unlistedModelLabel({ fullModelId: "openai/gpt-6-luna" })).toBe("gpt-6-luna");
+    });
+  });
+});
+
+describe("given the shutdown dates", () => {
+  /** @scenario Every shutdown date names a catalogue model */
+  it("names a catalogue model on each line", () => {
+    expect(modelIdsWithShutdownDate.filter((id) => findModelById(id).length === 0)).toEqual([]);
+  });
+
+  /** @scenario A model with an announced shutdown date is offered until that day */
+  it("counts a model as shut down from its date on, its batch tier with it", () => {
+    const on = (modelId: string, today: string) => modelShutdownOf({ modelId, today });
+
+    expect(on("openai/gpt-4o", "2027-01-13")).toEqual({ isShutDown: false });
+    expect(on("openai/gpt-4o", "2027-01-14")).toEqual({ isShutDown: true, date: "2027-01-14" });
+    expect(on("openai/gpt-4o:batch", "2027-01-14").isShutDown).toBe(true);
+  });
+
+  /** @scenario Only the provider that shut a model down stops offering it */
+  it("reads the date for the provider that named it only", () => {
+    expect(isShutDownModel("anthropic/claude-sonnet-4-5")).toBe(true);
+    expect(isShutDownModel("bedrock/anthropic.claude-sonnet-4-5-20250929-v1:0")).toBe(false);
+    expect(isShutDownModel("azure/gpt-5")).toBe(false);
+  });
+});

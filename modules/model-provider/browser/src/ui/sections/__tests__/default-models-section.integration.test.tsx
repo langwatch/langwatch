@@ -118,8 +118,13 @@ const CUSTOM_MODEL_CONFIG_ROW = {
 
 function renderSection({
   displayNames = {},
+  customModelIds,
   host = new FakeModelProviderHost(),
-}: { displayNames?: Record<string, string>; host?: FakeModelProviderHost } = {}) {
+}: {
+  displayNames?: Record<string, string>;
+  customModelIds?: ReadonlySet<string>;
+  host?: FakeModelProviderHost;
+} = {}) {
   return renderWithModelProviderHost(
     <DefaultModelsSection
       filter={{ kind: "all" }}
@@ -127,6 +132,7 @@ function renderSection({
       noProvidersConfigured={false}
       hierarchy={HIERARCHY}
       displayNames={displayNames}
+      {...(customModelIds ? { customModelIds } : {})}
     />,
     host,
   );
@@ -166,6 +172,34 @@ describe("given the Default Models table", () => {
     );
     // The scope chip carries the organization name, not the bare type.
     expect(orgRow.textContent).toMatch(/Acme/);
+  });
+
+  describe("given a default on a model its provider shut down", () => {
+    const RETIRED_ROW = {
+      ...CUSTOM_MODEL_CONFIG_ROW,
+      id: "cfg_retired",
+      config: { DEFAULT: "openai/gpt-5" },
+    };
+    const chip = () => screen.getByTestId("config-row-cfg_retired-cell-default");
+
+    beforeEach(() => {
+      mockGetDefaultModels.mockReturnValue({
+        data: { ...FAKE_PAYLOAD, configs: [RETIRED_ROW] },
+        isLoading: false,
+      });
+    });
+
+    /** @scenario A default model that was shut down is marked in the Default models table */
+    it("marks it as no longer offered", () => {
+      renderSection();
+      expect(chip()).toHaveTextContent("gpt-5Model no longer offered");
+    });
+
+    /** @scenario A default model that was shut down is marked in the Default models table */
+    it("leaves one an admin added as a custom model unmarked", () => {
+      renderSection({ customModelIds: new Set(["openai/gpt-5"]) });
+      expect(chip()).not.toHaveTextContent("Model no longer offered");
+    });
   });
 
   describe("when Edit is picked from a row menu", () => {

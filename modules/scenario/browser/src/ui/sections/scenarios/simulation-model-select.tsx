@@ -13,9 +13,9 @@ import {
   LANGWATCH_JUDGE_MODEL_ID,
   langwatchJudgePickerOption,
   LATEST_ALIAS_PROVIDERS,
-  modelDisplayLabel,
   modelPickerOption,
   modelSelectorOptions,
+  unlistedModelLabel,
 } from "@langwatch/model-provider-contract";
 import { useMemo } from "react";
 
@@ -125,7 +125,7 @@ export function SimulationModelSelect({
       <ProviderModelSelector
         model={value ?? ""}
         query={query}
-        labelFor={(fullModelId) => modelDisplayLabel({ fullModelId, displayNames })}
+        labelFor={(fullModelId) => unlistedModelLabel({ fullModelId, displayNames })}
         size={size}
         onChange={(model) => onChange(model === INHERIT_SENTINEL ? null : model)}
         inheritOption={inheritModel ? { model: inheritModel, label: "Default model" } : undefined}

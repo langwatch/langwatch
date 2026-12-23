@@ -364,6 +364,17 @@ export default function ModelProvidersScreen() {
     () => buildCustomModelDisplayNames(allProvidersList),
     [allProvidersList],
   );
+  const customModelIds = useMemo(
+    () =>
+      new Set(
+        allEnabledProviders.flatMap((row) =>
+          [...(row.customModels ?? []), ...(row.customEmbeddingsModels ?? [])].map(
+            (model) => `${row.provider}/${model.modelId}`,
+          ),
+        ),
+      ),
+    [allEnabledProviders],
+  );
 
   // Client-side filter for the scope dropdown at the top of the page. The list
   // query returns every provider the caller can see; this narrows the visible
@@ -486,6 +497,7 @@ export default function ModelProvidersScreen() {
             noProvidersConfigured={!isLoading && enabledProviders.length === 0}
             hierarchy={hierarchy}
             displayNames={defaultModelsDisplayNames}
+            customModelIds={customModelIds}
           />
         )}
 

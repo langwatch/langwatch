@@ -37,7 +37,7 @@ const orgProvider: OrgModelProvider = {
   provider: "openai",
   enabled: true,
   scopes: [{ scopeType: "ORGANIZATION", scopeId: ORG_ID }],
-  models: ["gpt-5-mini"],
+  models: ["gpt-6-luna"],
 };
 
 const projectProvider: OrgModelProvider = {
@@ -46,7 +46,7 @@ const projectProvider: OrgModelProvider = {
   provider: "openai",
   enabled: true,
   scopes: [{ scopeType: "PROJECT", scopeId: PROJECT_ID }],
-  models: ["gpt-5-mini"],
+  models: ["gpt-6-luna"],
 };
 
 /**

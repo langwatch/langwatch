@@ -125,8 +125,8 @@ def main():
 
             print(f"   Model: {prompt.model}")  # from the prompt data itself
             assert prompt.model.startswith(
-                "openai/gpt-5"
-            ), f"Prompt model should belong to the langwatch CLI's gpt-5 default family, got {prompt.model!r}"
+                "openai/"
+            ), f"Prompt model should be the langwatch CLI's OpenAI default, got {prompt.model!r}"
 
             # 5. Test compile the prompt
             print("\n5️⃣ Test compile the prompt")

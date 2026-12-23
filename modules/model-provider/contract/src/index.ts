@@ -33,6 +33,7 @@ export * from "./catalog/model-id-boundary.ts";
 export * from "./catalog/onboarding-defaults.ts";
 export * from "./catalog/model-max-tokens.ts";
 export * from "./catalog/model-override-schema.ts";
+export * from "./catalog/model-shutdowns.ts";
 export * from "./catalog/model-tiers.ts";
 export * from "./catalog/resolve-supported-parameters.ts";
 export * from "./catalog/static-model-costs.ts";

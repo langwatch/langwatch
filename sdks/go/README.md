@@ -193,10 +193,10 @@ The same code works with multiple AI providers that support the OpenAI API speci
 
 | Provider           | What to Change     | Example Model                 |
 | ------------------ | ------------------ | ----------------------------- |
-| **OpenAI**         | Nothing!           | `gpt-4o`                      |
-| **Anthropic**      | Base URL + API key | `claude-3-5-sonnet-20241022`  |
-| **Azure OpenAI**   | Base URL + API key | `gpt-4`                       |
-| **OpenRouter**     | Base URL + API key | `anthropic/claude-3.5-sonnet` |
+| **OpenAI**         | Nothing!           | `gpt-6-luna`                      |
+| **Anthropic**      | Base URL + API key | `claude-sonnet-5-5`  |
+| **Azure OpenAI**   | Base URL + API key | `gpt-6-luna`                       |
+| **OpenRouter**     | Base URL + API key | `anthropic/claude-sonnet-5.5` |
 | **Local (Ollama)** | Base URL only      | `llama3.1`                    |
 
 #### Example: Anthropic (Claude)

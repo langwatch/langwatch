@@ -20,6 +20,7 @@ import { SectionTitle } from "@langwatch/design-system/typography";
 import {
   canonicalModelId,
   isOwnDecisionModelId,
+  isShutDownModel,
   LANGWATCH_DECISION_MODEL_ID,
   MODEL_ROLES,
   type ModelDefaultConfigSnapshot,
@@ -77,6 +78,8 @@ interface DefaultModelsSectionProps {
   hierarchy: ScopeHierarchy;
   /** Configured custom-model display names, keyed by `<provider>/<modelId>`. */
   displayNames: Record<string, string>;
+  /** Ids an admin added as custom models: offered even where the provider shut the model down. */
+  customModelIds?: ReadonlySet<string>;
 }
 
 export function DefaultModelsSection({
@@ -85,7 +88,12 @@ export function DefaultModelsSection({
   noProvidersConfigured,
   hierarchy,
   displayNames,
+  customModelIds,
 }: DefaultModelsSectionProps) {
+  const isUnavailable = (model: string): boolean => {
+    if (enabledProviderKeys && !enabledProviderKeys.has(model.split("/")[0] ?? "")) return true;
+    return isShutDownModel(model) && !customModelIds?.has(model);
+  };
   const host = useModelProviderHost();
   const { projectId, teamId } = host.scope();
 
@@ -182,7 +190,7 @@ export function DefaultModelsSection({
         onEdit={openEdit}
         onDelete={handleDelete}
         onAdd={openAdd}
-        enabledProviderKeys={enabledProviderKeys}
+        isUnavailable={isUnavailable}
         displayNames={displayNames}
         isHostedOffered={isHostedOffered}
       />
@@ -210,7 +218,7 @@ function AllConfigsView({
   onEdit,
   onDelete,
   onAdd,
-  enabledProviderKeys,
+  isUnavailable,
   displayNames,
   isHostedOffered,
 }: {
@@ -224,7 +232,7 @@ function AllConfigsView({
   onEdit: (config: ConfigRow) => void;
   onDelete: (config: ConfigRow) => void;
   onAdd: () => void;
-  enabledProviderKeys: Set<string> | null;
+  isUnavailable: (model: string) => boolean;
   displayNames: Record<string, string>;
   isHostedOffered: boolean;
 }) {
@@ -281,7 +289,7 @@ function AllConfigsView({
                   anchorScope={mostSpecificScope(config.scopes)}
                   hierarchy={hierarchy}
                   onEdit={() => onEdit(config)}
-                  enabledProviderKeys={enabledProviderKeys}
+                  isUnavailable={isUnavailable}
                   displayNames={displayNames}
                   isHostedOffered={isHostedOffered}
                 />
@@ -348,7 +356,7 @@ function ConfigCell({
   anchorScope,
   hierarchy,
   onEdit,
-  enabledProviderKeys,
+  isUnavailable,
   displayNames,
   isHostedOffered,
 }: {
@@ -363,13 +371,11 @@ function ConfigCell({
    *  drawer without hunting for the 3-dot menu. Edits the whole policy, not
    *  just the cell. */
   onEdit: () => void;
-  enabledProviderKeys: Set<string> | null;
+  isUnavailable: (model: string) => boolean;
   displayNames: Record<string, string>;
   /** Whether LangWatch Instant (preview) may be offered; if not, an unset cell reads "Not set". */
   isHostedOffered: boolean;
 }) {
-  const isInvalid = (model: string) =>
-    !!enabledProviderKeys && !enabledProviderKeys.has(model.split("/")[0] ?? "");
   // The table is a "final resolved state" view: every cell renders the
   // cascade-resolved role model for the row's scope, whether the policy on this
   // row pins it or inherits it from a wider tier. If nothing in the cascade
@@ -396,14 +402,14 @@ function ConfigCell({
         {role === "INSTANT_EVALS" ? (
           <DecisionModelChip
             model={resolvedRoleModel}
-            isInvalid={isInvalid}
+            isInvalid={isUnavailable}
             isHostedOffered={isHostedOffered}
           />
         ) : (
           <RoleModelChip
             model={resolvedRoleModel}
             isBorrowed={isBorrowed}
-            isInvalid={isInvalid}
+            isInvalid={isUnavailable}
             displayNames={displayNames}
           />
         )}
@@ -416,7 +422,7 @@ function ConfigCell({
           <ModelChip
             model={canonicalModelId(config[feature.key]!)}
             size="sm"
-            invalid={isInvalid(config[feature.key]!)}
+            invalid={isUnavailable(config[feature.key]!)}
             displayNames={chipNames}
           />
         </ChipWithEdit>

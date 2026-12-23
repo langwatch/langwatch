@@ -2,7 +2,12 @@
  * Which model a connection ping runs, and how a refused generation is read.
  * Spec: specs/model-providers/credential-validation.feature
  */
-import { getModelsForProvider, type Model } from "@langwatch/model-provider-contract";
+import {
+  getModelsForProvider,
+  isPickableCatalogModel,
+  isShutDownModel,
+  type Model,
+} from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -16,7 +21,7 @@ const chatModel = (id: string): Model => ({ id, label: id, type: "chat" });
 
 const cheapestOpenAiChat = () =>
   getModelsForProvider("openai")
-    .filter((model) => model.mode === "chat")
+    .filter((model) => model.mode === "chat" && isPickableCatalogModel(model.id))
     .reduce((a, b) => (a.pricing.inputCostPerToken <= b.pricing.inputCostPerToken ? a : b));
 
 describe("given a chat provider", () => {
@@ -25,6 +30,14 @@ describe("given a chat provider", () => {
     it("takes the cheapest chat model the catalogue lists for it", () => {
       const [first] = findPingModels({ provider: "openai", customModels: [] });
       expect(`openai/${first}`).toBe(cheapestOpenAiChat().id);
+    });
+
+    /** @scenario "The connection test never pings a model its provider shut down" */
+    it("skips the models its provider shut down and the batch-priced tiers", () => {
+      const picked = findPingModels({ provider: "openai", customModels: [] });
+      expect(picked.filter((id) => isShutDownModel(`openai/${id}`))).toEqual([]);
+      expect(picked.filter((id) => id.endsWith(":batch"))).toEqual([]);
+      expect(picked).toContain("gpt-6-luna");
     });
 
     it("matches the bare and the prefixed ids a row stores, once each", () => {

@@ -8,9 +8,11 @@ import { Box, HStack, Text } from "@langwatch/design-system/primitives";
 import { modelProviderIcons } from "@langwatch/design-system/provider-icons";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import {
+  findAliasTarget,
   isLatestAlias,
   modelDisplayLabel,
-  findAliasTarget,
+  shutdownReasonOr,
+  unavailableModelMark,
 } from "@langwatch/model-provider-contract";
 import { AlertTriangle } from "lucide-react";
 
@@ -24,9 +26,8 @@ interface Props {
   /** When true, renders at reduced opacity to signal "inherited / placeholder". */
   inherited?: boolean;
   /** When true, renders a warning treatment + tooltip: the model's provider
-   *  isn't enabled in the current cascade, so any AI feature reading this
-   *  default will fail at runtime until the user re-adds the provider or picks
-   *  a different model. */
+   *  isn't enabled in the current cascade or shut the model down, so any AI
+   *  feature reading this default will fail at runtime until it changes. */
   invalid?: boolean;
   /** Configured custom-model display names, keyed by `<provider>/<modelId>`.
    *  Falls back to the id-derived family name for any model without an entry. */
@@ -102,7 +103,7 @@ function ModelLabel({
   );
 }
 
-function UpdateNeededBadge({ size }: { size: "sm" | "md" }) {
+function UnavailableBadge({ mark, size }: { mark: string; size: "sm" | "md" }) {
   const isSmall = size === "sm";
 
   return (
@@ -114,7 +115,7 @@ function UpdateNeededBadge({ size }: { size: "sm" | "md" }) {
         textTransform="uppercase"
         letterSpacing="wide"
       >
-        Update needed
+        {mark}
       </Text>
     </HStack>
   );
@@ -158,7 +159,7 @@ export function ModelChip({
       ) : (
         <ModelLabel fontSize={fontSize} invalid={invalid} label={family || model} />
       )}
-      {invalid && <UpdateNeededBadge size={size} />}
+      {invalid && <UnavailableBadge mark={unavailableModelMark({ model })} size={size} />}
     </HStack>
   );
 
@@ -166,7 +167,10 @@ export function ModelChip({
 
   return (
     <Tooltip
-      content={`${providerKey} provider isn't enabled here. AI features reading this default will fail until you re-add it or pick a different model.`}
+      content={shutdownReasonOr({
+        modelId: model,
+        otherwise: `${providerKey} provider isn't enabled here. AI features reading this default will fail until you re-add it or pick a different model.`,
+      })}
       positioning={{ placement: "top" }}
       showArrow
     >

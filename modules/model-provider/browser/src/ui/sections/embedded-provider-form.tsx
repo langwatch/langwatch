@@ -8,7 +8,7 @@ import {
   VStack,
 } from "@langwatch/design-system/primitives";
 import {
-  getProviderModelOptions,
+  getPickableProviderModelOptions,
   type ModelProviderEditorValue,
 } from "@langwatch/model-provider-contract";
 import { BookOpen, ExternalLink } from "lucide-react";
@@ -146,7 +146,7 @@ function EmbeddedDefaultModelField({
   const providerKey = provider.provider;
   const wellKnown = hasWellKnownModels(providerKey);
   const options = wellKnown
-    ? getProviderModelOptions(providerKey, "chat")
+    ? getPickableProviderModelOptions(providerKey, "chat")
     : state.customModels.map((model) => ({ value: model.modelId, label: model.displayName }));
 
   const pick = (value: string) => {

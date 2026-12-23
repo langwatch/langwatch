@@ -23,19 +23,78 @@ Feature: Model pickers offer only ids a call can name
     Then GPT-6 Sol Pro is not offered
     And GPT-5.5 Pro, which OpenAI serves under that id, is offered
 
+  # A provider shuts a model down on a day it names on its own deprecations page,
+  # and every call after that answers 404. The catalogue has no such date from its
+  # source, so the dates are data beside it, one line per provider and model. The
+  # model's price stays: old traces are still costed by it. A model Google answers
+  # with a newer one instead of a 404 is not on the list.
+
+  @unit
+  Scenario: A model its provider shut down is not offered
+    Given OpenAI shut GPT-5 down on 11 December 2026
+    When the model picker options are built after that day
+    Then GPT-5 is not offered by any OpenAI picker, list of models or suggestion
+    And its price is still in the catalogue
+
+  @unit
+  Scenario: A model with an announced shutdown date is offered until that day
+    Given a provider announced the day it shuts a model down
+    When the date is read the day before and on the day itself
+    Then the model is still offered the day before
+    And it is not offered on the day itself
+
+  @unit
+  Scenario: Only the provider that shut a model down stops offering it
+    Given Anthropic shut Claude Sonnet 4.5 down and Amazon Bedrock still serves it
+    When each provider's id for it is checked
+    Then Anthropic's is shut down
+    And Bedrock's is not
+
+  @unit
+  Scenario: Every shutdown date names a catalogue model
+    When the shutdown dates are read
+    Then each one names a model in the catalogue
+
+  @unit
+  Scenario: No alias or built-in fallback resolves to a model that was shut down
+    When the latest aliases, the tier suggestions and the built-in fallback are resolved
+    Then none of them names a model its provider shut down
+
+  @integration
+  Scenario: A saved model that was shut down stays in its picker, marked
+    Given an evaluator saved on GPT-5 before OpenAI shut it down
+    When its model picker is shown
+    Then it still names GPT-5, marked "Model no longer offered"
+    And the reason says when OpenAI shut it down
+    And nothing changes the saved model
+
+  @integration
+  Scenario: A default model that was shut down is marked in the Default models table
+    Given the organization's Default model is GPT-5 on OpenAI
+    When the Default models table is shown
+    Then GPT-5 is marked "Model no longer offered"
+    And it is not marked where an admin added GPT-5 as a custom model
+
+  @unit
+  Scenario: A custom model an admin added is offered whatever its shutdown date
+    Given an admin added GPT-5 as a custom model, served by their own endpoint
+    When the model picker options are built
+    Then it is offered
+
   # Langy calls OpenAI models on the Responses API, streamed, at a medium
   # reasoning effort. OpenAI answers 400 unsupported_value when a model does not
   # take that effort: GPT-5 Pro takes only high. Probed on the real API: GPT-5.2
   # Pro, GPT-5.4 Pro, GPT-5.5 Pro, o3 Pro and GPT-5.3 Codex all answer a
-  # medium-effort streamed call, so they stay.
+  # medium-effort streamed call, so they stay. OpenAI has since shut GPT-5 Pro
+  # and o3 Pro down.
 
   @unit
   Scenario: A model that refuses Langy's reasoning effort is not offered to Langy
     Given an OpenAI provider and the catalogue's GPT-5 Pro, which takes only a high effort
     When Langy's model picker options are built
     Then GPT-5 Pro is not offered and cannot be the Langy default
-    And GPT-5.2 Pro, o3 Pro and GPT-5.3 Codex are offered
-    And other surfaces still offer GPT-5 Pro
+    And GPT-5.2 Pro, GPT-5.4 Pro and GPT-5.5 Pro are offered
+    And a surface with no fixed effort does not refuse GPT-5 Pro
 
   # The catalogue lists what a provider has ever priced, not what this credential
   # can call: on an OpenAI-only key about half its ids answered 404 (retired,
