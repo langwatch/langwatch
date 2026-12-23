@@ -96,6 +96,9 @@ function namesPlanLimit({ body }: { body: unknown }): boolean {
 /** Rows sent per batch create by an upsert: the smallest batch any plan accepts. */
 const CREATE_BATCH_SIZE = 1000;
 
+/** Old record ids a replace deletes per call: the smallest batch any plan accepts. */
+const REPLACE_DELETE_BATCH_SIZE = 1000;
+
 function sameEntry(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
   return stableJson(a) === stableJson(b);
 }
@@ -716,20 +719,25 @@ export class DatasetService {
   }
 
   /**
-   * Replace strategy: if the dataset exists, delete all records then upload;
-   * if not found, create it from the file.
+   * Replace strategy: upload the file, then remove the records that were there
+   * before, so a refused file leaves them untouched. Creates the dataset if it
+   * is not found.
    */
   private async _uploadReplace(slugOrId: string, file: File | Blob): Promise<UploadResponse> {
+    let oldRecordIds: string[];
     try {
       if (!(await this.datasetExists(slugOrId))) throw new DatasetNotFoundError(slugOrId);
-      await this._deleteAllRecords(slugOrId);
-      return await this.uploadFile(slugOrId, file);
+      oldRecordIds = await this._listAllRecordIds(slugOrId);
     } catch (error) {
       if (error instanceof DatasetNotFoundError) {
         return this.toUploadResponse(await this.createDatasetFromUpload({ name: slugOrId, file }));
       }
       throw error;
     }
+
+    const result = await this.uploadFile(slugOrId, file);
+    await this._deleteOldRecords(slugOrId, oldRecordIds);
+    return result;
   }
 
   /**
@@ -743,32 +751,35 @@ export class DatasetService {
     return this.toUploadResponse(await this.createDatasetFromUpload({ name: slugOrId, file }));
   }
 
+  /** The ids of every record in the dataset, read with the same pager as `getDataset`. */
+  private async _listAllRecordIds(slugOrId: string): Promise<string[]> {
+    const read = await this.readAllRecords(slugOrId);
+    if (!read) throw new DatasetNotFoundError(slugOrId);
+    return read.records.map((record) => record.id);
+  }
+
   /**
-   * Deletes all records from a dataset by iterating through pages.
-   * Always fetches page 1 since records shift after deletion.
-   * Includes a safety valve to prevent infinite loops.
+   * Removes the records a replace found before its upload. The new rows are
+   * already in, so a failure here leaves them with the old rows not yet
+   * removed, and the error says how many those are.
    */
-  private async _deleteAllRecords(slugOrId: string): Promise<void> {
-    const BATCH_SIZE = 1000;
-    const MAX_DELETE_ITERATIONS = 100;
-
-    let iteration = 0;
-    while (iteration < MAX_DELETE_ITERATIONS) {
-      const page = await this.listRecords(slugOrId, { page: 1, limit: BATCH_SIZE });
-      if (page.data.length === 0) {
-        return;
+  private async _deleteOldRecords(slugOrId: string, recordIds: string[]): Promise<void> {
+    let removed = 0;
+    try {
+      for (; removed < recordIds.length; removed += REPLACE_DELETE_BATCH_SIZE) {
+        await this.deleteRecords(
+          slugOrId,
+          recordIds.slice(removed, removed + REPLACE_DELETE_BATCH_SIZE),
+        );
       }
-
-      const ids = page.data.map((record) => record.id);
-      await this.deleteRecords(slugOrId, ids);
-      iteration++;
+    } catch (error) {
+      throw new DatasetApiError(
+        `The new rows were added to dataset "${slugOrId}", but removing the rows that were there before failed: ${removed} of ${recordIds.length} were removed and the other ${recordIds.length - removed} are still there beside the new rows. Delete them, or run the replace again.`,
+        error instanceof DatasetApiError ? error.status : 0,
+        "replace: remove old records",
+        error,
+      );
     }
-
-    throw new DatasetApiError(
-      `Failed to delete all records from dataset "${slugOrId}": exceeded ${MAX_DELETE_ITERATIONS} iterations`,
-      0,
-      `delete all records from dataset "${slugOrId}"`,
-    );
   }
 
   /**

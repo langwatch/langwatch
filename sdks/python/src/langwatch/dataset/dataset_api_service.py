@@ -306,6 +306,12 @@ class DatasetApiService:
                 return False
             return True
 
+    def list_all_record_ids(self, slug_or_id: str) -> List[str]:
+        """The ids of every record in a dataset, read with the same pager as get_dataset."""
+        with _tracer.start_as_current_span("dataset.list_all_record_ids"):
+            records, _ = self._read_all_records(self._quote(slug_or_id))
+            return [record["id"] for record in records]
+
     def _get_dataset_inline(self, quoted_slug_or_id: str) -> Dict[str, Any]:
         """GET /api/v1/dataset/{slugOrId} -- the dataset and its entries in one response."""
         response = self._http().get(f"/api/v1/dataset/{quoted_slug_or_id}")
