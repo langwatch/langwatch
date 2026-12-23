@@ -237,7 +237,7 @@ describe("HttpInstantEvalDecisionModelChannel", () => {
         .reply(400, {
           error: {
             code: 400,
-            message: "API key not valid: AIzaSyLeakedKey123456789",
+            message: "API key not valid: the-customer-key",
             status: "INVALID_ARGUMENT",
             details: [
               { "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason: "API_KEY_INVALID" },
@@ -249,7 +249,7 @@ describe("HttpInstantEvalDecisionModelChannel", () => {
 
       expect(judgement.skippedReason).toBe("classifier_key_invalid");
       expect(waits).toEqual([]);
-      expect(JSON.stringify(judgement)).not.toContain("AIzaSy");
+      expect(JSON.stringify(judgement)).not.toContain("the-customer-key");
     });
 
     /** @scenario "Any other 400 stays a failed read" */
