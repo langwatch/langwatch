@@ -10,6 +10,7 @@ import {
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
+import { BACKFILL_CHANGED_SKIP } from "../../../rules/evaluation-backfill.rules.ts";
 import { BATCH_SKIP } from "../../../rules/evaluation-batch.rules.ts";
 import {
   asConversationEnd,
@@ -103,6 +104,7 @@ export class EvaluationQueryMatchService {
   }): Promise<EvaluationQueryMatch> {
     const { data, monitor, judgedBy = monitor } = input;
     const flag = input.microbatchFlag ?? this.microbatchFlagFor({ projectId: data.tenantId });
+    if (data.backfill) return this.decideBackfilled({ data, monitor });
     if (data.batch || data.microbatch) {
       return this.decideCarried({ data, monitor, judgedBy, flag });
     }
@@ -324,6 +326,28 @@ export class EvaluationQueryMatchService {
       return this.decideConversationEnd({ data, monitor, flag });
     }
     return this.decideMicrobatchMatch({ data, monitor, judgedBy, flag });
+  }
+
+  /**
+   * A backfilled trace, matched when it was sent: judged unless the evaluation was saved or turned
+   * off since. It claims no conversation mark, so the live end is still judged. ADR-277.
+   */
+  private decideBackfilled({
+    data: { backfill, microbatch },
+    monitor,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    monitor: MonitorWithEvaluator;
+  }): EvaluationQueryMatch {
+    const isSame = monitor.enabled && monitor.updatedAt.getTime() === backfill?.monitorRevision;
+    if (!microbatch || !isSame) return { kind: "unmatched", reason: BACKFILL_CHANGED_SKIP };
+    if (microbatch.isOversized) return { kind: "skipped", reason: MICROBATCH_SKIP.oversized };
+    if (microbatch.variables) {
+      return { kind: "matched", mappings: null, variables: microbatch.variables };
+    }
+    if (runsQueryEngine(monitor)) return { kind: "matched", mappings: null, variables: {} };
+    const plan = monitor.matchPlan ? arrivingTracePlan(monitor.matchPlan) : null;
+    return { kind: "matched", mappings: plan?.kind === "streaming" ? plan.mappings : null };
   }
 
   /**

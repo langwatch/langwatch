@@ -235,7 +235,9 @@ export function microbatchPassSplit({
 }
 
 /** The window a pass reads: from the latest a trace may arrive before the earliest queued one. */
-export function microbatchWindowOf(traces: readonly MicrobatchQueuedTrace[]): { fromMs: number } {
+export function microbatchWindowOf(
+  traces: readonly Readonly<{ data: Pick<ExecuteEvaluationCommandData, "occurredAt"> }>[],
+): { fromMs: number } {
   const earliest = Math.min(...traces.map((trace) => trace.data.occurredAt));
   return { fromMs: earliest - LATE_TRACE_LIMIT_MS };
 }

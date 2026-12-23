@@ -6,6 +6,7 @@
  */
 import {
   LWQL_ALERT_SWEEP_PER_MINUTE,
+  LWQL_BACKFILL_PER_MINUTE,
   type LangWatchQLRateBudget,
 } from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
@@ -143,6 +144,19 @@ describe("AnalyticsModule.executeLangWatchQL", () => {
       }
 
       expect(await execute("project-free", "alert_sweep")).toBe("lwql_rate_limited");
+      expect(await execute("project-free")).toBe("lwql_unavailable");
+    });
+  });
+
+  describe("given an evaluation backfill's own budget", () => {
+    /** @scenario "A backfill's queries never take a live evaluation's" */
+    it("refuses the backfill past its bound and leaves the project's own window alone", async () => {
+      const { execute } = await harness();
+      for (let index = 0; index < LWQL_BACKFILL_PER_MINUTE; index++) {
+        expect(await execute("project-free", "backfill")).toBe("lwql_unavailable");
+      }
+
+      expect(await execute("project-free", "backfill")).toBe("lwql_rate_limited");
       expect(await execute("project-free")).toBe("lwql_unavailable");
     });
   });

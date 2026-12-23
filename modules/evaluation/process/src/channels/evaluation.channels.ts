@@ -4,8 +4,11 @@ import type { EvaluationInstantEvalResults } from "./evaluation-instant-eval-res
 import type { EvaluationTopics } from "./evaluation-topics.channel.ts";
 import type { LangevalsChannel } from "./langevals.channel.ts";
 
-/** Where langevals' provider usage is written: the gateway's spend ledger (ADR-193). */
-export type EvaluationProviderSpend = Pick<GatewayApi, "recordProviderUsage">;
+/** The gateway's spend ledger (ADR-193): langevals' usage, and what budgets still allow. */
+export type EvaluationProviderSpend = Pick<
+  GatewayApi,
+  "recordProviderUsage" | "checkOnlineEvaluationBudget"
+>;
 
 /** Every channel evaluation holds; langevals answers skipped where no endpoint is set. */
 export interface EvaluationChannels {

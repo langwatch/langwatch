@@ -1,0 +1,276 @@
+Feature: An online evaluation judges the traces that already exist, from a date on
+  Behind release_online_evaluations_editor, a member picks a start date on an evaluation's details
+  page and sees how many stored traces match and what judging them costs. After they confirm, a
+  background job walks the traces from the newest to the oldest, one page at a time, and sends the
+  ones with no result from this evaluator version to the judge. The job keeps its place in
+  Postgres, so a deploy continues it, and it runs below live traffic. It stops at the amount the
+  member confirmed, at a spent blocking budget, after a run of errors, or when they stop it.
+  Backfilled results are recorded with the origin backfill: they alert no one, are not billed as
+  events and leave the daily cap alone. ADR-277
+  (dev/docs/adr/277-online-evaluation-backfill.md).
+
+  Background:
+    Given a project with release_online_evaluations_editor on
+    And a trace-level online evaluation with a query and an LLM judge, saved today
+
+  # --- Which evaluations and dates ---
+
+  @unit
+  Scenario: Trace-level and conversation-level evaluations with a query can be backfilled
+    Given a trace-level evaluation and a conversation-level evaluation, each with a query
+    When a member asks whether each can be backfilled
+    Then both can
+
+  @unit
+  Scenario: An evaluation the backfill cannot count is refused with its reason
+    Given evaluations that are turned off, at batch level, without a query, or after another one
+    When a member asks whether each can be backfilled
+    Then each is refused with its own reason
+    And starting a backfill of it is refused with the same reason
+
+  @unit
+  Scenario: A backfill starts at the oldest trace the project still keeps
+    Given a project that keeps traces for 30 days
+    When a member asks for a backfill from 60 days ago
+    Then the backfill starts 30 days ago
+
+  @unit
+  Scenario: A backfill leaves the traces of the last minutes to the live evaluation
+    When a member previews a backfill
+    Then it ends 10 minutes before now
+    And at conversation level it ends before the time a conversation needs to be over
+
+  @unit
+  Scenario: Without the flag no backfill is previewed, started or run
+    Given release_online_evaluations_editor is off for the project
+    When a member previews or starts a backfill
+    Then it is refused
+    And a backfill that was running stops, and says the evaluation is off
+
+  # --- The preview ---
+
+  @unit
+  Scenario: The preview counts exactly when few traces are in the range
+    Given 1,200 stored traces since the date, of which 300 match and 40 have a result
+    When a member previews a backfill
+    Then it says 260 traces will be judged and 40 already have a result
+    And the count is exact
+
+  @unit
+  Scenario: The preview counts from a sample when many traces are in the range
+    Given 120,000 stored traces since the date, and a quarter of a sample of them matches
+    When a member previews a backfill
+    Then it says about 30,000 traces will be judged
+
+  @unit
+  Scenario: A sample with few matches gives an upper bound, not an estimate
+    Given 120,000 stored traces since the date, and none of a sample of them matches
+    When a member previews a backfill
+    Then it says fewer than 200 of the 120,000 traces will be judged
+
+  @unit
+  Scenario: The preview prices the traces at what the evaluation cost per judged trace
+    Given the evaluation's recent results cost 0.002 USD each on average
+    When a member previews a backfill of 1,000 traces
+    Then the estimate is 2 USD
+
+  @unit
+  Scenario: The preview has no price for a judge with no recorded and no known cost
+    Given no recent result recorded a cost and the judge's model has no known price
+    When a member previews a backfill
+    Then the cost is unknown
+    And starting it needs an amount to stop at
+
+  @unit
+  Scenario: The preview says when most traces have a good result from an earlier version
+    Given most matching traces have a good result from the evaluator version before this one
+    When a member previews a backfill
+    Then it says they are judged again because the evaluation changed
+
+  @unit
+  Scenario: A trace the evaluation's sample rate leaves out is not counted
+    Given the evaluation judges 10 percent of its matching traces
+    When a member previews a backfill
+    Then the traces the sample rate leaves out are not counted
+
+  # --- Starting and stopping ---
+
+  @unit
+  Scenario: One backfill runs per evaluation at a time
+    Given a backfill of the evaluation is running
+    When a member starts another
+    Then it is refused, and the running one goes on
+
+  @unit
+  Scenario: A backfill that pays a judge needs an amount to stop at
+    When a member starts a backfill of an LLM judge without an amount
+    Then it is refused
+    And a backfill of an evaluation that reads its result from the query needs none
+
+  @unit
+  Scenario: Stopping a backfill drops the traces still waiting
+    Given a running backfill with sent traces not judged yet
+    When a member stops it
+    Then no waiting trace reaches the judge
+    And the backfill says a member stopped it
+
+  @integration
+  Scenario: The memory and Postgres backfill stores answer alike
+    Given a running backfill of an evaluation
+    When a second one is created, traces settle and the first one stops
+    Then the second is refused, the counts and the spend add up, and a new one can start after
+
+  # --- The job ---
+
+  @unit
+  Scenario: The job walks the traces from the newest to the oldest, one page at a time
+    Given stored traces on three days
+    When the job runs
+    Then it reads the last day's traces first, in pages of 500
+    And it waits a second between two pages
+    And it is done once it passed the start date and every sent trace settled
+
+  @unit
+  Scenario: Only traces with no result from this version are sent
+    Given matching traces with a result, with an error, with a result of an earlier version and with none
+    When the job reads their page
+    Then the traces with an error, with an earlier version's result and with none are sent
+    And the trace with a result is counted as already judged
+
+  @integration
+  Scenario: The results already recorded are read per trace at their latest revision
+    Given stored results of several versions and outcomes on the traces of a page
+    When the job asks which of them are judged
+    Then a processed result and the evaluator's own skip at this version count as judged
+    And an error, a capped skip and another version's result do not
+
+  @unit
+  Scenario: A trace whose query needs its variables is sent with them
+    Given an evaluation whose query runs in the micro-batch
+    When the job reads a page with a matching trace
+    Then the trace is sent with the variables its row selected
+
+  @unit
+  Scenario: A conversation is judged once, on its last trace
+    Given a conversation-level evaluation and a conversation of three stored traces
+    When the job reads their page
+    Then one item is sent, on the last trace, with the conversation's id
+
+  @unit
+  Scenario: The next page waits until the judge caught up
+    Given 100 sent traces are not judged yet
+    When the job runs
+    Then it reads no page
+
+  @unit
+  Scenario: A job that a deploy cut goes on where it stood
+    Given a page was sent and the process stopped before its place was saved
+    When the job runs again
+    Then the same page is read and sent again under the same ids, so no trace is judged twice
+
+  @unit
+  Scenario: A backfill at the row limit stops and says so
+    Given a backfill that sent 100,000 traces
+    When the job runs
+    Then it reads no page more
+    And once the sent traces settled it is done, and says it reached the limit
+
+  @unit
+  Scenario: Traces that never settle do not hold a backfill open
+    Given every page was read and nothing settled for 45 minutes
+    When the job runs
+    Then the backfill is done
+
+  @unit
+  Scenario: A backfill that reads and settles nothing for 45 minutes stops
+    Given a backfill with traces left to read, and nothing read or settled for 45 minutes
+    When the job runs
+    Then the backfill stops, and says that nothing moved
+
+  @unit
+  Scenario: A backfill's queries never take a live evaluation's
+    Given the queries a minute a backfill may run are used up
+    When a live evaluation reads its micro-batch
+    Then it is not refused
+
+  @unit
+  Scenario: A backfill stops when its evaluation changes
+    Given a running backfill
+    When the evaluation is edited, turned off, deleted or gets a new evaluator version
+    Then the backfill stops and says why
+    And no waiting trace reaches the judge
+
+  @unit
+  Scenario: A read the project's query limit refuses keeps the job's place
+    Given the queries a minute a backfill may run are used up
+    When the job runs
+    Then the backfill stays running where it stood, for the next minute
+
+  @unit
+  Scenario: The clock sends one run per running backfill
+    Given two running backfills and one that is done
+    When the clock ticks
+    Then one run is sent for each running backfill
+
+  # --- What it spends ---
+
+  @unit
+  Scenario: A backfill stops at the amount the member confirmed
+    Given a backfill with an amount of 5 USD that has spent 5 USD
+    When a waiting trace reaches the judge
+    Then it is not judged
+    And the backfill says it reached the amount
+
+  @unit
+  Scenario: A spent blocking budget stops a backfill for good and is named
+    Given a blocking budget of the project's organisation is spent
+    When a waiting trace reaches the judge
+    Then it is not judged
+    And the backfill stops and names the budget
+
+  @unit
+  Scenario: A budget that cannot be read does not stop a backfill
+    Given the budget ledger does not answer
+    When a waiting trace reaches the judge
+    Then it is judged
+
+  @unit
+  Scenario: A backfilled trace is charged but leaves the daily cap alone
+    Given an evaluation with a daily cap that is spent
+    When a backfilled trace reaches the judge
+    Then it is judged, and its cost is recorded without a cap day
+
+  # --- Beside the live evaluation ---
+
+  @unit
+  Scenario: A backfilled result carries the origin backfill
+    When a backfilled trace is judged
+    Then its result is recorded with the origin backfill, at the trace's own time
+
+  @unit
+  Scenario: Backfill errors never pause the live evaluation
+    Given every backfilled trace errors
+    When they settle
+    Then none counts toward the error rate that pauses the evaluation
+    And the backfill stops after 50 errors in a row
+
+  @unit
+  Scenario: A backfill waits in four groups of the queue and a live trace in its own
+    Given 1,000 backfilled traces of one backfill
+    When they are queued
+    Then they wait in four groups
+    And a live trace waits in its own group
+
+  @integration
+  Scenario: New traces are judged as fast while a backfill runs
+    Given a queue holding many backfilled traces
+    When new traces arrive
+    Then each is judged without waiting for the backfilled ones
+
+  # --- What a member sees ---
+
+  @unit
+  Scenario: The spend of a backfill is hidden from a member who cannot see costs
+    Given a member without the permission to see costs
+    When they read a backfill's progress
+    Then the counts are shown and the amounts are not

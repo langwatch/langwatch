@@ -3453,6 +3453,23 @@ const presentations = {
     describe: () =>
       "A development-only secrets source was enabled on a production deployment. An operator needs to remove it before the service can start.",
   },
+  online_evaluation_backfill_amount_required: {
+    title: "An amount is needed",
+    describe: () => "Enter the most this backfill may spend, then start it again.",
+  },
+  online_evaluation_backfill_not_found: {
+    title: "Backfill not found",
+    describe: () => "This backfill does not exist. Reload the page to see the latest one.",
+  },
+  online_evaluation_backfill_refused: {
+    title: "This evaluation cannot be backfilled",
+    describe: () =>
+      "Only an evaluation that is turned on, has a query and judges arriving traces can be backfilled.",
+  },
+  online_evaluation_backfill_running: {
+    title: "A backfill is already running",
+    describe: () => "Stop the running backfill or wait until it is done, then start a new one.",
+  },
   online_evaluation_test_unavailable: {
     title: "Testing is not available yet",
     describe: () =>

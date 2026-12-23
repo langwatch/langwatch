@@ -1,5 +1,6 @@
 import type { LangevalsPayloadStaging } from "../channels/langevals.channel.ts";
 import type { EvaluationAnalyticsFoldCacheRepository } from "./evaluation-analytics-fold-cache.repository.ts";
+import type { EvaluationBackfillRepository } from "./evaluation-backfill.repository.ts";
 import type { EvaluationBatchTallyRepository } from "./evaluation-batch-tally.repository.ts";
 import type { EvaluationBatchWindowRepository } from "./evaluation-batch-window.repository.ts";
 import type { EvaluationConversationMarkRepository } from "./evaluation-conversation-mark.repository.ts";
@@ -34,6 +35,8 @@ export interface EvaluationRepositories {
   readonly microbatchQueue: EvaluationMicrobatchQueueRepository;
   /** Each batch-level evaluation's windows (ADR-261). */
   readonly batchWindows: EvaluationBatchWindowRepository;
+  /** Each online evaluation's backfills over stored traces (ADR-277). */
+  readonly backfills: EvaluationBackfillRepository;
   /** Each batch window's judged, capped and failed items, for 90 days (ADR-261). */
   readonly batchTallies: EvaluationBatchTallyRepository;
   /** The judged mark of each conversation end, for 30 days (ADR-260). */

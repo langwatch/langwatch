@@ -1,5 +1,6 @@
 import { type EvaluationRunData, OTHER_TOPIC_LABEL } from "@langwatch/evaluation-contract";
 
+import { UNJUDGED_SKIP_REASONS } from "../../rules/evaluation-backfill.rules.ts";
 import {
   type BatchWindowRunCounts,
   batchCountsOfRuns,
@@ -11,9 +12,11 @@ import {
 } from "../../rules/online-evaluation-results.rules.ts";
 import {
   type FailureReason,
+  type JudgedTrace,
   MATCHED_RESULT_LABEL,
   type OnlineEvaluationFailureReasonQuery,
   type OnlineEvaluationBatchCountsQuery,
+  type OnlineEvaluationJudgedTracesQuery,
   OnlineEvaluationResultsRepository,
   type OnlineEvaluationResultBucket,
   type OnlineEvaluationResultBucketQuery,
@@ -182,6 +185,23 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
     return shownFailureReasons({ stored: [...counts.values()], limit: input.limit });
   }
 
+  async findJudgedTraces(input: OnlineEvaluationJudgedTracesQuery): Promise<JudgedTrace[]> {
+    const asked = new Set(input.traceIds);
+    const judged = new Map<string, JudgedTrace>();
+    for (const run of this.windowRuns({ ...input, monitorIds: [input.monitorId] })) {
+      const { traceId } = run;
+      if (!traceId || !asked.has(traceId) || !isGoodResult(run)) continue;
+      const isAtVersion = (run.evaluatorVersion ?? null) === input.evaluatorVersion;
+      const known = judged.get(traceId);
+      judged.set(traceId, {
+        traceId,
+        atVersion: isAtVersion || (known?.atVersion ?? false),
+        atOtherVersion: !isAtVersion || (known?.atOtherVersion ?? false),
+      });
+    }
+    return [...judged.values()];
+  }
+
   /** Each item's latest processed result under one evaluation, keyed as the ClickHouse read. */
   private latestPerItem(
     input: OnlineEvaluationTopicWindow & { withVerdict?: boolean },
@@ -257,6 +277,12 @@ function countedRuns({
   }
   for (const run of latest.values()) counted.add(run);
   return counted;
+}
+
+/** Processed, or skipped by the evaluator itself rather than by a spent cap or budget. */
+function isGoodResult(run: EvaluationRunData): boolean {
+  if (run.status === "processed") return true;
+  return run.status === "skipped" && !UNJUDGED_SKIP_REASONS.includes(run.reason ?? "");
 }
 
 /** An item is its conversation, or its trace when it has none, the kind kept apart. */

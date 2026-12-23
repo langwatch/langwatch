@@ -1,0 +1,128 @@
+import {
+  isEvaluationAttemptFailedEvent,
+  isEvaluationReportedEvent,
+  type EvaluationProcessingEvent,
+  type ExecuteEvaluationCommandData,
+} from "@langwatch/evaluation-contract";
+import type { OnlineEvaluationBudgetCheck } from "@langwatch/gateway-contract";
+import { createLogger } from "@langwatch/observability";
+import { nowEpochMs } from "@langwatch/time";
+
+import type { EvaluationProviderSpend } from "../../../channels/evaluation.channels.ts";
+import type {
+  BackfillKey,
+  BackfillOutcome,
+  BackfillRecord,
+  EvaluationBackfillRepository,
+} from "../../../repositories/evaluation-backfill.repository.ts";
+import { BACKFILL_MAX_ERROR_STREAK } from "../../../rules/evaluation-backfill.rules.ts";
+
+const logger = createLogger("langwatch:evaluation:backfill-progress");
+
+const OUTCOMES = {
+  processed: "judged",
+  skipped: "skipped",
+  error: "failed",
+  in_progress: "skipped",
+  scheduled: "skipped",
+} as const satisfies Record<string, BackfillOutcome>;
+
+type EvaluationBackfillProgressDeps = Readonly<{
+  backfills: Pick<EvaluationBackfillRepository, "find" | "settle" | "end">;
+  budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
+}>;
+
+/**
+ * Asked around each backfilled trace's judge call: whether its backfill may still spend, and what
+ * the call came to. ADR-277.
+ * @see modules/evaluation/specs/online-evaluation-backfill.feature
+ */
+export class EvaluationBackfillProgressService {
+  static create(deps: EvaluationBackfillProgressDeps): EvaluationBackfillProgressService {
+    return new EvaluationBackfillProgressService(deps);
+  }
+
+  private constructor(private readonly deps: EvaluationBackfillProgressDeps) {}
+
+  /** Whether the trace may be judged; a spent amount or blocking budget ends its backfill. */
+  async admits(data: ExecuteEvaluationCommandData): Promise<boolean> {
+    if (!data.backfill) return true;
+    const key: BackfillKey = { projectId: data.tenantId, id: data.backfill.id };
+    const [row] = await this.deps.backfills.find(key);
+    if (row?.status !== "running") return false;
+    // Without an amount the evaluation pays no judge, so no budget applies.
+    if (row.limitUsd === null) return true;
+    if (row.spentUsd >= row.limitUsd) return this.stop({ key, reason: "amount" });
+    const check = await this.budgetOf(row);
+    if (check.decision !== "stop") return true;
+    const { budget } = check.stop;
+    return this.stop({
+      key,
+      reason: "budget",
+      ...(budget.kind === "budget" ? { detail: budget.name } : {}),
+    });
+  }
+
+  /** Budgets only, never the daily cap; one that cannot be read stops nothing, as live. */
+  private async budgetOf(row: BackfillRecord): Promise<OnlineEvaluationBudgetCheck> {
+    try {
+      return await this.deps.budgets.checkOnlineEvaluationBudget({
+        projectId: row.projectId,
+        onlineEvaluationId: row.monitorId,
+        dailyCapUsd: null,
+      });
+    } catch (error) {
+      logger.warn(
+        { projectId: row.projectId, error: error instanceof Error ? error.message : String(error) },
+        "A backfill's budgets could not be read; the trace is judged",
+      );
+      return { decision: "unreadable" };
+    }
+  }
+
+  /** Counts how a trace ended; one that is retried later has not ended. */
+  async settle({
+    data,
+    events,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    events: readonly EvaluationProcessingEvent[];
+  }): Promise<void> {
+    if (!data.backfill) return;
+    const reported = events.find(isEvaluationReportedEvent);
+    if (!reported && events.some(isEvaluationAttemptFailedEvent)) return;
+    const key: BackfillKey = { projectId: data.tenantId, id: data.backfill.id };
+    const [row] = await this.deps.backfills.settle({
+      ...key,
+      outcome: reported ? OUTCOMES[reported.data.status] : "skipped",
+      costUsd: reported?.data.costUsd ?? 0,
+      nowMs: nowEpochMs(),
+    });
+    if (row?.status !== "running") return;
+    if (row.errorStreak >= BACKFILL_MAX_ERROR_STREAK) {
+      await this.stop({ key, reason: "errors" });
+    } else if (row.limitUsd !== null && row.spentUsd >= row.limitUsd) {
+      await this.stop({ key, reason: "amount" });
+    }
+  }
+
+  private async stop({
+    key,
+    reason,
+    detail,
+  }: {
+    key: BackfillKey;
+    reason: "amount" | "budget" | "errors";
+    detail?: string;
+  }): Promise<false> {
+    await this.deps.backfills.end({
+      ...key,
+      status: "stopped",
+      reason,
+      ...(detail === undefined ? {} : { detail }),
+      nowMs: nowEpochMs(),
+    });
+    logger.info({ ...key, reason }, "A backfill stopped");
+    return false;
+  }
+}

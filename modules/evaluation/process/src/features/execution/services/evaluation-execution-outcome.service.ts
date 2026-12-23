@@ -150,7 +150,8 @@ export class EvaluationExecutionOutcomeService {
     if (!reported) return;
     const { status, error, reason } = reported.data;
     await this.deps.batches?.observe({ data, monitorId: prepared.monitor.id, status, reason });
-    if (!this.deps.monitorErrorRates || prepared.isHistorical) return;
+    // Old traces say nothing about the live evaluation, so a backfill never pauses it (ADR-277).
+    if (!this.deps.monitorErrorRates || prepared.isHistorical || data.backfill) return;
     await this.deps.monitorErrorRates.observe({
       projectId: data.tenantId,
       monitorId: prepared.monitor.id,
@@ -172,11 +173,7 @@ export class EvaluationExecutionOutcomeService {
       return this.report({ data, prepared, result: callFree.result, costId: null });
     }
     const operationKey = `${data.tenantId}:${data.evaluationId}:execution`;
-    const hold: DailyCapHold = (await this.deps.dailyCap?.hold({
-      data,
-      monitor: prepared.monitor,
-      spendId: `evaluation-cost:${operationKey}`,
-    })) ?? { kind: "uncapped", day: dailyCapDayOf(nowInstant().epochMilliseconds).day };
+    const hold = await this.holdFor({ data, prepared, operationKey });
     if (hold.kind === "capped") return this.reportCapped(data, prepared);
     const promptCache = await this.promptCacheOf({ data, prepared });
     const execution = await this.withinHold(hold, () =>
@@ -192,6 +189,26 @@ export class EvaluationExecutionOutcomeService {
     // evaluator's own skip is an answer, so it records a skipped run.
     if (result.notEvaluatable) return [];
     return this.report({ data, prepared, result, costId });
+  }
+
+  /** Part of the monitor's daily cap; a backfill has its own amount and takes none of it. */
+  private async holdFor({
+    data,
+    prepared,
+    operationKey,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    prepared: PreparedEvaluation;
+    operationKey: string;
+  }): Promise<DailyCapHold> {
+    const { day } = dailyCapDayOf(nowInstant().epochMilliseconds);
+    const uncapped = { kind: "uncapped", day } as const;
+    if (data.backfill || !this.deps.dailyCap) return uncapped;
+    return this.deps.dailyCap.hold({
+      data,
+      monitor: prepared.monitor,
+      spendId: `evaluation-cost:${operationKey}`,
+    });
   }
 
   /** The run's answer as its reported event, with the result columns an online run records. */
@@ -220,6 +237,7 @@ export class EvaluationExecutionOutcomeService {
       engine: prepared.engine,
       threadId: data.threadId ?? result.evaluationThreadId,
       judged: result.status === "processed",
+      isBackfill: !!data.backfill,
       cost: result.cost,
       judgeTokens: result.judgeTokens,
       // A reason code is read only on a fail, after the failing answers decided it (ADR-240).
@@ -330,7 +348,8 @@ export class EvaluationExecutionOutcomeService {
         evaluatorName: data.evaluatorName ?? prepared.evaluatorType,
         evaluatorId: data.evaluatorId,
         traceId: data.traceId,
-        capDay: hold.kind === "held" ? hold.key.day : hold.day,
+        // A cost row without a day counts toward no daily cap.
+        ...(data.backfill ? {} : { capDay: hold.kind === "held" ? hold.key.day : hold.day }),
       },
     };
   }
@@ -361,6 +380,7 @@ export class EvaluationExecutionOutcomeService {
       engine: prepared.engine,
       threadId: data.threadId,
       judged: false,
+      isBackfill: !!data.backfill,
     });
     return this.deps.reportedEvents.emit(
       { ...data, evaluatorType: prepared.evaluatorType },
@@ -397,6 +417,7 @@ export class EvaluationExecutionOutcomeService {
       engine,
       threadId: data.threadId,
       judged: false,
+      isBackfill: !!data.backfill,
     });
     if (isCustomerFixable(error) && !isSetupFailure(error)) {
       this.deps.logger.info(

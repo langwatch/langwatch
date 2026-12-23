@@ -1,0 +1,271 @@
+/**
+ * A backfilled trace at the judge: what admits it, what it records and what it leaves alone.
+ * @see modules/evaluation/specs/online-evaluation-backfill.feature
+ */
+import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
+import type { OnlineEvaluationBudgetCheck } from "@langwatch/gateway-contract";
+import { describe, expect, it, vi } from "vitest";
+
+import { MemoryProviderSpendChannel } from "../channels/memory/memory.provider-spend.channel.ts";
+import { ExecuteEvaluationCommand } from "../eventing/evaluation-execution.intent.ts";
+import { EvaluationBackfillProgressService } from "../features/backfill/services/evaluation-backfill-progress.service.ts";
+import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
+import { EvaluationResultColumnsService } from "../features/execution/services/evaluation-result-columns.service.ts";
+import { MemoryEvaluationBackfillRepository } from "../repositories/memory/memory.evaluation-backfill.repository.ts";
+import { backfillEvaluationId } from "../rules/evaluation-backfill.rules.ts";
+import {
+  buildExecuteCommand,
+  buildExecutionDeps,
+  type EvaluationExecutionFixtureOptions,
+} from "./support/evaluation-execution.fixtures.ts";
+import {
+  CHANNEL_WEB,
+  matchHarness,
+  planOf,
+  queryMonitor,
+} from "./support/evaluation-query-match.fixtures.ts";
+
+const PROJECT = "project-evaluation-test";
+const BACKFILL = "backfill-1";
+const TRACE_AT = 1_700_000_000_000;
+const JUDGED = {
+  status: "processed",
+  score: 1,
+  passed: true,
+  cost: { currency: "USD", amount: 0.01 },
+} as const;
+
+function backfilled(
+  overrides: Partial<ExecuteEvaluationCommandData> = {},
+): ReturnType<typeof buildExecuteCommand> {
+  return buildExecuteCommand({
+    evaluationId: backfillEvaluationId({ backfillId: BACKFILL, traceId: "trace-evaluation-test" }),
+    backfill: { id: BACKFILL, monitorRevision: 0 },
+    microbatch: { variables: null, evaluator: null, parameters: {} },
+    ...overrides,
+  });
+}
+
+async function executionOver({
+  budget = async () => ({ decision: "allow" }),
+  limitUsd = 5,
+  flagOn = true,
+  dailyCapUsd,
+  ...options
+}: {
+  budget?: () => Promise<OnlineEvaluationBudgetCheck>;
+  limitUsd?: number;
+  flagOn?: boolean;
+  dailyCapUsd?: number;
+} & EvaluationExecutionFixtureOptions = {}) {
+  const backfills = MemoryEvaluationBackfillRepository.create();
+  await backfills.create({
+    id: BACKFILL,
+    projectId: PROJECT,
+    monitorId: "monitor-test",
+    evaluatorVersion: null,
+    monitorRevisionMs: 0,
+    fromMs: 0,
+    toMs: TRACE_AT + 1,
+    expected: 10,
+    limitUsd,
+    createdById: null,
+    createdAtMs: TRACE_AT,
+  });
+  const base = buildExecutionDeps({
+    executionResult: JUDGED,
+    monitor: queryMonitor({
+      plan: planOf([CHANNEL_WEB]),
+      ...(dailyCapUsd === undefined ? {} : { dailyCapUsd }),
+    }),
+    ...options,
+  });
+  const monitorErrorRates = { observe: vi.fn(), runsLastHour: vi.fn(async () => 0) };
+  const dailyCap = {
+    hold: vi.fn(async () => ({ kind: "capped" }) as const),
+    settle: vi.fn(),
+    release: vi.fn(),
+  };
+  const intent = EvaluationExecutionIntentService.create({
+    ...base,
+    queryMatch: matchHarness().queryMatch,
+    monitorErrorRates,
+    dailyCap,
+    resultColumns: EvaluationResultColumnsService.create({
+      flags: { isEnabled: async () => flagOn },
+      projects: { findOrganizationId: async () => "organization-test" },
+    }),
+    backfills: EvaluationBackfillProgressService.create({
+      backfills,
+      budgets: MemoryProviderSpendChannel.create({ checkBudget: budget }),
+    }),
+  });
+  const key = { projectId: PROJECT, id: BACKFILL };
+  return {
+    ...base,
+    backfills,
+    key,
+    intent,
+    monitorErrorRates,
+    dailyCap,
+    judgeCalls: base.evaluations.executeForTrace,
+    read: async () => (await backfills.find(key))[0],
+  };
+}
+
+const spend = { outcome: "judged", costUsd: 5, nowMs: TRACE_AT } as const;
+
+describe("a backfilled trace at the judge", () => {
+  /** @scenario "A backfilled result carries the origin backfill" */
+  it("records its result with the origin backfill, even with the flag off", async () => {
+    const { intent } = await executionOver({ flagOn: false });
+
+    const [event] = await intent.handle(backfilled());
+
+    expect(event).toMatchObject({
+      type: "lw.evaluation.reported",
+      data: { status: "processed", origin: "backfill", costUsd: 0.01 },
+    });
+  });
+
+  it("counts the trace and its cost toward the backfill", async () => {
+    const { intent, read } = await executionOver();
+
+    await intent.handle(backfilled());
+
+    expect(await read()).toMatchObject({ judged: 1, spentUsd: 0.01, status: "running" });
+  });
+
+  /** @scenario "A backfilled trace is charged but leaves the daily cap alone" */
+  it("is judged past a spent daily cap and records its cost without a day", async () => {
+    const { intent, dailyCap, judgeCalls, costRecorder } = await executionOver({ dailyCapUsd: 1 });
+
+    await intent.handle(backfilled());
+
+    expect(judgeCalls).toHaveBeenCalledTimes(1);
+    expect(dailyCap.hold).not.toHaveBeenCalled();
+    expect(costRecorder.created).toHaveBeenCalledWith(
+      expect.objectContaining({ amount: 0.01, capDay: undefined }),
+    );
+  });
+
+  /** @scenario "A backfill stops at the amount the member confirmed" */
+  it("is not judged once the confirmed amount is spent", async () => {
+    const { intent, backfills, key, judgeCalls, read } = await executionOver();
+    await backfills.settle({ ...key, ...spend });
+
+    expect(await intent.handle(backfilled())).toEqual([]);
+
+    expect(judgeCalls).not.toHaveBeenCalled();
+    expect(await read()).toMatchObject({ status: "stopped", stopReason: "amount" });
+  });
+
+  it("stops the backfill as soon as a result spends the amount", async () => {
+    const { intent, read } = await executionOver({ limitUsd: 0.01 });
+
+    await intent.handle(backfilled());
+
+    expect(await read()).toMatchObject({ status: "stopped", stopReason: "amount", judged: 1 });
+  });
+
+  /** @scenario "A spent blocking budget stops a backfill for good and is named" */
+  it("is not judged past a spent blocking budget, which the backfill names", async () => {
+    const { intent, judgeCalls, read } = await executionOver({
+      budget: async () => ({
+        decision: "stop",
+        stop: {
+          budget: { kind: "budget", id: "budget-1", name: "Monthly AI", scope: "ORGANIZATION" },
+          limitUsd: 100,
+          spentUsd: 100,
+          resumesAt: null,
+        },
+      }),
+    });
+
+    await intent.handle(backfilled());
+
+    expect(judgeCalls).not.toHaveBeenCalled();
+    expect(await read()).toMatchObject({
+      status: "stopped",
+      stopReason: "budget",
+      stopDetail: "Monthly AI",
+    });
+  });
+
+  /** @scenario "A budget that cannot be read does not stop a backfill" */
+  it.each([
+    ["reads as unreadable", async () => ({ decision: "unreadable" }) as const],
+    [
+      "throws",
+      async () => {
+        throw new Error("the ledger did not answer");
+      },
+    ],
+  ])("is judged when the budget %s", async (_, budget) => {
+    const { intent, judgeCalls, read } = await executionOver({ budget });
+
+    await intent.handle(backfilled());
+
+    expect(judgeCalls).toHaveBeenCalledTimes(1);
+    expect(await read()).toMatchObject({ status: "running", judged: 1 });
+  });
+
+  /** @scenario "Stopping a backfill drops the traces still waiting" */
+  it("is dropped once the backfill stopped, and a retried one ends as skipped", async () => {
+    const { intent, backfills, key, judgeCalls } = await executionOver();
+    await backfills.end({ ...key, status: "stopped", reason: "user", nowMs: TRACE_AT });
+
+    expect(await intent.handle(backfilled())).toEqual([]);
+    expect(await intent.handle(backfilled({ attempt: 2 }))).toEqual([
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: "skipped",
+          reason: "backfill_ended",
+          origin: "backfill",
+        }),
+      }),
+    ]);
+    expect(judgeCalls).not.toHaveBeenCalled();
+  });
+
+  it("is dropped once the evaluation was saved again", async () => {
+    const { intent, judgeCalls, read } = await executionOver();
+
+    const command = backfilled({ backfill: { id: BACKFILL, monitorRevision: 1 } });
+    expect(await intent.handle(command)).toEqual([]);
+
+    expect(judgeCalls).not.toHaveBeenCalled();
+    expect(await read()).toMatchObject({ skipped: 1 });
+  });
+
+  /** @scenario "Backfill errors never pause the live evaluation" */
+  it("counts no error toward the live evaluation, and stops after 50 in a row", async () => {
+    const { intent, monitorErrorRates, read } = await executionOver({
+      executionError: new Error("the judge failed"),
+    });
+
+    for (let index = 0; index < 49; index += 1) await intent.handle(backfilled());
+    expect(await read()).toMatchObject({ status: "running", failed: 49 });
+    await intent.handle(backfilled());
+
+    expect(await read()).toMatchObject({ status: "stopped", stopReason: "errors", failed: 50 });
+    expect(monitorErrorRates.observe).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A backfill waits in four groups of the queue and a live trace in its own" */
+  it("waits in four groups per backfill, a live trace in its own", () => {
+    const groupOf = (overrides: Partial<ExecuteEvaluationCommandData>) =>
+      ExecuteEvaluationCommand.getAggregateId(buildExecuteCommand(overrides).data);
+    const backfill = { id: BACKFILL, monitorRevision: 0 };
+    const groups = new Set(
+      Array.from({ length: 1_000 }, (_, index) =>
+        groupOf({ traceId: `trace-${index}`, evaluationId: `eval-${index}`, backfill }),
+      ),
+    );
+
+    expect(groups.size).toBe(4);
+    expect(groupOf({ traceId: "trace-live", evaluationId: "eval-live" })).toBe("eval-live");
+    // A retry waits its delay out alone, so its lane goes on.
+    expect(groupOf({ evaluationId: "eval-retried", backfill, attempt: 2 })).toBe("eval-retried");
+  });
+});

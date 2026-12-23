@@ -8,9 +8,12 @@ import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import type { TraceApi } from "@langwatch/trace-contract";
 
+import { BACKFILL_ENDED_SKIP } from "../../../rules/evaluation-backfill.rules.ts";
+import type { ResolvedEvaluatorVersion } from "../../../rules/evaluation-resolved-version.rules.ts";
 import type { EvaluationCommandDispatcherService } from "../../../services/evaluation-command-dispatcher.service.ts";
 import { EvaluationErasedTraceService } from "../../../services/evaluation-erased-trace.service.ts";
 import { EvaluationReportedEventService } from "../../../services/evaluation-reported-event.service.ts";
+import type { EvaluationBackfillProgressService } from "../../backfill/services/evaluation-backfill-progress.service.ts";
 import type { EvaluationBatchResultsService } from "../../batch/services/evaluation-batch-results.service.ts";
 import type { EvaluationDependentPresenceService } from "../../dependent/services/evaluation-dependent-presence.service.ts";
 import type { AzureSafetyCredentialsService } from "../../evaluators/services/azure-safety-credentials.service.ts";
@@ -21,7 +24,6 @@ import { EvaluationExecutionOutcomeService } from "./evaluation-execution-outcom
 import {
   EvaluationExecutionPreparationService,
   type EvaluationPreparationResult,
-  type ResolvedEvaluatorVersion,
 } from "./evaluation-execution-preparation.service.ts";
 import type { EvaluationExecutionReceiptService } from "./evaluation-execution-receipt.service.ts";
 import type { EvaluationInputsOffload } from "./evaluation-inputs-offload.service.ts";
@@ -58,6 +60,7 @@ export class EvaluationExecutionIntentService {
       erasedTraces,
       ...(deps.resultColumns ? { resultColumns: deps.resultColumns } : {}),
       ...(deps.batches ? { batches: deps.batches } : {}),
+      ...(deps.backfills ? { backfills: deps.backfills } : {}),
     });
   }
 
@@ -69,6 +72,7 @@ export class EvaluationExecutionIntentService {
       erasedTraces: Pick<EvaluationErasedTraceService, "isErased">;
       resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
       batches?: Pick<EvaluationBatchResultsService, "observe">;
+      backfills?: Pick<EvaluationBackfillProgressService, "admits" | "settle">;
     },
   ) {}
 
@@ -83,6 +87,25 @@ export class EvaluationExecutionIntentService {
       "Handling execute evaluation command",
     );
 
+    return data.backfill ? this.runBackfilled(data) : this.run(data);
+  }
+
+  /** A backfilled trace is judged while its backfill runs, and counted there once it settles. */
+  private async runBackfilled(
+    data: ExecuteEvaluationCommandData,
+  ): Promise<EvaluationProcessingEvent[]> {
+    if (this.parts.backfills && !(await this.parts.backfills.admits(data))) {
+      // A first attempt recorded nothing yet; a retried one would wait for ever, so it ends.
+      if ((data.attempt ?? 1) <= 1) return [];
+      const { details, reason } = BACKFILL_ENDED_SKIP;
+      return this.reportSkip({ data, details, reason, resolved: undefined });
+    }
+    const events = await this.run(data);
+    await this.parts.backfills?.settle({ data, events });
+    return events;
+  }
+
+  private async run(data: ExecuteEvaluationCommandData): Promise<EvaluationProcessingEvent[]> {
     if (await this.parts.erasedTraces.isErased(data)) return [];
     const prepared = await this.parts.preparation.prepare(data);
 
@@ -114,10 +137,12 @@ export class EvaluationExecutionIntentService {
   private async reportSkip({
     data,
     details,
+    reason,
     resolved,
   }: {
     data: ExecuteEvaluationCommandData;
     details: string;
+    reason?: string;
     resolved: ResolvedEvaluatorVersion | undefined;
   }): Promise<EvaluationProcessingEvent[]> {
     const evaluatorType = resolved?.evaluatorType ?? data.evaluatorType;
@@ -127,6 +152,8 @@ export class EvaluationExecutionIntentService {
       engine: resolved?.engine,
       threadId: data.threadId,
       judged: false,
+      isBackfill: !!data.backfill,
+      reason,
     });
     const events = await this.parts.reportedEvents.emit(
       resolved ? { ...data, evaluatorType } : data,
@@ -179,6 +206,8 @@ export interface ExecuteEvaluationCommandDeps {
   dailyCap?: Pick<EvaluationDailyCapService, "hold" | "settle" | "release">;
   /** Counts each batch item's outcome toward its window (ADR-261). */
   batches?: Pick<EvaluationBatchResultsService, "observe">;
+  /** Asked around each backfilled trace, and told how it settled (ADR-277). */
+  backfills?: Pick<EvaluationBackfillProgressService, "admits" | "settle">;
   /** Whether anything runs after a result, stamped on its reported event (ADR-254). */
   dependents?: Pick<EvaluationDependentPresenceService, "dependentsOf">;
 }

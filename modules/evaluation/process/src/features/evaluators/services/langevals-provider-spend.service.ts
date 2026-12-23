@@ -25,7 +25,7 @@ export interface LangevalsUsageHandOff {
 
 export class LangevalsProviderSpendService {
   static create(input: {
-    spend: EvaluationProviderSpend;
+    spend: Pick<EvaluationProviderSpend, "recordProviderUsage">;
     handOff: LangevalsUsageHandOff;
     logger?: Logger;
     handOffTimeoutMs?: number;
@@ -40,7 +40,7 @@ export class LangevalsProviderSpendService {
 
   private constructor(
     private readonly deps: {
-      spend: EvaluationProviderSpend;
+      spend: Pick<EvaluationProviderSpend, "recordProviderUsage">;
       handOff: LangevalsUsageHandOff;
       logger: Logger;
       handOffTimeoutMs: number;
