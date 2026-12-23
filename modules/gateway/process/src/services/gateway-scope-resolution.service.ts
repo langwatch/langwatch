@@ -13,6 +13,7 @@ import type {
 } from "../repositories/gateway-scope-resolution.repository.ts";
 import type { GatewayPersistenceTransaction } from "../repositories/gateway-transaction.repository.ts";
 import { platformProviderRows } from "../rules/gateway-platform-providers.rules.ts";
+import type { LicenceStanding } from "../rules/langwatch-models-licence.rules.ts";
 
 /** The providers the deployment holds its own keys for, as the model-provider peer answers them. */
 export type GatewayPlatformProviders = Pick<ModelProviderApi, "platformProviderChain">;
@@ -99,6 +100,28 @@ export class GatewayScopeResolutionService {
     return candidates.toSorted(deterministicMpOrder);
   }
 
+  /** A licence's managed key entitled to managed models serves LangWatch models (ADR-271). */
+  async isEntitledLicence({ vk }: { vk: VirtualKeyWithScopes }): Promise<boolean> {
+    return (await this.licenceStandingOf({ vk })) === "entitled";
+  }
+
+  /** A key's licence standing for LangWatch models: not a licence, entitled or not (ADR-271). */
+  async licenceStandingOf({
+    vk,
+    transaction,
+  }: {
+    vk: Pick<VirtualKeyWithScopes, "id" | "organizationId" | "purpose"> | null;
+    transaction?: GatewayPersistenceTransaction;
+  }): Promise<LicenceStanding> {
+    if (vk?.purpose !== "CONNECT") return "none";
+    const services = await this.repository.findManagedKeyConnectServices({
+      virtualKeyId: vk.id,
+      organizationId: vk.organizationId,
+      transaction,
+    });
+    return services.includes(MANAGED_MODELS) ? "entitled" : "not_entitled";
+  }
+
   /**
    * A license's managed key never reaches the customer's own credentials (ADR-156 section 8):
    * it dispatches on the platform chain when its stored services name managed models, else nowhere.
@@ -107,12 +130,7 @@ export class GatewayScopeResolutionService {
     vk: VirtualKeyWithScopes,
     transaction?: GatewayPersistenceTransaction,
   ): Promise<EligibleModelProvider[]> {
-    const services = await this.repository.findManagedKeyConnectServices({
-      virtualKeyId: vk.id,
-      organizationId: vk.organizationId,
-      transaction,
-    });
-    if (!services.includes(MANAGED_MODELS)) {
+    if ((await this.licenceStandingOf({ vk, transaction })) !== "entitled") {
       return [];
     }
 

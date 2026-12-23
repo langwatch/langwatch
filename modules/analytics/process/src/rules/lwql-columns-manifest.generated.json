@@ -1063,6 +1063,11 @@
           "name": "UsageByContext",
           "type": "Array(Tuple(String, String, String, String, UInt64, UInt64, UInt64, UInt64, Float64))",
           "comment": ""
+        },
+        {
+          "name": "GitBranchRepositories",
+          "type": "Array(Tuple(String, String, String, String))",
+          "comment": ""
         }
       ]
     },

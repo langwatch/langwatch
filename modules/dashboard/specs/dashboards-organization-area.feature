@@ -641,12 +641,33 @@ Feature: Organization-wide Dashboards area
     Then both boards are back where they were, with their widgets
     # Evidence: screenshots of the library and the Gateway sidebar before, during and after, and the quoted list answers
 
+  # The server never crosses organizations: the page asks each of mine on its own.
   @integration
   Scenario: A board of another organization is not found by id
     Given a board of another organization
-    When I open "/dashboards/<id>" or "/shop/dashboards/<id>" in "Acme", or resolve its id
-    Then the answer and the page are the same as for a board that does not exist
-    # Evidence: the quoted resolve answer, and a screenshot
+    When I resolve its id in "Acme"
+    Then the answer is the same as for a board that does not exist
+    # Evidence: the quoted resolve answer
+
+  @integration
+  Scenario: A board of an organization I am not a member of reads as not available
+    Given a board of an organization I am not a member of
+    When I open "/dashboards/<id>" in "Acme"
+    Then I see "This dashboard was deleted or isn't shared with you." and a "Back to Dashboards" button
+    And the page names no organization and offers no switch
+    And the same holds when a board of an organization I belong to cannot be opened there, or asking it fails
+    And the same holds when asking it again fails after it had answered, or reading my organizations fails
+    # Evidence: a screenshot, and the resolve reads: one per organization I belong to
+
+  @integration
+  Scenario: A board of another organization I belong to offers to switch and open it
+    Given I am a member of "Acme" and "Beta", and a board of "Beta" I may open there
+    When I open "/dashboards/<id>" in "Acme"
+    Then I see "This dashboard is in Beta." and a "Switch to Beta and open" button
+    When I click "Switch to Beta and open"
+    Then "Beta" becomes my organization and "/dashboards/<id>" opens again, its query kept
+    And a link opened at "/gateway/dashboards/<id>" opens again at that address, in Gateway
+    # Evidence: screenshots before and after the switch
 
   # The board runs in the project it opens in (`InProject`): that project's grants and events.
   @integration

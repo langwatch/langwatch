@@ -23,9 +23,10 @@ func optedInBundle() *domain.Bundle {
 	b := testBundle()
 	b.ProjectID = "proj-a"
 	b.Config.TraceProjectID = "proj-b"
-	for _, m := range langWatchKeyBundle().Config.HostedModels {
-		if m.ID != "langwatch/pii-redaction-1" {
-			b.Config.HostedModels = append(b.Config.HostedModels, m)
+	hosted := langWatchKeyBundle().Config.HostedModels
+	for i := range hosted {
+		if id := hosted[i].ID; id == "langwatch/instant-preview" || id == "langwatch/evals-preview" {
+			b.Config.HostedModels = append(b.Config.HostedModels, hosted[i])
 		}
 	}
 	return b
