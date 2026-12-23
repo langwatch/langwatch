@@ -130,6 +130,20 @@ describe("given an evaluator this install left out", () => {
       });
       expect(catalogue["openai/moderation"]?.unavailable).toBeUndefined();
     });
+
+    /** @scenario "A default install runs language detection without a download" */
+    it("does not mark language detection where an NLP service answers it", async () => {
+      const catalogue = await createEvaluationTestApp({
+        members: {
+          environment: new TestEvaluationInstallEnvironment({
+            LANGWATCH_ENABLE_LINGUA: "false",
+            LANGWATCH_NLP_SERVICE: "http://localhost:5561",
+          }),
+        },
+      }).listEvaluators({ projectId: PROJECT_ID });
+
+      expect(catalogue["lingua/language_detection"]?.unavailable).toBeUndefined();
+    });
   });
 });
 

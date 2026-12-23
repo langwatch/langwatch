@@ -28,12 +28,11 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
   # --- What stays ---
 
   @unit
-  Scenario: Language detection stays where it runs today
+  Scenario: Language detection needs no move
     Given a "lingua/language_detection" evaluator, with any settings
     When the move runs
-    Then the evaluator is left with reason "no_exact_engine" and nothing is written
-    # It skips texts under min_words or under its threshold, and combines expected_language
-    # with input_matches_output: no LangWatch engine judges the same traces.
+    Then nothing is written and the report does not list it
+    # It runs in nlpgo under its own type and settings (ADR-279), as native evaluators do.
 
   @unit
   Scenario: PII detection stays where the install cannot run the PII model
@@ -50,9 +49,9 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     When the move runs
     Then "ragas/*" checks are left with "ragas_port_pending"
     And "azure/*" checks and "openai/moderation" are left with "billing_would_change"
-    And "lingua/language_detection", "langevals/exact_match", "langevals/basic", "langevals/valid_format", "ragas/bleu_score" and "ragas/rouge_score" are left with "no_exact_engine"
+    And "langevals/exact_match", "langevals/basic", "langevals/valid_format", "ragas/bleu_score" and "ragas/rouge_score" are left with "no_exact_engine"
     And any other langevals type is left with "no_move_defined"
-    And code, workflow, native and query evaluators are not reported
+    And code, workflow, native, query and language detection evaluators are not reported
 
   # --- Labels ---
 

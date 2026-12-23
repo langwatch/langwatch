@@ -15,12 +15,10 @@ const JUDGE_EVALUATOR_TYPES: ReadonlySet<string> = new Set([
   "langevals/llm_score",
   "langevals/llm_category",
 ]);
-/**
- * A parser, a string check, or language detection (which skips short or unclear texts): a model
- * question in its place would judge differently.
- */
+/** Runs in nlpgo under its own type and settings (ADR-279), so there is nothing to move. */
+const LANGUAGE_DETECTION_TYPE = "lingua/language_detection";
+/** A parser or a string check: a model question in its place would judge differently. */
 const NO_EXACT_ENGINE_TYPES: ReadonlySet<string> = new Set([
-  "lingua/language_detection",
   "langevals/exact_match",
   "langevals/basic",
   "langevals/valid_format",
@@ -37,7 +35,7 @@ type EngineMoveAction =
 /** The move's plan for one evaluator: an action on the type its config names, or none. */
 export type EngineMovePlan =
   | (EngineMoveAction & Readonly<{ evaluatorType: string }>)
-  /** Not run by langevals (native, code, workflow, query, topic clustering, unknown). */
+  /** Not run by langevals (native, code, workflow, query, language detection, unknown). */
   | Readonly<{ kind: "not_candidate" }>;
 
 const left = (reason: EvaluatorEngineMoveLeftReason): EngineMoveAction => ({
@@ -45,11 +43,12 @@ const left = (reason: EvaluatorEngineMoveLeftReason): EngineMoveAction => ({
   reason,
 });
 
-/** Whether langevals runs this type today: a generated catalogue entry, never a native one. */
+/** Whether langevals runs this type today: a generated catalogue entry LangWatch does not run. */
 function isLangevalsType(evaluatorType: string): boolean {
-  return (
-    Object.hasOwn(AVAILABLE_EVALUATORS, evaluatorType) && !isNativeEvaluatorType(evaluatorType)
-  );
+  if (evaluatorType === LANGUAGE_DETECTION_TYPE || isNativeEvaluatorType(evaluatorType)) {
+    return false;
+  }
+  return Object.hasOwn(AVAILABLE_EVALUATORS, evaluatorType);
 }
 
 function actionOf(evaluatorType: string): EngineMoveAction {
