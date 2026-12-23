@@ -48,6 +48,7 @@ import {
   type RemoveEvaluatorLabelInput,
   EvaluatorTemplateNotFoundError,
   parseEvaluatorAddress,
+  takesProjectModel,
   withCodeEvaluatorOutputFields,
 } from "@langwatch/evaluator-contract";
 import { preconditionMatchInputSchema } from "@langwatch/evaluator-contract/evaluation-types";
@@ -595,10 +596,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       return created;
     }
     const [resolvedDefault, resolvedEmbedding] = await Promise.all([
-      this.#dependencies.modelProviders.resolveModelForFeature({
-        projectId: input.projectId,
-        featureKey: "evaluator.create_default",
-      }),
+      this.#resolveDefaultModel(input.projectId, input.config),
       this.#resolveEmbeddingsModel(input.projectId, input.config),
     ]);
 
@@ -610,7 +608,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       config: input.config,
       caller: input.caller,
       resolved: {
-        defaultModel: resolvedDefault.model,
+        defaultModel: resolvedDefault?.model ?? null,
         embeddingsModel: resolvedEmbedding?.model ?? null,
       },
     });
@@ -821,6 +819,22 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return copies.filter((_, index) => decisions[index] === true);
   }
 
+  /** Null only when the project has no default model AND the evaluator type calls none. */
+  async #resolveDefaultModel(
+    projectId: string,
+    config: EvaluatorConfig,
+  ): Promise<{ model: string } | null> {
+    try {
+      return await this.#dependencies.modelProviders.resolveModelForFeature({
+        projectId,
+        featureKey: "evaluator.create_default",
+      });
+    } catch (error) {
+      if (error instanceof ModelNotConfiguredError && !usesDefaultModel(config)) return null;
+      throw error;
+    }
+  }
+
   /**
    * Null only when the project has no default AND the evaluator type
    * declares none (#7556); when the type DOES declare one, absence stays a
@@ -876,15 +890,26 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   }
 }
 
-/** Whether the evaluator type's own settings declare an embeddings model. */
-function usesEmbeddingsModel(config: EvaluatorConfig): boolean {
+/** The settings the evaluator type declares, or none for a type the catalogue does not describe. */
+function declaredSettings(config: EvaluatorConfig): Record<string, { default: unknown }> {
   const evaluatorType = typeof config.evaluatorType === "string" ? config.evaluatorType : void 0;
-  if (!evaluatorType) return false;
+  if (!evaluatorType) return {};
 
   const definition = AVAILABLE_EVALUATORS[evaluatorType as keyof typeof AVAILABLE_EVALUATORS];
-  if (!definition || !("settings" in definition)) return false;
+  if (!definition || !("settings" in definition)) return {};
 
-  return "embeddings_model" in definition.settings;
+  return definition.settings as Record<string, { default: unknown }>;
+}
+
+/** Whether the evaluator type's own settings declare an embeddings model. */
+function usesEmbeddingsModel(config: EvaluatorConfig): boolean {
+  return "embeddings_model" in declaredSettings(config);
+}
+
+/** Whether the evaluator type's settings take the project's chat model (a fixed one does not). */
+function usesDefaultModel(config: EvaluatorConfig): boolean {
+  const model = declaredSettings(config).model;
+  return model !== undefined && takesProjectModel(model);
 }
 
 /**

@@ -128,6 +128,23 @@ describe("the monitors tRPC namespace", () => {
       await expect(repository.findAll({ projectId: PROJECT_ID })).resolves.toEqual([]);
     });
 
+    /** @scenario "A precondition list with one invalid element is refused on write, naming the element" */
+    it("refuses a precondition no run can apply, naming its element, before anything is written", async () => {
+      const { caller, repository } = mount();
+
+      const refused = caller.create({
+        ...createInput,
+        preconditions: [
+          { field: "input", rule: "contains", value: "refund" },
+          { field: "spans.media", rule: "contains", value: "image" },
+        ],
+      });
+
+      await expect(refused).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      await expect(refused).rejects.toThrow(/Precondition 1: unknown field .*spans\.media/);
+      await expect(repository.findAll({ projectId: PROJECT_ID })).resolves.toEqual([]);
+    });
+
     it("accepts a workflow evaluator, whose settings live elsewhere", async () => {
       const { caller, repository } = mount();
 

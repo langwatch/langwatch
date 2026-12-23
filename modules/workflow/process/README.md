@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable capability exposed by the composed Workflow application.
 
-Peers call these through the token, declared at `../contract/src/workflow.api.ts:177`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/workflow.api.ts:181`; nothing else in this package is public.
 
 #### `executeComponent`
 
@@ -159,7 +159,7 @@ prepareStudioEvent(input: { event: StudioClientEvent; projectId: string; /** Who
 A peer's inbound Studio event, prepared the same way before it re-enters the graph.
 
 ```typescript
-enrichStudioEvent(input: { event: StudioClientEvent; projectId: string; principal?: WorkflowRunPrincipal | undefined; }): Promise<StudioClientEvent>;
+enrichStudioEvent(input: { event: StudioClientEvent; projectId: string; principal?: WorkflowRunPrincipal | undefined; /** False where the caller retries a pending run key itself, so the waits never stack. */ waitForPendingGrant?: boolean; }): Promise<StudioClientEvent>;
 ```
 
 #### `executeStudioEventSync`

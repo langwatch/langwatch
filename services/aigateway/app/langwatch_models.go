@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 
@@ -40,6 +41,23 @@ func hostedModelList(rows []domain.HostedModel) []domain.Model {
 // and any call naming a langwatch/* model.
 func IsLangWatchModelsCall(bundle *domain.Bundle, model string) bool {
 	return bundle.LangWatchModelsOnly || strings.HasPrefix(model, langWatchModelPrefix)
+}
+
+// ForwardsLangWatchModel reports whether an install sends this call to
+// LangWatch with its licence instead of asking its own models door: the key
+// holds the langwatch provider slot Connect's managed models adds, and the
+// model is one LangWatch serves itself (ADR-271 decision 7).
+func ForwardsLangWatchModel(bundle *domain.Bundle, model string) bool {
+	if bundle.LangWatchModelsOnly || bundle.LicenseCredential() {
+		return false
+	}
+	bare, ok := strings.CutPrefix(model, langWatchModelPrefix)
+	if !ok || !domain.IsLangWatchOwnModel(bare) {
+		return false
+	}
+	return slices.ContainsFunc(bundle.Credentials, func(c domain.Credential) bool {
+		return c.ProviderID == domain.ProviderLangWatch
+	})
 }
 
 // refuseLangWatchModelsKey stops a LangWatch key on a dispatch route. Its
@@ -84,12 +102,8 @@ func refuseHostedModelsCall(ctx context.Context, bundle *domain.Bundle, call Hos
 			"fault": "customer",
 		})
 	}
-	if call.IdempotencyKey != "" {
-		return herr.New(ctx, domain.ErrOperationUnsupported, herr.M{
-			"message": "Idempotency-Key is not supported on LangWatch models yet: every call runs and is " +
-				"charged on its own; send the call without it",
-			"fault": "customer",
-		})
+	if err := RefuseLangWatchModelsIdempotencyKey(ctx, call.IdempotencyKey); err != nil {
+		return err
 	}
 	if !asksQuestions {
 		return nil
@@ -118,6 +132,20 @@ func refuseHostedModelsCall(ctx context.Context, bundle *domain.Bundle, call Hos
 		return herr.New(ctx, domain.ErrModelNotAllowed, herr.M{"message": message, "fault": "customer"})
 	}
 	return nil
+}
+
+// RefuseLangWatchModelsIdempotencyKey stops a LangWatch models call that
+// carries an Idempotency-Key, here or forwarded from an install: replay has no
+// stored answer yet, so a retry would run and be charged again.
+func RefuseLangWatchModelsIdempotencyKey(ctx context.Context, key string) error {
+	if key == "" {
+		return nil
+	}
+	return herr.New(ctx, domain.ErrOperationUnsupported, herr.M{
+		"message": "Idempotency-Key is not supported on LangWatch models yet: every call runs and is " +
+			"charged on its own; send the call without it",
+		"fault": "customer",
+	})
 }
 
 // LangWatchModelsRoute is the route a LangWatch key asked for, and the model
