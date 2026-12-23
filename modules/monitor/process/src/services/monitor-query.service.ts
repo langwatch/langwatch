@@ -213,8 +213,15 @@ export class MonitorQueryService {
     const write = { evaluatorId: input.evaluatorId, evaluatorLabel: null };
     const state = stateAfter(write, source);
     if (state.query === null && !state.endRule?.alsoEndsWhen) return {};
+    // A copy saves no evaluator version after it.
     const isDeterministic =
-      state.query !== null && (await this.runsQueryEngine({ projectId, write, existing: source }));
+      state.query !== null &&
+      (await this.runsQueryEngine({
+        projectId,
+        write,
+        existing: source,
+        isJudgeSavedNext: false,
+      }));
     const planned = await this.plan({ projectId, state, isDeterministic });
     if ("issues" in planned) throw new MonitorQueryInvalidError(planned.issues);
     return { matchPlan: planned.matchPlan };
