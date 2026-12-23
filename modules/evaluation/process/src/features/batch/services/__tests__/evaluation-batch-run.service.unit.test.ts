@@ -12,6 +12,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
+import { stoppedByDailyCap } from "../../../../__tests__/support/online-evaluation-budget.fixtures.ts";
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/memory/memory.evaluation-batch-window.repository.ts";
 import {
@@ -147,17 +148,12 @@ describe("a batch window's run", () => {
       flag: { isOnStrictly: async () => flag },
       monitors: createApiFixture<MonitorApi>({ findById: async () => monitor ?? undefined }),
       analytics,
-      dailyCap: {
-        isSpent: async () => {
+      budgets: {
+        check: async () => {
           const spent = spentAfterPages !== undefined && pagesSent >= spentAfterPages;
           pagesSent += 1;
-          return spent;
+          return spent ? stoppedByDailyCap() : { kind: "may_run" };
         },
-        hold: async () => {
-          throw new Error("only a topic clustering window holds the cap itself");
-        },
-        settle: async () => undefined,
-        release: async () => undefined,
       },
       costs: { recordCost: async () => "cost" },
       confirmedOrganization: { allowsUnattendedSpend: async () => true },

@@ -25,7 +25,6 @@ import { MemoryEvaluationBatchTallyRepository } from "./memory.evaluation-batch-
 import { MemoryEvaluationBatchWindowRepository } from "./memory.evaluation-batch-window.repository.ts";
 import { MemoryEvaluationConversationMarkRepository } from "./memory.evaluation-conversation-mark.repository.ts";
 import { MemoryEvaluationCostRepository } from "./memory.evaluation-cost.repository.ts";
-import { MemoryEvaluationDailySpendRepository } from "./memory.evaluation-daily-spend.repository.ts";
 import { MemoryEvaluationInputRepository } from "./memory.evaluation-input.repository.ts";
 import { MemoryEvaluationMicrobatchQueueRepository } from "./memory.evaluation-microbatch-queue.repository.ts";
 import { MemoryEvaluationRunRepository } from "./memory.evaluation-run.repository.ts";
@@ -242,7 +241,6 @@ export class MemoryEvaluationRepositories {
       monitorPerformance: MemoryMonitorPerformanceRepository.create({ runs }),
       analyticsFoldCache: MemoryEvaluationAnalyticsFoldCacheRepository.create(),
       monitorErrorRates: MemoryMonitorErrorRateRepository.create(),
-      dailySpend: MemoryEvaluationDailySpendRepository.create(),
       microbatchQueue: MemoryEvaluationMicrobatchQueueRepository.create(),
       conversationMarks: MemoryEvaluationConversationMarkRepository.create(),
       batchWindows: MemoryEvaluationBatchWindowRepository.create(),

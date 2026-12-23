@@ -1,0 +1,247 @@
+/**
+ * @vitest-environment node
+ * An online evaluation asks the gateway's budgets before its judge call. ADR-275.
+ * @see modules/evaluation/specs/online-evaluation-budgets.feature
+ */
+import type { EvaluationExecutionResult } from "@langwatch/evaluation-contract";
+import { createTestLogger } from "@langwatch/test-harness";
+import { nowEpochMs } from "@langwatch/time";
+import { describe, expect, it, vi } from "vitest";
+
+import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
+import { spendDayOf } from "../rules/online-evaluation-budget.rules.ts";
+import {
+  buildExecuteCommand,
+  buildExecutionDeps,
+  buildMonitor,
+} from "./support/evaluation-execution.fixtures.ts";
+import {
+  budgetHarness,
+  budgetSpent,
+  dailyCapSpent,
+} from "./support/online-evaluation-budget.fixtures.ts";
+
+const PROJECT = "project-evaluation-test";
+const MONITOR = "monitor-test";
+const JUDGED: EvaluationExecutionResult = {
+  status: "processed",
+  score: 1,
+  passed: true,
+  cost: { amount: 0.1, currency: "USD" },
+};
+
+const cappedMonitor = (updatedAt?: Date) =>
+  buildMonitor({
+    executionMode: "ON_MESSAGE",
+    dailyCapUsd: 1,
+    ...(updatedAt ? { updatedAt } : {}),
+  });
+
+/** The real execution path over a gateway answering as told. */
+function harness(input: Parameters<typeof budgetHarness>[0] = {}) {
+  const budget = budgetHarness(input);
+  const deps = buildExecutionDeps({ monitor: cappedMonitor(), executionResult: JUDGED });
+  const intent = EvaluationExecutionIntentService.create({ ...deps, budgets: budget.budgets });
+  let sequence = 0;
+  return {
+    ...budget,
+    deps,
+    judge: deps.evaluations.executeForTrace,
+    evaluate: (overrides: { isGuardrail?: boolean } = {}) => {
+      sequence += 1;
+      return intent.handle(
+        buildExecuteCommand({ evaluationId: `evaluation-budget-${sequence}`, ...overrides }),
+      );
+    },
+  };
+}
+
+const skippedAs = (reason: string, details: unknown) => [
+  expect.objectContaining({
+    type: "lw.evaluation.reported",
+    data: expect.objectContaining({ status: "skipped", reason, details }),
+  }),
+];
+
+const judged = expect.objectContaining({ data: expect.objectContaining({ status: "processed" }) });
+
+describe("an online evaluation with a daily cap of 1.00 USD", () => {
+  describe("when the gateway says it may run", () => {
+    /** @scenario "An online evaluation with room is judged" */
+    it("judges it, having asked for its id, its cap and its judge's model", async () => {
+      const run = harness();
+
+      const events = await run.evaluate();
+
+      expect(events).toContainEqual(judged);
+      expect(run.channel.checked).toEqual([
+        expect.objectContaining({
+          projectId: PROJECT,
+          onlineEvaluationId: MONITOR,
+          dailyCapUsd: 1,
+        }),
+      ]);
+      expect(run.stops).toEqual([]);
+    });
+  });
+
+  describe("when its daily cap is spent", () => {
+    /** @scenario "A run past the daily cap is skipped as daily_cap_reached" */
+    it("skips the run without calling the judge and says when it evaluates again", async () => {
+      const run = harness({ answer: dailyCapSpent() });
+
+      const events = await run.evaluate();
+
+      expect(run.judge).not.toHaveBeenCalled();
+      expect(events).toEqual(
+        skippedAs("daily_cap_reached", expect.stringContaining("evaluates again from 00:00 UTC")),
+      );
+    });
+
+    /** @scenario "A stopped evaluation records one stop" */
+    it("records one stop however many runs are skipped", async () => {
+      const run = harness({ answer: dailyCapSpent() });
+      const day = spendDayOf(nowEpochMs());
+
+      await run.evaluate();
+      await run.evaluate();
+
+      expect(run.stops).toEqual([
+        expect.objectContaining({
+          projectId: PROJECT,
+          monitorId: MONITOR,
+          day: day.day,
+          capUsd: 1,
+          spentUsd: 1.02,
+          monitorRevision: 0,
+          resumesAt: day.endsAt,
+        }),
+      ]);
+      expect(run.stops[0]).not.toHaveProperty("budget");
+    });
+
+    /** @scenario "A stop that could not be recorded is recorded by the next stopped run" */
+    it("records the stop on the next skipped run when the first record failed", async () => {
+      const run = harness({ answer: dailyCapSpent(), failedRecords: 1 });
+
+      const first = await run.evaluate();
+      expect(run.stops).toEqual([]);
+      await run.evaluate();
+
+      expect(first).toEqual(skippedAs("daily_cap_reached", expect.any(String)));
+      expect(run.stops).toHaveLength(1);
+    });
+
+    /** @scenario "Setting the cap again records the stop again" */
+    it("records the stop again for a new revision of the evaluation", async () => {
+      const run = harness({ answer: dailyCapSpent() });
+      await run.evaluate();
+      run.deps.monitors.getById.mockResolvedValue(cappedMonitor(new Date(60_000)));
+
+      await run.evaluate();
+
+      expect(run.stops.map((stop) => stop.monitorRevision)).toEqual([0, 60_000]);
+    });
+  });
+
+  describe("when the cap is reached while calls are running", () => {
+    /** @scenario "Calls already running when the cap is reached are judged and charged" */
+    it("finishes them and skips the next run", async () => {
+      const run = harness();
+      const answers: (() => void)[] = [];
+      run.judge.mockImplementation(
+        () => new Promise((resolve) => answers.push(() => resolve(JUDGED))),
+      );
+      const running = [run.evaluate(), run.evaluate()];
+      await vi.waitFor(() => expect(answers).toHaveLength(2));
+      run.gateway.answer = dailyCapSpent();
+
+      const third = await run.evaluate();
+      answers.forEach((answer) => answer());
+      const [first, second] = await Promise.all(running);
+
+      expect(third).toEqual(skippedAs("daily_cap_reached", expect.any(String)));
+      expect(first).toContainEqual(judged);
+      expect(second).toContainEqual(judged);
+      expect(run.deps.costRecorder.recordCost).toHaveBeenCalledTimes(2);
+    });
+  });
+});
+
+describe("an online evaluation under a blocking budget that is spent", () => {
+  /** @scenario "A run past a budget is skipped as budget_exceeded" */
+  it("skips the run, naming the budget and when it resets", async () => {
+    const run = harness({ answer: budgetSpent({ resumesAt: Date.UTC(2027, 0, 1) }) });
+
+    const events = await run.evaluate();
+
+    expect(run.judge).not.toHaveBeenCalled();
+    expect(events).toEqual(
+      skippedAs(
+        "budget_exceeded",
+        'Skipped: the budget "Company AI" is spent. It evaluates again when the budget resets on 2027-01-01 UTC, or sooner if the budget is raised.',
+      ),
+    );
+  });
+
+  /** @scenario "A stop by a budget names the budget" */
+  it("records the budget and its limit, marked no longer than today", async () => {
+    const run = harness({ answer: budgetSpent({ resumesAt: null }) });
+
+    await run.evaluate();
+
+    expect(run.stops).toEqual([
+      expect.objectContaining({
+        budget: { id: "budget-1", name: "Company AI" },
+        capUsd: 100,
+        resumesAt: spendDayOf(nowEpochMs()).endsAt,
+      }),
+    ]);
+  });
+
+  /** @scenario "A raised budget starts the evaluation again by itself" */
+  it("judges the next trace once the gateway says it may run", async () => {
+    const run = harness({ answer: budgetSpent() });
+    await run.evaluate();
+    run.gateway.answer = { decision: "allow" };
+
+    const events = await run.evaluate();
+
+    expect(events).toContainEqual(judged);
+  });
+
+  /** @scenario "A guardrail is charged but never stopped" */
+  it("judges a guardrail without asking", async () => {
+    const run = harness({ answer: budgetSpent() });
+
+    await run.evaluate({ isGuardrail: true });
+
+    expect(run.judge).toHaveBeenCalledTimes(1);
+    expect(run.channel.checked).toEqual([]);
+  });
+});
+
+describe("an online evaluation the budgets cannot stop", () => {
+  /** @scenario "Without the flag no limit is enforced" */
+  it("is judged without asking when the editor flag is off", async () => {
+    const run = harness({ answer: dailyCapSpent(), flag: false });
+
+    await run.evaluate();
+
+    expect(run.judge).toHaveBeenCalledTimes(1);
+    expect(run.channel.checked).toEqual([]);
+  });
+
+  /** @scenario "A gateway that cannot answer lets the run through" */
+  it("is judged when the gateway cannot be asked, and logs it", async () => {
+    const { logger, lines } = createTestLogger();
+    const run = harness({ answer: new Error("the gateway module is down"), logger });
+
+    await run.evaluate();
+
+    expect(run.judge).toHaveBeenCalledTimes(1);
+    expect(lines.findLine("warn", "budgets could not be asked")).toMatchObject({
+      monitorId: MONITOR,
+    });
+  });
+});

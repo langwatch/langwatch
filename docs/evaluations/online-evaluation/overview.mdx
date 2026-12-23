@@ -50,6 +50,14 @@ The evaluator runs after the response is sent. A monitor never delays or blocks 
 
 The full walkthrough, with the thread-level options and where the results show, is in [Setting up Monitors](/evaluations/online-evaluation/setup-monitors).
 
+## Daily cap and budgets
+
+An online evaluation can have a daily cap in USD. Once the evaluation has spent it, its next traces are recorded as skipped with the reason `daily_cap_reached`, and it evaluates again from 00:00 UTC or as soon as you raise the cap. Skipped results are not billed.
+
+The cap is checked before each evaluation. Evaluations already running when it is reached still finish and are charged, so a day can end slightly over the cap: by the cost of the calls running at that moment. An evaluation with an expensive judge and a lot of traffic can go further over than one with a cheap judge.
+
+Organization, team and project [budgets](/ai-gateway/budgets#online-evaluations) that block stop online evaluations the same way, with the reason `budget_exceeded`. [Guardrails](/evaluations/guardrails/overview) are charged to budgets and are never stopped by a cap or a budget.
+
 ## Add scores from your code
 
 Your own code can record an evaluation result on the current span, next to the results of the monitors:

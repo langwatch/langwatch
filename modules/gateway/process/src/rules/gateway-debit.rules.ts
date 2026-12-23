@@ -20,10 +20,12 @@ export type SpendOutcome =
 
 /**
  * Whether an outcome debits a budget: rejections admit and fail at zero, while an unpriced model
- * still burned real quantities. A spent AI budget must never turn redaction off (ADR-201 §8).
+ * still burned real quantities. A spent AI budget must never turn redaction off (ADR-201 §8), so
+ * redaction is debited only as an online evaluation's judge (ADR-275).
  */
 export function isDebitedOutcome({ data }: SpendOutcome): boolean {
-  if (data.request_type === PII_REDACTION_REQUEST_TYPE) return false;
+  const redacts = data.request_type === PII_REDACTION_REQUEST_TYPE;
+  if (redacts && namedOnlineEvaluation(data) === undefined) return false;
   return data.cost_nano_usd !== 0 || Object.values(data.usage).some((quantity) => quantity !== 0);
 }
 
@@ -42,10 +44,20 @@ export function attributionOfOutcome({ data }: SpendOutcome): DebitAttribution {
   };
 }
 
-/**
- * The online evaluation whose day a platform call is charged to. A key's own metadata never
- * counts, and neither does a backfill's call.
- */
+const onlineEvaluationMetadataSchema = z.object({
+  online_evaluation_id: z.string(),
+  online_evaluation_backfill_id: z.string().optional(),
+});
+
+/** The online evaluation a platform call was made for. A key's own metadata never counts. */
+function namedOnlineEvaluation(
+  data: Pick<ConfirmSpendCommandData, "metadata" | "virtual_key_id">,
+): z.infer<typeof onlineEvaluationMetadataSchema> | undefined {
+  if (data.virtual_key_id || !data.metadata) return undefined;
+  return onlineEvaluationMetadataSchema.safeParse(JSON.parse(data.metadata) as unknown).data;
+}
+
+/** The online evaluation whose day a call is charged to; a backfill's call is charged to none. */
 function onlineEvaluationIdOf({
   data,
   attribution,
@@ -53,15 +65,11 @@ function onlineEvaluationIdOf({
   data: Pick<ConfirmSpendCommandData, "metadata">;
   attribution: DebitAttribution;
 }): string {
-  if (attribution.virtual_key_id || !data.metadata) return "";
-  const parsed = z
-    .object({
-      online_evaluation_id: z.string(),
-      online_evaluation_backfill_id: z.string().optional(),
-    })
-    .safeParse(JSON.parse(data.metadata) as unknown);
-  if (!parsed.success || parsed.data.online_evaluation_backfill_id) return "";
-  return parsed.data.online_evaluation_id;
+  const named = namedOnlineEvaluation({
+    metadata: data.metadata,
+    virtual_key_id: attribution.virtual_key_id,
+  });
+  return named && !named.online_evaluation_backfill_id ? named.online_evaluation_id : "";
 }
 
 /** The debit one outcome writes, charged to `attribution`. */

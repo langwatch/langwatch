@@ -4,7 +4,10 @@ import type { EvaluationInstantEvalResults } from "./evaluation-instant-eval-res
 import type { EvaluationTopics } from "./evaluation-topics.channel.ts";
 import type { LangevalsChannel } from "./langevals.channel.ts";
 
-/** The gateway's spend ledger (ADR-193): langevals' usage, and what budgets still allow. */
+/**
+ * The gateway's spend ledger and budgets: where langevals' provider usage is written (ADR-193),
+ * and what an online evaluation asks before its judge call (ADR-275).
+ */
 export type EvaluationProviderSpend = Pick<
   GatewayApi,
   "recordProviderUsage" | "checkOnlineEvaluationBudget"

@@ -78,8 +78,9 @@ export const EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE =
   "lw.evaluation.online_evaluation_capped" as const;
 
 /**
- * An online evaluation refused a run because it reached its daily cap; recorded once per monitor,
- * UTC day, cap and monitor revision (ADR-241). It runs again at `resumesAt`, the next 00:00 UTC.
+ * An online evaluation stopped because its daily cap or a budget over it is spent (ADR-275).
+ * Recorded once per monitor, UTC day, limit and monitor revision; it is asked again at `resumesAt`,
+ * the next 00:00 UTC at the latest.
  */
 const evaluationOnlineEvaluationCappedEventDataSchemaDefinition = z.object({
   tenantId: z.string().min(1),
@@ -88,7 +89,10 @@ const evaluationOnlineEvaluationCappedEventDataSchemaDefinition = z.object({
   monitorId: z.string().min(1),
   /** The UTC day the cap was reached, as YYYY-MM-DD. */
   day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  capUsd: z.number().positive(),
+  /** The limit that was reached: the daily cap, or the named budget's. */
+  capUsd: z.number().nonnegative(),
+  /** The spent budget; absent when it was the evaluation's own daily cap. */
+  budget: z.object({ id: z.string().min(1), name: z.string() }).optional(),
   /** The monitor's updatedAt, in epoch milliseconds, when the cap refused the run. */
   monitorRevision: z.number().int().nonnegative(),
   spentUsd: z.number().nonnegative(),

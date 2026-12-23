@@ -9,7 +9,7 @@
 [ADR-246](246-online-evaluation-microbatch.md) (page passes over listed traces),
 [ADR-260](260-online-evaluation-conversation-level.md) (the `conversations` view),
 [ADR-261](261-online-evaluation-batch-level.md) (the clock this job shares),
-[ADR-275](275-online-evaluation-spend-is-held-and-charged-on-the-gateway-ledger.md) (the budgets it
+[ADR-275](275-online-evaluation-spend-is-checked-and-charged-on-the-gateway-ledger.md) (the budgets it
 obeys).
 
 > One line: behind `release_online_evaluations_editor`, a member picks a date, sees how many stored
@@ -99,8 +99,8 @@ listing from it reads the page and little else. 100,000 traces are 200 checks, a
 
 ## Known limits
 
-- Budgets limited to one model provider are charged by a backfill but do not stop it: the budget
-  check reads the budgets that apply whichever provider answers (ADR-275).
+- A budget limited to one model provider stops a backfill only when the judge's settings name a
+  model, as for a live run (ADR-275).
 - A judge that reports no cost adds nothing to the spend, so the amount cannot stop it. The dialog
   says so, and the row limit still holds.
 - A trace is counted when its judge call ends. A worker that dies between that and its commit is

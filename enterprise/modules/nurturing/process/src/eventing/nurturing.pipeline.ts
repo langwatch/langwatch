@@ -477,6 +477,8 @@ export function buildNurturingPipeline(deps: {
         eventType: EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE,
         data: evaluationOnlineEvaluationCappedEventDataSchema,
         handle: async (data) => {
+          // The budget's own notice tells the organization; a second message would repeat it.
+          if (data.budget) return;
           const organizationId = await deps.projectOrganization(data.projectId);
           if (organizationId === null) return;
           const memberUserIds = await deps.organizationMembers(organizationId);

@@ -1,36 +1,39 @@
 /**
- * What stops an online evaluation, from one reading of the budget ledger. Pure. ADR-275.
+ * What stops an online evaluation, from readings of the budget ledger. Pure. ADR-275.
  * Spec: modules/gateway/specs/online-evaluation-budget-check.feature
  */
 import {
   computeBudgetPeriodFloorMs,
   currentPeriodStart,
   type GatewayBudgetResource,
+  type GatewayResolvedBudget,
   ONLINE_EVALUATION_SCOPE,
   type OnlineEvaluationBudgetStop,
   onlineEvaluationBudgetId,
 } from "@langwatch/gateway-contract";
 import type { Instant } from "@langwatch/time";
 
-import type { BudgetSpendTarget, ScopeSpend } from "../repositories/gateway-budget-spend.repository.ts";
+import type {
+  BudgetSpendTarget,
+  ScopeSpend,
+} from "../repositories/gateway-budget-spend.repository.ts";
 import { computePeriodEndsAtMs } from "./gateway-budget-crossing.rules.ts";
 
 const NANO_PER_USD = 1_000_000_000;
 const DAY_MS = 86_400_000;
 
-/** One budget's spend at a reading, and when its period ends (null when it never does). */
-type BudgetReading = Readonly<{
-  budget: Exclude<OnlineEvaluationBudgetStop["budget"], { kind: "daily_cap" }>;
+/** How old a ledger reading may be, as a virtual key's bundle allows. */
+const READING_MAX_AGE_MS = 10_000;
+/** How old it may be from half of a limit on, where the next calls may pass it. */
+const NEAR_LIMIT_READING_MAX_AGE_MS = 1_000;
+const NEAR_LIMIT_SHARE = 0.5;
+
+/** One limit, what is spent against it, and when its period ends (null when it never does). */
+export type BudgetStanding = Readonly<{
+  budget: OnlineEvaluationBudgetStop["budget"];
   limitUsd: number;
   spentNanoUsd: number;
   endsAt: number | null;
-}>;
-
-/** What the ledger said about one online evaluation, and when. */
-export type OnlineEvaluationBudgetReading = Readonly<{
-  readAt: number;
-  day: Readonly<{ spentNanoUsd: number; endsAt: number }>;
-  budgets: readonly BudgetReading[];
 }>;
 
 /** The ledger bucket of one online evaluation's UTC day. */
@@ -46,12 +49,10 @@ export function onlineEvaluationDayTarget(onlineEvaluationId: string): BudgetSpe
 
 /** A budget's bucket as the pre-request check reads it. */
 export function budgetSpendTargetOf({
-  budget,
-  bucketScopeId,
+  resolved: { budget, bucketScopeId },
   now,
 }: {
-  budget: GatewayBudgetResource;
-  bucketScopeId: string;
+  resolved: GatewayResolvedBudget;
   now: Instant;
 }): BudgetSpendTarget {
   return {
@@ -64,67 +65,75 @@ export function budgetSpendTargetOf({
   };
 }
 
-export function onlineEvaluationReadingOf({
-  onlineEvaluationId,
-  budgets,
+export function dailyCapStandingOf({
+  dailyCapUsd,
   spends,
   now,
 }: {
-  onlineEvaluationId: string;
-  budgets: readonly GatewayBudgetResource[];
+  dailyCapUsd: number;
   spends: readonly ScopeSpend[];
   now: Instant;
-}): OnlineEvaluationBudgetReading {
-  const spentByBudget = new Map(spends.map((spend) => [spend.budgetId, spend.spentNanoUsd]));
+}): BudgetStanding {
   return {
-    readAt: now.epochMilliseconds,
-    day: {
-      spentNanoUsd: spentByBudget.get(onlineEvaluationBudgetId(onlineEvaluationId)) ?? 0,
-      endsAt: currentPeriodStart("DAY", now).epochMilliseconds + DAY_MS,
-    },
-    budgets: budgets.map((budget) => ({
-      budget: { kind: "budget", id: budget.id, name: budget.name, scope: budget.scopeType },
-      limitUsd: Number(budget.limitUsd.toString()),
-      spentNanoUsd: spentByBudget.get(budget.id) ?? 0,
-      endsAt: computePeriodEndsAtMs({ budget, now }),
-    })),
+    budget: { kind: "daily_cap" },
+    limitUsd: dailyCapUsd,
+    spentNanoUsd: spends[0]?.spentNanoUsd ?? 0,
+    endsAt: currentPeriodStart("DAY", now).epochMilliseconds + DAY_MS,
   };
 }
 
-/** The spent budgets of a reading; a period that has ended since counts as nothing spent. */
-function spentBudgetsOf({
-  reading,
-  dailyCapUsd,
+export function budgetStandingOf({
+  budget,
+  spends,
   now,
 }: {
-  reading: OnlineEvaluationBudgetReading;
-  dailyCapUsd: number | null;
-  now: number;
-}): readonly OnlineEvaluationBudgetStop[] {
-  const day =
-    dailyCapUsd === null
-      ? []
-      : [{ budget: { kind: "daily_cap" } as const, limitUsd: dailyCapUsd, ...reading.day }];
-  return [...day, ...reading.budgets]
-    .filter(({ endsAt }) => endsAt === null || endsAt > now)
-    .filter(({ limitUsd, spentNanoUsd }) => spentNanoUsd >= Math.round(limitUsd * NANO_PER_USD))
-    .map(({ budget, limitUsd, spentNanoUsd, endsAt }) => ({
-      budget,
-      limitUsd,
-      spentUsd: spentNanoUsd / NANO_PER_USD,
-      resumesAt: endsAt,
-    }));
+  budget: GatewayBudgetResource;
+  spends: readonly ScopeSpend[];
+  now: Instant;
+}): BudgetStanding {
+  return {
+    budget: { kind: "budget", id: budget.id, name: budget.name, scope: budget.scopeType },
+    limitUsd: Number(budget.limitUsd.toString()),
+    spentNanoUsd: spends.find(({ budgetId }) => budgetId === budget.id)?.spentNanoUsd ?? 0,
+    endsAt: computePeriodEndsAtMs({ budget, now }),
+  };
 }
 
-/** The budget that keeps the evaluation stopped longest, or none when each has room. */
-export function onlineEvaluationStopsOf(input: {
-  reading: OnlineEvaluationBudgetReading;
-  dailyCapUsd: number | null;
-  now: number;
-}): readonly OnlineEvaluationBudgetStop[] {
-  const until = ({ resumesAt }: OnlineEvaluationBudgetStop) => resumesAt ?? Infinity;
-  return spentBudgetsOf(input).toSorted((left, right) => {
-    const [leftUntil, rightUntil] = [until(left), until(right)];
-    return leftUntil === rightUntil ? 0 : rightUntil - leftUntil;
+function limitNanoUsdOf({ limitUsd }: BudgetStanding): number {
+  return Math.round(limitUsd * NANO_PER_USD);
+}
+
+/** One second from half of a limit up to it. Ten below, and ten once spent: nothing more runs. */
+export function readingMaxAgeMsOf(standings: readonly BudgetStanding[]): number {
+  const isNear = standings.some((standing) => {
+    const limitNanoUsd = limitNanoUsdOf(standing);
+    return (
+      standing.spentNanoUsd >= limitNanoUsd * NEAR_LIMIT_SHARE &&
+      standing.spentNanoUsd < limitNanoUsd
+    );
   });
+  return isNear ? NEAR_LIMIT_READING_MAX_AGE_MS : READING_MAX_AGE_MS;
+}
+
+/** The spent budget that stops the evaluation longest; none while every one has room. */
+export function onlineEvaluationStopOf({
+  standings,
+  now,
+}: {
+  standings: readonly BudgetStanding[];
+  now: number;
+}): OnlineEvaluationBudgetStop | undefined {
+  const until = ({ endsAt }: BudgetStanding) => endsAt ?? Number.MAX_SAFE_INTEGER;
+  const [spent] = standings
+    // A period that ended since the reading counts as nothing spent.
+    .filter((standing) => until(standing) > now)
+    .filter((standing) => standing.spentNanoUsd >= limitNanoUsdOf(standing))
+    .toSorted((left, right) => until(right) - until(left));
+  if (!spent) return undefined;
+  return {
+    budget: spent.budget,
+    limitUsd: spent.limitUsd,
+    spentUsd: spent.spentNanoUsd / NANO_PER_USD,
+    resumesAt: spent.endsAt,
+  };
 }

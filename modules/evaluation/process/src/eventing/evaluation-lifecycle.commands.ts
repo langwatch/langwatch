@@ -159,7 +159,7 @@ export class RecordMonitorErrorRateExceededCommand implements CommandHandler<
 
 /**
  * Records that an online evaluation reached its daily cap; one event per monitor, UTC day and cap,
- * however often it is sent (ADR-241). Keyed by the monitor and day.
+ * however often it is sent (ADR-275). Keyed by the monitor and day.
  */
 export class RecordOnlineEvaluationCappedCommand implements CommandHandler<
   Command<RecordOnlineEvaluationCappedCommandData>,
@@ -168,7 +168,7 @@ export class RecordOnlineEvaluationCappedCommand implements CommandHandler<
   static readonly schema = defineCommandSchema(
     RECORD_ONLINE_EVALUATION_CAPPED_COMMAND_TYPE,
     recordOnlineEvaluationCappedCommandDataSchema,
-    "Record that an online evaluation reached its daily cap",
+    "Record that an online evaluation was stopped by its daily cap or a budget",
   );
 
   handle(
@@ -176,6 +176,7 @@ export class RecordOnlineEvaluationCappedCommand implements CommandHandler<
   ): EvaluationOnlineEvaluationCappedEvent[] {
     const data = command.data;
     const aggregateId = RecordOnlineEvaluationCappedCommand.getAggregateId(data);
+    const limit = data.budget ? `${data.budget.id}:${data.capUsd}` : `${data.capUsd}`;
     return [
       EventUtils.createEvent<EvaluationOnlineEvaluationCappedEvent>({
         aggregateType: EVALUATION_LIFECYCLE_AGGREGATE_TYPE,
@@ -186,7 +187,7 @@ export class RecordOnlineEvaluationCappedCommand implements CommandHandler<
         data,
         metadata: {},
         occurredAt: data.occurredAt,
-        idempotencyKey: `${data.tenantId}:${aggregateId}:${data.capUsd}:${data.monitorRevision}:capped`,
+        idempotencyKey: `${data.tenantId}:${aggregateId}:${limit}:${data.monitorRevision}:capped`,
       }),
     ];
   }

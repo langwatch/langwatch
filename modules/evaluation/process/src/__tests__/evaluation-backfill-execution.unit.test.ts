@@ -11,6 +11,7 @@ import { ExecuteEvaluationCommand } from "../eventing/evaluation-execution.inten
 import { EvaluationBackfillProgressService } from "../features/backfill/services/evaluation-backfill-progress.service.ts";
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
 import { EvaluationResultColumnsService } from "../features/execution/services/evaluation-result-columns.service.ts";
+import type { OnlineEvaluationBudgetService } from "../features/execution/services/online-evaluation-budget.service.ts";
 import { MemoryEvaluationBackfillRepository } from "../repositories/memory/memory.evaluation-backfill.repository.ts";
 import { backfillEvaluationId } from "../rules/evaluation-backfill.rules.ts";
 import {
@@ -81,23 +82,25 @@ async function executionOver({
     ...options,
   });
   const monitorErrorRates = { observe: vi.fn(), runsLastHour: vi.fn(async () => 0) };
-  const dailyCap = {
-    hold: vi.fn(async () => ({ kind: "capped" }) as const),
-    settle: vi.fn(),
-    release: vi.fn(),
+  const budgets = {
+    check: vi.fn<OnlineEvaluationBudgetService["check"]>(async () => ({
+      kind: "stopped",
+      stop: { budget: { kind: "daily_cap" }, limitUsd: 1, spentUsd: 1, resumesAt: null },
+    })),
   };
+  const spend = MemoryProviderSpendChannel.create({ check: budget });
   const intent = EvaluationExecutionIntentService.create({
     ...base,
     queryMatch: matchHarness().queryMatch,
     monitorErrorRates,
-    dailyCap,
+    budgets,
     resultColumns: EvaluationResultColumnsService.create({
       flags: { isEnabled: async () => flagOn },
       projects: { findOrganizationId: async () => "organization-test" },
     }),
     backfills: EvaluationBackfillProgressService.create({
       backfills,
-      budgets: MemoryProviderSpendChannel.create({ checkBudget: budget }),
+      budgets: spend,
     }),
   });
   const key = { projectId: PROJECT, id: BACKFILL };
@@ -107,13 +110,14 @@ async function executionOver({
     key,
     intent,
     monitorErrorRates,
-    dailyCap,
+    budgets,
+    spend,
     judgeCalls: base.evaluations.executeForTrace,
     read: async () => (await backfills.find(key))[0],
   };
 }
 
-const spend = { outcome: "judged", costUsd: 5, nowMs: TRACE_AT } as const;
+const SPENT = { outcome: "judged", costUsd: 5, nowMs: TRACE_AT } as const;
 
 describe("a backfilled trace at the judge", () => {
   /** @scenario "A backfilled result carries the origin backfill" */
@@ -138,12 +142,19 @@ describe("a backfilled trace at the judge", () => {
 
   /** @scenario "A backfilled trace is charged but leaves the daily cap alone" */
   it("is judged past a spent daily cap and records its cost without a day", async () => {
-    const { intent, dailyCap, judgeCalls, costRecorder } = await executionOver({ dailyCapUsd: 1 });
+    const { intent, budgets, spend, judgeCalls, costRecorder } = await executionOver({
+      dailyCapUsd: 1,
+    });
 
     await intent.handle(backfilled());
 
-    expect(judgeCalls).toHaveBeenCalledTimes(1);
-    expect(dailyCap.hold).not.toHaveBeenCalled();
+    expect(judgeCalls).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        onlineEvaluation: expect.objectContaining({ backfillId: BACKFILL }),
+      }),
+    );
+    expect(budgets.check).not.toHaveBeenCalled();
+    expect(spend.checked).toEqual([expect.objectContaining({ dailyCapUsd: null })]);
     expect(costRecorder.created).toHaveBeenCalledWith(
       expect.objectContaining({ amount: 0.01, capDay: undefined }),
     );
@@ -152,7 +163,7 @@ describe("a backfilled trace at the judge", () => {
   /** @scenario "A backfill stops at the amount the member confirmed" */
   it("is not judged once the confirmed amount is spent", async () => {
     const { intent, backfills, key, judgeCalls, read } = await executionOver();
-    await backfills.settle({ ...key, ...spend });
+    await backfills.settle({ ...key, ...SPENT });
 
     expect(await intent.handle(backfilled())).toEqual([]);
 

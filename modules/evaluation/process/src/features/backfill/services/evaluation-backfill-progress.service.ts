@@ -44,16 +44,32 @@ export class EvaluationBackfillProgressService {
 
   private constructor(private readonly deps: EvaluationBackfillProgressDeps) {}
 
-  /** Whether the trace may be judged; a spent amount or blocking budget ends its backfill. */
+  /** Whether the trace may be judged: its backfill runs and has not spent its amount. */
   async admits(data: ExecuteEvaluationCommandData): Promise<boolean> {
+    if (!data.backfill) return true;
+    const key: BackfillKey = { projectId: data.tenantId, id: data.backfill.id };
+    const [row] = await this.deps.backfills.find(key);
+    if (row?.status !== "running") return false;
+    if (row.limitUsd === null || row.spentUsd < row.limitUsd) return true;
+    return this.stop({ key, reason: "amount" });
+  }
+
+  /** Whether the budgets over the judge call allow it; a spent blocking one ends the backfill. */
+  async affords({
+    data,
+    model,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    /** The provider-prefixed model the judge calls, when its settings name one. */
+    model: string | undefined;
+  }): Promise<boolean> {
     if (!data.backfill) return true;
     const key: BackfillKey = { projectId: data.tenantId, id: data.backfill.id };
     const [row] = await this.deps.backfills.find(key);
     if (row?.status !== "running") return false;
     // Without an amount the evaluation pays no judge, so no budget applies.
     if (row.limitUsd === null) return true;
-    if (row.spentUsd >= row.limitUsd) return this.stop({ key, reason: "amount" });
-    const check = await this.budgetOf(row);
+    const check = await this.budgetOf({ row, model });
     if (check.decision !== "stop") return true;
     const { budget } = check.stop;
     return this.stop({
@@ -64,12 +80,19 @@ export class EvaluationBackfillProgressService {
   }
 
   /** Budgets only, never the daily cap; one that cannot be read stops nothing, as live. */
-  private async budgetOf(row: BackfillRecord): Promise<OnlineEvaluationBudgetCheck> {
+  private async budgetOf({
+    row,
+    model,
+  }: {
+    row: BackfillRecord;
+    model: string | undefined;
+  }): Promise<OnlineEvaluationBudgetCheck> {
     try {
       return await this.deps.budgets.checkOnlineEvaluationBudget({
         projectId: row.projectId,
         onlineEvaluationId: row.monitorId,
         dailyCapUsd: null,
+        model,
       });
     } catch (error) {
       logger.warn(

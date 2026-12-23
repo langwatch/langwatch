@@ -888,6 +888,9 @@ async function runAndReport({
       ...(evaluatorVersion === null ? {} : { evaluatorVersion }),
       verdictEngine: saved.verdictEngine ?? null,
       ...(isGuardrail ? { isGuardrail: true } : {}),
+      ...(isGuardrail && monitor
+        ? { onlineEvaluation: { id: monitor.id, name: monitor.name } }
+        : {}),
       signal,
     });
 

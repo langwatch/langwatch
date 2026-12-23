@@ -405,5 +405,7 @@ function scopeOf(scope: GatewayLedgerScope): string {
       return "group";
     case "ATTRIBUTED_USER":
       return "attributed_user";
+    case "ONLINE_EVALUATION":
+      return "online_evaluation";
   }
 }

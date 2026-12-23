@@ -89,16 +89,16 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then it reads "1 conversation failed with an error"
 
     @integration
-    Scenario: A capped evaluation reads as capped until tomorrow
-      Given an evaluation that reached its daily cap and runs again at midnight
+    Scenario: A stopped evaluation reads as stopped until tomorrow
+      Given an evaluation its daily cap or a budget stopped, that runs again at midnight
       When the viewer opens the online evaluations list
-      Then its row reads "Capped until tomorrow"
+      Then its row reads "Stopped until tomorrow"
 
     @integration
     Scenario: A guardrail never reads as capped
       Given a guardrail whose row carries a cap that has not passed
       When the viewer opens the online evaluations list
-      Then its row shows no cap, because a guardrail's runs never count toward the daily cap
+      Then its row shows no cap, because no cap or budget stops a guardrail
 
     @integration
     Scenario: A built-in check that follows fixed rules shows Code as its engine

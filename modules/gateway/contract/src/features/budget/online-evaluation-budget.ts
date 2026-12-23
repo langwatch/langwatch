@@ -21,7 +21,7 @@ export type GatewayLedgerScope = GatewayBudgetScopeType | typeof ONLINE_EVALUATI
 export type OnlineEvaluationSpendReference = Readonly<{
   id: string;
   name: string;
-  backfillId?: string;
+  backfillId?: string | undefined;
 }>;
 
 /** The label every spend row of an online evaluation carries, which usage filters on. */
@@ -37,6 +37,8 @@ export type OnlineEvaluationBudgetCheckInput = Readonly<{
   onlineEvaluationId: string;
   /** The evaluation's own limit per UTC day; null when it has none. */
   dailyCapUsd: number | null;
+  /** The provider-prefixed model the judge calls, which budgets limited to one provider read. */
+  model?: string | undefined;
 }>;
 
 /** What stops an online evaluation: its own daily cap, or a blocking budget that is spent. */
