@@ -1341,7 +1341,8 @@ describe("given a check that never reached the provider", () => {
       [
         "beside an allowed endpoint",
         {
-          AZURE_OPENAI_ENDPOINT: "https://acme.openai.azure.com",
+          // A public address literal, so the endpoint passes without a DNS lookup.
+          AZURE_OPENAI_ENDPOINT: "https://20.61.99.32",
           AZURE_API_GATEWAY_BASE_URL: "http://10.0.5.3/openai",
         },
       ],
@@ -1353,7 +1354,10 @@ describe("given a check that never reached the provider", () => {
           provider: "azure",
           customKeys: { AZURE_OPENAI_API_KEY: "azure-key", ...gatewayKeys },
         }),
-      ).rejects.toMatchObject({ meta: { reason: "endpoint_not_allowed" } });
+      ).rejects.toMatchObject({
+        code: "model_provider_invalid",
+        meta: { reason: "endpoint_not_allowed" },
+      });
     });
 
     /** @scenario "A refused base URL reads the same whatever the policy's reason" */

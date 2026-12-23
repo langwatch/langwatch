@@ -86,7 +86,10 @@ describe("given an Azure provider whose stored gateway URL host the organization
         privateEndpoints: [binding],
       });
 
-      await expect(save).rejects.toMatchObject({ meta: { reason: "endpoint_not_allowed" } });
+      await expect(save).rejects.toMatchObject({
+        code: "model_provider_invalid",
+        meta: { reason: "endpoint_not_allowed" },
+      });
     });
   });
 });
