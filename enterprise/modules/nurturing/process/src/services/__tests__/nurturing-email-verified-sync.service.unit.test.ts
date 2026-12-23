@@ -480,6 +480,7 @@ describe("the email verified sync", () => {
             methods: ["microsoft", "password"],
           }),
           person({ userId: "c-confirmed-microsoft", methods: ["microsoft"] }),
+          person({ userId: "d-no-sign-in-methods", emailVerified: false, methods: [] }),
         ],
       });
 
@@ -488,33 +489,37 @@ describe("the email verified sync", () => {
       expect(requests.map(({ url, body }) => [url, body.email_verified])).toEqual([
         [`${TRACK_PERSON_URL}b-microsoft-and-password`, false],
         [`${TRACK_PERSON_URL}c-confirmed-microsoft`, true],
+        [`${TRACK_PERSON_URL}d-no-sign-in-methods`, false],
       ]);
     });
   });
 
-  describe("given Customer.io refuses one person with a 400", () => {
+  describe("given Customer.io refuses one person", () => {
     /** @scenario "A person Customer.io refuses is skipped and the people after them are sent" */
-    it("skips that person, logs only their id, and sends everyone after them", async () => {
-      const rows = people(5);
-      const ids = rows.map(({ userId }) => userId);
-      const { sync, requests, progress, logs, failures } = syncOver({
-        rows,
-        failWith: answering(400, ["user-002"]),
-      });
+    it.each([400, 404, 422])(
+      "on %s skips that person, logs only their id, and sends everyone after them",
+      async (status) => {
+        const rows = people(5);
+        const ids = rows.map(({ userId }) => userId);
+        const { sync, requests, progress, logs, failures } = syncOver({
+          rows,
+          failWith: answering(status, ["user-002"]),
+        });
 
-      await sync.run({ now: NOW });
+        await sync.run({ now: NOW });
 
-      expect(sentIds(requests)).toEqual(ids);
-      expect(logs).toEqual([
-        {
-          level: "warn",
-          payload: { userId: "user-002", status: 400 },
-          message: expect.any(String),
-        },
-      ]);
-      expect(failures).toEqual([{ outcome: "refused" }]);
-      expect((await progress.getProgress()).after?.userId).toBe("user-004");
-    });
+        expect(sentIds(requests)).toEqual(ids);
+        expect(logs).toEqual([
+          {
+            level: "warn",
+            payload: { userId: "user-002", status },
+            message: expect.any(String),
+          },
+        ]);
+        expect(failures).toEqual([{ outcome: "refused" }]);
+        expect((await progress.getProgress()).after?.userId).toBe("user-004");
+      },
+    );
   });
 
   describe("given Customer.io cannot take a call in the second page for now", () => {
