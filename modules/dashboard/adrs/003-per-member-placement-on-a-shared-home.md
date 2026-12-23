@@ -214,10 +214,9 @@ member runs nothing and is offered a copy.
 Stored as `{ kind: "all" }`, with no member in it, and open to every editor to pick. Each reader's
 browser names its runs' projects one by one: the projects `boards.dataFromSources` offers that
 reader (live, non-personal, `analytics:view`) and that reader's own personal project. No board
-ever sends `"all"`, whose list still holds other members' personal projects: "Gateway traffic",
-"Governance" and a Gateway or Governance board that never picked a Data from name the same list.
-A widget narrows inside that list (R9), except under "Gateway traffic". Opening such a board reads
-the sources and the scope graph once; either failing runs nothing and offers Retry. More than 100
-projects is the query layer's own refusal on the card. Until the governance-project Gateway read
-is built, "All your data" reads no Gateway traces and nothing for Governance beyond the projects;
-sharing it never warns.
+ever sends `"all"`: "Gateway traffic", "Governance" and a Gateway or Governance board that never
+picked a Data from name the same list. A widget narrows inside that list (R9), except under
+"Gateway traffic". Opening such a board reads the sources and the scope graph once; either
+failing runs nothing and offers Retry. More than 100 projects is the query layer's own refusal on
+the card. Until the governance-project Gateway read is built, "All your data" reads no Gateway
+traces and nothing for Governance beyond the projects; sharing it never warns.

@@ -23,6 +23,7 @@ import {
 import type { AutomationClock } from "../../../repositories/automation.repositories.ts";
 import { storedActionParamsMessage } from "../../../rules/settlement-refusal.rules.ts";
 import { buildUnlistedTracesUrl } from "../../../rules/trigger-notify-ceiling.rules.ts";
+import type { AutomationHolds } from "../../../services/automation-owner-hold.service.ts";
 import type { AutomationWebhookProvider } from "../../../services/automation-webhook-secrets.service.ts";
 import type { AutomationProjectDirectory } from "../../../services/automation.service.ts";
 import type { TriggerMonitorGateService } from "../../../services/trigger-monitor-gate.service.ts";
@@ -46,6 +47,8 @@ type NotificationComposition = {
   notifyCaps: Pick<AutomationPersistCapRepository, "consumeSlot" | "findCounts">;
   /** Where the evaluation a trigger follows up on stands, rechecked at send time. */
   monitorGate: Pick<TriggerMonitorGateService, "classify">;
+  /** Whether the automation waits for its personal project's owner (ADR-272). */
+  holds: Pick<AutomationHolds, "isHeld">;
   projects: AutomationProjectDirectory;
   traces: AutomationSettlementTraceRepository;
   confirmation: AutomationSettlementMatchConfirmation;
@@ -130,6 +133,7 @@ export class TriggerSettlementNotificationService {
         retryable: false,
       });
     }
+    if (await this.composition.holds.isHeld(trigger)) return;
 
     const confirmed = await this.confirmCandidates(input, trigger);
     if (confirmed.length === 0) {

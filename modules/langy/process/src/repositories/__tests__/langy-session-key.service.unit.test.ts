@@ -483,6 +483,7 @@ describe("LangySessionKeyService", () => {
       ).toBe(true);
       expect(
         engine.decideWithCeiling({
+          personalProject: null,
           keyGrants: earlierKey,
           ownerGrants: member.grants,
           permission: "traces:view",
@@ -659,5 +660,98 @@ describe("LangySessionKeyService retired keys", () => {
     { label: "a key with no row yet", row: null },
   ])("does not read $label as retired", async ({ row }) => {
     await expect(serviceOver(row).isRetired({ apiKeyId: "key-1" })).resolves.toBe(false);
+  });
+});
+
+describe("LangySessionKeyService parents", () => {
+  type EffectivePermissions = Awaited<ReturnType<AuthzApi["effectivePermissions"]>>;
+
+  function parentedService({
+    person,
+    startingKey,
+  }: {
+    person: EffectivePermissions;
+    startingKey: EffectivePermissions;
+  }) {
+    const created: Parameters<ApiKeyApi["create"]>[0][] = [];
+    const apiKeys: ApiKeyApi = Object.create(null);
+    apiKeys.create = async (input) => {
+      created.push(input);
+      return { token: "token", apiKey: Object.assign(Object.create(null), { id: "key-1" }) };
+    };
+    const service = createService({
+      repository: new SessionKeyRepository(),
+      apiKeys,
+      authz: createApiFixture<AuthzApi>({
+        effectivePermissions: async ({ principal }) =>
+          principal.type === "apiKey" ? startingKey : person,
+      }),
+      metrics: new SessionKeyMetrics(),
+    });
+    return { service, created };
+  }
+  const mintInput = {
+    session: { user: { id: "user-1" } },
+    projectId: "project-1",
+    organizationId: "organization-1",
+  };
+
+  describe("given a turn an API key started", () => {
+    /** @scenario "A turn's session key names the API key that started the turn" */
+    it("names that key as parent only, never as the caller that bounds the grant", async () => {
+      const { service, created } = parentedService({
+        person: ["prompts:view"],
+        startingKey: ["prompts:view"],
+      });
+
+      await service.mint({ ...mintInput, requestingApiKeyId: "starting-key" });
+
+      expect(created).toEqual([
+        expect.objectContaining({ userId: "user-1", requestingApiKeyId: "starting-key" }),
+      ]);
+      expect(created[0]).not.toHaveProperty("callerApiKeyId");
+      expect(created[0]).not.toHaveProperty("parentApiKeyId");
+    });
+
+    /** @scenario "An API key that can only start turns still starts a private turn" */
+    it("keeps the person's permissions when that key holds only langy:create", async () => {
+      const { service, created } = parentedService({
+        person: ["prompts:view", "prompts:update"],
+        startingKey: ["langy:create"],
+      });
+
+      await service.mint({ ...mintInput, requestingApiKeyId: "starting-key" });
+
+      expect(created[0]?.permissions?.toSorted()).toEqual(["prompts:update", "prompts:view"]);
+      expect(created[0]).toMatchObject({ requestingApiKeyId: "starting-key" });
+    });
+
+    it("names the key for a mint asked for by user id too", async () => {
+      const { service, created } = parentedService({
+        person: ["prompts:view"],
+        startingKey: [],
+      });
+
+      await service.mintForUser({
+        userId: "user-1",
+        projectId: "project-1",
+        organizationId: "organization-1",
+        requestingApiKeyId: "starting-key",
+      });
+
+      expect(created[0]).toMatchObject({ requestingApiKeyId: "starting-key" });
+    });
+  });
+
+  describe("given a turn started in the app", () => {
+    /** @scenario "A turn started in the app has a session key with no parent" */
+    it("names no key", async () => {
+      const { service, created } = parentedService({ person: ["prompts:view"], startingKey: [] });
+
+      await service.mint(mintInput);
+
+      expect(created).toHaveLength(1);
+      expect(created[0]).not.toHaveProperty("requestingApiKeyId");
+    });
   });
 });

@@ -127,7 +127,9 @@ function peers(installed: Installed = {}) {
     evaluation: createApiFixture<EvaluationApi>(),
     dataset: installed.dataset ?? createApiFixture<DatasetApi>(),
     annotation: installed.annotation ?? createApiFixture<AnnotationApi>(),
-    authz: installed.authz ?? createApiFixture<AuthzApi>(),
+    authz:
+      installed.authz ??
+      createApiFixture<AuthzApi>({ findClosedPersonalProjects: async () => new Set() }),
     notification: installed.notification ?? createApiFixture<NotificationService>(),
     slack: installed.slack ?? createApiFixture<SlackApi>(),
     webhook: installed.webhook ?? createApiFixture<WebhookApi>(),
@@ -503,6 +505,7 @@ describe("given a memory-tier worker settling a match end to end", () => {
 function organizationOf(members: { email: string; role: "ADMIN" | "MEMBER" }[]): AuthzApi {
   const createdAt = toDate(Temporal.Instant.fromEpochMilliseconds(0));
   return createApiFixture<AuthzApi>({
+    findClosedPersonalProjects: async () => new Set(),
     listOrganizationBindings: async ({ organizationId }) =>
       members.map(({ email, role }, index) => ({
         id: `binding-${index}`,

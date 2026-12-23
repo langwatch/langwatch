@@ -1,4 +1,5 @@
 import type { MailSender } from "@langwatch/mail";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
@@ -13,12 +14,22 @@ class NoopMailer implements MailSender {
   }
 }
 
+/** Olive and Carl are organization members, each ADMIN of the team of their own workspace only. */
+const PERSONAL_TEAM_ADMINS = ["olive", "carl"].flatMap((id) => {
+  const user = { id, email: `${id}@example.com` };
+  return [
+    { role: "MEMBER", scopeType: "ORGANIZATION", scopeId: "org-1", user },
+    { role: "ADMIN", scopeType: "TEAM", scopeId: `team-of-${id}`, user },
+  ];
+});
+
 function adapter(
   filterSuppressed: (input: {
     projectId: string;
     triggerId: string;
     emails: string[];
   }) => Promise<string[]>,
+  { personalOf = null }: { personalOf?: { ownerUserId: string | null } | null } = {},
 ) {
   return AutomationRunawayService.create({
     claims: MemoryAutomationContainmentClaimRepository.create(),
@@ -26,13 +37,17 @@ function adapter(
       projects: {
         getOrganizationId: vi.fn().mockResolvedValue("org-1"),
         findById: vi.fn().mockResolvedValue({ id: "project-1", name: "Project", slug: "project" }),
+        findPersonalWorkspaceOwner: async () => personalOf,
       },
       authorization: {
-        listOrganizationBindings: vi.fn().mockResolvedValue([
-          { role: "ADMIN", user: { email: "ada@example.com" } },
-          { role: "ADMIN", user: { email: "grace@example.com" } },
-          { role: "MEMBER", user: { email: "member@example.com" } },
-        ]),
+        listOrganizationBindings: vi
+          .fn()
+          .mockResolvedValue([
+            { role: "ADMIN", user: { id: "ada", email: "ada@example.com" } },
+            { role: "ADMIN", user: { id: "grace", email: "grace@example.com" } },
+            { role: "MEMBER", user: { id: "member", email: "member@example.com" } },
+            ...(personalOf ? PERSONAL_TEAM_ADMINS : []),
+          ]),
       },
     },
     suppression: { filterSuppressed },
@@ -70,6 +85,23 @@ describe("given the project's automation limit-email recipients", () => {
       expect(recipients).toEqual(["ada@example.com", "grace@example.com"]);
     });
   });
+
+  describe("when the automation runs in a personal project", () => {
+    const addressed = (ownerUserId: string | null) =>
+      adapter(async ({ emails }) => emails, {
+        personalOf: { ownerUserId },
+      }).notificationRecipients({ projectId: "project-1", triggerId: "trigger-1" });
+
+    /** @scenario "The limit email of a personal project goes to its owner alone" */
+    it("mails the owner, and neither an org admin nor a colleague who is admin of their own personal team", async () => {
+      await expect(addressed("olive")).resolves.toEqual(["olive@example.com"]);
+    });
+
+    /** @scenario "The limit email of a personal project goes to its owner alone" */
+    it("mails nobody where no owner is on record", async () => {
+      await expect(addressed(null)).resolves.toEqual([]);
+    });
+  });
 });
 
 describe("given a trigger whose condition is a search query", () => {
@@ -98,7 +130,7 @@ describe("given a worker holding an automation containment claim", () => {
         const worker1 = AutomationRunawayService.create({
           claims: MemoryAutomationContainmentClaimRepository.create(),
           directories: {
-            projects: { getOrganizationId: vi.fn(), findById: vi.fn() },
+            projects: createApiFixture<ProjectApi>(),
             authorization: { listOrganizationBindings: vi.fn() },
           },
           suppression: { filterSuppressed: vi.fn() },
@@ -133,7 +165,7 @@ describe("given a project whose traces the runaway check counts", () => {
       const service = AutomationRunawayService.create({
         claims: MemoryAutomationContainmentClaimRepository.create(),
         directories: {
-          projects: { getOrganizationId: vi.fn(), findById: vi.fn() },
+          projects: createApiFixture<ProjectApi>(),
           authorization: { listOrganizationBindings: vi.fn() },
         },
         suppression: { filterSuppressed: vi.fn() },

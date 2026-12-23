@@ -4,8 +4,12 @@ import { Temporal } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import type { AutomationNotificationDelivery } from "../../../channels/automation-notification-delivery.channel.ts";
-import type { ReportDispatcher } from "../../../eventing/report-schedule.intent.ts";
+import type {
+  ReportDispatcher,
+  ReportDispatchOutcome,
+} from "../../../eventing/report-schedule.intent.ts";
 import type { AutomationRepositories } from "../../../repositories/automation.repositories.ts";
+import type { AutomationHolds } from "../../../services/automation-owner-hold.service.ts";
 import type { AutomationProjectDirectory } from "../../../services/automation.service.ts";
 import type { SlackDestinationService } from "../../slack/services/slack-destination.service.ts";
 import { ReportChartService } from "./report-chart.service.ts";
@@ -21,6 +25,7 @@ export class ReportDispatcherService implements ReportDispatcher {
     traces: Pick<TraceApi, "readTraceList" | "translateTraceFilter" | "hideRestrictedContent">;
     authz: Pick<AuthzApi, "authorizeInternal">;
     delivery: AutomationNotificationDelivery;
+    holds: Pick<AutomationHolds, "isHeld">;
     slackDestinations: SlackDestinationService;
     suppression: { filterSuppressed: ReportDispatchDeps["filterSuppressedRecipients"] };
     baseHost: string;
@@ -45,6 +50,7 @@ export class ReportDispatcherService implements ReportDispatcher {
           repositories.triggers.findById({ triggerId, projectId }),
         findProject: (projectId) => input.projects.findById(projectId),
         delivery: input.delivery,
+        holds: input.holds,
         slackDestinations: input.slackDestinations,
         filterSuppressedRecipients: (recipients) => input.suppression.filterSuppressed(recipients),
         listReportTraces: (listInput) => traceList.list(listInput),
@@ -74,7 +80,7 @@ export class ReportDispatcherService implements ReportDispatcher {
     projectId: string;
     triggerId: string;
     slot: number;
-  }): Promise<void> {
+  }): Promise<ReportDispatchOutcome> {
     return this.reports.dispatchScheduledReport({
       projectId,
       triggerId,

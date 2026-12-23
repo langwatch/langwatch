@@ -18,7 +18,7 @@ import type { TraceApi, TraceListItem } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { contentRestriction } from "../../__tests__/fixtures/content-restriction.fixture.ts";
-import { createTestSlackDestinations } from "../../__tests__/testing.ts";
+import { createTestSlackDestinations, NOTHING_HELD } from "../../__tests__/testing.ts";
 import { AutomationNotificationDelivery } from "../../channels/automation-notification-delivery.channel.ts";
 import { ReportChartService } from "../../features/report/services/report-chart.service.ts";
 import {
@@ -127,6 +127,7 @@ function makeDeps({
   return {
     findTrigger: async () => trigger,
     findProject: async () => PROJECT,
+    holds: NOTHING_HELD,
     delivery: mail,
     slackDestinations: createTestSlackDestinations(),
     filterSuppressedRecipients: async ({ emails }) => emails,
