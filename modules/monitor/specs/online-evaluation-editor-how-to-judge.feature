@@ -37,9 +37,16 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And hovering its tile, or moving keyboard focus to it, says Deterministic needs checks that run every minute
 
   @integration
+  Scenario: Every engine's tile says what the engine is good for
+    Given an evaluation where every engine can be picked
+    When the member hovers any of the seven tiles, or moves keyboard focus to it
+    Then a tooltip above the tile says in one line what that engine is good for
+    And a tile that is switched off says why instead
+
+  @integration
   Scenario: Specialised model opens the form for ready-made evaluators
     When the editor opens
-    Then hovering Specialised model says ready-made evaluators such as RAG checks and content safety are set up in their own form
+    Then hovering Specialised model says it holds ready-made evaluators such as RAG checks and content safety
     And no line says an engine cannot be set up here yet
     When the member picks Specialised model
     Then the online evaluation drawer opens for a new evaluation

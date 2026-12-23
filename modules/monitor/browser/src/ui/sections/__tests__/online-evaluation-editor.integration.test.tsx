@@ -1818,7 +1818,7 @@ describe("given Save on a new evaluation", () => {
     await user().hover(screen.getByTestId("engine-hint-specialised"));
     expect(
       await screen.findByText(
-        "Opens the form for ready-made evaluators, such as RAG checks and content safety.",
+        "Ready-made evaluators, such as RAG checks and content safety.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByTestId("engine-picker")).not.toHaveTextContent(/cannot be set up/);
@@ -2668,7 +2668,6 @@ describe("given the micro-batch is on for the project", () => {
     }
     expect(screen.getByTestId("engine-query")).toHaveTextContent("Deterministic");
     expect(screen.getByTestId("engine-query")).not.toHaveTextContent(/soon/i);
-    expect(screen.queryByTestId("engine-hint-query")).toBeNull();
   });
 
   /** @scenario "Deterministic over the default query asks for a true or false column" */

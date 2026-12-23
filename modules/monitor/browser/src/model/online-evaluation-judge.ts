@@ -98,7 +98,18 @@ export function isEngineOffered({
 /** Why Topic clustering is off away from batch level. */
 export const TOPICS_NEED_BATCH = "Topic clustering runs only at batch level.";
 
-/** What hovering an engine's tile says: where specialised models are set up, or why it is off. */
+/** What each engine is good for, as its tile says on hover. */
+const ENGINE_PURPOSE: Readonly<Record<(typeof ENGINE_CHOICES)[number]["kind"], string>> = {
+  llm_judge: "A model reads each trace and answers a question you write in plain words.",
+  decision: "Fast, low-cost answers to simple questions, on every trace.",
+  code: "Your own Python code, for exact rules such as checking a format.",
+  query: "Checks facts the trace already holds, such as cost, latency or errors.",
+  pii: "Finds personal data such as names, emails and card numbers.",
+  topics: "Groups the traces of each batch by what they are about.",
+  specialised: "Ready-made evaluators, such as RAG checks and content safety.",
+};
+
+/** What an engine's tile says on hover or focus: what it is good for, or why it is off here. */
 export function engineHintOf({
   kind,
   isMicrobatchEnabled,
@@ -107,15 +118,12 @@ export function engineHintOf({
   kind: (typeof ENGINE_CHOICES)[number]["kind"];
   isMicrobatchEnabled: boolean;
   isBatch?: boolean;
-}): string | undefined {
-  if (kind === "specialised") {
-    return "Opens the form for ready-made evaluators, such as RAG checks and content safety.";
-  }
+}): string {
   if (kind === "query" && !isMicrobatchEnabled) {
     return "Deterministic needs checks that run every minute, which this project does not have.";
   }
   if (kind === "topics" && !isBatch) return TOPICS_NEED_BATCH;
-  return undefined;
+  return ENGINE_PURPOSE[kind];
 }
 
 export type JudgeCategory = Readonly<{ name: string; description: string }>;

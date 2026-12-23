@@ -200,7 +200,7 @@ describe("given a new online evaluation", () => {
       );
       expect(screen.queryByTestId("judge-body")).toBeNull();
       expect(screen.queryByText("Model", { selector: "label" })).toBeNull();
-      expect(screen.queryByTestId("engine-hint-topics")).toBeNull();
+      expect(screen.queryByText("Topic clustering runs only at batch level.")).toBeNull();
     });
 
     /** @scenario "Saving a topic clustering evaluation writes the topic clustering evaluator" */

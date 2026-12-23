@@ -1,10 +1,12 @@
 /**
- * The engine row of How to judge: seven compact tiles, each with its engine's colour. A tile that
- * cannot be picked here is dimmed and says why on hover or focus; Specialised model opens a drawer.
+ * The engine row of How to judge: seven compact tiles, each with its engine's colour. Every tile
+ * says on hover or focus what its engine is good for, or why it cannot be picked here.
+ * Specialised model opens a drawer.
  */
 import { Box, Button, Grid } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { Brain, Code, ScanFace, Shapes, Shield, Sigma, Zap, type LucideIcon } from "lucide-react";
+import type { FocusEvent } from "react";
 
 import {
   ENGINE_CHOICES,
@@ -60,6 +62,16 @@ function EngineIcon({
       <Icon size={Math.round(size * 0.55)} />
     </Box>
   );
+}
+
+/**
+ * Focus moving from tile to tile: the next tile's tooltip closes this one's as it opens. Were this
+ * one to close on its own blur, its close would also reach the tooltip just opened.
+ */
+function keepHintOnTileChange(event: FocusEvent<HTMLElement>): void {
+  if (event.currentTarget.closest("fieldset")?.contains(event.relatedTarget)) {
+    event.preventDefault();
+  }
 }
 
 export function EnginePicker({
@@ -127,7 +139,7 @@ export function EnginePicker({
             _hover={{ bg: "bg.subtle", color: "fg" }}
             _disabled={{
               opacity: 1,
-              cursor: "not-allowed",
+              pointerEvents: "none",
               _hover: { bg: "bg.panel", color: "fg.muted" },
             }}
             aria-pressed={choice.opensDrawer ? undefined : isPicked}
@@ -143,24 +155,22 @@ export function EnginePicker({
             {choice.label}
           </Button>
         );
-        if (hint === undefined)
-          return (
-            <Box key={choice.kind} height="full">
-              {tile}
-            </Box>
-          );
+        const isOff = disabled || !isOffered;
         return (
-          <Tooltip key={choice.kind} content={hint} showArrow>
-            <Box
-              height="full"
-              borderRadius="md"
-              data-testid={`engine-hint-${choice.kind}`}
-              // A disabled button takes no focus, so its wrapper does and says why it is off.
-              {...(isOffered
-                ? {}
-                : { tabIndex: 0, role: "group", "aria-label": `${choice.label}. ${hint}` })}
-            >
-              {tile}
+          <Tooltip key={choice.kind} content={hint} showArrow positioning={{ placement: "top" }}>
+            <Box height="full" data-testid={`engine-hint-${choice.kind}`}>
+              <Box
+                height="full"
+                borderRadius="md"
+                cursor={isOff ? "not-allowed" : undefined}
+                onBlur={keepHintOnTileChange}
+                // A disabled button takes no focus or hover, so its wrapper does.
+                {...(isOff
+                  ? { tabIndex: 0, role: "group", "aria-label": `${choice.label}. ${hint}` }
+                  : {})}
+              >
+                {tile}
+              </Box>
             </Box>
           </Tooltip>
         );
