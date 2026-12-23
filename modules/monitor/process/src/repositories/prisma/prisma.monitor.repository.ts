@@ -303,6 +303,14 @@ export class PrismaMonitorRepository
     return row ? mapMonitorWithEvaluator(row) : undefined;
   }
 
+  async findByExperiment(input: { projectId: string; experimentId: string }): Promise<Monitor[]> {
+    const row = await this.prisma.monitor.findUnique({
+      where: { projectId: input.projectId, experimentId: input.experimentId },
+    });
+
+    return row ? [mapMonitor(row)] : [];
+  }
+
   async findBySlug(input: { projectId: string; slug: string }): Promise<MonitorWithEvaluator[]> {
     const row = await this.prisma.monitor.findUnique({
       where: { projectId_slug: { projectId: input.projectId, slug: input.slug } },
@@ -506,6 +514,21 @@ export class PrismaMonitorRepository
     return count === 1;
   }
 
+  async clearCapped(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    until: Instant;
+  }): Promise<boolean> {
+    const { id, projectId } = input;
+    const revision = toDate(input.revision);
+    const { count } = await this.prisma.monitor.updateMany({
+      where: { id, projectId, updatedAt: revision, cappedUntil: toDate(input.until) },
+      data: { cappedUntil: null, updatedAt: revision },
+    });
+    return count === 1;
+  }
+
   async update(
     input: MonitorUpdateInput & {
       mappings: MonitorMappingState | null;
@@ -575,6 +598,7 @@ export class PrismaMonitorRepository
       id: string;
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
+      read?: MonitorRead;
     },
   ): Promise<Monitor> {
     // The same values on both branches: an experiment republished is the same
@@ -592,8 +616,18 @@ export class PrismaMonitorRepository
       ...clearedWhenSwitched(input.enabled),
     };
 
+    const where = { experimentId: input.experimentId, projectId: input.projectId };
+    const { read } = input;
+    if (read) {
+      const asRead = { query: read.query, updatedAt: toDate(read.revision) };
+      const updated = await whenPresent(input.experimentId, () =>
+        this.prisma.monitor.update({ where: { ...where, ...asRead }, data: configuration }),
+      );
+      return mapMonitor(updated);
+    }
+
     const row = await this.prisma.monitor.upsert({
-      where: { experimentId: input.experimentId, projectId: input.projectId },
+      where,
       update: configuration,
       create: {
         ...configuration,

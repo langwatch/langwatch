@@ -1509,6 +1509,7 @@ export type WorkflowExecutionInput = {
   signal?: AbortSignal | undefined;
   /** False where the caller retries a pending run key itself, so the waits never stack. */
   waitForPendingGrant?: boolean;
+  onlineEvaluation?: WorkflowRunOptions["onlineEvaluation"];
 };
 
 /** Where a workflow run executes: the module composes it over its own engine. */
@@ -1532,6 +1533,8 @@ export type WorkflowNlpDispatchInput = {
    * Only the private endpoints wrapper sets them; it replaces whatever a caller put here.
    */
   privateEndpointsHeaders?: PrivateEndpointsHeaders;
+  /** The online evaluation the run's spend rows name (ADR-275); never sent to the engine. */
+  onlineEvaluation?: WorkflowRunOptions["onlineEvaluation"];
 };
 
 export type WorkflowNlpDispatchResponse = {

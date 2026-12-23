@@ -25,6 +25,8 @@ export function reasonTextOf(message: string): string {
 
 /** A skip the judge stored by a code; one with no words here is never shown as is. */
 const CODED_SKIP = /skipped this evaluation: [a-z_]+\s*$/;
+/** A run its daily cap or a budget stopped: the cause without when it evaluates again. */
+const SPEND_SKIP = /^Skipped: (.+)\. It evaluates again .*$/;
 const MISSING_FIELD_SKIP = /^This trace has no (.+), so the evaluator skipped it$/;
 
 /** Why every run was skipped: the code's words, "no input" for a missing field, else its text. */
@@ -34,5 +36,5 @@ export function skipDetailOf(message: string | null | undefined): string | null 
   const text = message?.trim().replace(/\.$/, "");
   if (!text || CODED_SKIP.test(text)) return null;
   const field = text.match(MISSING_FIELD_SKIP)?.[1];
-  return field ? `no ${field}` : text;
+  return field ? `no ${field}` : text.replace(SPEND_SKIP, "$1");
 }

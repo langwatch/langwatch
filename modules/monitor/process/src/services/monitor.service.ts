@@ -19,6 +19,7 @@ import {
   monitorIdInputSchema,
   monitorMappingsInputSchema,
   monitorNameAvailabilityInputSchema,
+  monitorPreconditionsSchema,
   monitorReplicationInputSchema,
   monitorToggleInputSchema,
   monitorUpdateInputSchema,
@@ -42,6 +43,7 @@ import {
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
+import { monitorReadOf, storedPreconditionsOf } from "../rules/monitor-move.rules.ts";
 import { unreadableQuerySettingIssue } from "../rules/monitor-query.rules.ts";
 import { slugifyMonitorName } from "../rules/monitor-slug.rules.ts";
 import { MonitorEvaluatorInputsService } from "./monitor-evaluator-inputs.service.ts";
@@ -329,9 +331,7 @@ export class MonitorService {
   }
 
   async deleteForExperiment(input: { projectId: string; experimentId: string }): Promise<void> {
-    const published = (await this.options.repository.findAll({ projectId: input.projectId }))
-      .filter((monitor) => monitor.experimentId === input.experimentId)
-      .map((monitor) => monitor.id);
+    const published = (await this.options.repository.findByExperiment(input)).map(({ id }) => id);
     // By the ids read, so every monitor removed is one whose deleted fact is recorded.
     await this.options.repository.deleteForExperiment({ ...input, ids: published });
     await this.recordDeleted({ projectId: input.projectId, monitorIds: published });
@@ -356,17 +356,43 @@ export class MonitorService {
     }
   }
 
-  async upsertForExperiment(input: MonitorExperimentUpsertInput): Promise<Monitor> {
+  /**
+   * Publishing again rewrites the preconditions and keeps the row's query, so the query-only mark
+   * is stored again from the query as read; a row changed since is read once more (ADR-274).
+   */
+  async upsertForExperiment(
+    input: MonitorExperimentUpsertInput,
+    { retried = false }: { retried?: boolean } = {},
+  ): Promise<Monitor> {
     const parsed = monitorExperimentUpsertInputSchema.parse(input);
-
-    return this.options.repository.upsertForExperiment({
-      ...parsed,
-      // A monitor the experiment already owns keeps its id; the generator only
-      // answers for the row this call may have to create.
-      id: this.options.generateId(),
-      mappings: monitorMappingsInputSchema.parse(parsed.mappings),
-      executionMode: monitorExecutionModeSchema.parse(parsed.executionMode),
+    const executionMode = monitorExecutionModeSchema.parse(parsed.executionMode);
+    const [existing] = await this.options.repository.findByExperiment({
+      projectId: parsed.projectId,
+      experimentId: parsed.experimentId,
     });
+
+    try {
+      return await this.options.repository.upsertForExperiment({
+        ...parsed,
+        // A monitor the experiment already owns keeps its id; the generator only
+        // answers for the row this call may have to create.
+        id: this.options.generateId(),
+        mappings: monitorMappingsInputSchema.parse(parsed.mappings),
+        executionMode,
+        preconditions: storedPreconditionsOf({
+          input: {
+            executionMode,
+            preconditions: monitorPreconditionsSchema.parse(parsed.preconditions),
+          },
+          columns: {},
+          existing,
+        }),
+        ...(existing ? { read: monitorReadOf(existing) } : {}),
+      });
+    } catch (error) {
+      if (!existing || retried || !(error instanceof MonitorNotFoundError)) throw error;
+      return this.upsertForExperiment(input, { retried: true });
+    }
   }
 
   async isNameAvailable(input: MonitorNameAvailabilityInput): Promise<{ available: boolean }> {

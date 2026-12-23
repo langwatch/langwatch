@@ -24,7 +24,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FakeMonitorEvaluators, FakeRecoverySwitch } from "../../app/__tests__/monitor.fixture.ts";
 import { MonitorService } from "../../services/monitor.service.ts";
 import { MemoryMonitorRepository } from "../memory/memory.monitor.repository.ts";
-import type { MonitorRepository } from "../monitor.repository.ts";
+import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
 import { PrismaMonitorRepository } from "../prisma/prisma.monitor.repository.ts";
 
 /** One backend under test, plus the two projects the isolation cases read. */
@@ -504,6 +504,38 @@ function contractCases(backend: Backend): void {
         cappedUntil: later,
       });
     });
+
+    /** @scenario "A resumed fact about another mark or revision clears nothing" */
+    it("clears only the mark and the revision it is told", async () => {
+      const written = await backend.repository().create(creation());
+      const key = { id: written.id, projectId: backend.projectId() };
+      const revision = fromDate(written.updatedAt);
+      const until = Temporal.Instant.from("2026-12-15T00:00:00Z");
+      await backend.repository().markCapped({ ...key, revision, until });
+
+      const olderMark = await backend.repository().clearCapped({
+        ...key,
+        revision,
+        until: Temporal.Instant.from("2026-12-14T00:00:00Z"),
+      });
+      const olderRevision = await backend.repository().clearCapped({
+        ...key,
+        revision: fromDate(new Date(written.updatedAt.getTime() - 1_000)),
+        until,
+      });
+      expect([olderMark, olderRevision]).toEqual([false, false]);
+      await expect(backend.repository().findById(key)).resolves.toMatchObject({
+        cappedUntil: new Date("2026-12-15T00:00:00.000Z"),
+      });
+
+      await expect(backend.repository().clearCapped({ ...key, revision, until })).resolves.toBe(
+        true,
+      );
+      await expect(backend.repository().findById(key)).resolves.toMatchObject({
+        cappedUntil: null,
+        updatedAt: written.updatedAt,
+      });
+    });
   });
 
   describe("when the upgrade's move records a monitor's check type, query and end rule", () => {
@@ -658,6 +690,14 @@ function contractCases(backend: Backend): void {
       const first = await backend
         .repository()
         .upsertForExperiment({ ...published, id: id("monitor") });
+      await expect(
+        backend.repository().findByExperiment({ projectId: backend.projectId(), experimentId }),
+      ).resolves.toMatchObject([{ id: first.id }]);
+      await expect(
+        backend
+          .repository()
+          .findByExperiment({ projectId: backend.otherProjectId(), experimentId }),
+      ).resolves.toEqual([]);
       const second = await backend.repository().upsertForExperiment({
         ...published,
         id: id("monitor"),
@@ -668,6 +708,37 @@ function contractCases(backend: Backend): void {
       expect(second.id).toBe(first.id);
       expect(second.name).toBe("Answer relevancy v2");
       expect(second.slug).toBe("answer-relevancy");
+    });
+
+    /** @scenario "An evaluation written with a query judges nothing on the old path" */
+    it("refuses a publish over a row changed since it was read", async () => {
+      const published = {
+        projectId: backend.projectId(),
+        experimentId: id("experiment"),
+        name: "Answer relevancy",
+        checkType: "ragas/answer_relevancy",
+        slug: "answer-relevancy",
+        preconditions: [],
+        parameters: {},
+        mappings: { mapping: {}, expansions: [] },
+        sample: 0.5,
+        enabled: true,
+        executionMode: "ON_MESSAGE" as const,
+      };
+      const first = await backend
+        .repository()
+        .upsertForExperiment({ ...published, id: id("monitor") });
+      const read = { query: null, revision: fromDate(first.updatedAt) };
+      const again = (over: { name: string; read: MonitorRead }) =>
+        backend.repository().upsertForExperiment({ ...published, ...over, id: id("monitor") });
+
+      await expect(
+        again({ name: "Stale", read: { ...read, query: "SELECT TraceId FROM traces" } }),
+      ).rejects.toBeInstanceOf(MonitorNotFoundError);
+      await expect(again({ name: "As read", read })).resolves.toMatchObject({
+        id: first.id,
+        name: "As read",
+      });
     });
   });
 

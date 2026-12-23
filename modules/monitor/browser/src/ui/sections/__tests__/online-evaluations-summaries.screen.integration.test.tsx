@@ -533,6 +533,21 @@ describe("given the online evaluations editor is on", () => {
       );
     });
 
+    /** @scenario "An evaluation that judged nothing because traces arrived too late says so" */
+    it("says how many traces arrived too late instead of waiting for traces", () => {
+      state.summaries = [summary({ metric: null, totals: totals({}), lateTraces: 120 })];
+      const { unmount } = renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      expect(within(rowOf("mon_judge")).getByTestId("monitor-result-mon_judge")).toHaveTextContent(
+        "120 traces in this project arrived more than 3 days after they ran, so they weren't judged",
+      );
+      unmount();
+
+      state.summaries = [summary({ metric: null, totals: totals({}), lateTraces: 0 })];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      expect(within(rowOf("mon_judge")).getByText("Waiting for traces")).toBeInTheDocument();
+    });
+
     /** @scenario An evaluation whose runs all errored says so instead of waiting for traces */
     it("says how many traces failed with an error", () => {
       state.summaries = [summary({ metric: null, totals: totals({ errors: 8 }) })];
@@ -566,7 +581,7 @@ describe("given the online evaluations editor is on", () => {
       expect(within(row).queryByText("Waiting for traces")).toBeNull();
     });
 
-    /** @scenario A capped evaluation reads as capped until tomorrow */
+    /** @scenario A stopped evaluation reads as stopped until tomorrow */
     it("reads a cap ending at the next midnight as capped until tomorrow", () => {
       const tomorrow = new Date();
       tomorrow.setHours(24, 0, 0, 0);
@@ -576,7 +591,7 @@ describe("given the online evaluations editor is on", () => {
         editorOn({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
       );
 
-      expect(within(rowOf("mon_judge")).getByText("Capped until tomorrow")).toBeInTheDocument();
+      expect(within(rowOf("mon_judge")).getByText("Stopped until tomorrow")).toBeInTheDocument();
     });
 
     /** @scenario A guardrail never reads as capped */

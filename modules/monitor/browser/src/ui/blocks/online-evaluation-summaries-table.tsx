@@ -39,6 +39,7 @@ import {
   engineBadgeOf,
   evaluationModelsOf,
   matchReadingOf,
+  lateTracesWordsOf,
   resultsLevelOf,
   type OnlineEvaluationSummaryRow,
   type WeekResult,
@@ -161,17 +162,29 @@ function WeekCell({
       })
     : null;
   const result = weekResultOf(row);
+  const late = result.waiting ? lateTracesWordsOf(summary?.lateTraces) : null;
   const runs = summary?.totals.runs ?? 0;
   return (
     <VStack align="start" gap={1} minWidth={0}>
-      <WeekTrend
-        graph={result.waiting ? null : <WeekGraph row={row} result={result} />}
-        headline={result.headline}
-        detail={result.detail ?? judgedWordsOf(runs)}
-        waiting={result.waiting}
-        title={`${result.text}. ${judgedWordsOf(runs)} in the last 7 days.`}
-        testId={`monitor-result-${row.id}`}
-      />
+      {late ? (
+        <Text
+          textStyle="xs"
+          color="fg.subtle"
+          whiteSpace="normal"
+          data-testid={`monitor-result-${row.id}`}
+        >
+          {late}
+        </Text>
+      ) : (
+        <WeekTrend
+          graph={result.waiting ? null : <WeekGraph row={row} result={result} />}
+          headline={result.headline}
+          detail={result.detail ?? judgedWordsOf(runs)}
+          waiting={result.waiting}
+          title={`${result.text}. ${judgedWordsOf(runs)} in the last 7 days.`}
+          testId={`monitor-result-${row.id}`}
+        />
+      )}
       {capped && (
         <Badge colorPalette="orange" variant="subtle" data-testid={`monitor-capped-${row.id}`}>
           {capped}
