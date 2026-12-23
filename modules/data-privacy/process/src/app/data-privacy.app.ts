@@ -398,6 +398,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
         permissions,
         scopes: projectScopes,
         financing,
+        isReadAroundStaffOnly: config.isSaas,
       }),
       contentDrop: ContentDropPolicyService.create(),
       spanContentDrop: OtlpSpanContentDropService.create({

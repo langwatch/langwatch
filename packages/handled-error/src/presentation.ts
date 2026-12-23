@@ -5066,6 +5066,11 @@ const presentations = {
     describe: () =>
       "Model fields and skipped categories only apply to a rule at the Strict or Custom level. Set that level on the rule first, or pick the rule that already sets it.",
   },
+  data_privacy_read_around_staff_only: {
+    title: "LangWatch sets these patterns",
+    describe: () =>
+      "The patterns deep detection reads around are set by LangWatch. Contact support@langwatch.ai to add or change them. You can keep them as they are, or take them off the rule. Nothing was changed.",
+  },
   model_call_incomplete: {
     title: "The model could not finish this call",
     describe: () =>

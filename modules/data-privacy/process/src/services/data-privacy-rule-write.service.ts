@@ -3,16 +3,18 @@
  * organization it lands in first; only an organization admin may add an API key to an audience
  * (ADR-208) or change PII where LangWatch pays the model (pii-model-financing.feature).
  */
-import type {
-  DataPrivacyCallerInput,
-  DataPrivacyConfig,
-  DataPrivacyOptionalCallerInput,
-  DataPrivacyOrganizationScopeTarget,
-  DataPrivacyPaidPiiInput,
-  DataPrivacyPiiRedactionLevel,
-  DataPrivacyPolicy,
-  DataPrivacyScope,
-  DataPrivacyScopeTarget,
+import {
+  changesPiiSettings,
+  type DataPrivacyCallerInput,
+  type DataPrivacyConfig,
+  type DataPrivacyOptionalCallerInput,
+  type DataPrivacyOrganizationScopeTarget,
+  type DataPrivacyPaidPiiInput,
+  type DataPrivacyPiiRedactionLevel,
+  type DataPrivacyPolicy,
+  type DataPrivacyScope,
+  type DataPrivacyScopeTarget,
+  ReadAroundStaffOnlyError,
 } from "@langwatch/data-privacy-contract";
 
 import { withPiiRedactionLevel } from "../rules/pii-redaction-level.rules.ts";
@@ -24,7 +26,7 @@ import type { PiiModelFinancingService } from "./pii-model-financing.service.ts"
 
 type RuleStore = Pick<
   DataPrivacyService,
-  "setForScope" | "removeForScope" | "setPiiRedactionLevel"
+  "listOrganizationRules" | "setForScope" | "removeForScope" | "setPiiRedactionLevel"
 >;
 type RuleWriteDependencies = {
   rules: RuleStore;
@@ -32,6 +34,8 @@ type RuleWriteDependencies = {
   permissions: DataPrivacyPermissionsService;
   scopes: Pick<DataPrivacyProjectScopeService, "getScopeFacts">;
   financing: Pick<PiiModelFinancingService, "writeRule" | "assertWritableUnasked">;
+  /** On Cloud, only staff add or change the patterns the PII model reads around (ADR-275). */
+  isReadAroundStaffOnly: boolean;
 };
 
 /** What a write or removal names, whichever page or key it came from. */
@@ -51,6 +55,7 @@ export class DataPrivacyRuleWriteService {
   private readonly permissions: DataPrivacyPermissionsService;
   private readonly scopes: RuleWriteDependencies["scopes"];
   private readonly financing: RuleWriteDependencies["financing"];
+  private readonly isReadAroundStaffOnly: boolean;
 
   private constructor(options: RuleWriteDependencies) {
     this.rules = options.rules;
@@ -58,6 +63,7 @@ export class DataPrivacyRuleWriteService {
     this.permissions = options.permissions;
     this.scopes = options.scopes;
     this.financing = options.financing;
+    this.isReadAroundStaffOnly = options.isReadAroundStaffOnly;
   }
 
   /** A write from a project's page, anchored to that project's organization. */
@@ -131,7 +137,7 @@ export class DataPrivacyRuleWriteService {
     await this.financing.assertWritableUnasked(levelChangeOf({ ...input, organizationId }));
   }
 
-  private write({
+  private async write({
     input,
     organizationId,
     mayNameNewKeys,
@@ -141,6 +147,7 @@ export class DataPrivacyRuleWriteService {
     mayNameNewKeys: boolean;
   }): Promise<DataPrivacyPolicy> {
     const target = { organizationId, scope: input.scope, personalOnly: input.personalOnly };
+    await this.assertReadAroundKept({ target, config: input.config });
     return this.financing.writeRule({
       target,
       piiAfter: () => input.config.pii,
@@ -148,6 +155,31 @@ export class DataPrivacyRuleWriteService {
       acceptPaidPii: input.acceptPaidPii,
       write: () => this.rules.setForScope({ ...target, config: input.config, mayNameNewKeys }),
     });
+  }
+
+  /** A rule may keep the patterns it holds or lose them; new or other ones are staff's to set. */
+  private async assertReadAroundKept({
+    target,
+    config,
+  }: {
+    target: { organizationId: string; scope: DataPrivacyScope; personalOnly: boolean };
+    config: DataPrivacyConfig;
+  }): Promise<void> {
+    const readAround = config.pii?.readAround;
+    if (!this.isReadAroundStaffOnly || !readAround) return;
+    const { organizationId, scope, personalOnly } = target;
+    const rules = await this.rules.listOrganizationRules({ organizationId });
+    const stored = rules.find(
+      (rule) =>
+        rule.scopeType === scope.scopeType &&
+        rule.scopeId === scope.scopeId &&
+        rule.personalOnly === personalOnly,
+    )?.config.pii?.readAround;
+    const isChanged = changesPiiSettings({
+      before: { level: "strict", readAround: stored },
+      after: { level: "strict", readAround },
+    });
+    if (isChanged) throw new ReadAroundStaffOnlyError();
   }
 
   private remove({

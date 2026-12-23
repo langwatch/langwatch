@@ -368,6 +368,19 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
     Then they are set, kept and removed, and the organization stays free
 
   @unit
+  Scenario: Only staff add or change the patterns on Cloud
+    Given an organization on Cloud
+    When an admin or an API key saves a rule with patterns its stored rule does not hold
+    Then the save is refused with "data_privacy_read_around_staff_only" and nothing changes
+    And a save that keeps the stored patterns, or takes them off, is taken
+
+  @unit
+  Scenario: A self-hosted admin sets the patterns through the API
+    Given a self-hosted deployment, which has no LangWatch staff
+    When an admin saves a Strict rule with patterns
+    Then they are saved
+
+  @unit
   Scenario: An admin's save that changes the patterns asks for the price first
     Given an organization LangWatch pays the model for, with patterns on its rule
     When an admin saves the rule without them

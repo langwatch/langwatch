@@ -87,11 +87,13 @@ async function project({
   mode,
   isFree = true,
   isModelFailing = false,
+  isSaas = true,
   monthCostUsd = 0,
 }: {
   mode?: PiiReadAround["mode"];
   isFree?: boolean;
   isModelFailing?: boolean;
+  isSaas?: boolean;
   /** What LangWatch paid for the organization this month. */
   monthCostUsd?: number;
 } = {}) {
@@ -124,7 +126,7 @@ async function project({
       billing: createApiFixture<BillingApi>({ noticePiiFinancingCapReached: async () => true }),
     },
     settings: {
-      isSaas: true,
+      isSaas,
       langevalsEndpoint: "http://langevals:5562",
       piiRedactionModelEndpoint: "http://pii-redaction-model:8080",
     },
@@ -387,5 +389,57 @@ describe("given an organization LangWatch pays the model for", () => {
     await expect(save(acme, { pii: stored, secrets })).resolves.toMatchObject({
       config: { pii: stored, secrets },
     });
+  });
+});
+
+describe("given an organization that pays for its own PII redaction", () => {
+  const readAround: PiiReadAround = { mode: "redact", patterns: PATTERNS };
+  const other: PiiReadAround = { mode: "redact", patterns: [{ named: "sign_off" }] };
+
+  /** @scenario "Only staff add or change the patterns on Cloud" */
+  it.each(["redact", "count"] as const)(
+    "refuses patterns an admin adds in %s mode",
+    async (mode) => {
+      const acme = await project({ isFree: false });
+      const added = save(acme, { pii: { level: "strict", readAround: { ...readAround, mode } } });
+
+      await expect(added).rejects.toMatchObject({ code: "data_privacy_read_around_staff_only" });
+      expect(await acme.storedPii()).toEqual({ level: "strict" });
+    },
+  );
+
+  /** @scenario "Only staff add or change the patterns on Cloud" */
+  it("refuses other patterns, keeps the stored ones and lets an admin take them off", async () => {
+    const acme = await project({ mode: "redact", isFree: false });
+
+    await expect(save(acme, { pii: { level: "strict", readAround: other } })).rejects.toMatchObject(
+      { code: "data_privacy_read_around_staff_only" },
+    );
+    await save(acme, { pii: { level: "strict", skipCategories: ["system"], readAround } });
+    expect(await acme.storedPii()).toMatchObject({ skipCategories: ["system"], readAround });
+    await save(acme, { pii: { level: "strict" } });
+    expect(await acme.storedPii()).toEqual({ level: "strict" });
+  });
+
+  /** @scenario "Only staff add or change the patterns on Cloud" */
+  it("refuses the stored patterns on another scope", async () => {
+    const acme = await project({ mode: "redact", isFree: false });
+    const copied = acme.app.setOrganizationScopeRule({
+      organizationId,
+      scope: { scopeType: "PROJECT", scopeId: projectId },
+      personalOnly: false,
+      config: { pii: { level: "strict", readAround } },
+      userId: "user-admin",
+    });
+
+    await expect(copied).rejects.toMatchObject({ code: "data_privacy_read_around_staff_only" });
+  });
+
+  /** @scenario "A self-hosted admin sets the patterns through the API" */
+  it("takes an admin's patterns on a self-hosted deployment", async () => {
+    const own = await project({ isSaas: false });
+    await save(own, { pii: { level: "strict", readAround } });
+
+    expect(await own.storedPii()).toEqual({ level: "strict", readAround });
   });
 });

@@ -57,6 +57,20 @@ export class ApiKeyAddForbiddenError extends HandledError {
   }
 }
 
+/** On Cloud, a rule save adds or changes `pii.readAround`, which only staff set (ADR-275). */
+export class ReadAroundStaffOnlyError extends HandledError {
+  declare readonly code: "data_privacy_read_around_staff_only";
+
+  constructor() {
+    super(
+      "data_privacy_read_around_staff_only",
+      "LangWatch sets the patterns deep detection reads around; a rule may keep them or drop them.",
+      { httpStatus: 403 },
+    );
+    this.name = "ReadAroundStaffOnlyError";
+  }
+}
+
 /**
  * The rule the caller sent is not a configuration this feature can store.
  * `meta.reason` names the offending pattern, which is the only part the reader
