@@ -72,7 +72,7 @@ organization.
   tells operators; `pii-acceptance-charge.service.ts` is the one place that decides it.
 
 - **Checks need a payer.** A financed organization's PII evaluators and guardrails are skipped with
-  a reason, which a guardrail lets through, and `/v1/pii` answers 402 `pii_checks_not_paid`, until an
+  a reason, so a guardrail lets the text through unchecked, and `/v1/pii` answers 402 `pii_checks_not_paid`, until an
   admin accepts the price. `release_pii_checks_need_payer` (off by default) asks every other Cloud
   organization for an accepted price that can be charged; `release_pii_checks_unpaid` exempts one
   organization from both rules. Self-hosted never asks (`specs/pii-checks-need-a-payer.feature`).

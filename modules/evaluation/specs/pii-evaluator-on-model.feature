@@ -59,7 +59,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
     Scenario: A guardrail check with no payer is a skip, counted as a guardrail
       Given an organization whose traces LangWatch pays for and nothing else
       When its PII guardrail checks a request
-      Then the guardrail gets a skipped result, which allows the traffic
+      Then the guardrail gets a skipped result, which lets the text through unchecked
       And staff see it counted as a guardrail
 
     @unit
@@ -276,11 +276,13 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When the gateway runs a PII guardrail check
       Then the check's result has the error status, so the guardrail's on-error policy decides
 
-  Rule: A PII guardrail on the evaluate API never passes a text it could not check
+  Rule: A PII guardrail on the evaluate API does not pass a text its check failed on
 
     The evaluate API's guardrail mode answers `passed: true` for most evaluators that error, so a
     judge outage does not block the caller's traffic. A PII check that did not run has not read the
     text, so letting it through would leak exactly what the guardrail is there to stop.
+    A check with no payer is the exception, by design: it is skipped and the text goes through
+    unchecked, so a missing payer does not stop the traffic.
 
     @integration
     Scenario: A PII guardrail on a deployment without the model does not pass

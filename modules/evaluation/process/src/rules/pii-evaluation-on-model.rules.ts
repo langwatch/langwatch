@@ -93,7 +93,7 @@ export function piiEvaluationErrorOf(reason: PiiEvaluationFailure): SingleEvalua
   };
 }
 
-/** A check with no payer: skipped with the reason, so a guardrail lets the traffic through. */
+/** A check with no payer: skipped with the reason, so a guardrail lets the text through unchecked. */
 export function piiEvaluationSkippedOf(reason: PiiCheckRefusal): SingleEvaluationResult {
   return { status: "skipped", details: PII_CHECK_REFUSAL_TEXTS[reason] };
 }

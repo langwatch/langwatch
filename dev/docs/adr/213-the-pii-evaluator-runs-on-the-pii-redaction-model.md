@@ -30,7 +30,8 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    `getPiiEvaluationAccess` tells the evaluator picker the same routing without a call.
 2. **Routing is by the payer, then the plan.** On Cloud, LangWatch pays for the traces of an
    organization on `release_pii_redaction_model_free` (ADR-201) and for nothing else: its checks answer
-   `not_paid`, which evaluation turns into a skipped result, so a guardrail lets the traffic through.
+   `not_paid`, which evaluation turns into a skipped result, so a guardrail lets the text through
+   unchecked.
    With `release_pii_checks_need_payer` on, any other organization needs an accepted price that can be
    charged; `release_pii_checks_unpaid` exempts one. Otherwise an organization whose active plan is not
    free is routed and priced. Self-hosted, the Enterprise licence routes it unpriced, as for Strict
@@ -44,7 +45,8 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    answers `passed: true` for an evaluator that errors; for PII detection it answers
    `passed: false` (v4), as does a plan refusal there. A PII monitor the project disabled still
    answers `skipped` with `passed: true`: that is the project's choice, not a failure. A check with no payer is `skipped` too, so it
-   passes there (v5). A self-hosted install with no model or no licence used to pass every PII guardrail.
+   passes there and the text goes through unchecked (v5). That is a design choice: LangWatch not
+   paying for the check should not stop the organization's own traffic. A self-hosted install with no model or no licence used to pass every PII guardrail.
 4. **Long texts are split, up to 1,000,000 characters.** A longer one is refused with
    `PiiTextTooLongError` (`pii_text_too_long`, 413), unless it is only whitespace, which passes
    with no call at any length. Trace processing refuses nothing: it redacts a
