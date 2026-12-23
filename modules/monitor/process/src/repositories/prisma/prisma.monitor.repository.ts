@@ -285,6 +285,14 @@ export class PrismaMonitorRepository
     return row ? mapMonitorWithEvaluator(row) : undefined;
   }
 
+  async findByExperiment(input: { projectId: string; experimentId: string }): Promise<Monitor[]> {
+    const row = await this.prisma.monitor.findUnique({
+      where: { projectId: input.projectId, experimentId: input.experimentId },
+    });
+
+    return row ? [mapMonitor(row)] : [];
+  }
+
   async findBySlug(input: { projectId: string; slug: string }): Promise<MonitorWithEvaluator[]> {
     const row = await this.prisma.monitor.findUnique({
       where: { projectId_slug: { projectId: input.projectId, slug: input.slug } },

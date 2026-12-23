@@ -195,6 +195,12 @@ export class MemoryMonitorRepository implements MonitorRepository {
     return row ? this.#withEvaluator(row) : undefined;
   }
 
+  async findByExperiment(input: { projectId: string; experimentId: string }): Promise<Monitor[]> {
+    return this.#rows
+      .filter((row) => row.projectId === input.projectId && row.experimentId === input.experimentId)
+      .map((row) => this.#asMonitor(row));
+  }
+
   async findBySlug(input: { projectId: string; slug: string }): Promise<MonitorWithEvaluator[]> {
     return this.#rows
       .filter((row) => row.projectId === input.projectId && row.slug === input.slug)

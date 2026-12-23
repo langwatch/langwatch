@@ -76,7 +76,3 @@ export function isRetriedLater(error: HandledError): boolean {
   if (!error.retryable) return false;
   return error.code === "evaluator_execution_error" || error.code === "authz_grant_not_confirmed";
 }
-
-export function isCustomerFixable(error: unknown): error is HandledError {
-  return HandledError.isHandled(error) && error.fault === "customer" && !error.retryable;
-}

@@ -695,6 +695,14 @@ function contractCases(backend: Backend): void {
       const first = await backend
         .repository()
         .upsertForExperiment({ ...published, id: id("monitor") });
+      await expect(
+        backend.repository().findByExperiment({ projectId: backend.projectId(), experimentId }),
+      ).resolves.toMatchObject([{ id: first.id }]);
+      await expect(
+        backend
+          .repository()
+          .findByExperiment({ projectId: backend.otherProjectId(), experimentId }),
+      ).resolves.toEqual([]);
       const second = await backend.repository().upsertForExperiment({
         ...published,
         id: id("monitor"),

@@ -182,8 +182,7 @@ export class OnlineEvaluationResultsService {
       window: { ...window, timeZone },
       evaluations: evaluations.map((summary) => ({
         ...summary,
-        topSkipReason: reasons.get(summary.monitorId)?.message ?? null,
-        topSkipCode: reasons.get(summary.monitorId)?.skipCode ?? null,
+        ...topSkipFieldsOf(reasons.get(summary.monitorId)),
         ...lateTracesFieldOf(lateTraces.get(summary.monitorId)),
       })),
     };
@@ -448,15 +447,16 @@ function lateTracesFieldOf(lateTraces: number | undefined): { lateTraces?: numbe
   return lateTraces === undefined ? {} : { lateTraces };
 }
 
+/** Why an evaluation skipped everything: the stored text with its code, each null when absent. */
+function topSkipFieldsOf(reason?: FailureReason) {
+  return { topSkipReason: reason?.message ?? null, topSkipCode: reason?.skipCode ?? null };
+}
+
 /** A skip reason is stored text that can quote a trace, as a failure reason can. */
 function withoutSkipReasons(summaries: OnlineEvaluationSummaries): OnlineEvaluationSummaries {
   return {
     ...summaries,
-    evaluations: summaries.evaluations.map((summary) => ({
-      ...summary,
-      topSkipReason: null,
-      topSkipCode: null,
-    })),
+    evaluations: summaries.evaluations.map((summary) => ({ ...summary, ...topSkipFieldsOf() })),
   };
 }
 
