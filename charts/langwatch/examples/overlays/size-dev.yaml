@@ -70,9 +70,14 @@ redis:
   master:
     persistence:
       size: 1Gi
+    # Redis holds every queued job, so its ceiling (half the limit) is the
+    # backlog the workers can fall behind by before sends are refused. A
+    # measured evaluation backlog takes ~36KiB per trace with 150 online
+    # evaluation monitors (~240B per queued evaluation): 512MiB holds ~14k
+    # traces behind at that load, ~100k with 20 monitors.
     resources:
-      requests: { cpu: 50m, memory: 64Mi }
-      limits: { cpu: 250m, memory: 256Mi }
+      requests: { cpu: 50m, memory: 256Mi }
+      limits: { cpu: 250m, memory: 1Gi }
 
 prometheus:
   chartManaged: true

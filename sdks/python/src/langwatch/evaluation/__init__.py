@@ -159,7 +159,9 @@ def evaluate(
         data: Data to pass to the evaluator (input, output, contexts, etc.)
         name: Human-readable name for this evaluation
         settings: Evaluator-specific settings
-        as_guardrail: Whether to run as a guardrail (affects error handling)
+        as_guardrail: Whether to run as a guardrail. A guardrail that could not run answers
+            status="error" with passed=True, except "presidio/pii_detection", which answers
+            passed=False.
 
     Returns:
         EvaluationResultModel with status, passed, score, details, label, and cost
@@ -194,7 +196,7 @@ def evaluate(
                 as_guardrail=as_guardrail,
             )
         except Exception as e:
-            return _handle_exception(e, span, as_guardrail)
+            return _handle_exception(e, span, as_guardrail, slug)
         @_retry_evaluator_call
         def _post() -> httpx.Response:
             with create_client(timeout=900) as client:
@@ -205,7 +207,7 @@ def evaluate(
         try:
             response = _post()
         except Exception as e:
-            return _handle_exception(e, span, as_guardrail)
+            return _handle_exception(e, span, as_guardrail, slug)
 
         return _handle_response(response.json(), span, as_guardrail)
 
@@ -229,7 +231,9 @@ async def async_evaluate(
         data: Data to pass to the evaluator (input, output, contexts, etc.)
         name: Human-readable name for this evaluation
         settings: Evaluator-specific settings
-        as_guardrail: Whether to run as a guardrail (affects error handling)
+        as_guardrail: Whether to run as a guardrail. A guardrail that could not run answers
+            status="error" with passed=True, except "presidio/pii_detection", which answers
+            passed=False.
 
     Returns:
         EvaluationResultModel with status, passed, score, details, label, and cost
@@ -262,7 +266,7 @@ async def async_evaluate(
                 as_guardrail=as_guardrail,
             )
         except Exception as e:
-            return _handle_exception(e, span, as_guardrail)
+            return _handle_exception(e, span, as_guardrail, slug)
         @_retry_evaluator_call
         async def _post() -> httpx.Response:
             async with create_async_client(timeout=900) as client:
@@ -275,7 +279,7 @@ async def async_evaluate(
         try:
             response = await _post()
         except Exception as e:
-            return _handle_exception(e, span, as_guardrail)
+            return _handle_exception(e, span, as_guardrail, slug)
 
         return _handle_response(response.json(), span, as_guardrail)
 
@@ -426,8 +430,16 @@ def _handle_response(
     return result
 
 
+# Guardrails whose failed call answers passed=False, so unchecked text is not let through.
+# The evaluate API applies the same rule: evaluation-guardrail.rules.ts (ADR-213, v4).
+_FAIL_CLOSED_GUARDRAILS = frozenset({"presidio/pii_detection"})
+
+
 def _handle_exception(
-    e: Exception, span: Optional["LangWatchSpan"] = None, as_guardrail: bool = False
+    e: Exception,
+    span: Optional["LangWatchSpan"] = None,
+    as_guardrail: bool = False,
+    slug: Optional[str] = None,
 ) -> EvaluationResultModel:
     """Handle exceptions during evaluation."""
     response: Dict[str, Any] = {
@@ -435,7 +447,7 @@ def _handle_exception(
         "details": repr(e),
     }
     if as_guardrail:
-        response["passed"] = True
+        response["passed"] = slug not in _FAIL_CLOSED_GUARDRAILS
     return _handle_response(
         response,
         span,

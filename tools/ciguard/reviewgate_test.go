@@ -40,6 +40,7 @@ jobs:
       checks: write
       contents: read
       pull-requests: read
+      statuses: write
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
@@ -48,7 +49,7 @@ jobs:
         run: |
           set -euo pipefail
           jq -rs --arg sha "$HEAD_SHA" '.' && echo "$BOT"
-          gh api -X POST check-runs -f head_sha="$HEAD_SHA"
+          gh api -X POST "repos/$REPO/statuses/$HEAD_SHA" -f context=review
 `
 
 func reviewGateProblems(t *testing.T, files map[string]string) []string {
@@ -160,7 +161,7 @@ func TestReviewGateReportsAMissingOrUnchainedWorkflow(t *testing.T) {
 	otherBot := replaced(t, goodReviewCheck, "BOT: laze-agents[bot]", "BOT: someone-else[bot]")
 	onlyProblem(t, map[string]string{ReviewCheckFile: otherBot}, "BOT to laze-agents[bot]")
 
-	for _, pin := range []string{"set -euo pipefail", `--arg sha "$HEAD_SHA"`, `-f head_sha="$HEAD_SHA"`, `echo "$BOT"`} {
+	for _, pin := range []string{"set -euo pipefail", `--arg sha "$HEAD_SHA"`, `"repos/$REPO/statuses/$HEAD_SHA"`, `-f context=review`, `echo "$BOT"`} {
 		unpinnedScript := replaced(t, goodReviewCheck, pin, "true")
 		onlyProblem(t, map[string]string{ReviewCheckFile: unpinnedScript}, "whose script has")
 	}
@@ -190,7 +191,7 @@ func TestReviewGateReportsAnUnsafeWorkflow(t *testing.T) {
 	}
 
 	write := replaced(t, goodReviewCheck, "pull-requests: read", "pull-requests: write")
-	onlyProblem(t, map[string]string{ReviewCheckFile: write}, "permissions must be exactly checks: write, contents: read, pull-requests: read")
+	onlyProblem(t, map[string]string{ReviewCheckFile: write}, "permissions must be exactly checks: write, contents: read, pull-requests: read, statuses: write")
 
 	inline := replaced(t, goodReviewCheck, "set -euo pipefail\n", "set -euo pipefail\n          echo \"${{ github.event.workflow_run.head_branch }}\"\n")
 	onlyProblem(t, map[string]string{ReviewCheckFile: inline}, "puts an expression in a run script")
@@ -215,8 +216,10 @@ type fakePR struct {
 type verdictCase struct {
 	PRs         []fakePR
 	Permissions map[string]string // repository role by login
-	Checks      []string          // earlier review check runs on the head, oldest first: success, failure, stale or pending
+	Statuses    []string          // earlier review statuses on the head, oldest first: success, failure or pending
+	Checks      []string          // review check runs from before the status, oldest first: success, failure, stale or pending
 	FailOn      string            // an endpoint part on which gh fails
+	FailPost    string            // an endpoint part on which only a gh POST fails
 }
 
 const (
@@ -225,7 +228,7 @@ const (
 )
 
 // fakeGH answers gh api from files named after the endpoint, applies --jq as
-// gh does, records each POST in $FAKE/posted and fails on $FAIL_ON.
+// gh does, records each POST in $FAKE/posted and fails on $FAIL_ON or $FAIL_POST.
 const fakeGH = `#!/usr/bin/env bash
 set -euo pipefail
 shift
@@ -241,7 +244,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 if [ -n "${FAIL_ON:-}" ] && [[ "$endpoint" == *"$FAIL_ON"* ]]; then echo "gh: Server Error (HTTP 502)" >&2; exit 1; fi
-if [ "$method" = POST ]; then printf '%s\n' "$endpoint" "${fields[@]}" >>"$FAKE/posted"; echo '{}'; exit 0; fi
+if [ "$method" = POST ] && [ -n "${FAIL_POST:-}" ] && [[ "$endpoint" == *"$FAIL_POST"* ]]; then echo "gh: Server Error (HTTP 502)" >&2; exit 1; fi
+if [ "$method" = POST ]; then printf '%s\n' "POST $endpoint" "${fields[@]}" >>"$FAKE/posted"; echo '{}'; exit 0; fi
 file="$FAKE/$(printf '%s' "$endpoint" | tr '/?&=' '____').json"
 [ -f "$file" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
 if [ -n "$jq_expr" ]; then jq -r "$jq_expr" "$file"; else cat "$file"; fi
@@ -296,13 +300,22 @@ func writeFixtures(t *testing.T, dir string, c verdictCase) {
 		}
 		runs = append(runs, run)
 	}
-	// Oldest first: GitHub promises no order, so the script must sort by id.
+	statuses := []any{
+		map[string]any{"id": 200, "state": "success", "context": "review", "creator": map[string]any{"login": "someone-else"}},
+		map[string]any{"id": 201, "state": "success", "context": "build", "creator": map[string]any{"login": "github-actions[bot]"}},
+	}
+	for i, state := range c.Statuses {
+		statuses = append(statuses, map[string]any{"id": 100 - len(c.Statuses) + i, "state": state, "context": "review", "creator": map[string]any{"login": "github-actions[bot]"}})
+	}
+	// Oldest first in both lists: the script must not rely on GitHub's order, so it sorts by id.
+	first, second = twoPages(statuses)
+	writeJSON(t, dir, "repos/acme/app/commits/"+headSHA+"/statuses?per_page=100", first, second)
 	writeJSON(t, dir, "repos/acme/app/commits/"+headSHA+"/check-runs?check_name=review&filter=all&per_page=100", map[string]any{"check_runs": runs})
 }
 
 // runVerdict runs review-check.yml's script from this repository for c and
-// returns the fields of the check run it posted (nil for none) and its error.
-func runVerdict(t *testing.T, c verdictCase) (map[string]string, string, error) {
+// returns the posts it made (nil for none), its output and its error.
+func runVerdict(t *testing.T, c verdictCase) ([]post, string, error) {
 	t.Helper()
 	for _, tool := range []string{"bash", "jq"} {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -323,45 +336,69 @@ func runVerdict(t *testing.T, c verdictCase) (map[string]string, string, error) 
 
 	cmd := exec.Command("bash", "--noprofile", "--norc", "-c", step.Run) //nolint:gosec // the repository's own workflow script, run against a fake gh
 	cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "FAKE="+dir,
-		"FAIL_ON="+c.FailOn, "REPO=acme/app", "HEAD_SHA="+headSHA, "BOT="+step.Env["BOT"])
+		"FAIL_ON="+c.FailOn, "FAIL_POST="+c.FailPost, "REPO=acme/app", "HEAD_SHA="+headSHA, "BOT="+step.Env["BOT"])
 	out, runErr := cmd.CombinedOutput()
-	return postedFields(t, filepath.Join(dir, "posted")), string(out), runErr
+	return readPosts(t, filepath.Join(dir, "posted")), string(out), runErr
 }
 
-func postedFields(t *testing.T, path string) map[string]string {
+// post is one call that writes to GitHub.
+type post struct {
+	Endpoint string
+	Fields   map[string]string
+}
+
+func readPosts(t *testing.T, path string) []post {
 	t.Helper()
 	raw, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return nil
 	}
 	require.NoError(t, err)
-	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
-	require.Equal(t, "repos/acme/app/check-runs", lines[0])
-	fields := map[string]string{}
-	for _, line := range lines[1:] {
+	var posts []post
+	for line := range strings.SplitSeq(strings.TrimSpace(string(raw)), "\n") {
+		if endpoint, ok := strings.CutPrefix(line, "POST "); ok {
+			posts = append(posts, post{Endpoint: endpoint, Fields: map[string]string{}})
+			continue
+		}
+		require.NotEmpty(t, posts)
 		key, value, _ := strings.Cut(line, "=")
-		fields[key] = value
+		posts[len(posts)-1].Fields[key] = value
 	}
-	return fields
+	return posts
 }
 
-// conclusion is the check the script posted for c: success, failure,
-// pending (queued) or "" for none. The run itself must succeed.
+// conclusion is the review status the script posted for c: success, failure,
+// pending or "" for none. A head with earlier check runs also gets one more
+// check run with the same verdict; any other head gets only the status.
 func conclusion(t *testing.T, c verdictCase) string {
 	t.Helper()
-	fields, out, err := runVerdict(t, c)
+	posts, out, err := runVerdict(t, c)
 	require.NoError(t, err, out)
-	if fields == nil {
+	if posts == nil {
 		return ""
 	}
-	assert.Equal(t, "review", fields["name"], out)
-	assert.Equal(t, headSHA, fields["head_sha"], out)
-	if fields["status"] == "queued" {
-		assert.NotContains(t, fields, "conclusion", out)
-		return "pending"
+	status := posts[0]
+	assert.Equal(t, "repos/acme/app/statuses/"+headSHA, status.Endpoint, out)
+	assert.Equal(t, "review", status.Fields["context"], out)
+	assert.NotEmpty(t, status.Fields["description"], out)
+	assert.LessOrEqual(t, len(status.Fields["description"]), 140, "GitHub refuses a longer description")
+	if len(c.Checks) == 0 {
+		assert.Len(t, posts, 1, "a head with no earlier check run gets only the status")
+		return status.Fields["state"]
 	}
-	assert.Equal(t, "completed", fields["status"], out)
-	return fields["conclusion"]
+	require.Len(t, posts, 2, out)
+	check := posts[1]
+	assert.Equal(t, "repos/acme/app/check-runs", check.Endpoint, out)
+	assert.Equal(t, "review", check.Fields["name"], out)
+	assert.Equal(t, headSHA, check.Fields["head_sha"], out)
+	if status.Fields["state"] == "pending" {
+		assert.Equal(t, "queued", check.Fields["status"], out)
+		assert.NotContains(t, check.Fields, "conclusion", out)
+	} else {
+		assert.Equal(t, "completed", check.Fields["status"], out)
+		assert.Equal(t, status.Fields["state"], check.Fields["conclusion"], out)
+	}
+	return status.Fields["state"]
 }
 
 func botReview(state, commit string) fakeReview {
@@ -397,12 +434,12 @@ func TestReviewCheckStaysPendingWithoutAVerdictOnTheHead(t *testing.T) {
 		"changes requested on an older one": {botReview("CHANGES_REQUESTED", olderSHA), personReview("maintainer", "COMMENTED", headSHA)},
 	}
 	for name, reviews := range cases {
-		for _, checks := range [][]string{nil, {"pending"}} {
+		for _, earlier := range [][]string{nil, {"pending"}} {
 			c := onePR("contributor", reviews...)
-			c.Checks = checks
-			fields, out, err := runVerdict(t, c)
+			c.Statuses = earlier
+			posts, out, err := runVerdict(t, c)
 			require.NoError(t, err, out)
-			assert.Nil(t, fields, name)
+			assert.Nil(t, posts, name)
 			assert.Contains(t, out, "the check stays pending", name)
 		}
 	}
@@ -412,27 +449,45 @@ func TestReviewCheckStaysPendingWithoutAVerdictOnTheHead(t *testing.T) {
 func TestReviewCheckResetsADismissedVerdict(t *testing.T) {
 	dismissed := onePR("contributor", botReview("DISMISSED", headSHA))
 	for _, earlier := range [][]string{{"success"}, {"failure"}, {"success", "failure"}, {"failure", "success"}} {
-		dismissed.Checks = earlier
+		dismissed.Statuses = earlier
 		assert.Equal(t, "pending", conclusion(t, dismissed), "a pass or a fail must not outlive its verdict: %v", earlier)
 	}
-	dismissed.Checks = []string{"success", "pending"}
-	assert.Empty(t, conclusion(t, dismissed), "a check already pending stays as it is")
-	dismissed.Checks = []string{"success", "pending", "stale"}
-	fields, out, err := runVerdict(t, dismissed)
-	require.NoError(t, err, out)
-	assert.Nil(t, fields, "a pending check that went stale still blocks, so nothing is posted")
-	assert.Contains(t, out, "went stale")
-	dismissed.Checks = nil
-	assert.Empty(t, conclusion(t, dismissed), "with no earlier check there is nothing to reset")
+	dismissed.Statuses = []string{"success", "pending"}
+	assert.Empty(t, conclusion(t, dismissed), "a status already pending stays as it is")
+	dismissed.Statuses = nil
+	assert.Empty(t, conclusion(t, dismissed), "with no earlier verdict there is nothing to reset, whoever else posted a status")
 
 	laterDismissed := onePR("contributor", botReview("APPROVED", headSHA), botReview("DISMISSED", headSHA))
-	laterDismissed.Checks = []string{"failure"}
+	laterDismissed.Statuses = []string{"failure"}
 	assert.Equal(t, "success", conclusion(t, laterDismissed), "a dismissed later request for changes leaves the approval standing")
 
 	// The bot approves, then dismisses its own earlier request for changes.
 	cleanup := onePR("contributor", botReview("DISMISSED", olderSHA), botReview("DISMISSED", headSHA), botReview("APPROVED", headSHA))
-	cleanup.Checks = []string{"failure", "success"}
+	cleanup.Statuses = []string{"failure", "success"}
 	assert.Equal(t, "success", conclusion(t, cleanup), "dismissing older requests for changes after an approval keeps the head green")
+}
+
+// @scenario "A head that already has a review check run gets the same verdict on both"
+func TestReviewCheckKeepsAnEarlierCheckRunInStep(t *testing.T) {
+	approved := onePR("contributor", botReview("APPROVED", headSHA))
+	asked := onePR("contributor", botReview("CHANGES_REQUESTED", headSHA))
+	for _, checks := range [][]string{{"success"}, {"failure"}, {"pending"}, {"stale"}} {
+		approved.Checks, asked.Checks = checks, checks
+		assert.Equal(t, "success", conclusion(t, approved), "an earlier check run does not hold back an approval: %v", checks)
+		assert.Equal(t, "failure", conclusion(t, asked), "nor does it outlive a request for changes: %v", checks)
+	}
+
+	dismissed := onePR("contributor", botReview("DISMISSED", headSHA))
+	for _, checks := range [][]string{{"success"}, {"failure"}, {"failure", "success"}} {
+		dismissed.Checks = checks
+		assert.Equal(t, "pending", conclusion(t, dismissed), "a dismissed verdict resets a head that has only a check run: %v", checks)
+	}
+	for _, checks := range [][]string{{"success", "pending"}, {"success", "pending", "stale"}} {
+		dismissed.Checks = checks
+		assert.Empty(t, conclusion(t, dismissed), "a check run that is pending or stale already blocks: %v", checks)
+	}
+	dismissed.Checks, dismissed.Statuses = []string{"success"}, []string{"success", "pending"}
+	assert.Empty(t, conclusion(t, dismissed), "the newest status decides over an older check run")
 }
 
 // @scenario "Pull requests with the head and no verdict of their own do not hold it back"
@@ -446,7 +501,7 @@ func TestReviewCheckJudgesEveryPullRequestWithTheHead(t *testing.T) {
 		"a second pull request with no verdict, and one that moved on, do not revoke the pass")
 	assert.Equal(t, "success", conclusion(t, verdictCase{PRs: []fakePR{approved, {Number: 8, Author: "stacker", Reviews: approved.Reviews}}}))
 	assert.Equal(t, "failure", conclusion(t, verdictCase{PRs: []fakePR{approved, asked}}), "a request for changes on any of them fails the head")
-	gone := verdictCase{PRs: []fakePR{unreviewed}, Checks: []string{"success"}}
+	gone := verdictCase{PRs: []fakePR{unreviewed}, Statuses: []string{"success"}}
 	assert.Equal(t, "pending", conclusion(t, gone), "with no verdict left on any of them the pass is reset")
 }
 
@@ -460,7 +515,7 @@ func TestReviewCheckNeedsTheBotsPullRequestToHaveItsOwnWriter(t *testing.T) {
 
 	assert.Empty(t, conclusion(t, verdictCase{PRs: []fakePR{contributor, botOwn}, Permissions: permissions}),
 		"the bot's approval of a contributor's pull request does not pass the bot's own pull request on that head")
-	reset := verdictCase{PRs: []fakePR{contributor, botOwn}, Permissions: permissions, Checks: []string{"success"}}
+	reset := verdictCase{PRs: []fakePR{contributor, botOwn}, Permissions: permissions, Statuses: []string{"success"}}
 	assert.Equal(t, "pending", conclusion(t, reset), "an earlier pass without the bot's pull request's own writer is reset")
 	assert.Equal(t, "success", conclusion(t, verdictCase{PRs: []fakePR{contributor, botWriter}, Permissions: permissions}),
 		"each pull request passes under its own rule")
@@ -470,9 +525,9 @@ func TestReviewCheckNeedsTheBotsPullRequestToHaveItsOwnWriter(t *testing.T) {
 
 // @scenario "A review of a commit that is no longer the head posts nothing"
 func TestReviewCheckIgnoresAnOldHead(t *testing.T) {
-	fields, out, err := runVerdict(t, verdictCase{PRs: []fakePR{{Number: 7, Author: "contributor", Head: olderSHA, Reviews: []fakeReview{botReview("APPROVED", headSHA)}}}})
+	posts, out, err := runVerdict(t, verdictCase{PRs: []fakePR{{Number: 7, Author: "contributor", Head: olderSHA, Reviews: []fakeReview{botReview("APPROVED", headSHA)}}}})
 	require.NoError(t, err, out)
-	assert.Nil(t, fields)
+	assert.Nil(t, posts)
 	assert.Contains(t, out, "no open pull request has head "+headSHA)
 }
 
@@ -481,20 +536,30 @@ func TestReviewCheckFailsOnAGitHubError(t *testing.T) {
 	c := onePR(ReviewBot, personReview("writer", "APPROVED", headSHA))
 	c.Permissions = map[string]string{"writer": "write"}
 	require.Equal(t, "success", conclusion(t, c))
-	for _, endpoint := range []string{"pulls?state=open", "/reviews", "/permission", "check-runs"} {
+	for _, endpoint := range []string{"pulls?state=open", "/reviews", "/permission", "check-runs?", "/statuses/"} {
 		failing := c
 		failing.FailOn = endpoint
-		fields, out, err := runVerdict(t, failing)
+		posts, out, err := runVerdict(t, failing)
 		require.Error(t, err, "%s: %s", endpoint, out)
-		assert.Nil(t, fields, endpoint)
+		assert.Nil(t, posts, endpoint)
 	}
 
 	revoke := onePR("contributor", botReview("DISMISSED", headSHA))
-	revoke.Checks = []string{"success"}
-	revoke.FailOn = "commits/"
-	fields, out, err := runVerdict(t, revoke)
-	require.Error(t, err, "a failed read of the earlier checks fails the run: %s", out)
-	assert.Nil(t, fields)
+	revoke.Statuses = []string{"success"}
+	for _, endpoint := range []string{"check-runs?", "/statuses?"} {
+		revoke.FailOn = endpoint
+		posts, out, err := runVerdict(t, revoke)
+		require.Error(t, err, "a failed read of the earlier verdict fails the run: %s", out)
+		assert.Nil(t, posts, endpoint)
+	}
+
+	// The status goes first, so a check run that fails to post never leaves an old pass standing alone.
+	partial := onePR("contributor", botReview("CHANGES_REQUESTED", headSHA))
+	partial.Checks, partial.FailPost = []string{"success"}, "/check-runs"
+	posts, out, err := runVerdict(t, partial)
+	require.Error(t, err, out)
+	require.Len(t, posts, 1, out)
+	assert.Equal(t, "failure", posts[0].Fields["state"])
 }
 
 // @scenario "On a pull request the Laze bot opened, the review check passes only on a writer's approval of the head commit"
@@ -521,7 +586,7 @@ func TestReviewCheckPassesOnAWritersApprovalOfTheBotsPullRequest(t *testing.T) {
 	// A dismissed writer approval with only a stranger left replaces the earlier pass with pending.
 	dismissedWriter := onePR(ReviewBot, personReview("writer", "DISMISSED", headSHA), personReview("stranger", "APPROVED", headSHA))
 	dismissedWriter.Permissions = permissions
-	dismissedWriter.Checks = []string{"success"}
+	dismissedWriter.Statuses = []string{"success"}
 	assert.Equal(t, "pending", conclusion(t, dismissedWriter), "a 404 is no access, so the earlier pass is reset")
 	strangerFirst := onePR(ReviewBot, personReview("writer", "APPROVED", headSHA), personReview("stranger", "APPROVED", headSHA))
 	strangerFirst.Permissions = permissions

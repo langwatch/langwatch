@@ -23,7 +23,7 @@ export const evaluatorProcessModule: PublishedProcessModule<
   .provideMiddlewareContext({ projectRequestContext: projectRequestContextOf })
   .withEventing(evaluatorLifecycleEventing)
   .withEventing(evaluatorWorkflowArchiveCascadeEventing)
-  .withMigrations(({ dependencies, repositories }) => [
+  .withMigrations(({ app, dependencies, repositories }) => [
     defineMigrationStep({
       id: "evaluator:backfill-versions",
       kind: "data",
@@ -77,5 +77,21 @@ export const evaluatorProcessModule: PublishedProcessModule<
           onPage: (report) => checkpoint.save({ report }),
         });
       },
+    }),
+    // Cloud holds a project until its editor flag is on; self-hosted moves every project.
+    defineMigrationStep({
+      id: "evaluator:move-to-engines",
+      kind: "tenant",
+      mode: "background",
+      tenants: "organization",
+      title: "Evaluators move to LangWatch engines",
+      description:
+        "Moves LLM judges and PII detection evaluators onto LangWatch's own engines, one new version each, and moves the latest version's labels to it.",
+      requiresOperatorConfirmation: false,
+      runsAutomaticallyOnSelfHosted: true,
+      enrolledAutomatically: false,
+      // An evaluator waiting on a licence, model or release settles its organization (ADR-274).
+      migratedIsSteady: true,
+      migrateTenant: (args) => app.moveOrganizationToEngines(args),
     }),
   ]);
