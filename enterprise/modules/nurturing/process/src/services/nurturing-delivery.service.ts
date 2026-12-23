@@ -20,6 +20,8 @@ import { selfHostedTraits, unixSecondsOf } from "../rules/nurturing-customer-io-
 import {
   DELIVERED_WINDOW_SECONDS,
   deliveredWindowSecondsOf,
+  isConfirmedAfterSend,
+  UNCONFIRMED_WINDOW_SECONDS,
 } from "../rules/nurturing-delivered-window.rules.ts";
 import { pickCustomerIoDebounce } from "../rules/nurturing-delivery-debounce.rules.ts";
 import {
@@ -163,11 +165,14 @@ export class NurturingDeliveryService {
     const deliveredClaim = `nurturing:${key}`;
     const window = deliveredWindowSecondsOf({ signal, nowMs: nowEpochMs() });
     const ttlSeconds = window.kind === "never" ? null : window.seconds;
-    if (!(await this.deps.claims.claim(deliveredClaim, ttlSeconds))) return;
+    const confirms = isConfirmedAfterSend(signal);
+    const heldSeconds = confirms ? UNCONFIRMED_WINDOW_SECONDS : ttlSeconds;
+    if (!(await this.deps.claims.claim(deliveredClaim, heldSeconds))) return;
     this.sendCustomerIoCalls(fireEvaluationCompany(signal));
     if (await this.withinCustomerIoDebounce(signal)) return this.toPostHogSafely(signal);
     const memberBatch = await this.memberBatchOf({ signal, deliveredClaim });
     await this.toCustomerIo(signal, deliveredClaim);
+    if (confirms) await this.deps.claims.confirm(deliveredClaim, ttlSeconds);
     this.toPostHogSafely(signal);
     await this.identifyCodingAgentMembers(signal);
     await this.parts.ownCodingDelivery?.deliver(signal);

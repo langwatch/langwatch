@@ -34,6 +34,12 @@ export class MemoryNurturingClaimRepository implements NurturingClaimRepository 
     return true;
   }
 
+  async confirm(key: string, ttlSeconds: number | null): Promise<void> {
+    const now = nowEpochMs();
+    if ((this.#claimedUntil.get(key) ?? 0) <= now) return;
+    this.#claimedUntil.set(key, ttlSeconds === null ? Infinity : now + ttlSeconds * 1000);
+  }
+
   async release(key: string): Promise<void> {
     this.#claimedUntil.delete(key);
   }

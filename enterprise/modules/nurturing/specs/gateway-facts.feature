@@ -98,6 +98,25 @@ Feature: Customer.io hears when a person's gateway key is created, first used, a
     Then Customer.io receives one more key_budget_threshold
 
   @unit
+  Scenario: A raised limit that is crossed again sends the warning again
+    Given a budget's crossing already sent to the key's holder
+    When the limit is raised and gateway records a crossing of it in the same period
+    Then Customer.io receives one more key_budget_threshold
+
+  @unit
+  Scenario: A budget reset by hand that is crossed again sends the warning again
+    Given a total budget's crossing already sent to the key's holder
+    When the budget is reset by hand and gateway records a crossing again
+    Then Customer.io receives one more key_budget_threshold
+
+  @unit
+  Scenario: A warning claimed but never sent is sent by a debit an hour later
+    Given a process that died after claiming a crossing and before sending it
+    When gateway records the same crossing less than an hour later
+    Then Customer.io receives no call
+    And when gateway records it more than an hour later Customer.io receives key_budget_threshold
+
+  @unit
   Scenario: A budget whose window never rolls sends each crossing once
     Given a total budget's crossing already sent to the key's holder
     When gateway records the same crossing 30 days later

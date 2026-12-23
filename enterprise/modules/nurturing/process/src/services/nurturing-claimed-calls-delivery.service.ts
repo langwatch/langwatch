@@ -5,6 +5,10 @@ import type { CioBatchCall } from "@langwatch/enterprise-nurturing-contract";
 
 import type { NurturingClaimRepository } from "../repositories/nurturing-claim.repository.ts";
 import { type ClaimedSignal, fireClaimedSignal } from "../rules/nurturing-claimed-calls.rules.ts";
+import {
+  isConfirmedAfterSend,
+  UNCONFIRMED_WINDOW_SECONDS,
+} from "../rules/nurturing-delivered-window.rules.ts";
 import { NurturingClaimReleaseService } from "./nurturing-claim-release.service.ts";
 import type { NurturingService } from "./nurturing.service.ts";
 
@@ -41,19 +45,21 @@ export class NurturingClaimedCallsDeliveryService {
     deliveredClaim,
   }: Readonly<{ signal: ClaimedSignal; deliveredClaim: string }>): Promise<void> {
     for (const call of fireClaimedSignal(signal)) {
-      await this.sendOnce({ call, deliveredClaim });
+      await this.sendOnce({ call, deliveredClaim, confirms: isConfirmedAfterSend(signal) });
     }
   }
 
   private async sendOnce({
     call,
     deliveredClaim,
-  }: Readonly<{ call: CioBatchCall; deliveredClaim: string }>): Promise<void> {
+    confirms,
+  }: Readonly<{ call: CioBatchCall; deliveredClaim: string; confirms: boolean }>): Promise<void> {
     const { claims, customerIo, windowSeconds } = this.dependencies;
     const callClaim = `${deliveredClaim}:${call.type}:${recipientDigestOf(call.userId)}`;
     let claimed = false;
     try {
-      claimed = await claims.claim(callClaim, windowSeconds);
+      const heldSeconds = confirms ? UNCONFIRMED_WINDOW_SECONDS : windowSeconds;
+      claimed = await claims.claim(callClaim, heldSeconds);
       if (!claimed) return;
       await customerIo.batchOrThrow([call]);
     } catch (error) {
@@ -62,5 +68,7 @@ export class NurturingClaimedCallsDeliveryService {
         keys: claimed ? [callClaim, deliveredClaim] : [deliveredClaim],
       });
     }
+    // Outside the try: a failed confirm must not give back the claim of a call that went.
+    if (confirms) await claims.confirm(callClaim, windowSeconds);
   }
 }

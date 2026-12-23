@@ -369,6 +369,47 @@ describe("gateway's key facts in nurturing", () => {
       expect(thresholdProperties(facts.sent)).toHaveLength(2);
     });
 
+    /** @scenario "A raised limit that is crossed again sends the warning again" */
+    it("sends one more once the limit is raised and crossed again", async () => {
+      await crossedOnDay(1);
+      await crossedOnDay(2, { limit_usd: "200.000000", spent_usd: "170.000000" });
+
+      expect(thresholdProperties(facts.sent)).toHaveLength(2);
+    });
+
+    /** @scenario "A budget reset by hand that is crossed again sends the warning again" */
+    it("sends one more once a reset by hand starts a new period and it is crossed again", async () => {
+      const total = { window: "TOTAL", period_ends_at_ms: null };
+
+      await crossedOnDay(1, { ...total, period_started_at_ms: 0 });
+      await crossedOnDay(3, { ...total, period_started_at_ms: START + 2 * DAY_MS });
+
+      expect(thresholdProperties(facts.sent)).toHaveLength(2);
+    });
+
+    /** @scenario "A warning claimed but never sent is sent by a debit an hour later" */
+    it("sends the warning an hour after a process died between claiming and sending it", async () => {
+      const claims = MemoryNurturingClaimRepository.create();
+      // A dead process gives nothing back: its claims stay as it took them.
+      vi.spyOn(claims, "release").mockResolvedValue(undefined);
+      facts = await gatewayFactsOver({ claims });
+      await facts.joined("user-holder");
+      await facts.deliverFact(created());
+      const total = { window: "TOTAL", period_started_at_ms: 0, period_ends_at_ms: null };
+      facts.refusing.add("track");
+      await expect(crossedOnDay(1, total)).rejects.toThrow("HTTP 500");
+      facts.refusing.clear();
+      const diedAt = START + DAY_MS;
+
+      vi.setSystemTime(diedAt + 59 * 60 * 1000);
+      await facts.deliverFact(crossed(total));
+      expect(thresholdProperties(facts.sent)).toHaveLength(0);
+
+      vi.setSystemTime(diedAt + 61 * 60 * 1000);
+      await facts.deliverFact(crossed(total));
+      expect(thresholdProperties(facts.sent)).toHaveLength(1);
+    });
+
     /** @scenario "A budget whose window never rolls sends each crossing once" */
     it("sends nothing more for a TOTAL budget 30 days later", async () => {
       const total = { window: "TOTAL", period_started_at_ms: 0, period_ends_at_ms: null };

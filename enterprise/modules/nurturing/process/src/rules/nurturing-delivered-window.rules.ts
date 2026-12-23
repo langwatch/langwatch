@@ -7,6 +7,14 @@ const DAY_SECONDS = 24 * 60 * 60;
 /** How long a delivered signal is remembered against a redelivered source event. */
 export const DELIVERED_WINDOW_SECONDS = 7 * DAY_SECONDS;
 
+/** How long an unconfirmed claim holds, so a crash before the send only delays it. */
+export const UNCONFIRMED_WINDOW_SECONDS = 60 * 60;
+
+/** Whether a signal's claims are short until its send went, then held for their window. */
+export function isConfirmedAfterSend(signal: NurturingSignal): boolean {
+  return signal.kind === "key_budget_threshold";
+}
+
 export type NurturingDeliveredWindow = { kind: "expires"; seconds: number } | { kind: "never" };
 
 /**

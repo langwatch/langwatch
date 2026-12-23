@@ -132,7 +132,7 @@ export function virtualKeyCreatedSignal({
   };
 }
 
-/** A crossing of a copied key's own budget as its recipient's signal, once per kind and period. */
+/** A crossing of a copied key's own budget as its recipient's signal, once per kind, period and limit. */
 export function keyBudgetThresholdSignal({
   data,
   key,
@@ -146,7 +146,8 @@ export function keyBudgetThresholdSignal({
 }>): KeyBudgetThresholdSignal {
   return {
     kind: "key_budget_threshold",
-    sourceEventId: `${data.budget_id}:${data.kind}:${data.period_started_at_ms}:${key.virtualKeyId}`,
+    // A reset by hand moves the period start; a new limit is named by its figure.
+    sourceEventId: `${data.budget_id}:${data.kind}:${data.period_started_at_ms}:${key.virtualKeyId}:${Number(data.limit_usd)}`,
     tenantId: data.tenantId,
     occurredAt: data.occurred_at,
     userId,

@@ -32,6 +32,12 @@ export class RedisNurturingClaimRepository implements NurturingClaimRepository {
     return reply === "OK";
   }
 
+  async confirm(key: string, ttlSeconds: number | null): Promise<void> {
+    const redisKey = `${CLAIM_KEY_PREFIX}${key}`;
+    if (ttlSeconds === null) await this.#redis.set(redisKey, "claimed", "XX");
+    else await this.#redis.set(redisKey, "claimed", "EX", ttlSeconds, "XX");
+  }
+
   async release(key: string): Promise<void> {
     await this.#redis.del(`${CLAIM_KEY_PREFIX}${key}`);
   }
