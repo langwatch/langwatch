@@ -50,7 +50,20 @@ export type WorkflowReference = { workflowId: string; projectId: string };
 export type WorkflowCaller = Readonly<{ id: string }>;
 
 /** How a synchronous run is held: an aborted `signal` stops the engine call. */
-export type WorkflowRunOptions = Readonly<{ signal?: AbortSignal }>;
+export type WorkflowRunOptions = Readonly<{
+  signal?: AbortSignal;
+  /** False where the caller retries a pending run key itself, so the waits never stack. */
+  waitForPendingGrant?: boolean;
+  /** The online evaluation the run is for, which its spend rows name (ADR-275). */
+  onlineEvaluation?: WorkflowRunOnlineEvaluation | undefined;
+}>;
+
+/** The online evaluation a run is for, as its spend rows name it (ADR-275). */
+export type WorkflowRunOnlineEvaluation = Readonly<{
+  id: string;
+  name: string;
+  backfillId?: string | undefined;
+}>;
 
 /** The workflow being copied, as the row its caller already read carries it. */
 export type WorkflowStudioCopySource = {
@@ -239,6 +252,8 @@ export interface WorkflowApi {
     event: StudioClientEvent;
     projectId: string;
     principal?: WorkflowRunPrincipal | undefined;
+    /** False where the caller retries a pending run key itself, so the waits never stack. */
+    waitForPendingGrant?: boolean;
   }): Promise<StudioClientEvent>;
   /**
    * One prepared Studio event run to completion on the project's engine. An engine refusal

@@ -19,6 +19,7 @@ import {
   LuTrash,
 } from "react-icons/lu";
 
+import { autoPausedWordsOf } from "../../model/auto-paused-words.ts";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { PerformancePreview } from "../elements/online-evaluation-performance-preview.tsx";
 
@@ -100,9 +101,12 @@ export const OnlineEvaluationsTable = ({
             </ListTable.Cell>
             <ListTable.Cell>
               {row.autoPausedReason ? (
-                <Tooltip content={`Paused automatically: ${row.autoPausedReason}`} showArrow>
+                <Tooltip
+                  content={`${autoPausedWordsOf(row.autoPausedReason).badge}: ${row.autoPausedReason}`}
+                  showArrow
+                >
                   <Badge colorPalette="orange" variant="subtle" data-testid="monitor-auto-paused">
-                    Paused automatically
+                    {autoPausedWordsOf(row.autoPausedReason).badge}
                   </Badge>
                 </Tooltip>
               ) : (

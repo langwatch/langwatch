@@ -1,4 +1,4 @@
-import { HandledError } from "@langwatch/handled-error";
+import { HandledError, remediation } from "@langwatch/handled-error";
 
 export class EvaluationRestExperimentNotFoundError extends HandledError {
   declare readonly code: "not_found";
@@ -58,6 +58,32 @@ export class EvaluationReportUnavailableError extends HandledError {
       { httpStatus: 503, fault: "platform", retryable: true },
     );
     this.name = "EvaluationReportUnavailableError";
+  }
+}
+
+/**
+ * A plain JSON evaluate call whose judge did not answer before the edge proxy would cut it.
+ * `customer` because the fix is the caller's (an event stream), and so the copy is not masked.
+ */
+export class EvaluationResponseTimeoutError extends HandledError {
+  declare readonly code: "evaluation_response_timeout";
+
+  constructor({ waitedMs }: { waitedMs: number }) {
+    super(
+      "evaluation_response_timeout",
+      `The judge did not finish within ${Math.round(waitedMs / 1000)} seconds, the longest a plain JSON request can stay open. ` +
+        "The judge keeps going, and its result may still be recorded. To wait for the grade, send the header " +
+        "`Accept: text/event-stream` (the LangWatch SDKs send it from Python langwatch 2.3.0 and TypeScript langwatch 3.3.0), " +
+        "or grade the traces you already send with online evaluations.",
+      {
+        httpStatus: 504,
+        fault: "customer",
+        retryable: false,
+        meta: { waitedMs },
+        ...remediation("evaluation_response_timeout"),
+      },
+    );
+    this.name = "EvaluationResponseTimeoutError";
   }
 }
 

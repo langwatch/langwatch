@@ -75,8 +75,8 @@ redis:
   master:
     persistence: { size: 1Gi }
     resources:
-      requests: { cpu: 50m, memory: 64Mi }
-      limits: { cpu: 250m, memory: 256Mi }
+      requests: { cpu: 50m, memory: 256Mi }
+      limits: { cpu: 250m, memory: 1Gi }
 
 prometheus: { chartManaged: false }
 cronjobs: { enabled: false }

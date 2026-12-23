@@ -120,7 +120,10 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: "Basic " + Buffer.from(`${this.apiKey}:`).toString("base64"),
+          // Private (sk_) and public keys work only as a bearer token; Basic auth
+          // takes only the legacy write key, and Customer.io drops any other key
+          // without an error.
+          Authorization: `Bearer ${this.apiKey}`,
         },
         body: JSON.stringify(body),
         signal: controller.signal,
