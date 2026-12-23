@@ -53,6 +53,11 @@ export const CHECKUP_PROJECT_NOT_SET_UP_DETAIL =
   "Not set up yet. The checkup keeps a small hidden project for its own test writes, " +
   "and this install has not created it.";
 
+/** Why no command is offered: a fresh install skips the step, and nothing else creates it. */
+export const CHECKUP_PROJECT_NOT_SET_UP_FIX =
+  "A fresh install does not create it yet, and no command does, so this check stays " +
+  "Not checked. Nothing is wrong with your install. Tell LangWatch support if you need it green.";
+
 /** Thrown by a checkup probe that needs the hidden project before this install created it. */
 export class CheckupProjectNotSetUpError extends Error {
   constructor() {
@@ -60,9 +65,3 @@ export class CheckupProjectNotSetUpError extends Error {
     this.name = "CheckupProjectNotSetUpError";
   }
 }
-
-/** The terminal command that creates it, as an admin on a Helm install runs it. */
-export const CHECKUP_PROJECT_NOT_SET_UP_FIX =
-  "From a terminal, run `kubectl exec --namespace langwatch deploy/langwatch-app " +
-  "-c langwatch-app -- pnpm task upgrade`, then run this check again. " +
-  "On Docker or another setup, run `pnpm task upgrade` inside the app container.";

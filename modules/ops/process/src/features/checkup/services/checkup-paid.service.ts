@@ -49,7 +49,7 @@ function projectNotSetUp(): CheckVerdict {
     outcome: "unchecked",
     detail: CHECKUP_PROJECT_NOT_SET_UP_DETAIL,
     fix: CHECKUP_PROJECT_NOT_SET_UP_FIX,
-    docsPath: CHECKUP_DOCS.upgrade,
+    docsPath: CHECKUP_DOCS.checkup,
   };
 }
 

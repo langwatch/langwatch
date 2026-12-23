@@ -80458,11 +80458,11 @@ Organization members can read the page. Running the checks behind the buttons ne
 
 Checks that open outbound connections or spend money run only when you press the button for their section.
 
-The storage write and the collector and processor canaries use a small hidden project of their own. If this install has not created it yet, those rows read **Not checked** with "Not set up yet" and the command to run: `kubectl exec --namespace langwatch deploy/langwatch-app -c langwatch-app -- pnpm task upgrade`, or `pnpm task upgrade` inside the app container on other setups. Run the check again afterwards.
+The storage write and the collector and processor canaries use a small hidden project of their own. A fresh install does not create it yet, and no command creates it, so those rows read **Not checked** with "Not set up yet" and stay that way. This is a known gap in LangWatch, not a fault in your install. Your traces, storage and canary-free checks are unaffected.
 
 The scenario canary needs a run plan: enter its id or slug next to **Run canaries**. The Langy canary sends its turn as the administrator who runs the checkup.
 
-The collector and processor canaries send real traces into the organization's first project, so they appear in its trace list and analytics.
+The collector and processor canaries send their traces into that hidden project, so they never appear in a customer project's trace list or analytics.
 
 ## What This Install Sends
 
@@ -84313,9 +84313,9 @@ workers:
 
 Shipped features are on by default on a self-hosted install, including LangWatchQL (`release_lwql_workbench`) and Instant Evals (`release_instant_evals`). Experimental features stay off until an operator turns them on in **Ops > Feature flags** (`/ops/feature-flags`), for all projects or for chosen ones. The same page switches a feature off.
 
-To turn a feature on from your values file instead, list its key in `app.featureFlagForceEnable` (for example `release_online_evaluations_editor`). On other setups set `FEATURE_FLAG_FORCE_ENABLE` on the app.
+To turn a feature on from your values file instead, set `app.featureFlagForceEnable` to a comma-separated string of keys, not a YAML list (a list breaks the install): `featureFlagForceEnable: "release_online_evaluations_editor,release_dashboards"`. The chart sets it on the app and the workers. On other setups set `FEATURE_FLAG_FORCE_ENABLE` to the same comma-separated value on both the app and the workers.
 
-Instant Evals needs no flag: with a license that names it, or a decision model picked in **Settings, Default models**, it is on. Dashboard widgets need both `release_dashboards` and `release_lwql_workbench`. The Query API (`POST /api/v1/query`) works without either.
+Instant Evals needs no flag. A license that names Instant Evals releases them, unless an organization admin switched them off in **Settings, Connect**. Without a license, a project is released when the Instant Evals column in **Settings, Default models** holds a decision model whose provider is enabled and has a key. Dashboard widgets need both `release_dashboards` and `release_lwql_workbench`. The Query API (`POST /api/v1/query`) works without either.
 
 ### License
 

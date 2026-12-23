@@ -143,6 +143,11 @@ export function summarizeProviderError(
       : undefined;
   const httpStatus = structuredStatus ?? (statusMatch ? Number(statusMatch[1]) : undefined);
 
+  const keyRefused =
+    httpStatus === 401 ||
+    httpStatus === 403 ||
+    (httpStatus === 400 && cleaned.includes("API_KEY_INVALID"));
+
   const providerMatch = cleaned.match(
     /(?:litellm\.|\b)(OpenAI|Azure|Anthropic|Gemini|Google|Cohere|Mistral|Groq|Together|Bedrock|Vertex)(?:Exception|Error|APIError)/i,
   );
@@ -158,6 +163,7 @@ export function summarizeProviderError(
     ...(provider ? { provider } : {}),
     ...(model ? { model } : {}),
     ...(httpStatus ? { httpStatus } : {}),
+    ...(keyRefused ? { keyRefused } : {}),
   };
 }
 

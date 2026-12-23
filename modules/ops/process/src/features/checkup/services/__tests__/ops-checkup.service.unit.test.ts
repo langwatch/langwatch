@@ -346,7 +346,7 @@ describe("OpsCheckupService", () => {
       expect(rows.find((row) => row.id === "storage_probe")?.verdict.outcome).not.toBe("verified");
     });
 
-    /** @scenario "A checkup project that is not set up reads as not set up, with the command to run" */
+    /** @scenario "A checkup project that is not set up reads as not set up, with no command that does nothing" */
     it("shows the storage write and the canaries as not set up, never as a failure", async () => {
       checkupProjectIds = [];
 
@@ -359,9 +359,10 @@ describe("OpsCheckupService", () => {
         expect(verdict).toMatchObject({
           outcome: "unchecked",
           detail: expect.stringContaining("Not set up yet"),
-          fix: expect.stringContaining("pnpm task upgrade"),
+          fix: expect.stringContaining("no command does"),
         });
         expect(JSON.stringify(verdict)).not.toContain("ops:checkup-canary-project");
+        expect(JSON.stringify(verdict)).not.toContain("pnpm task");
       }
     });
   });

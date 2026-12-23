@@ -10,9 +10,11 @@ import { useOrganizationTeamProject } from "../../../../behavior/use-organizatio
 
 const MODEL_PROVIDERS_HREF = "/settings/model-providers";
 
-/** Said when the model answered with an error: a refused key is the usual cause. */
-const CHECK_KEY =
-  "The sentence was not read as a question. Check that the default model's key still works in Settings > Model providers.";
+/** What to do when the provider refused the default model's key. */
+const CHECK_KEY = "Check that the default model's key still works in Settings > Model providers.";
+
+/** Any other provider failure, a server error or a rate limit, passes by itself. */
+const TRY_AGAIN = "Try again.";
 
 /** What the sentence was read as. */
 const INTERPRETED_AS: Record<SearchNotice["interpretedAs"], string> = {
@@ -61,9 +63,13 @@ function line(notice: SearchNotice): React.ReactNode {
   if (notice.modelTrouble === "no_model") {
     return `${read} No model is connected for search, ${asTyped}.`;
   }
+  // A phrase search was never going to be a question; only a sentence meant as one was missed.
+  const notRead =
+    notice.interpretedAs === "free_text" ? " The sentence was not read as a question." : "";
+  const advice = notice.modelTrouble === "key_refused" ? CHECK_KEY : TRY_AGAIN;
   return (
     <>
-      {`${read} The search model failed`}
+      {`${read} The search model ${notice.modelTrouble === "key_refused" ? "refused the key" : "failed"}`}
       {notice.modelErrorCode ? (
         <>
           {" ("}
@@ -73,7 +79,7 @@ function line(notice: SearchNotice): React.ReactNode {
           {")"}
         </>
       ) : null}
-      {`, ${asTyped}. ${CHECK_KEY}`}
+      {`, ${asTyped}.${notRead} ${advice}`}
     </>
   );
 }

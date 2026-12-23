@@ -56,15 +56,32 @@ describe("given a judgement ran on the sentence as typed", () => {
       );
     });
 
-    /** @scenario "A failed search model says the sentence was not read, and where to look" */
-    it("says the sentence was not read as a question and points at the key", () => {
-      noticeFor({ interpretedAs: "free_text" });
+    /** @scenario "A refused key says so, and where to look" */
+    it("on a sentence read as a phrase, says it was not read as a question and points at the key", () => {
+      noticeFor({ interpretedAs: "free_text", modelTrouble: "key_refused" });
+      render(<SearchFallbackNotice />, { wrapper });
+      expect(screen.getByRole("status").textContent).toContain(
+        "Interpreted as a phrase. The search model refused the key (ai_query_provider_error), so your words are matched as typed. The sentence was not read as a question. Check that the default model's key still works in Settings > Model providers.",
+      );
+    });
+
+    /** @scenario "A question that was read as an Instant Eval never says it was not read" */
+    it("on an Instant Eval, points at the key without saying the sentence was not read", () => {
+      noticeFor({ modelTrouble: "key_refused" });
       render(<SearchFallbackNotice />, { wrapper });
       const text = screen.getByRole("status").textContent ?? "";
-      expect(text).toContain("Interpreted as a phrase. The search model failed");
-      expect(text).toContain(
-        "The sentence was not read as a question. Check that the default model's key still works in Settings > Model providers.",
-      );
+      expect(text).toContain("Check that the default model's key still works");
+      expect(text).not.toContain("not read as a question");
+    });
+
+    /** @scenario "A server error or rate limit does not blame the key" */
+    it("on any other provider failure, says to try again and does not blame the key", () => {
+      noticeFor({ interpretedAs: "free_text", modelTrouble: "model_failed" });
+      render(<SearchFallbackNotice />, { wrapper });
+      const text = screen.getByRole("status").textContent ?? "";
+      expect(text).toContain("The search model failed (ai_query_provider_error)");
+      expect(text).toContain("Try again.");
+      expect(text).not.toContain("key");
     });
 
     it("says no model is connected when that is the problem", () => {
