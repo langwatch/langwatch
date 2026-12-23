@@ -864,6 +864,7 @@ export class Experiment {
 
     const tracer = trace.getTracer("langwatch");
     const startTime = Date.now();
+    let duration = 0;
     let result: R | undefined;
     let traceId = "";
     let spanId = "";
@@ -871,94 +872,98 @@ export class Experiment {
 
     // Create an INDEPENDENT root span using ROOT_CONTEXT
     // This ensures each target gets a unique trace_id, not shared with iteration
-    await tracer.startActiveSpan(
-      `evaluation.target.${targetName}`,
-      {
-        attributes: {
-          "langwatch.origin": "evaluation",
-          "evaluation.run_id": this.runId,
-          "evaluation.target": targetName,
-          "evaluation.index": index,
+    try {
+      await tracer.startActiveSpan(
+        `evaluation.target.${targetName}`,
+        {
+          attributes: {
+            "langwatch.origin": "evaluation",
+            "evaluation.run_id": this.runId,
+            "evaluation.target": targetName,
+            "evaluation.index": index,
+          },
         },
-      },
-      ROOT_CONTEXT,
-      async (otelSpan) => {
-        const span = createLangWatchSpan(otelSpan);
-        const spanContext = otelSpan.spanContext();
-        const rawTraceId = spanContext.traceId;
-        spanId = spanContext.spanId;
+        ROOT_CONTEXT,
+        async (otelSpan) => {
+          const span = createLangWatchSpan(otelSpan);
+          const spanContext = otelSpan.spanContext();
+          const rawTraceId = spanContext.traceId;
+          spanId = spanContext.spanId;
 
-        // Check if this is a no-op trace (all zeros = no tracer configured)
-        const isNoOpTrace = rawTraceId === "00000000000000000000000000000000";
-        traceId = isNoOpTrace ? "" : rawTraceId;
+          // Check if this is a no-op trace (all zeros = no tracer configured)
+          const isNoOpTrace = rawTraceId === "00000000000000000000000000000000";
+          traceId = isNoOpTrace ? "" : rawTraceId;
 
-        // Set up the target execution context
-        const executionContext: TargetExecutionContext = {
-          targetId: targetName,
-          traceId,
-          spanId,
+          // Set up the target execution context
+          const executionContext: TargetExecutionContext = {
+            targetId: targetName,
+            traceId,
+            spanId,
+            index,
+          };
+
+          try {
+            // Run callback within AsyncLocalStorage context
+            result = await targetContextStorage.run(executionContext, async () => {
+              const ctx: TargetContext = { span, traceId, spanId };
+              const callbackResult = callback(ctx);
+
+              if (callbackResult && typeof (callbackResult as Promise<R>).then === "function") {
+                return callbackResult;
+              }
+              return callbackResult as R;
+            });
+
+            span.setStatus({ code: SpanStatusCode.OK });
+          } catch (err) {
+            callbackError = err instanceof Error ? err : new Error(String(err));
+            span.setStatus({
+              code: SpanStatusCode.ERROR,
+              message: callbackError.message,
+            });
+            span.recordException(callbackError);
+            throw err;
+          } finally {
+            span.end();
+          }
+        },
+      );
+    } finally {
+      duration = Date.now() - startTime;
+
+      // Serialize the result as "predicted" output (similar to Evaluations V3)
+      const predicted = predictedOf(result);
+
+      // Create a dataset entry for this target execution (like Evaluations V3)
+      // This captures per-target duration/latency properly
+      // Use currentItem from iteration context (thread-safe), NOT shared instance variable
+      const entry: BatchEntry = {
+        index,
+        entry: this.serializeItem(currentItem),
+        duration,
+        error: callbackError?.message ?? null,
+        trace_id: traceId || null, // null if no tracer configured (no-op)
+        target_id: targetName,
+        predicted,
+      };
+
+      this.batch.dataset.push(entry);
+      this.cumulativeEntries.push({
+        duration: entry.duration,
+        error: entry.error,
+        cost: entry.cost,
+        target_id: entry.target_id,
+      });
+      if (!callbackError) {
+        this.captureTargetOutput({
           index,
-        };
-
-        try {
-          // Run callback within AsyncLocalStorage context
-          result = await targetContextStorage.run(executionContext, async () => {
-            const ctx: TargetContext = { span, traceId, spanId };
-            const callbackResult = callback(ctx);
-
-            if (callbackResult && typeof (callbackResult as Promise<R>).then === "function") {
-              return callbackResult;
-            }
-            return callbackResult as R;
-          });
-
-          span.setStatus({ code: SpanStatusCode.OK });
-        } catch (err) {
-          callbackError = err instanceof Error ? err : new Error(String(err));
-          span.setStatus({
-            code: SpanStatusCode.ERROR,
-            message: callbackError.message,
-          });
-          span.recordException(callbackError);
-          throw err;
-        } finally {
-          span.end();
-        }
-      },
-    );
-
-    const duration = Date.now() - startTime;
-
-    // Serialize the result as "predicted" output (similar to Evaluations V3)
-    const predicted = predictedOf(result);
-
-    // Create a dataset entry for this target execution (like Evaluations V3)
-    // This captures per-target duration/latency properly
-    // Use currentItem from iteration context (thread-safe), NOT shared instance variable
-    const entry: BatchEntry = {
-      index,
-      entry: this.serializeItem(currentItem),
-      duration,
-      error: callbackError?.message ?? null,
-      trace_id: traceId || null, // null if no tracer configured (no-op)
-      target_id: targetName,
-      predicted,
-    };
-
-    this.batch.dataset.push(entry);
-    this.cumulativeEntries.push({
-      duration: entry.duration,
-      error: entry.error,
-      cost: entry.cost,
-      target_id: entry.target_id,
-    });
-    this.captureTargetOutput({
-      index,
-      targetName,
-      output: renderTargetOutput(result),
-      durationMs: duration,
-    });
-    this.scheduleSend();
+          targetName,
+          output: renderTargetOutput(result),
+          durationMs: duration,
+        });
+      }
+      this.scheduleSend();
+    }
 
     return {
       result: result!,
