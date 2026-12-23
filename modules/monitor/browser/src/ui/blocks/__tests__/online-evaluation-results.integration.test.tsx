@@ -157,6 +157,51 @@ describe("OnlineEvaluationResultsBody pass rate bars", () => {
   });
 });
 
+describe("OnlineEvaluationResultsBody bars", () => {
+  /** @scenario "Scores below zero keep their order in the chart" */
+  it("draws a mean of -1 taller than one of -10", () => {
+    const base = resultsOf({ overrides: {} });
+    const scored = { passed: 0, passCount: 0, passRate: null, scoreCount: 10 };
+    const results: OnlineEvaluationResults = {
+      ...base,
+      metric: "score",
+      totals: totals({ ...scored, meanScore: -5 }),
+      series: [-1, -10, -4].map((meanScore, at) => ({
+        ...totals({ ...scored, meanScore }),
+        start: DAY_ONE + at * HOUR_MS,
+      })),
+    };
+    renderBody({ results });
+
+    const [high, low, middle] = within(screen.getByTestId("results-chart"))
+      .getAllByTestId("daily-bar")
+      .map((bar) => Number(bar.getAttribute("data-share")));
+    expect(high).toBeGreaterThan(middle ?? 0);
+    expect(middle).toBeGreaterThan(low ?? 0);
+    expect(low).toBeGreaterThan(0);
+  });
+
+  /** @scenario "Versions that started in the same window share its mark" */
+  it("names both versions on the bar where both started", () => {
+    const base = resultsOf({ overrides: {} });
+    const first = { ...base.totals, start: DAY_ONE };
+    const second = { ...base.totals, start: DAY_ONE + HOUR_MS };
+    const version = (number: number, series: OnlineEvaluationResults["series"]) => ({
+      version: number,
+      totals: base.totals,
+      series,
+    });
+    const results = {
+      ...base,
+      series: [first, second],
+      versions: [version(7, [first]), version(8, [second]), version(9, [second])],
+    } as OnlineEvaluationResults;
+    renderBody({ results });
+
+    expect(screen.getByTestId("daily-bar-marker")).toHaveTextContent("v8, v9");
+  });
+});
+
 describe("OnlineEvaluationResultsBody traces behind the results", () => {
   /** @scenario "The Results tab opens the traces it judged, and only the failed ones" */
   it("links the window's traces and its failed traces", () => {

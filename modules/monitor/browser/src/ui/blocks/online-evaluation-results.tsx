@@ -161,14 +161,20 @@ function barsOf({
   label: LabelOf;
   markers: readonly { label: string; name: string }[];
 }): DailyBar[] {
-  const marked = new Map(markers.map((marker) => [marker.label, marker.name]));
+  // Versions that started in the same bucket share its mark: "v8, v9".
+  const marked = new Map<string, string>();
+  for (const { label, name } of markers) {
+    const before = marked.get(label);
+    marked.set(label, before === undefined ? name : `${before}, ${name}`);
+  }
+  const floor = scoreFloorOf(results);
   const valueAt = new Map(chart.points.map((point) => [point.start, point.value]));
   return results.series.map((point) => {
     const label = labelOf(point.start);
     const value = valueAt.get(point.start);
     const held = value !== undefined && value >= HELD_PASS_RATE;
     return {
-      value: value ?? 0,
+      value: value === undefined ? 0 : value - floor,
       isResult: value !== undefined && results.metric !== "label" && results.metric !== null,
       title:
         value === undefined
@@ -182,14 +188,20 @@ function barsOf({
   });
 }
 
+function meanScoresOf(results: OnlineEvaluationResults): number[] {
+  return results.series.flatMap((point) => (point.meanScore === null ? [] : [point.meanScore]));
+}
+
+/** Where bars start: 0, or the lowest mean score when scores go below it, so -10 is under -1. */
+function scoreFloorOf(results: OnlineEvaluationResults): number {
+  return results.metric === "score" ? Math.min(0, ...meanScoresOf(results)) : 0;
+}
+
 /** The top a bar fills: 1 for a pass rate or a score within 0 to 1, else the busiest bar. */
 function barTopOf(results: OnlineEvaluationResults): number | undefined {
   if (results.metric === "pass_rate") return 1;
   if (results.metric === "score") {
-    const scores = results.series.flatMap((point) =>
-      point.meanScore === null ? [] : [point.meanScore],
-    );
-    return scores.every((score) => score >= 0 && score <= 1) ? 1 : undefined;
+    return meanScoresOf(results).every((score) => score >= 0 && score <= 1) ? 1 : undefined;
   }
   return undefined;
 }

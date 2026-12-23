@@ -102,6 +102,12 @@ Feature: The online evaluations list and an evaluation's Results tab
       When its week is read
       Then it reads "Over 5 topics" and names the largest
 
+    @unit
+    Scenario: What fits no topic is not counted as a topic
+      Given a topic clustering week with "Billing" and "Other", which holds what fits no topic
+      When its week is read
+      Then it reads "1 topic", largest Billing, as its Results tab counts it
+
     @integration
     Scenario: An evaluation without runs this week waits for traces
       Given an evaluation that has not run this week
@@ -228,6 +234,12 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then the list is read again before it opens, so the new evaluation is in it
       And a read that fails does not fail the save
 
+    @unit
+    Scenario: A list read that never answers does not hold a finished save
+      Given the evaluation is saved and the connection drops while the list is read
+      When five seconds pass
+      Then the save is confirmed and the list opens
+
     @integration
     Scenario: The list stays as it was while the editor is off
       Given a project without the online evaluations editor
@@ -308,6 +320,18 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens its Results tab
       Then the 0% hour draws a sliver of a bar that opens its traces
       And the hour that judged nothing draws no bar
+
+    @integration
+    Scenario: Scores below zero keep their order in the chart
+      Given an evaluation whose mean scores per hour read -1, -10 and -4
+      When the viewer opens its Results tab
+      Then the -1 bar is the tallest and the -10 bar the shortest
+
+    @integration
+    Scenario: Versions that started in the same window share its mark
+      Given version 8 and version 9 both started in the same hour
+      When the viewer opens its Results tab
+      Then that hour's bar is marked "v8, v9"
 
     @integration
     Scenario: A click on a bar opens the traces of that window

@@ -396,7 +396,13 @@ export const OnlineEvaluationSummariesTable = ({
 }: OnlineEvaluationSummariesTableProps) => {
   const now = nowEpochMs();
   return (
-    <ListTable tableLayout="fixed" headerCase="sentence">
+    <ListTable
+      tableLayout="fixed"
+      headerCase="sentence"
+      scroll="x"
+      scrollLabel="Online evaluations"
+      minWidth="66rem"
+    >
       <ListTable.Header>
         <ListTable.Row>
           <ListTable.ColumnHeader width="16%">Online evaluation</ListTable.ColumnHeader>

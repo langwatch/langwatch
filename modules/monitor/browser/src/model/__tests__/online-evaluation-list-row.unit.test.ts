@@ -59,6 +59,14 @@ describe("topicsResultOf", () => {
     expect(result?.bar.at(-1)?.color).toBe("gray.emphasized");
   });
 
+  /** @scenario What fits no topic is not counted as a topic */
+  it("leaves Other out of the count and the largest, but keeps its part of the bar", () => {
+    const result = topicsResultOf([topic("Other", 0.6), topic("Billing", 0.4)]);
+    expect(result?.text).toBe("1 topic, largest Billing (40%)");
+    expect(result?.bar).toHaveLength(2);
+    expect(topicsResultOf([topic("Other", 1)])?.text).toBe("0 topics, largest Other (100%)");
+  });
+
   it("names one topic in the singular", () => {
     expect(topicsResultOf([topic("Billing", 1)])?.text).toBe("1 topic, largest Billing (100%)");
   });

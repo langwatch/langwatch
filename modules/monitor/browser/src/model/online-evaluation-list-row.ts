@@ -4,7 +4,10 @@
  * Spec: modules/monitor/specs/online-evaluation-results-screens.feature.
  */
 
-import type { OnlineEvaluationResultTotals } from "@langwatch/evaluation-contract";
+import {
+  OTHER_TOPIC_LABEL,
+  type OnlineEvaluationResultTotals,
+} from "@langwatch/evaluation-contract";
 import {
   decisionModelPickerTitle,
   findDecisionModel,
@@ -40,10 +43,12 @@ export function labelStripOf(labels: Labels): WeekResult["bar"] {
 /**
  * A topic clustering evaluation's week: how many topics it found and the largest one, never a
  * bare "Scenario Threads 51%". A grouped tail means there are more topics than the ones named.
+ * "Other" holds what fits no topic, so it is not one, as on the results page.
  */
 export function topicsResultOf(labels: Labels): WeekResult | null {
-  const named = labels.filter((entry) => !entry.grouped);
-  const leading = named[0];
+  const ungrouped = labels.filter((entry) => !entry.grouped);
+  const named = ungrouped.filter((entry) => entry.label !== OTHER_TOPIC_LABEL);
+  const leading = named[0] ?? ungrouped[0];
   if (!leading) return null;
   const more = labels.some((entry) => entry.grouped);
   const topics = `${more ? "Over " : ""}${formatCount(named.length)} ${named.length === 1 && !more ? "topic" : "topics"}`;
