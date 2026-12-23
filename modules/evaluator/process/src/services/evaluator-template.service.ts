@@ -38,6 +38,12 @@ const PROPOSAL_FEATURE = {
 } as const;
 const PROPOSAL_TIMEOUT_MS = 30_000;
 
+/** The template as clients get it, with the empty reasons published SDKs read. */
+function servedTemplateOf(template: EvaluatorTemplate): EvaluatorTemplate {
+  const { judge } = template;
+  return judge.engine === "decision" ? { ...template, judge: { ...judge, reasons: [] } } : template;
+}
+
 export class EvaluatorTemplateService {
   static create(options: EvaluatorTemplateServiceOptions): EvaluatorTemplateService {
     return new EvaluatorTemplateService(options);
@@ -48,7 +54,7 @@ export class EvaluatorTemplateService {
   /** Every template in gallery order; none while the project's editor flag is off. */
   async findAll(input: { projectId: string }): Promise<EvaluatorTemplate[]> {
     if (!(await this.options.isEnabled(input.projectId))) return [];
-    return [...EVALUATOR_TEMPLATES];
+    return EVALUATOR_TEMPLATES.map(servedTemplateOf);
   }
 
   /** An evaluation proposed from a plain description, on the project's own model. */

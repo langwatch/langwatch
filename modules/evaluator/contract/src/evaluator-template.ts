@@ -69,6 +69,8 @@ const evaluatorTemplateJudgeSchemaDefinition = z.discriminatedUnion("engine", [
       prompt: z.string().min(1),
       categories: z.array(templateCategorySchema).optional(),
       failOn: z.array(z.string().min(1)).optional(),
+      /** Always empty, and read by nothing here: published SDKs carry the field. */
+      reasons: z.array(z.string().min(1).max(64)).max(12).optional(),
     })
     .strict(),
   z.object({ engine: z.literal("code"), code: z.string().min(1) }).strict(),

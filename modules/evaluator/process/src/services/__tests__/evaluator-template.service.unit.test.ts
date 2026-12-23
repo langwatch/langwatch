@@ -47,6 +47,19 @@ function serviceWith({
 
 const INPUT = { projectId: "project-1", description: "refunds the policy does not allow" };
 
+describe("EvaluatorTemplateService.findAll()", () => {
+  /** @scenario "Decision templates still answer the reasons field, empty" */
+  it("answers every decision template with an empty list of reasons", async () => {
+    const { service } = serviceWith({ answer: async () => DRAFT });
+
+    const templates = await service.findAll({ projectId: "project-1" });
+
+    const decisions = templates.filter(({ judge }) => judge.engine === "decision");
+    expect(decisions.length).toBeGreaterThan(0);
+    for (const { judge } of decisions) expect(judge).toMatchObject({ reasons: [] });
+  });
+});
+
 describe("EvaluatorTemplateService.propose()", () => {
   it("proposes an evaluation from the model's draft", async () => {
     const { service } = serviceWith({ answer: async () => DRAFT });

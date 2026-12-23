@@ -78,6 +78,12 @@ Feature: Evaluator templates
     Then none carries extra questions or reasons on fail
 
   @unit
+  Scenario: Decision templates still answer the reasons field, empty
+    Given published SDKs read a decision template's reasons
+    When a client lists the templates
+    Then every template judged by a decision model answers with an empty list of reasons
+
+  @unit
   Scenario: A tool call check leads the Deterministic templates
     When the shipped templates are listed
     Then "Required tool called" comes before every other template the query itself judges
