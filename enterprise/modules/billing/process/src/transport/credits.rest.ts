@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 
 /**
- * GET /api/credits (ADR-250 v11): the Credits box for an API key, read with the box's own
+ * GET /api/credits (ADR-250 d. 19): the Credits box for an API key, read with the box's own
  * permission, organization:view, asked at the organisation. Spec: specs/credits-api.feature.
  */
 import {

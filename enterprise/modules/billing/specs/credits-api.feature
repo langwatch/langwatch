@@ -3,7 +3,7 @@ Feature: An API key reads its organisation's credits
   I want to read my organisation's credit balance, auto top-up and monthly limit
   So that the CLI and MCP can show them without the Plan & billing page
 
-  # GET /api/credits, beside the Credits box's credits.summary (ADR-250 v11). Same permission
+  # GET /api/credits, beside the Credits box's credits.summary (ADR-250 d. 19). Same permission
   # as the box, organization:view, asked at the organisation: a project-bound key does not hold
   # it and is refused by name. Read only: buying credits and auto top-up stay on the screen.
   # Issue #10860.

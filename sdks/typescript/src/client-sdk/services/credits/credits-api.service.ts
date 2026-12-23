@@ -25,7 +25,7 @@ export class CreditsApiError extends Error {
   }
 }
 
-/** GET /api/v1/credits: needs organization:view at the organisation (ADR-250 v11). */
+/** GET /api/v1/credits: needs organization:view at the organisation (ADR-250 d. 19). */
 export class CreditsApiService {
   private readonly apiClient: LangwatchApiClient;
 
