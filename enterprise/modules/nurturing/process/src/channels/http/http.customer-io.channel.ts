@@ -25,6 +25,18 @@ const REGIONAL_TRACK_ENDPOINTS: Readonly<{ us: string; eu: string }> = {
   eu: "https://track-eu.customer.io",
 };
 
+/**
+ * An overridden base (a local analyticssim) takes the Track calls too: none reach the vendor.
+ * That base ends in the CDP's `/v1`, and the Track path starts at its origin.
+ */
+function trackBaseUrlOf({
+  customerIoBaseUrl,
+  customerIoRegion,
+}: CustomerIoChannelOptions["config"]): string {
+  if (customerIoBaseUrl) return new URL(customerIoBaseUrl).origin;
+  return customerIoRegion === "us" ? REGIONAL_TRACK_ENDPOINTS.us : REGIONAL_TRACK_ENDPOINTS.eu;
+}
+
 export class HttpCustomerIoChannel extends CustomerIoChannel {
   static readonly requires: readonly [] = [];
 
@@ -40,12 +52,7 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
     this.baseUrl =
       options.config.customerIoBaseUrl ??
       (options.config.customerIoRegion === "us" ? REGIONAL_ENDPOINTS.us : REGIONAL_ENDPOINTS.eu);
-    // An overridden base (a local analyticssim) takes the Track calls too: none reach the vendor.
-    this.trackBaseUrl =
-      options.config.customerIoBaseUrl ??
-      (options.config.customerIoRegion === "us"
-        ? REGIONAL_TRACK_ENDPOINTS.us
-        : REGIONAL_TRACK_ENDPOINTS.eu);
+    this.trackBaseUrl = trackBaseUrlOf(options.config);
     this.fetchFn = options.fetchFn ?? fetch;
     this.errorReporter = options.errorReporter;
   }

@@ -218,3 +218,10 @@ When a send fails:
   in a send) fails the run, and the outbox retries it.
 - Without a Customer.io key the sync does not run at all, so it never counts a send that did not
   leave.
+
+Known limits:
+
+- New changes wait behind the weekly full pass: at the default pace, 100,000 users take about
+  50 hours, so a fresh confirmation can read `false` for about two days.
+- A stop for `later` never raises the alarm: if one person always gets a 5xx, or Customer.io stays
+  unreachable, nobody behind them is sent. Watch the `later` count of the failures counter.

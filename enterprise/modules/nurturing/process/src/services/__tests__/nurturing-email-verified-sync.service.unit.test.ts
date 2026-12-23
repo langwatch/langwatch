@@ -5,6 +5,7 @@
  * @see enterprise/modules/nurturing/specs/email-verified-sync.feature
  */
 import { nurturingConfig } from "@langwatch/enterprise-nurturing-contract";
+import { InMemoryProcessStore } from "@langwatch/eventing";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -18,7 +19,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import { NurturingModule } from "../../app/nurturing.app.ts";
 import { HttpCustomerIoChannel } from "../../channels/http/http.customer-io.channel.ts";
-import { runEmailVerifiedSync } from "../../eventing/nurturing-email-verified-sync.process.ts";
+import { nurturingEmailVerifiedSyncEventing } from "../../eventing/nurturing-email-verified-sync.pipeline.ts";
+import {
+  EMAIL_VERIFIED_SYNC_PROCESS_NAME,
+  runEmailVerifiedSync,
+} from "../../eventing/nurturing-email-verified-sync.process.ts";
 import { MemoryNurturingEmailVerifiedSyncRepository } from "../../repositories/memory/memory.nurturing-email-verified-sync.repository.ts";
 import { MemoryNurturingRepositories } from "../../repositories/memory/memory.nurturing.repositories.ts";
 import {
@@ -91,7 +96,12 @@ function usersOver(rows: readonly UserEmailVerification[]) {
 function customerIo({
   failWith,
   apiKey = "sk_test",
-}: { failWith?: (request: SentRequest) => Answer | undefined; apiKey?: string } = {}) {
+  baseUrl,
+}: {
+  failWith?: (request: SentRequest) => Answer | undefined;
+  apiKey?: string;
+  baseUrl?: string;
+} = {}) {
   const requests: SentRequest[] = [];
   const fetchFn = vi.fn<typeof fetch>(async (url, init) => {
     const request = {
@@ -107,7 +117,7 @@ function customerIo({
       : new Response("refused", { status: answer });
   });
   const channel = HttpCustomerIoChannel.create({
-    config: { customerIoApiKey: apiKey, customerIoRegion: "eu" },
+    config: { customerIoApiKey: apiKey, customerIoRegion: "eu", customerIoBaseUrl: baseUrl },
     fetchFn,
     errorReporter: { capture: () => undefined },
   });
@@ -197,6 +207,17 @@ async function moduleOver({
   return { app, requests, reads };
 }
 
+/** Whether the pipeline the module declares for this app holds the scheduled process. */
+function schedulesRuns(app: NurturingModule): boolean {
+  const pipeline = nurturingEmailVerifiedSyncEventing.build({
+    participation: "consume",
+    repositories: MemoryNurturingRepositories.create(),
+    app,
+    processStore: InMemoryProcessStore.createForTesting(),
+  });
+  return pipeline.processManagers.has(EMAIL_VERIFIED_SYNC_PROCESS_NAME);
+}
+
 describe("the email verified sync", () => {
   describe("given a deployment that sets no switch", () => {
     /** @scenario "The email verified sync sends nothing until it is switched on" */
@@ -258,8 +279,33 @@ describe("the email verified sync", () => {
       await app.syncEmailVerified({ now: NOW });
 
       expect(app.syncsEmailVerified()).toBe(false);
+      expect(schedulesRuns(app)).toBe(false);
       expect(reads).toEqual([]);
       expect(requests).toEqual([]);
+    });
+  });
+
+  describe("given the sync over a Customer.io channel with a key", () => {
+    it("schedules the run", async () => {
+      const { app } = await moduleOver({
+        rows: [],
+        emailVerifiedSync: { enabled: true, userIds: [], maxPerRun: 500 },
+      });
+
+      expect(schedulesRuns(app)).toBe(true);
+    });
+  });
+
+  describe("given an overridden Customer.io base ending in /v1", () => {
+    /** @scenario "An overridden Customer.io base takes the Track calls at its origin" */
+    it("puts the person at the origin's Track path", async () => {
+      const { channel, requests } = customerIo({ baseUrl: "http://sim/v1" });
+
+      await channel.updatePersonOrThrow({ userId: "confirmed", traits: { email_verified: true } });
+
+      expect(requests.map(({ method, url }) => [method, url])).toEqual([
+        ["PUT", "http://sim/api/v1/customers/confirmed"],
+      ]);
     });
   });
 
@@ -420,6 +466,26 @@ describe("the email verified sync", () => {
       expect(sentIds(requests)).toEqual(rows.slice(0, 103).map(({ userId }) => userId));
       expect(failures.at(-1)).toEqual({ outcome: "refusals_in_a_row" });
       expect((await progress.getProgress()).after?.userId).toBe("user-097");
+    });
+  });
+
+  describe("given a person who is sent nothing between refused ones", () => {
+    /** @scenario "A rejected key or many refusals in a row stop the run with an alarm" */
+    it("keeps counting the refusals and fires the alarm at the fifth", async () => {
+      const rows = people(8).map((row, index) =>
+        index === 4 ? { ...row, emailVerified: false, methods: ["microsoft" as const] } : row,
+      );
+      const refused = ["user-000", "user-001", "user-002", "user-003", "user-005"];
+      const { sync, requests, progress, failures } = syncOver({
+        rows,
+        failWith: answering(400, refused),
+      });
+
+      await sync.run({ now: NOW });
+
+      expect(sentIds(requests)).toEqual(refused);
+      expect(failures.at(-1)).toEqual({ outcome: "refusals_in_a_row" });
+      expect((await progress.getProgress()).after).toBeUndefined();
     });
   });
 

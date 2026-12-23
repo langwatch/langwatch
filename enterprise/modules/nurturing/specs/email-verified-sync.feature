@@ -19,6 +19,13 @@ Feature: Nurturing tells Customer.io whether each person confirmed their email
     Then every call is a Track API person update carrying _update true
     And no call goes to the identify, batch or any other creating endpoint
 
+  # The base ends in /v1 for the CDP calls; the Track API's path carries its own version.
+  @unit
+  Scenario: An overridden Customer.io base takes the Track calls at its origin
+    Given a Customer.io base URL ending in /v1
+    When a person is updated
+    Then the call goes to /api/v1/customers on that base's origin
+
   @unit
   Scenario: A confirmed person is sent true and an unconfirmed one false
     Given the sync is switched on over a confirmed and an unconfirmed person who sign in with a password
@@ -61,6 +68,7 @@ Feature: Nurturing tells Customer.io whether each person confirmed their email
     Then the run stops there and the alarm fires: an error line and the alarm's failure count
     And after five refusals in a row the walk keeps its place before the first of them
     And it does so when the refusals span two pages
+    And a person who is sent nothing does not end the run of refusals
 
   # The outbox retries a handler that throws, within seconds and about ten times; a stop must not.
   @unit

@@ -81,6 +81,20 @@ type SendFailure = Readonly<{
   status: number | undefined;
 }>;
 
+type SendResult = "sent" | "skipped" | SendFailure;
+
+/** A refusal lengthens the streak, only a taken send ends it: a skipped person leaves it open. */
+function streakAfter({
+  streak,
+  outcome,
+  handledUpTo,
+}: Readonly<{ streak: Streak; outcome: SendResult; handledUpTo: Position | undefined }>): Streak {
+  if (outcome === "sent") return { refusalsInARow: 0 };
+  if (outcome === "skipped" || outcome.kind !== "refused") return streak;
+  const before = streak.refusalsInARow === 0 ? handledUpTo : streak.before;
+  return { refusalsInARow: streak.refusalsInARow + 1, before };
+}
+
 /**
  * Sends each person's email_verified, read from user's own rows, to Customer.io. Switched off it
  * does nothing; with a list of people it sends just them each run; otherwise it walks every
@@ -200,7 +214,8 @@ export class NurturingEmailVerifiedSyncService {
     let streak = streakSoFar;
     let handledUpTo = pageStart;
     for (const person of people) {
-      const failure = await this.sendOne({ person, counts });
+      const outcome = await this.sendOne({ person, counts });
+      const failure = typeof outcome === "string" ? undefined : outcome;
       if (failure?.kind === "later") {
         this.dependencies.failures.inc({ outcome: "later" });
         return { handledUpTo, stopped: "later", streak };
@@ -209,35 +224,32 @@ export class NurturingEmailVerifiedSyncService {
         const alarm = { reason: "key_rejected", failure } as const;
         return { handledUpTo, stopped: "alarm", alarm, streak };
       }
+      streak = streakAfter({ streak, outcome, handledUpTo });
       if (failure?.kind === "refused") {
-        const before = streak.refusalsInARow === 0 ? handledUpTo : streak.before;
-        streak = { refusalsInARow: streak.refusalsInARow + 1, before };
         counts.refused += 1;
         this.skip({ userId: person.userId, failure });
         if (streak.refusalsInARow >= EMAIL_VERIFIED_SYNC_ALARM_REFUSALS_IN_A_ROW) {
           const alarm = { reason: "refusals_in_a_row", failure } as const;
           return { handledUpTo: streak.before, stopped: "alarm", alarm, streak };
         }
-      } else {
-        streak = { refusalsInARow: 0 };
       }
       handledUpTo = { updatedAt: person.updatedAt, userId: person.userId };
     }
     return { handledUpTo, streak };
   }
 
-  /** Sends one person's value; resolves a Customer.io failure, throws anything else. */
+  /** Sends one person's value, if any; resolves a Customer.io failure, throws anything else. */
   private async sendOne({
     person,
     counts,
   }: {
     person: UserEmailVerification;
     counts: RunCounts;
-  }): Promise<SendFailure | undefined> {
+  }): Promise<SendResult> {
     const trait = emailVerifiedTraitOf(person);
     if (trait === "unknown") {
       counts.skipped += 1;
-      return undefined;
+      return "skipped";
     }
     try {
       await this.dependencies.updatePerson({
@@ -245,7 +257,7 @@ export class NurturingEmailVerifiedSyncService {
         traits: { email_verified: trait === "verified" },
       });
       counts.sent += 1;
-      return undefined;
+      return "sent";
     } catch (error) {
       if (!(error instanceof CustomerIoCallError)) throw error;
       return { kind: emailVerifiedSendFailureOf(error.status), status: error.status };
