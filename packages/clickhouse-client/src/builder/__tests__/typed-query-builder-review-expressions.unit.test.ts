@@ -174,7 +174,7 @@ describe("given the expression layer of the typed builder", () => {
         .where(({ oneOf }) => oneOf(probes.At, [1000]))
         .build();
       expect(built.sql).toBe(
-        `${HEAD} AND At IN arrayMap(v -> fromUnixTimestamp64Milli(v), {v0:Array(Int64)})`,
+        `${HEAD} AND At IN (SELECT toDateTime64(fromUnixTimestamp64Milli(arrayJoin({v0:Array(Int64)})), 9))`,
       );
     });
 
@@ -183,7 +183,7 @@ describe("given the expression layer of the typed builder", () => {
         .where(({ oneOf }) => oneOf(fn.toStartOfDay(probes.At64), [0]))
         .build();
       expect(built.sql).toBe(
-        `${HEAD} AND toStartOfDay(At64) IN arrayMap(v -> fromUnixTimestamp64Milli(v), {v0:Array(Int64)})`,
+        `${HEAD} AND toStartOfDay(At64) IN (SELECT toDateTime64(fromUnixTimestamp64Milli(arrayJoin({v0:Array(Int64)})), 9))`,
       );
     });
   });

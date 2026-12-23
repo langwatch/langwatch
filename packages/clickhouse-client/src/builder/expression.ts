@@ -488,7 +488,7 @@ const logic =
 
 /**
  * Bound values compare in the parameter's own type; dates convert the bound millis, not the column,
- * so `oneOf` agrees with `eq` on a sub-millisecond DateTime64(9) and works on a DateTime.
+ * so `oneOf` agrees with `eq` on a sub-millisecond DateTime64(9), works on a DateTime and prunes.
  */
 function oneOf(left: Expression<unknown, string>, set: unknown): Condition {
   if (isExpression(set)) {
@@ -514,8 +514,10 @@ function oneOf(left: Expression<unknown, string>, set: unknown): Condition {
   };
   if (conversion === undefined)
     return expression<boolean>({ kind: "in", left: left.node, set: bound });
+  // A set subquery, as `IN arrayMap(…)` reads as has() and prunes nothing; at precision 9, as a
+  // DateTime64(3) set would cut a finer column to the millisecond.
   const render = (context: RenderContext) =>
-    `arrayMap(v -> ${conversion}(v), ${slotOf({ node: bound, context })})`;
+    `(SELECT toDateTime64(${conversion}(arrayJoin(${slotOf({ node: bound, context })})), 9))`;
   return expression<boolean>({ kind: "in", left: left.node, set: { kind: "scalar", render } });
 }
 

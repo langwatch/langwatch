@@ -256,6 +256,12 @@ Feature: A typed ClickHouse read builder renders the tenant predicate and the te
     Then the bound array of epoch milliseconds is converted to dates and the column is compared as it is
 
   @integration
+  Scenario: A date's membership keeps partition pruning
+    Given a table partitioned by month with a row in each of two months
+    When a read tests a date column's membership in one listed date and is explained
+    Then the plan reads only the partition holding that date
+
+  @integration
   Scenario: A date's membership and equality agree below the millisecond
     Given a DateTime64(9) row 500 nanoseconds past a millisecond and rows exactly on it
     When one read tests membership in that millisecond and another tests equality with it

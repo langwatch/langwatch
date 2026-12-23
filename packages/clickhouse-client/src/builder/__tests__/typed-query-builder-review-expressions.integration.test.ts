@@ -10,6 +10,7 @@ import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { afterAll, beforeAll, describe, expect, expectTypeOf, it } from "vitest";
 
 import {
+  partsAfterPartitionPruning,
   startTestClickHouseServer,
   type TestClickHouseServer,
 } from "../../clickhouse-test-endpoints.ts";
@@ -92,6 +93,15 @@ async function rowsOf(statement: Sendable): Promise<Record<string, unknown>[]> {
 const idsOf = async (statement: Sendable) =>
   (await rowsOf(statement)).map((row) => String(row.Id)).toSorted();
 
+/** One row a month, partitioned by month: a pruned date membership reads one part of two. */
+const datedRows = defineClickHouseTable({
+  name: "dated_rows",
+  tenantColumn: "TenantId",
+  sortKey: ["TenantId", "At64"],
+  columns: { TenantId: column.string(), At64: column.dateTime64({ precision: 3 }) },
+});
+const MONTH_BEFORE = Date.UTC(2026, 10, 23, 12, 0, 0);
+
 const read = () =>
   clickhouseRead({ scope: tenantScope.single({ tenantId: A }) })
     .from(probes)
@@ -123,6 +133,18 @@ describe("given the expression layer's reads sent as a reader on ClickHouse 26.8
       await admin.command({ query });
     }
     await admin.insert({ table: `${DATABASE}.probe_rows`, values: ROWS, format: "JSONEachRow" });
+    await admin.command({
+      query: `CREATE TABLE ${DATABASE}.dated_rows (TenantId String, At64 DateTime64(3, 'UTC'))
+        ENGINE = MergeTree PARTITION BY toYYYYMM(At64) ORDER BY (TenantId, At64)`,
+    });
+    await admin.command({
+      query: `CREATE ROW POLICY ${READER}_dated ON ${DATABASE}.dated_rows USING ${POLICY} TO ${READER}`,
+    });
+    await admin.insert({
+      table: `${DATABASE}.dated_rows`,
+      values: [NOON, MONTH_BEFORE].map((ms) => ({ TenantId: A, At64: at(ms) })),
+      format: "JSONEachRow",
+    });
     reader = createClient({
       url,
       username: READER,
@@ -209,6 +231,27 @@ describe("given the expression layer's reads sent as a reader on ClickHouse 26.8
         .build();
       expect(await idsOf(listed)).toEqual(["r2", "r3"]);
       expect(await idsOf(equal)).toEqual(["r2", "r3"]);
+    });
+
+    /** @scenario "A date's membership keeps partition pruning" */
+    it("reads only the partition holding the listed dates", async () => {
+      const built = clickhouseRead({ scope: tenantScope.single({ tenantId: A }) })
+        .from(datedRows)
+        .select({ At64: datedRows.At64 })
+        .where(({ oneOf }) => oneOf(datedRows.At64, [NOON]))
+        .build();
+      const query = async (sql: string, params?: Record<string, unknown>) => {
+        const result = await reader.query({
+          query: sql,
+          query_params: params,
+          clickhouse_settings: built.settings as Record<string, string | number>,
+          format: "JSONEachRow",
+        });
+        return result.json();
+      };
+      const request = { sql: built.sql, params: { ...built.params } };
+      expect(await partsAfterPartitionPruning({ query, request })).toBe(1);
+      expect(await query(built.sql, request.params)).toHaveLength(1);
     });
 
     it("still matches a DateTime64 column to the millisecond", async () => {
