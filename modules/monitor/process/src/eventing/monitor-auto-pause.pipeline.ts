@@ -1,8 +1,10 @@
 import {
   EVALUATION_MONITOR_ERROR_RATE_EXCEEDED_EVENT_TYPE,
   EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE,
+  EVALUATION_ONLINE_EVALUATION_RESUMED_EVENT_TYPE,
   evaluationMonitorErrorRateExceededEventDataSchema,
   evaluationOnlineEvaluationCappedEventDataSchema,
+  evaluationOnlineEvaluationResumedEventDataSchema,
 } from "@langwatch/evaluation-contract";
 /**
  * Monitor pauses a monitor whose evaluations mostly errored, and marks one that reached its daily
@@ -31,7 +33,7 @@ export function buildMonitorAutoPausePipeline({
   dailyCap,
 }: {
   autoPause: Pick<MonitorAutoPauseService, "pauseFailing">;
-  dailyCap: Pick<MonitorDailyCapService, "markCapped">;
+  dailyCap: Pick<MonitorDailyCapService, "markCapped" | "clearCapped">;
 }): MonitorAutoPausePipeline {
   return (
     definePipeline({
@@ -58,6 +60,11 @@ export function buildMonitorAutoPausePipeline({
         eventType: EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE,
         data: evaluationOnlineEvaluationCappedEventDataSchema,
         handle: (fact) => dailyCap.markCapped(fact),
+      })
+      .withPeerSubscriber("onlineEvaluationResumed", {
+        eventType: EVALUATION_ONLINE_EVALUATION_RESUMED_EVENT_TYPE,
+        data: evaluationOnlineEvaluationResumedEventDataSchema,
+        handle: (fact) => dailyCap.clearCapped(fact),
       })
       .build()
   );

@@ -5,12 +5,14 @@ import {
   EVALUATION_LIFECYCLE_EVENT_VERSION,
   EVALUATION_MONITOR_ERROR_RATE_EXCEEDED_EVENT_TYPE,
   EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE,
+  EVALUATION_ONLINE_EVALUATION_RESUMED_EVENT_TYPE,
   EVALUATION_RAN_EVENT_TYPE,
   EVALUATION_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE,
   EVALUATION_TRACE_ROWS_ERASED_EVENT_TYPE,
   evaluationLifecycleCompletedEventDataSchema,
   evaluationMonitorErrorRateExceededEventDataSchema,
   evaluationOnlineEvaluationCappedEventDataSchema,
+  evaluationOnlineEvaluationResumedEventDataSchema,
   evaluationRanEventDataSchema,
 } from "@langwatch/evaluation-contract";
 import { EventSchema } from "@langwatch/eventing";
@@ -87,6 +89,24 @@ export type EvaluationOnlineEvaluationCappedEvent = z.infer<
   typeof evaluationOnlineEvaluationCappedEventSchema
 >;
 
+export const RECORD_ONLINE_EVALUATION_RESUMED_COMMAND_TYPE =
+  "lw.evaluation.record_online_evaluation_resumed" as const;
+export const recordOnlineEvaluationResumedCommandDataSchema =
+  evaluationOnlineEvaluationResumedEventDataSchema;
+export type RecordOnlineEvaluationResumedCommandData = z.infer<
+  typeof recordOnlineEvaluationResumedCommandDataSchema
+>;
+
+export const evaluationOnlineEvaluationResumedEventSchema = z.object({
+  ...EventSchema.shape,
+  type: z.literal(EVALUATION_ONLINE_EVALUATION_RESUMED_EVENT_TYPE),
+  version: z.literal(EVALUATION_LIFECYCLE_EVENT_VERSION),
+  data: evaluationOnlineEvaluationResumedEventDataSchema,
+});
+export type EvaluationOnlineEvaluationResumedEvent = z.infer<
+  typeof evaluationOnlineEvaluationResumedEventSchema
+>;
+
 export const RECORD_TRACE_ROWS_ERASED_COMMAND_TYPE =
   "lw.evaluation.record_trace_rows_erased" as const;
 export const recordTraceRowsErasedCommandDataSchema = z.object({
@@ -152,5 +172,6 @@ export type EvaluationLifecycleEvent =
   | EvaluationLifecycleCompletedEvent
   | EvaluationMonitorErrorRateExceededEvent
   | EvaluationOnlineEvaluationCappedEvent
+  | EvaluationOnlineEvaluationResumedEvent
   | EvaluationTraceRowsErasedEvent
   | EvaluationTraceRowsEraseFailedEvent;

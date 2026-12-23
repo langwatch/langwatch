@@ -43,6 +43,27 @@ export class LangwatchModelsInstantRoutingService {
    * that fails, or does not answer in time, leaves the call as it was: unrouted.
    */
   async routeOf(call: InstantCall): Promise<{ route?: typeof SEARCH_ROUTE }> {
+    return (await this.withinWait({ projectId: call.projectId, read: this.isRouted(call) }))
+      ? { route: SEARCH_ROUTE }
+      : {};
+  }
+
+  /** The routed flag alone, for a completion whose judge fits the question first; late is off. */
+  async isFlagOn({
+    organizationId,
+    projectId,
+  }: Pick<InstantCall, "organizationId" | "projectId">): Promise<boolean> {
+    const read = this.collaborators.isInstantRouted({ organizationId, projectId });
+    return this.withinWait({ projectId, read });
+  }
+
+  private async withinWait({
+    projectId,
+    read,
+  }: {
+    projectId: string;
+    read: Promise<boolean>;
+  }): Promise<boolean> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_, reject) => {
       timer = setTimeout(
@@ -51,10 +72,10 @@ export class LangwatchModelsInstantRoutingService {
       );
     });
     try {
-      return (await Promise.race([this.isRouted(call), late])) ? { route: SEARCH_ROUTE } : {};
+      return await Promise.race([read, late]);
     } catch (error) {
-      logger.warn({ error, projectId: call.projectId }, "routed Instant read failed");
-      return {};
+      logger.warn({ error, projectId }, "routed Instant read failed");
+      return false;
     } finally {
       clearTimeout(timer);
     }
