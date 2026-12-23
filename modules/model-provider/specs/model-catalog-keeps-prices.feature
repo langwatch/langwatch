@@ -61,11 +61,11 @@ Feature: The model catalogue keeps the prices traces depend on
       And the report names it as left out
 
     @unit
-    Scenario: A new model with only a web search or long prompt rate is added
+    Scenario: A new model with only a web search or long prompt rate is left out
       Given a source lists a new model whose tokens cost zero, with a price per web search or above a prompt size
       When the sync settles the catalogue
-      Then the model is in the catalogue with that rate and the price check passes
-      And the audit still lists it, because its ordinary tokens cost nothing
+      Then the model is not in the catalogue, because its ordinary tokens would cost nothing
+      And the report names it as left out, with the priced sibling its calls match
 
     @unit
     Scenario: The report names the shorter sibling a left out model is priced as

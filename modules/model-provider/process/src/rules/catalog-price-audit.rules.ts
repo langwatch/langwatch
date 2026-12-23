@@ -44,17 +44,6 @@ export function pricedUnits(pricing: LLMModelPricing | undefined): string[] {
   return units;
 }
 
-/**
- * Whether any call to the model can cost something, a rate per web search or for long prompts
- * among them. The audit is stricter: it still lists a model whose ordinary tokens cost nothing.
- */
-export function hasUsableRate(pricing: LLMModelPricing | undefined): boolean {
-  const hasTierRate = (pricing?.tiers ?? []).some(({ promptTokensAbove: _above, ...rates }) =>
-    Object.values(rates).some((rate) => (rate ?? 0) > 0),
-  );
-  return hasAnyRate(pricing) || (pricing?.webSearchCostPerQuery ?? 0) > 0 || hasTierRate;
-}
-
 function hasAnyRate(pricing: LLMModelPricing | undefined): boolean {
   return pricedUnits(pricing).length > 0;
 }

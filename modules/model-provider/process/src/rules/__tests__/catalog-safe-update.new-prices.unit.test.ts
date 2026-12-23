@@ -1,7 +1,6 @@
 import type { LLMModelPricing } from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
-import { auditCatalog } from "../catalog-price-audit.rules.ts";
 import { settleCatalog } from "../catalog-safe-update.rules.ts";
 import { renderCatalogUpdateMarkdown } from "../catalog-update-report.rules.ts";
 import { catalogOf, model, settleOne, UNPRICED } from "./catalog-safe-update.fixture.ts";
@@ -61,33 +60,37 @@ describe("settleCatalog, a new model without a usable price", () => {
     expect(update.leftOut).toEqual([]);
   });
 
-  /** @scenario "A new model with only a web search or long prompt rate is added" */
+  /** @scenario "A new model with only a web search or long prompt rate is left out" */
   it.each(PARTIAL_RATES)(
-    "adds a model whose only rate is a %s rate, and the audit names it",
+    "leaves out a model whose only rate is a %s rate, so its calls match a priced sibling",
     (_kind, rate) => {
-      const id = "qwen/qwen4";
-      const entry = model(id, { ...UNPRICED, ...rate });
+      const sibling = model("qwen/qwen4");
       const { models, update } = settleCatalog({
-        previous: {},
-        generated: catalogOf(entry),
+        previous: catalogOf(sibling),
+        generated: catalogOf(sibling, model("qwen/qwen4-search", { ...UNPRICED, ...rate })),
         overlay: {},
       });
 
-      expect(models).toEqual({ [id]: entry });
-      expect(update.leftOut).toEqual([]);
-      expect(auditCatalog({ overlay: {}, generated: models, upstream: {} }).unpriced).toEqual([id]);
+      expect(models).toEqual(catalogOf(sibling));
+      expect(update.added).toEqual([]);
+      expect(update.leftOut).toEqual([{ modelId: "qwen/qwen4-search", pricedAs: "qwen/qwen4" }]);
     },
   );
 
-  it("leaves out a model whose long prompt tier has no rate above zero", () => {
-    const tiers = [{ promptTokensAbove: 200_000, inputCostPerToken: 0 }];
-    const { models } = settleCatalog({
-      previous: {},
-      generated: catalogOf(model("qwen/qwen4", { ...UNPRICED, tiers })),
-      overlay: {},
-    });
-    expect(models).toEqual({});
-  });
+  it.each(PARTIAL_RATES)(
+    "keeps a model the catalog already has with only a %s rate",
+    (_kind, rate) => {
+      const catalog = catalogOf(model("qwen/qwen4", { ...UNPRICED, ...rate }));
+      const { models, update } = settleCatalog({
+        previous: catalog,
+        generated: catalog,
+        overlay: {},
+      });
+
+      expect(models).toEqual(catalog);
+      expect(update.leftOut).toEqual([]);
+    },
+  );
 
   it("adds a new router, whose price is a negative marker", () => {
     const router = model("nvidia/switchyard", { inputCostPerToken: -1, outputCostPerToken: -1 });
@@ -114,6 +117,15 @@ describe("settleCatalog, a model that had no price", () => {
     expect(renderCatalogUpdateMarkdown(update)).toContain(
       `### Now has a price (1)\n\nIf one of these is on a list of known unpriced models, its line there can go.\n\n- \`${id}\``,
     );
+  });
+
+  it("names a model that had only a web search price once its tokens get one", () => {
+    const id = "openai/gpt-7";
+    const webSearch = { webSearchCostPerQuery: 0.01 };
+    const { update } = settleOne({ id, before: { ...UNPRICED, ...webSearch }, after: webSearch });
+
+    expect(update.nowPriced).toEqual([id]);
+    expect(update.newRates).toEqual([]);
   });
 
   it("does not name a model that had a price, still has none, or is new", () => {
@@ -158,18 +170,6 @@ describe("settleCatalog, a new rate on a model that already had a price", () => 
     expect(update.newRates).toEqual([
       { modelId: id, field: "inputCacheReadPerToken", rate: 1e-7 },
       { modelId: id, field: "outputCostPerToken", promptTokensAbove: 200_000, rate: 6e-6 },
-    ]);
-  });
-
-  it("names the token prices a model with only a web search price gains", () => {
-    const webSearch = { webSearchCostPerQuery: 0.01 };
-    const before = { ...UNPRICED, ...webSearch };
-    const { update } = settleOne({ id, before, after: webSearch });
-
-    expect(update.nowPriced).toEqual([]);
-    expect(update.newRates.map(({ field }) => field)).toEqual([
-      "inputCostPerToken",
-      "outputCostPerToken",
     ]);
   });
 

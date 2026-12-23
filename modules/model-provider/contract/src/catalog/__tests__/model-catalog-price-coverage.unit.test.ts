@@ -14,11 +14,7 @@ import {
   overlayOverriddenModelIds,
 } from "../model-catalog.ts";
 import type { LLMModelEntry } from "../model-catalog.types.ts";
-import {
-  catalogCostRatesOf,
-  getStaticModelCostRates,
-  isVariablePriceRouter,
-} from "../static-model-costs.ts";
+import { getStaticModelCostRates, isVariablePriceRouter } from "../static-model-costs.ts";
 
 const getStaticModelCosts = getStaticModelCostRates;
 
@@ -66,7 +62,6 @@ const ONE_OF_EVERYTHING = {
   audioSeconds: 1,
   inputImageTokens: 1,
   outputImageTokens: 1,
-  webSearchRequests: 1,
 };
 
 /** The unit an entry's rates bill in, from the rate fields it carries. */
@@ -116,18 +111,6 @@ const BILLING_UNITS: Record<string, "token" | "character" | "second"> = {
  */
 const KNOWN_UNIT_MISMATCH: Record<string, string> = {};
 
-/**
- * Whether some call to the model costs something: also one with a web search or a long prompt,
- * so a new model that has only such a rate does not stop the weekly price update.
- */
-function hasUsableRate(entry: LLMModelEntry): boolean {
-  const { tiers = [], webSearchCostPerQuery = 0 } = entry.pricing;
-  const hasTierRate = tiers.some(({ promptTokensAbove: _above, ...rates }) =>
-    Object.values(rates).some((rate) => (rate ?? 0) > 0),
-  );
-  return pricedUnits(entry).size > 0 || webSearchCostPerQuery > 0 || hasTierRate;
-}
-
 const catalogEntries = Object.entries(llmModels.models);
 
 /**
@@ -137,7 +120,7 @@ const catalogEntries = Object.entries(llmModels.models);
 function findUnexpectedUnpriced(models: Record<string, LLMModelEntry>): string[] {
   return Object.entries(models)
     .filter(([id]) => !isPricedElsewhere(id) && !(id in KNOWN_UNPRICED))
-    .filter(([, entry]) => !hasUsableRate(entry))
+    .filter(([, entry]) => pricedUnits(entry).size === 0)
     .map(([id]) => id)
     .toSorted();
 }
@@ -148,10 +131,9 @@ const withPricing = (id: string, pricing: LLMModelEntry["pricing"]): LLMModelEnt
   pricing,
 });
 
-function findZeroRatedModels(models: Record<string, LLMModelEntry>): string[] {
-  const costs = catalogCostRatesOf(models);
+function findZeroRatedModels(costs: readonly ModelCostRate[]): string[] {
   const zeroRated: string[] = [];
-  for (const id of Object.keys(models)) {
+  for (const [id] of catalogEntries) {
     if (isPricedElsewhere(id) || id in KNOWN_UNPRICED) continue;
 
     const matched = matchModelCostWithFallbacks(id, costs);
@@ -159,15 +141,12 @@ function findZeroRatedModels(models: Record<string, LLMModelEntry>): string[] {
       zeroRated.push(`${id} (no cost rule matched)`);
       continue;
     }
-    const cost = computeCost({ rate: matched, ...ONE_OF_EVERYTHING }) ?? 0;
-    const longPromptCost =
-      computeCost({
-        rate: matched,
-        ...ONE_OF_EVERYTHING,
-        promptTokensForTier: Number.MAX_SAFE_INTEGER,
-      }) ?? 0;
-    if (cost <= 0 && longPromptCost <= 0) {
-      zeroRated.push(`${id} (matched ${matched.model}, rated ${cost})`);
+    const cost = computeCost({
+      rate: matched,
+      ...ONE_OF_EVERYTHING,
+    });
+    if (!cost || cost <= 0) {
+      zeroRated.push(`${id} (matched ${matched.model}, rated ${cost ?? 0})`);
     }
   }
   return zeroRated;
@@ -198,12 +177,6 @@ function findUnitMismatches(): string[] {
   }
   return wrong;
 }
-
-/** Rates that price some calls to a model, but not its ordinary tokens. */
-const PARTIAL_RATES: [kind: string, rate: Partial<LLMModelEntry["pricing"]>][] = [
-  ["web search", { webSearchCostPerQuery: 0.01 }],
-  ["long prompt", { tiers: [{ promptTokensAbove: 200_000, inputCostPerToken: 2e-6 }] }],
-];
 
 describe("catalog price coverage", () => {
   describe("given the merged model catalog", () => {
@@ -239,22 +212,11 @@ describe("catalog price coverage", () => {
 
         expect(findUnexpectedUnpriced({ ...llmModels.models, [id]: unpriced })).toEqual([id]);
       });
-
-      /** @scenario "A new model with only a web search or long prompt rate is added" */
-      it.each(PARTIAL_RATES)("accepts a model with only a %s rate", (_kind, rate) => {
-        const id = "acme/new-model";
-        const models = {
-          [id]: withPricing(id, { inputCostPerToken: 0, outputCostPerToken: 0, ...rate }),
-        };
-
-        expect(findUnexpectedUnpriced(models)).toEqual([]);
-        expect(findZeroRatedModels(models)).toEqual([]);
-      });
     });
 
     describe("when every billable quantity is one", () => {
       it("rates a cost above zero for every priced model", () => {
-        const zeroRated = findZeroRatedModels(llmModels.models);
+        const zeroRated = findZeroRatedModels(getStaticModelCosts());
 
         expect(
           zeroRated,

@@ -7,12 +7,7 @@ import {
   type OutdatedModelPin,
 } from "@langwatch/model-provider-contract";
 
-import {
-  findUnpricedModels,
-  hasUsableRate,
-  pricedUnits,
-  type UnitChange,
-} from "./catalog-price-audit.rules.ts";
+import { findUnpricedModels, pricedUnits, type UnitChange } from "./catalog-price-audit.rules.ts";
 
 /** One vendor sets these prices, so a big move is as likely a source error as a real change. */
 const HELD_PROVIDERS: ReadonlySet<string> = new Set(["openai", "anthropic", "gemini"]);
@@ -91,10 +86,8 @@ export function settleCatalog({
   tiersFromLitellm?: ReadonlySet<string>;
 }): { models: Record<string, LLMModelEntry>; update: CatalogUpdate } {
   const isNew = (id: string) => !Object.hasOwn(previous, id);
-  const hasPrice = (entry: LLMModelEntry | undefined) => hasUsableRate(entry?.pricing);
-  const unpriced = new Set(
-    findUnpricedModels(generated).filter((id) => isNew(id) && !hasPrice(generated[id])),
-  );
+  const hasPrice = (entry: LLMModelEntry | undefined) => pricedUnits(entry?.pricing).length > 0;
+  const unpriced = new Set(findUnpricedModels(generated).filter(isNew));
   const added = Object.keys(generated)
     .filter((id) => isNew(id) && !unpriced.has(id))
     .toSorted();
@@ -260,7 +253,7 @@ function newRatesOf({
   previous: LLMModelPricing;
   pricing: LLMModelPricing;
 }): ModelRate[] {
-  if (!hasUsableRate(previous)) return [];
+  if (pricedUnits(previous).length === 0) return [];
   return ratesOf({ modelId, pricing }).filter(({ field, promptTokensAbove }) => {
     const before: Record<string, unknown> =
       promptTokensAbove === undefined
