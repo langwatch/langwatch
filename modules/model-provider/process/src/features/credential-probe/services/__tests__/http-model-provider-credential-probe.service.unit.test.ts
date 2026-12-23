@@ -1334,6 +1334,28 @@ describe("given a check that never reached the provider", () => {
       ).rejects.toMatchObject({ meta: { reason: "endpoint_invalid_url" } });
     });
 
+    /** @scenario "A gateway URL the outbound policy refuses cannot be saved" */
+    it.each([
+      ["alone", { AZURE_API_GATEWAY_BASE_URL: "http://10.0.5.3/openai" }],
+      ["padded", { AZURE_API_GATEWAY_BASE_URL: "  http://10.0.5.3/openai  " }],
+      [
+        "beside an allowed endpoint",
+        {
+          AZURE_OPENAI_ENDPOINT: "https://acme.openai.azure.com",
+          AZURE_API_GATEWAY_BASE_URL: "http://10.0.5.3/openai",
+        },
+      ],
+    ])("refuses saving an Azure gateway URL on a private address %s", async (_, gatewayKeys) => {
+      const probe = HttpModelProviderCredentialProbeService.create({ egress: fenced(true) });
+
+      await expect(
+        probe.assertEndpointAllowed({
+          provider: "azure",
+          customKeys: { AZURE_OPENAI_API_KEY: "azure-key", ...gatewayKeys },
+        }),
+      ).rejects.toMatchObject({ meta: { reason: "endpoint_not_allowed" } });
+    });
+
     /** @scenario "A refused base URL reads the same whatever the policy's reason" */
     /** @scenario "A provider base URL refusal does not say why" */
     it.each([

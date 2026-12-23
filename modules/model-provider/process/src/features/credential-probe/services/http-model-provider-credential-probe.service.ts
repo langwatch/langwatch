@@ -21,6 +21,7 @@ import {
 } from "../../../rules/model-provider-probe-targets.rules.ts";
 import { refused, unchecked } from "../../../rules/model-provider-probe-upstream.rules.ts";
 import { isUnpinnableBoundEndpoint } from "../../../rules/private-endpoint-providers.rules.ts";
+import { savedProviderEndpoints } from "../../../rules/provider-endpoints.rules.ts";
 import { buildProbeCandidates, runProbeChain } from "./model-provider-probe-chain.service.ts";
 import type { ModelProviderEgress } from "./ssrf-model-provider-egress.service.ts";
 
@@ -419,16 +420,26 @@ export class HttpModelProviderCredentialProbeService extends ModelProviderCreden
     customKeys: Record<string, unknown>;
     privateEndpoints?: readonly PrivateEndpointBindingWire[];
   }): Promise<void> {
-    const endpointField = findModelProviderDefinition(input.provider)?.endpointKey;
-    const endpoint = endpointField ? input.customKeys[endpointField] : undefined;
-    if (typeof endpoint !== "string" || endpoint.trim() === "") return;
     const { provider, privateEndpoints } = input;
-    if (isUnpinnableBoundEndpoint({ provider, endpoint: endpoint.trim(), privateEndpoints })) {
-      throw new ModelProviderInvalidError("The endpoint is not allowed", "endpoint_not_allowed");
-    }
+    const endpoints = savedProviderEndpoints({ provider, customKeys: input.customKeys });
 
-    const destination = { privateEndpoints: input.privateEndpoints };
-    await this.egress.assertDestination(endpoint.trim(), destination).catch((error: unknown) => {
+    for (const endpoint of endpoints) {
+      if (isUnpinnableBoundEndpoint({ provider, endpoint, privateEndpoints })) {
+        throw new ModelProviderInvalidError("The endpoint is not allowed", "endpoint_not_allowed");
+      }
+
+      await this.#assertDestinationAllowed({ endpoint, privateEndpoints });
+    }
+  }
+
+  async #assertDestinationAllowed({
+    endpoint,
+    privateEndpoints,
+  }: {
+    endpoint: string;
+    privateEndpoints?: readonly PrivateEndpointBindingWire[];
+  }): Promise<void> {
+    await this.egress.assertDestination(endpoint, { privateEndpoints }).catch((error: unknown) => {
       const reason = this.egress.endpointRefusal(error);
       if (reason === "not_refused") throw error;
       throw new ModelProviderInvalidError(

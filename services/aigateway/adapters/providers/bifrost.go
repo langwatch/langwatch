@@ -1811,7 +1811,8 @@ type credentialTarget struct {
 
 // credentialProblem names what a credential is missing. A Bedrock credential with
 // no key pair is refused unless ambientAWS is set: bifrost would sign it with the
-// AWS identity this process runs as.
+// AWS identity this process runs as. An Azure credential needs its own key, as a
+// Bedrock one needs its key pair.
 func credentialProblem(cred domain.Credential, provider bfschemas.ModelProvider, ambientAWS bool) domain.ConfigProblem {
 	base := provider
 	if isURLDerivedProvider(provider) {
@@ -1826,6 +1827,9 @@ func credentialProblem(cred domain.Credential, provider bfschemas.ModelProvider,
 		return domain.ConfigProblemEndpointMissing
 	}
 	if base == bfschemas.Bedrock && !ambientAWS && !bedrockKeyPairSet(key) {
+		return domain.ConfigProblemAPIKeyMissing
+	}
+	if base == bfschemas.Azure && strings.TrimSpace(key.Value.GetValue()) == "" {
 		return domain.ConfigProblemAPIKeyMissing
 	}
 	if strings.TrimSpace(key.Value.GetValue()) == "" && !bifrost.CanProviderKeyValueBeEmpty(base) {

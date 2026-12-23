@@ -257,6 +257,7 @@ export class ModelProviderExecutionService {
 
     const gatewayBaseUrl = this.executionValue(provider, "AZURE_API_GATEWAY_BASE_URL");
     if (gatewayBaseUrl) {
+      this.keepOnlyStoredKeyForStoredGateway(parameters, provider);
       parameters.api_base = gatewayBaseUrl;
       parameters.use_azure_gateway = "true";
       parameters.api_version =
@@ -283,6 +284,23 @@ export class ModelProviderExecutionService {
       parameters.extra_headers = JSON.stringify(
         Object.fromEntries(provider.extraHeaders.map(({ key, value }) => [key, value])),
       );
+    }
+  }
+
+  /** A gateway URL the row saved is sent the key the row saved, and only that key. */
+  private keepOnlyStoredKeyForStoredGateway(
+    parameters: ModelProviderExecutionParameters,
+    provider: ModelProvider | ModelProviderExecution,
+  ): void {
+    if (!this.storedExecutionValue(provider, "AZURE_API_GATEWAY_BASE_URL")) {
+      return;
+    }
+
+    const storedKey = this.storedExecutionValue(provider, "AZURE_OPENAI_API_KEY");
+    if (storedKey) {
+      parameters.api_key = storedKey;
+    } else {
+      delete parameters.api_key;
     }
   }
 

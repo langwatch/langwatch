@@ -1677,6 +1677,29 @@ describe("ModelProviderService", () => {
       use_azure_gateway: "true",
     });
   });
+  /** @scenario "A gateway URL saved on the provider is never paired with a deployment key" */
+  it("sends no deployment Azure key to a gateway URL the provider saved", async () => {
+    const providers = new Providers();
+    providers.rows = [
+      provider({
+        provider: "azure",
+        customKeys: { AZURE_API_GATEWAY_BASE_URL: "https://gateway.acme.test/azure" },
+        customModels: [{ id: "gpt-5.4", label: "GPT 5.4", type: "chat" }],
+      }),
+    ];
+    const catalog = new ExecutionCatalog({ AZURE_OPENAI_API_KEY: "deployment-azure-key" });
+
+    const parameters = await service(providers, catalog).prepareExecution({
+      projectId: "project_1",
+      model: "azure/gpt-5.4",
+    });
+
+    expect(parameters).toMatchObject({
+      api_base: "https://gateway.acme.test/azure",
+      use_azure_gateway: "true",
+    });
+    expect(parameters.api_key).toBeUndefined();
+  });
   it("normalizes an mp-id model reference with the stored provider", async () => {
     const providers = new Providers();
     providers.rows = [

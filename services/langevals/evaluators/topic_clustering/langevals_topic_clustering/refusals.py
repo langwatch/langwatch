@@ -5,6 +5,8 @@ from typing import Optional
 
 import litellm
 
+from langevals_core.litellm_patch import RequestEndpointWithoutKeyError
+
 # litellm raises a key it could not find as a server, connection or generic API
 # error with the provider's own wording, never as one type of its own. Bedrock
 # with no AWS credentials says "Unable to locate credentials" or, on chat, fails
@@ -34,9 +36,10 @@ def causes(error: BaseException):
 
 
 def is_missing_key(error: BaseException) -> bool:
-    """True when litellm found no API key for the provider it was asked to call."""
+    """True when no API key was found for the provider, or none came with a request's endpoint."""
     return any(
-        isinstance(cause, _MISSING_KEY_TYPES) and _MISSING_KEY.search(str(cause))
+        isinstance(cause, RequestEndpointWithoutKeyError)
+        or (isinstance(cause, _MISSING_KEY_TYPES) and _MISSING_KEY.search(str(cause)))
         for cause in causes(error)
     )
 
