@@ -254,7 +254,7 @@ describe("given the online evaluations editor is on", () => {
     });
 
     /** @scenario "An evaluation whose model shuts down within 30 days says so" */
-    it("says under its name that its model shuts down soon", () => {
+    it("says under its model that it shuts down soon", () => {
       vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-10T10:00:00Z") });
       const settings = { model: "openai/gpt-5.4-nano", prompt: "Is it polite?" };
       const config = { evaluatorType: "langevals/llm_boolean", settings };

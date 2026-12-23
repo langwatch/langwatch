@@ -60,6 +60,7 @@ function contractCases(backend: Backend): void {
       await onModel("kept");
       await onModel("elsewhere", backend.otherProjectId());
       await create({ id: backend.id("no-model") });
+      await create({ id: backend.id("old-shape"), config: { model } });
       const archived = await onModel("archived");
       await repository.archive({ id: archived.id, projectId: backend.projectId() });
 
@@ -68,7 +69,7 @@ function contractCases(backend: Backend): void {
       expect(counts).toHaveLength(2);
       expect(counts).toEqual(
         expect.arrayContaining([
-          { model, projectId: backend.projectId(), evaluators: 1 },
+          { model, projectId: backend.projectId(), evaluators: 2 },
           { model, projectId: backend.otherProjectId(), evaluators: 1 },
         ]),
       );

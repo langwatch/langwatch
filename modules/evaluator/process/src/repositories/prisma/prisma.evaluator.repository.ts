@@ -304,11 +304,14 @@ export class PrismaEvaluatorRepository
     const rows = await this.prisma.evaluator.findMany({
       where: {
         archivedAt: null,
-        OR: models.map((model) => ({
-          config: { path: ["settings", "model"], equals: model },
-        })),
+        // Configs from before evaluators had settings hold the model at their top level.
+        OR: models.flatMap((model) =>
+          [["settings", "model"], ["settings", "embeddings_model"], ["model"]].map((path) => ({
+            config: { path, equals: model },
+          })),
+        ),
       },
-      select: { projectId: true, config: true },
+      select: { projectId: true, type: true, config: true },
     });
     return countEvaluatorsByModel({ rows, models });
   }

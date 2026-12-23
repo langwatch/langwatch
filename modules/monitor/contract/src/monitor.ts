@@ -2,6 +2,7 @@ import { findPreconditionProblems } from "@langwatch/analytics-contract";
 import {
   checkEvaluatorLabel,
   evaluatorEngineSchema,
+  evaluatorModelsOf,
   evaluatorSchema,
 } from "@langwatch/evaluator-contract";
 import type { Named } from "@langwatch/module";
@@ -442,7 +443,6 @@ export const monitorRunnableCheckInputSchema: MonitorRunnableCheckInputSchema =
 export type MonitorRunnableCheckInput = z.infer<typeof monitorRunnableCheckInputSchema>;
 
 const monitorSavedModelSchema = z.object({ model: z.string() });
-const monitorEvaluatorConfigSchema = z.object({ settings: monitorSavedModelSchema });
 
 /** The part of a monitor that says which model it is saved on, stored or as an API answers it. */
 export type MonitorModelSettings = {
@@ -452,8 +452,7 @@ export type MonitorModelSettings = {
 
 /** The model a monitor is saved on: its saved evaluator's, else its own. Empty when none is. */
 export function savedModelOfMonitor({ evaluator, parameters }: MonitorModelSettings): string {
-  const settings = evaluator
-    ? monitorEvaluatorConfigSchema.safeParse(evaluator.config).data?.settings
-    : monitorSavedModelSchema.safeParse(parameters).data;
-  return settings?.model ?? "";
+  if (!evaluator) return monitorSavedModelSchema.safeParse(parameters).data?.model ?? "";
+  const [model = ""] = evaluatorModelsOf({ type: "evaluator", config: evaluator.config });
+  return model;
 }
