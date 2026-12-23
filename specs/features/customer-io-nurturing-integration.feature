@@ -226,6 +226,14 @@ Feature: Customer.io nurturing integration
     Then auth records no renewal for nurturing
     And no Customer.io identify is made, so no ghost profile is created
 
+  # Better Auth writes the session row on other routes too (POST /update-session), which a
+  # signed-in client can call in a loop; only get-session's daily renewal is use of the app.
+  @unit
+  Scenario: A session written outside its daily renewal records no activity
+    Given a member of an organization whose session is due for renewal
+    When their session is written by any route other than get-session's renewal
+    Then auth reads no memberships and records no renewal for nurturing
+
   @integration
   Scenario: Activity tracking failure does not break the login flow
     Given a user logs in

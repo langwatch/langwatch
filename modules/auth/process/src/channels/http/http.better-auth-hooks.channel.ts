@@ -1192,22 +1192,44 @@ export const afterSessionCreate = async ({
     }
   }
 
-  // Nurturing hooks: fire-and-forget, must never block the response.
-  void organizations
-    .countMembershipsForUser({ userId })
-    .then((count) => {
-      // Main sent nothing for a person still onboarding, so no ghost person is made.
-      if (count > 0) announcements.sessionNurturing({ userId });
-    })
-    .catch((err) => {
-      logger.error({ err, userId }, "Failed to fire nurturing hooks after session create");
-    });
+  announceIfMember({
+    organizations,
+    userId,
+    announce: () => announcements.sessionNurturing({ userId }),
+    failure: "Failed to fire nurturing hooks after session create",
+  });
 };
 
 /**
- * Called after Better Auth updates a session, which it does when it renews one on use (once per
- * `updateAge`): a member of some organization is announced as active, so `last_active_at` follows
- * real use rather than only new sign-ins. Fire-and-forget: the request never waits on it.
+ * Nurturing, fire-and-forget: the request never waits on it, and a failure, thrown synchronously
+ * or not, is logged rather than reaching it. Main sent nothing for a person still onboarding, so
+ * no ghost person is made.
+ */
+function announceIfMember({
+  organizations,
+  userId,
+  announce,
+  failure,
+}: {
+  organizations: Pick<SsoDomainOrganizations, "countMembershipsForUser">;
+  userId: string;
+  announce: () => void;
+  failure: string;
+}): void {
+  void Promise.resolve()
+    .then(() => organizations.countMembershipsForUser({ userId }))
+    .then((count) => {
+      if (count > 0) announce();
+    })
+    .catch((err) => {
+      logger.error({ err, userId }, failure);
+    });
+}
+
+/**
+ * Called after Better Auth renews a session on use (once per `updateAge`): a member of some
+ * organization is announced as active, so `last_active_at` follows real use rather than only new
+ * sign-ins. Fire-and-forget: the request never waits on it.
  */
 export const afterSessionUpdate = ({
   organizations,
@@ -1218,17 +1240,22 @@ export const afterSessionUpdate = ({
   userId: string;
   announcements: BetterAuthAnnouncements;
 }): void => {
-  void organizations
-    .countMembershipsForUser({ userId })
-    .then((count) => {
-      if (count > 0) announcements.sessionRenewalNurturing({ userId });
-    })
-    .catch((err) => {
-      logger.error({ err, userId }, "Failed to announce a renewed session to nurturing");
-    });
+  announceIfMember({
+    organizations,
+    userId,
+    announce: () => announcements.sessionRenewalNurturing({ userId }),
+    failure: "Failed to announce a renewed session to nurturing",
+  });
 };
 
-/** Better Auth hands null when the row went mid-update; a throw here would fail the request. */
+/** The route whose session write is the daily renewal every door's `api.getSession` reads. */
+const SESSION_RENEWAL_PATH = "/get-session";
+
+/**
+ * Only get-session's renewal is use: `/update-session` writes the row too, as often as a client
+ * calls it, and a write with no endpoint behind it renews nothing (better-auth 1.7.28
+ * `db/with-hooks.mjs` hands the endpoint context). Null is a row gone mid-update.
+ */
 export function createAfterSessionUpdateHook({
   organizations,
   announcements,
@@ -1236,8 +1263,11 @@ export function createAfterSessionUpdateHook({
   organizations: Pick<SsoDomainOrganizations, "countMembershipsForUser">;
   announcements: BetterAuthAnnouncements;
 }) {
-  return async (session: { userId?: string } | null): Promise<void> => {
-    if (!session?.userId) return;
+  return async (
+    session: { userId?: string } | null,
+    context?: { path?: string } | null,
+  ): Promise<void> => {
+    if (!session?.userId || context?.path !== SESSION_RENEWAL_PATH) return;
     afterSessionUpdate({ organizations, userId: session.userId, announcements });
   };
 }
