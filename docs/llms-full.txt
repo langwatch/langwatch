@@ -74380,6 +74380,8 @@ When a category or an attribute is **Restricted**, the **Restricted content is v
 
 An empty audience means no one can read the restricted content. A department limits where a rule applies. It cannot be picked as an audience.
 
+With [overseer access](/platform/rbac#overseer-access) on, an overseer reads another person's personal project as a **Viewer**, so content restricted to **Admins** stays hidden from them there, organization admins included.
+
 ## Custom attributes
 
 Add a row per span attribute key pattern, with `*` as a wildcard, for example `gen_ai.prompt.*`. Each row is **Restricted** or **Dropped**. A pattern matches the attribute key. It does not match a path inside a JSON value. A rule holds up to 50 rows of up to 256 characters, and a pattern made only of wildcards is refused.
@@ -75384,6 +75386,8 @@ custom team role keeps the Admin access.
 A personal project is private to its owner. Unless [overseer access](#overseer-access) is on, nobody else in the organization can see inside it, organization admins included. When a project has no clear owner, people given access directly to that project or its team count as its owner, as far as that access allows.
 
 Only the owner changes the settings of a personal project, such as its name and data retention, with overseer access on or off. Rules set on the organization or a team still apply to it. Admins keep budgets, gateway key revocation and erasure requests.
+
+Each personal project sits in a team of its own. An organization admin can set data retention, privacy and model cost rules on that team, and those rules then apply to the project.
 
 An API key counts as the owner's when the owner made it and every key it was made through, and nobody else has rotated any of them. An older key with no maker on record counts too. Every key reads only what its own permissions allow.
 

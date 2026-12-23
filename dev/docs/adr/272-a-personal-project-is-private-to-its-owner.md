@@ -92,9 +92,12 @@ offboarding, erasure requests.
    `traces:create` and `traces:delete`. They never open content. A permission only the organisation
    confers, such as `organization:view`, is not about the project and is not changed by it.
 
-   `project:update` and `project:manage` are not among them: looking stays looking. The project's
-   name, retention, privacy rule, trace sharing, topics and project key are its owner's to change. A
-   rule set on the organisation, a department or a team still applies to the project.
+   `project:update` and `project:manage` are not among them: looking stays looking. An overseer
+   therefore reads as a Viewer there: content that a privacy rule restricts to Admins shows them the
+   placeholder. The project's name, retention, privacy rule, trace sharing, topics and project key
+   are its owner's to change. A rule set on the organisation, a department or a team still applies
+   to the project. Each personal project sits in a team of its own. An organisation admin can set
+   retention, privacy and model cost rules on that team, and they then apply to the project.
 
    A route whose own permission does not settle who may touch content asks a content permission too.
    In a personal project, creating, updating or replacing an agent, uploading, confirming or deleting
@@ -160,9 +163,11 @@ offboarding, erasure requests.
      by an overseer goes out only while overseer access is on. One saved by anybody else is held in
      both states. A held one stays as it is and sends nothing until the owner saves it, or, where an
      overseer saved it, until overseer access is on. Where nobody is on record as saving it, the
-     audit log answers. With no save there either, an automation of a project that only its owner was
-     ever in counts as the owner's, and of any other only an email to the owner's address alone goes
-     out. While the answer cannot be read, nothing is sent and the delivery is tried again
+     audit log answers. With no save there either, it counts as the owner's, and goes out to every
+     destination, when nobody else holds a grant on the project or its team and nobody else has a
+     save of an automation there on record (scenario OH14). Access on the whole organisation is not
+     considered. In any other case only an email to the owner's address alone goes out. While the
+     answer cannot be read, nothing is sent and the delivery is tried again
      ([personal-project-owner-hold.feature](../../../modules/automation/specs/personal-project-owner-hold.feature));
    - only someone a role or grant would otherwise let in is told that the project is private. An
      address that opens nothing for anybody else is answered as one no project has.
@@ -171,7 +176,9 @@ offboarding, erasure requests.
    - a braid out of it works, and a public link into it opens, only when its owner made it (ADR-201);
    - only the owner rotates their own key, and an admin can still revoke it;
    - a member's gateway key can be renamed, budgeted, enabled and disabled, and not pointed elsewhere;
-   - the legacy project key only sends;
+   - the legacy project key only sends. One route that identifies the caller still answers it:
+     `POST /api/auth/validate` gives the project's slug and nothing from inside, for SDKs check there
+     a key that may still send;
    - an email about a monitor that paused itself quotes the error to the owner alone, and a webhook
      carries no details of the project's agents, for neither leaves a record of a look;
    - the email that an automation reached its daily limit goes to the owner alone, and to nobody where

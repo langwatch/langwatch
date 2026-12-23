@@ -480,3 +480,12 @@ Feature: What reads across an organisation keeps personal projects private
     Scenario: PP58b With overseer access on, still only the owner sets up automations
       When "Acme" is open
       Then in Olive's project Adam, Ada and Vera hold no permission to create, change, switch on or delete an automation
+
+    @unit
+    Scenario: PP62 In somebody else's personal project an overseer reads as a Viewer
+      Given a data privacy rule that shows trace input to Admins only, on every project of "Acme"
+      When "Acme" is open
+      Then in Olive's project Adam reads the output of a trace, and a placeholder where its input is
+      And in the shared project "Shop" Adam reads the input too
+      And Olive reads the input of her own trace, by her Admin role on her own project
+      And LangWatchQL answers each of them the same way
