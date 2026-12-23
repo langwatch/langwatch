@@ -266,7 +266,7 @@ Two schema changes touch a whole large table while the upgrade runs.
 - **From any version.** Upgrade to the latest release from any version; the worker rolls through every step. There is no release to stop at first. [Releases and support](/self-hosting/releases) explains which releases get fixes.
 - **Short locks and retries.** PostgreSQL statements run with a 2 second `lock_timeout`. A statement that waits longer fails instead of blocking your traffic. The upgrade makes up to 3 attempts at a failed schema apply (waiting 2 seconds, then 4), then exits; the previous version keeps serving, and running it again resumes where it stopped.
 - **One run at a time.** The upgrade holds a lease in its ledger, renews it every 15 seconds and loses it after 60 seconds without a renewal. A second run waits up to 10 minutes for a live holder, saying so every 30 seconds, then exits `3`.
-- **Online evaluation daily caps.** On the day you upgrade from 3.37 or earlier, each daily cap counts from zero again, so an evaluation can spend up to about twice its cap in that UTC day. Organization, team and project budgets keep the spend they already counted.
+- **Online evaluation daily caps.** On the day you upgrade from 3.37 or earlier, each daily cap counts from zero again, so an evaluation can spend its cap a second time in that UTC day, plus the [usual overshoot](/evaluations/online-evaluation/overview#daily-cap-and-budgets). Organization, team and project budgets keep the spend they already counted.
 - **Background steps.** Data copies that do not block the release run on the workers after the upgrade. A step that must not run while an older version still writes waits until every running app and worker is on a version that knows it.
 
 ### ClickHouse is required

@@ -120,7 +120,7 @@ An [online evaluation](/evaluations/online-evaluation/overview#daily-cap-and-bud
 
 - LangWatch checks the budgets before each evaluation. It reuses a reading of their spend for up to 10 seconds, or 1 second when that reading shows between half and all of the limit spent. If the spend cannot be read, the last reading decides, and with none the evaluation runs.
 - Evaluations already running when the limit is reached finish and are charged, and so are the ones that start before LangWatch reads that the limit is reached.
-- A budget with a **Provider** filter stops an evaluation only when the evaluator's settings name a model of that provider. An evaluator left on the project's default model, topic clustering, workflows and code evaluators count toward such a budget and are not stopped by it.
+- A budget with a **Provider** filter stops an evaluation only when the evaluator's settings name a model of that provider. It does not stop an evaluator left on the project's default model, topic clustering, workflows or code evaluators. Their calls to that provider still count toward it.
 
 The rows evaluations write are under **Online evaluations** on **AI Gateway > Billing events**.
 

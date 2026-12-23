@@ -48,8 +48,8 @@ class PostApiMonitorsResponse201:
         daily_cap_usd (float | None | Unset):
         capped_until (None | str | Unset): While in the future, the online evaluation reads as stopped by its daily cap
             or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer:
-            every new trace checks the limit again, so a raised budget can end the stop earlier, and a budget still spent
-            after this time stops it again.
+            the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget
+            still spent after this time stops it again.
         match_plan (None | PostApiMonitorsResponse201MatchPlanType0 | Unset): Which conditions run on the arriving trace
             and which need the conversation or the window.
     """
