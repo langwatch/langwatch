@@ -46,7 +46,11 @@ function textsOf(subject: string, count: number, from = 0): string[] {
   return Array.from({ length: count }, (_, index) => `${subject} question ${from + index}`);
 }
 
-type Calls = { embeds: ModelProviderEmbeddingInput[]; judges: { system: string; user: string }[] };
+type JudgeCall = { system: string; user: string } & Pick<
+  Parameters<ModelProviderApi["judgeStructured"]>[0],
+  "temperature" | "deterministic" | "onlineEvaluation"
+>;
+type Calls = { embeds: ModelProviderEmbeddingInput[]; judges: JudgeCall[] };
 
 function modelsOver(options: {
   name?: (input: { system: string; user: string }) => Record<string, string>;
@@ -69,7 +73,13 @@ function modelsOver(options: {
     judgeStructured: async (input) => {
       const user = input.messages[0]?.content;
       const text = Array.isArray(user) && user[0]?.type === "text" ? user[0].text : "";
-      calls.judges.push({ system: input.system, user: text });
+      calls.judges.push({
+        system: input.system,
+        user: text,
+        temperature: input.temperature,
+        deterministic: input.deterministic,
+        onlineEvaluation: input.onlineEvaluation,
+      });
       const answer = (options.name ?? nameBySamples)({ system: input.system, user: text });
       return {
         object: input.schema.parse(answer),
@@ -129,6 +139,23 @@ describe("TopicWindowClusteringService", () => {
       expect(stored.map((row) => row.name).toSorted()).toEqual(["Billing", "Returns", "Shipping"]);
       expect(stored.every((row) => row.embeddingsModel === MODEL)).toBe(true);
       expect(stored.every((row) => row.centroid.length === 1536 && row.p95Distance < 1)).toBe(true);
+    });
+
+    /** @scenario "Every model call of a window names the online evaluation it is made for" */
+    it("names the evaluation on each embedding and naming call", async () => {
+      const { models, calls } = modelsOver({});
+      const { service } = serviceOver(models);
+
+      await service.cluster({
+        ...window([...textsOf("billing", 14), ...textsOf("shipping", 13)]),
+        monitorName: "Topics",
+      });
+
+      const named = [...calls.embeds, ...calls.judges].map((call) => call.onlineEvaluation);
+      expect(calls.judges.length).toBeGreaterThan(0);
+      expect(new Set(named.map((reference) => JSON.stringify(reference)))).toEqual(
+        new Set([JSON.stringify({ id: SCOPE.monitorId, name: "Topics" })]),
+      );
     });
 
     /** @scenario "A first window with fewer than 10 texts finds no topics" */
@@ -274,6 +301,7 @@ describe("TopicWindowClusteringService", () => {
       );
 
       expect(calls.embeds[1]?.texts).toEqual(["Billing", "Shipping"]);
+      expect(calls.embeds[1]?.onlineEvaluation?.id).toBe(SCOPE.monitorId);
       expect(result).toMatchObject({
         kind: "clustered",
         mode: "stable",
@@ -382,11 +410,12 @@ describe("TopicWindowClusteringService", () => {
       expect(pairCalls[0]!.user).toMatch(/^# Topic A: Orders\n\n/);
     });
 
-    /** @scenario "A naming split that fails twice leaves its topics unnamed" */
-    it("keeps no topic and assigns nothing when the naming call fails twice", async () => {
+    /** @scenario "A first window whose naming fails every time fails with the naming error" */
+    it("fails with the naming error and keeps no topic when the naming call fails twice", async () => {
+      const refusal = new Error("provider timed out");
       const { models, calls } = modelsOver({
         name: () => {
-          throw new Error("provider timed out");
+          throw refusal;
         },
       });
       const { service, topics } = serviceOver(models);
@@ -394,10 +423,21 @@ describe("TopicWindowClusteringService", () => {
       const result = await service.cluster(window(texts));
 
       expect(calls.judges).toHaveLength(2);
-      expect(result).toMatchObject({ kind: "clustered", topics: [] });
-      if (result.kind !== "clustered") throw new Error(`expected clustered, got ${result.kind}`);
-      expect(result.assignments.every((a) => a === null)).toBe(true);
+      expect(result).toEqual({ kind: "failed", costUsd: 0.01, error: refusal });
       await expect(topics.findForEvaluation(SCOPE)).resolves.toEqual([]);
+    });
+
+    /** @scenario "Naming asks for a deterministic answer, never a fixed temperature" */
+    it("asks each naming call for a deterministic answer without a temperature", async () => {
+      const { models, calls } = modelsOver({});
+      const { service } = serviceOver(models);
+
+      await service.cluster(window(texts));
+
+      expect(calls.judges.length).toBeGreaterThan(0);
+      expect(
+        calls.judges.every((call) => call.temperature === undefined && call.deterministic),
+      ).toBe(true);
     });
   });
 

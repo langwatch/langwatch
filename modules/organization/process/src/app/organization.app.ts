@@ -2243,6 +2243,10 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     return this.#dependencies.organizations.listGroupsForMember(input);
   }
 
+  listGroupIdsForMember(input: ListMemberOrganizationGroupsInput): Promise<string[]> {
+    return this.#dependencies.organizations.groupService.listGroupIdsForMember(input);
+  }
+
   resolveBindingScopeNames(input: {
     organizationId: string;
     bindings: readonly organizationContractModule.OrganizationGroupGrant[];

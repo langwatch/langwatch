@@ -26,6 +26,7 @@ export const reads = {
     "docs/governance/kill-switch.mdx",
     "docs/ai-governance/ingestion-sources/index.mdx",
     "docs/features/braids.mdx",
+    "docs/ai-gateway/langwatch-models.mdx",
   ],
   "@langwatch/agent-process": [
     "modules/agent/**/*",
@@ -132,6 +133,7 @@ export const reads = {
   "@langwatch/insight-process": [
     "services/langyagent/internal/assets/skills/daily-insights/SKILL.md",
     "pnpm-workspace.yaml",
+    "skills/_tests/**/*",
   ],
   "@langwatch/enterprise-billing-process": [
     "docs/pricing/**/*",
@@ -185,6 +187,7 @@ export const reads = {
   ],
   "@langwatch/analytics-catalogue": [
     "modules/analytics/process/src/langwatch-ql/__tests__/fixtures/stock-widget-queries.json",
+    "modules/analytics/process/src/rules/lwql-stock-widget-ids.generated.json",
   ],
   "@langwatch/dashboard-process": ["docs/features/dashboards.mdx"],
   "@langwatch/webhook-verify": ["specs/webhooks/signature-vectors.json"],

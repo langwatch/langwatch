@@ -28,6 +28,7 @@ type Row = {
   userId?: string;
   models?: string[];
   hasError?: boolean;
+  origin?: string;
 };
 
 const ROWS: Row[] = [
@@ -44,6 +45,7 @@ const ROWS: Row[] = [
     occurredAt: "2026-08-02 10:00:00",
     updatedAt: "2026-08-02 10:00:01",
     userId: "u-old",
+    origin: "simulation",
   },
   {
     traceId: "a2",
@@ -74,12 +76,22 @@ const ROWS: Row[] = [
     updatedAt: "2026-08-02 10:10:01",
     userId: "u-new",
   },
+  // The latest trace again, once its origin is known.
+  {
+    traceId: "a3",
+    conversationId: "c1",
+    occurredAt: "2026-08-02 10:10:00",
+    updatedAt: "2026-08-02 10:15:00",
+    userId: "u-new",
+    origin: "application",
+  },
   // c2: two traces, nothing errored.
   {
     traceId: "b1",
     conversationId: "c2",
     occurredAt: "2026-08-03 09:00:00",
     updatedAt: "2026-08-03 09:00:01",
+    origin: "simulation",
   },
   {
     traceId: "b2",
@@ -163,6 +175,7 @@ describe("given trace_analytics rows for two conversations and two traces withou
             Models: row.models ?? [],
             Labels: [],
             HasError: row.hasError ?? false,
+            Origin: row.origin ?? "",
           },
         ],
         format: "JSONEachRow",
@@ -258,6 +271,21 @@ describe("given trace_analytics rows for two conversations and two traces withou
           Models: [],
           HasError: false,
         },
+      ]);
+    });
+  });
+
+  describe("when a conversation's traces have different origins", () => {
+    /** @scenario "A conversation has the origin of its latest trace" */
+    it("reads the latest trace's origin by its newest version, and empty while it has none", async () => {
+      const response = await ch.query({
+        query: `SELECT ConversationId, Origin FROM ${database}.conversations ORDER BY ConversationId`,
+        format: "JSONEachRow",
+      });
+
+      expect(await response.json()).toEqual([
+        { ConversationId: "c1", Origin: "application" },
+        { ConversationId: "c2", Origin: "" },
       ]);
     });
   });

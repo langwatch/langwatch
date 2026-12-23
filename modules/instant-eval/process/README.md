@@ -6,13 +6,13 @@ The server half of [instant-eval](../README.md). Instant evaluations: the opt-in
 
 ## Installation
 
-`defineProcessModule("instant-eval").withRepositories(instantEvalRepositories).withChannels(instantEvalChannels).withApi(InstantEvalModule).withTransports(instantEvalRest, instantEvalTrpcTransport).provideMiddlewareContext(…).withEventing(instantEvalEventing).withEventing(instantEvalTraceErasureEventing).withMigrations(…)`, `src/instant-eval.module.ts:19`.
+`defineProcessModule("instant-eval").withRepositories(instantEvalRepositories).withChannels(instantEvalChannels).withApi(InstantEvalModule).withTransports(instantEvalRest, instantEvalTrpcTransport).provideMiddlewareContext(…).withEventing(instantEvalEventing).withEventing(instantEvalTraceErasureEventing).withMigrations(…)`, `src/instant-eval.module.ts:20`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
 ## Module API (`InstantEvalApi`)
 
-Peers call these through the token, declared at `../contract/src/instant-eval.api.ts:149`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/instant-eval.api.ts:156`; nothing else in this package is public.
 
 #### `isEnabled`
 
@@ -36,6 +36,14 @@ Released or not, and what the refusal popover offers this member: the organizati
 
 ```typescript
 getOptInAccess(input: { projectId: string; userId: string }): Promise<InstantEvalOptInAccess>;
+```
+
+#### `getSelfHostedJudgeAccess`
+
+A self-hosted organization's judge access for the checkup; no project or member is read.
+
+```typescript
+getSelfHostedJudgeAccess(input: { organizationId: string }): Promise<SelfHostedJudgeAccess>;
 ```
 
 #### `getFreeAllowance`
@@ -385,7 +393,7 @@ type Output = z.infer<typeof explorerInstantEvalProgressSchema>; // ../contract/
 interface Input {
   projectId: string;
 }
-type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:652
+type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:659
 
 // instantEval.freeAllowance
 // Input: inline, ../contract/src/instant-eval.trpc.ts:58
@@ -402,7 +410,7 @@ interface Output {
 
 // instantEval.enable
 type Input = z.infer<typeof explorerInstantEvalProjectSchema>; // ../contract/src/instant-eval-explorer.schemas.ts:51
-type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:652
+type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:659
 
 // instantEval.classifySearch
 // Input: explorerSearchClassificationInputSchema, ../contract/src/instant-eval-explorer.schemas.ts:109

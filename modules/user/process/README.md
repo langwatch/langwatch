@@ -306,6 +306,14 @@ findAuth0DatabaseAccount(input: { userId: string; }): Promise<{ providerAccountI
 listLinkedAccounts(input: { userId: string }): Promise<UserLinkedAccount[]>;
 ```
 
+#### `findHeldBackSignInMethods`
+
+Mounted sign-in providers a release flag holds back, so Settings offers none of them.
+
+```typescript
+findHeldBackSignInMethods(): Promise<string[]>;
+```
+
 #### `unlinkAccount`
 
 ```typescript
@@ -543,7 +551,7 @@ type Response = unknown;
 
 ### `user`
 
-Contract `../contract/src/user.trpc.ts:40`, router `src/transport/user.trpc.ts:36`.
+Contract `../contract/src/user.trpc.ts:41`, router `src/transport/user.trpc.ts:40`.
 
 | Procedure                             | Kind     | Gate                                                                                                                                                           | Input                                         | Output                                  |
 | ------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | --------------------------------------- |
@@ -557,6 +565,7 @@ Contract `../contract/src/user.trpc.ts:40`, router `src/transport/user.trpc.ts:3
 | `user.getSsoStatus`                   | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userSsoStatusSchema`                   |
 | `user.getAccountInfo`                 | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userAccountInfoSchema`                 |
 | `user.getLinkedAccounts`              | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userApiLinkedAccountsSchema`           |
+| `user.getHeldBackSignInMethods`       | query    | No permission: the same answer for every signed-in person on this deployment, no tenant's data                                                                 | `userApiEmptyInputSchema`                     | `userApiHeldBackSignInMethodsSchema`    |
 | `user.secureAccountNudge`             | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userSecureAccountOfferSchema`          |
 | `user.dismissSecureAccountNudge`      | mutation | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userApiSuccessSchema`                  |
 | `user.updateName`                     | mutation | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiUpdateNameInputSchema`                | `userApiUpdatedNameSchema`              |
@@ -639,12 +648,19 @@ interface Output {
 
 // user.getLinkedAccounts
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userApiLinkedAccountsSchema, ../contract/src/user.responses.ts:59
+// Output: userApiLinkedAccountsSchema, ../contract/src/user.responses.ts:69
 type Output = {
   id: string;
   provider: string;
   providerAccountId: string;
 }[];
+
+// user.getHeldBackSignInMethods
+type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
+// Output: userApiHeldBackSignInMethodsSchema, ../contract/src/user.responses.ts:32
+interface Output {
+  heldBack: string[];
+}
 
 // user.secureAccountNudge
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
@@ -668,14 +684,14 @@ interface Output {
 interface Input {
   name: string;
 }
-// Output: userApiUpdatedNameSchema, ../contract/src/user.responses.ts:38
+// Output: userApiUpdatedNameSchema, ../contract/src/user.responses.ts:48
 interface Output {
   name: string;
 }
 
 // user.hasPassword
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userApiHasPasswordSchema, ../contract/src/user.responses.ts:30
+// Output: userApiHasPasswordSchema, ../contract/src/user.responses.ts:40
 interface Output {
   hasPassword: boolean;
 }
@@ -713,7 +729,7 @@ interface Input {
   period?: string;
   message?: string;
 }
-// Output: userApiBudgetIncreaseRequestedSchema, ../contract/src/user.responses.ts:69
+// Output: userApiBudgetIncreaseRequestedSchema, ../contract/src/user.responses.ts:79
 interface Output {
   ok: true;
   sentTo: string;
@@ -734,7 +750,7 @@ interface Output {
 interface Input {
   organizationId: string;
 }
-// Output: userApiHomePagePickerStateSchema, ../contract/src/user.responses.ts:82
+// Output: userApiHomePagePickerStateSchema, ../contract/src/user.responses.ts:92
 interface Output {
   lastHomePath: string | null;
   firstProjectSlug: string | null;

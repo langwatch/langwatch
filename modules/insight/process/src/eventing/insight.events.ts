@@ -8,6 +8,7 @@ import {
   INSIGHT_EVENT_TYPES,
   INSIGHT_EVENT_VERSIONS,
   insightFiledEventDataSchema,
+  insightPostponedEventDataSchema,
   insightReaderEventDataSchema,
   insightRenewedEventDataSchema,
 } from "@langwatch/insight-contract";
@@ -53,7 +54,19 @@ const InsightKeptEventSchema = z.object({
 });
 type InsightKeptEvent = z.infer<typeof InsightKeptEventSchema>;
 
-type InsightReaderEvent = InsightSeenEvent | InsightArchivedEvent | InsightKeptEvent;
+const InsightPostponedEventSchema = z.object({
+  ...EventSchema.shape,
+  type: z.literal(INSIGHT_EVENT_TYPES.POSTPONED),
+  version: z.literal(INSIGHT_EVENT_VERSIONS.POSTPONED),
+  data: insightPostponedEventDataSchema,
+});
+type InsightPostponedEvent = z.infer<typeof InsightPostponedEventSchema>;
+
+type InsightReaderEvent =
+  | InsightSeenEvent
+  | InsightArchivedEvent
+  | InsightKeptEvent
+  | InsightPostponedEvent;
 
 export type InsightProcessingEvent = InsightFiledEvent | InsightRenewedEvent | InsightReaderEvent;
 
@@ -63,4 +76,5 @@ export const INSIGHT_EVENT_SCHEMAS = [
   InsightSeenEventSchema,
   InsightArchivedEventSchema,
   InsightKeptEventSchema,
+  InsightPostponedEventSchema,
 ] as const;

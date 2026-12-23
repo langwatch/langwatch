@@ -786,6 +786,7 @@ export interface LwqlPrismaRows {
     readonly matchPlan: "Json?";
     readonly systemCreated: "Boolean";
     readonly batchStartsAt: "DateTime?";
+    readonly preconditionsAfterQuery: "Boolean";
   };
   readonly OnlineEvaluationBatchWindow: {
     readonly id: "String";
@@ -1005,6 +1006,8 @@ export interface LwqlPrismaRows {
     readonly replayContext: "Json?";
     readonly ownerUserId: "String?";
     readonly findingKey: "String?";
+    readonly actions: "Json?";
+    readonly draft: "Json?";
   };
   readonly InsightReaderProjection: {
     readonly id: "String";
@@ -1014,6 +1017,7 @@ export interface LwqlPrismaRows {
     readonly seenAt: "Float?";
     readonly archivedAt: "Float?";
     readonly keptAt: "Float?";
+    readonly postponedUntil: "Float?";
     readonly createdAt: "Float";
     readonly updatedAt: "Float";
     readonly occurredAt: "Float";
@@ -1033,6 +1037,7 @@ export interface LwqlPrismaRows {
     readonly hour: "Int?";
     readonly timezone: "String?";
     readonly maxInsights: "Int?";
+    readonly instructions: "String?";
     readonly lastRunId: "String?";
     readonly lastRunAt: "Float?";
     readonly lastRunOutcome: "String?";
@@ -1040,6 +1045,7 @@ export interface LwqlPrismaRows {
     readonly lastRunFiled: "Int?";
     readonly lastRunRenewed: "Int?";
     readonly lastRunConversationId: "String?";
+    readonly conversationId: "String?";
     readonly consecutiveSkips: "Int";
     readonly skipStreakSlot: "Float?";
     readonly createdAt: "Float";
@@ -3169,6 +3175,17 @@ export interface LwqlPrismaRows {
     readonly keptAt: "DateTime?";
     readonly refundedAt: "DateTime?";
     readonly depletionNoticeSentAt: "DateTime?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
+  readonly CreditPurchaseDispute: {
+    readonly id: "String";
+    readonly organizationId: "String";
+    readonly creditPurchaseId: "String";
+    readonly stripePaymentIntentId: "String";
+    readonly stripeDisputeId: "String";
+    readonly disputedAt: "DateTime";
+    readonly keptAt: "DateTime?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };

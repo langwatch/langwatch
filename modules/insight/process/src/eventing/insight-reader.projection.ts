@@ -18,12 +18,15 @@ export interface InsightReaderState {
   readonly seenAt: number | null;
   readonly archivedAt: number | null;
   readonly keptAt: number | null;
+  /** Out of the reader's Inbox until then, epoch milliseconds; null when not postponed. */
+  readonly postponedUntil: number | null;
 }
 
 const INITIAL_INSIGHT_READER_STATE: InsightReaderState = {
   seenAt: null,
   archivedAt: null,
   keptAt: null,
+  postponedUntil: null,
 };
 
 export function applyInsightReaderEvent(
@@ -36,8 +39,10 @@ export function applyInsightReaderEvent(
     case INSIGHT_EVENT_TYPES.ARCHIVED:
       return { ...state, archivedAt: event.occurredAt };
     case INSIGHT_EVENT_TYPES.KEPT:
-      // Keeping an insight takes it out of Archived as well as out of Stale.
-      return { ...state, keptAt: event.occurredAt, archivedAt: null };
+      // Keeping an insight takes it out of Archived and Postponed as well as out of Stale.
+      return { ...state, keptAt: event.occurredAt, archivedAt: null, postponedUntil: null };
+    case INSIGHT_EVENT_TYPES.POSTPONED:
+      return { ...state, postponedUntil: event.data.until };
     default:
       return state;
   }

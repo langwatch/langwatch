@@ -140,6 +140,9 @@ func (s *Server) routeControl(mux *http.ServeMux) {
 	mux.HandleFunc("GET /control/t/{tenant}/activity", s.handleControlActivity)
 	mux.HandleFunc("POST /control/t/{tenant}/apps", s.handleControlRegisterApp)
 	mux.HandleFunc("POST /control/t/{tenant}/config", s.handleControlConfig)
+	// Sign in with Claude's cases (social_claude_settings.go): testing mode, unverified and Enterprise users.
+	mux.HandleFunc("GET /control/t/{tenant}/social/claude", s.handleControlClaude)
+	mux.HandleFunc("POST /control/t/{tenant}/social/claude", s.handleControlClaude)
 	// Legacy SSO (legacy.go, webhook.go): provider, one-shot token breaks, env lines, Auth0 webhook.
 	mux.HandleFunc("POST /control/t/{tenant}/legacy-provider", s.handleControlLegacyProvider)
 	mux.HandleFunc("POST /control/t/{tenant}/tamper", s.handleControlTamper)

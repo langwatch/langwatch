@@ -80,6 +80,22 @@ The social providers this deployment mounted, by the id the sign-in rail dials.
 findMountedSocialMethodIds(): string[];
 ```
 
+#### `findOfferedSocialMethodIds`
+
+The mounted ones offered now: out of any release flag, read per call (ADR-268 v4).
+
+```typescript
+findOfferedSocialMethodIds(): Promise<string[]>;
+```
+
+#### `findHeldBackSocialMethodIds`
+
+The mounted ones a release flag still holds back, read per call (ADR-268 v4).
+
+```typescript
+findHeldBackSocialMethodIds(): Promise<string[]>;
+```
+
 #### `getImpersonation`
 
 The impersonation this session carries: a lapsed, half-written or self-naming claim, one whose actor is not the session's user, or a session that is gone, reads as none.
@@ -1010,31 +1026,32 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                        | Environment variable                      | Declared at                                           |
 | ------ | --------------------------- | ----------------------------------------- | ----------------------------------------------------- |
-| secret | `session`                   | `NEXTAUTH_SECRET`                         | `src/app/auth.app.ts:302`                             |
+| secret | `session`                   | `NEXTAUTH_SECRET`                         | `src/app/auth.app.ts:303`                             |
 | secret | `googleClientSecret`        | `GOOGLE_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:92`  |
 | secret | `githubClientSecret`        | `GITHUB_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:93`  |
 | secret | `gitlabClientSecret`        | `GITLAB_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:94`  |
 | secret | `azureAdClientSecret`       | `AZURE_AD_CLIENT_SECRET`                  | `../../../packages/secrets/src/shared-secrets.ts:95`  |
-| secret | `auth0ClientSecret`         | `AUTH0_CLIENT_SECRET`                     | `../../../packages/secrets/src/shared-secrets.ts:96`  |
-| secret | `oktaClientSecret`          | `OKTA_CLIENT_SECRET`                      | `../../../packages/secrets/src/shared-secrets.ts:97`  |
-| secret | `cognitoClientSecret`       | `COGNITO_CLIENT_SECRET`                   | `../../../packages/secrets/src/shared-secrets.ts:98`  |
-| secret | `oneLoginClientSecret`      | `ONELOGIN_CLIENT_SECRET`                  | `../../../packages/secrets/src/shared-secrets.ts:99`  |
-| secret | `oidcClientSecret`          | `OIDC_CLIENT_SECRET`                      | `../../../packages/secrets/src/shared-secrets.ts:100` |
-| secret | `turnstileSecretKey`        | `TURNSTILE_SECRET_KEY`                    | `src/app/auth.app.ts:305`                             |
-| config | `sessionUrl`                | `NEXTAUTH_URL`                            | `../contract/src/auth.config.ts:48`                   |
-| config | `mfaEnrollmentOpen`         | `MFA_ENROLLMENT_OPEN`                     | `../contract/src/auth.config.ts:50`                   |
-| config | `passkeysEnabled`           | `PASSKEYS_ENABLED`                        | `../contract/src/auth.config.ts:51`                   |
-| config | `passkeyHandleSecret`       | `PASSKEY_HANDLE_SECRET`                   | `../contract/src/auth.config.ts:53`                   |
-| config | `trustedIdpOrigins`         | `SSO_TRUSTED_IDP_ORIGINS`                 | `../contract/src/auth.config.ts:55`                   |
-| config | `idpSimulatorUrl`           | `LANGWATCH_IDPSIM_URL`                    | `../contract/src/auth.config.ts:56`                   |
-| config | `localPasswords`            | `LOCAL_PASSWORDS_ENABLED`                 | `../contract/src/auth.config.ts:58`                   |
-| config | `signInProviders`           | `AUTH_PROVIDER`                           | `../contract/src/auth.config.ts:60`                   |
-| config | `socialProviderBases`       | `GOOGLE_SIGN_IN_BASE`                     | `../contract/src/auth.config.ts:61`                   |
-| config | `isSaas`                    | `IS_SAAS`                                 | `../contract/src/auth.config.ts:63`                   |
-| config | `signUpMode`                | `SIGN_UP_MODE`                            | `../contract/src/auth.config.ts:65`                   |
-| config | `publicBaseUrl`             | `BASE_HOST`                               | `../contract/src/auth.config.ts:67`                   |
-| config | `nodeEnvironment`           | `NODE_ENV`                                | `../contract/src/auth.config.ts:68`                   |
-| config | `cliRefreshTokenTtlSeconds` | `LANGWATCH_CLI_REFRESH_TOKEN_TTL_SECONDS` | `../contract/src/auth.config.ts:73`                   |
-| config | `turnstileSiteKey`          | `TURNSTILE_SITE_KEY`                      | `../contract/src/auth.config.ts:81`                   |
+| secret | `claudeClientSecret`        | `CLAUDE_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:96`  |
+| secret | `auth0ClientSecret`         | `AUTH0_CLIENT_SECRET`                     | `../../../packages/secrets/src/shared-secrets.ts:97`  |
+| secret | `oktaClientSecret`          | `OKTA_CLIENT_SECRET`                      | `../../../packages/secrets/src/shared-secrets.ts:98`  |
+| secret | `cognitoClientSecret`       | `COGNITO_CLIENT_SECRET`                   | `../../../packages/secrets/src/shared-secrets.ts:99`  |
+| secret | `oneLoginClientSecret`      | `ONELOGIN_CLIENT_SECRET`                  | `../../../packages/secrets/src/shared-secrets.ts:100` |
+| secret | `oidcClientSecret`          | `OIDC_CLIENT_SECRET`                      | `../../../packages/secrets/src/shared-secrets.ts:101` |
+| secret | `turnstileSecretKey`        | `TURNSTILE_SECRET_KEY`                    | `src/app/auth.app.ts:306`                             |
+| config | `sessionUrl`                | `NEXTAUTH_URL`                            | `../contract/src/auth.config.ts:49`                   |
+| config | `mfaEnrollmentOpen`         | `MFA_ENROLLMENT_OPEN`                     | `../contract/src/auth.config.ts:51`                   |
+| config | `passkeysEnabled`           | `PASSKEYS_ENABLED`                        | `../contract/src/auth.config.ts:52`                   |
+| config | `passkeyHandleSecret`       | `PASSKEY_HANDLE_SECRET`                   | `../contract/src/auth.config.ts:54`                   |
+| config | `trustedIdpOrigins`         | `SSO_TRUSTED_IDP_ORIGINS`                 | `../contract/src/auth.config.ts:56`                   |
+| config | `idpSimulatorUrl`           | `LANGWATCH_IDPSIM_URL`                    | `../contract/src/auth.config.ts:57`                   |
+| config | `localPasswords`            | `LOCAL_PASSWORDS_ENABLED`                 | `../contract/src/auth.config.ts:59`                   |
+| config | `signInProviders`           | `AUTH_PROVIDER`                           | `../contract/src/auth.config.ts:61`                   |
+| config | `socialProviderBases`       | `GOOGLE_SIGN_IN_BASE`                     | `../contract/src/auth.config.ts:62`                   |
+| config | `isSaas`                    | `IS_SAAS`                                 | `../contract/src/auth.config.ts:64`                   |
+| config | `signUpMode`                | `SIGN_UP_MODE`                            | `../contract/src/auth.config.ts:66`                   |
+| config | `publicBaseUrl`             | `BASE_HOST`                               | `../contract/src/auth.config.ts:68`                   |
+| config | `nodeEnvironment`           | `NODE_ENV`                                | `../contract/src/auth.config.ts:69`                   |
+| config | `cliRefreshTokenTtlSeconds` | `LANGWATCH_CLI_REFRESH_TOKEN_TTL_SECONDS` | `../contract/src/auth.config.ts:74`                   |
+| config | `turnstileSiteKey`          | `TURNSTILE_SITE_KEY`                      | `../contract/src/auth.config.ts:82`                   |
 
 <!-- readme:generated:end -->

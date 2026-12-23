@@ -558,6 +558,10 @@ export class UserModule implements UserApi {
     return this.#credentials.listLinkedAccounts(input);
   }
 
+  findHeldBackSignInMethods(): Promise<string[]> {
+    return this.#authReads.findHeldBackSocialMethodIds();
+  }
+
   /** Removes one sign-in method, refusing to remove the last one. */
   unlinkAccount(input: UnlinkUserAccountInput): Promise<UnlinkUserAccountOutcome> {
     return this.#credentials.unlinkAccount(input);

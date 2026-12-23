@@ -66,6 +66,10 @@ class MappingEverything implements CodingAgentPullRequestMapping {
     return true;
   }
 
+  normalizeRepositoryHost(repositoryHost: string): string {
+    return repositoryHost;
+  }
+
   async requestBranchMapping(): Promise<void> {}
 }
 

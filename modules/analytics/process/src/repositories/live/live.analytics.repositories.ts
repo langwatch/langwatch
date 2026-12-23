@@ -1,6 +1,7 @@
 import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
 import type { RateLimiter } from "@langwatch/process-stores";
 
+import { ClickHouseAnalyticsAttributeKeysRepository } from "../../features/unseen-attributes/repositories/clickhouse/clickhouse.analytics-attribute-keys.repository.ts";
 import type { AnalyticsRepositories, LangWatchQlSupply } from "../analytics.repositories.ts";
 import { ClickHouseAnalyticsEvaluationRepository } from "../clickhouse/clickhouse.analytics-persistence.repository.ts";
 import { ClickHouseAnalyticsRecencyRepository } from "../clickhouse/clickhouse.analytics-recency.repository.ts";
@@ -67,6 +68,7 @@ export class LiveAnalyticsRepositories {
       },
       appFunctionStore: ClickHouseLangWatchQLAppFunctionStoreRepository.create(clickhouse),
       recency: ClickHouseAnalyticsRecencyRepository.create(clickhouse),
+      attributeKeys: ClickHouseAnalyticsAttributeKeysRepository.create(clickhouse),
       rateLimits: RedisAnalyticsRateLimitRepository.create(rateLimiter),
       traceRemovalHolds: RedisAnalyticsTraceRemovalHoldRepository.create({ redis }),
       lwqlPlacement: ClickHouseLangWatchQLPlacementRepository.create({ clickhouse }),

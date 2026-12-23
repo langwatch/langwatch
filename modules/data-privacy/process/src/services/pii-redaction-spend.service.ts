@@ -73,11 +73,15 @@ type PiiRedactionAnsweredCall = Readonly<{
   recordKey?: string | undefined;
   /** Each model call's duration (ADR-201 decision 6, ADR-207): our cost sums them. */
   callDurationsMs: readonly number[];
+  /** Its part of the calls' cost when records shared them; the whole cost when absent. */
+  costNanoUsd?: number | undefined;
   /**
    * Whether its routing priced it: false for the free list and self-hosted. Decided when the
    * batch was routed, so no flag read after the call answered can change its price.
    */
   priced: boolean;
+  /** The online evaluation the check was made for (ADR-275). */
+  onlineEvaluation?: PiiRedactionSpendPricedEventData["onlineEvaluation"];
 }>;
 
 type PiiRedactionSpendDeps = Readonly<{
@@ -139,9 +143,11 @@ export class PiiRedactionSpendService {
       texts: call.texts,
       recordKey: call.recordKey,
       callDurationsMs: call.callDurationsMs,
+      costNanoUsd: call.costNanoUsd,
       key,
       free: !call.priced,
       occurredAt: this.deps.now(),
+      onlineEvaluation: call.onlineEvaluation,
     });
 
     const attempts = { mayLand: false };

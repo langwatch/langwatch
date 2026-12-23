@@ -8,9 +8,15 @@ import {
   LWQL_PERIOD_START_PARAMETER,
   type LangWatchQLTimeWindow,
 } from "@langwatch/analytics-contract";
+/**
+ * A batch-level online evaluation's pure rules: which windows of its schedule are due, how one
+ * window pages its items, and what a batch item's command carries. ADR-261.
+ */
+import { EVALUATION_SPEND_SKIP_REASONS } from "@langwatch/evaluation-contract";
 import {
   evaluatorRunsQueryEngine,
   evaluatorRunsTopicClustering,
+  evaluatorTypeAliasOfVersion,
   QUERY_EVALUATOR_TYPE,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
@@ -18,8 +24,13 @@ import { HandledError } from "@langwatch/handled-error";
 import type { MonitorSchedule, MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { cronFireTimesAtOrBefore, Temporal } from "@langwatch/time";
 import { TOPIC_TEXT_MAX_CHARACTERS } from "@langwatch/topic-contract";
+import { conversationSaidText } from "@langwatch/trace-contract/conversation";
 
-import { DAILY_CAP_SKIP } from "./evaluation-daily-cap.rules.ts";
+import {
+  topicWindowFailureOf,
+  topicWindowFailureReasonOf,
+} from "./evaluation-topic-clustering.rules.ts";
+import { checkCallsNoModel } from "./online-evaluation-budget.rules.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -101,8 +112,8 @@ export function getLatestClosedBatchWindow({
 
 /**
  * Windows due at `nowMs`, oldest first: the latest closed one, or every slot since the last run
- * (at most {@link BATCH_CATCH_UP_WINDOWS}). With a first window start, the time from it that no
- * recorded window covers comes first, owed; no window reads before that start (ADR-266).
+ * (at most {@link BATCH_CATCH_UP_WINDOWS}). With a first window start, uncovered time from it
+ * comes first, owed. None reads before that start or, without `windowDays`, twice (ADR-266).
  */
 export function dueBatchWindows({
   schedule,
@@ -119,36 +130,53 @@ export function dueBatchWindows({
   /** The earliest recorded window, when there is one. */
   first?: BatchFirstWindow | null;
 }): BatchWindow[] {
-  const owed = owedRangesOf({ firstStartMs, first: first ?? null, lastEndMs, nowMs });
-  const owedWindows = owed.flatMap((range) => owedWindowsOf({ schedule, ...range }));
-  if (lastEndMs === null && owed.length > 0) return owedWindows;
-  const later = slotWindows({ schedule, sinceMs: lastEndMs, untilMs: nowMs }).map((window) =>
-    firstStartMs == null ? window : { ...window, startMs: Math.max(window.startMs, firstStartMs) },
-  );
+  const owedWindows = owedWindowsFrom({
+    schedule,
+    firstStartMs,
+    first: first ?? null,
+    lastEndMs,
+    nowMs,
+  });
+  if (lastEndMs === null && owedWindows.length > 0) return owedWindows;
+  const readUntilMs = schedule.windowDays === undefined ? lastEndMs : null;
+  const earliestMs = Math.max(firstStartMs ?? -Infinity, readUntilMs ?? -Infinity);
+  const later = slotWindows({ schedule, sinceMs: lastEndMs, untilMs: nowMs })
+    .filter((window) => window.endMs > earliestMs)
+    .map((window) => ({ ...window, startMs: Math.max(window.startMs, earliestMs) }));
   return [...owedWindows, ...later];
 }
 
 /**
- * The time from the first window start no window covers: all of it before any window ran, the
- * time before the earliest window an older release recorded later, or the first window again when
- * a crash failed it.
+ * The time from the first window start no window covers: all of it before any window ran, up to
+ * the start of an earliest window an older release recorded later, or a first window a crash
+ * failed, by its recorded bounds so a slot moved since still reclaims it under its key (ADR-266).
  */
-function owedRangesOf({
+function owedWindowsFrom({
+  schedule,
   firstStartMs,
   first,
   lastEndMs,
   nowMs,
 }: {
+  schedule: MonitorSchedule;
   firstStartMs?: number | null;
   first: BatchFirstWindow | null;
   lastEndMs: number | null;
   nowMs: number;
-}): { sinceMs: number; untilMs: number }[] {
+}): BatchWindow[] {
   if (firstStartMs == null) return [];
-  if (!first) return lastEndMs === null ? [{ sinceMs: firstStartMs, untilMs: nowMs }] : [];
-  if (first.startMs > firstStartMs) return [{ sinceMs: firstStartMs, untilMs: first.startMs }];
+  if (!first) {
+    if (lastEndMs !== null) return [];
+    return owedWindowsOf({ schedule, sinceMs: firstStartMs, untilMs: nowMs });
+  }
+  if (first.startMs > firstStartMs) {
+    const owed = owedWindowsOf({ schedule, sinceMs: firstStartMs, untilMs: first.startMs });
+    const reachedMs = owed.at(-1)?.endMs ?? firstStartMs;
+    if (reachedMs >= first.startMs) return owed;
+    return [...owed, { startMs: reachedMs, endMs: first.startMs, owed: true as const }];
+  }
   if (first.crashed && first.endMs > firstStartMs) {
-    return [{ sinceMs: firstStartMs, untilMs: first.endMs }];
+    return [{ startMs: Math.max(first.startMs, firstStartMs), endMs: first.endMs, owed: true }];
   }
   return [];
 }
@@ -279,8 +307,8 @@ export function batchWindowStatusOf({
 }
 
 /**
- * What a run counts as for its window, read off its status and reason code: a cap skip is
- * capped, an error failed. A run not settled yet is pending and counts as nothing.
+ * What a run counts as for its window, read off its status and reason code: a skip on a spent cap
+ * or budget is capped, an error failed. A run not settled yet is pending and counts as nothing.
  */
 export function batchItemOutcomeOf({
   status,
@@ -290,7 +318,9 @@ export function batchItemOutcomeOf({
   reason: string | null | undefined;
 }): BatchItemOutcome | "pending" {
   if (status === "processed") return "judged";
-  if (status === "skipped") return reason === DAILY_CAP_SKIP.reason ? "capped" : "skipped";
+  if (status === "skipped") {
+    return EVALUATION_SPEND_SKIP_REASONS.includes(reason ?? "") ? "capped" : "skipped";
+  }
   if (status === "error") return "failed";
   return "pending";
 }
@@ -336,6 +366,16 @@ export function batchRunsQueryEngine(
   );
 }
 
+/** Whether a page of the monitor's items can spend: false for a query engine or a rule check. */
+export function batchCallsAModel(
+  monitor: Pick<MonitorWithEvaluator, "checkType" | "parameters" | "evaluator">,
+): boolean {
+  if (batchRunsQueryEngine(monitor)) return false;
+  if (!monitor.evaluator) return !checkCallsNoModel(monitor.checkType);
+  const alias = evaluatorTypeAliasOfVersion(monitor.evaluator);
+  return alias.kind !== "alias" || !checkCallsNoModel(alias.evaluatorType);
+}
+
 /**
  * Whether a batch item carries the system-created mark: only while the evaluator it runs, at its
  * resolved version, is still topic clustering, so any edit to another engine bills (ADR-266).
@@ -371,11 +411,13 @@ function textOfValue(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/** An item's text to group: its variables in order, joined by lines, cut to 2,000 characters. */
+/**
+ * An item's text to group: its variables in order, a conversation as what was said in it, joined
+ * by lines and cut to 2,000 characters.
+ */
 export function topicTextOf(variables: Readonly<Record<string, unknown>>): string {
   return Object.values(variables)
-    .map(textOfValue)
-    .map((text) => text.trim())
+    .map((value) => conversationSaidText(textOfValue(value)).trim())
     .filter((text) => text.length > 0)
     .join("\n")
     .slice(0, TOPIC_TEXT_MAX_CHARACTERS);
@@ -477,8 +519,13 @@ export const BATCH_STALE_REASON = "Took longer than an hour";
 export const BATCH_UNEXPLAINED_REASON =
   "The statement could not be read over this window. Test it shows the error; the next window runs on schedule.";
 
-/** A failed window's reason: a refusal names its fix, anything else points to Test it. */
+/**
+ * A failed window's reason: a topic grouping names the model that failed, a refusal names its
+ * fix, anything else points to Test it.
+ */
 export function batchFailureReasonOf(error: unknown): string {
+  const topic = topicWindowFailureOf(error);
+  if (topic.kind === "topic") return topicWindowFailureReasonOf(topic.failure);
   return error instanceof HandledError && error.fault === "customer"
     ? error.message
     : BATCH_UNEXPLAINED_REASON;

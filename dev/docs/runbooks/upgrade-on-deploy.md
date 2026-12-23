@@ -255,6 +255,11 @@ the upgrade so the reconciler creates `conversations` and `conversations__floor`
 (analytics ADR 011). Until it runs, a statement over `conversations` is refused as naming an
 unknown table, so a conversation-level online evaluation cannot run yet.
 
+**Origin on the conversations view.** The blocking step
+`analytics:reprovision-lwql-conversations-origin` starts the upgrade so the reconciler adds
+`Origin` to `conversations` and `conversations__floor`. Until it runs, a statement that filters
+conversations by origin, as new conversation-level evaluations do, is refused.
+
 **Batch evaluation results.** The blocking step
 `analytics:reprovision-lwql-batch-evaluation-nullable-results` starts the upgrade so the reconciler
 replaces the batch evaluations view with `Score` and `Passed` as nullable. The LangWatchQL check

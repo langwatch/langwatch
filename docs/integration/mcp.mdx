@@ -253,7 +253,7 @@ const client = new OpenAI();
 
 async function chat(message: string) {
   const response = await client.chat.completions.create({
-    model: "gpt-5-mini",
+    model: "gpt-6-luna",
     messages: [{ role: "user", content: message }],
   });
   return response.choices[0].message.content;
@@ -298,7 +298,7 @@ async function chat(message: string) {
     span.setInput(message);
     span.setAttribute("langwatch.labels", ["document_parsing"]);
     const response = await client.chat.completions.create({
-      model: "gpt-5-mini",
+      model: "gpt-6-luna",
       messages: [{ role: "user", content: message }],
     });
     const text = response.choices[0].message.content;
@@ -451,6 +451,8 @@ The MCP server provides tools organized into categories. Your AI assistant autom
 
 Dataset tools are listed on the [datasets page](/datasets/programmatic-access#mcp-tools-ai-coding-agents). Annotation tools are `platform_list_annotations`, `platform_get_annotation`, `platform_create_annotation` and `platform_delete_annotation`.
 
+Insight tools read your own insights and need a personal API key: `platform_list_insights` lists them, and `platform_get_insight` returns one with the actions its card offers and its draft. Both need two feature flags on for the project: `release_insights` (while it is off they answer 403 `insights_not_enabled`) and `release_insight_actions` (while it is off they answer 403 `insight_actions_not_enabled`).
+
 ### Organization Management (requires org-level API key)
 
 | Tool | Description |
@@ -530,7 +532,7 @@ Create a new prompt in the LangWatch project.
 **Parameters:**
 - `name` (required): Prompt name
 - `messages` (required): Array of `{role, content}` messages
-- `model` (required): Model name (e.g., `"gpt-6-luna"`, `"claude-sonnet-4-5-20250929"`)
+- `model` (required): Model name (e.g., `"gpt-6-luna"`, `"claude-sonnet-5-5"`)
 - `modelProvider` (required): Provider name (e.g., `"openai"`, `"anthropic"`)
 - `handle` (optional): URL-friendly handle
 - `description` (optional): Prompt description

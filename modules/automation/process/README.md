@@ -656,7 +656,7 @@ type Body = z.infer<typeof automationRestNoBodySchema>; // ../contract/src/autom
 
 Delete (soft-delete) a trigger
 
-Permission `triggers:manage`. Declared at `src/transport/automation.rest.ts:379`.
+Permission `triggers:delete`. Declared at `src/transport/automation.rest.ts:378`.
 
 Answers at `/api/triggers/:triggerId`, `/api/v1/triggers/:triggerId`; also, undocumented, `/api/triggers/2026-08-07/:triggerId`, `/api/v1/triggers/2026-08-07/:triggerId`, `/api/triggers/latest/:triggerId`, `/api/v1/triggers/latest/:triggerId`.
 
@@ -677,7 +677,7 @@ type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/a
 
 Create a Slack alert trigger
 
-Permission `triggers:manage`. Declared at `src/transport/slack-trigger.rest.ts:23`.
+Permission `triggers:create`. Declared at `src/transport/slack-trigger.rest.ts:23`.
 
 Answers at `/api/trigger/slack`, `/api/v1/trigger/slack`.
 

@@ -3,6 +3,7 @@
  * Whose insights a read answers, stated once and run against both backends: the memory twin
  * always, and Postgres when a test database is named at `LANGWATCH_TEST_DATABASE_URL`.
  * @see modules/insight/specs/insight-inbox.feature
+ * @see modules/insight/specs/insight-feed-card-actions.feature
  */
 
 import { randomUUID } from "node:crypto";
@@ -65,6 +66,8 @@ function insight(overrides: Partial<InsightState> = {}): InsightState {
     ownerUserId: OWNER,
     filedByUserId: OWNER,
     findingKey: null,
+    actions: [],
+    draft: null,
     filedAt: FILED_AT,
     renewedAt: null,
     ...overrides,
@@ -111,7 +114,7 @@ function contractCases(backend: Backend): void {
   }) =>
     backend.repositories().insightReaderProjection.store(
       folded({
-        state: { seenAt: null, archivedAt: null, keptAt: null, ...state },
+        state: { seenAt: null, archivedAt: null, keptAt: null, postponedUntil: null, ...state },
         at: FILED_AT,
       }),
       {
@@ -221,6 +224,34 @@ function contractCases(backend: Backend): void {
       expect(inbox.map((entry) => [entry.id, entry.findingKey, entry.renewedAt])).toEqual([
         [renewed, "checkout-errors-doubled", renewedAt],
         [saved, null, null],
+      ]);
+    });
+  });
+
+  describe("when a run filed an insight with actions and a draft, and its owner postponed it", () => {
+    /** @scenario "The read model round-trips actions, draft and postponement" */
+    it("answers the owner the same actions in order, the draft and the postponed date", async () => {
+      const actions = [
+        { id: "a_0123456789", label: "Fix it", prompt: "Open a fix for checkout.\nKeep it small." },
+        { id: "a_abcdefabcd", label: "Not needed", prompt: "" },
+      ];
+      const draft = { body: "We rolled back the release.", header: "Status update" };
+      const postponedUntil = FILED_AT + 72 * HOUR_MS;
+      const insightId = await file({ filedVia: "run", filedByUserId: null, actions, draft });
+      await act({ insightId, userId: OWNER, state: { postponedUntil } });
+      const plain = await file({ filedAt: FILED_AT - HOUR_MS, draft: { ...draft, header: null } });
+
+      await expect(read({ insightId, userId: OWNER })).resolves.toMatchObject({
+        actions,
+        draft,
+        postponedUntil,
+      });
+      const inbox = await inboxOf(OWNER);
+      expect(
+        inbox.map((entry) => [entry.id, entry.actions, entry.draft, entry.postponedUntil]),
+      ).toEqual([
+        [insightId, actions, draft, postponedUntil],
+        [plain, [], { ...draft, header: null }, null],
       ]);
     });
   });
@@ -338,7 +369,15 @@ describe.skipIf(!databaseUrl)("given the Postgres insight repositories", () => {
         limit: 500,
       });
 
-      expect(owned).toEqual([expect.objectContaining({ id: insightId, ownerUserId: OWNER })]);
+      expect(owned).toEqual([
+        expect.objectContaining({
+          id: insightId,
+          ownerUserId: OWNER,
+          actions: [],
+          draft: null,
+          postponedUntil: null,
+        }),
+      ]);
       await expect(
         repositories().insights.getForReader({ ...scope, userId: OWNER }),
       ).resolves.toMatchObject({ id: insightId, ownerUserId: OWNER });

@@ -1,5 +1,5 @@
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
-import type { MonitorApi } from "@langwatch/monitor-contract";
+import { readsConversationsView, type MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 
 import {
@@ -7,7 +7,6 @@ import {
   type BatchItemInputsSource,
 } from "../../../rules/evaluation-batch-inputs.rules.ts";
 import { batchTimeWindowOf } from "../../../rules/evaluation-batch.rules.ts";
-import { readsConversationsView } from "../../../rules/evaluation-conversation.rules.ts";
 import { draftVariablesOf } from "../../../rules/evaluation-draft-test.rules.ts";
 import type { EvaluationInputsOffloadService } from "../../execution/services/evaluation-inputs-offload.service.ts";
 import { EvaluationBatchPageService } from "./evaluation-batch-page.service.ts";
