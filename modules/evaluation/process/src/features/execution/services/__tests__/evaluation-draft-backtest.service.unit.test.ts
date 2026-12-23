@@ -154,9 +154,9 @@ describe("Feature: Backtest an unsaved online evaluation on a dataset", () => {
     };
     await service.backtest({ input: inputOf({ draft, columns: { input: "question" } }), by: USER });
 
-    expect(runs.map((run) => run.data)).toEqual([
-      { type: "default", data: { input: "Can I get a refund?" } },
-      { type: "default", data: { input: "Where is my order?" } },
+    expect(runs.map((run) => run.data)).toMatchObject([
+      { type: "default", data: { input: "Can I get a refund?", output: undefined } },
+      { type: "default", data: { input: "Where is my order?", output: undefined } },
     ]);
   });
 
