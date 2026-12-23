@@ -82,6 +82,35 @@ const backends: readonly Backend[] = [
 ];
 
 describe.each(backends)("given the $name authz backend", (backend) => {
+  describe("when a look's audit rows are read back", () => {
+    /** @scenario "PP18 One look writes one row" */
+    it("answers when the newest of them was written, in that organization alone", async () => {
+      const { auditTrail, read } = backend.create();
+      const write = (id: string, at: string) =>
+        auditTrail.insert({
+          id,
+          createdAt: Temporal.Instant.from(at),
+          userId: USER_ID,
+          organizationId: ORGANIZATION_ID,
+          action: "personal_project.view",
+          metadata: {},
+        });
+      await write("look-1", "2026-12-23T09:00:00Z");
+      await write("look-2", "2026-12-23T09:04:00Z");
+      const ids = ["look-1", "look-2", "look-3"];
+
+      const newest = await read.findNewestAuditRowAt({ organizationId: ORGANIZATION_ID, ids });
+
+      expect(newest?.toString()).toBe("2026-12-23T09:04:00Z");
+      await expect(
+        read.findNewestAuditRowAt({ organizationId: "org_other", ids }),
+      ).resolves.toBeNull();
+      await expect(
+        read.findNewestAuditRowAt({ organizationId: ORGANIZATION_ID, ids: ["look-3"] }),
+      ).resolves.toBeNull();
+    });
+  });
+
   describe("when no row has been written", () => {
     it("reads the legacy path for an organization", async () => {
       const { cutover } = backend.create();

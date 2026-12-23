@@ -25,6 +25,7 @@ import {
 import { IDLE_REPLAY_CLAIMS_INDEX } from "@langwatch/eventing/testing";
 import { GithubApi } from "@langwatch/github-contract";
 import { MetricApi } from "@langwatch/metric-contract";
+import { llmModels } from "@langwatch/model-provider-contract";
 import { OrganizationApi } from "@langwatch/organization-contract";
 import { bootInstalledProcess } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
@@ -54,13 +55,16 @@ const RECENT_SESSION_ID = "8a4f0d1e-6b2c-4f3a-9e70-recent-call";
 const SESSION_LANE = "codingAgentSession";
 const FROM_START = PROJECTION_REPLAY_FROM_START;
 const STARTED_MS = 1_765_000_000_000;
-/**
- * Long-context rates: 2,000 in x $0.5/M, 1,000 out x $2.5/M, 140,000 cache reads x $0.05/M
- * and 8,000 hour-long writes x $1/M; the flat base rates would store 0.0037.
- */
-const LONG_CONTEXT_COST_USD = 0.0185;
-/** The same call with its 8,000 writes at the five-minute $0.625/M; flat rates store 0.0031. */
-const FIVE_MINUTE_WRITES_COST_USD = 0.0155;
+/** Claude Haiku 5.5's long-context rates, read, not pinned: the weekly sync may change them. */
+const LONG = llmModels.models["anthropic/claude-haiku-5-5"]!.pricing.tiers![0]!;
+const WITHOUT_WRITES_USD =
+  2_000 * LONG.inputCostPerToken! +
+  1_000 * LONG.outputCostPerToken! +
+  140_000 * LONG.inputCacheReadPerToken!;
+/** The call with 8,000 hour-long cache writes. */
+const LONG_CONTEXT_COST_USD = WITHOUT_WRITES_USD + 8_000 * LONG.inputCacheWrite1hPerToken!;
+/** The same call with its 8,000 writes at the five-minute rate. */
+const FIVE_MINUTE_WRITES_COST_USD = WITHOUT_WRITES_USD + 8_000 * LONG.inputCacheWritePerToken!;
 
 type Discovered = Awaited<ReturnType<ReplayEventSource["discoverAffectedAggregates"]>>[number];
 type Matching = { eventTypes: readonly string[]; sinceMs?: number; tenantId?: string };

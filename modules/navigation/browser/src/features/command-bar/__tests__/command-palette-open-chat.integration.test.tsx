@@ -11,6 +11,7 @@ const emptyQuery = { data: undefined, isLoading: false };
 
 vi.mock("../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
+    project: { personalPrivacy: { useQuery: () => emptyQuery } },
     personalWorkspaceFeatures: { get: { useQuery: () => emptyQuery } },
     // The organization's Dashboards flags never answer here, so no home moves to the library.
     featureFlag: { isEnabledForEachOrganization: { useQuery: () => ({ isLoading: true }) } },

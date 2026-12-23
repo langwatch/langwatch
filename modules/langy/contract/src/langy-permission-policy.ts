@@ -65,7 +65,7 @@ const ACTION_EXCLUSIONS: Record<string, string> = {
 /**
  * Fully excluded families: secrets (reading = obtaining), agentCache (stores
  * sessions), langy (recursive authority), ops (platform surgery), featureFlags
- * (release machinery, not tenant data), braids (a person's decision), spans (never granted).
+ * (release machinery, not tenant data), braids + personalProjects (a person's), spans.
  */
 const FULLY_EXCLUDED_FAMILIES: Record<string, string> = {
   secrets: "reading a stored credential is obtaining it; there is no safe read",
@@ -82,6 +82,9 @@ const FULLY_EXCLUDED_FAMILIES: Record<string, string> = {
   braids:
     "shares a project's spans into another project's traces, a person's " +
     "decision made in the screen; an agent never braids (ADR-201 §2)",
+  personalProjects:
+    "looks inside other people's personal projects, a right given to a person " +
+    "by name; the assistant holds it for nobody (ADR-272)",
   spans: "a braid grant's own permission, minted at proof time and never granted (ADR-201 §3)",
 };
 
