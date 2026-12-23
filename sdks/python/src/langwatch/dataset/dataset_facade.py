@@ -520,7 +520,7 @@ class DatasetsFacade:
         """Remove the records a replace found before its upload.
 
         The new rows are already in, so a failure here leaves them with the
-        old rows not yet removed, and the error says how many those are.
+        old rows not yet removed, and the error says how many may be left.
         """
         removed = 0
         try:
@@ -532,9 +532,9 @@ class DatasetsFacade:
             raise DatasetApiError(
                 f'The new rows were added to dataset "{slug_or_id}", but removing '
                 f"the rows that were there before failed ({error}): {removed} of "
-                f"{len(record_ids)} were removed and the other "
-                f"{len(record_ids) - removed} are still there beside the new rows. "
-                "Delete them, or run the replace again.",
+                f"{len(record_ids)} were removed and up to "
+                f"{len(record_ids) - removed} may still be there beside the new rows. "
+                "Run the replace again to remove them.",
                 status_code=_status_of(error),
                 operation="replace: remove old records",
                 original_error=error,

@@ -10,7 +10,7 @@ and _raise_for_api_status() for error surfacing.
 
 import os
 import urllib.parse
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 import httpx
 from opentelemetry import trace
@@ -307,10 +307,12 @@ class DatasetApiService:
             return True
 
     def list_all_record_ids(self, slug_or_id: str) -> List[str]:
-        """The ids of every record in a dataset, read with the same pager as get_dataset."""
+        """The ids of every record in a dataset, page by page, keeping no row's values."""
         with _tracer.start_as_current_span("dataset.list_all_record_ids"):
-            records, _ = self._read_all_records(self._quote(slug_or_id))
-            return [record["id"] for record in records]
+            quoted = self._quote(slug_or_id)
+            return [
+                record["id"] for rows, _ in self._record_pages(quoted) for record in rows
+            ]
 
     def _get_dataset_inline(self, quoted_slug_or_id: str) -> Dict[str, Any]:
         """GET /api/v1/dataset/{slugOrId} -- the dataset and its entries in one response."""
@@ -321,16 +323,30 @@ class DatasetApiService:
     def _read_all_records(
         self, quoted_slug_or_id: str
     ) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]]]:
-        """Read every record of a dataset in order, one page at a time.
+        """Read every record of a dataset in order.
 
         Answers the records and the dataset's metadata, which is None when the
-        server does not send it with a page. A page the server refuses as too
-        large is asked for again with the page size the refusal suggests, or
-        half the rows, down to one row. The page number is derived from the
-        rows already read, which the page size always divides.
+        server does not send it with a page.
         """
         records: List[Dict[str, Any]] = []
         metadata: Optional[Dict[str, Any]] = None
+        for rows, body in self._record_pages(quoted_slug_or_id):
+            records.extend(rows)
+            if metadata is None and isinstance(body.get("dataset"), dict):
+                metadata = body["dataset"]
+        return records, metadata
+
+    def _record_pages(
+        self, quoted_slug_or_id: str
+    ) -> Iterator[Tuple[List[Dict[str, Any]], Dict[str, Any]]]:
+        """The records of a dataset one page at a time, with each page's body.
+
+        A page the server refuses as too large is asked for again with the
+        page size the refusal suggests, or half the rows, down to one row. The
+        page number is derived from the rows already read, which the page size
+        always divides.
+        """
+        rows_read = 0
         limit = _RECORDS_PAGE_LIMIT_START
         # A page grown from a smaller one can be refused when the server's own
         # cap is under the byte target. Each such refusal doubles the number of
@@ -342,11 +358,11 @@ class DatasetApiService:
         while True:
             response = self._http().get(
                 f"/api/v1/dataset/{quoted_slug_or_id}/records",
-                params={"page": len(records) // limit + 1, "limit": limit},
+                params={"page": rows_read // limit + 1, "limit": limit},
             )
             if limit > 1 and _is_page_too_large(response):
                 limit = _suggested_page_limit(
-                    response, limit=limit, rows_read=len(records)
+                    response, limit=limit, rows_read=rows_read
                 ) or limit // 2
                 if grown:
                     pages_until_growth = growth_backoff_pages
@@ -359,18 +375,17 @@ class DatasetApiService:
 
             body = response.json()
             rows = body.get("data") or []
-            records.extend(rows)
-            if metadata is None and isinstance(body.get("dataset"), dict):
-                metadata = body["dataset"]
+            rows_read += len(rows)
+            yield rows, body
 
             total = (body.get("pagination") or {}).get("total")
-            read_all = isinstance(total, int) and len(records) >= total
+            read_all = isinstance(total, int) and rows_read >= total
             if len(rows) < limit or read_all:
-                return records, metadata
+                return
 
             next_limit = _next_page_limit(
                 limit,
-                rows_read=len(records),
+                rows_read=rows_read,
                 page_rows=len(rows),
                 page_bytes=len(response.content),
                 may_grow=pages_until_growth == 0,

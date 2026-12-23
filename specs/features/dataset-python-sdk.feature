@@ -277,7 +277,7 @@ Feature: Dataset Python SDK
     And removing records fails after the file was uploaded
     When I call langwatch.dataset.upload("my-dataset", file_path="fresh.csv", if_exists="replace")
     Then a DatasetApiError is raised whose operation is "replace: remove old records"
-    And the dataset has both the 5 old records and the new ones, never fewer than before
+    And the dataset has the new records and the old records not yet removed
 
   @integration @unimplemented
   Scenario: Upload with if_exists=error raises when dataset exists

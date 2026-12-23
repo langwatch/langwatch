@@ -303,7 +303,7 @@ Feature: Dataset TypeScript SDK
     And removing records fails after the file was uploaded
     When I call langwatch.datasets.upload("my-data", file, { ifExists: "replace" })
     Then the SDK throws a DatasetApiError whose operation is "replace: remove old records"
-    And the old and new records are both still there, never fewer than before
+    And the new records and the old records not yet removed are still there
 
   @integration
   Scenario: Upload with error strategy throws if dataset exists

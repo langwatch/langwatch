@@ -261,39 +261,54 @@ export class DatasetService {
   }
 
   /**
-   * Reads every record of a dataset in order, one page at a time, with the dataset a page
-   * names. Answers `null` when the records endpoint answers 404. A page refused as too large
-   * is asked for again with the size the refusal suggests, or half the rows, down to one.
+   * Reads every record of a dataset in order, with the dataset a page names. Answers `null`
+   * when the records endpoint answers 404.
    */
   private async readAllRecords(
     slugOrId: string,
   ): Promise<{ records: DatasetRecordResponse[]; dataset?: DatasetMetadata } | null> {
     const records: DatasetRecordResponse[] = [];
     let dataset: DatasetMetadata | undefined;
+    for await (const page of this.recordPages(slugOrId)) {
+      if (page === "missing") return null;
+      for (const row of page.rows) records.push(row);
+      dataset ??= page.dataset;
+    }
+    return { records, dataset };
+  }
+
+  /**
+   * The records of a dataset one page at a time, or `"missing"` once when the records
+   * endpoint answers 404. A page refused as too large is asked for again with the size the
+   * refusal suggests, or half the rows, down to one.
+   */
+  private async *recordPages(
+    slugOrId: string,
+  ): AsyncGenerator<"missing" | { rows: DatasetRecordResponse[]; dataset?: DatasetMetadata }> {
     const sizer = new PageSizer();
+    let rowsRead = 0;
 
     for (;;) {
       const limit = sizer.limit;
-      const page = await this.readRecordsPage(slugOrId, sizer.pageAfter(records.length), limit);
-      if (page === "missing") return null;
+      const page = await this.readRecordsPage(slugOrId, sizer.pageAfter(rowsRead), limit);
+      if (page === "missing") {
+        yield "missing";
+        return;
+      }
       if ("refused" in page) {
-        sizer.shrinkAfterRefusal({ suggested: page.suggestedLimit, rowsRead: records.length });
+        sizer.shrinkAfterRefusal({ suggested: page.suggestedLimit, rowsRead });
         continue;
       }
 
       const rows = page.data ?? [];
-      for (const row of rows) records.push(row);
-      dataset ??= page.dataset;
+      rowsRead += rows.length;
+      yield { rows, dataset: page.dataset };
 
       const total = page.pagination?.total;
-      const readAll = typeof total === "number" && records.length >= total;
-      if (rows.length < limit || readAll) return { records, dataset };
+      const readAll = typeof total === "number" && rowsRead >= total;
+      if (rows.length < limit || readAll) return;
 
-      sizer.accept({
-        rowsRead: records.length,
-        pageRows: rows.length,
-        pageBytes: JSON.stringify(rows).length,
-      });
+      sizer.accept({ rowsRead, pageRows: rows.length, pageBytes: JSON.stringify(rows).length });
     }
   }
 
@@ -758,17 +773,20 @@ export class DatasetService {
     return this.toUploadResponse(await this.createDatasetFromUpload({ name: slugOrId, file }));
   }
 
-  /** The ids of every record in the dataset, read with the same pager as `getDataset`. */
+  /** The ids of every record in the dataset, page by page, keeping no row's values. */
   private async _listAllRecordIds(slugOrId: string): Promise<string[]> {
-    const read = await this.readAllRecords(slugOrId);
-    if (!read) throw new DatasetNotFoundError(slugOrId);
-    return read.records.map((record) => record.id);
+    const ids: string[] = [];
+    for await (const page of this.recordPages(slugOrId)) {
+      if (page === "missing") throw new DatasetNotFoundError(slugOrId);
+      for (const row of page.rows) ids.push(row.id);
+    }
+    return ids;
   }
 
   /**
    * Removes the records a replace found before its upload. The new rows are
    * already in, so a failure here leaves them with the old rows not yet
-   * removed, and the error says how many those are.
+   * removed, and the error says how many may be left.
    */
   private async _deleteOldRecords(slugOrId: string, recordIds: string[]): Promise<void> {
     let removed = 0;
@@ -782,7 +800,7 @@ export class DatasetService {
     } catch (error) {
       const cause = error instanceof Error ? error.message : String(error);
       throw new DatasetApiError(
-        `The new rows were added to dataset "${slugOrId}", but removing the rows that were there before failed (${cause}): ${removed} of ${recordIds.length} were removed and the other ${recordIds.length - removed} are still there beside the new rows. Delete them, or run the replace again.`,
+        `The new rows were added to dataset "${slugOrId}", but removing the rows that were there before failed (${cause}): ${removed} of ${recordIds.length} were removed and up to ${recordIds.length - removed} may still be there beside the new rows. Run the replace again to remove them.`,
         statusOf(error),
         "replace: remove old records",
         error,
