@@ -145,6 +145,69 @@ describe("settleCatalog, a model that had no price", () => {
   });
 });
 
+describe("settleCatalog, a new rate on a model that already had a price", () => {
+  const id = "openai/gpt-7";
+  const tier = { promptTokensAbove: 200_000, inputCostPerToken: 2e-6 };
+
+  /** @scenario "A new rate on a model that already had a price is taken and reported" */
+  it("takes a new price field and a new long prompt tier, and names both", () => {
+    const after = { webSearchCostPerQuery: 0.01, tiers: [tier] };
+    const { pricing, update } = settleOne({ id, before: {}, after });
+
+    expect(pricing).toEqual(model(id, after).pricing);
+    expect(update.newRates).toEqual([
+      { modelId: id, field: "webSearchCostPerQuery", rate: 0.01 },
+      { modelId: id, field: "inputCostPerToken", promptTokensAbove: 200_000, rate: 2e-6 },
+    ]);
+    expect(renderCatalogUpdateMarkdown(update)).toContain(
+      `### New rates on models that already had a price (1)\n\n- \`${id}\`: web search $0.01 per query, input above 200000 tokens $2`,
+    );
+  });
+
+  it("names a rate that was zero, and one added to a tier the model already had", () => {
+    const { update } = settleOne({
+      id,
+      before: { inputCacheReadPerToken: 0, tiers: [tier] },
+      after: { inputCacheReadPerToken: 1e-7, tiers: [{ ...tier, outputCostPerToken: 6e-6 }] },
+    });
+    expect(update.newRates).toEqual([
+      { modelId: id, field: "inputCacheReadPerToken", rate: 1e-7 },
+      { modelId: id, field: "outputCostPerToken", promptTokensAbove: 200_000, rate: 6e-6 },
+    ]);
+  });
+
+  it("names both sides when the threshold of a tier moves", () => {
+    const moved = { ...tier, promptTokensAbove: 272_000 };
+    const { pricing, update } = settleOne({
+      id,
+      before: { tiers: [tier] },
+      after: { tiers: [moved] },
+    });
+    expect(pricing?.tiers).toEqual([tier, moved]);
+    expect(update.kept.map(({ promptTokensAbove }) => promptTokensAbove)).toEqual([200_000]);
+    expect(update.newRates.map(({ promptTokensAbove }) => promptTokensAbove)).toEqual([272_000]);
+  });
+
+  it("names nothing for a changed price, a first price, a new model or a rate not taken", () => {
+    const { update } = settleCatalog({
+      previous: catalogOf(
+        model("openai/gpt-5"),
+        model("gemini/lyria-3", UNPRICED),
+        model("openai/whisper-1", { ...UNPRICED, inputCostPerSecond: 1e-4 }),
+      ),
+      generated: catalogOf(
+        model("openai/gpt-5", { inputCostPerToken: 1.5e-6 }),
+        model("gemini/lyria-3"),
+        model("openai/whisper-1"),
+        model("qwen/qwen4"),
+      ),
+      overlay: {},
+    });
+    expect(update.newRates).toEqual([]);
+    expect(renderCatalogUpdateMarkdown(update)).not.toContain("### New rates");
+  });
+});
+
 describe("settleCatalog, a kept cache read price", () => {
   const id = "deepseek/deepseek-v5";
 
@@ -482,6 +545,7 @@ describe("renderCatalogUpdateMarkdown", () => {
     removed: [],
     leftOut: [],
     nowPriced: [],
+    newRates: [],
     kept: [],
     held: [],
     moved: [],
@@ -501,6 +565,15 @@ describe("renderCatalogUpdateMarkdown", () => {
         { modelId: "gemini/gemini-4-song", pricedAs: "gemini/gemini-4" },
       ],
       nowPriced: ["gemini/lyria-3-pro-preview"],
+      newRates: [
+        { modelId: "openai/gpt-5", field: "audioCostPerToken", rate: 3.2e-5 },
+        {
+          modelId: "openai/gpt-5",
+          field: "outputCostPerToken",
+          promptTokensAbove: 200_000,
+          rate: 1.5e-5,
+        },
+      ],
       kept: [
         {
           modelId: "openai/gpt-5",
@@ -546,6 +619,10 @@ Added 2, removed 2, left out 2. Models with a price kept: 2, held: 1, moved a lo
 If one of these is on a list of known unpriced models, its line there can go.
 
 - \`gemini/lyria-3-pro-preview\`
+
+### New rates on models that already had a price (1)
+
+- \`openai/gpt-5\`: audio $32, output above 200000 tokens $15
 
 ### Kept: the source stopped sending this price (2)
 

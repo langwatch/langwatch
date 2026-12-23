@@ -1,9 +1,6 @@
-import {
-  getStaticModelCostRates,
-  isVariablePriceRouter,
-  llmModels,
-} from "@langwatch/model-provider-contract";
-import { describe, expect, it } from "vitest";
+import type * as ModelProviderContract from "@langwatch/model-provider-contract";
+import { isVariablePriceRouter, llmModels } from "@langwatch/model-provider-contract";
+import { describe, expect, it, vi } from "vitest";
 
 import { spendUsageSchema, type SpendUsage } from "../features/spend/gateway-spend.schemas.ts";
 import {
@@ -20,10 +17,20 @@ const usage = (quantities: Partial<SpendUsage>): SpendUsage => spendUsageSchema.
 /** A model's catalog pricing, read rather than pinned: the weekly sync may change it. */
 const pricingOf = (id: string) => llmModels.models[id]!.pricing;
 
-/** A model the catalog prices at zero on purpose. Which one may change, as they gain prices. */
-const FREE_MODEL = getStaticModelCostRates().find((rate) =>
-  Object.values(rate).every((value) => typeof value !== "number" || value === 0),
-)?.model;
+/** A model priced at zero on purpose. Made up, so the weekly sync can never give it a price. */
+const FREE_MODEL = vi.hoisted(() => "test-vendor/free-model");
+
+vi.mock("@langwatch/model-provider-contract", async (importOriginal) => {
+  const contract = await importOriginal<typeof ModelProviderContract>();
+  const freeRate: ModelProviderContract.ModelCostRate = {
+    model: FREE_MODEL,
+    regex: `^${FREE_MODEL}$`,
+    inputCostPerToken: 0,
+    outputCostPerToken: 0,
+  };
+  const rates = [...contract.getStaticModelCostRates(), freeRate];
+  return { ...contract, getStaticModelCostRates: () => rates };
+});
 
 describe("rateSpendNanoUsd", () => {
   describe("given a character-priced speech call", () => {
@@ -96,10 +103,10 @@ describe("findSpendRatingFaults", () => {
   });
 
   describe("given a model the catalog prices at zero on purpose", () => {
-    it.skipIf(!FREE_MODEL)("finds no fault", () => {
+    it("finds no fault", () => {
       expect(
         findSpendRatingFaults({
-          model: FREE_MODEL!,
+          model: FREE_MODEL,
           usage: usage({ input_tokens: 1200, output_tokens: 300 }),
         }),
       ).toEqual([]);
@@ -211,7 +218,7 @@ describe("rateSpendNanoUsd marking unpriced spend", () => {
     /** @scenario "a priced row, a free model and an empty failure are not marked" */
     it.each([
       { model: "openai/gpt-5-mini", quantities: { input_tokens: 10 } },
-      ...(FREE_MODEL ? [{ model: FREE_MODEL, quantities: { input_tokens: 1200 } }] : []),
+      { model: FREE_MODEL, quantities: { input_tokens: 1200 } },
       { model: "nonexistent-vendor/nonexistent-model-xyz", quantities: {} },
     ])("leaves $model unmarked", ({ model, quantities }) => {
       const { rateVersion } = rateSpendNanoUsd({ model, usage: usage(quantities) });

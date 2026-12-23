@@ -90,7 +90,7 @@ Feature: The model catalogue keeps the prices traces depend on
       When the catalogue is checked for missing prices
       Then the check names that model
 
-  Rule: A price the catalogue has never disappears through the sync
+  Rule: A model that stays in the catalogue never loses a price through the sync
 
     @unit
     Scenario: A price a source stops sending keeps its old value
@@ -148,6 +148,14 @@ Feature: The model catalogue keeps the prices traces depend on
       When its price more than doubles
       Then the new price is written and the report names the move
 
+  Rule: A new rate on a model that already had a price goes through and is reported
+
+    @unit
+    Scenario: A new rate on a model that already had a price is taken and reported
+      Given a catalogue model with a price
+      When a source starts sending a price field or a long prompt rate the model did not have
+      Then the new rate is written and the report names it once
+
   Rule: The sync writes only what changed
 
     @unit
@@ -202,7 +210,7 @@ Feature: The model catalogue keeps the prices traces depend on
 
     @unit
     Scenario: The report lists each kind of change once
-      Given a run that added, removed, left out, newly priced, kept, held and moved something
+      Given a run that added, removed, left out, newly priced, gained a rate on, kept, held and moved something
       When the report is written
       Then it has the counts and one short section for each kind of change
 

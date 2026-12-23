@@ -23,12 +23,19 @@ const MAX_ROWS_PER_SECTION = 40;
 
 type PricingTier = NonNullable<LLMModelPricing["tiers"]>[number];
 
-/** One price field of one model, before and after this run. */
-export type PriceChange = {
+/** One price field of one model. */
+type PriceField = {
   modelId: string;
   field: string;
   /** Set for a rate that only applies to prompts above this many tokens. */
   promptTokensAbove?: number;
+};
+
+/** A rate a model that already had a price did not have before this run. */
+export type NewRate = PriceField & { rate: number };
+
+/** One price field of one model, before and after this run. */
+export type PriceChange = PriceField & {
   previous: number;
   /** What the source says now; undefined when it no longer sends the field. */
   upstream: number | undefined;
@@ -44,6 +51,8 @@ export type CatalogUpdate = {
   leftOut: { modelId: string; pricedAs: string | undefined }[];
   /** Models the catalog had without a price, a router among them, that got one. */
   nowPriced: string[];
+  /** Rates that models with a price gained; taken as they come. */
+  newRates: NewRate[];
   /** Fields the source dropped or zeroed: the old price stays. */
   kept: PriceChange[];
   /** Big moves not taken: the old price stays. */
@@ -57,8 +66,8 @@ export type CatalogUpdate = {
 type PriceChanges = Pick<CatalogUpdate, "kept" | "held" | "moved">;
 
 /**
- * The catalog to write: the generated one, minus new models without a price, with no price lost
- * or suspiciously moved, in the order the previous catalog has.
+ * The catalog to write: the generated one, minus new models without a price, in the order the
+ * previous catalog has. No model that stays loses a price or takes a suspicious move.
  */
 export function settleCatalog({
   previous,
@@ -77,6 +86,7 @@ export function settleCatalog({
 
   const models: Record<string, LLMModelEntry> = {};
   const changes: PriceChanges = { kept: [], held: [], moved: [] };
+  const newRates: NewRate[] = [];
   for (const [modelId, before] of Object.entries(previous)) {
     const after = generated[modelId];
     if (!after) continue;
@@ -85,6 +95,7 @@ export function settleCatalog({
     changes.kept.push(...settled.kept);
     changes.held.push(...settled.held);
     changes.moved.push(...settled.moved);
+    newRates.push(...newRatesOf({ modelId, previous: before.pricing, pricing: settled.pricing }));
   }
   for (const id of added) models[id] = generated[id]!;
   const hasPrice = (entry: LLMModelEntry | undefined) => pricedUnits(entry?.pricing).length > 0;
@@ -105,6 +116,7 @@ export function settleCatalog({
       nowPriced: Object.keys(previous).filter(
         (id) => !hasPrice(previous[id]) && hasPrice(models[id]),
       ),
+      newRates,
       ...changes,
       outdatedPins: findOutdatedModelPins({ models: merged }),
     },
@@ -168,6 +180,37 @@ function settlePricing({
     };
   }
   return { pricing, ...changes, kept: changes.kept.map((change) => markOdd(change, pricing)) };
+}
+
+/** The rates in the settled pricing that a model with a price had no rate for, tiers included. */
+function newRatesOf({
+  modelId,
+  previous,
+  pricing,
+}: {
+  modelId: string;
+  previous: LLMModelPricing;
+  pricing: LLMModelPricing;
+}): NewRate[] {
+  if (pricedUnits(previous).length === 0) return [];
+  const gained = (before: object, after: object, above?: number): NewRate[] => {
+    const known: Record<string, unknown> = { ...before };
+    return Object.entries(after).flatMap(([field, rate]) =>
+      field === "promptTokensAbove" || known[field] || typeof rate !== "number" || rate <= 0
+        ? []
+        : [{ modelId, field, ...(above === undefined ? {} : { promptTokensAbove: above }), rate }],
+    );
+  };
+
+  const { tiers = [], ...rates } = pricing;
+  return [
+    ...gained(previous, rates),
+    ...tiers.flatMap((tier) => {
+      const above = tier.promptTokensAbove;
+      const before = previous.tiers?.find((candidate) => candidate.promptTokensAbove === above);
+      return gained(before ?? {}, tier, above);
+    }),
+  ];
 }
 
 /** A cache read costs less than fresh input, so a kept one above the input price looks stale. */
@@ -250,6 +293,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function renderCatalogUpdateMarkdown(update: CatalogUpdate): string {
   const kept = rowsByModel(update.kept, ({ field, previous }) => priceOf(field, previous));
   const held = rowsByModel(update.held, moveOf);
+  const newRates = rowsByModel(update.newRates, ({ field, rate }) => priceOf(field, rate));
   const moved = rowsByModel(update.moved, moveOf);
   const odd = rowsByModel(
     update.kept.filter((change) => change.aboveInputPrice !== undefined),
@@ -274,6 +318,7 @@ export function renderCatalogUpdateMarkdown(update: CatalogUpdate): string {
       note: "If one of these is on a list of known unpriced models, its line there can go.",
       rows: update.nowPriced.map((modelId) => `\`${modelId}\``),
     }),
+    ...section({ title: "New rates on models that already had a price", rows: newRates }),
     ...section({ title: "Kept: the source stopped sending this price", rows: kept }),
     ...section({
       title: "Odd: a kept cache read price above the input price",
@@ -318,7 +363,10 @@ function section({ title, note, rows }: { title: string; note?: string; rows: st
 }
 
 /** One row per model, its price fields side by side. */
-function rowsByModel(changes: PriceChange[], describe: (change: PriceChange) => string): string[] {
+function rowsByModel<Change extends PriceField>(
+  changes: Change[],
+  describe: (change: Change) => string,
+): string[] {
   const modelIds = [...new Set(changes.map((change) => change.modelId))];
   return modelIds.map((modelId) => {
     const prices = changes
@@ -332,7 +380,7 @@ const moveOf = ({ field, previous, upstream = 0 }: PriceChange): string =>
   `${priceOf(field, previous)} → ${priceOf(field, upstream)}`;
 
 /** `inputCacheReadPerToken` as "input cache read". */
-function labelOf({ field, promptTokensAbove }: PriceChange): string {
+function labelOf({ field, promptTokensAbove }: PriceField): string {
   const label = field
     .replace(/(Cost)?Per[A-Z][a-z]+$/, "")
     .replace(/([A-Z]|\d+h)/g, " $1")

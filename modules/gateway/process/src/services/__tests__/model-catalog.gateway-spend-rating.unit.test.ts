@@ -3,7 +3,8 @@ import {
   type SpendUsage,
   UNPRICED_QUANTITIES_CODE,
 } from "@langwatch/gateway-contract";
-import { getStaticModelCostRates, llmModels } from "@langwatch/model-provider-contract";
+import type * as ModelProviderContract from "@langwatch/model-provider-contract";
+import { llmModels } from "@langwatch/model-provider-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ModelCatalogGatewaySpendRatingService } from "../../features/spend/services/model-catalog-gateway-spend-rating.service.ts";
@@ -40,10 +41,20 @@ const TTS_4000_CHARS_NANO_USD = Math.round(
   4000 * pricingOf("openai/tts-1").inputCostPerCharacter! * 1e9,
 );
 
-/** A model the catalog prices at zero on purpose. Which one may change, as they gain prices. */
-const FREE_MODEL = getStaticModelCostRates().find((rate) =>
-  Object.values(rate).every((value) => typeof value !== "number" || value === 0),
-)?.model;
+/** A model priced at zero on purpose. Made up, so the weekly sync can never give it a price. */
+const FREE_MODEL = vi.hoisted(() => "test-vendor/free-model");
+
+vi.mock("@langwatch/model-provider-contract", async (importOriginal) => {
+  const contract = await importOriginal<typeof ModelProviderContract>();
+  const freeRate: ModelProviderContract.ModelCostRate = {
+    model: FREE_MODEL,
+    regex: `^${FREE_MODEL}$`,
+    inputCostPerToken: 0,
+    outputCostPerToken: 0,
+  };
+  const rates = [...contract.getStaticModelCostRates(), freeRate];
+  return { ...contract, getStaticModelCostRates: () => rates };
+});
 
 describe("rateSpendNanoUsd", () => {
   describe("given a character-priced speech call", () => {
@@ -220,9 +231,9 @@ describe("rateSpendNanoUsd", () => {
       /** @scenario A request that measured nothing is not a fault */
       // A catalog entry whose every rate is zero is a free or bundled model,
       // not a gap. Warning on it would report a fault on every request.
-      it.skipIf(!FREE_MODEL)("stays quiet, because charging nothing is the right answer", () => {
+      it("stays quiet, because charging nothing is the right answer", () => {
         const { costNanoUsd } = spendRating.rateSpendNanoUsd({
-          model: FREE_MODEL!,
+          model: FREE_MODEL,
           usage: usage({ input_tokens: 1200, output_tokens: 300 }),
         });
 
