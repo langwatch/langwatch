@@ -26,6 +26,9 @@ const TOOL_TURN_LINK_KEYS: readonly string[] = [
   "toolUseId",
 ];
 
+/** Keys naming the tool whose result a message or one of its parts holds; elsewhere, any data. */
+const TOOL_NAME_KEYS: readonly string[] = ["tool_name", "toolName"];
+
 /** What tells a tool's `call_id` from a phone call's, which can carry a `result` as well. */
 const CALL_SIGNAL_KEYS: readonly string[] = [
   "output",
@@ -187,10 +190,34 @@ const XML_RESULT_BODY = /^(\s{0,20}[<{[]|[^\S\n]{0,20}\n)/;
 const XML_CALL_BODY =
   /^\s{0,20}(?:```\w{0,10}\s{0,5})?(?:[<{[]|[\w.-]{1,64}(?:\(|\s{0,20}\n\s{0,20}<))/;
 
-/** The line labels of an agent that writes its tool calls as plain text (ReAct). */
-const REACT_LABEL =
-  /^(\s{0,8}(?:\*\*)?(thought|action input|action|observation|final answer)(?:\*\*)?\s?:)/i;
-const REACT_STEP_END: ReadonlySet<string> = new Set(["thought", "action", "final answer"]);
+const LABEL_GAP = String.raw`[^\S\n]{0,20}`;
+const LABEL_JOINT = String.raw`(?:[^\S\n]|[_-]){0,3}`;
+
+/**
+ * A label of an agent that writes its tool calls as plain text (ReAct): in any case, numbered or
+ * not, in markdown or not, opening a line (which may be an escaped one) or inside it. A label in
+ * quotes of its own is prose naming it. Every repeat is bounded, so the search stays linear.
+ */
+const STEP_LABEL = new RegExp(
+  [
+    String.raw`(?:(?<opening>(?:^|(?<=\\n))[ \t\u00a0>#*_"'\x60•+-]{0,20}`,
+    String.raw`(?:\d{1,3}[.)])?[ \t*_#"'\x60-]{0,10})`,
+    String.raw`|(?<=[^\p{L}\p{N}])(?<!\p{L}[_-]))`,
+    String.raw`(?:(?<spoken>thought|final${LABEL_JOINT}answer)`,
+    String.raw`|(?<input>action${LABEL_JOINT}(?:\d{1,4}${LABEL_JOINT})?input)`,
+    String.raw`|(?<action>action)|(?<observation>observation))`,
+    String.raw`[*_]{0,3}${LABEL_GAP}[#(\[]?\d{0,4}[)\]]?[*_]{0,3}${LABEL_GAP}[:：][*_]{0,3}`,
+    String.raw`(?!["'\x60](?:[\s.,;)]|$))`,
+  ].join(""),
+  "gimu",
+);
+const STEP_LABEL_KINDS = ["spoken", "input", "action", "observation"] as const;
+
+/** A word leading into a label on its line: "Corrective action:" is a heading, not a tool step. */
+const ENDS_IN_WORD = /\p{L}[\s*_#"'`]*$/u;
+
+/** All that is shown after an `Action:` label: the tool's name, when it is one word. */
+const TOOL_NAME_WORD = /^[*_"'`]{0,4}[\p{L}\p{N}_.-]{1,64}[*_"'`]{0,4}(?:\\n)?$/u;
 
 /** Beyond this nesting a value is hidden whole: fail-closed, and no stack overflow. */
 const MAX_DEPTH = 64;
@@ -412,36 +439,77 @@ function hideXmlToolBlocks(value: string, placeholder: string): string {
   return hidden + value.slice(at);
 }
 
-/**
- * The text with each ReAct step's input and observation replaced. Only an `Action:` line followed
- * at once by an `Action Input:` line counts, so prose using one of the words alone is kept. A
- * step ends only at the next step label: a blank line can sit inside a tool's input or result.
- */
-function hideReactSteps(value: string, placeholder: string): string {
-  if (!/\baction input\b/i.test(value)) return value;
-  const lines = value.split("\n").map((line) => {
-    const [, prefix = "", name = ""] = REACT_LABEL.exec(line) ?? [];
+/** One ReAct label in a text, with the markdown before it when it opens its line. */
+interface StepLabel {
+  kind: (typeof STEP_LABEL_KINDS)[number];
+  opensLine: boolean;
+  start: number;
+  end: number;
+}
 
-    return { line, prefix, label: name.toLowerCase() };
-  });
-  const kept: string[] = [];
-  let previous = "";
-  let isPaired = false;
-  let isHiding = false;
-  for (const { line, prefix, label } of lines) {
-    const opensInput = label === "action input" && previous === "action";
-    if (opensInput || (label === "observation" && isPaired)) {
-      isPaired = true;
-      isHiding = true;
-      kept.push(`${prefix} ${placeholder}`);
-    } else if (!isHiding || REACT_STEP_END.has(label)) {
-      isHiding = false;
-      kept.push(line);
-    }
-    if (line.trim() !== "") previous = label;
+/**
+ * The ReAct labels of a text. One after a word counts only behind another label on its line, and
+ * a spoken one inside a line only with a capital, as a tool's result can say "final answer:" too.
+ */
+function readStepLabels(value: string): StepLabel[] {
+  const labels: StepLabel[] = [];
+  let previousEnd = 0;
+  for (const match of value.matchAll(STEP_LABEL)) {
+    const start = match.index;
+    const end = start + match[0].length;
+    const groups = match.groups ?? {};
+    const kind = STEP_LABEL_KINDS.find((name) => groups[name] !== undefined);
+    const opensLine = groups.opening !== undefined;
+    const followsLabel = previousEnd > 0 && !value.slice(previousEnd, start).includes("\n");
+    previousEnd = end;
+    const isHeading =
+      !opensLine && !followsLabel && ENDS_IN_WORD.test(value.slice(Math.max(0, start - 20), start));
+    const isQuotedWords = kind === "spoken" && !opensLine && !/^\p{Lu}/u.test(groups.spoken ?? "");
+    if (kind && !isHeading && !isQuotedWords) labels.push({ kind, opensLine, start, end });
   }
 
-  return kept.join("\n");
+  return labels;
+}
+
+/** Whether labels are an agent's steps: an action's input, or an action and what came of it. */
+function areToolSteps(labels: readonly StepLabel[]): boolean {
+  const kinds = new Set(labels.map(({ kind }) => kind));
+
+  return kinds.has("input") || (kinds.has("action") && kinds.has("observation"));
+}
+
+/** Whether what follows a label may be read: spoken words, a tool's bare name, or nothing. */
+function isShownAfterLabel({ kind, body }: { kind: StepLabel["kind"]; body: string }): boolean {
+  const text = body.trim();
+  if (kind === "spoken" || text === "") return true;
+
+  return kind === "action" && text.length <= 80 && TOOL_NAME_WORD.test(text);
+}
+
+/**
+ * The text with its ReAct steps hidden: from the first tool label on, only labels, one-word tool
+ * names and what follows a Thought or Final Answer label stay. An `Action:` or `Observation:`
+ * with no other tool label in the text is prose, such as a to-do list or a report.
+ */
+function hideReactSteps(value: string, placeholder: string): string {
+  const labels = readStepLabels(value);
+  if (!areToolSteps(labels)) return value;
+  const steps = labels.slice(labels.findIndex(({ kind }) => kind !== "spoken"));
+  let shown = value.slice(0, steps[0]?.start);
+  for (const [index, { kind, start, end }] of steps.entries()) {
+    const next = steps[index + 1];
+    const body = value.slice(end, next?.start);
+    shown += value.slice(start, end);
+    if (isShownAfterLabel({ kind, body })) {
+      shown += body;
+      continue;
+    }
+    // On the label's own line: a placeholder that opens one with `[` would hide all below it.
+    shown += ` ${placeholder}`;
+    if (next) shown += next.opensLine ? "\n" : " ";
+  }
+
+  return shown;
 }
 
 /** The text with each DSPy section holding a tool's arguments or result replaced, headers kept. */
@@ -530,7 +598,11 @@ const MESSAGE_PLACES: ReadonlySet<Place> = new Set(["value", "body", "messages",
 /** Where a string that is no JSON is known to be text. */
 const TEXT_PLACES: ReadonlySet<Place> = new Set(["value", "content", "words"]);
 
-/** Every way from a value to the messages in it; `body` is the value itself. */
+/**
+ * Every named container on the way to a message; `body` is the value itself. The steps no name
+ * tells are in {@link placeOfItem} (a list's items), {@link TYPED_VALUE_PLACES} (LangWatch's
+ * typed values) and {@link placeOfField} (the content of a message).
+ */
 const MESSAGE_PATHS: ReadonlyMap<string, Place> = new Map<string, Place>([
   // OpenAI's and Anthropic's requests, Vercel AI's prompt, LangGraph's state
   ["body.messages", "messages"],
@@ -566,7 +638,29 @@ function showPlainText(value: string, placeholder: string): string {
   return endAt < 0 ? text : `${text.slice(0, text.lastIndexOf("\n", endAt) + 1)}${placeholder}`;
 }
 
-/** What a string's parsed JSON or repr holds that is safe; the string as is if all of it is. */
+const JSON_SPACING: ReadonlySet<string> = new Set([" ", "\t", "\n", "\r"]);
+
+/**
+ * Whether a text is this JSON but for the spacing between its tokens. Asked of the text and not
+ * of what it parses to, which keeps only the last of two equal keys.
+ */
+function isSameButSpacing({ value, json }: { value: string; json: string }): boolean {
+  if (value === json) return true;
+  let at = 0;
+  let isInString = false;
+  let isEscaped = false;
+  for (const char of value) {
+    if (!isInString && JSON_SPACING.has(char)) continue;
+    if (json.slice(at, at + char.length) !== char) return false;
+    at += char.length;
+    if (char === '"' && !isEscaped) isInString = !isInString;
+    isEscaped = char === "\\" && !isEscaped;
+  }
+
+  return at === json.length;
+}
+
+/** What is safe in a string's parsed JSON or repr; the string as is if that is all it holds. */
 function showKnownInParsed({
   value,
   parsed,
@@ -581,9 +675,9 @@ function showKnownInParsed({
   const inner = isInText && typeof parsed === "object" ? "data" : place;
   const shown = showKnown(parsed, { placeholder, depth: depth + 1, place: inner });
   if (shown === placeholder) return placeholder;
-  const text = JSON.stringify(shown);
+  const json = JSON.stringify(shown);
 
-  return text === JSON.stringify(parsed) ? value : text;
+  return isSameButSpacing({ value, json }) ? value : json;
 }
 
 /** A string's plain text where text is expected, and what its JSON or repr holds that is safe. */
@@ -604,6 +698,19 @@ function showKnownInString(value: string, walk: Walk): string {
 /** Whether a record is a message someone spoke, by both where it stands and what it holds. */
 function isMessageAt({ record, place }: { record: JsonRecord; place: Place }): boolean {
   return MESSAGE_PLACES.has(place) && SPOKEN_ROLES.has(record.role) && !isToolPartType(record.type);
+}
+
+/** Whether a message or a part names the tool it came from, whatever role it has. */
+function namesItsTool({
+  record,
+  isMessage,
+  place,
+}: {
+  record: JsonRecord;
+  isMessage: boolean;
+  place: Place;
+}): boolean {
+  return (isMessage || place === "content") && TOOL_NAME_KEYS.some((key) => record[key] != null);
 }
 
 /** Where one field of a record stands: on a known path, or `data`. */
@@ -662,8 +769,10 @@ function isShapeField({
 /** A record with its known safe fields left; one with none is hidden whole, as keys can be data. */
 function showKnownInRecord(record: JsonRecord, walk: Walk): unknown {
   const { placeholder, depth, place } = walk;
-  if (isToolTurnRecord(record)) return keepIdentityOnly(record, placeholder, depth);
   const isMessage = isMessageAt({ record, place });
+  if (isToolTurnRecord(record) || namesItsTool({ record, isMessage, place })) {
+    return keepIdentityOnly(record, placeholder, depth);
+  }
   const shown: JsonRecord = {};
   let holdsKnown = isMessage;
   for (const [key, item] of Object.entries(record)) {

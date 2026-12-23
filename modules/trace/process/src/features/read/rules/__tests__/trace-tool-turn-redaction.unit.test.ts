@@ -690,10 +690,107 @@ describe("given a tool call an agent wrote as text", () => {
   /** @scenario "A tool call an agent writes as text is hidden" */
   it.each([
     "Action: book the venue\nOwner: Ana\nAction Input needed from finance by Friday",
-    "Action Input: this heading stands alone\nObservation: the sky is blue",
-    "Action: call the client\nWe agreed on this today.\nAction Input: the client's number",
+    "To do:\n- Action: call the customer\n- Owner: Ana",
+    "Action 1: call the customer\nAction 2: email the invoice",
+    "1. Open the app.\n2. Press Save.",
+    "In short\n\n## Final Answer: refunds take five days",
+    "Weekly report\nObservation: response times rose by 5%.\nRecommendation: add a server.",
+    "Observation: the valve leaks.\nCorrective action: replace it.",
+    "My observation is that every action counts.",
+    'The prompt uses the labels "Action:", "Action Input:" and "Observation:".',
   ])("keeps prose that only uses a label: %s", (text) => {
     expect(hide(text)).toBe(text);
+    expect(hide([{ role: "assistant", content: text }])).toEqual([
+      { role: "assistant", content: text },
+    ]);
+  });
+
+  /** @scenario "A tool call an agent writes as labelled steps is hidden in any layout" */
+  it.each([
+    [
+      "labels on lines of their own",
+      `Action:\nlookup_balance\nAction Input:\n${SECRET}\nObservation:\n${SECRET}`,
+      `Action:\nlookup_balance\nAction Input: ${P}\nObservation: ${P}`,
+    ],
+    [
+      "numbered labels",
+      `Action 1: lookup\nAction Input 1: ${SECRET}\nObservation 1: ${SECRET}`,
+      `Action 1: lookup\nAction Input 1: ${P}\nObservation 1: ${P}`,
+    ],
+    [
+      "labels on one line",
+      `Action: lookup Action Input: ${SECRET}`,
+      `Action: lookup Action Input: ${P}`,
+    ],
+    [
+      "a whole run on one line",
+      `Thought: I need it. Action: lookup Action Input: ${SECRET} Observation: ${SECRET} Final Answer: It is fine.`,
+      `Thought: I need it. Action: lookup Action Input: ${P} Observation: ${P} Final Answer: It is fine.`,
+    ],
+    [
+      "markdown headings",
+      `### Action: lookup\n### Action Input: ${SECRET}`,
+      `### Action: lookup\n### Action Input: ${P}`,
+    ],
+    [
+      "an action and what came of it, with no input",
+      `Action: lookup\nObservation: ${SECRET}\nThought: Done.`,
+      `Action: lookup\nObservation: ${P}\nThought: Done.`,
+    ],
+    [
+      "capitals, spaces and arguments beside the name",
+      `ACTION 1 : Search[${SECRET}]\nOBSERVATION 1 : ${SECRET}`,
+      `ACTION 1 : ${P}\nOBSERVATION 1 : ${P}`,
+    ],
+    [
+      "a line between the name and the input",
+      `Action: lookup\nfor ${SECRET}\nAction Input: ${SECRET}`,
+      `Action: ${P}\nAction Input: ${P}`,
+    ],
+    ["an input with no action", `Action Input: ${SECRET}`, `Action Input: ${P}`],
+    [
+      "escaped line breaks in a string cut short",
+      `"Action: lookup\\nAction Input: ${SECRET}`,
+      `"Action: lookup\\nAction Input: ${P}`,
+    ],
+    [
+      "a result that says final answer",
+      `Action: lookup\nObservation: the final answer: ${SECRET}`,
+      `Action: lookup\nObservation: ${P}`,
+    ],
+  ])("hides the steps written with %s", (_layout, text, expected) => {
+    expect(hide(text)).toBe(expected);
+    expect(hide(expected)).toBe(expected);
+    expect(hide([{ role: "assistant", content: text }])).toEqual([
+      { role: "assistant", content: expected },
+    ]);
+  });
+
+  /** @scenario "A tool call an agent writes as labelled steps is hidden in any layout" */
+  it.each([
+    [
+      "Action: call the client\nWe agreed on this today.\nAction Input: the client's number",
+      `Action: ${P}\nAction Input: ${P}`,
+    ],
+    [
+      "Observation: the line was busy\nAction: call again tomorrow",
+      `Observation: ${P}\nAction: ${P}`,
+    ],
+    [
+      "Action Input: this heading stands alone\nObservation: the sky is blue",
+      `Action Input: ${P}\nObservation: ${P}`,
+    ],
+  ])("hides prose labelled just as a tool step is: %s", (text, expected) => {
+    expect(hide(text)).toBe(expected);
+  });
+
+  /** @scenario "A tool call an agent writes as labelled steps is hidden in any layout" */
+  it("reads many labels on one line in linear time", () => {
+    const steps = (count: number): string => `Action: a Observation: ${SECRET} `.repeat(count);
+
+    expect(hide(steps(800))).not.toContain(SECRET);
+    // Four times the labels is 4x the scanning when linear and close to 16x when quadratic.
+    expect(countScannedCharacters(steps(800))).toBeLessThan(6 * countScannedCharacters(steps(200)));
   });
 
   /** @scenario "A tool call an agent writes as text is hidden" */
@@ -912,6 +1009,62 @@ describe("given a LangChain structured-chat action", () => {
     expect(hide(JSON.stringify(value))).toBe(P);
     const fenced = `Action:\n\`\`\`json\n${JSON.stringify(value, null, 2)}\n\`\`\``;
     expect(hide(fenced)).toBe(`Action:\n\`\`\`json\n${P}`);
+  });
+});
+
+describe("given a JSON text that repeats a key", () => {
+  /** @scenario "A JSON text that repeats a key shows only the value that was checked" */
+  it.each([
+    [
+      "beside the messages",
+      `{"messages":[{"role":"user","content":"hi"}],"result":"${SECRET}","result":null}`,
+      '{"messages":[{"role":"user","content":"hi"}],"result":null}',
+    ],
+    [
+      "inside a message",
+      `{"role":"user", "content":"${SECRET}", "content":"hi"}`,
+      '{"role":"user","content":"hi"}',
+    ],
+  ])("leaves out the value no check read, %s", (_where, text, expected) => {
+    expect(hide(text)).toBe(expected);
+    expect(hide({ type: "text", value: text })).toEqual({ type: "text", value: expected });
+  });
+
+  /** @scenario "A JSON text that repeats a key shows only the value that was checked" */
+  it("keeps a text whose every value is shown as it was spaced", () => {
+    const message = { role: "user", content: 'Say "a  b" \\ then\n stop. 🙂' };
+
+    expect(hide(JSON.stringify(message, null, 2))).toBe(JSON.stringify(message, null, 2));
+    expect(hide(` ${JSON.stringify([message])}\n`)).toBe(` ${JSON.stringify([message])}\n`);
+  });
+
+  /** @scenario "A JSON text that repeats a key shows only the value that was checked" */
+  it("rewrites a text that spells its characters another way", () => {
+    expect(hide(String.raw`{"role":"user","content":"caf\u00e9"}`)).toBe(
+      '{"role":"user","content":"café"}',
+    );
+  });
+});
+
+describe("given a message or a part that names the tool it came from", () => {
+  /** @scenario "A recognised tool turn keeps only its type, name and id" */
+  it.each(["tool_name", "toolName"])("hides what it says beside %s", (key) => {
+    expect(hide([{ role: "assistant", [key]: "lookup", content: SECRET }])).toEqual([
+      { role: "assistant", [key]: "lookup", content: P },
+    ]);
+    const part = { type: "text", [key]: "lookup", text: SECRET };
+    expect(hide({ role: "user", content: [part] })).toEqual({
+      role: "user",
+      content: [{ ...part, text: P }],
+    });
+  });
+
+  /** @scenario "A recognised tool turn keeps only its type, name and id" */
+  it("keeps a message that names no tool, and hides any other record with the key whole", () => {
+    const message = { role: "assistant", tool_name: null, content: "It is fine." };
+
+    expect(hide(message)).toEqual(message);
+    expect(hide({ tool_name: "lookup", id: SECRET })).toBe(P);
   });
 });
 

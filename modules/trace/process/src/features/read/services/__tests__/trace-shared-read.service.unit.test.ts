@@ -220,6 +220,17 @@ function setup(options: Setup = {}) {
   return { service, calls };
 }
 
+/** Tool steps an agent wrote into its answer, in layouts beyond one label to a line. */
+const STEP_LAYOUTS: [layout: string, text: string][] = [
+  [
+    "labels on lines of their own",
+    "Action:\nlookup\nAction Input:\nacct 4471\nObservation:\nacct 4471",
+  ],
+  ["numbered labels", "Action 1: lookup\nAction Input 1: acct 4471\nObservation 1: acct 4471"],
+  ["labels on one line", "Action: lookup Action Input: acct 4471"],
+  ["no input", "Action: lookup\nObservation: acct 4471"],
+];
+
 const ANONYMOUS = { token: "token-1", viewerUserId: null, clientIp: "10.0.0.1", userAgent: "ua" };
 
 describe("TraceSharedReadService", () => {
@@ -477,6 +488,36 @@ describe("TraceSharedReadService", () => {
       expect(payload.header.input).toBe("[REDACTED] (visible to Admins)");
       expect(payload.header.output).toBe("[REDACTED] (visible to Admins)");
       expect(JSON.stringify(payload)).not.toContain("acct 4471");
+    });
+
+    /** @scenario "A tool call an agent writes as labelled steps is hidden in any layout" */
+    it.each(STEP_LAYOUTS)("hides tool steps written into an answer with %s", async (_as, text) => {
+      const spans: Span[] = [{ ...span(0), output: { type: "text", value: text } }];
+      const outside = setup({ canSeeToolCalls: false, computedOutput: text, spans });
+      const inside = setup({ canSeeToolCalls: true, computedOutput: text, spans });
+
+      const hidden = await outside.service.getSharedTrace(ANONYMOUS);
+      const shown = await inside.service.getSharedTrace(ANONYMOUS);
+
+      expect(hidden.header.output).toBe("[REDACTED] (visible to Admins)");
+      expect(JSON.stringify(hidden)).not.toContain("4471");
+      expect(shown.header.output).toBe(text);
+      expect(shown.spansFull[0]?.output).toBe(text);
+    });
+
+    /** @scenario "A tool call an agent writes as text is hidden" */
+    it("shows an ordinary answer that uses a step's label", async () => {
+      const text = "To do:\n- Action: call the customer\n- Action 2: email the invoice";
+      const { service } = setup({
+        canSeeToolCalls: false,
+        computedOutput: text,
+        spans: [{ ...span(0), output: { type: "text", value: text } }],
+      });
+
+      const payload = await service.getSharedTrace(ANONYMOUS);
+
+      expect(payload.header.output).toBe(text);
+      expect(payload.spansFull[0]?.output).toBe(text);
     });
 
     /** @scenario A very large trace shares its timeline without every step's detail */

@@ -165,6 +165,23 @@ const FORGED_STEPS: [step: string, content: { [key: string]: unknown }][] = [
   ["bare arguments", { name: "lookup", arguments: { messages: [said(SECRET)] } }],
 ];
 
+/** Tool steps an agent wrote into its answer, in layouts beyond one label to a line. */
+const STEP_LAYOUTS: [layout: string, text: string][] = [
+  [
+    "labels on lines of their own",
+    "Action:\nlookup\nAction Input:\nacct 4471\nObservation:\nacct 4471",
+  ],
+  ["numbered labels", "Action 1: lookup\nAction Input 1: acct 4471\nObservation 1: acct 4471"],
+  ["labels on one line", "Action: lookup Action Input: acct 4471"],
+  ["no input", "Action: lookup\nObservation: acct 4471"],
+];
+/** Answers that use a step's label and hold no tool step. */
+const LABELLED_ANSWERS = [
+  "To do:\n- Action: call the customer",
+  "Action 1: call the customer\nAction 2: email the invoice",
+  "Weekly report\nObservation: response times rose by 5%.",
+];
+
 function drawer({ reader = readerSees, owner = ownerHides } = {}) {
   const reads = {
     authorizationForTrace: vi.fn(
@@ -394,6 +411,66 @@ describe("the drawer's views of a braided trace", () => {
         expect(header).toMatchObject({ input: PLACEHOLDER, output: PLACEHOLDER });
         expect(JSON.stringify([header, spans])).not.toContain(SECRET);
       });
+    });
+
+    describe.each(STEP_LAYOUTS)("and a step's answer holds tool steps with %s", (_layout, text) => {
+      const answered = step({ output: { type: "text", value: text } });
+
+      /** @scenario "A tool call an agent writes as labelled steps is hidden in any layout" */
+      it("hides them from an outsider on the step and the header", async () => {
+        const { reads, service, view } = drawer({ reader: withTools(false) });
+        reads.readTraceSummary.mockResolvedValueOnce(summaryOf({ output: text }));
+        reads.readSpans.mockResolvedValue([answered]);
+
+        const header = await service.header(view);
+        const spans = await service.spansFull(view);
+
+        expect(header.output).toBe(PLACEHOLDER);
+        expect(JSON.stringify([header, spans])).not.toContain("4471");
+      });
+
+      /** @scenario "A tool call an agent writes as labelled steps is hidden in any layout" */
+      it.each<[string, Protections]>([
+        ["a tools viewer", withTools(true)],
+        ["anyone on a project without a rule", { ...readerSees, canSeeCapturedOutput: true }],
+      ])("shows %s the answer as captured", async (_who, reader) => {
+        const { reads, service, view } = drawer({ reader });
+        reads.readTraceSummary.mockResolvedValueOnce(summaryOf({ output: text }));
+        reads.readSpans.mockResolvedValue([answered]);
+
+        const header = await service.header(view);
+        const spans = await service.spansFull(view);
+
+        expect(header.output).toBe(text);
+        expect(spans[0]?.output).toBe(text);
+      });
+    });
+
+    /** @scenario "A tool call an agent writes as text is hidden" */
+    it.each(LABELLED_ANSWERS)("shows an outsider an ordinary answer: %s", async (output) => {
+      const { reads, service, view } = drawer({ reader: withTools(false) });
+      reads.readTraceSummary.mockResolvedValueOnce(summaryOf({ output }));
+      reads.readSpans.mockResolvedValue([step({ output: { type: "text", value: output } })]);
+
+      const header = await service.header(view);
+      const spans = await service.spansFull(view);
+
+      expect(header).toMatchObject({ output, outputRedacted: false });
+      expect(spans[0]?.output).toBe(output);
+    });
+
+    /** @scenario "A JSON text that repeats a key shows only the value that was checked" */
+    it("shows the question of a request that repeats a key, and not the value it hid", async () => {
+      const { reads, service, view } = drawer({ reader: withTools(false) });
+      const messages = JSON.stringify([said(QUESTION)]);
+      const value = `{"messages":${messages},"result":"${SECRET}","result":null}`;
+      reads.readSpans.mockResolvedValue([step({ input: { type: "text", value } })]);
+
+      const header = await service.header(view);
+      const spans = await service.spansFull(view);
+
+      expect(header.input).toBe(QUESTION);
+      expect(spans[0]?.input).toBe(`{"messages":${messages},"result":null}`);
     });
 
     /** @scenario "Messages of a supported format stay visible" */

@@ -320,6 +320,7 @@ Scenario: A failed group membership read hides group-restricted trace content
     When "dave" opens a trace whose model call carries tool turns in any provider's shape
     Then every field of each recognised tool turn other than its type, name and id reads "[REDACTED] (visible to Admins)"
     And a tool turn that is not recognised is hidden whole, a field that only sounds like a call's too
+    And a message or a part of one that names a tool is a tool turn, whatever its role
 
   @unit
   Scenario: A tool result's own name and id are hidden with the rest of it
@@ -373,6 +374,25 @@ Scenario: A failed group membership read hides group-restricted trace content
     And a text is hidden from the first line that holds a tag, even one the prose only names
     And everything after a step's input or result reads the placeholder until the next step label
     And an answer after a "Final Answer" label is still visible to "dave"
+    And a to-do list with "Action" labels, or a report with an "Observation" label, is left as written
+
+  # Failing closed: a report that labels both an action and an observation reads like a tool step.
+  @unit
+  Scenario: A tool call an agent writes as labelled steps is hidden in any layout
+    Given "dave" cannot see tool calls
+    When "dave" reads an answer holding an "Action" label with an "Action Input" or "Observation" label, or an "Action Input" label alone
+    Then everything from the first of those labels on reads the placeholder, numbered or in markdown, on one line or several
+    And the tool's one-word name and the text after a "Thought" or "Final Answer" label are still visible to "dave"
+    And so it is on the step, on the opened trace and on its share page
+    And a viewer who can see tool calls, or anyone on a project without a rule, reads the answer as captured
+
+  @unit
+  Scenario: A JSON text that repeats a key shows only the value that was checked
+    Given "dave" cannot see tool calls
+    When "dave" reads a JSON text in which a key appears twice
+    Then only the value that was checked is in the text, and no earlier one
+    And a JSON text that is visible as a whole keeps its spacing
+    And the opened trace still shows a question that text holds
 
   @unit
   Scenario: Tool definitions keep at most each definition's name

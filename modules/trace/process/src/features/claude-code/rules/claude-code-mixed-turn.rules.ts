@@ -7,9 +7,9 @@ interface MixedTurn {
 }
 
 /**
- * The mixed turns of joined inputs, by the `tool` message standing in for each. Kept beside the
- * message, so no answer can carry it and no sender can set it; a stand-in that lost its entry is
- * hidden whole from a viewer without tool calls, like any other tool message.
+ * The mixed turns of joined inputs, by the `tool` message standing in for each: no answer can
+ * carry one, no sender can set one. Messages must not be copied before {@link openMixedTurns}: a
+ * copy has no entry, so a viewer without tool calls reads it hidden whole, as any tool message.
  */
 const mixedTurns = new WeakMap<ChatMessage, MixedTurn>();
 

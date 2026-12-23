@@ -427,7 +427,7 @@ function hiddenAttributeRules(protections: AttributeProtections): HiddenAttribut
 }
 
 /** Where the text of a captured conversation sits, by the attribute that carries it. */
-const TEXT_PLACES: ReadonlyMap<string, TextPlace> = new Map([
+const PLACE_BY_ATTRIBUTE: ReadonlyMap<string, TextPlace> = new Map([
   ...[...CONTENT_KEY_CATALOG.input, ...CONTENT_KEY_CATALOG.output].map(
     (key): [string, TextPlace] => [key, "value"],
   ),
@@ -472,7 +472,7 @@ function buildSpanAttributeRedactor({
     placeholder: redactedPlaceholder(tools.visibleTo),
     isVisible: isKnownSafeAttribute,
     ...(showsMessages
-      ? { placeOf: (path: string): TextPlace => TEXT_PLACES.get(path) ?? "data" }
+      ? { placeOf: (path: string): TextPlace => PLACE_BY_ATTRIBUTE.get(path) ?? "data" }
       : {}),
   };
 
