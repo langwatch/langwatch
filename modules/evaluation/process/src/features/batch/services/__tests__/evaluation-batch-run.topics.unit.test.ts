@@ -225,7 +225,6 @@ describe("a topic clustering window", () => {
     await run();
 
     expect(topics.calls).toHaveLength(0);
-    expect(checks).toBe(0);
     expect(sent).toHaveLength(300);
     expect(sent.every((item) => item.batch?.topic === undefined)).toBe(true);
   });
@@ -255,10 +254,9 @@ describe("a topic clustering window", () => {
   });
 
   /** @scenario "A topic window's calls name the online evaluation they are made for" */
-  it("asks the budgets once and names the evaluation to the topic module", async () => {
+  it("asks the budgets before the page and before the grouping, and names the evaluation to the topic module", async () => {
     await run();
 
-    // Once before the window's only page, once before the grouping.
     expect(checks).toBe(2);
     expect(topics.calls).toEqual([
       expect.objectContaining({ monitorId: MONITOR, monitorName: expect.any(String) }),

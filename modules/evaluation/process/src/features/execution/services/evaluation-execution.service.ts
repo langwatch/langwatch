@@ -114,6 +114,7 @@ export interface EvaluationExecutionDeps {
 /** A queued command, and the monitor it runs for when a monitor queued it (ADR-189 section 5). */
 export type EvaluationExecutionCommand = ExecuteEvaluationCommand & {
   monitor?: EvaluationMonitorReference | undefined;
+  onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
 };
 
 /** What the evaluator dispatch is handed, in the engine's own terms. */
