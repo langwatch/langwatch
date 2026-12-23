@@ -1,0 +1,197 @@
+import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
+import type {
+  OnlineEvaluationBudgetCheck,
+  OnlineEvaluationBudgetStop,
+} from "@langwatch/gateway-contract";
+import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import { createLogger, type Logger } from "@langwatch/observability";
+import { nowEpochMs } from "@langwatch/time";
+
+import type { EvaluationProviderSpend } from "../../../channels/evaluation.channels.ts";
+import { spendDayOf } from "../../../rules/online-evaluation-budget.rules.ts";
+import type { EvaluationLifecycleService } from "../../../services/evaluation-lifecycle.service.ts";
+import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
+
+/** How many recorded stops one process remembers; a forgotten one is sent again and absorbed. */
+const STOPS_REMEMBERED = 5_000;
+
+type BudgetedMonitor = Pick<
+  MonitorWithEvaluator,
+  "id" | "dailyCapUsd" | "updatedAt" | "cappedUntil"
+>;
+
+export type OnlineEvaluationBudgetAnswer =
+  | Readonly<{ kind: "may_run" }>
+  | Readonly<{ kind: "stopped"; stop: OnlineEvaluationBudgetStop }>;
+
+const MAY_RUN: OnlineEvaluationBudgetAnswer = { kind: "may_run" };
+
+type OnlineEvaluationBudgetDeps = Readonly<{
+  budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
+  lifecycle: Pick<EvaluationLifecycleService, "onlineEvaluationCapped" | "onlineEvaluationResumed">;
+  editorFlag: Pick<EvaluationEditorFlagService, "isOn">;
+  logger?: Logger;
+}>;
+
+/**
+ * Behind release_online_evaluations_editor, asks the gateway's budgets before a judge call and
+ * records a stop and its end. A gateway that cannot answer lets the run through. ADR-275.
+ * Spec: modules/evaluation/specs/online-evaluation-budgets.feature
+ */
+export class OnlineEvaluationBudgetService {
+  readonly #recorded = new Set<string>();
+
+  static create(deps: OnlineEvaluationBudgetDeps): OnlineEvaluationBudgetService {
+    return new OnlineEvaluationBudgetService(
+      deps,
+      deps.logger ?? createLogger("langwatch:evaluation:online-evaluation-budget"),
+    );
+  }
+
+  private constructor(
+    private readonly deps: OnlineEvaluationBudgetDeps,
+    private readonly logger: Logger,
+  ) {}
+
+  /** A guardrail is charged for its calls and never stopped. */
+  async check({
+    data,
+    monitor,
+    model,
+    asksEveryBudget = true,
+  }: {
+    data: Pick<ExecuteEvaluationCommandData, "tenantId" | "isGuardrail">;
+    monitor: BudgetedMonitor;
+    /** The provider-prefixed model the judge calls, when its settings name one. */
+    model?: string | undefined;
+    /** False when the judge's model is left out: such a check never ends a stop. */
+    asksEveryBudget?: boolean;
+  }): Promise<OnlineEvaluationBudgetAnswer> {
+    if (data.isGuardrail) return MAY_RUN;
+    if (!(await this.deps.editorFlag.isOn(data.tenantId))) return MAY_RUN;
+    const projectId = data.tenantId;
+    let answer = await this.ask({ projectId, monitor, model });
+    const isMarked = (monitor.cappedUntil?.getTime() ?? 0) > nowEpochMs();
+    if (answer.decision === "allow" && isMarked && asksEveryBudget) {
+      // The reading may be older than the mark, so only one taken now ends it.
+      answer = await this.ask({ projectId, monitor, model, isFresh: true });
+      if (answer.decision === "allow") await this.endStop({ projectId, monitor });
+    }
+    if (answer.decision !== "stop") return MAY_RUN;
+    await this.recordStop({ projectId, monitor, stop: answer.stop });
+    return { kind: "stopped", stop: answer.stop };
+  }
+
+  private async ask({
+    projectId,
+    monitor,
+    model,
+    isFresh,
+  }: {
+    projectId: string;
+    monitor: BudgetedMonitor;
+    model: string | undefined;
+    isFresh?: boolean;
+  }): Promise<OnlineEvaluationBudgetCheck> {
+    try {
+      return await this.deps.budgets.checkOnlineEvaluationBudget({
+        projectId,
+        onlineEvaluationId: monitor.id,
+        dailyCapUsd: monitor.dailyCapUsd ?? null,
+        model,
+        ...(isFresh ? { isFresh } : {}),
+      });
+    } catch (error) {
+      this.logger.warn(
+        { projectId, monitorId: monitor.id, error },
+        "The online evaluation's budgets could not be asked; the run goes ahead",
+      );
+      return { decision: "unreadable" };
+    }
+  }
+
+  /**
+   * One fact per evaluation, UTC day, limit, revision and minute while the evaluation is not
+   * marked: a budget can stop it twice a day, and a late resume can clear a newer mark. The
+   * event's own key absorbs another process's. Never throws: the run stays skipped either way.
+   */
+  private async recordStop({
+    projectId,
+    monitor,
+    stop,
+  }: {
+    projectId: string;
+    monitor: BudgetedMonitor;
+    stop: OnlineEvaluationBudgetStop;
+  }): Promise<void> {
+    const now = nowEpochMs();
+    const { day, endsAt } = spendDayOf(now);
+    const { budget, limitUsd } = stop;
+    const monitorRevision = monitor.updatedAt.getTime();
+    const budgetId = budget.kind === "budget" ? budget.id : "";
+    // Each trace asks again, so a mark past today would outlast a budget raised sooner.
+    const resumesAt = Math.min(stop.resumesAt ?? endsAt, endsAt);
+    if ((monitor.cappedUntil?.getTime() ?? 0) >= resumesAt) return;
+    const minute = Math.floor(now / 60_000);
+    const key = [projectId, monitor.id, day, budgetId, limitUsd, monitorRevision, minute].join(":");
+    if (this.#recorded.has(key)) return;
+    this.remember(key);
+    this.logger.info(
+      { projectId, monitorId: monitor.id, day, budgetId, limitUsd },
+      "An online evaluation was stopped by its budget",
+    );
+    try {
+      await this.deps.lifecycle.onlineEvaluationCapped({
+        occurredAt: now,
+        projectId,
+        monitorId: monitor.id,
+        day,
+        capUsd: limitUsd,
+        monitorRevision,
+        spentUsd: stop.spentUsd,
+        resumesAt,
+        ...(budget.kind === "budget" ? { budget: { id: budget.id, name: budget.name } } : {}),
+      });
+    } catch (error) {
+      this.#recorded.delete(key);
+      this.logger.warn(
+        { projectId, monitorId: monitor.id, error },
+        "The online evaluation's stop was not recorded; the next stopped run records it",
+      );
+    }
+  }
+
+  /** Raising a budget changes no monitor, so the mark it left is ended here. Never throws. */
+  private async endStop({
+    projectId,
+    monitor,
+  }: {
+    projectId: string;
+    monitor: BudgetedMonitor;
+  }): Promise<void> {
+    const cappedUntil = monitor.cappedUntil?.getTime() ?? 0;
+    const monitorRevision = monitor.updatedAt.getTime();
+    try {
+      await this.deps.lifecycle.onlineEvaluationResumed({
+        occurredAt: nowEpochMs(),
+        projectId,
+        monitorId: monitor.id,
+        monitorRevision,
+        cappedUntil,
+      });
+    } catch (error) {
+      this.logger.warn(
+        { projectId, monitorId: monitor.id, error },
+        "The end of the online evaluation's stop was not recorded; a later run records it",
+      );
+    }
+  }
+
+  private remember(key: string): void {
+    this.#recorded.add(key);
+    const [oldest] = this.#recorded;
+    if (this.#recorded.size > STOPS_REMEMBERED && oldest !== undefined) {
+      this.#recorded.delete(oldest);
+    }
+  }
+}

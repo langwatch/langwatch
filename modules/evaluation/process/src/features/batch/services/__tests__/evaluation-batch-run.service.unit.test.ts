@@ -12,6 +12,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
+import { stoppedByDailyCap } from "../../../../__tests__/support/online-evaluation-budget.fixtures.ts";
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/memory/memory.evaluation-batch-window.repository.ts";
 import {
@@ -83,6 +84,8 @@ describe("a batch window's run", () => {
   let monitor: ReturnType<typeof monitorOf> | null;
   /** Pages sent before the cap reads as spent; undefined never. */
   let spentAfterPages: number | undefined;
+  /** What each page's check was told about the budgets it asks. */
+  let asksEveryBudget: (boolean | undefined)[];
   let rateLimited: boolean;
   let failCount: Error | undefined;
   /** The 1-based admissions the limit refuses, past `rateLimited`. */
@@ -147,17 +150,13 @@ describe("a batch window's run", () => {
       flag: { isOnStrictly: async () => flag },
       monitors: createApiFixture<MonitorApi>({ findById: async () => monitor ?? undefined }),
       analytics,
-      dailyCap: {
-        isSpent: async () => {
+      budgets: {
+        check: async (input) => {
+          asksEveryBudget.push(input.asksEveryBudget);
           const spent = spentAfterPages !== undefined && pagesSent >= spentAfterPages;
           pagesSent += 1;
-          return spent;
+          return spent ? stoppedByDailyCap() : { kind: "may_run" };
         },
-        hold: async () => {
-          throw new Error("only a topic clustering window holds the cap itself");
-        },
-        settle: async () => undefined,
-        release: async () => undefined,
       },
       costs: { recordCost: async () => "cost" },
       confirmedOrganization: { allowsUnattendedSpend: async () => true },
@@ -184,6 +183,7 @@ describe("a batch window's run", () => {
     flag = true;
     monitor = monitorOf();
     spentAfterPages = undefined;
+    asksEveryBudget = [];
     rateLimited = false;
     failCount = undefined;
     refusedAdmissions = () => false;
@@ -295,6 +295,25 @@ describe("a batch window's run", () => {
 
     expect(sent).toHaveLength(3);
     expect(await recorded()).toEqual([expect.objectContaining({ status: "judged", sent: 3 })]);
+  });
+
+  /** @scenario "A batch run's check before a page leaves out the judge's model" */
+  it("tells every page's check that it leaves out the judge's model", async () => {
+    matching = traceIds(1_500);
+
+    await run();
+
+    expect(new Set(asksEveryBudget)).toEqual(new Set([false]));
+  });
+
+  /** @scenario "A check that calls no model is never stopped" */
+  it("sends every item of a rule check whose cap reads as spent", async () => {
+    monitor = monitorOf({ checkType: "langevals/exact_match", dailyCapUsd: 1 });
+    spentAfterPages = 0;
+
+    await run();
+
+    expect(sent).toHaveLength(3);
   });
 
   /** @scenario "A window pages its items with keys passes" */

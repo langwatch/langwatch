@@ -71,6 +71,7 @@ function doorOver({ judge = judgeDouble() }: { judge?: ReturnType<typeof judgeDo
     payer: modelCreditsNotReleased(),
     isInstantRouted: async () => false,
     isModelsApiReleased: async () => true,
+    licenceOf: async () => "none" as const,
   });
   const call = (payload: unknown) =>
     door.answer({ operation: "decisions", raw: envelope(payload) });

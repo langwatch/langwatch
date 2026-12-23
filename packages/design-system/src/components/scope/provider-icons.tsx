@@ -18,6 +18,7 @@ import { GoogleCloud } from "../icons/provider/google-cloud.tsx";
 import { Groq } from "../icons/provider/groq.tsx";
 import { Inception } from "../icons/provider/inception.tsx";
 import { LangWatch } from "../icons/provider/langwatch.tsx";
+import { Mistral } from "../icons/provider/mistral.tsx";
 import { OpenAI } from "../icons/provider/open-ai.tsx";
 import { OpenRouter } from "../icons/provider/openrouter.tsx";
 import { Perplexity } from "../icons/provider/perplexity.tsx";
@@ -44,6 +45,7 @@ export const modelProviderIcons = {
   custom: <Custom />,
   xai: <Xai />,
   cerebras: <Cerebras />,
+  mistral: <Mistral />,
   doubleword: <Doubleword />,
   voyage: <Voyage />,
   azure_safety: <Azure />,
@@ -127,6 +129,7 @@ const PROVIDER_MATCHERS: readonly {
     matches: (model) => model.includes("bedrock") || model.startsWith("anthropic.claude"),
   },
   { provider: "cerebras", matches: startsWithAny("cerebras") },
+  { provider: "mistral", matches: startsWithAny("mistral-", "ministral-", "magistral-") },
 ];
 
 /**
