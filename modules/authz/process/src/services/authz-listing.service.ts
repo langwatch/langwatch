@@ -17,6 +17,7 @@ import type {
 import { z } from "zod";
 
 import type { AuthzListingRepository } from "../repositories/authz-listing.repository.ts";
+import { AuthzOrganizationBindingsService } from "./authz-organization-bindings.service.ts";
 
 const rolePermissionListSchema = z.array(z.string());
 
@@ -26,7 +27,11 @@ export class AuthzListingService {
     return new AuthzListingService(options.listing);
   }
 
-  private constructor(private readonly listing: AuthzListingRepository) {}
+  private readonly organizationBindings: AuthzOrganizationBindingsService;
+
+  private constructor(private readonly listing: AuthzListingRepository) {
+    this.organizationBindings = AuthzOrganizationBindingsService.create({ listing });
+  }
 
   async listUserBindings(args: AuthzListUserBindingsInput): Promise<AuthzAccessBinding[]> {
     return this.listing.findUserBindings(args);
@@ -35,7 +40,7 @@ export class AuthzListingService {
   async listOrganizationBindings(
     args: AuthzListOrganizationBindingsInput,
   ): Promise<AuthzAccessBinding[]> {
-    return this.listing.findOrganizationBindings(args);
+    return this.organizationBindings.listOrganizationBindings(args);
   }
 
   async listUserAndGroupBindings(

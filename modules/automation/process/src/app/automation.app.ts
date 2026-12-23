@@ -89,6 +89,7 @@ import { sessionSecret } from "@langwatch/secrets";
 import { SlackApi } from "@langwatch/slack-contract";
 import { nowInstant, type Instant } from "@langwatch/time";
 import { TraceApi } from "@langwatch/trace-contract";
+import { UserApi } from "@langwatch/user-contract";
 import { WebhookApi } from "@langwatch/webhook-contract";
 
 import type { AutomationGraphNotifier } from "../channels/automation-graph-alert.channel.ts";
@@ -388,6 +389,8 @@ type AutomationDependencies = Readonly<{
   annotations: typeof AnnotationApi;
   /** Who a runaway automation's limit notice reaches: the owner, or a shared project's admins. */
   authorization: typeof AuthzApi;
+  /** The addresses those administrators are mailed at. */
+  users: typeof UserApi;
   /** Where every mail automation sends goes out; notification writes the envelope. */
   notifications: typeof NotificationService;
   /** The Slack connections a Slack automation delivers through and claims. */
@@ -404,6 +407,7 @@ type AutomationSettlementPeer =
   | "datasets"
   | "annotations"
   | "authorization"
+  | "users"
   | "notifications"
   | "slack";
 
@@ -479,6 +483,7 @@ export class AutomationModule implements AutomationApi {
     datasets: DatasetApi,
     annotations: AnnotationApi,
     authorization: AuthzApi,
+    users: UserApi,
     /** Where every mail automation sends goes out; notification owns the gateway. */
     notifications: NotificationService,
     /** The Slack connections a Slack automation delivers through and claims. */
@@ -705,6 +710,7 @@ export class AutomationModule implements AutomationApi {
         directories: {
           projects: dependencies.projects,
           authorization: dependencies.authorization,
+          users: dependencies.users,
         },
         suppression: ledger,
         mailer: { send: (content) => dependencies.notifications.sendEmail(content) },
