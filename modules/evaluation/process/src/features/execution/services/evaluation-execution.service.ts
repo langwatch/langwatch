@@ -404,7 +404,8 @@ export class EvaluationExecutionService {
     }
 
     if (builtInType === PII_DETECTION_EVALUATOR) {
-      const check = { projectId, data: data.data, settings, idempotencyKey, signal };
+      const guardrail = params.isGuardrail === true || params.guardrailDirection !== undefined;
+      const check = { projectId, data: data.data, settings, idempotencyKey, signal, guardrail };
       return this.piiModel.run({ ...check, droppedCategories });
     }
 

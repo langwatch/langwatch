@@ -15,11 +15,12 @@ export const PII_FINANCING_ESTIMATE_DAYS = 30;
 
 /**
  * Whether a PII change asks an admin to pay: `financed` until one accepts, `ended` after that,
- * `none` when LangWatch never paid or staff keep the organization free.
+ * `kept_free` when staff keep its traces free, `none` when LangWatch never paid.
  */
 const piiModelFinancingSchemaDefinition = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("none") }).strict(),
   z.object({ kind: z.literal("ended") }).strict(),
+  z.object({ kind: z.literal("kept_free") }).strict(),
   z
     .object({
       kind: z.literal("financed"),
@@ -33,6 +34,20 @@ const piiModelFinancingSchemaDefinition = z.discriminatedUnion("kind", [
 export interface PiiModelFinancingSchema extends Named<typeof piiModelFinancingSchemaDefinition> {}
 export const piiModelFinancingSchema: PiiModelFinancingSchema = piiModelFinancingSchemaDefinition;
 export type PiiModelFinancing = z.infer<typeof piiModelFinancingSchema>;
+
+/** Why a PII evaluator, guardrail or /v1/pii call has no payer: no accepted price, or no bill. */
+export const PII_CHECK_REFUSALS = ["price_not_accepted", "not_chargeable"] as const;
+export type PiiCheckRefusal = (typeof PII_CHECK_REFUSALS)[number];
+
+/** Where an organization admin accepts the price. */
+export const PII_PRICE_SETTINGS_PATH = "/settings/data-privacy";
+
+/** What a check with no payer says, in an evaluation's result and in the /v1/pii error. */
+export const PII_CHECK_REFUSAL_TEXTS: Readonly<Record<PiiCheckRefusal, string>> = {
+  price_not_accepted: `PII checks are a paid feature on this plan. An organization admin can accept the price in Settings, Data privacy (${PII_PRICE_SETTINGS_PATH}).`,
+  not_chargeable:
+    "PII checks are a paid feature, and we cannot charge for them on this plan yet. Contact support@langwatch.ai to turn them on.",
+};
 
 export type PiiModelKeptFreeWrite = Readonly<{ organizationId: string; keptFree: boolean }>;
 /** `onFreeList`: the organization has the free flag too, without which the mark changes nothing. */

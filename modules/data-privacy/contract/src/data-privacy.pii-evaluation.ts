@@ -3,6 +3,8 @@
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */
 
+import type { PiiCheckRefusal } from "./data-privacy.pii-financing.ts";
+
 /**
  * The longest text the PII model takes, in UTF-16 code units (`text.length`), as it is cut and
  * billed: most emoji count as two. A longer evaluator, guardrail or API text is refused with
@@ -25,6 +27,8 @@ export type PiiEvaluationOnModelInput = Readonly<{
   requestKey?: string | undefined;
   /** The caller's own deadline or cancel: the call stops with it, and the model is not blamed. */
   signal?: AbortSignal | undefined;
+  /** The check runs as a guardrail: counted apart from evaluators in the staff usage counts. */
+  guardrail?: boolean | undefined;
 }>;
 
 /**
@@ -54,11 +58,12 @@ export type PiiEvaluationFailure =
 
 /**
  * Whether a project's organization can run the PII evaluator, for the evaluator picker: on the
- * model, refused for its plan, on a deployment with no model, or `unknown` when unreadable.
+ * model, refused for its plan or for want of a payer, on a deployment with no model, or `unknown` when unreadable.
  */
 export type PiiEvaluationAccess =
   | Readonly<{ kind: "available" }>
   | Readonly<{ kind: "plan_required"; selfHosted: boolean }>
+  | Readonly<{ kind: "not_paid"; reason: PiiCheckRefusal }>
   | Readonly<{ kind: "not_configured" }>
   | Readonly<{ kind: "unknown" }>;
 
@@ -78,4 +83,6 @@ export type PiiEvaluationOnModel =
        */
       priceUsd?: number | undefined;
     }>
+  /** Nobody pays for the check, so it did not run: the evaluation is skipped, never an error. */
+  | Readonly<{ kind: "not_paid"; reason: PiiCheckRefusal }>
   | Readonly<{ kind: "failed"; reason: PiiEvaluationFailure }>;

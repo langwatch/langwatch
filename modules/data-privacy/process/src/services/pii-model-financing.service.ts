@@ -30,6 +30,10 @@ import {
 import { PII_REDACTION_MODEL_FREE_FLAG } from "../rules/pii-redaction-model.rules.ts";
 import type { DataPrivacyPermissionsService } from "./data-privacy-permissions.service.ts";
 import type { DataPrivacyService } from "./data-privacy.service.ts";
+import {
+  type AcceptanceBilling,
+  PiiAcceptanceChargeService,
+} from "./pii-acceptance-charge.service.ts";
 import type { PiiRedactionModelAcceptanceService } from "./pii-redaction-model-acceptance.service.ts";
 import { ProjectLookupCacheService } from "./project-lookup-cache.service.ts";
 
@@ -53,7 +57,7 @@ type FinancingDependencies = {
   repository: PiiModelFinancingRepository;
   usage: Pick<PiiRedactionOutcomeRepository, "findModelDays">;
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
-  billing: Pick<BillingApi, "noticePiiFinancingCapReached">;
+  billing: Pick<BillingApi, "noticePiiFinancingCapReached"> & AcceptanceBilling;
   acceptance: Pick<PiiRedactionModelAcceptanceService, "accept">;
   permissions: Pick<DataPrivacyPermissionsService, "canManageOrganization">;
   rules: Pick<DataPrivacyService, "listOrganizationRules">;
@@ -73,11 +77,13 @@ export class PiiModelFinancingService {
   }
 
   readonly #states: ProjectLookupCacheService<FinancingState>;
+  readonly #charge: PiiAcceptanceChargeService;
   /** Organizations whose unsent notice could not be given back yet, by the month it was for. */
   readonly #unreleased = new Map<string, number>();
 
   private constructor(private readonly deps: FinancingDependencies) {
     this.#states = ProjectLookupCacheService.create({ ttlMs: STATE_TTL_MS, now: deps.now });
+    this.#charge = PiiAcceptanceChargeService.create({ billing: deps.billing });
   }
 
   /** The organization's state, and whether this call is the one that read it this minute. */
@@ -204,7 +210,6 @@ export class PiiModelFinancingService {
     canAccept: boolean;
   }): Promise<PiiModelFinancing> {
     const kind = await this.#listedState({ organizationId });
-    if (kind === "kept_free") return { kind: "none" };
     if (kind !== "financed") return { kind };
     const now = this.deps.now();
     const days = await this.deps.usage.findModelDays({
@@ -223,7 +228,8 @@ export class PiiModelFinancingService {
   /**
    * Writes one rule, whose PII settings after are `piiAfter` its stored config. A PII change on a
    * financed organization needs an organization admin's acceptance, kept once the write went
-   * through; saving again with it finishes one whose record failed.
+   * through; saving again with it finishes one whose record failed. One that no bill can charge
+   * is refused before the write.
    */
   async writeRule<Written>({
     target,
@@ -251,11 +257,40 @@ export class PiiModelFinancingService {
       return write();
     }
 
+    await this.#charge.assertChargeable({ organizationId });
     const written = await write();
+    await this.#acceptAndEnd({ organizationId, userId });
+    return written;
+  }
+
+  /**
+   * An organization admin's acceptance with no settings change; the door authorized them. While
+   * LangWatch pays it must be chargeable and ends that, for traces and checks alike.
+   */
+  async acceptPrice({
+    organizationId,
+    userId,
+  }: {
+    organizationId: string;
+    userId: string;
+  }): Promise<void> {
+    if ((await this.#listedState({ organizationId })) !== "financed") {
+      return this.deps.acceptance.accept({ organizationId, userId });
+    }
+    await this.#charge.assertChargeable({ organizationId });
+    await this.#acceptAndEnd({ organizationId, userId });
+  }
+
+  async #acceptAndEnd({
+    organizationId,
+    userId,
+  }: {
+    organizationId: string;
+    userId: string;
+  }): Promise<void> {
     await this.deps.acceptance.accept({ organizationId, userId });
     await this.deps.repository.recordEnded({ organizationId, userId, endedAt: this.deps.now() });
     this.#states.clear();
-    return written;
   }
 
   /** Refuses what `writeRule` would refuse without an acceptance, before anything is saved. */

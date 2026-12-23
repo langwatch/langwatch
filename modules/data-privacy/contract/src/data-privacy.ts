@@ -324,8 +324,11 @@ export const piiRedactionOutcomeCountSchema: PiiRedactionOutcomeCountSchema =
   piiRedactionOutcomeCountSchemaDefinition;
 export type PiiRedactionOutcomeCount = z.infer<typeof piiRedactionOutcomeCountSchema>;
 
-/** What a PII redaction model batch was for: a Strict span on ingest, or one evaluator check. */
-export const PII_REDACTION_USES = ["trace_masking", "evaluator"] as const;
+/**
+ * What a PII redaction model batch was for: a Strict span on ingest, one evaluator check, one
+ * guardrail check, or one /v1/pii call.
+ */
+export const PII_REDACTION_USES = ["trace_masking", "evaluator", "guardrail", "gateway"] as const;
 export type PiiRedactionUse = (typeof PII_REDACTION_USES)[number];
 
 /**

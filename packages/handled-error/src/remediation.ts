@@ -1228,6 +1228,14 @@ const registry = {
     ],
   },
 
+  pii_checks_not_paid: {
+    tips: [
+      "An organization admin accepts the price in Settings, then Data privacy (/settings/data-privacy)",
+      "If the page says we cannot charge for it on this plan yet, write to support@langwatch.ai",
+      "Nothing was charged",
+    ],
+  },
+
   pii_credits_required: {
     tips: [
       "An organization admin or billing member adds credits in Settings, then Plan & billing",
@@ -1238,6 +1246,13 @@ const registry = {
   pii_financing_acceptance_required: {
     tips: [
       "An organization admin makes the change in Settings, then Data privacy, and accepts the monthly price there",
+      "The PII settings were not changed and still apply",
+    ],
+  },
+
+  pii_financing_not_chargeable: {
+    tips: [
+      "LangWatch contacts the organization to set up charging; support@langwatch.ai answers sooner",
       "The PII settings were not changed and still apply",
     ],
   },

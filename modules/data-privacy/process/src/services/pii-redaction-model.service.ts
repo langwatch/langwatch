@@ -42,6 +42,7 @@ import {
 import { spendRecordsOf } from "../rules/pii-span-calls.rules.ts";
 import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
 import type { PiiModelMetrics } from "./pii-analysis-metrics-otel.service.ts";
+import type { PiiCheckPayerService } from "./pii-check-payer.service.ts";
 import { PiiEvaluationModelService } from "./pii-evaluation-model.service.ts";
 import { PiiLineAnswersService } from "./pii-line-answers.service.ts";
 import type { PiiModelFinancingService } from "./pii-model-financing.service.ts";
@@ -111,6 +112,8 @@ type ModelServiceInput = {
   payers: Pick<PiiRedactionPayerService, "paymentOf">;
   /** Whether LangWatch pays for the organization's model, and until when. */
   financing: Pick<PiiModelFinancingService, "stateOf">;
+  /** Who stands behind an evaluator or guardrail check on Cloud. */
+  checkPayers: Pick<PiiCheckPayerService, "coverOf">;
   spend: PiiRedactionSpendService;
   metrics: PiiModelMetrics;
   pieceAnswers?: PiiPieceAnswersService | undefined;

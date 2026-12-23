@@ -68,7 +68,7 @@ export class MemoryPiiRedactionOutcomeRepository extends PiiRedactionOutcomeRepo
       const known = days.get(row.day);
       days.set(row.day, {
         day: row.day,
-        characters: (known?.characters ?? 0) + row.characters,
+        characters: (known?.characters ?? 0) + (row.use === "trace_masking" ? row.characters : 0),
         freeCharacters: (known?.freeCharacters ?? 0) + row.freeCharacters,
         freeCostNanoUsd: (known?.freeCostNanoUsd ?? 0) + row.freeCostNanoUsd,
       });

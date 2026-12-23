@@ -153,7 +153,8 @@ export class PrismaPiiRedactionOutcomeRepository extends PiiRedactionOutcomeRepo
     const days = utcDaysOf(range);
     const rows = await this.database.$queryRaw<ModelDayRow[]>`
       SELECT "day",
-        SUM("characters")::bigint AS "characters",
+        COALESCE(SUM("characters") FILTER (WHERE "use" = 'trace_masking'), 0)::bigint
+          AS "characters",
         SUM("freeCharacters")::bigint AS "freeCharacters",
         SUM("freeCostNanoUsd")::bigint AS "freeCostNanoUsd"
       FROM "PiiRedactionDailyUsage"

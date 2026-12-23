@@ -7,8 +7,7 @@ import {
 
 import {
   PII_EVALUATION_EMPTY_RESULT,
-  piiEvaluationErrorOf,
-  piiEvaluationResultOf,
+  piiEvaluationResultOfAnswer,
   piiEvaluationSettingsOf,
   piiEvaluationTextOf,
 } from "../../../rules/pii-evaluation-on-model.rules.ts";
@@ -21,8 +20,8 @@ type EvaluationPiiModelDeps = {
 };
 
 /**
- * The PII evaluator, always on the PII model (ADR-213): a failure is an error result, a free
- * organization's refusal is thrown as the plan error, and no other detector is called.
+ * The PII evaluator, always on the PII model (ADR-213): a failure is an error result, a check
+ * nobody pays for is skipped, a free organization's refusal is thrown as the plan error.
  */
 export class EvaluationPiiModelService {
   static create(deps: EvaluationPiiModelDeps): EvaluationPiiModelService {
@@ -38,6 +37,7 @@ export class EvaluationPiiModelService {
     settings,
     idempotencyKey,
     signal,
+    guardrail,
     droppedCategories,
   }: {
     projectId: string;
@@ -45,9 +45,18 @@ export class EvaluationPiiModelService {
     settings: Record<string, unknown> | undefined;
     idempotencyKey: string | undefined;
     signal: AbortSignal | undefined;
+    /** The check runs as a guardrail: staff count it apart from evaluators. */
+    guardrail: boolean;
     droppedCategories: readonly string[];
   }): Promise<SingleEvaluationResult> {
-    const result = await this.#check({ projectId, data, settings, idempotencyKey, signal });
+    const result = await this.#check({
+      projectId,
+      data,
+      settings,
+      idempotencyKey,
+      signal,
+      guardrail,
+    });
     return this.deps.evaluators.augmentResult({
       evaluatorType: PII_DETECTION_EVALUATOR,
       mappedData: data,
@@ -63,12 +72,15 @@ export class EvaluationPiiModelService {
     settings,
     idempotencyKey,
     signal,
+    guardrail,
   }: {
     projectId: string;
     data: Record<string, unknown>;
     settings: Record<string, unknown> | undefined;
     idempotencyKey: string | undefined;
     signal: AbortSignal | undefined;
+    /** The check runs as a guardrail: staff count it apart from evaluators. */
+    guardrail: boolean;
   }): Promise<SingleEvaluationResult> {
     const text = piiEvaluationTextOf(data);
     if (!text) return PII_EVALUATION_EMPTY_RESULT;
@@ -80,12 +92,10 @@ export class EvaluationPiiModelService {
       entities,
       minThreshold,
       requestKey: idempotencyKey,
+      guardrail,
       signal,
     });
-    const result =
-      answer.kind === "answered"
-        ? piiEvaluationResultOf({ answer, minThreshold })
-        : piiEvaluationErrorOf(answer.reason);
+    const result = piiEvaluationResultOfAnswer({ answer, minThreshold });
     this.deps.telemetry?.record({
       evaluatorType: PII_DETECTION_EVALUATOR,
       status: result.status,

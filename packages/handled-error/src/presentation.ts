@@ -5067,6 +5067,13 @@ const presentations = {
     describe: () =>
       "It was charged for the work already done; the usage in the answer shows how much. Check it before sending the call again.",
   },
+  pii_checks_not_paid: {
+    title: "PII checks are a paid feature",
+    describe: (error) =>
+      error.meta.reason === "not_chargeable"
+        ? "PII checks cannot be charged on this organization's plan yet. Contact support@langwatch.ai to turn them on. Nothing was charged."
+        : "PII checks are a paid feature on this plan. An organization admin can accept the price in Settings, Data privacy. Nothing was charged.",
+  },
   pii_credits_required: {
     title: "PII calls need prepaid credits",
     describe: () =>
@@ -5076,6 +5083,11 @@ const presentations = {
     title: "An admin must accept paying for PII redaction",
     describe: () =>
       "LangWatch has been paying for this organization's PII redaction. Changing its PII settings moves it to the paid price, which an organization admin accepts in Settings, then Data privacy. The PII settings were not changed.",
+  },
+  pii_financing_not_chargeable: {
+    title: "We cannot charge for this on your plan yet",
+    describe: () =>
+      "Your PII settings were not changed and still apply. We will contact you to set it up, or write to support@langwatch.ai.",
   },
   pii_price_not_accepted: {
     title: "PII Redaction 1 isn't switched on yet",

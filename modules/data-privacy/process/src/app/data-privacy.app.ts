@@ -70,6 +70,7 @@ import { OtlpSpanContentDropService } from "../services/otlp-span-content-drop.s
 import { OtlpSpanPiiRedactionService } from "../services/otlp-span-pii-redaction.service.ts";
 import { PiiAnalysisMetricsOtelService } from "../services/pii-analysis-metrics-otel.service.ts";
 import { PiiAnalysisService } from "../services/pii-analysis.service.ts";
+import { PiiCheckPayerService } from "../services/pii-check-payer.service.ts";
 import { PiiGatewayCallService } from "../services/pii-gateway-call.service.ts";
 import { PiiModelFinancingService } from "../services/pii-model-financing.service.ts";
 import { PiiPieceAnswersService } from "../services/pii-piece-answers.service.ts";
@@ -186,7 +187,6 @@ export class DataPrivacyModule implements DataPrivacyApi {
   #ruleWrites: DataPrivacyRuleWriteService;
   #contentDrop: ContentDropPolicyService;
   #spanContentDrop: OtlpSpanContentDropService;
-  #acceptance: PiiRedactionModelAcceptanceService;
   #gatewayCalls: PiiGatewayCallService;
   #piiModel: PiiRedactionModelService;
   #googleCredentials: GoogleCredentialsUse;
@@ -201,7 +201,6 @@ export class DataPrivacyModule implements DataPrivacyApi {
     ruleWrites: DataPrivacyRuleWriteService;
     contentDrop: ContentDropPolicyService;
     spanContentDrop: OtlpSpanContentDropService;
-    acceptance: PiiRedactionModelAcceptanceService;
     gatewayCalls: PiiGatewayCallService;
     piiModel: PiiRedactionModelService;
     googleCredentials: GoogleCredentialsUse;
@@ -215,7 +214,6 @@ export class DataPrivacyModule implements DataPrivacyApi {
     this.#ruleWrites = services.ruleWrites;
     this.#contentDrop = services.contentDrop;
     this.#spanContentDrop = services.spanContentDrop;
-    this.#acceptance = services.acceptance;
     this.#gatewayCalls = services.gatewayCalls;
     this.#piiModel = services.piiModel;
     this.#googleCredentials = services.googleCredentials;
@@ -300,7 +298,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
     const acceptance = PiiRedactionModelAcceptanceService.create({
       organizations: dependencies.organizations,
     });
-    // One state read a minute per organization, shared by traces, evaluators and /v1/pii.
+    // One state read a minute per organization, shared by traces and the checks' payer.
     const financing = PiiModelFinancingService.create({
       repository: repositories.financing,
       usage: repositories.outcomes,
@@ -310,6 +308,13 @@ export class DataPrivacyModule implements DataPrivacyApi {
       permissions,
       rules: privacy,
       selfHosted: !config.isSaas,
+    });
+    // One read a minute per organization, shared by evaluators, guardrails and /v1/pii.
+    const checkPayers = PiiCheckPayerService.create({
+      featureFlags: dependencies.featureFlags,
+      financing,
+      acceptance,
+      billing: dependencies.billing,
     });
     const piiModel = PiiRedactionModelService.create({
       model: piiModelCalls,
@@ -321,6 +326,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
       entitlements: dependencies.entitlements,
       payers,
       financing,
+      checkPayers,
       spend,
       metrics,
     });
@@ -370,14 +376,14 @@ export class DataPrivacyModule implements DataPrivacyApi {
         dataPrivacy: privacy,
         nativePolicyEnforced: config.enforcement !== "off",
       }),
-      acceptance,
       gatewayCalls: PiiGatewayCallService.create({
         model: piiModelCalls,
         acceptance,
         featureFlags: dependencies.featureFlags,
         selfHosted: !config.isSaas,
         payers,
-        financing,
+        checkPayers,
+        outcomes,
         spend,
         now: () => nowInstant().epochMilliseconds,
       }),
@@ -510,7 +516,10 @@ export class DataPrivacyModule implements DataPrivacyApi {
   acceptPiiRedactionModel(
     input: { organizationId: string } & DataPrivacyCallerInput,
   ): Promise<void> {
-    return this.#acceptance.accept({ organizationId: input.organizationId, userId: input.userId });
+    return this.#financing.acceptPrice({
+      organizationId: input.organizationId,
+      userId: input.userId,
+    });
   }
 
   detectPii(input: PiiCallInput): Promise<PiiDetection> {

@@ -2,6 +2,7 @@
  * Where a strict batch of a project goes: the PII redaction model, priced or not, or Presidio,
  * and why. Spec: modules/data-privacy/specs/span-pii-redaction.feature, strict-from-credits.feature
  */
+import type { PiiCheckRefusal } from "@langwatch/data-privacy-contract";
 import { type EntitlementApi, isEnterpriseTier } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { createLogger } from "@langwatch/observability";
@@ -10,6 +11,7 @@ import type { OrganizationApi } from "@langwatch/organization-contract";
 import { financedRouteOf } from "../rules/pii-model-financing.rules.ts";
 import { failureName, PII_REDACTION_MODEL_FLAG } from "../rules/pii-redaction-model.rules.ts";
 import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
+import type { PiiCheckPayerService } from "./pii-check-payer.service.ts";
 import type { PiiModelFinancingService } from "./pii-model-financing.service.ts";
 import type { PiiRedactionPayerService } from "./pii-redaction-payer.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
@@ -43,6 +45,8 @@ type PiiRedactionModelRouting =
 export type EvaluationRouting =
   | Readonly<{ kind: "model"; organizationId: string; priced: boolean }>
   | Readonly<{ kind: "plan_required"; organizationId: string }>
+  /** LangWatch pays for its traces only, or no payer stands behind the check. */
+  | Readonly<{ kind: "not_paid"; organizationId: string; reason: PiiCheckRefusal }>
   | Readonly<{ kind: "not_configured" }>
   | Readonly<{ kind: "routing_error" }>;
 
@@ -59,6 +63,8 @@ type RoutingDependencies = {
   payers: Pick<PiiRedactionPayerService, "paymentOf">;
   /** Whether LangWatch pays for the organization's model, and until when. */
   financing: Pick<PiiModelFinancingService, "stateOf">;
+  /** Who stands behind an evaluator or guardrail check on Cloud. */
+  checkPayers: Pick<PiiCheckPayerService, "coverOf">;
   now: () => number;
 };
 
@@ -173,9 +179,9 @@ export class PiiRedactionModelRoutingService {
   }
 
   /**
-   * Where an evaluator or guardrail check goes (ADR-213): the model, unpriced for a financed
-   * organization on Cloud, capped or not, or a licensed one self-hosted, priced for a paid one on
-   * Cloud. Every other one is refused by plan; a failed read is `routing_error`.
+   * Where an evaluator or guardrail check goes (ADR-213): the model, unpriced for a licensed
+   * organization self-hosted, priced for a paid one on Cloud. An organization LangWatch pays for is
+   * refused, as its traces only are paid; others by plan. A failed read is `routing_error`.
    */
   async evaluationRoutingOf({ projectId }: { projectId: string }): Promise<EvaluationRouting> {
     try {
@@ -187,16 +193,19 @@ export class PiiRedactionModelRoutingService {
           ? { kind: "model", organizationId, priced: false }
           : { kind: "plan_required", organizationId };
       }
-      const { state } = await this.deps.financing.stateOf({ organizationId });
-      const financed: "model" | "not_financed" = financedRouteOf({ state, use: "evaluations" });
-      if (financed === "model") return { kind: "model", organizationId, priced: false };
+      const cover = await this.deps.checkPayers.coverOf({ organizationId, use: "evaluations" });
+      if (cover.kind === "langwatch") return { kind: "model", organizationId, priced: false };
+      if (cover.kind === "traces_only") {
+        return { kind: "not_paid", organizationId, reason: "price_not_accepted" };
+      }
       const paid = await this.#paid.get(organizationId, async () => {
         const plan = await this.deps.entitlements.getActivePlan({ organizationId });
         return !plan.free;
       });
-      return paid
-        ? { kind: "model", organizationId, priced: true }
-        : { kind: "plan_required", organizationId };
+      if (!paid) return { kind: "plan_required", organizationId };
+      return cover.kind === "unpaid"
+        ? { kind: "not_paid", organizationId, reason: cover.reason }
+        : { kind: "model", organizationId, priced: true };
     } catch (error) {
       logger.warn(
         { projectId, reason: failureName(error) },

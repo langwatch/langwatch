@@ -1,4 +1,4 @@
-import type { PiiEvaluationFailure } from "@langwatch/data-privacy-contract";
+import type { PiiEvaluationFailure, PiiRedactionUse } from "@langwatch/data-privacy-contract";
 import {
   counter,
   histogram,
@@ -62,6 +62,7 @@ type ClearedBatch = Readonly<{
 /** One evaluator check the model answered or did not, for the per-day usage tally. */
 type EvaluationTallied = Readonly<{
   organizationId: string;
+  use: Extract<PiiRedactionUse, "evaluator" | "guardrail">;
   outcome: string;
   sizes: PiiRedactionTallySizes;
 }>;
@@ -269,8 +270,8 @@ export class PiiAnalysisMetricsOtelService {
   }
 
   /** An evaluator check's outcome and sizes, tallied apart from trace masking. */
-  evaluationTallied({ organizationId, outcome, sizes }: EvaluationTallied): void {
-    this.outcomes?.record({ organizationId, outcome, use: "evaluator", sizes });
+  evaluationTallied({ organizationId, use, outcome, sizes }: EvaluationTallied): void {
+    this.outcomes?.record({ organizationId, outcome, use, sizes });
   }
 }
 

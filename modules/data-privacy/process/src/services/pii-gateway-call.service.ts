@@ -7,6 +7,7 @@ import {
   type PiiCallInput,
   type PiiDetection,
   type PiiEntity,
+  PiiChecksNotPaidError,
   PiiCreditsRequiredError,
   PiiModelUnansweredError,
   piiEntitySchema,
@@ -18,11 +19,12 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { z } from "zod";
 
 import { presidioFindingsSchema } from "../rules/pii-analysis.rules.ts";
-import { financedRouteOf } from "../rules/pii-model-financing.rules.ts";
 import { PII_REDACTION_MODEL_FLAG } from "../rules/pii-redaction-model.rules.ts";
+import { usageSizesOf } from "../rules/pii-redaction-outcome.rules.ts";
 import { piiRedactionPriceNanoUsd } from "../rules/pii-redaction-spend.rules.ts";
-import type { PiiModelFinancingService } from "./pii-model-financing.service.ts";
+import type { PiiCheckCover, PiiCheckPayerService } from "./pii-check-payer.service.ts";
 import type { PiiRedactionModelAcceptanceService } from "./pii-redaction-model-acceptance.service.ts";
+import type { PiiRedactionOutcomeTallyService } from "./pii-redaction-outcome-tally.service.ts";
 import type { PiiRedactionPayerService } from "./pii-redaction-payer.service.ts";
 import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
@@ -40,8 +42,10 @@ type PiiGatewayCallDependencies = {
   selfHosted: boolean;
   /** Who pays for a priced call once credits are released (ADR-250); the traces routing's too. */
   payers: Pick<PiiRedactionPayerService, "paymentOf">;
-  /** Whether LangWatch pays for the organization's model; the monthly cap refuses no API call. */
-  financing: Pick<PiiModelFinancingService, "stateOf">;
+  /** Who stands behind the call on Cloud, asked before anything runs. */
+  checkPayers: Pick<PiiCheckPayerService, "coverOf">;
+  /** The per-day usage tally staff read. */
+  outcomes: Pick<PiiRedactionOutcomeTallyService, "record">;
   spend: Pick<PiiRedactionSpendService, "record">;
   now: () => number;
 };
@@ -116,6 +120,7 @@ export class PiiGatewayCallService {
       });
     } catch (error) {
       if (!isModelFailure(error)) throw error;
+      this.#tally({ input, outcome: "error" });
       throw new PiiModelUnansweredError("The PII model failed on this call; retry it.");
     }
   }
@@ -135,10 +140,21 @@ export class PiiGatewayCallService {
     );
   }
 
-  async #isFinanced({ organizationId }: { organizationId: string }): Promise<boolean> {
-    const { state } = await this.deps.financing.stateOf({ organizationId });
-    const financed: "model" | "not_financed" = financedRouteOf({ state, use: "gateway" });
-    return financed === "model";
+  /** Self-hosted has no payer to look for; LangWatch paying for the traces never covers a call. */
+  async #coverOf({ organizationId }: { organizationId: string }): Promise<PiiCheckCover> {
+    if (this.deps.selfHosted) return { kind: "langwatch" };
+    return this.deps.checkPayers.coverOf({ organizationId, use: "gateway" });
+  }
+
+  /** Counts one call for staff to read per day (counts only), a refused one by its reason. */
+  #tally({ input, outcome }: { input: PiiCallInput; outcome: string }): void {
+    const line = { texts: 1, characters: input.text.length };
+    this.deps.outcomes.record({
+      organizationId: input.organizationId,
+      outcome,
+      use: "gateway",
+      sizes: usageSizesOf({ line, outcome }),
+    });
   }
 
   /** `readText` reads the answer before the charge, so a call it refuses is never charged. */
@@ -150,6 +166,11 @@ export class PiiGatewayCallService {
     readText: (answer: ModelAnswer) => Text;
   }): Promise<AnsweredCall<Text>> {
     const { organizationId, projectId } = input;
+    const cover = await this.#coverOf({ organizationId });
+    if (cover.kind === "traces_only") {
+      this.#tally({ input, outcome: "price_not_accepted" });
+      throw new PiiChecksNotPaidError({ reason: "price_not_accepted" });
+    }
     if (!(await this.deps.acceptance.isAccepted({ organizationId }))) {
       throw new PiiPriceNotAcceptedError();
     }
@@ -161,14 +182,19 @@ export class PiiGatewayCallService {
     if (!switchedOn) {
       throw new PiiModelUnansweredError("The PII model is off for this organization.");
     }
-    const free = this.deps.selfHosted || (await this.#isFinanced({ organizationId }));
+    const free = cover.kind === "langwatch";
     if (!free) await this.#refuseUnpaid({ organizationId });
+    if (cover.kind === "unpaid") {
+      this.#tally({ input, outcome: cover.reason });
+      throw new PiiChecksNotPaidError({ reason: cover.reason });
+    }
 
     const startedAt = this.deps.now();
     const answer = await this.#answer({ input, projectId });
     const durationMs = this.deps.now() - startedAt;
     const text = readText(answer);
     const entities = entitiesOf({ findings: answer.findings ?? [], text: input.text });
+    this.#tally({ input, outcome: "ok" });
 
     const { billed, mayLand } = await this.deps.spend.record({
       organizationId,

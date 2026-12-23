@@ -95,6 +95,11 @@ type EvaluationAnswer =
     }>
   | Extract<PiiEvaluationOnModel, { kind: "failed" }>;
 
+/** Which use a check is counted under for staff: a guardrail stands apart from an evaluator. */
+function useOf({ guardrail }: PiiEvaluationOnModelInput): "guardrail" | "evaluator" {
+  return guardrail ? "guardrail" : "evaluator";
+}
+
 type EvaluationDependencies = {
   model: PresidioRedactionService;
   splitCalls: PiiRedactionSplitCallsService;
@@ -148,9 +153,9 @@ export class PiiEvaluationModelService {
   }
 
   /**
-   * One evaluator or guardrail text on the model (ADR-213): `PiiModelPlanRequiredError` unless
-   * paid, licensed or free-listed, `PiiTextTooLongError` over the limit. Pieces may wait until the
-   * deadline. Priced as routed when answered; any failure is `failed`, unpriced, no Presidio.
+   * One evaluator or guardrail text on the model (ADR-213): `not_paid` without a payer,
+   * `PiiModelPlanRequiredError` without a plan or licence, `PiiTextTooLongError` over the limit.
+   * Pieces may wait until the deadline. Priced as routed; a failure is unpriced, never Presidio.
    */
   async evaluate(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel> {
     const { projectId, text } = input;
@@ -164,12 +169,19 @@ export class PiiEvaluationModelService {
       signal: deadline,
     });
     if (routing === "aborted")
-      return this.#evaluationFailed({ call: { projectId }, reason: "timeout" });
+      return this.#evaluationFailed({ input, call: { projectId }, reason: "timeout" });
     if (routing.kind === "plan_required") {
       throw new PiiModelPlanRequiredError({ selfHosted: this.selfHosted });
     }
+    if (routing.kind === "not_paid") {
+      const { organizationId, reason } = routing;
+      const line = { texts: 1, characters: batchCharactersOf([text]) };
+      const sizes = usageSizesOf({ line, outcome: reason });
+      this.metrics.evaluationTallied({ organizationId, use: useOf(input), outcome: reason, sizes });
+      return { kind: "not_paid", reason };
+    }
     if (routing.kind !== "model") {
-      return this.#evaluationFailed({ call: { projectId }, reason: routing.kind });
+      return this.#evaluationFailed({ input, call: { projectId }, reason: routing.kind });
     }
     // Asked before the limit: whitespace the model would trim is no text, however long.
     if (isBlankText(text)) return { kind: "answered", findings: [], anonymized: text, priceUsd: 0 };
@@ -185,7 +197,7 @@ export class PiiEvaluationModelService {
     };
     // Asked before a breaker, so an expired check never takes its one probe.
     if (deadline.aborted)
-      return this.#evaluationFailed({ call: { ...call, calls: 0 }, reason: "timeout" });
+      return this.#evaluationFailed({ input, call: { ...call, calls: 0 }, reason: "timeout" });
     const plan = planEvaluationText({ text, splitting: this.splitCalls.canSplit() });
     const answered =
       plan.kind === "split"
@@ -195,11 +207,16 @@ export class PiiEvaluationModelService {
     // Earlier answers read past the deadline are late too: a timeout, unbilled.
     if (deadline.aborted) {
       const calls = answered.tally?.sizes.calls ?? 0;
-      return this.#evaluationFailed({ call: { ...call, calls }, reason: "timeout" });
+      return this.#evaluationFailed({ input, call: { ...call, calls }, reason: "timeout" });
     }
     if (answered.tally) {
       const { outcome, sizes } = answered.tally;
-      this.metrics.evaluationTallied({ organizationId: routing.organizationId, outcome, sizes });
+      this.metrics.evaluationTallied({
+        organizationId: routing.organizationId,
+        use: useOf(input),
+        outcome,
+        sizes,
+      });
     }
 
     const { billed } = await this.spend.record({
@@ -234,6 +251,8 @@ export class PiiEvaluationModelService {
     switch (routing.kind) {
       case "model":
         return { kind: "available" };
+      case "not_paid":
+        return { kind: "not_paid", reason: routing.reason };
       case "plan_required":
         return { kind: "plan_required", selfHosted: this.selfHosted };
       case "not_configured":
@@ -263,9 +282,10 @@ export class PiiEvaluationModelService {
       return { ...held, tally: { outcome: "held", sizes } };
     }
     if (deadline.aborted)
-      return this.#evaluationFailed({ call: { ...call, calls: 0 }, reason: "timeout" });
+      return this.#evaluationFailed({ input, call: { ...call, calls: 0 }, reason: "timeout" });
     const admission = this.breakers.admit("single");
-    if (admission === "refused") return this.#evaluationFailed({ call, reason: "breaker_open" });
+    if (admission === "refused")
+      return this.#evaluationFailed({ input, call, reason: "breaker_open" });
     const startedAt = performance.now();
     const tried = await this.retry.run({
       kind: "single",
@@ -282,7 +302,7 @@ export class PiiEvaluationModelService {
       const errorName = failure.error === undefined ? undefined : failureName(failure.error);
       // Past the caller's deadline the check is late, whatever its calls failed with.
       const reason = deadline.aborted ? "timeout" : failure.reason;
-      return this.#evaluationFailed({ call: line, reason, durationMs, errorName });
+      return this.#evaluationFailed({ input, call: line, reason, durationMs, errorName });
     }
     const findings = result.findings.length;
     this.log.info(
@@ -317,11 +337,17 @@ export class PiiEvaluationModelService {
     };
     if (result.kind === "failed") {
       const errorName = result.error === undefined ? undefined : failureName(result.error);
-      return this.#evaluationFailed({ call: line, reason: result.reason, durationMs, errorName });
+      return this.#evaluationFailed({
+        input,
+        call: line,
+        reason: result.reason,
+        durationMs,
+        errorName,
+      });
     }
     // Answered, held pieces included, only after the deadline: late, so logged as a timeout only.
     if (deadline.aborted)
-      return this.#evaluationFailed({ call: line, reason: "timeout", durationMs });
+      return this.#evaluationFailed({ input, call: line, reason: "timeout", durationMs });
     const findings = result.findings.length;
     this.log.info(
       { ...line, findings, outcome: "ok", durationMs },
@@ -347,11 +373,13 @@ export class PiiEvaluationModelService {
 
   /** A check the model did not answer: counted and logged by reason, never sent to Presidio. */
   #evaluationFailed({
+    input,
     call,
     reason,
     durationMs = 0,
     errorName,
   }: {
+    input: PiiEvaluationOnModelInput;
     call: Partial<EvaluationCall> & {
       projectId: string;
       calls?: number;
@@ -366,6 +394,7 @@ export class PiiEvaluationModelService {
       const sizes = usageSizesOf({ line: call, outcome: reason });
       this.metrics.evaluationTallied({
         organizationId: call.organizationId,
+        use: useOf(input),
         outcome: reason,
         sizes,
       });

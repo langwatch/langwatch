@@ -15,18 +15,31 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  */
 export type FinancingState = "none" | "financed" | "capped" | "ended";
 
-type FinancedUse = "traces" | "evaluations" | "gateway";
+type FinancedUse = "traces" | "traces_read_around" | "evaluations" | "gateway";
+type FinancedRoute = "model" | "rule_based" | "local_masks" | "refused";
 
 /**
- * What each use does from the cap to the end of the month: the only place that decides it.
- * `rule_based` is Presidio, counted as financing_capped; `model` stays on it at no price. A caller
- * that does not handle a use's new answer stops compiling.
+ * What each use does while LangWatch pays and past its cap: the only place that decides it.
+ * `rule_based` is Presidio, counted as financing_capped. `refused`: LangWatch pays for traces only.
+ * `local_masks`: likely names masked without a model, for a project that reads around patterns; it
+ * never goes to Presidio.
  */
-const PAST_THE_CAP = {
-  traces: "rule_based",
-  evaluations: "model",
-  gateway: "model",
-} as const satisfies Readonly<Record<FinancedUse, "rule_based" | "model">>;
+const WHILE_LANGWATCH_PAYS = {
+  financed: {
+    traces: "model",
+    traces_read_around: "model",
+    evaluations: "refused",
+    gateway: "refused",
+  },
+  capped: {
+    traces: "rule_based",
+    traces_read_around: "local_masks",
+    evaluations: "refused",
+    gateway: "refused",
+  },
+} as const satisfies Readonly<
+  Record<"financed" | "capped", Readonly<Record<FinancedUse, FinancedRoute>>>
+>;
 
 /** Where a use goes while LangWatch pays or stopped at the cap; `not_financed` is priced. */
 export function financedRouteOf<Use extends FinancedUse>({
@@ -35,16 +48,17 @@ export function financedRouteOf<Use extends FinancedUse>({
 }: {
   state: FinancingState;
   use: Use;
-}): "model" | "not_financed" | (typeof PAST_THE_CAP)[Use] {
-  if (state === "financed") return "model";
-  return state === "capped" ? PAST_THE_CAP[use] : "not_financed";
+}): (typeof WHILE_LANGWATCH_PAYS)["financed" | "capped"][Use] | "not_financed" {
+  return state === "financed" || state === "capped"
+    ? WHILE_LANGWATCH_PAYS[state][use]
+    : "not_financed";
 }
 
-/** One organization's model use on one UTC day, every use summed. */
+/** One organization's use of the model for its traces on one UTC day. */
 export type PiiModelDay = Readonly<{
   /** The day's start, epoch ms. */
   day: number;
-  /** Characters the model was sent and answered, priced or not. */
+  /** Trace characters the model was sent and answered, priced or not. */
   characters: number;
   /** Characters of unpriced calls as they would be billed, texts held back included. */
   freeCharacters: number;
