@@ -65,6 +65,7 @@ export class EvaluationCustomEvaluationService {
         parentCausalityDepth,
         parentTrace: extractParentTraceForNlpgo(trace),
         ...(signal === undefined ? {} : { signal }),
+        ...(monitor?.queued ? { waitForPendingGrant: false } : {}),
       });
     }
 
@@ -100,6 +101,7 @@ export class EvaluationCustomEvaluationService {
     evaluatorVersion,
     parentCausalityDepth,
     signal,
+    monitor,
   }: CustomEvaluationParams): Promise<SingleEvaluationResult> {
     const resolvedWorkflowId = workflowId ?? evaluatorType.split("/")[1];
 
@@ -134,6 +136,8 @@ export class EvaluationCustomEvaluationService {
       causalityDepth: parentCausalityDepth,
       ...(parentTrace === undefined ? {} : { parentTrace }),
       ...(signal === undefined ? {} : { signal }),
+      // A queued run's own retry waits out a pending run key, never a wait inside the run too.
+      ...(monitor?.queued ? { waitForPendingGrant: false } : {}),
     });
 
     if (response.status !== "success") {

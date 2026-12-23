@@ -583,6 +583,35 @@ Feature: Evaluation service boundary
     And a queued evaluation sends its next attempt, delayed, instead of being recorded as an error
 
   @unit
+  Scenario: An online run whose run key is still waiting for its access is retried, not recorded as an error
+    Given a monitor runs a saved code or workflow evaluator
+    And the run key minted for the run waits on grants the access projection has not landed yet
+    When the evaluation runs
+    Then the refusal is not turned into an error result
+    And a queued evaluation sends its next attempt, delayed at least as long as the refusal asked
+    And once the retry window ends it is recorded as an error, like an evaluator service that stays down
+
+  @unit
+  Scenario: A queued online run waits for its run key in one place only
+    Given a queued online run of a saved code or workflow evaluator
+    When the evaluator mints the run key
+    Then the run asks the workflow module not to wait for a pending key itself
+    And the queue's retry is the only wait, so neither wait wraps the other
+
+  @unit
+  Scenario: A run outside the queue waits for its run key inside the run, then ends as an error
+    Given a code or workflow evaluator runs outside the online queue, as the evaluate API does
+    And its run key is still pending after the workflow module's own bounded wait
+    When the evaluation runs
+    Then the result is an error, with no second retry around that wait
+
+  @unit
+  Scenario: A run key refused for any other reason still ends as an error result
+    Given the run key's mint is refused and a retry would not help
+    When a code or workflow evaluator runs
+    Then the result is an error, with no retry
+
+  @unit
   Scenario: An evaluator service that timed out is recorded as an error and not called again
     Given the evaluator service answers 504 because it did not finish in time, or our own call to it times out
     When an evaluation calls an evaluator

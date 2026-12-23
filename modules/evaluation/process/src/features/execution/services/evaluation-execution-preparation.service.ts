@@ -211,6 +211,8 @@ export class EvaluationExecutionPreparationService {
       };
     }
 
+    const [held] = this.preconditions.findHeldReasons(monitor.preconditions);
+    if (held) return { kind: "reported-skip", details: held, resolved: resolvedVersion };
     if (!(await this.preconditionsMet({ data, monitor, spans }))) {
       return drop("Preconditions not met");
     }
