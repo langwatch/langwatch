@@ -20,7 +20,10 @@ type ResourceLimitAlertDependencies = Readonly<{
   cooldown: BillingCooldownCache;
   organizations: Pick<BillingUsageLimitOrganization, "findWithAdmins">;
   plans: Pick<SaaSPlanProviderService, "getActivePlan">;
-  notices: Pick<NotificationService, "sendSlackResourceLimitAlert" | "sendSlackSeatRequest">;
+  notices: Pick<
+    NotificationService,
+    "sendSlackResourceLimitAlert" | "sendSlackSeatRequest" | "sendSlackPiiNotChargeable"
+  >;
   errors: BillingErrorReporter;
 }>;
 
@@ -73,6 +76,29 @@ export class ResourceLimitAlertService {
       errors.capture(error instanceof Error ? error : new Error(String(error)), {
         organizationId,
         limitType,
+      });
+      await cooldown.delete(cooldownKey);
+    }
+  }
+
+  /** Operators hear an admin accepted the PII price with no bill to charge; never throws. */
+  async notifyPiiNotChargeable({ organizationId }: { organizationId: string }): Promise<void> {
+    const { isSaas, cooldown, plans, notices, errors } = this.dependencies;
+    if (!isSaas) return;
+    const cooldownKey = `${organizationId}:pii_not_chargeable`;
+    if (await cooldown.find(cooldownKey)) return;
+    await cooldown.set(cooldownKey, true);
+    try {
+      const plan = await plans.getActivePlan(organizationId).catch(() => null);
+      const sent = await notices.sendSlackPiiNotChargeable({
+        organizationId,
+        planName: plan?.name ?? "unknown",
+      });
+      if (!sent) await cooldown.delete(cooldownKey);
+    } catch (error) {
+      logger.error({ error, organizationId }, "[billing] PII not chargeable notice failed");
+      errors.capture(error instanceof Error ? error : new Error(String(error)), {
+        organizationId,
       });
       await cooldown.delete(cooldownKey);
     }

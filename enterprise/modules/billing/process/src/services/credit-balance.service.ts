@@ -15,6 +15,7 @@ import {
   type Currency,
   type CurrencyRequest,
   type ModelCallPayerRead,
+  type PiiChargeability,
   parseGrowthSeatPlanType,
 } from "@langwatch/enterprise-billing-contract";
 import { LANGWATCH_MODELS_REQUEST_TYPE } from "@langwatch/instant-eval-judge-contract";
@@ -142,6 +143,44 @@ export class CreditBalanceService {
       payer: creditPayerOf({ balanceNanoUsd, usageBilled: monthlyBillPays }),
       balanceNanoUsd,
     };
+  }
+
+  /**
+   * Whether PII model use can be charged now: usable credits where `creditsCount`, or a bill that
+   * carries the PII price. Unlike `getCreditPayer`, an unread price line is never taken as there.
+   */
+  async getPiiChargeability({
+    organizationId,
+    creditsCount,
+  }: {
+    organizationId: string;
+    /** Credits pay Strict only where they are released. */
+    creditsCount: boolean;
+  }): Promise<PiiChargeability> {
+    try {
+      const { balanceNanoUsd } = creditsCount
+        ? await this.getBalance({ organizationId })
+        : { balanceNanoUsd: 0 };
+      if (balanceNanoUsd !== null && balanceNanoUsd > 0) return "chargeable";
+      if (await this.#billCarriesPii({ organizationId })) return "chargeable";
+      return balanceNanoUsd === null ? "unknown" : "not_chargeable";
+    } catch (error) {
+      logger.error({ organizationId, error }, "could not read whether PII can be charged");
+      return "unknown";
+    }
+  }
+
+  async #billCarriesPii({ organizationId }: { organizationId: string }): Promise<boolean> {
+    const verdict = usageBilledOf({
+      lookup: await this.peers.getOrganizationForBilling(organizationId),
+    });
+    if (!verdict.usageBilled) return false;
+    const atMs = this.now().epochMilliseconds;
+    const { stripeCustomerId } = verdict.organization;
+    return isLinePayableAt({
+      line: await this.peers.findPiiPriceLine({ stripeCustomerId, atMs }),
+      atMs,
+    });
   }
 
   /**

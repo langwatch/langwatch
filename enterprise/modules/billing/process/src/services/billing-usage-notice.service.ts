@@ -15,6 +15,7 @@ import {
   duplicateActiveSubscriptionsNotice,
   licensePurchaseNotice,
   piiFinancingCapNotice,
+  piiNotChargeableNotice,
   planLimitReachedNotice,
   resourceLimitReachedNotice,
   seatRequestedNotice,
@@ -339,6 +340,24 @@ export class NotificationService {
       missingConfigLog:
         "SLACK_PLAN_LIMIT_CHANNEL is not configured; skipping the PII financing cap alert",
       errorLog: "Failed to send the Slack PII financing cap notification",
+    });
+  }
+
+  /** Operators hear an admin accepted the PII price on a plan with no bill for it; false if unsent. */
+  async sendSlackPiiNotChargeable(input: {
+    organizationId: string;
+    planName: string;
+  }): Promise<boolean> {
+    return this.sendSlackMessage({
+      channelUrl: this.config.slackPlanLimitChannel,
+      message: (origin) =>
+        piiNotChargeableNotice.render({
+          props: { ...input, adminUrl: this.getAdminLink(input.organizationId) },
+          origin,
+        }),
+      missingConfigLog:
+        "SLACK_PLAN_LIMIT_CHANNEL is not configured; skipping the PII not chargeable alert",
+      errorLog: "Failed to send the Slack PII not chargeable notification",
     });
   }
 

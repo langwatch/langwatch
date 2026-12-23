@@ -6,6 +6,7 @@ import { duplicateActiveSubscriptionsNotice } from "./duplicate-active-subscript
 import { licensePurchaseNotice } from "./license-purchase-notice.ts";
 import { planLimitReachedNotice, resourceLimitReachedNotice } from "./limit-notices.ts";
 import { piiFinancingCapNotice } from "./pii-financing-cap-notice.ts";
+import { piiNotChargeableNotice } from "./pii-not-chargeable-notice.ts";
 import {
   scimSyncSummaryNotice,
   type ScimSyncSummaryNoticeProps,
@@ -45,6 +46,7 @@ export const slackNotices: readonly RegisteredNotice[] = [
   planLimitReachedNotice,
   resourceLimitReachedNotice,
   piiFinancingCapNotice,
+  piiNotChargeableNotice,
   selfHostedSignalNotice,
   upgradeDiagnosticsNotice,
 ];
@@ -59,6 +61,7 @@ export {
   duplicateActiveSubscriptionsNotice,
   licensePurchaseNotice,
   piiFinancingCapNotice,
+  piiNotChargeableNotice,
   planLimitReachedNotice,
   resourceLimitReachedNotice,
   scimSyncSummaryNotice,

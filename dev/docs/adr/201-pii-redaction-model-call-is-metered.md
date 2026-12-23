@@ -146,12 +146,12 @@ draws credits.
     `GROWTH_PII_REDACTION_EUR_ANNUAL` instead, on the same meter at the same unit amount, since
     Checkout refuses a monthly line on an annual plan (ADR-174 v24). Both modes map every one of
     these ids. The settings page quotes Strict at
-    0.425 euros per 1M characters to a euro Growth subscription, read off its plan type
-    (`GROWTH_SEAT_EUR_*`). That is display only; the charge follows the Stripe subscription. The
-    page quotes dollars when the reader may not read the plan, or the plan is no
-    `GROWTH_SEAT_EUR_*` one (a plan set in Ops, Enterprise, or a custom seat price with no
-    lookup key). It quotes no price at all until a plan answers; a refresh that fails keeps the
-    last answer. A rule saved at Strict meanwhile waits, reading the plan again, then asks.
+    0.425 euros per 1M characters to an organization billed in euros. A Growth plan type names its
+    currency (`GROWTH_SEAT_EUR_*`); for any other paid plan (legacy, Enterprise, set in Ops) the
+    page asks billing, which reads the currency Stripe holds the customer in. That is display
+    only; the charge follows the Stripe subscription. The page quotes dollars when the reader may
+    not read the plan, the plan is free, or no Stripe currency is fixed. It quotes no price at all
+    until the plan and that currency answer; a refresh that fails keeps the last answer. A rule saved at Strict meanwhile waits, reading the plan again, then asks.
 12. **No free monthly amount.** Every character the model is sent is priced from the first one
     of the month, or of its price line when that was added later on a Cloud subscription (decision
     15; a connected contract keeps the whole month); the meter reports

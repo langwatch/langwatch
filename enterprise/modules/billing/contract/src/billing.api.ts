@@ -200,12 +200,24 @@ export interface BillingApi {
    */
   noticePiiFinancingCapReached(input: PiiFinancingCapNotice): Promise<boolean>;
   /**
+   * Whether the organization's PII model use could be charged now: usable credits where they are
+   * released, or a bill that carries the PII price. Read strictly: anything unread is `unknown`.
+   */
+  getPiiChargeability(input: { organizationId: string }): Promise<PiiChargeability>;
+  /**
+   * An admin accepted the PII price and no bill could charge it: tells operators to contact the
+   * organization, at most once a day. Never throws.
+   */
+  noticePiiNotChargeable(input: { organizationId: string }): Promise<void>;
+  /**
    * Who pays for an API call to LangWatch models now (ADR-252): credits, the monthly bill for a
    * usage-billed organisation, nobody, `unknown` when the balance could not be read, or the
    * `licence` off LangWatch Cloud. Throws only when the organisation itself cannot be read.
    */
   getModelCallPayer(input: { organizationId: string }): Promise<ModelCallPayerRead>;
 }
+
+export type PiiChargeability = "chargeable" | "not_chargeable" | "unknown";
 
 /** What LangWatch paid for an organization's PII model in a UTC month, and the most it pays. */
 export type PiiFinancingCapNotice = Readonly<{

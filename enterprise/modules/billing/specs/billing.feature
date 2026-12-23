@@ -99,6 +99,25 @@ Feature: Enterprise billing compatibility
     Then billing answers the default currency with no country
 
   @unit
+  Scenario: The billed currency is the one Stripe holds the customer to
+    Given an organization on a tiered or an Enterprise plan, whose name says no currency
+    When a member who may view the organization asks what it is billed in
+    Then billing answers euros or dollars, as Stripe holds its customer
+    And a Growth plan answers its own currency without asking Stripe
+
+  @unit
+  Scenario: No billed currency is answered when nothing fixes one
+    Given an organization with no Stripe customer, a deleted one, one never invoiced, or one in a currency we do not sell in
+    When a page asks what it is billed in
+    Then billing answers none
+
+  @unit
+  Scenario: A failed read of the billed currency is refused, never guessed
+    Given Stripe cannot be reached
+    When a page asks what an Enterprise organization is billed in
+    Then the request is refused with billing_provider_unavailable
+
+  @unit
   Scenario: A self-hosted deployment serves no currency detection
     Given a self-hosted deployment, where main mounted an empty currency router
     When the plans page asks which currency to show

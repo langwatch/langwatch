@@ -60,6 +60,7 @@ import {
   type CreditsSummary,
   type BillingSubscriptionCount,
   type OrganizationBillingFacts,
+  type PiiChargeability,
   type PiiFinancingCapNotice,
 } from "@langwatch/enterprise-billing-contract";
 import { LicensingApi, type PlanInfo } from "@langwatch/enterprise-licensing-contract";
@@ -109,6 +110,7 @@ import type { BillingRepositories } from "../repositories/billing.repositories.t
 import { billingMonthOf } from "../rules/billing-month.rules.ts";
 import { priceLineOf } from "../rules/price-line.rules.ts";
 import { isStripeTestModeKey } from "../rules/stripe-mode.rules.ts";
+import { BilledCurrencyService } from "../services/billed-currency.service.ts";
 import {
   duplicateSubscriptionCooldown,
   planLimitCooldown,
@@ -288,6 +290,7 @@ const NOT_RELEASED: CreditsReleased = async () => false;
 
 type SubscriptionDoor = Readonly<{
   customers: CustomerService;
+  billedCurrency: BilledCurrencyService;
   credits: CreditCheckoutService;
   subscriptions: BillingSubscriptionService;
   seatPurchases: SeatPurchaseService;
@@ -917,6 +920,11 @@ export class BillingModule
     const { released } = credits;
     return {
       customers: customerService,
+      billedCurrency: BilledCurrencyService.create({
+        customers,
+        organizations: repositories.organizations,
+        stripeErrors,
+      }),
       // Only a deployment with a subscription door is LangWatch Cloud with Stripe composed.
       credits: CreditCheckoutService.create({
         availability: {
@@ -1290,6 +1298,19 @@ export class BillingModule
     return CurrencyService.create().detect(request);
   }
 
+  /** What the organization is billed in; none where no subscription is sold. */
+  async billedCurrency({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<{ currency: Currency | null }> {
+    if (!this.#subscriptions) return { currency: null };
+    const { type: planType } = await this.#subscriptionPlans.getActivePlan(organizationId);
+    return {
+      currency: await this.#subscriptions.billedCurrency.currencyOf({ organizationId, planType }),
+    };
+  }
+
   receiveStripeWebhook(input: {
     rawBody: Uint8Array;
     signature: string | undefined;
@@ -1426,6 +1447,15 @@ export class BillingModule
 
   async noticePiiFinancingCapReached(input: PiiFinancingCapNotice): Promise<boolean> {
     return (await this.#operatorAlerts?.sendSlackPiiFinancingCap(input)) ?? false;
+  }
+
+  async getPiiChargeability(input: { organizationId: string }): Promise<PiiChargeability> {
+    const creditsCount = await this.#creditsReleased(input).catch(() => false);
+    return this.#creditBalance.getPiiChargeability({ ...input, creditsCount });
+  }
+
+  noticePiiNotChargeable(input: { organizationId: string }): Promise<void> {
+    return this.#resourceLimitAlerts.notifyPiiNotChargeable(input);
   }
 
   /**
