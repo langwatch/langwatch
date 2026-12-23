@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`OrganizationApi`)
 
-Peers call these through the token, declared at `../contract/src/organization.api.ts:324`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/organization.api.ts:325`; nothing else in this package is public.
 
 #### `createAndAssign`
 
@@ -1286,6 +1286,14 @@ The audit trail, once the plan and the project filter have been cleared.
 readAuditLogs(input: Readonly<{ organizationId: string; projectId?: string; userId?: string; pageOffset: number; pageSize: number; action?: string; startDate?: number; endDate?: number; targetKind?: string; targetId?: string; }>, by: OrganizationCaller): Promise<{ auditLogs: EnrichedAuditLog[]; totalCount: number }>;
 ```
 
+#### `getPersonalProjectLooks`
+
+Who looked inside the caller's own personal project (ADR-272); refused to anyone else.
+
+```typescript
+getPersonalProjectLooks(input: Readonly<{ organizationId: string; projectId: string }>, by: OrganizationCaller): Promise<PersonalProjectLooks>;
+```
+
 #### `listTeamsWithProjects`
 
 ```typescript
@@ -2294,7 +2302,7 @@ Contract `../contract/src/invite.trpc.ts:37`, router `src/transport/invite.trpc.
 ```typescript
 // invite.createInvites
 type Input = z.infer<typeof createInvitesFromBrowserSchema>; // ../contract/src/invite.trpc.ts:32
-type Output = z.infer<typeof organizationInvitesCreatedSchema>; // ../contract/src/organization.responses.ts:69
+type Output = z.infer<typeof organizationInvitesCreatedSchema>; // ../contract/src/organization.responses.ts:70
 
 // invite.deleteInvite
 // Input: organizationApiInviteScopeSchema, ../contract/src/organization.trpc-schemas.ts:222
@@ -2315,11 +2323,11 @@ interface Input {
 
 // invite.resendInvite
 type Input = z.infer<typeof organizationApiInviteScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:222
-type Output = z.infer<typeof organizationInviteResentSchema>; // ../contract/src/organization.responses.ts:72
+type Output = z.infer<typeof organizationInviteResentSchema>; // ../contract/src/organization.responses.ts:73
 
 // invite.getOrganizationPendingInvites
 type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
-type Output = z.infer<typeof organizationListedInvitesSchema>; // ../contract/src/organization.responses.ts:115
+type Output = z.infer<typeof organizationListedInvitesSchema>; // ../contract/src/organization.responses.ts:116
 
 // invite.acceptInvite
 // Input: organizationApiAcceptInviteInputSchema, ../contract/src/organization.trpc-schemas.ts:275
@@ -2327,7 +2335,7 @@ interface Input {
   inviteCode: string;
   captchaToken?: string;
 }
-type Output = z.infer<typeof organizationInviteAcceptedSchema>; // ../contract/src/organization.responses.ts:131
+type Output = z.infer<typeof organizationInviteAcceptedSchema>; // ../contract/src/organization.responses.ts:132
 
 // invite.upgradeWithInvites
 // Input: organizationApiSeatCheckoutInputSchema, ../contract/src/organization.trpc-schemas.ts:248
@@ -2351,7 +2359,7 @@ interface Output {
 // invite.myPendingInvitation
 // Input: inline, ../contract/src/invite.trpc.ts:84
 type Input = Record<string, unknown>;
-// Output: organizationPendingInvitationForCallerSchema, ../contract/src/organization.responses.ts:161
+// Output: organizationPendingInvitationForCallerSchema, ../contract/src/organization.responses.ts:162
 interface Output {
   inviteCode: string | null;
 }
@@ -2359,7 +2367,7 @@ interface Output {
 // invite.pendingForMe
 // Input: inline, ../contract/src/invite.trpc.ts:89
 type Input = Record<string, unknown>;
-// Output: organizationPendingInvitationsForCallerSchema, ../contract/src/organization.responses.ts:211
+// Output: organizationPendingInvitationsForCallerSchema, ../contract/src/organization.responses.ts:212
 type Output = {
   inviteCode: string;
   organizationName: string;
@@ -2417,7 +2425,7 @@ type Input = z.infer<typeof limitScopeSchema>; // ../contract/src/license-enforc
 
 ### `organization`
 
-Contract `../contract/src/organization.trpc.ts:103`, router `src/transport/organization.trpc.ts:80`.
+Contract `../contract/src/organization.trpc.ts:107`, router `src/transport/organization.trpc.ts:80`.
 
 | Procedure                                              | Kind     | Gate                                                                                                                                  | Input                                                | Output                                 |
 | ------------------------------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------- |
@@ -2445,11 +2453,12 @@ Contract `../contract/src/organization.trpc.ts:103`, router `src/transport/organ
 | `organization.getDocsPlaygroundPolicy`                 | query    | Permission `organization:manage`                                                                                                      | `organizationApiScopeSchema`                         | `docsPlaygroundPolicySchema`           |
 | `organization.saveDocsPlaygroundPolicy`                | mutation | Permission `organization:manage`                                                                                                      | `organizationApiSaveDocsPlaygroundPolicyInputSchema` | `organizationWriteAckSchema`           |
 | `organization.getAuditLogs`                            | query    | Permission `auditLog:view, via organizationId`; Entitlement `enterprise` (feature `AUDIT_LOGS`)                                       | `organizationApiAuditLogsInputSchema`                | `organizationAuditLogPageSchema`       |
+| `organization.getPersonalProjectLooks`                 | query    | Permission `organization:view`                                                                                                        | `organizationApiPersonalProjectLooksInputSchema`     | `personalProjectLooksSchema`           |
 
 ```typescript
 // organization.createAndAssign
-type Input = z.infer<typeof organizationApiCreateAndAssignInputSchema>; // ../contract/src/organization.trpc.ts:73
-// Output: organizationCreatedSchema, ../contract/src/organization.responses.ts:28
+type Input = z.infer<typeof organizationApiCreateAndAssignInputSchema>; // ../contract/src/organization.trpc.ts:77
+// Output: organizationCreatedSchema, ../contract/src/organization.responses.ts:29
 interface Output {
   success: true;
   organization: {
@@ -2464,13 +2473,13 @@ interface Output {
 }
 
 // organization.deleteMember
-// Input: organizationApiRemoveMemberInputSchema, ../contract/src/organization.responses.ts:418
+// Input: organizationApiRemoveMemberInputSchema, ../contract/src/organization.responses.ts:419
 interface Input {
   organizationId: string;
   userId: string;
   giveSeatToUserId?: string | null;
 }
-// Output: organizationMemberRemovedSchema, ../contract/src/organization.responses.ts:435
+// Output: organizationMemberRemovedSchema, ../contract/src/organization.responses.ts:436
 interface Output {
   success: true;
   seatGivenToUserId: string | null;
@@ -2483,7 +2492,7 @@ interface Input {
   userId: string;
   organizationId: string;
 }
-// Output: organizationSeatRemovalPreviewSchema, ../contract/src/organization.responses.ts:458
+// Output: organizationSeatRemovalPreviewSchema, ../contract/src/organization.responses.ts:459
 interface Output {
   holdsFullSeat: boolean;
   seatFreesAt: unknown | null;
@@ -2496,7 +2505,7 @@ interface Output {
 
 // organization.listHeldSeats
 type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
-// Output: organizationHeldSeatsSchema, ../contract/src/organization.responses.ts:481
+// Output: organizationHeldSeatsSchema, ../contract/src/organization.responses.ts:482
 interface Output {
   heldSeats: {
     userId: string;
@@ -2515,7 +2524,7 @@ interface Input {
   organizationId: string;
   disabled: boolean;
 }
-// Output: organizationWriteAckSchema, ../contract/src/organization.responses.ts:13
+// Output: organizationWriteAckSchema, ../contract/src/organization.responses.ts:14
 interface Output {
   success: true;
 }
@@ -2525,7 +2534,7 @@ interface Output {
 interface Input {
   isDemo?: boolean;
 }
-// Output: organizationFullyLoadedListSchema, ../contract/src/organization.trpc.ts:88
+// Output: organizationFullyLoadedListSchema, ../contract/src/organization.trpc.ts:92
 type Output = unknown[];
 
 // organization.getScopeGraph
@@ -2547,7 +2556,7 @@ interface Input {
   supportContact?: string | null;
   primaryIntent?: "AGENT_GOVERNANCE" | "LLM_OPS" | null;
 }
-type Output = z.infer<typeof organizationWriteAckSchema>; // ../contract/src/organization.responses.ts:13
+type Output = z.infer<typeof organizationWriteAckSchema>; // ../contract/src/organization.responses.ts:14
 
 // organization.getOrganizationWithMembersAndTheirTeams
 // Input: organizationApiWithMembersInputSchema, ../contract/src/organization.trpc-schemas.ts:181
@@ -2555,11 +2564,11 @@ interface Input {
   organizationId: string;
   includeDeactivated?: boolean;
 }
-type Output = z.infer<typeof organizationMemberDirectorySchema>; // ../contract/src/organization.responses.ts:323
+type Output = z.infer<typeof organizationMemberDirectorySchema>; // ../contract/src/organization.responses.ts:324
 
 // organization.getDirectoryCounts
 type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
-// Output: organizationDirectoryCountsSchema, ../contract/src/organization.responses.ts:342
+// Output: organizationDirectoryCountsSchema, ../contract/src/organization.responses.ts:343
 interface Output {
   members: number;
   openInvites: number;
@@ -2571,11 +2580,11 @@ interface Output {
 
 // organization.getMemberById
 type Input = z.infer<typeof organizationApiMemberScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:47
-type Output = z.infer<typeof organizationMemberRecordSchema>; // ../contract/src/organization.responses.ts:286
+type Output = z.infer<typeof organizationMemberRecordSchema>; // ../contract/src/organization.responses.ts:287
 
 // organization.getInvitedMemberIds
 type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
-// Output: organizationInvitedMemberIdsSchema, ../contract/src/organization.responses.ts:393
+// Output: organizationInvitedMemberIdsSchema, ../contract/src/organization.responses.ts:394
 interface Output {
   memberUserIds: string[];
   invitedUserIds: string[];
@@ -2589,11 +2598,11 @@ interface Input {
   role: "ADMIN" | "MEMBER" | "VIEWER" | string;
   customRoleId?: string;
 }
-type Output = z.infer<typeof organizationWriteAckSchema>; // ../contract/src/organization.responses.ts:13
+type Output = z.infer<typeof organizationWriteAckSchema>; // ../contract/src/organization.responses.ts:14
 
 // organization.getAllOrganizationMembers
 type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
-// Output: organizationUserRowsSchema, ../contract/src/organization.responses.ts:260
+// Output: organizationUserRowsSchema, ../contract/src/organization.responses.ts:261
 type Output = {
   id: string;
   name: string | null;
@@ -2614,7 +2623,7 @@ interface Input {
     customRoleId?: string;
   }[];
 }
-// Output: organizationMemberRoleChangedSchema, ../contract/src/organization.responses.ts:356
+// Output: organizationMemberRoleChangedSchema, ../contract/src/organization.responses.ts:357
 interface Output {
   success: true;
   teamsLeftWithoutAdmin: {
@@ -2678,11 +2687,11 @@ interface Output {
 
 // organization.saveDirectorySeat
 type Input = z.infer<typeof organizationApiDirectorySeatSchema>; // ../contract/src/organization.trpc-schemas.ts:26
-type Output = z.infer<typeof organizationWriteAckSchema>; // ../contract/src/organization.responses.ts:13
+type Output = z.infer<typeof organizationWriteAckSchema>; // ../contract/src/organization.responses.ts:14
 
 // organization.getDocsPlaygroundPolicy
 type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
-// Output: docsPlaygroundPolicySchema, ../contract/src/organization.ts:302
+// Output: docsPlaygroundPolicySchema, ../contract/src/organization.ts:306
 interface Output {
   docsPlaygroundSessionsEnabled: boolean;
   docsPlaygroundSessionsDisabledAt: unknown | null;
@@ -2694,7 +2703,7 @@ interface Input {
   organizationId: string;
   docsPlaygroundSessionsEnabled: boolean;
 }
-type Output = z.infer<typeof organizationWriteAckSchema>; // ../contract/src/organization.responses.ts:13
+type Output = z.infer<typeof organizationWriteAckSchema>; // ../contract/src/organization.responses.ts:14
 
 // organization.getAuditLogs
 // Input: organizationApiAuditLogsInputSchema, ../contract/src/organization.trpc-schemas.ts:364
@@ -2710,12 +2719,28 @@ interface Input {
   targetKind?: string;
   targetId?: string;
 }
-type Output = z.infer<typeof organizationAuditLogPageSchema>; // ../contract/src/organization-audit-log.responses.ts:61
+type Output = z.infer<typeof organizationAuditLogPageSchema>; // ../contract/src/organization.responses.ts:541
+
+// organization.getPersonalProjectLooks
+// Input: organizationApiPersonalProjectLooksInputSchema, ../contract/src/personal-workspace.ts:277
+interface Input {
+  organizationId: string;
+  projectId: string;
+}
+// Output: personalProjectLooksSchema, ../contract/src/personal-workspace.ts:302
+interface Output {
+  looks: {
+    lookedAt: unknown;
+    name: string | null;
+    withKey: boolean;
+    byStaff: boolean;
+  }[];
+}
 ```
 
 ### `overseerAccess`
 
-Contract `../contract/src/features/overseer-access/overseer-access.trpc.ts:7`, router `src/transport/overseer-access.trpc.ts:11`.
+Contract `../contract/src/features/overseer-access/overseer-access.trpc.ts:44`, router `src/transport/overseer-access.trpc.ts:11`.
 
 | Procedure                | Kind     | Gate                             | Input                              | Output                       |
 | ------------------------ | -------- | -------------------------------- | ---------------------------------- | ---------------------------- |
@@ -2725,7 +2750,7 @@ Contract `../contract/src/features/overseer-access/overseer-access.trpc.ts:7`, r
 ```typescript
 // overseerAccess.status
 type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
-// Output: overseerAccessStatusSchema, ../contract/src/features/overseer-access/overseer-access.ts:28
+// Output: overseerAccessStatusSchema, ../contract/src/features/overseer-access/overseer-access.trpc.ts:30
 type Output =
   | {
       status: "on";
@@ -2740,12 +2765,12 @@ type Output =
     };
 
 // overseerAccess.request
-// Input: requestOverseerAccessInputSchema, ../contract/src/features/overseer-access/overseer-access.ts:39
+// Input: requestOverseerAccessInputSchema, ../contract/src/features/overseer-access/overseer-access.trpc.ts:41
 interface Input {
   organizationId: string;
   reason?: string;
 }
-type Output = z.infer<typeof overseerAccessStatusSchema>; // ../contract/src/features/overseer-access/overseer-access.ts:28
+type Output = z.infer<typeof overseerAccessStatusSchema>; // ../contract/src/features/overseer-access/overseer-access.trpc.ts:30
 ```
 
 ### `personalWorkspaceFeatures`
@@ -2764,7 +2789,7 @@ Contract `../contract/src/personal-workspace-features.trpc.ts:20`, router `src/t
 interface Input {
   projectId: string;
 }
-// Output: personalFeaturesSchema, ../contract/src/personal-workspace.ts:101
+// Output: personalFeaturesSchema, ../contract/src/personal-workspace.ts:112
 interface Output {
   evaluations: boolean;
   datasets: boolean;
@@ -2774,11 +2799,11 @@ interface Output {
 
 // personalWorkspaceFeatures.enableAll
 type Input = z.infer<typeof personalWorkspaceFeaturesScopeSchema>; // ../contract/src/personal-workspace-features.trpc.ts:17
-type Output = z.infer<typeof personalFeaturesSchema>; // ../contract/src/personal-workspace.ts:101
+type Output = z.infer<typeof personalFeaturesSchema>; // ../contract/src/personal-workspace.ts:112
 
 // personalWorkspaceFeatures.disableAll
 type Input = z.infer<typeof personalWorkspaceFeaturesScopeSchema>; // ../contract/src/personal-workspace-features.trpc.ts:17
-type Output = z.infer<typeof personalFeaturesSchema>; // ../contract/src/personal-workspace.ts:101
+type Output = z.infer<typeof personalFeaturesSchema>; // ../contract/src/personal-workspace.ts:112
 ```
 
 ### `plusAddressDomains`
@@ -3194,10 +3219,10 @@ Declared at `src/eventing/sign-up-screening.pipeline.ts:103`. Events: `signUpScr
 
 | Kind   | Leaf                               | Environment variable                    | Declared at                                  |
 | ------ | ---------------------------------- | --------------------------------------- | -------------------------------------------- |
-| secret | `internalSlackSignupsWebhook`      | `SLACK_CHANNEL_SIGNUPS`                 | `src/app/organization.app.ts:438`            |
-| secret | `internalSlackBotToken`            | `SLACK_BUG_REPORTS_BOT_TOKEN`           | `src/app/organization.app.ts:439`            |
-| secret | `signUpScreeningGatewayKey`        | `SIGN_UP_SCREENING_GATEWAY_KEY`         | `src/app/organization.app.ts:440`            |
-| secret | `signUpCompanyScreeningGatewayKey` | `SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY` | `src/app/organization.app.ts:441`            |
+| secret | `internalSlackSignupsWebhook`      | `SLACK_CHANNEL_SIGNUPS`                 | `src/app/organization.app.ts:441`            |
+| secret | `internalSlackBotToken`            | `SLACK_BUG_REPORTS_BOT_TOKEN`           | `src/app/organization.app.ts:442`            |
+| secret | `signUpScreeningGatewayKey`        | `SIGN_UP_SCREENING_GATEWAY_KEY`         | `src/app/organization.app.ts:443`            |
+| secret | `signUpCompanyScreeningGatewayKey` | `SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY` | `src/app/organization.app.ts:444`            |
 | config | `slackApiBase`                     | `SLACK_API_BASE`                        | `../contract/src/organization.config.ts:30`  |
 | config | `signUp.mode`                      | `SIGN_UP_MODE`                          | `../contract/src/organization.config.ts:32`  |
 | config | `signUp.allowedDomains`            | `SIGN_UP_ALLOWED_DOMAINS`               | `../contract/src/organization.config.ts:33`  |

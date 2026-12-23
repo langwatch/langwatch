@@ -45,7 +45,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The complete callable authorization boundary. This is deliberately a structural interface: callers can use an installed AuthzModule without receiving its services, repositories, or transport adapters.
 
-Peers call these through the token, declared at `../contract/src/authz.api.ts:52`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/authz.api.ts:60`; nothing else in this package is public.
 
 #### `isDemoProject`
 
@@ -177,6 +177,14 @@ checkScopeLineage(args: AuthzScopeLineageInput): Promise<AuthzScopeLineageResult
 explainDecision(args: Queries.AuthzExplainDecisionInput): Promise<Queries.AuthzExplainDecisionOutput>;
 ```
 
+#### `findPersonalProjectSwitches`
+
+What the operators' switches say, for wording alone: access is asked of a check.
+
+```typescript
+findPersonalProjectSwitches(args: { organizationId: string }): Promise<PersonalProjectSwitches>;
+```
+
 #### `getDecision`
 
 ```typescript
@@ -205,6 +213,22 @@ authorizePermission(check: { userId: string; permission: Permission } & ScopeArg
 
 ```typescript
 authorizeProjectPermission(args: Queries.AuthzRequireProjectPermissionInput): Promise<void>;
+```
+
+#### `authorizeContentPermission`
+
+Asked before a change by a route whose own permission only runs a project, or only looks (ADR-272, decision 4). It asks in personal projects alone, and the right to look does not count. With overseer access on, grants need nothing more. Throws `PermissionDeniedError`.
+
+```typescript
+authorizeContentPermission(args: AuthzContentPermissionInput): Promise<void>;
+```
+
+#### `passesOwnerOnlyRule`
+
+Whether the asker may do here what is the owner's to do in a personal project, such as choosing its model providers. Always true in a shared one, and with overseer access on. Where the owner is not clear, a direct grant that carries every view passes.
+
+```typescript
+passesOwnerOnlyRule(args: AuthzOwnerOnlyInput): Promise<boolean>;
 ```
 
 #### `hasApiKeyPermission`
@@ -991,12 +1015,12 @@ Contract `src/transport/authz.trpc.ts:51`, router `src/transport/authz.trpc.ts:1
 
 ```typescript
 // authz.effectivePermissions
-// Input: authzOwnStandingInputSchema, ../contract/src/authz.queries.ts:716
+// Input: authzOwnStandingInputSchema, ../contract/src/authz.queries.ts:720
 interface Input {
   projectId?: string;
   organizationId?: string;
 }
-// Output: authzOwnStandingSchema, ../contract/src/authz.queries.ts:700
+// Output: authzOwnStandingSchema, ../contract/src/authz.queries.ts:704
 interface Output {
   scope: {
     type: "project" | "team" | "organization" | "resource";

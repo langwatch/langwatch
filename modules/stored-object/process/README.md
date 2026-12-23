@@ -196,14 +196,14 @@ probeStorage(input: { projectId: StoredObjectProjectId }): Promise<void>;
 
 |             |                                               |
 | ----------- | --------------------------------------------- |
-| Declared at | `src/transport/stored-object-file.rest.ts:48` |
+| Declared at | `src/transport/stored-object-file.rest.ts:47` |
 | Base URL    | none: each route's path is its address        |
 | Addressing  | literal                                       |
 | Credential  | project                                       |
 
 #### `GET,HEAD /api/files/:projectId/:storedObjectId/:filename` · `readNamedProjectStoredObjectBytes`
 
-Authenticated: an object is addressed by its id, so the project that owns it is a read the module makes; the key is then refused unless that owner is its own project. Credential `project`. Declared at `src/transport/stored-object-file.rest.ts:57`.
+Authenticated: an object is addressed by its id, so the project that owns it is a read the module makes; the key is then refused unless that owner is its own project. Credential `project`. Declared at `src/transport/stored-object-file.rest.ts:56`.
 
 Answers at `/api/files/:projectId/:storedObjectId/:filename`, `/api/v1/files/:projectId/:storedObjectId/:filename`.
 
@@ -214,13 +214,13 @@ interface Params {
   storedObjectId: string;
   filename: string;
 }
-// Response: inline, src/transport/stored-object-file.rest.ts:62
+// Response: inline, src/transport/stored-object-file.rest.ts:61
 type Response = unknown;
 ```
 
 #### `GET,HEAD /api/files/:projectId/:storedObjectId` · `readProjectStoredObjectBytes`
 
-Authenticated: an object is addressed by its id, so the project that owns it is a read the module makes; the key is then refused unless that owner is its own project. Credential `project`. Declared at `src/transport/stored-object-file.rest.ts:76`.
+Authenticated: an object is addressed by its id, so the project that owns it is a read the module makes; the key is then refused unless that owner is its own project. Credential `project`. Declared at `src/transport/stored-object-file.rest.ts:75`.
 
 Answers at `/api/files/:projectId/:storedObjectId`, `/api/v1/files/:projectId/:storedObjectId`.
 
@@ -234,13 +234,13 @@ interface Params {
 interface Query {
   filename?: string;
 }
-// Response: inline, src/transport/stored-object-file.rest.ts:82
+// Response: inline, src/transport/stored-object-file.rest.ts:81
 type Response = unknown;
 ```
 
 #### `GET,HEAD /api/files/:storedObjectId` · `readStoredObjectBytes`
 
-Authenticated: an object is addressed by its id, so the project that owns it is a read the module makes; the key is then refused unless that owner is its own project. Credential `project`. Declared at `src/transport/stored-object-file.rest.ts:96`.
+Authenticated: an object is addressed by its id, so the project that owns it is a read the module makes; the key is then refused unless that owner is its own project. Credential `project`. Declared at `src/transport/stored-object-file.rest.ts:95`.
 
 Answers at `/api/files/:storedObjectId`, `/api/v1/files/:storedObjectId`.
 
@@ -250,7 +250,7 @@ interface Params {
   storedObjectId: string;
 }
 type Query = z.infer<typeof storedObjectFileRouteFilenameQuerySchema>; // ../contract/src/stored-object-file-route.ts:56
-// Response: inline, src/transport/stored-object-file.rest.ts:102
+// Response: inline, src/transport/stored-object-file.rest.ts:101
 type Response = unknown;
 ```
 

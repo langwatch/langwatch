@@ -660,7 +660,7 @@ interface Input {
   projectId?: string;
   projectSlug?: string;
 }
-// Output: projectPersonalPrivacySchema, ../contract/src/project.responses.ts:185
+// Output: projectPersonalPrivacySchema, ../contract/src/project.responses.ts:186
 interface Output {
   areAdminsClosedOut: boolean;
   isClosed: boolean;
