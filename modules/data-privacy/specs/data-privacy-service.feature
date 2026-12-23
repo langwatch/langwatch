@@ -163,6 +163,13 @@ Feature: Data Privacy service
       Then unknown content handling drops the content and an unknown PII level is strict
       And a setting that turns protection off under an unknown condition leaves it on
       And a reader this release does not know sees nothing
+      And content restricted under an unknown condition is not open to all members
+
+    @unit
+    Scenario: The settings page shows a rule read in part as it is enforced
+      Given a rule of a later release with more and longer attribute patterns than this one writes
+      When an admin opens the privacy settings
+      Then the rule is listed with every pattern that is enforced
 
     @integration
     Scenario: One stored rule of a later release leaves the project its other rules

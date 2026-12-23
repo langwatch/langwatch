@@ -8,6 +8,7 @@ import {
   type AuthzCanBatchByIdsInput,
 } from "@langwatch/authz-contract";
 import {
+  dataPrivacySnapshotSchema,
   PLATFORM_DEFAULT_DATA_PRIVACY,
   resolveDataPrivacy,
   type DataPrivacyPolicy,
@@ -66,7 +67,7 @@ const effective = resolveDataPrivacy({
 });
 
 /** The snapshot as a holder of one built-in role on the team and project sees it. */
-function snapshotAs(role: "admin" | "member") {
+function snapshotAs(role: "admin" | "member", rule = adminsOnlyProjectRule) {
   const grants = (permission: string) => builtinRoleGrants({ role, permission });
   const authz = createApiFixture<AuthzApi>({
     hasPermission: async ({ permission }) => grants(permission),
@@ -82,7 +83,7 @@ function snapshotAs(role: "admin" | "member") {
     policies: createApiFixture<SnapshotPolicies>(
       {
         getResolvedForProject: async () => effective,
-        listOrganizationRules: async () => [adminsOnlyProjectRule],
+        listOrganizationRules: async () => [rule],
       },
       "snapshot policies",
     ),
@@ -127,5 +128,20 @@ describe("given an Admins-only rule on project web-app", () => {
       ]);
       expect(snapshot.available.projects.map((project) => project.id)).toEqual(["web-app"]);
     });
+  });
+});
+
+describe("given a rule of a later release that passes this one's limits", () => {
+  /** @scenario "The settings page shows a rule read in part as it is enforced" */
+  it("lists the rule with every pattern that is enforced", async () => {
+    const customAttributes = Array.from({ length: 51 }, (_, index) => ({
+      pattern: `user.${index}.${"x".repeat(300)}`,
+      disposition: "drop" as const,
+    }));
+    const config = { categories: { input: { disposition: "drop" as const } }, customAttributes };
+
+    const snapshot = await snapshotAs("admin", { ...adminsOnlyProjectRule, config });
+
+    expect(dataPrivacySnapshotSchema.parse(snapshot).rules[0]?.config).toEqual(config);
   });
 });

@@ -68,6 +68,28 @@ describe("readStoredDataPrivacyConfig", () => {
         },
       },
       {
+        part: "a restriction with an unknown condition is not open to all members",
+        stored: {
+          categories: {
+            input: { disposition: "restrict", audience: { allMembers: true }, onlyIf: "x" },
+          },
+          customAttributes: [
+            {
+              pattern: "user.*",
+              disposition: "restrict",
+              audience: { allMembers: true, groupIds: ["group-1"] },
+              onlyIf: "x",
+            },
+          ],
+        },
+        expected: {
+          categories: { input: { disposition: "restrict", audience: {} } },
+          customAttributes: [
+            { pattern: "user.*", disposition: "restrict", audience: { groupIds: ["group-1"] } },
+          ],
+        },
+      },
+      {
         part: "an unknown PII level is strict and keeps the known options",
         stored: { pii: { level: "paranoid", fields: ["note"] } },
         expected: { pii: { level: "strict", fields: ["note"] } },

@@ -4,7 +4,6 @@
  * (ADR-208) or change PII where LangWatch pays the model (pii-model-financing.feature).
  */
 import {
-  changesPiiSettings,
   type DataPrivacyCallerInput,
   type DataPrivacyConfig,
   type DataPrivacyOptionalCallerInput,
@@ -14,7 +13,6 @@ import {
   type DataPrivacyPolicy,
   type DataPrivacyScope,
   type DataPrivacyScopeTarget,
-  ReadAroundStaffOnlyError,
 } from "@langwatch/data-privacy-contract";
 
 import { withPiiRedactionLevel } from "../rules/pii-redaction-level.rules.ts";
@@ -147,39 +145,19 @@ export class DataPrivacyRuleWriteService {
     mayNameNewKeys: boolean;
   }): Promise<DataPrivacyPolicy> {
     const target = { organizationId, scope: input.scope, personalOnly: input.personalOnly };
-    await this.assertReadAroundKept({ target, config: input.config });
     return this.financing.writeRule({
       target,
       piiAfter: () => input.config.pii,
       userId: input.userId,
       acceptPaidPii: input.acceptPaidPii,
-      write: () => this.rules.setForScope({ ...target, config: input.config, mayNameNewKeys }),
+      write: () =>
+        this.rules.setForScope({
+          ...target,
+          config: input.config,
+          mayNameNewKeys,
+          mayOnlyKeepReadAround: this.isReadAroundStaffOnly,
+        }),
     });
-  }
-
-  /** A rule may keep the patterns it holds or lose them; new or other ones are staff's to set. */
-  private async assertReadAroundKept({
-    target,
-    config,
-  }: {
-    target: { organizationId: string; scope: DataPrivacyScope; personalOnly: boolean };
-    config: DataPrivacyConfig;
-  }): Promise<void> {
-    const readAround = config.pii?.readAround;
-    if (!this.isReadAroundStaffOnly || !readAround) return;
-    const { organizationId, scope, personalOnly } = target;
-    const rules = await this.rules.listOrganizationRules({ organizationId });
-    const stored = rules.find(
-      (rule) =>
-        rule.scopeType === scope.scopeType &&
-        rule.scopeId === scope.scopeId &&
-        rule.personalOnly === personalOnly,
-    )?.config.pii?.readAround;
-    const isChanged = changesPiiSettings({
-      before: { level: "strict", readAround: stored },
-      after: { level: "strict", readAround },
-    });
-    if (isChanged) throw new ReadAroundStaffOnlyError();
   }
 
   private remove({

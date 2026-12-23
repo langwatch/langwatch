@@ -2,7 +2,6 @@
  * Everything one render of the data-privacy settings page is built from.
  */
 import {
-  dataPrivacyConfigSchema,
   namedApiKeyIds,
   resolveDataPrivacy,
   type DataPrivacyPolicy,
@@ -167,10 +166,9 @@ export class DataPrivacySnapshotService {
       teamManage,
       projectManage,
     });
-    const allRows = this.parseRows(rows);
-    const rules = this.visibleRules({ rows: allRows, lens });
+    const rules = this.visibleRules({ rows, lens });
     const baselines = this.baselineCascades({
-      rows: allRows,
+      rows,
       organizationId,
       teamId: input.project?.teamId ?? "",
     });
@@ -179,9 +177,9 @@ export class DataPrivacySnapshotService {
       projectId,
       effective: input.effective ?? baselines.effectiveOrganization,
       effectiveTeam: baselines.effectiveTeam,
-      effectiveTeams: this.teamBaselines({ rows: allRows, organizationId, available }),
+      effectiveTeams: this.teamBaselines({ rows, organizationId, available }),
       effectiveProjects: await this.projectBaselines({
-        rows: allRows,
+        rows,
         projectIds: available.projects.map((candidate) => candidate.id),
       }),
       effectiveOrganization: baselines.effectiveOrganization,
@@ -276,26 +274,6 @@ export class DataPrivacySnapshotService {
         return projectName.get(scopeId) ?? scopeId;
       },
     };
-  }
-
-  /** The stored rules whose config still parses; anything else is not renderable. */
-  private parseRows(rows: DataPrivacyPolicy[]): DataPrivacyRow[] {
-    const allRows: DataPrivacyRow[] = [];
-    for (const row of rows) {
-      const parsed = dataPrivacyConfigSchema.safeParse(row.config);
-      if (!parsed.success) {
-        continue;
-      }
-
-      allRows.push({
-        scopeType: row.scopeType,
-        scopeId: row.scopeId,
-        personalOnly: row.personalOnly,
-        config: parsed.data,
-      });
-    }
-
-    return allRows;
   }
 
   /**

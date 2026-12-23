@@ -77,10 +77,11 @@ function readCustomAttribute(stored: unknown): CustomAttributeRule[] {
     : [{ pattern: pattern.trim(), disposition: "drop" }];
 }
 
-/** The readers we know; one we do not is left out, so fewer people see the content. */
+/** The readers we know by name; an audience read in part never opens the content to all members. */
 function readAudience(stored: unknown): Audience {
   let audience: Audience = {};
   for (const [reader, value] of Object.entries(isRecord(stored) ? stored : {})) {
+    if (reader === "allMembers") continue;
     const known = audienceSchema.safeParse({ [reader]: value });
     if (known.success) audience = { ...audience, ...known.data };
   }

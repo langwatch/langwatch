@@ -375,6 +375,12 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
     And a save that keeps the stored patterns, or takes them off, is taken
 
   @unit
+  Scenario: Patterns staff take off during a save stay off
+    Given an admin's save that keeps the patterns its rule held when it began
+    When staff take them off before the save is written
+    Then the save is refused with "data_privacy_read_around_staff_only" and they stay off
+
+  @unit
   Scenario: A self-hosted admin sets the patterns through the API
     Given a self-hosted deployment, which has no LangWatch staff
     When an admin saves a Strict rule with patterns

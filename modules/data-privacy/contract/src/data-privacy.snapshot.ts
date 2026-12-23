@@ -9,10 +9,18 @@ import { z } from "zod";
 
 import { piiModelFinancingSchema } from "./data-privacy.pii-financing.ts";
 import {
+  customAttributeRuleSchema,
   dataPrivacyConfigSchema,
   DATA_PRIVACY_SCOPE_TYPES,
   resolvedDataPrivacySchema,
 } from "./data-privacy.ts";
+
+/** A rule as read: its attribute patterns may pass this release's own limits (ADR-278). */
+const readConfigSchema = dataPrivacyConfigSchema.safeExtend({
+  customAttributes: z
+    .array(customAttributeRuleSchema.safeExtend({ pattern: z.string() }))
+    .optional(),
+});
 
 /** One stored rule: a scope, whether it covers personal projects, its config. */
 const dataPrivacyRuleSchemaDefinition = z
@@ -21,7 +29,7 @@ const dataPrivacyRuleSchemaDefinition = z
     scopeId: z.string(),
     name: z.string(),
     personalOnly: z.boolean(),
-    config: dataPrivacyConfigSchema,
+    config: readConfigSchema,
   })
   .strict();
 export interface DataPrivacyRuleSchema extends Named<typeof dataPrivacyRuleSchemaDefinition> {}

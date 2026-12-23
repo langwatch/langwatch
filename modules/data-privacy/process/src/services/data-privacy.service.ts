@@ -4,6 +4,7 @@ import {
   dataPrivacyConfigSchema,
   InvalidDataPrivacyConfigError,
   namedApiKeyIds,
+  ReadAroundStaffOnlyError,
   ScopeTargetNotFoundError,
   type DataPrivacyConfig,
   type DataPrivacyPiiRedactionLevel,
@@ -34,6 +35,7 @@ import {
   piiModelScopeTargetOf,
   withPiiModelScope,
 } from "../rules/pii-model-scope-target.rules.ts";
+import { changesReadAround } from "../rules/pii-read-around-change.rules.ts";
 import {
   publicPiiRedactionLevel,
   withPiiRedactionLevel,
@@ -148,19 +150,23 @@ export class DataPrivacyService {
     config: DataPrivacyConfig;
     /** Whether the caller may name a key the rule does not name yet (ADR-208). */
     mayNameNewKeys: boolean;
+    /** The caller may keep or drop the patterns the PII model reads around, not change them. */
+    mayOnlyKeepReadAround?: boolean;
   }): Promise<DataPrivacyPolicy> {
     const config = this.validated(input.config);
     const organizationId = await this.resolveOrganizationId(input);
     const target = { organizationId, scope: input.scope, personalOnly: input.personalOnly };
     const named = namedApiKeyIds(config);
+    const keepsReadAround = input.mayOnlyKeepReadAround === true && !!config.pii?.readAround;
     const row =
-      named.length === 0
+      named.length === 0 && !keepsReadAround
         ? await this.repository.upsertForScope({ ...target, config })
-        : await this.writeNamingKeys({
+        : await this.writeAgainstStored({
             ...target,
             config,
             named,
             mayNameNewKeys: input.mayNameNewKeys,
+            keepsReadAround,
           });
     this.cache.clear();
 
@@ -168,17 +174,18 @@ export class DataPrivacyService {
   }
 
   /**
-   * ADR-208: the stored rule's keys are read again inside the atomic write, so a key an admin
-   * removed meanwhile is never written back as kept. A caller who may add keys is checked again
+   * ADR-208 and 278: the stored rule is read again inside the atomic write, so a key or a pattern
+   * taken off meanwhile is never written back as kept. A caller who may add keys is checked again
    * against api-key; anyone else is refused, as for any new key.
    */
-  private async writeNamingKeys(input: {
+  private async writeAgainstStored(input: {
     organizationId: string;
     scope: DataPrivacyScope;
     personalOnly: boolean;
     config: DataPrivacyConfig;
     named: readonly string[];
     mayNameNewKeys: boolean;
+    keepsReadAround: boolean;
   }): Promise<DataPrivacyPolicy> {
     for (let attempt = 0; attempt < MAX_KEY_WRITE_ATTEMPTS; attempt++) {
       const addable = await this.addableApiKeyIds(input);
@@ -187,13 +194,7 @@ export class DataPrivacyService {
           organizationId: input.organizationId,
           scope: input.scope,
           personalOnly: input.personalOnly,
-          merge: (stored) => {
-            const kept = namedApiKeyIds(stored);
-            const added = input.named.filter((id) => !kept.includes(id));
-            if (added.every((id) => addable.includes(id))) return input.config;
-            if (!input.mayNameNewKeys) throw new ApiKeyAddForbiddenError();
-            throw new StaleKeptApiKeysSignal();
-          },
+          merge: (stored) => configAgainstStored({ ...input, stored, addable }),
         });
       } catch (error) {
         if (!(error instanceof StaleKeptApiKeysSignal)) throw error;
@@ -458,4 +459,24 @@ export class DataPrivacyService {
       }
     }
   }
+}
+
+/** The config to write over the rule as stored now, or a refusal of what it adds to that rule. */
+function configAgainstStored(input: {
+  stored: DataPrivacyConfig | undefined;
+  config: DataPrivacyConfig;
+  named: readonly string[];
+  addable: readonly string[];
+  mayNameNewKeys: boolean;
+  keepsReadAround: boolean;
+}): DataPrivacyConfig {
+  const { stored, config } = input;
+  if (input.keepsReadAround && changesReadAround({ stored, next: config })) {
+    throw new ReadAroundStaffOnlyError();
+  }
+  const kept = namedApiKeyIds(stored);
+  const added = input.named.filter((id) => !kept.includes(id));
+  if (added.every((id) => input.addable.includes(id))) return config;
+  if (!input.mayNameNewKeys) throw new ApiKeyAddForbiddenError();
+  throw new StaleKeptApiKeysSignal();
 }
