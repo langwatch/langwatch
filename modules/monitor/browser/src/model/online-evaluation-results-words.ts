@@ -23,6 +23,7 @@ import { isDecisionModelId } from "@langwatch/model-provider-contract";
 import { Temporal } from "@langwatch/time";
 
 import { batchItemOf } from "./online-evaluation-batch.ts";
+import { reasonTextOf, skipDetailOf } from "./online-evaluation-skip-words.ts";
 
 export type OnlineEvaluationSummary = OnlineEvaluationSummaries["evaluations"][number];
 
@@ -32,6 +33,8 @@ export type OnlineEvaluationSummaryRow = {
   name: string;
   checkType: string;
   level: string;
+  /** The stored query, which says what a batch judges; absent when it has none. */
+  query?: string | null | undefined;
   enabled: boolean;
   autoPausedReason: string | null;
   autoPausedCause?: string | null;
@@ -62,13 +65,19 @@ const ENGINE_PALETTES: Record<EvaluatorEngineKind, string> = {
   specialised: "yellow",
 };
 
-export type EngineBadge = { name: string; palette: string };
+/** What an engine badge draws: its kind picks the icon, the palette its colour. */
+export type EngineBadgeKind = EvaluatorEngineKind | "topics" | "pii";
+export type EngineBadge = { kind: EngineBadgeKind; name: string; palette: string };
 
 /** Topic clustering runs the specialised engine but reads as its own kind (ADR-262). */
-const TOPIC_CLUSTERING_BADGE: EngineBadge = { name: "Topic clustering", palette: "cyan" };
+const TOPIC_CLUSTERING_BADGE: EngineBadge = {
+  kind: "topics",
+  name: "Topic clustering",
+  palette: "cyan",
+};
 
 /** PII detection runs the specialised engine but reads as its own kind, as the editor shows it. */
-const PII_DETECTION_BADGE: EngineBadge = { name: "PII detection", palette: "pink" };
+const PII_DETECTION_BADGE: EngineBadge = { kind: "pii", name: "PII detection", palette: "pink" };
 
 /** The engine an evaluation's evaluator runs; one named by its check type when it has none. */
 export function engineBadgeOf({
@@ -96,7 +105,7 @@ export function engineBadgeOf({
     return PII_DETECTION_BADGE;
   }
   const kind = engineRunsCode(read.engine) ? "code" : read.engine.kind;
-  return { name: ENGINE_NAMES[kind], palette: ENGINE_PALETTES[kind] };
+  return { kind, name: ENGINE_NAMES[kind], palette: ENGINE_PALETTES[kind] };
 }
 
 /** The models an evaluation's evaluator calls, which its own settings name at run time. */
@@ -228,7 +237,7 @@ export function failureReasonRowsOf({
       return {
         status: reason.status,
         kind: KIND[reason.status],
-        message: reason.message,
+        message: reasonTextOf(reason.message, reason),
         count: judgedCountOf({ value: reason.count, level }),
         share,
         shareText: `${formatPercent(share)} of the ${judgedNounOf(level).many} in this window`,
@@ -245,56 +254,51 @@ export type ResultMetric = "pass_rate" | "score" | "label" | null;
 export type ResultBarPart = { ratio: number; color: string };
 
 export type WeekResult = {
+  /** The whole result in one line, as the By version table and hover read it. */
   text: string;
+  /** Its first line in the list; the whole text when it has no detail of its own. */
+  headline: string;
+  /** Its second line in the list; null reads the judged count there. */
+  detail: string | null;
   /** Empty when the result has no bar: nothing judged yet, or a score off a 0 to 1 scale. */
   bar: ResultBarPart[];
   /** True while the evaluation has judged nothing in the window. */
   waiting: boolean;
 };
 
+/** The result in its two lines and in one, so a label with a comma is never cut at it. */
+export function resultWords({
+  headline,
+  detail = null,
+}: {
+  headline: string;
+  detail?: string | null;
+}): Pick<WeekResult, "text" | "headline" | "detail"> {
+  return { text: detail === null ? headline : `${headline}, ${detail}`, headline, detail };
+}
+
 /** Labels have no verdict, so one neutral colour; red is kept for answers marked as failing. */
 const NEUTRAL = "fg.subtle";
 
-/** Plain words for the skips a stored skip text names by its code; null for any other text. */
-const SKIP_REASON_WORDS: Readonly<Record<string, string>> = {
-  nothing_to_judge: "nothing to judge",
-  classifier_input_too_large: "too long to judge",
-  guardrail_stream_chunk: "only part of a streamed reply",
-};
-
-/** A stored skip text in plain words, when it names a skip we know; null otherwise. */
-export function skipReasonWordsOf(message: string | null | undefined): string | null {
-  const code = message?.match(/skipped this evaluation: ([a-z_]+)\s*$/)?.[1];
-  return code && Object.hasOwn(SKIP_REASON_WORDS, code) ? (SKIP_REASON_WORDS[code] ?? null) : null;
-}
-
-/** A skip the judge stored by a code; one with no words here is never shown as is. */
-const CODED_SKIP = /skipped this evaluation: [a-z_]+\s*$/;
-const MISSING_FIELD_SKIP = /^This trace has no (.+), so the evaluator skipped it$/;
-
-/** Why every run was skipped: the code's words, "no input" for a missing field, else its text. */
-function skipDetailOf(message: string | null | undefined): string | null {
-  const words = skipReasonWordsOf(message);
-  if (words) return words;
-  const text = message?.trim().replace(/\.$/, "");
-  if (!text || CODED_SKIP.test(text)) return null;
-  const field = text.match(MISSING_FIELD_SKIP)?.[1];
-  return field ? `no ${field}` : text;
-}
-
-/** "All 12 conversations skipped: nothing to judge"; "1 trace skipped" when no reason reads. */
-function allSkippedWordsOf({
+/**
+ * "All 12 conversations skipped", "1 trace skipped": a window whose every run was skipped, with
+ * why after it when a reason is given and reads: "All 12 conversations skipped: nothing to judge".
+ */
+export function allSkippedWordsOf({
   skipped,
   level,
   skipReason,
+  skipCode,
 }: {
   skipped: number;
-  level: string | undefined;
-  skipReason: string | null | undefined;
+  level?: string | undefined;
+  skipReason?: string | null | undefined;
+  /** The code that skip was stored with, when it has one. */
+  skipCode?: string | null | undefined;
 }): string {
   const counted = judgedCountOf({ value: skipped, level });
   const head = skipped === 1 ? `${counted} skipped` : `All ${counted} skipped`;
-  const words = skipDetailOf(skipReason);
+  const words = skipDetailOf(skipReason, { skipCode });
   return words ? `${head}: ${words}` : head;
 }
 
@@ -304,16 +308,18 @@ function scoreOrLabelOf({
   totals,
   level,
   skipReason,
+  skipCode,
 }: {
   metric: ResultMetric;
   totals: OnlineEvaluationResultTotals;
   level: string | undefined;
   skipReason: string | null | undefined;
+  skipCode: string | null | undefined;
 }): WeekResult {
   if (metric === "score" && totals.meanScore !== null) {
     const inRange = totals.meanScore >= 0 && totals.meanScore <= 1;
     return {
-      text: `Mean score ${formatScore(totals.meanScore)}`,
+      ...resultWords({ headline: `Mean score ${formatScore(totals.meanScore)}` }),
       bar: inRange ? [{ ratio: totals.meanScore, color: "blue.solid" }] : [],
       waiting: false,
     };
@@ -321,26 +327,36 @@ function scoreOrLabelOf({
   const leading = totals.labels[0];
   if (metric === "label" && leading) {
     return {
-      text: `${leading.grouped ? "Other labels" : leading.label} ${percent(leading.share)}`,
+      ...resultWords({
+        headline: `${leading.grouped ? "Other labels" : leading.label} ${percent(leading.share)}`,
+      }),
       bar: [{ ratio: leading.share, color: NEUTRAL }],
       waiting: false,
     };
   }
   if (totals.errors > 0) {
     return {
-      text: `${judgedCountOf({ value: totals.errors, level })} failed with an error`,
+      ...resultWords({
+        headline: `${judgedCountOf({ value: totals.errors, level })} failed with an error`,
+      }),
       bar: [],
       waiting: false,
     };
+  }
+  if (totals.runs > 0) {
+    // An evaluator that returns only details judged them, without anything to sum up.
+    return { ...resultWords({ headline: "No verdict or score" }), bar: [], waiting: false };
   }
   if (totals.skipped > 0) {
     return {
-      text: allSkippedWordsOf({ skipped: totals.skipped, level, skipReason }),
+      text: allSkippedWordsOf({ skipped: totals.skipped, level, skipReason, skipCode }),
+      headline: allSkippedWordsOf({ skipped: totals.skipped, level }),
+      detail: skipDetailOf(skipReason, { skipCode }),
       bar: [],
       waiting: false,
     };
   }
-  return { text: "Waiting for traces", bar: [], waiting: true };
+  return { ...resultWords({ headline: "Waiting for traces" }), bar: [], waiting: true };
 }
 
 /**
@@ -353,6 +369,7 @@ export function resultOf({
   matches,
   level,
   skipReason,
+  skipCode,
 }: {
   metric: ResultMetric;
   totals: OnlineEvaluationResultTotals;
@@ -361,12 +378,14 @@ export function resultOf({
   level?: string | undefined;
   /** The stored text of the most common skip, for a window that skipped everything. */
   skipReason?: string | null | undefined;
+  /** The code that skip was stored with, when it has one. */
+  skipCode?: string | null | undefined;
 }): WeekResult {
   const reading = matchReadingFor({ totals, matches });
   if (metric === "pass_rate" && reading) {
     const matched = totals.matched;
     return {
-      text: `${count(matched)} matched of ${count(totals.passCount)}`,
+      ...resultWords({ headline: `${count(matched)} matched of ${count(totals.passCount)}` }),
       bar: [
         {
           ratio: matched / totals.passCount,
@@ -379,7 +398,10 @@ export function resultOf({
   if (metric === "pass_rate" && totals.passRate !== null && totals.passCount > 0) {
     const failed = totals.passCount - totals.passed;
     return {
-      text: `${percent(totals.passRate)} pass, ${count(failed)} of ${count(totals.passCount)} failed`,
+      ...resultWords({
+        headline: `${percent(totals.passRate)} pass`,
+        detail: `${count(failed)} of ${count(totals.passCount)} failed`,
+      }),
       bar: [
         { ratio: totals.passed / totals.passCount, color: "green.solid" },
         { ratio: failed / totals.passCount, color: "red.solid" },
@@ -387,7 +409,7 @@ export function resultOf({
       waiting: false,
     };
   }
-  return scoreOrLabelOf({ metric, totals, level, skipReason });
+  return scoreOrLabelOf({ metric, totals, level, skipReason, skipCode });
 }
 
 /** The result's headline figure on the Results tab; a deterministic one leads with its matches. */

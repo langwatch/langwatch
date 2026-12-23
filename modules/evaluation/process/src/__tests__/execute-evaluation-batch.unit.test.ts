@@ -48,6 +48,7 @@ afterEach(() => {
 
 describe("a batch item of an online evaluation", () => {
   /** @scenario "A batch item is judged with the variables its row selected" */
+  /** @scenario "The stored preconditions still decide after the plan matches" */
   it("judges it with the carried variables, never sampled out nor queued", async () => {
     const harness = matchHarness({ withMicrobatch: true });
 

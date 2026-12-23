@@ -42,6 +42,7 @@ import {
 } from "../../../rules/evaluation-llm-judge.rules.ts";
 import {
   judgeStableContextOf,
+  traceSystemInstructionsOf,
   promptCacheLifetimeMsOf,
 } from "../../../rules/evaluation-prompt-cache.rules.ts";
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
@@ -209,12 +210,15 @@ export class EvaluationLlmJudgeService {
     signal,
     variables,
     trace,
+    systemInstructions,
   }: {
     projectId: string;
     evaluatorType: string;
     data: LlmJudgeRunData;
     /** The matched trace; its own system instructions join the stable context (ADR-249). */
     trace?: Pick<Trace, "spans"> | undefined;
+    /** Those instructions, for a caller that holds them and not the trace. */
+    systemInstructions?: string | undefined;
     /** The statement's variables; a built-in evaluator's data drops all but its own fields. */
     variables?: Readonly<Record<string, unknown>> | undefined;
     settings?: Record<string, unknown> | undefined;
@@ -235,7 +239,7 @@ export class EvaluationLlmJudgeService {
     const stable = judgeStableContextOf({
       variables,
       stableVariables: monitor?.promptCache?.stableVariables,
-      spans: trace?.spans,
+      instructions: systemInstructions ?? traceSystemInstructionsOf(trace?.spans),
     });
     const judged = { ...data.placeholders, ...stable.values, ...data.data };
     const args = { projectId, evaluatorType, engine, settings, data: judged, signal };

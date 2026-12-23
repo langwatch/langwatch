@@ -1159,6 +1159,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       autoPausedCause: "omit", // picks the pause notice's words; AutoPausedReason is what is read
       systemCreated: "omit", // a billing mark, not something a reader filters on (ADR-266)
       batchStartsAt: "omit", // the batch clock's first window, internal to it (ADR-266)
+      preconditionsAfterQuery: "omit", // whether a match answers to the preconditions (ADR-274)
     },
   }),
   notifications: defineTableCatalogue({

@@ -13,6 +13,7 @@ type ListedMonitor = Pick<
   | "name"
   | "checkType"
   | "level"
+  | "query"
   | "enabled"
   | "autoPausedReason"
   | "autoPausedCause"
@@ -48,6 +49,7 @@ export function useOnlineEvaluationSummaries({
     name: monitor.name,
     checkType: monitor.checkType,
     level: monitor.level,
+    query: monitor.query,
     enabled: monitor.enabled,
     autoPausedReason: monitor.enabled ? null : (monitor.autoPausedReason ?? null),
     autoPausedCause: monitor.enabled ? null : (monitor.autoPausedCause ?? null),

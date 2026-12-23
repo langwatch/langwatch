@@ -156,7 +156,7 @@ export interface ExecuteEvaluationCommandDeps {
   /** Whether a trace-level match plan decides instead of the preconditions (ADR-239). */
   queryMatch?: Pick<
     EvaluationQueryMatchService,
-    "decide" | "samplesByConversation" | "microbatchFlagFor"
+    "decide" | "samplesByConversation" | "microbatchFlagFor" | "withTraceContent"
   >;
   /** Holds part of a monitor's daily cap around its judge call (ADR-241). */
   dailyCap?: Pick<EvaluationDailyCapService, "hold" | "settle" | "release">;
