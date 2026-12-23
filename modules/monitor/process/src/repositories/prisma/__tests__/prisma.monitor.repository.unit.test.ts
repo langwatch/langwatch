@@ -117,4 +117,35 @@ describe("PrismaMonitorRepository", () => {
       });
     });
   });
+
+  describe("given an online evaluation saved for the first time", () => {
+    /** @scenario "A new evaluation is on from its first save" */
+    it("writes it switched on when the editor sends no enabled flag", async () => {
+      const writes: Record<string, unknown>[] = [];
+      const database = {
+        monitor: {
+          async create(args: { data: Record<string, unknown> }) {
+            writes.push(args.data);
+            return { ...STORED, id: args.data.id };
+          },
+        },
+      };
+      const repository = PrismaMonitorRepository.create({ prisma: database as never });
+
+      await repository.create({
+        id: "monitor_new",
+        slug: "polite-answers",
+        projectId: "project_1",
+        name: "Polite answers",
+        checkType: "langevals/llm_boolean",
+        preconditions: [],
+        parameters: {},
+        mappings: { mapping: {}, expansions: [] },
+        sample: 1,
+        executionMode: "ON_MESSAGE",
+      } as never);
+
+      expect(writes[0]?.enabled).toBe(true);
+    });
+  });
 });

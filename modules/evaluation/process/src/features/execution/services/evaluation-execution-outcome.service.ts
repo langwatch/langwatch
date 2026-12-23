@@ -29,6 +29,7 @@ import {
 import {
   evaluationFailureLogOf,
   isCustomerFixable,
+  isRetriedLater,
   isSetupFailure,
   scrubbedStackOf,
   type EvaluationFailureLog,
@@ -66,15 +67,6 @@ import type { OnlineEvaluationBudgetService } from "./online-evaluation-budget.s
 const defaultLogger = createLogger("langwatch:evaluation-processing:execute-evaluation");
 
 type OutcomeLogger = Pick<Logger, "info" | "warn" | "error">;
-
-/**
- * A refusal that a later attempt clears: an evaluator service or judge provider that is not up,
- * or a run key whose grants the authz projection has not landed yet.
- */
-function isRetriedLater(error: HandledError): boolean {
-  if (!error.retryable) return false;
-  return error.code === "evaluator_execution_error" || error.code === "authz_grant_not_confirmed";
-}
 
 export class EvaluationExecutionOutcomeService {
   static create(input: {
@@ -164,8 +156,14 @@ export class EvaluationExecutionOutcomeService {
     data: ExecuteEvaluationCommandData,
     prepared: PreparedEvaluation,
   ): Promise<EvaluationProcessingEvent[]> {
-    const { engine, variables } = prepared;
-    const callFree = callFreeExecutionResultOf({ data, engine, variables });
+    const { engine, variables, settings, selectedVariables } = prepared;
+    const callFree = callFreeExecutionResultOf({
+      data,
+      engine,
+      variables,
+      settings,
+      selectedVariables,
+    });
     if (callFree.kind === "answered") {
       return this.report({ data, prepared, result: callFree.result, costId: null });
     }
