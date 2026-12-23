@@ -118,20 +118,18 @@ describe("given a personal project closed to the reader", () => {
 
 describe("given an admin inside somebody else's personal project", () => {
   /** @scenario "The banner is drawn over another person's personal project" */
-  it("draws the page under a banner that promises nothing about the owner", () => {
+  it("draws the page under a banner that says what a look is", () => {
     answer("open");
     draw();
 
     expect(mounted).toHaveBeenCalled();
     expect(
-      screen.getByText("Viewing Olive's personal workspace as org admin. This is not your data."),
+      screen.getByText("You're looking at a personal project: Olive. This is not your data."),
     ).toBeInTheDocument();
-    expect(text()).toContain("Each access is logged at /settings/audit-log.");
-    expect(text()).not.toContain("owner can see it");
-    expect(screen.getByRole("link", { name: "/settings/audit-log" })).toHaveAttribute(
-      "href",
-      "/settings/audit-log",
+    expect(text()).toContain(
+      "You can look, but not change anything. The owner can see that you looked.",
     );
+    expect(text()).not.toContain("audit log");
     expect(
       screen.getByRole("link", { name: "Exit and return to governance bird's-eye" }),
     ).toHaveAttribute("href", "/governance");
@@ -143,9 +141,9 @@ describe("given an admin inside somebody else's personal project", () => {
     draw();
     fireEvent.click(screen.getByRole("button", { name: /dismiss|close/i }));
 
-    expect(text()).toContain(
-      "Viewing Olive as admin. Each access is logged at /settings/audit-log.",
-    );
+    expect(screen.getByText("You're looking at a personal project: Olive.")).toBeInTheDocument();
+    expect(text()).not.toContain("The owner can see");
+    expect(text()).not.toContain("audit log");
     expect(
       screen.getByRole("link", { name: "Exit and return to governance bird's-eye" }),
     ).toBeInTheDocument();
@@ -175,13 +173,27 @@ describe("given an admin inside somebody else's personal project", () => {
     ]);
   });
 
-  it("keeps the page and its banner when the answer cannot be read", () => {
-    server.privacy = { data: undefined, isError: true };
-    draw();
+  /** @scenario "The banner claims nothing it cannot know" */
+  it.each([
+    ["the answer cannot be read", { data: undefined, isError: true }, team],
+    [
+      "no owner is on record",
+      { data: STATES.open, isError: false },
+      { ...team, ownerUserId: null },
+    ],
+    [
+      "a grant lets the reader in while overseer access is off",
+      { data: { areAdminsClosedOut: true, isClosed: false }, isError: false },
+      team,
+    ],
+  ])("keeps the page and only names the project when %s", (_case, privacy, shownTeam) => {
+    server.privacy = privacy;
+    draw({ team: shownTeam });
 
     expect(mounted).toHaveBeenCalled();
-    expect(text()).toContain("Each access is logged at /settings/audit-log.");
-    expect(text()).not.toContain("owner can see it");
+    expect(screen.getByText("You're looking at a personal project: Olive.")).toBeInTheDocument();
+    expect(text()).not.toContain("You can look, but not change anything");
+    expect(text()).not.toContain("The owner can see");
   });
 });
 

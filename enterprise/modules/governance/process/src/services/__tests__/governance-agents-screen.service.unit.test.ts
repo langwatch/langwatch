@@ -14,7 +14,11 @@ import { MemoryAgentRegistryRepository } from "../../repositories/memory/memory.
 import { MemoryDiscoveredAgentRepository } from "../../repositories/memory/memory.discovered-agent.repository.ts";
 import { MemoryDiscoveredPeopleStore } from "../../repositories/memory/memory.discovered-people.store.ts";
 import { GovernancePersonalProjectsService } from "../governance-personal-projects.service.ts";
-import { personalProjectsAuthz, type RecordedLooks } from "./personal-projects.fixture.ts";
+import {
+  type PersonalProjects,
+  personalProjectsAuthz,
+  type RecordedLooks,
+} from "./personal-projects.fixture.ts";
 
 const NOW = fromDate(new Date("2026-09-09T12:00:00.000Z"));
 const ORGANIZATION_ID = "org-1";
@@ -39,10 +43,13 @@ async function setup({
   projectIds,
   registry = MemoryAgentRegistryRepository.create(),
   registryPageSize,
+  personal = {},
   isProjectClosed = false,
 }: {
   projectIds: string[];
-  /** `project-1` is a personal project of `user-7`, closed to everybody else. */
+  /** Who owns which project; one not named here is shared. */
+  personal?: PersonalProjects;
+  /** The personal projects are closed to everybody but their owners. */
   isProjectClosed?: boolean;
   registry?: MemoryAgentRegistryRepository;
   registryPageSize?: number;
@@ -85,7 +92,7 @@ async function setup({
     registry,
     personalProjects: GovernancePersonalProjectsService.create(
       personalProjectsAuthz({
-        personal: { "project-1": ["user-7"] },
+        personal,
         closed: isProjectClosed,
         looks,
       }),
@@ -264,6 +271,7 @@ describe("GovernanceAgentsScreenService", () => {
       const { service, looks } = await setup({
         projectIds: ["project-1"],
         registry,
+        personal: { "project-1": ["user-7"] },
         isProjectClosed,
       });
       const model = { provider: "openai", model: "gpt-5-mini", parameters: {} };

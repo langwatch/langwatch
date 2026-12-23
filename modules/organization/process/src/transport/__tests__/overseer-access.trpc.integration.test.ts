@@ -93,6 +93,7 @@ describe("overseerAccess behind the tRPC door", () => {
         status: "requested",
         requestedBy: ADA.name,
         requestedAt: expect.any(Number),
+        isStaffTold: true,
       };
 
       await expect(ada("request", ask)).resolves.toMatchObject({ status: 200, data: requested });

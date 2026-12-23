@@ -20,6 +20,7 @@ const backend = {
   access: NONE as OverseerAccessStatus,
   isReadFailing: false,
   isAskFailing: false,
+  isStaffReachable: true,
   calls: [] as UiProcedureCall[],
   respond: async (call: UiProcedureCall): Promise<unknown> => {
     backend.calls.push(call);
@@ -33,6 +34,7 @@ const backend = {
         status: "requested",
         requestedBy: "Ada Admin",
         requestedAt: Date.UTC(2026, 11, 23, 12),
+        isStaffTold: backend.isStaffReachable,
       };
       return backend.access;
     }
@@ -50,6 +52,7 @@ afterEach(() => {
   backend.access = NONE;
   backend.isReadFailing = false;
   backend.isAskFailing = false;
+  backend.isStaffReachable = true;
   backend.calls = [];
 });
 
@@ -94,6 +97,33 @@ describe("the overseer access card", () => {
       );
       expect(reason).toHaveValue("Security review");
       expect(await askButton()).toBeEnabled();
+    });
+  });
+
+  describe("given a request that LangWatch staff never got", () => {
+    /** @scenario "A request that did not reach LangWatch can be sent again from the card" */
+    it("says so and offers to try again, until staff were told", async () => {
+      backend.isStaffReachable = false;
+      renderCard();
+      await userEvent.click(await askButton());
+
+      expect(
+        await screen.findByText(
+          /^Requested by Ada Admin on .*2026\. We couldn't reach our team\.$/,
+        ),
+      ).toBeVisible();
+      expect(screen.queryByText(/We'll get back to you/)).toBeNull();
+
+      backend.isStaffReachable = true;
+      await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+      expect(await screen.findByText(/We'll get back to you\.$/)).toBeVisible();
+      expect(screen.queryByRole("button")).toBeNull();
+      expect(
+        backend.calls
+          .filter(({ path }) => path === "overseerAccess.request")
+          .map(({ input }) => input),
+      ).toEqual([{ organizationId: "org-1" }, { organizationId: "org-1" }]);
     });
   });
 

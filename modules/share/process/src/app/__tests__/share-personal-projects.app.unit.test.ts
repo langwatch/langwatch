@@ -55,7 +55,7 @@ async function boot(): Promise<World> {
       projectId,
       permission,
     }: Parameters<AuthzApi["authorizeContentPermission"]>[0]) => {
-      if (principal?.id === "olive") return;
+      if (principal?.type === "user" && principal.id === "olive") return;
       throw new PermissionDeniedError({
         permission,
         scope: { type: "project", id: projectId },

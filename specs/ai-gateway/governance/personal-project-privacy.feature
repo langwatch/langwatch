@@ -586,6 +586,14 @@ Feature: A personal project is private to its owner
       Then the error says that an organization admin can request overseer access in Settings
       And it names no permission to ask for
 
+    # A change can be refused on a view permission. That error keeps the hint, as one about looking.
+    @unit
+    Scenario: PP24e Someone refused a change in a personal project is told only its owner can
+      Given "Acme" is closed, or open
+      When Adam is refused a change inside Olive's project
+      Then the error says that only its owner can change things there
+      And where the permission refused is no view permission, it says nothing of overseer access
+
     @integration @unimplemented
     Scenario: PP24c A braid shows its spans only when the owner made it
       Given Olive and Adam each made a braid out of her project into "Shop", to a trace of its own

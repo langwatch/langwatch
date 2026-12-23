@@ -45,7 +45,7 @@ Feature: An organization's admins ask for overseer access
     Scenario: A notice that fails does not lose the request
       Given LangWatch's Slack does not answer
       When Ada asks
-      Then the request is stored, and she is told it was requested
+      Then the request is stored, and she is told it was requested and that staff do not know yet
       And the request is marked as not told to staff
 
     @unit
@@ -83,6 +83,13 @@ Feature: An organization's admins ask for overseer access
       When Ada opens Users, reads what overseer access is, writes a reason and asks
       Then the card says who asked and when, and that LangWatch will get back to her
       And it no longer offers to ask
+
+    @integration
+    Scenario: A request that did not reach LangWatch can be sent again from the card
+      Given Ada has asked, and LangWatch staff were not told
+      When she reads the card
+      Then it says who asked and when, that LangWatch's team was not reached, and offers to try again
+      And once staff were told, it says LangWatch will get back to her and offers nothing more
 
     @integration
     Scenario: The card says when overseer access is on

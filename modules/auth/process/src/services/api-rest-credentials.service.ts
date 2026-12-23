@@ -30,13 +30,13 @@ import { createLogger, type Logger } from "@langwatch/observability";
 import { type OrganizationApi } from "@langwatch/organization-contract";
 import { isAggregateProjectKind } from "@langwatch/project-contract";
 
-import { CliDeviceSessionService } from "../features/cli-device/services/cli-device-session.service.ts";
 import {
   asked,
   extractApiKeyRequestCredentials,
   type ApiKeyRequestCredentials,
 } from "../rules/api-credential-request.rules.ts";
 import { isUndelegatedForLangy } from "../rules/langy-key-delegation.rules.ts";
+import { ApiCliAccessCredentialService } from "./api-cli-access-credential.service.ts";
 import { ApiCredentialRefusalService } from "./api-credential-refusal.service.ts";
 import { ApiKeyHoldsService } from "./api-key-holds.service.ts";
 import {
@@ -116,7 +116,7 @@ export class ApiRestCredentialsService {
   private readonly apiKeys: ApiRestCredentialPeers["apiKeys"];
   private readonly authz: ApiRestCredentialPeers["authz"];
   private readonly organizations: ApiRestCredentialPeers["organizations"];
-  private readonly cliProjects: ApiRestCredentialPeers["cliProjects"];
+  private readonly cliCredentials: ApiCliAccessCredentialService;
   private readonly logger: Pick<Logger, "error" | "warn">;
   private readonly refusals: ApiCredentialRefusalService;
   private readonly keyHolds: ApiKeyHoldsService;
@@ -138,7 +138,7 @@ export class ApiRestCredentialsService {
     this.apiKeys = peers.apiKeys;
     this.authz = peers.authz;
     this.organizations = peers.organizations;
-    this.cliProjects = peers.cliProjects;
+    this.cliCredentials = ApiCliAccessCredentialService.create({ cliProjects: peers.cliProjects });
     this.logger = peers.logger;
     this.refusals = ApiCredentialRefusalService.create({ logger: peers.logger, now: peers.now });
   }
@@ -248,7 +248,7 @@ export class ApiRestCredentialsService {
     /** What the route asks, so a key naming no project is told the ones it may name. */
     permissions?: readonly AuthzPermission[];
   }): Promise<ApiProjectCredential> {
-    const person = await this.#cliAccessCredential(input.request);
+    const person = await this.cliCredentials.findCredential({ request: input.request });
     if (person) return person;
 
     const credentials = extractApiKeyRequestCredentials(input.request);
@@ -289,7 +289,7 @@ export class ApiRestCredentialsService {
   }
 
   async #resolveKeyCredential(input: { request: Request }): Promise<ApiKeyDoorCredential> {
-    const person = await this.#cliAccessCredential(input.request);
+    const person = await this.cliCredentials.findCredential({ request: input.request });
     if (person) {
       return {
         principal: {
@@ -402,32 +402,6 @@ export class ApiRestCredentialsService {
     input: Parameters<ApiOrganizationCredentialsService["authorizeOrganizationScopeRoute"]>[0],
   ): Promise<PermissionDecision> {
     return this.organizationCredentials.authorizeOrganizationScopeRoute(input);
-  }
-
-  /** A project-bound access token (`lw_at_`, header or bearer) as its person. */
-  async #cliAccessCredential(
-    request: Request,
-  ): Promise<(ApiProjectCredential & Readonly<{ actsAsPerson: { userId: string } }>) | null> {
-    const xAuthToken = request.headers.get("x-auth-token")?.trim();
-    const presented = xAuthToken?.startsWith("lw_at_")
-      ? `Bearer ${xAuthToken}`
-      : request.headers.get("authorization");
-    const token = CliDeviceSessionService.extractBearerCliAccessToken(presented);
-    if (!token) return null;
-
-    const held = await this.cliProjects.getCliAccessProject({ authorization: `Bearer ${token}` });
-
-    return {
-      project: held.project,
-      resolved: {
-        type: "cliAccessToken",
-        userId: held.userId,
-        organizationId: held.organizationId,
-        project: held.project,
-      },
-      markUsed: () => {},
-      actsAsPerson: { userId: held.userId },
-    };
   }
 
   /**

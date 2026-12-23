@@ -1,4 +1,5 @@
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type { Project } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
@@ -68,6 +69,7 @@ function operationsOver({ project }: { project: Project }): ProjectOperationsSer
     projects: new NewProjectDirectory(project),
     storageSettings: { update: async ({ settings }) => settings },
     auditLog: createApiFixture<AuditLogApi>({}, "AuditLogApi"),
+    authorization: createApiFixture<AuthzApi>({}, "AuthzApi"),
     lifecycle: {
       legacyKeyRevoked: async () => undefined,
       presenceSettingChanged: async () => undefined,

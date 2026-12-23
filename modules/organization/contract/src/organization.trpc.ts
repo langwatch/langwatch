@@ -248,6 +248,8 @@ const overseerAccessStatusSchemaDefinition = z.discriminatedUnion("status", [
     requestedBy: z.string().nullable(),
     /** Epoch milliseconds. */
     requestedAt: z.number(),
+    /** False while LangWatch staff have not had the notice; asking again sends it. */
+    isStaffTold: z.boolean(),
   }),
 ]);
 export interface OverseerAccessStatusSchema extends Named<

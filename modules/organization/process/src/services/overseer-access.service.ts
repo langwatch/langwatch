@@ -44,6 +44,7 @@ export class OverseerAccessService {
       status: "requested",
       requestedBy: person?.name?.trim() || person?.email || null,
       requestedAt: request.requestedAt,
+      isStaffTold: request.staffNotifiedAt !== null,
     };
   }
 

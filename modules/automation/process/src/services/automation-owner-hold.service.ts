@@ -194,9 +194,9 @@ export class AutomationOwnerHoldService {
   }
 
   /**
-   * Whether only the owner can have made a save nobody recorded, as one by API key was not at
-   * first: every grant on the project and its team is the owner's own, and no save there is
-   * anybody else's.
+   * An unrecorded save counts as the owner's when nobody else holds a grant on the project or its
+   * team, and no save on record there is anybody else's. Access on the whole organisation is not
+   * considered (ADR-272, decision 8).
    */
   private async findIsOwnersAlone({
     organizationId,

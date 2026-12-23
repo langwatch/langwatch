@@ -77,6 +77,32 @@ describe("given someone refused inside another person's personal project", () =>
       expect(description).not.toContain("traces:view");
     },
   );
+
+  /** @scenario PP24e Someone refused a change in a personal project is told only its owner can */
+  it.each(["project_permission_denied", "permission_denied"])(
+    "says only the owner can change things, and requests nothing, for %s",
+    (code) => {
+      const { description } = explainHandledError(
+        refusal(code, { denialReason: "personal-project-private", permission: "prompts:update" }),
+      );
+
+      expect(description).toContain("Only its owner can change things here");
+      expect(description).not.toContain("overseer access");
+      expect(description).not.toContain("prompts:update");
+    },
+  );
+
+  /** @scenario PP24e Someone refused a change in a personal project is told only its owner can */
+  it("says so too for a change that is refused on a view permission", () => {
+    const { description } = explainHandledError(
+      refusal("permission_denied", {
+        denialReason: "personal-project-private",
+        permission: "project:view",
+      }),
+    );
+
+    expect(description).toContain("Only its owner can change things here");
+  });
 });
 
 describe("given a role that is in use", () => {

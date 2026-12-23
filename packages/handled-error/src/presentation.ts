@@ -250,9 +250,16 @@ const reachableSentence = (error: HandledErrorShape): string => {
 const strEq = (error: HandledErrorShape, key: string, expected: string): boolean =>
   str(error, key, "") === expected;
 
-/** No permission to ask for: what is inside is its owner's while overseer access is off (ADR-272). */
-const PERSONAL_PROJECT_PRIVATE =
-  "This personal project belongs to someone else, and what is inside is private to them. An organization admin can request overseer access in Settings.";
+/**
+ * No permission to ask for: overseer access opens a look and never a change (ADR-272). Some changes
+ * are refused on a view permission, so that text says who can change things too.
+ */
+const personalProjectPrivate = (error: HandledErrorShape): string => {
+  const permission = str(error, "permission", "");
+  return permission === "" || permission.endsWith(":view")
+    ? "This personal project belongs to someone else, and what is inside is private to them. Only its owner can change things here. To look inside, an organization admin can request overseer access in Settings."
+    : "This personal project belongs to someone else. Only its owner can change things here.";
+};
 const isPersonalProjectPrivate = (error: HandledErrorShape): boolean =>
   strEq(error, "denialReason", "personal-project-private");
 
@@ -3410,7 +3417,7 @@ const presentations = {
       if (str(error, "denialReason", "") === "braids-kept-to-organisation-admins") {
         return "Your organisation keeps braids to its admins, so only they can create, change or remove them. Ask an organisation admin.";
       }
-      if (isPersonalProjectPrivate(error)) return PERSONAL_PROJECT_PRIVATE;
+      if (isPersonalProjectPrivate(error)) return personalProjectPrivate(error);
       const permission = str(error, "permission", "");
       return permission
         ? `Ask an organization admin to grant you "${permission}" on this project.`
@@ -3440,7 +3447,7 @@ const presentations = {
     // cause; this copy is what everyone else reads.
     title: "You don't have access to this",
     describe: (error) => {
-      if (isPersonalProjectPrivate(error)) return PERSONAL_PROJECT_PRIVATE;
+      if (isPersonalProjectPrivate(error)) return personalProjectPrivate(error);
       const permission = str(error, "permission", "");
       return permission
         ? `Ask an organization admin to grant you "${permission}".`

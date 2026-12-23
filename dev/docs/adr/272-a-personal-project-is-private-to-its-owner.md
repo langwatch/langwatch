@@ -97,8 +97,9 @@ offboarding, erasure requests.
    trace and changing a Slack connection ask `project:view`. Archiving, restoring or erasing chosen
    traces asks `traces:view`. An overseer's look does not answer these, so the routes let in the owner
    alone, with overseer access on or off. Model providers and default models decide where the owner's
-   prompts go, so there too they are the owner's to set. In a shared project the route's own
-   permission is enough. A check lists the routes that ask one of these
+   prompts go, so there too they are the owner's to set. Switching trace sharing on asks
+   `traces:share`, so it is the owner's alone, and an admin can still switch it off. In a shared
+   project the route's own permission is enough. A check lists the routes that ask one of these
    permissions and fails on a new one.
 
 5. **One switch, off by default, held by our operators.** `personal_projects_overseer` is a system
@@ -156,9 +157,11 @@ offboarding, erasure requests.
      by an overseer goes out only while overseer access is on. One saved by anybody else is held in
      both states. A held one stays as it is and sends nothing until the owner saves it, or, where an
      overseer saved it, until overseer access is on. Where nobody is on record as saving it, the
-     audit log answers. With no save there either, an automation of a project that only its owner was
-     ever in counts as the owner's, and of any other only an email to the owner's address alone goes
-     out. While the answer cannot be read, nothing is sent and the delivery is tried again
+     audit log answers. With no save there either, it counts as the owner's, and goes out to every
+     destination, when nobody else holds a grant on the project or its team and nobody else has a
+     save of an automation there on record (scenario OH14). Access on the whole organisation is not
+     considered. In any other case only an email to the owner's address alone goes out. While the
+     answer cannot be read, nothing is sent and the delivery is tried again
      ([personal-project-owner-hold.feature](../../../modules/automation/specs/personal-project-owner-hold.feature));
    - only someone a role or grant would otherwise let in is told that the project is private. An
      address that opens nothing for anybody else is answered as one no project has.
@@ -167,7 +170,9 @@ offboarding, erasure requests.
    - a braid out of it works, and a public link into it opens, only when its owner made it (ADR-201);
    - only the owner rotates their own key, and an admin can still revoke it;
    - a member's gateway key can be renamed, budgeted, enabled and disabled, and not pointed elsewhere;
-   - the legacy project key only sends;
+   - the legacy project key only sends. One route that identifies the caller still answers it:
+     `POST /api/auth/validate` gives the project's slug and nothing from inside, for SDKs check there
+     a key that may still send;
    - an email about a monitor that paused itself quotes the error to the owner alone, and a webhook
      carries no details of the project's agents, for neither leaves a record of a look;
    - the email that an automation reached its daily limit goes to the owner alone, and to nobody where

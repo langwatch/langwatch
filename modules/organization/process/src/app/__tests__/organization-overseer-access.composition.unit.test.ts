@@ -18,7 +18,9 @@ const requestedByAda = {
   status: "requested",
   requestedBy: "Ada Admin",
   requestedAt: expect.any(Number),
+  isStaffTold: true,
 };
+const requestedUntold = { ...requestedByAda, isStaffTold: false };
 
 describe("overseer access", () => {
   describe("when an admin asks while it is off", () => {
@@ -80,7 +82,7 @@ describe("overseer access", () => {
       const { app, staffSlack, stored } = await overseerAccessApplication();
       staffSlack.outage = new Error("slack down");
 
-      await expect(app.requestOverseerAccess(ask, ADA)).resolves.toEqual(requestedByAda);
+      await expect(app.requestOverseerAccess(ask, ADA)).resolves.toEqual(requestedUntold);
 
       await expect(stored()).resolves.toMatchObject([
         { requestedByUserId: ADA.id, reason: ask.reason, staffNotifiedAt: null },
@@ -144,7 +146,7 @@ describe("overseer access", () => {
 
       await expect(
         app.requestOverseerAccess({ organizationId: ORGANIZATION_ID }, ADA),
-      ).resolves.toEqual(requestedByAda);
+      ).resolves.toEqual(requestedUntold);
 
       await expect(stored()).resolves.toMatchObject([{ reason: null, staffNotifiedAt: null }]);
     });

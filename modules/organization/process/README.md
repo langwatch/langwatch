@@ -2740,7 +2740,7 @@ interface Output {
 
 ### `overseerAccess`
 
-Contract `../contract/src/organization.trpc.ts:276`, router `src/transport/overseer-access.trpc.ts:11`.
+Contract `../contract/src/organization.trpc.ts:278`, router `src/transport/overseer-access.trpc.ts:11`.
 
 | Procedure                | Kind     | Gate                             | Input                              | Output                       |
 | ------------------------ | -------- | -------------------------------- | ---------------------------------- | ---------------------------- |
@@ -2750,27 +2750,15 @@ Contract `../contract/src/organization.trpc.ts:276`, router `src/transport/overs
 ```typescript
 // overseerAccess.status
 type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
-// Output: overseerAccessStatusSchema, ../contract/src/organization.trpc.ts:257
-type Output =
-  | {
-      status: "on";
-    }
-  | {
-      status: "none";
-    }
-  | {
-      status: "requested";
-      requestedBy: string | null;
-      requestedAt: number;
-    };
+type Output = z.infer<typeof overseerAccessStatusSchema>; // ../contract/src/organization.trpc.ts:259
 
 // overseerAccess.request
-// Input: requestOverseerAccessInputSchema, ../contract/src/organization.trpc.ts:268
+// Input: requestOverseerAccessInputSchema, ../contract/src/organization.trpc.ts:270
 interface Input {
   organizationId: string;
   reason?: string;
 }
-type Output = z.infer<typeof overseerAccessStatusSchema>; // ../contract/src/organization.trpc.ts:257
+type Output = z.infer<typeof overseerAccessStatusSchema>; // ../contract/src/organization.trpc.ts:259
 ```
 
 ### `personalWorkspaceFeatures`

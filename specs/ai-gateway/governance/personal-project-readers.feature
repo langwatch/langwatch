@@ -138,6 +138,7 @@ Feature: What reads across an organisation keeps personal projects private
       And the legacy project key of Olive's project sends a trace
       Then the trace is accepted
       But the same key is refused every route that reads, writes or only identifies the caller
+      And the one exception is `POST /api/auth/validate`, which answers the project's slug and nothing from inside, for SDKs check there a key that may still send
       And the hosted MCP endpoint opens no session for it, and every health probe but the collector's refuses it
       And this holds whatever scope flags the project is on
 
@@ -427,6 +428,14 @@ Feature: What reads across an organisation keeps personal projects private
     Scenario: PP48b With overseer access on, still only the owner's links open
       When "Acme" is open
       Then only Olive's link opens, and Adam is refused to pin and unpin the trace
+
+    @unit
+    Scenario: PP62 Only the owner switches trace sharing on in a personal project
+      Given trace sharing is off in Olive's project
+      Then whether "Acme" is closed or open, Adam is refused to switch it on, and nothing he sent with it is saved
+      And Olive can switch it on
+      But Adam can switch it off, and can save the project's other settings while it is on
+      And in the shared project "Shop" Adam can switch it on
 
     # The right is one to look: Ada and Vera hold it. A few routes ask only a view permission and yet
     # change the project, so they ask once more.

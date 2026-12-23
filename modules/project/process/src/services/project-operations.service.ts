@@ -1,4 +1,6 @@
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
+import { PermissionDeniedError } from "@langwatch/authorization";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import { generate } from "@langwatch/ksuid";
 import {
   assertNotGovernanceProject,
@@ -7,6 +9,7 @@ import {
   ProjectS3SecretRequiredError,
   setTraceSharingInputSchema,
   type Project,
+  type ProjectWithTeam,
   type SetTraceSharingInput,
   type UpdateProjectInput,
   type ProjectLegacyKey,
@@ -51,6 +54,7 @@ type ProjectOperationsDependencies = Readonly<{
   /** Writes the stored-object columns, sealed by the live tier. */
   readonly storageSettings: ProjectStorageSettingsRepository;
   readonly auditLog: AuditLogApi;
+  readonly authorization: Pick<AuthzApi, "getDecision">;
   readonly lifecycle: Pick<
     ProjectCreatedNoticeService,
     "legacyKeyRevoked" | "presenceSettingChanged" | "traceSharingDisabled"
@@ -109,6 +113,7 @@ export class ProjectOperationsService {
     if (input.s3Endpoint && input.s3SecretAccessKey === undefined && !project.s3SecretAccessKey) {
       throw new ProjectS3SecretRequiredError();
     }
+    await this.authorizeTraceSharing({ project, enabled: input.traceSharingEnabled, by });
 
     const data: UpdateProjectInput = {
       ...(input.name !== undefined && { name: input.name }),
@@ -167,6 +172,7 @@ export class ProjectOperationsService {
     const project = await this.dependencies.projects.findWithTeam(projectId);
     if (!project) throw new ProjectNotFoundError();
     if (project.traceSharingEnabled === enabled) return;
+    await this.authorizeTraceSharing({ project, enabled, by });
 
     const organizationId = project.team.organizationId;
     await this.dependencies.projects.update({
@@ -183,6 +189,34 @@ export class ProjectOperationsService {
         revokeExistingLinks,
       });
     }
+  }
+
+  /** Sharing from a personal project is its owner's (ADR-272): turning it on asks as links do. */
+  private async authorizeTraceSharing({
+    project,
+    enabled,
+    by,
+  }: {
+    project: ProjectWithTeam;
+    enabled: boolean | undefined;
+    by: ProjectCaller;
+  }): Promise<void> {
+    if (!enabled || project.traceSharingEnabled) return;
+    if (!project.isPersonal && !project.team.isPersonal) return;
+
+    const permission = "traces:share";
+    const { permitted, denialReason } = await this.dependencies.authorization.getDecision({
+      userId: by.id,
+      permission,
+      scope: { tier: "project", id: project.id },
+    });
+    if (permitted) return;
+
+    throw new PermissionDeniedError({
+      permission,
+      scope: { type: "project", id: project.id },
+      denialReason: denialReason ?? "no-grant",
+    });
   }
 
   async archive(input: Readonly<{ projectId: string }>): Promise<{ alreadyArchived: boolean }> {

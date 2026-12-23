@@ -181,6 +181,7 @@ const STORES_THE_ASKERS_OWN = [
   "insights.file",
   "insights.keep",
   "insights.markSeen",
+  "insights.postpone",
   "insights.turnOffBoardDailyRun",
   "presence.cursor",
   "presence.leave",
@@ -381,11 +382,15 @@ describe("given every installed route sent as a change that asks only to look", 
     const output = z.object({ text: z.string() });
     const looking = planted("looking")
       .withPermission("traces:view")
+      .withoutAudit("planted for this test")
+      .withoutConfirmation("planted for this test")
       .withOutput(output)
       .handle(({ app }) => app.change())
       .build();
     const changing = planted("changing")
       .withPermission(["traces:view", "project:update"])
+      .withoutAudit("planted for this test")
+      .withoutConfirmation("planted for this test")
       .withOutput(output)
       .handle(({ app }) => app.change())
       .build();

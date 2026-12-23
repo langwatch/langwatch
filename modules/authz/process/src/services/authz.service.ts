@@ -50,7 +50,6 @@ import {
   type Authorized,
   type CollectedGrants,
   type PersonalProjectSwitches,
-  scopeOrganizationId,
   AuthzScopeNotFoundError,
   type AuthzFindPermissionsBeyondCallerInput,
 } from "@langwatch/authz-contract";
@@ -63,8 +62,8 @@ import type { AuthzListingRepository } from "../repositories/authz-listing.repos
 import type { AuthzManagedGrantRepository } from "../repositories/authz-managed-grant.repository.ts";
 import type { AuthzOrganizationPolicyRepository } from "../repositories/authz-organization-policy.repository.ts";
 import type { AuthzReadRepository } from "../repositories/authz-read.repository.ts";
-import { findPermissionsBeyondHeld } from "../rules/grant-escalation.rules.ts";
 import { AuthorizationService } from "./authorization.service.ts";
+import { AuthzCallerHoldingsService } from "./authz-caller-holdings.service.ts";
 import { AuthzCollectorService } from "./authz-collector.service.ts";
 import { AuthzDecisionService } from "./authz-decision.service.ts";
 import { AuthzGrantReaderService } from "./authz-grant-reader.service.ts";
@@ -174,6 +173,8 @@ export class AuthzService {
 
   private readonly decisionCore: AuthzDecisionService;
 
+  private readonly callerHoldings: AuthzCallerHoldingsService;
+
   private readonly gate: AuthzPermissionGateService;
 
   readonly personalProjects: AuthzPersonalProjectsService;
@@ -228,6 +229,10 @@ export class AuthzService {
       snapshots,
       personalProjects: this.personalProjects,
       looks,
+    });
+    this.callerHoldings = AuthzCallerHoldingsService.create({
+      getScope: (ids) => this.getScope(ids),
+      effectivePermissions: (args) => this.effectivePermissions(args),
     });
     this.idDecisions = AuthzIdDecisionsService.create({
       engine: this.engine,
@@ -320,26 +325,9 @@ export class AuthzService {
     return this.decisionCore.effectivePermissionsWithOrganization(args);
   }
 
-  /**
-   * What of these permissions the caller does not hold at the scope (inherited from above
-   * included). A scope outside the organization holds nothing, so all of them come back.
-   */
-  async findPermissionsBeyondCaller({
-    organizationId,
-    caller,
-    scope,
-    permissions,
-  }: AuthzFindPermissionsBeyondCallerInput): Promise<string[]> {
-    if (permissions.length === 0) return [];
-    const ref = await this.getScope({
-      ...(scope.type === "project" ? { projectId: scope.id } : {}),
-      ...(scope.type === "team" ? { teamId: scope.id } : {}),
-      ...(scope.type === "organization" ? { organizationId: scope.id } : {}),
-    });
-    if (scopeOrganizationId(ref) !== organizationId) return [...new Set(permissions)];
-    const held = await this.effectivePermissions({ principal: caller, scope: ref });
-
-    return findPermissionsBeyondHeld({ requested: permissions, held });
+  /** What of these permissions the caller does not hold; see AuthzCallerHoldingsService. */
+  findPermissionsBeyondCaller(args: AuthzFindPermissionsBeyondCallerInput): Promise<string[]> {
+    return this.callerHoldings.findPermissionsBeyondCaller(args);
   }
 
   /**

@@ -22,7 +22,7 @@ import {
 } from "@langwatch/organization-contract";
 import { readableDate } from "@langwatch/time";
 import { Eye } from "lucide-react";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
 
 import { useOverseerAccess } from "../../behavior/use-overseer-access.ts";
 import { useOrganizationHost } from "../../model/organization-host.ts";
@@ -54,7 +54,9 @@ function AdminCard({ organizationId }: { organizationId: string }) {
     >
       <Box ref={body} tabIndex={-1} aria-live="polite">
         {overseer.isFailed ? (
-          <LoadFailed onRetry={overseer.retry} isRetrying={overseer.isRetrying} />
+          <TryAgain onRetry={overseer.retry} isRetrying={overseer.isRetrying}>
+            Couldn&apos;t load whether overseer access is on.
+          </TryAgain>
         ) : (
           <Standing
             access={overseer.access}
@@ -89,10 +91,19 @@ function Standing({
     );
   }
   if (access.status === "requested") {
+    const by = access.requestedBy ? ` by ${access.requestedBy}` : "";
+    const requested = `Requested${by} on ${formatDay(access.requestedAt)}.`;
+    if (!access.isStaffTold) {
+      // The stored request keeps its reason, so sending it again asks for none.
+      return (
+        <TryAgain onRetry={() => onSend("")} isRetrying={isSending}>
+          {requested} We couldn&apos;t reach our team.
+        </TryAgain>
+      );
+    }
     return (
       <Text fontSize="sm" color="fg.muted">
-        Requested{access.requestedBy ? ` by ${access.requestedBy}` : ""} on{" "}
-        {formatDay(access.requestedAt)}. We&apos;ll get back to you.
+        {requested} We&apos;ll get back to you.
       </Text>
     );
   }
@@ -142,11 +153,19 @@ function AskForAccess({
   );
 }
 
-function LoadFailed({ onRetry, isRetrying }: { onRetry: () => void; isRetrying: boolean }) {
+function TryAgain({
+  children,
+  onRetry,
+  isRetrying,
+}: {
+  children: ReactNode;
+  onRetry: () => void;
+  isRetrying: boolean;
+}) {
   return (
     <HStack gap={3} flexWrap="wrap">
       <Text fontSize="sm" color="fg.muted">
-        Couldn&apos;t load whether overseer access is on.
+        {children}
       </Text>
       <Button size="xs" variant="outline" loading={isRetrying} onClick={onRetry}>
         Try again

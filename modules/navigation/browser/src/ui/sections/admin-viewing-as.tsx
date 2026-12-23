@@ -25,5 +25,7 @@ export function AdminViewingAs({ organizationId, projectId, team }: OtherPersons
   }, [isInside, team.id, organizationId, team.name]);
 
   if (!isInside) return null;
-  return <AdminViewingAsBanner workspaceLabel={team.name} />;
+  // With no owner on record, or let in while overseer access is off, a reader may change things.
+  const isOverseer = !!team.ownerUserId && privacy?.areAdminsClosedOut === false;
+  return <AdminViewingAsBanner workspaceLabel={team.name} isOverseer={isOverseer} />;
 }

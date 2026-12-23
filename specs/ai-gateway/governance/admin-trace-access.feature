@@ -71,15 +71,20 @@ Feature: What an organization admin sees of a member's personal project
       Given "Acme" is open
       When Adam opens a page of Olive's personal project
       Then a banner names her workspace and says "This is not your data."
-      And it says each access is logged and links to the audit log
+      And it says he can look but not change anything, and that the owner can see that he looked
       And "Exit" leads back to Governance
-      And it promises nothing about what the owner sees
+
+    @integration
+    Scenario: The banner claims nothing it cannot know
+      Given Adam is in a personal project that has no owner on record, or was let in by a grant while "Acme" is closed, or the server cannot say whether it is closed
+      Then one line names the workspace and offers "Exit"
+      And it does not say that he can change nothing, or that an owner sees his look
 
     @integration
     Scenario: Dismissing the banner makes it one line and never hides it
       Given Adam is in Olive's personal project
       When Adam dismisses the banner
-      Then one line still names her workspace, links to the audit log and offers "Exit"
+      Then one line still names her workspace and offers "Exit"
 
     @integration
     Scenario: The banner stays inside the project, and off the owner's own

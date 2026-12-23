@@ -90,6 +90,7 @@ Feature: Automations of a personal project are its owner's
       And every grant on the project and its team is Olive's or one of her own keys'
       And nobody else has a save of an automation there on record
       Then it goes out as one Olive saved, whether "Acme" is closed or open
+      And access on the whole organisation is not considered
 
     @unit
     Scenario: OH15 With nobody on record, anybody else in the project keeps it held

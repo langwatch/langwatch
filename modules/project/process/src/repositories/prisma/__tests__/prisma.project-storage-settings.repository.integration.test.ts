@@ -58,6 +58,7 @@ describe.skipIf(!DB_URL)("the live project repositories over Postgres", () => {
     }),
     storageSettings: repositories.storageSettings,
     auditLog: createApiFixture<AuditLogApi>({}, "auditLog"),
+    authorization: createApiFixture<AuthzApi>({}, "authorization"),
     lifecycle: {
       legacyKeyRevoked: async () => undefined,
       presenceSettingChanged: async () => undefined,

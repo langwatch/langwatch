@@ -384,6 +384,15 @@ describe("given an automation that keeps nobody as its last saver", () => {
     await expect(ask()).resolves.toBe(false);
   });
 
+  /** @scenario "OH14 With nobody on record, a project only its owner was ever in counts as hers" */
+  it("sends it when somebody else has access on the whole organisation", async () => {
+    const world = ownerHoldWorld();
+    world.state.grants.push(
+      grantTo({ userId: ADAM, role: "ADMIN", scopeType: "ORGANIZATION", scopeId: "acme" }),
+    );
+    await expect((await unsigned(world))()).resolves.toBe(false);
+  });
+
   /** @scenario "OH15 With nobody on record, anybody else in the project keeps it held" */
   it.each([
     { other: "a person", grant: grantTo({ userId: BEN }) },
