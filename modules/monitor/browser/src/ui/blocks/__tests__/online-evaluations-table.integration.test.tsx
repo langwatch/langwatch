@@ -89,6 +89,7 @@ const defaultProps = {
   rows,
   canManage: true,
   canViewAnalytics: true,
+  plan: "unknown" as const,
   onEdit: vi.fn(),
   onReplicate: vi.fn(),
   onToggle: vi.fn(),
@@ -203,6 +204,7 @@ describe("<OnlineEvaluationsTable />", () => {
     renderTable(
       <OnlineEvaluationsTable
         {...defaultProps}
+        plan="free"
         rows={[{ ...rows[2]!, autoPausedReason: reason }]}
       />,
     );
@@ -210,6 +212,29 @@ describe("<OnlineEvaluationsTable />", () => {
     const badge = screen.getByTestId("monitor-auto-paused");
     expect(badge).toHaveTextContent("Paused: free evals used up");
     expect(badge).not.toHaveTextContent("Paused automatically");
+  });
+
+  /** @scenario "A pause stored with the free words reads right for an organization that now pays" */
+  it("gives a paying organization's older pause the limit badge, with no upgrade in its tooltip", async () => {
+    const user = userEvent.setup();
+    const reason =
+      "100% of evaluations failed in the last hour (10 of 10). Most common error: Your free Instant Evals budget is used up. Upgrade your plan under Settings, Plan & billing to keep judging.";
+    renderTable(
+      <OnlineEvaluationsTable
+        {...defaultProps}
+        plan="paid"
+        rows={[{ ...rows[2]!, autoPausedReason: reason }]}
+      />,
+    );
+
+    const badge = screen.getByTestId("monitor-auto-paused");
+    expect(badge).toHaveTextContent("Paused: Instant Evals limit reached");
+    await user.hover(badge);
+    const tooltip = await screen.findByText(/^Paused: Instant Evals limit reached: /, undefined, {
+      timeout: 2_000,
+    });
+    expect(tooltip).toHaveTextContent(/Pick another model .* or contact LangWatch/);
+    expect(tooltip).not.toHaveTextContent(/upgrade|free/i);
   });
 
   it("shows an explicit state when performance analytics cannot load", () => {
