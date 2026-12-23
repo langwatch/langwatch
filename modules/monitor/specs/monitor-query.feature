@@ -138,6 +138,18 @@ Feature: An online evaluation is defined by a LangWatchQL query
     Then the save is refused with validation_error and the issue code UNKNOWN_COLUMN
 
   @unit
+  Scenario: A query reading content the project hides says who can change that
+    Given the project's data privacy rules restrict captured input and output
+    When a monitor is saved with a query that reads them
+    Then the query field says the data privacy rules hide them from online evaluations
+    And it says a project admin can change the rule in Settings > Data privacy
+
+  @unit
+  Scenario: A page without the query on screen still says why a save was refused
+    When a monitor is refused for its query
+    Then the notice shows the first reason, not only "Some of the values aren't valid."
+
+  @unit
   Scenario: An empty or overlong query is refused in plain words
     When a monitor is saved with an empty query, or one longer than 20,000 characters
     Then the query field says "Write a query." or "A query can be at most 20,000 characters. Shorten it and save again."

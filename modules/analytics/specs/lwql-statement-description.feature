@@ -28,6 +28,12 @@ Feature: Describe a stored LangWatchQL statement
     Then it is not valid and the issue code is "PARSE_FAILED"
 
   @unit
+  Scenario: A refusal for hidden content names what the project lacks
+    Given a project whose data privacy rules restrict captured input
+    When a statement reading captured input is described
+    Then the refusal names input as what is missing
+
+  @unit
   Scenario: A column the view does not have is refused by name
     Given the statement "SELECT TraceId FROM traces WHERE NoSuchColumn = 'x'"
     When it is described
