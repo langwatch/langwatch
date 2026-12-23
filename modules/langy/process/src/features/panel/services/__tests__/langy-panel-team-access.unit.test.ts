@@ -148,6 +148,7 @@ function panel({
     rateLimits: { check: async () => ({ allowed: true }) },
     presence: createApiFixture<PresenceApi>(),
     uiActions: createApiFixture<LangyPanelConversationMembers["uiActions"]>(),
+    users: createApiFixture<Pick<UserApi, "getProfiles">>(),
     ...members,
   });
 }

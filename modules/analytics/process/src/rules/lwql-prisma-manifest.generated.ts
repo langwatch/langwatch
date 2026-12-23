@@ -1496,6 +1496,7 @@ export interface LwqlPrismaRows {
     readonly MessageId: "String";
     readonly Role: "String";
     readonly Parts: "Json";
+    readonly UserId: "String?";
     readonly SourceEventId: "String";
     readonly OccurredAt: "Float";
     readonly AcceptedAt: "Float";

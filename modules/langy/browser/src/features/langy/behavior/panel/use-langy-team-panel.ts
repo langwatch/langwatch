@@ -1,9 +1,10 @@
 import {
+  LANGY_CONVERSATION_VISIBILITY,
   type LangyConversationListItemDto,
   type LangyConversationVisibility,
   type LangyTeamMemberDto,
 } from "@langwatch/langy-contract";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 
 import { selectDraftVisibility, useLangyStore } from "../../../../behavior/langy.store.ts";
 import { useOptionalLangyHost } from "../../../../model/langy-host.ts";
@@ -11,6 +12,7 @@ import {
   selectHasQueuedForNewChat,
   useLangyMessageQueue,
 } from "../../../composer/behavior/langy-message-queue.store.ts";
+import type { LangyTranscriptAuthors } from "../../model/logic/langy-message-author.ts";
 import {
   langyTeamMarkerOf,
   type LangyTeamMarkerKind,
@@ -40,6 +42,8 @@ export interface LangyTeamPanel {
   members: LangyTeamMemberDto[];
   /** Who is reading, so the members list can say "(you)". */
   currentUserId: string | null;
+  /** The open chat is a team chat, so each person's message names its author; else null. */
+  transcriptAuthors: LangyTranscriptAuthors | null;
 }
 
 /** What the panel holds while the open chat's closure is undecided. */
@@ -94,7 +98,8 @@ export function useLangyTeamPanel({
   const access = useLangyTeamAccess();
   const { canTeam, members, isSettled, isAnswered, isLoading, isReleased, isReleaseLoading } =
     access;
-  const currentUserId = useOptionalLangyHost()?.currentUser()?.id ?? null;
+  const currentUser = useOptionalLangyHost()?.currentUser();
+  const currentUserId = currentUser?.id ?? null;
   const isOpen = useLangyStore((s) => s.isOpen);
   const awaitingOpeningChoice = useLangyStore((s) => s.awaitingOpeningChoice);
   const resolveOpening = useLangyStore((s) => s.resolveOpening);
@@ -129,6 +134,12 @@ export function useLangyTeamPanel({
     startedVisibility,
     draftVisibility,
   });
+  const transcriptAuthors = useTranscriptAuthors({
+    isTeam: visibility === LANGY_CONVERSATION_VISIBILITY.TEAM && !isClosed,
+    currentUserId,
+    name: currentUser?.name ?? null,
+    image: currentUser?.image ?? null,
+  });
   return {
     canTeam,
     isSettled,
@@ -140,5 +151,24 @@ export function useLangyTeamPanel({
     marker: langyTeamMarkerOf({ isClosed, isSettled, visibility }),
     members,
     currentUserId,
+    transcriptAuthors,
   };
+}
+
+/** One value per reader, so the memoised messages redraw only when the reader changes. */
+function useTranscriptAuthors({
+  isTeam,
+  currentUserId,
+  name,
+  image,
+}: {
+  isTeam: boolean;
+  currentUserId: string | null;
+  name: string | null;
+  image: string | null;
+}): LangyTranscriptAuthors | null {
+  return useMemo(() => {
+    if (!isTeam) return null;
+    return { self: currentUserId ? { userId: currentUserId, name, image } : null };
+  }, [isTeam, currentUserId, name, image]);
 }

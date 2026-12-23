@@ -3968,17 +3968,19 @@ model LangyPullRequest {
 
 /// Rebuildable operational message fact. One source event produces one row.
 model LangyMessageProjection {
-  id             String @id @default(nanoid())
+  id             String  @id @default(nanoid())
   projectId      String
-  ConversationId String @map("conversationId")
-  MessageId      String @map("messageId")
-  Role           String @map("role")
-  Parts          Json   @map("parts")
-  SourceEventId  String @map("sourceEventId")
-  OccurredAt     Float  @map("occurredAt")
-  AcceptedAt     Float  @map("acceptedAt")
-  CreatedAt      Float  @map("createdAt")
-  UpdatedAt      Float  @map("updatedAt")
+  ConversationId String  @map("conversationId")
+  MessageId      String  @map("messageId")
+  Role           String  @map("role")
+  Parts          Json    @map("parts")
+  /// Who sent the message; null for an answer, an import, or a row from before it was kept.
+  UserId         String? @map("userId")
+  SourceEventId  String  @map("sourceEventId")
+  OccurredAt     Float   @map("occurredAt")
+  AcceptedAt     Float   @map("acceptedAt")
+  CreatedAt      Float   @map("createdAt")
+  UpdatedAt      Float   @map("updatedAt")
 
   @@unique([projectId, ConversationId, MessageId])
   @@unique([projectId, SourceEventId])

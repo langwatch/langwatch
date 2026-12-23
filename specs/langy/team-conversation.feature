@@ -317,14 +317,30 @@ Feature: Team and private Langy conversations
 
   Rule: Several people talk with Langy in one team conversation
 
-    # Unimplemented until each message carries its author (langwatch/tasks#1420).
-    @integration @unimplemented
+    # Each message carries its sender; a private conversation names nobody (langwatch/tasks#1420).
+    @integration
     Scenario: Every message shows who wrote it
       Given a team member asked Langy a question in a team conversation
       When the other team member opens the conversation
       Then they see the question with its author and Langy's answer
 
-    # Unimplemented until each message carries its author (langwatch/tasks#1420).
+    @integration
+    Scenario: A message whose sender has no name or no account
+      Given a team conversation holds a message whose sender no longer has an account
+      When a team member opens the conversation
+      Then the message shows "Unknown author" with a plain placeholder avatar
+      And a message from a former member who still has an account shows their name
+      And a message from a member whose account has no name shows "Team member", as the Team marker does
+
+    # Only a team conversation's starter could post before messages kept their sender (ADR-232 d9).
+    @integration
+    Scenario: An old message without its sender shows the conversation's starter
+      Given a team conversation holds a message stored before messages kept their sender
+      When a team member opens the conversation
+      Then the message shows the member who started the conversation as its author
+      And it shows "Unknown author" when that member's account was deleted
+
+    # Posting and authors have landed; no test binds two tabs watching one answer yet (langwatch/tasks#1420).
     @integration @unimplemented
     Scenario: A reply from a second member is answered for everyone
       Given two team members have the same team conversation open
@@ -534,6 +550,14 @@ Feature: Team and private Langy conversations
       When asking membership does not answer within a few seconds while they stop the answer
       Then the earlier answer stays on their screen
       And their tab picks up the running answer as any tab that was not showing it does
+
+    @integration
+    Scenario: A turn that finishes while Stop waits on the membership check shows its whole answer
+      Given Langy is answering in a team conversation and the answer is streaming on my tab
+      When I press Stop, asking membership does not answer within a few seconds, and the answer finishes meanwhile
+      Then my tab shows the whole finished answer, not the part it had before Stop
+      And it does not wait on the finished answer's stream
+      And I can send my next message
 
     @unit
     Scenario: An authz outage still lists a person's private conversations

@@ -87,7 +87,7 @@ let events: { name: string; data: Record<string, unknown> }[] = [];
 /** Every live stream entry the cards wrote. */
 let liveEntries: { kind: string; payload: Record<string, unknown> }[] = [];
 /** Every line written straight into the transcript, starting no turn. */
-let recordedMessages: { role: string; text: string }[] = [];
+let recordedMessages: { text: string }[] = [];
 
 /** Whether the conversation's model may skip the permission cards. */
 let skipAllowed = false;
@@ -226,9 +226,8 @@ function testPorts({
       async findByIdVisible() {
         return conversationRow;
       },
-      async recordUserMessage({ parts, role }) {
+      async recordSystemNotice({ parts }) {
         recordedMessages.push({
-          role: role ?? "user",
           text: parts
             .map((part) => (part.type === "text" && typeof part.text === "string" ? part.text : ""))
             .join(""),
@@ -1194,8 +1193,7 @@ describe("given a folder the developer stops sharing", () => {
     );
     expect(recordedMessages.at(-1)?.text).not.toContain("/Users/");
     // The connect starts a turn; the disconnect is news, not a question, so it
-    // is recorded as a notice and starts nothing.
-    expect(recordedMessages.at(-1)?.role).toBe("system");
+    // is recorded as a system notice and starts nothing.
     expect(startedTurns).toHaveLength(1);
   });
 });

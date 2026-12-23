@@ -10,7 +10,6 @@ import {
   type LangyConversationListPageDto,
   type LangyConversationMessagesDto,
   type LangyPanelCall,
-  type LangyPanelCaller,
   type langyConversationUpdateFrameSchema,
   type langyContinueConversationInputSchema,
   type langyPanelConversationInputSchema,
@@ -29,6 +28,7 @@ import {
 } from "@langwatch/langy-contract";
 import { createLogger } from "@langwatch/observability";
 import type { PresenceApi } from "@langwatch/presence-contract";
+import type { UserApi } from "@langwatch/user-contract";
 import type { z } from "zod";
 
 import type { LangyRateLimitRepository } from "../../../repositories/langy-rate-limit.repository.ts";
@@ -47,6 +47,8 @@ import type { LangyTurnsBoundsService } from "../../turn/services/langy-turns-bo
 import type { LangyUiActionPageService } from "../../ui-action/services/langy-ui-action-page.service.ts";
 import { LangyPanelAccessService } from "./langy-panel-access.service.ts";
 import { LangyPanelConfirmationClickService } from "./langy-panel-confirmation-click.service.ts";
+import { LangyPanelFeedbackService } from "./langy-panel-feedback.service.ts";
+import { LangyPanelMessageAuthorsService } from "./langy-panel-message-authors.service.ts";
 
 const logger = createLogger("langwatch:langy:panel");
 
@@ -86,6 +88,8 @@ export type LangyPanelConversationMembers = Readonly<{
   teamGate?: Pick<LangyTeamReadGateService, "ask">;
   /** Who is on the project's team, asked live (ADR-232); absent, nobody can start a team chat. */
   teamAccess?: Pick<LangyTeamAccessService, "resolvePanelAccess">;
+  /** Names a team conversation's authors, once per read. */
+  users: Pick<UserApi, "getProfiles">;
 }>;
 
 /**
@@ -98,9 +102,13 @@ export class LangyPanelConversationService {
   }
 
   private readonly confirmationClicks: LangyPanelConfirmationClickService;
+  private readonly messageAuthors: LangyPanelMessageAuthorsService;
+  private readonly feedback: LangyPanelFeedbackService;
 
   private constructor(private readonly members: LangyPanelConversationMembers) {
     this.confirmationClicks = LangyPanelConfirmationClickService.create(members);
+    this.messageAuthors = LangyPanelMessageAuthorsService.create(members);
+    this.feedback = LangyPanelFeedbackService.create(members);
   }
 
   async listConversations(
@@ -191,11 +199,13 @@ export class LangyPanelConversationService {
     };
     const conversation = await this.members.langy.getById({ ...scope, id: input.conversationId });
     const rows = await this.members.langy.getAllByConversation(scope);
+    const authorOf = await this.messageAuthors.authorsOf({ conversation, rows });
     const messages = rows.map((row) => ({
       id: row.id,
       role: langyMessageRoleSchema.catch("assistant").parse(row.role),
       parts: row.parts.filter(isPart),
       createdAtMs: row.createdAt.epochMilliseconds,
+      author: authorOf(row),
     }));
     const isTurnInFlight =
       conversation.status === LANGY_CONVERSATION_STATUS.ACTIVE ||
@@ -348,54 +358,14 @@ export class LangyPanelConversationService {
     };
   }
 
-  /** Ids the caller cannot see are dropped, never attached, so feedback cannot be forged. */
-  async recordFeedback(
-    input: LangyPanelCall<typeof langyRecordFeedbackInputSchema>,
-  ): Promise<void> {
-    await this.members.access.assertPanelAccess(input);
-    let conversationId = input.conversationId;
-    if (conversationId && !(await this.isVisible({ ...input, conversationId }))) {
-      logger.warn(
-        { projectId: input.projectId, conversationId, userId: input.caller.userId },
-        "dropping langy feedback ids for a conversation the caller cannot see",
-      );
-      conversationId = undefined;
-    }
-    logger.debug(
-      {
-        event: "langy_feedback",
-        projectId: input.projectId,
-        userId: input.caller.userId,
-        conversationId,
-        rating: input.rating,
-        sentiment: input.sentiment,
-        shareConversationConsent: input.shareConversationConsent ?? false,
-        hasTrace: Boolean(conversationId && input.traceId),
-      },
-      "no product-analytics sink is composed: langy feedback is not recorded",
-    );
+  recordFeedback(input: LangyPanelCall<typeof langyRecordFeedbackInputSchema>): Promise<void> {
+    return this.feedback.recordFeedback(input);
   }
 
-  /** Showing the card counts as asking; a conversation the caller cannot see is a no-op. */
-  async markFeedbackPromptShown(
+  markFeedbackPromptShown(
     input: LangyPanelCall<typeof langyFeedbackPromptShownInputSchema>,
   ): Promise<void> {
-    await this.members.access.assertPanelAccess(input);
-    if (!(await this.isVisible(input))) {
-      logger.warn(
-        {
-          projectId: input.projectId,
-          conversationId: input.conversationId,
-          userId: input.caller.userId,
-        },
-        "dropping langy feedback-shown mark for a conversation the caller cannot see",
-      );
-      return;
-    }
-    await this.members.langy.markFeedbackShown({
-      userId: input.caller.userId,
-      conversationId: input.conversationId,
-    });
+    return this.feedback.markFeedbackPromptShown(input);
   }
 
   /** The tenant's freshness signals, narrowed to conversations this person may see. */
@@ -457,18 +427,5 @@ export class LangyPanelConversationService {
       turnContext: { pageContext: input.pageContext, skills: input.skills },
       ...(visibility ? { visibility } : {}),
     });
-  }
-
-  private async isVisible(input: {
-    caller: LangyPanelCaller;
-    projectId: string;
-    conversationId: string;
-  }): Promise<boolean> {
-    const conversation = await this.members.langy.findByIdVisible({
-      id: input.conversationId,
-      projectId: input.projectId,
-      userId: input.caller.userId,
-    });
-    return conversation !== null;
   }
 }

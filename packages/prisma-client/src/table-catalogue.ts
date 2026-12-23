@@ -1939,6 +1939,7 @@ export const prismaModelFieldCatalogue = {
     "MessageId",
     "Role",
     "Parts",
+    "UserId",
     "SourceEventId",
     "OccurredAt",
     "AcceptedAt",

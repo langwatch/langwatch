@@ -132,6 +132,7 @@ describe("a live permission card when Stop is answered", () => {
             dispatchedTurnIdRef: { current: null },
             resumedTurnIdRef: { current: null },
             resumeStream: async () => {},
+            applyHistory: () => undefined,
           }),
         );
         expect(isAnswerable()).toBe(true);
@@ -157,6 +158,7 @@ describe("a live permission card when Stop is answered", () => {
             dispatchedTurnIdRef: { current: null },
             resumedTurnIdRef: { current: null },
             resumeStream: async () => {},
+            applyHistory: () => undefined,
           }),
         );
         expect(isAnswerable()).toBe(true);

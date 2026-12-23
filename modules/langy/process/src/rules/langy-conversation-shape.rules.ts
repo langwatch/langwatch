@@ -73,6 +73,8 @@ export type ConversationDetail = ConversationListItem & {
    * seeds its local fold from before folding the durable tail.
    */
   eventCursor: LangyEventCursor | null;
+  /** Who started it (the fold's first writer); server only, the detail DTO never carries it. */
+  ownerUserId: string;
 };
 
 export interface ConversationListPage {
@@ -237,11 +239,13 @@ export function toDetail({
       lastError: null,
       lastModel: null,
       eventCursor: null,
+      ownerUserId: row.userId,
     };
   }
 
   return {
     ...item,
+    ownerUserId: row.userId,
     status: row.status,
     currentTurnId: row.currentTurnId,
     lastError: row.lastError,

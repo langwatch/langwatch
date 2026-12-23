@@ -34,6 +34,7 @@ const sharedByAnother: LangyConversationDetail = {
   origin: "interactive",
   visibility: "private",
   access: "open",
+  ownerUserId: "owner",
 };
 
 const connected: ConnectedWorkspace = {
@@ -48,7 +49,12 @@ const connected: ConnectedWorkspace = {
   workspace: { root: "/home/owner/repo", name: "repo", os: "darwin" },
 };
 
-const owned: LangyConversationDetail = { ...sharedByAnother, isOwn: true, isShared: false };
+const owned: LangyConversationDetail = {
+  ...sharedByAnother,
+  isOwn: true,
+  isShared: false,
+  ownerUserId: caller.userId,
+};
 
 /** A question card Langy raised in `conv_1`, on the turn `turn_1`. */
 const card: StoredUserWait = {

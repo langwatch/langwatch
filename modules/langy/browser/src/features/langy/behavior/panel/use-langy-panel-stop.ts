@@ -1,7 +1,11 @@
 import { showErrorToast } from "@langwatch/browser-host/errors";
 import { toaster } from "@langwatch/design-system/toaster";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
-import { isSendUnanswered, LANGY_TEAM_CHECK_TIMED_OUT_CODE } from "@langwatch/langy-contract";
+import {
+  isSendUnanswered,
+  LANGY_TEAM_CHECK_TIMED_OUT_CODE,
+  type LangyMessageDto,
+} from "@langwatch/langy-contract";
 import { type RefObject, useCallback, useEffect } from "react";
 
 import { api } from "../../../../behavior/langy-api.ts";
@@ -11,6 +15,7 @@ import { resolveLangyStopTarget } from "../../../../model/langy-stop-target.ts";
 import { useLangyDevLog } from "../stores/langy-dev-log.ts";
 
 type StopTarget = { projectId: string; conversationId: string; turnId: string };
+type LangyUtils = ReturnType<typeof api.useUtils>;
 
 function isTeamCheckTimeout({ error }: { error: unknown }): boolean {
   return readHandledError(error)?.code === LANGY_TEAM_CHECK_TIMED_OUT_CODE;
@@ -21,27 +26,66 @@ function toastIfTeamCheckTimedOut({ error }: { error: unknown }): void {
   if (isTeamCheckTimeout({ error })) showErrorToast({ error });
 }
 
-/** The stop did not land, so the turn is active again; a timed-out check left it running. */
+function isStillOnTurn({ target }: { target: StopTarget }): boolean {
+  const store = useLangyStore.getState();
+  return (
+    store.activeConversationId === target.conversationId && store.activeTurnId === target.turnId
+  );
+}
+
+/**
+ * The local abort cut this tab's stream. A fresh read of the record says whether the turn runs
+ * on (reattach) or ended while the stop was being checked (show its stored answer and settle).
+ * An unreadable record reattaches, as before the read existed.
+ */
+async function reattachOrShowFinished({
+  target,
+  utils,
+  resumeStream,
+  applyHistory,
+}: {
+  target: StopTarget;
+  utils: LangyUtils;
+  resumeStream: () => Promise<void>;
+  applyHistory: (history: LangyMessageDto[]) => void;
+}): Promise<void> {
+  const record = await utils.langy.messages
+    .fetch({ projectId: target.projectId, conversationId: target.conversationId }, { staleTime: 0 })
+    .catch(() => null);
+  if (!isStillOnTurn({ target })) return;
+  const runningTurnId = record?.isTurnInFlight ? (record.inFlightTurnId ?? target.turnId) : null;
+  if (!record || runningTurnId === target.turnId) {
+    void resumeStream();
+    return;
+  }
+  applyHistory(record.messages);
+  const store = useLangyStore.getState();
+  store.resetTurnSignals();
+  store.settleTurn(target.turnId);
+}
+
+/** The stop did not land, so the turn is active again, whatever the refusal was. */
 function abandonRefusedStop({
   error,
   target,
   streamedHere,
+  utils,
   resumeStream,
+  applyHistory,
 }: {
   error: unknown;
   target: StopTarget;
   streamedHere: boolean;
+  utils: LangyUtils;
   resumeStream: () => Promise<void>;
+  applyHistory: (history: LangyMessageDto[]) => void;
 }): void {
   toastIfTeamCheckTimedOut({ error });
-  const store = useLangyStore.getState();
-  store.abandonStop();
-  // The local abort cut this tab's stream, but the turn runs on: reattach to it.
-  const stillOnTurn =
-    store.activeConversationId === target.conversationId && store.activeTurnId === target.turnId;
+  useLangyStore.getState().abandonStop();
   // Only a stream this tab had attached was cut; an adopted turn not yet attached is the
   // adopted-turn resume's to start, once its user message is on screen.
-  if (isTeamCheckTimeout({ error }) && stillOnTurn && streamedHere) void resumeStream();
+  if (!streamedHere || !isStillOnTurn({ target })) return;
+  void reattachOrShowFinished({ target, utils, resumeStream, applyHistory });
 }
 
 /** Nothing was sent and nothing is running: a stale click. */
@@ -66,6 +110,7 @@ export function useLangyPanelStop({
   dispatchedTurnIdRef,
   resumedTurnIdRef,
   resumeStream,
+  applyHistory,
 }: {
   projectId: string | undefined;
   foldInFlightTurnId: string | null | undefined;
@@ -77,6 +122,8 @@ export function useLangyPanelStop({
   resumedTurnIdRef: RefObject<string | null>;
   /** Reattaches this browser to the turn's live stream. */
   resumeStream: () => Promise<void>;
+  /** Puts a history read from the record into the chat engine. */
+  applyHistory: (history: LangyMessageDto[]) => void;
 }) {
   const stopTurn = api.langy.stopTurn.useMutation();
   const utils = api.useUtils();
@@ -141,10 +188,11 @@ export function useLangyPanelStop({
               conversationId: target.conversationId,
             });
           },
-          (error: unknown) => abandonRefusedStop({ error, target, streamedHere, resumeStream }),
+          (error: unknown) =>
+            abandonRefusedStop({ error, target, streamedHere, utils, resumeStream, applyHistory }),
         );
     },
-    [stop, dispatchedTurnIdRef, resumedTurnIdRef, resumeStream, stopTurn, utils],
+    [stop, dispatchedTurnIdRef, resumedTurnIdRef, resumeStream, applyHistory, stopTurn, utils],
   );
 
   const handleStop = useCallback(() => {

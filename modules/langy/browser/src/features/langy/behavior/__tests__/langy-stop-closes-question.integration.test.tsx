@@ -177,6 +177,7 @@ describe("a live question card when Stop is answered", () => {
           dispatchedTurnIdRef: { current: null },
           resumedTurnIdRef: { current: null },
           resumeStream: async () => {},
+          applyHistory: () => undefined,
         }),
       );
       expect(isLocked("m-1")).toBe(false);
@@ -204,6 +205,7 @@ describe("a live question card when Stop is answered", () => {
           dispatchedTurnIdRef: { current: null },
           resumedTurnIdRef: { current: null },
           resumeStream: async () => {},
+          applyHistory: () => undefined,
         }),
       );
 
@@ -241,6 +243,7 @@ describe("a live question card when Stop is answered", () => {
           dispatchedTurnIdRef: { current: null },
           resumedTurnIdRef: { current: null },
           resumeStream: async () => {},
+          applyHistory: () => undefined,
         }),
       );
 
