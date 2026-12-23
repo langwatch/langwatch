@@ -16,6 +16,7 @@ import {
   type Monitor,
 } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { fromDate } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
 import { MemoryMonitorRepository } from "../../repositories/memory/memory.monitor.repository.ts";
@@ -318,6 +319,61 @@ describe("an evaluation written with a query the old path cannot judge", () => {
     const after = await repository.findById({ id: "monitor-moved", projectId: PROJECT });
     expect(after).toMatchObject({ name: "Renamed", preconditions: race.preconditions });
     expect(after?.query).toBe(movedMonitor(race.stored).query);
+  });
+});
+
+describe("a patch written after the move changed the check type", () => {
+  const raced = () => {
+    const repository = MemoryMonitorRepository.create({
+      seed: [{ ...movedMonitor(), evaluator: null }],
+    });
+    // The move writes between the patch's first read and its write.
+    const racing = new Proxy(repository, {
+      get(target, property) {
+        const value: unknown = Reflect.get(target, property);
+        if (typeof value !== "function") return value;
+        if (property !== "update") return value.bind(target);
+        return async (input: Parameters<MemoryMonitorRepository["update"]>[0]) => {
+          const before = movedMonitor();
+          await target.recordMove({
+            id: before.id,
+            projectId: PROJECT,
+            revision: fromDate(before.updatedAt),
+            readCheckType: before.checkType,
+            checkType: "langevals/llm_category",
+          });
+          return target.update(input);
+        };
+      },
+    });
+    const app = createMonitorTestApp({
+      repositories: createMonitorTestRepositories(racing),
+      analytics: createApiFixture<AnalyticsApi>(realStatementDescriber()),
+    });
+    const stored = () => repository.findById({ id: "monitor-moved", projectId: PROJECT });
+    return { app, stored };
+  };
+
+  /** @scenario "A patch that does not name the check type keeps the one the move wrote" */
+  it("keeps the moved check type on a rename", async () => {
+    const { app, stored } = raced();
+
+    await app.patch({ id: "monitor-moved", projectId: PROJECT, changes: { name: "Renamed" } });
+
+    expect(await stored()).toMatchObject({ name: "Renamed", checkType: "langevals/llm_category" });
+  });
+
+  /** @scenario "A patch that does not name the check type keeps the one the move wrote" */
+  it("writes the check type a patch names", async () => {
+    const { app, stored } = raced();
+
+    await app.patch({
+      id: "monitor-moved",
+      projectId: PROJECT,
+      changes: { checkType: "langevals/llm_score" },
+    });
+
+    expect(await stored()).toMatchObject({ checkType: "langevals/llm_score" });
   });
 });
 

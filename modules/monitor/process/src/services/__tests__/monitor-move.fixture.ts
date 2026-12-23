@@ -165,6 +165,19 @@ export function readsStale(memory: MemoryMonitorRepository): MonitorRepository {
   });
 }
 
+/** The memory rows, one with an end rule stored in a later release's shape. */
+export function withUnreadableEndRule(input: {
+  memory: MemoryMonitorRepository;
+  monitorId: string;
+}): MonitorRepository {
+  return new Proxy(input.memory, {
+    get(target, property) {
+      if (property !== "findUnreadableQuerySettings") return bound(target, property);
+      return async ({ id }: { id: string }) => (id === input.monitorId ? ["endRule"] : []);
+    },
+  });
+}
+
 function bound(target: object, property: string | symbol): unknown {
   const value: unknown = Reflect.get(target, property);
   return typeof value === "function" ? value.bind(target) : value;

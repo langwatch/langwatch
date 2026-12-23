@@ -366,6 +366,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       cappedUntil?: null;
       systemCreated?: false;
       preconditionsAfterQuery?: true;
+      keepsCheckType?: true;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {
@@ -373,7 +374,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
 
     Object.assign(row, {
       name: input.name,
-      checkType: input.checkType,
+      ...(input.keepsCheckType ? {} : { checkType: input.checkType }),
       preconditions: input.preconditions,
       parameters: input.parameters,
       mappings: input.mappings,

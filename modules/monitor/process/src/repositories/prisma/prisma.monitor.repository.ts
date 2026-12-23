@@ -491,6 +491,7 @@ export class PrismaMonitorRepository
       cappedUntil?: null;
       systemCreated?: false;
       preconditionsAfterQuery?: true;
+      keepsCheckType?: true;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {
@@ -501,7 +502,7 @@ export class PrismaMonitorRepository
         where: { id: input.id, projectId: input.projectId, ...asRead },
         data: {
           name: input.name,
-          checkType: input.checkType,
+          ...(input.keepsCheckType ? {} : { checkType: input.checkType }),
           preconditions: input.preconditions as Prisma.InputJsonValue,
           parameters: input.parameters as Prisma.InputJsonValue,
           mappings: jsonOrNull(input.mappings),

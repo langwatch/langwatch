@@ -599,6 +599,20 @@ function contractCases(backend: Backend): void {
       ).rejects.toMatchObject({ code: "monitor_not_found" });
       await expect(update({ query: null, revision })).resolves.toMatchObject({ name: "Saved" });
     });
+
+    /** @scenario "A patch that does not name the check type keeps the one the move wrote" */
+    it("keeps the stored check type on an update that does not name one", async () => {
+      const input = creation();
+      const created = await backend.repository().create(input);
+      const stale = { ...input, name: "Saved", checkType: "langevals/stale" };
+
+      await expect(
+        backend.repository().update({ ...stale, keepsCheckType: true }),
+      ).resolves.toMatchObject({ name: "Saved", checkType: created.checkType });
+      await expect(backend.repository().update(stale)).resolves.toMatchObject({
+        checkType: "langevals/stale",
+      });
+    });
   });
 
   describe("when an experiment is published as a monitor twice", () => {

@@ -103,6 +103,8 @@ export interface MonitorRepository {
       systemCreated?: false;
       /** True when the write names the preconditions; absent keeps the stored mark. */
       preconditionsAfterQuery?: true;
+      /** True when a write does not name the check type; the stored one stays, whatever it is. */
+      keepsCheckType?: true;
       /** The row as the caller read it; one a write changed since refuses. */
       read?: MonitorRead;
     },

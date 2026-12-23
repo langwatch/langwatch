@@ -23,7 +23,7 @@ import type { MonitorQueryService } from "./monitor-query.service.ts";
 import { ONLINE_EVALUATIONS_EDITOR_FLAG } from "./monitor-query.service.ts";
 
 type MonitorMoveDeps = Readonly<{
-  repository: Pick<MonitorRepository, "findAll" | "recordMove">;
+  repository: Pick<MonitorRepository, "findAll" | "findUnreadableQuerySettings" | "recordMove">;
   evaluators: Pick<EvaluatorApi, "moveToEngines" | "findById" | "atLabelOrLatest">;
   queries: Pick<MonitorQueryService, "movedQueryColumns">;
   projects: Pick<ProjectApi, "listIdsByOrganization">;
@@ -247,6 +247,13 @@ export class MonitorMoveService {
     if (decision.outcome !== "mapped") {
       const { outcome, reason, statement } = decision;
       return { outcome, report: { outcome, reason, statement, notes } };
+    }
+    // A stored end rule or schedule this release cannot read is read as unset; it stays stored.
+    const { id, projectId } = monitor;
+    const unreadable = await this.deps.repository.findUnreadableQuerySettings({ id, projectId });
+    if (unreadable.length > 0) {
+      const reason = "query_settings_present" as const;
+      return { outcome: "left", report: { outcome: "left", reason, statement: null, notes } };
     }
     const columns = await this.deps.queries.movedQueryColumns({
       projectId: monitor.projectId,

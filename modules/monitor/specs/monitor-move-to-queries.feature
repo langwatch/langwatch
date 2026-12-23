@@ -69,6 +69,7 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     When the move runs for the organization
     Then neither gets a query
     And the report leaves them with "query_settings_present" and "runs_query_engine"
+    And one with a stored end rule or schedule this release cannot read is left with "query_settings_present", the setting kept
 
   @unit
   Scenario: The check type follows a moved evaluator
@@ -140,6 +141,13 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     When the move writes it
     Then the write is refused and the report holds it with "changed_during_move"
     And the step keeps the organization pending so the next pass retries it
+
+  @unit
+  Scenario: A patch that does not name the check type keeps the one the move wrote
+    Given a member's patch that read an evaluation before the move changed its check type
+    When the patch is written after the move
+    Then the evaluation keeps the check type the move wrote
+    And a patch that names a check type writes it
 
   @unit
   Scenario: An edit made while the move waits is carried over
