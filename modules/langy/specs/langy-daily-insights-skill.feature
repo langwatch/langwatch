@@ -103,6 +103,25 @@ Feature: The daily-insights skill
       And asks for a key on every finding that stays the same when the finding is found again
 
     @unit
+    Scenario: The skill leaves a finding's actions and its draft to the run's brief
+      Given the daily-insights skill
+      When it is read
+      Then it says to propose actions or a draft only when the run's brief asks for them
+      And it names the limits of an action's label and prompt and of a draft
+      And its example finding proposes no action
+
+    # The skill ships in Langy's image, which deploys separately from the app that reads the
+    # card, usually first. An app refuses a whole card for one field it does not know, so only
+    # its own brief may ask.
+    @unit
+    Scenario: The skill leaves every newer card field to the run's brief
+      Given the daily-insights skill
+      When the fields its answer section names are read
+      Then each is a field every app that reads the card knows, or is only for when the brief asks for it
+      And the skill names no axis title
+      And it allows no other field unless the brief asks for it by name
+
+    @unit
     Scenario: The skill asks for no link in a finding
       Given the daily-insights skill
       When it is read
@@ -114,3 +133,18 @@ Feature: The daily-insights skill
       When it is read
       Then it asks for exactly one langy-card block of kind insights at the end of the answer
       And for an empty list of findings when nothing is worth reporting
+
+    @unit
+    Scenario: The skill ends with no card when it cannot read the data
+      Given the daily-insights skill
+      When it is read
+      Then it tells Langy to fix a failing langwatch command from its error
+      And when the commands still fail, to end with one line naming the error and no card
+
+    @unit
+    Scenario: The daily-insights skill gives the writing rules for a card
+      Given the daily-insights skill
+      When it is read
+      Then it holds a section on how to write a card for a cold reader
+      And it bans the em dash and holds none itself
+      And it tells Langy to name a widget by its name, never by its id, its query text or a field name

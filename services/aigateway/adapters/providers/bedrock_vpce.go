@@ -278,7 +278,7 @@ func (r *BifrostRouter) buildConverseInput(
 	stampParamsDropped(ctx, dropped)
 
 	policy := converseCacheFor(model, bedrockModelID(model, cred))
-	system, messages, err := mapBedrockMessages(bfReq.Input, policy)
+	system, messages, err := mapBedrockMessages(ctx, bfReq.Input, policy)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -522,7 +522,7 @@ func responseFormatJSONSchema(rf *interface{}) (map[string]interface{}, bool) {
 // hoisted to the system prompt wherever they appear, and a message with no
 // content is dropped, which can leave two same-side messages adjacent; they
 // merge the same way.
-func mapBedrockMessages(in []bfschemas.ChatMessage, policy converseCache) ([]brtypes.SystemContentBlock, []brtypes.Message, error) {
+func mapBedrockMessages(ctx context.Context, in []bfschemas.ChatMessage, policy converseCache) ([]brtypes.SystemContentBlock, []brtypes.Message, error) {
 	var system []brtypes.SystemContentBlock
 	var messages []brtypes.Message
 
@@ -531,7 +531,7 @@ func mapBedrockMessages(in []bfschemas.ChatMessage, policy converseCache) ([]brt
 			system = append(system, systemContentBlocks(m, policy)...)
 			continue
 		}
-		role, content, err := converseTurn(m, policy)
+		role, content, err := converseTurn(ctx, m, policy)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -543,12 +543,13 @@ func mapBedrockMessages(in []bfschemas.ChatMessage, policy converseCache) ([]brt
 
 // converseTurn maps one non-system message to the Converse side it lands on
 // and the content blocks it carries there.
-func converseTurn(m bfschemas.ChatMessage, policy converseCache) (brtypes.ConversationRole, []brtypes.ContentBlock, error) {
+func converseTurn(ctx context.Context, m bfschemas.ChatMessage, policy converseCache) (brtypes.ConversationRole, []brtypes.ContentBlock, error) {
 	switch m.Role {
 	case bfschemas.ChatMessageRoleTool:
 		return brtypes.ConversationRoleUser, toolResultBlocks(m, policy), nil
 	case bfschemas.ChatMessageRoleUser:
-		return brtypes.ConversationRoleUser, textContentBlocks(m, policy), nil
+		content, err := userContentBlocks(ctx, m, policy)
+		return brtypes.ConversationRoleUser, content, err
 	case bfschemas.ChatMessageRoleAssistant:
 		return brtypes.ConversationRoleAssistant, assistantContentBlocks(m, policy), nil
 	default:

@@ -56,6 +56,8 @@ export type FormIssues = Readonly<{
   judge: readonly JudgeIssue[];
   dailyCap?: string | undefined;
   sample?: string | undefined;
+  /** A condition kept from the earlier setup with an empty value or key. */
+  conditions?: string | undefined;
 }>;
 
 export function hasIssues(issues: FormIssues): boolean {
@@ -65,6 +67,7 @@ export function hasIssues(issues: FormIssues): boolean {
     issues.endRule ||
     issues.dailyCap ||
     issues.sample ||
+    issues.conditions ||
     issues.judge.length > 0,
   );
 }

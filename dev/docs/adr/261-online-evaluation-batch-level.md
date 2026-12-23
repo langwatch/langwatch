@@ -28,9 +28,12 @@ level, customer copy says traces or conversations, never "runs".
 ## Decision
 
 1. **The window.** A window is the time from the schedule's previous cron slot to the slot that
-   just passed, in the schedule's time zone. The editor offers every hour, every day (00:00) and
-   every week (Monday 00:00), written as cron. `windowDays`, when a writer still sends it, sets the
-   window's length back from the slot instead. Analytics passes take a `timeWindow`, which binds the
+   just passed, in the schedule's time zone. The editor offers every hour, every day and every
+   week, written as cron. A new batch starts at the hour (and weekday) it was set up, so batches
+   do not all run at midnight; the member can move both. `windowDays`, which the editor offers too,
+   sets the window's length back from the slot instead. A window longer than the time between
+   slots overlaps the next one, so an item is judged in each; the editor says so next to the
+   estimate, which counts each item once. Analytics passes take a `timeWindow`, which binds the
    period parameters exactly as a dashboard binds them; the runtime never rewrites the statement.
 2. **The statement.** At batch level the statement reads `FROM traces` (one item per trace) or
    `FROM conversations` (one item per conversation, keyed by its latest trace), must output
@@ -69,7 +72,7 @@ level, customer copy says traces or conversations, never "runs".
    what it matched and sent so far; it is not retried, and the next window runs on its own slot.
    Each tick also records as failed the windows of the listed evaluations still running after an
    hour, whether or not a new window is due.
-6. **The cap.** Before each page the command asks the daily cap (ADR-241) whether the evaluation
+6. **The cap.** The daily cap named here is now one of the budgets [ADR-275](275-online-evaluation-spend-is-checked-and-charged-on-the-gateway-ledger.md) asks; the rest stands. Before each page the command asks the daily cap (ADR-241) whether the evaluation
    has budget left today. When it has none, the paging stops and the window is recorded as capped,
    with the items sent and matched; the probe that finds the day spent records the capped fact as a
    refused judge call does. A query engine calls no judge, so its windows skip the probe. A sent

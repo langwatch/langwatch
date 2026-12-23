@@ -109,6 +109,14 @@ export const analyticsProcessModule: PublishedProcessModule<
       run: async () => ({ reconciler: "langwatchql" }),
     }),
     defineMigrationStep({
+      id: "analytics:reprovision-lwql-conversations-origin",
+      kind: "data",
+      mode: "blocking",
+      description:
+        "Runs the upgrade so the LangWatchQL reconciler adds Origin to the conversations view and its floored twin.",
+      run: async () => ({ reconciler: "langwatchql" }),
+    }),
+    defineMigrationStep({
       id: "analytics:reprovision-lwql-traces-window-twin",
       kind: "data",
       mode: "blocking",

@@ -127,15 +127,18 @@ export const UNDECIDED_DAILY_RUN_SETTING: InsightDailyRunSetting = {
   runInFlight: null,
 };
 
-/** What the person chose for the row; null until they turned it on once. */
+/**
+ * What the person chose for the row; null until they turned it on once. Notes are named only
+ * when they wrote some: the setting reads as it did before notes otherwise.
+ */
 function settingsOf({
   hour,
   timezone,
   maxInsights,
+  instructions,
 }: InsightDailyScheduleState): InsightDailyRunSetting["settings"] {
-  return hour === null || timezone === null || maxInsights === null
-    ? null
-    : { hour, timezone, maxInsights };
+  if (hour === null || timezone === null || maxInsights === null) return null;
+  return { hour, timezone, maxInsights, ...(instructions === null ? {} : { instructions }) };
 }
 
 /**

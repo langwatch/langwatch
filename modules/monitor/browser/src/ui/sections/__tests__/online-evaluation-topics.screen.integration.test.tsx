@@ -186,7 +186,7 @@ const rows = () => screen.getAllByTestId("results-topic-row");
 describe("given a topic clustering evaluation", () => {
   describe("when the member opens its Results tab", () => {
     /** @scenario "The Results tab of a topic clustering evaluation lists its topics" */
-    it("lists each topic with its share bar and share, Other last", () => {
+    it("lists each topic with its share bar and share, Other last, with no daily chart", () => {
       renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
 
       expect(calls.topicsQuery).toHaveBeenCalledWith({
@@ -203,6 +203,7 @@ describe("given a topic clustering evaluation", () => {
         expect.stringMatching(/^Other.*20%/),
       ]);
       expect(screen.queryByTestId("results-label-share")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("results-chart")).not.toBeInTheDocument();
     });
   });
 
@@ -214,9 +215,8 @@ describe("given a topic clustering evaluation", () => {
       expect(screen.getByText("Topic clustering")).toBeInTheDocument();
       expect(screen.queryByText("Specialised model")).not.toBeInTheDocument();
       const headline = screen.getByTestId("results-headline");
-      expect(headline).toHaveTextContent("Most common topic");
-      expect(headline).toHaveTextContent("Refund requests");
-      expect(headline).toHaveTextContent("40% of 10 conversations");
+      expect(headline).toHaveTextContent(/^Topics2/);
+      expect(headline).toHaveTextContent("largest Refund requests, 40% of 10 conversations");
       expect(screen.getByTestId("results-runs")).toHaveTextContent(/^Judged10/);
     });
   });
@@ -254,7 +254,7 @@ describe("given a topic clustering evaluation", () => {
 
   describe("when the member clicks a topic", () => {
     /** @scenario "Clicking a topic opens the traces filtered to it" */
-    it("opens the traces filtered to this evaluation's label, reaching back one weekly window", async () => {
+    it("opens the traces filtered to this evaluation's label, reaching back one weekly window and its catch-up weeks", async () => {
       const fake = host();
       renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, fake);
 
@@ -263,8 +263,10 @@ describe("given a topic clustering evaluation", () => {
       const [to] = fake.navigations;
       expect(to).toMatch(/^\/[^/]+\/traces#all-traces\?/);
       const params = new URLSearchParams(to?.split("#all-traces?")[1]);
-      expect(params.get("q")).toBe('(evaluator:mon_topics AND evaluatorLabel:"Refund requests")');
-      expect(params.get("from")).toBe(String(DAY_ONE - 7 * DAY - HOUR));
+      expect(params.get("q")).toBe(
+        `(evaluator:mon_topics AND evaluatorLabel:"Refund requests" AND evaluatorRunAt:>=${DAY_ONE} AND evaluatorRunAt:<${DAY_ONE + 7 * DAY})`,
+      );
+      expect(params.get("from")).toBe(String(DAY_ONE - 8 * 7 * DAY - HOUR));
       expect(params.get("to")).toBe(String(DAY_ONE + 7 * DAY));
     });
   });

@@ -1184,7 +1184,8 @@ export const prismaModelFieldCatalogue = {
     "cappedUntil",
     "matchPlan",
     "systemCreated",
-    "batchStartsAt"
+    "batchStartsAt",
+    "preconditionsAfterQuery"
   ],
   "OnlineEvaluationBatchWindow": [
     "id",
@@ -1414,7 +1415,9 @@ export const prismaModelFieldCatalogue = {
     "replayGranularitySeconds",
     "replayContext",
     "ownerUserId",
-    "findingKey"
+    "findingKey",
+    "actions",
+    "draft"
   ],
   "InsightReaderProjection": [
     "id",
@@ -1424,6 +1427,7 @@ export const prismaModelFieldCatalogue = {
     "seenAt",
     "archivedAt",
     "keptAt",
+    "postponedUntil",
     "createdAt",
     "updatedAt",
     "occurredAt",
@@ -1443,6 +1447,7 @@ export const prismaModelFieldCatalogue = {
     "hour",
     "timezone",
     "maxInsights",
+    "instructions",
     "lastRunId",
     "lastRunAt",
     "lastRunOutcome",
@@ -1450,6 +1455,7 @@ export const prismaModelFieldCatalogue = {
     "lastRunFiled",
     "lastRunRenewed",
     "lastRunConversationId",
+    "conversationId",
     "consecutiveSkips",
     "skipStreakSlot",
     "createdAt",

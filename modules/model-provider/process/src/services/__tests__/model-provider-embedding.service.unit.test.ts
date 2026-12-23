@@ -21,9 +21,11 @@ const FEATURE = "analytics.topic_clustering_embeddings";
 function harness({
   listCosts = async () => [],
   failOnCall,
+  reportsUsage = true,
 }: {
   listCosts?: () => Promise<never[]>;
   failOnCall?: number;
+  reportsUsage?: boolean;
 } = {}) {
   let inFlight = 0;
   let mostInFlight = 0;
@@ -41,7 +43,7 @@ function harness({
       if (failing) throw new Error("provider unavailable");
       return {
         embeddings: values.map((value) => [value.length, 1]),
-        usage: { tokens: values.length * 3 },
+        usage: { tokens: reportsUsage ? values.length * 3 : Number.NaN },
         warnings: [],
       };
     },
@@ -129,6 +131,21 @@ describe("ModelProviderEmbeddingService", () => {
     expect(tokens).toBeGreaterThanOrEqual(4 * 300);
     const [rate] = findMatchingModelCost(MODEL, getStaticModelCostRates());
     expect(failure.costUsd).toBeCloseTo(tokens * (rate?.inputCostPerToken ?? 0), 12);
+  });
+
+  /** @scenario "Embeddings a provider reports no usage for are counted from their text" */
+  it("counts about four bytes a token when the provider reports no usage", async () => {
+    const { service, metered } = harness({ reportsUsage: false });
+
+    const answer = await service.embed({
+      projectId: "project_1",
+      featureKey: FEATURE,
+      texts: ["x".repeat(400), "é".repeat(100)],
+    });
+
+    expect(answer.tokens).toBe(150);
+    expect(answer.costUsd).toBeGreaterThan(0);
+    expect(metered.map(({ tokens }) => tokens)).toEqual([150]);
   });
 
   it("leaves the embeddings unpriced when the project's cost rules cannot be read", async () => {

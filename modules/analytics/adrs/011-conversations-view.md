@@ -47,6 +47,10 @@ table under `trace_metrics`, already carries `ConversationId`, `OccurredAt` and 
 5. **Pass windows floor.** A pass window is scoped as
    `LastTraceAt >= fromUnixTimestamp64Milli(toInt64(<ms>))`; `toInt64` joins the functions a
    lower bound may use, so that bound reaches the floored twin of every view a windowed pass reads.
+6. **Origin of the latest trace (2026-12-23).** `Origin` is the latest trace's, by `argMax` like the
+   other dimensions, and empty while the trace has none. An online evaluation filters on it to keep
+   conversations of the live application. A subquery over `traces` was ruled out: a page pass does
+   not cut a subquery beside a grouped view, so it would read every trace of the project.
 
 ## Consequences
 
