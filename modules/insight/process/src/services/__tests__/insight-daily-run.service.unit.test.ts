@@ -46,34 +46,34 @@ const neverSettles: Langy["awaitTurnSettlement"] = ({ signal }) =>
     signal.addEventListener("abort", () => resolve({ kind: "stopped" }), { once: true });
   });
 
+const EMPTY_CARD: LangyMessagePart = {
+  type: "langy-card",
+  blockId: "daily-insights",
+  kind: "insights",
+  provenance: "derived",
+  card: { kind: "insights", blockId: "daily-insights", findings: [] },
+};
+
 /** A turn that ran one query and answered an insights card with no findings. */
-const settlesEmptyAfter =
-  (query: LangyMessagePart): Langy["awaitTurnSettlement"] =>
-  async () => ({
+const settlesEmptyAfter = (query: LangyMessagePart): Langy["awaitTurnSettlement"] => {
+  const queried: LangyMessagePart = {
+    type: "tool-bash",
+    toolCallId: "call-1",
+    input: { command: 'langwatch query "SELECT 1" --format json' },
+    ...query,
+  };
+  return async () => ({
     kind: "settled",
     settlement: {
       succeeded: true,
       outcome: "completed",
       text: "",
       messageId: "message-1",
-      parts: [
-        {
-          type: "tool-bash",
-          toolCallId: "call-1",
-          input: { command: 'langwatch query "SELECT 1" --format json' },
-          ...query,
-        },
-        {
-          type: "langy-card",
-          blockId: "daily-insights",
-          kind: "insights",
-          provenance: "derived",
-          card: { kind: "insights", blockId: "daily-insights", findings: [] },
-        },
-      ],
+      parts: [queried, EMPTY_CARD],
       error: null,
     },
   });
+};
 
 function harness({
   stopTurn,
