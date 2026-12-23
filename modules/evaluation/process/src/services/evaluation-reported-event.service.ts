@@ -3,6 +3,7 @@ import {
   EVALUATION_REPORTED_EVENT_VERSION_LATEST,
   evaluationReportedEventDataSchema,
   evaluatorErrorTextOf,
+  evaluatorFailureCauseIn,
   isOffloadedInputsMarker,
   scrubbedErrorText,
   safeEvaluatorDetails,
@@ -70,6 +71,8 @@ export class EvaluationReportedEventService {
       tenantId: data.tenantId,
       evaluatorId: data.evaluatorId,
     });
+    // The cause set where the run failed; a customer's own message is stored as written.
+    const cause = evaluatorFailureCauseIn(result.columns?.reason);
     const eventData = evaluationReportedEventDataSchema.parse({
       evaluationId: data.evaluationId,
       evaluatorId: data.evaluatorId,
@@ -82,9 +85,13 @@ export class EvaluationReportedEventService {
       passed: result.passed ?? null,
       label: result.label ?? null,
       // A provider error can quote the key it refused; a verdict's explanation is kept.
-      details: safeEvaluatorDetails({ status: result.status, details: result.details ?? null }),
+      details: safeEvaluatorDetails({
+        status: result.status,
+        details: result.details ?? null,
+        cause,
+      }),
       inputs,
-      error: result.error === undefined ? null : evaluatorErrorTextOf(result.error),
+      error: result.error === undefined ? null : evaluatorErrorTextOf(result.error, { cause }),
       errorDetails: result.errorDetails ? scrubbedErrorText(result.errorDetails) : null,
       costId: result.costId ?? null,
       evaluatorVersion: result.evaluatorVersion ?? null,

@@ -174,15 +174,13 @@ function StatusCell({
     />
   );
   if (!row.autoPausedReason) return toggle;
+  const { badge } = autoPausedWordsOf({ reason: row.autoPausedReason, cause: row.autoPausedCause });
   return (
-    <Tooltip
-      content={`${autoPausedWordsOf(row.autoPausedReason).badge}: ${row.autoPausedReason}`}
-      showArrow
-    >
+    <Tooltip content={`${badge}: ${row.autoPausedReason}`} showArrow>
       <HStack gap={2}>
         {toggle}
         <Badge colorPalette="orange" variant="subtle" data-testid="monitor-auto-paused">
-          {autoPausedWordsOf(row.autoPausedReason).badge}
+          {badge}
         </Badge>
       </HStack>
     </Tooltip>

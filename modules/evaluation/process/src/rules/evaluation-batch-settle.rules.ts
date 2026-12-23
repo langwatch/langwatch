@@ -5,7 +5,7 @@
 import type { EvaluationBatchWindowSettledEventData } from "@langwatch/evaluation-contract";
 
 import type { BatchWindowRecord } from "../repositories/evaluation-batch-window.repository.ts";
-import type { BatchWindowRunCounts } from "./evaluation-batch.rules.ts";
+import { shownBatchStatusOf, type BatchWindowRunCounts } from "./evaluation-batch.rules.ts";
 
 /** How long after it finished a window waits for its sent items' results before it settles. */
 export const BATCH_SETTLE_GRACE_MS = 15 * 60 * 1000;
@@ -56,7 +56,7 @@ export function batchWindowSettledFactOf({
     monitorId: window.monitorId,
     periodStartMs: window.periodStartMs,
     periodEndMs: window.periodEndMs,
-    status: window.status === "running" ? "failed" : window.status,
+    status: window.status === "running" ? "failed" : shownBatchStatusOf(window.status),
     error: window.error,
     matched: window.matched,
     sent: window.sent,

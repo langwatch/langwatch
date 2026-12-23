@@ -6,6 +6,7 @@ import {
 import type {
   MonitorErrorRateRepository,
   MonitorRevisionKey,
+  MonitorTopError,
 } from "../monitor-error-rate.repository.ts";
 
 type RevisionState = {
@@ -13,6 +14,7 @@ type RevisionState = {
   errors: Map<number, number>;
   setupErrors: Map<number, number>;
   messages: Map<number, Map<string, number>>;
+  causes: Map<string, string>;
   reported: boolean;
 };
 
@@ -36,6 +38,7 @@ export class MemoryMonitorErrorRateRepository implements MonitorErrorRateReposit
     input: MonitorRevisionKey & {
       outcome: "processed" | "error";
       errorMessage?: string;
+      errorCause?: string | undefined;
       isSetupError?: boolean;
       now: number;
     },
@@ -54,6 +57,7 @@ export class MemoryMonitorErrorRateRepository implements MonitorErrorRateReposit
         const tallies = state.messages.get(newest) ?? new Map<string, number>();
         tallies.set(input.errorMessage, (tallies.get(input.errorMessage) ?? 0) + 1);
         state.messages.set(newest, tallies);
+        if (input.errorCause) state.causes.set(input.errorMessage, input.errorCause);
       }
     }
     const sum = (counts: Map<number, number>) =>
@@ -73,7 +77,7 @@ export class MemoryMonitorErrorRateRepository implements MonitorErrorRateReposit
     );
   }
 
-  async findTopErrors(input: MonitorRevisionKey & { now: number }): Promise<string[]> {
+  async findTopErrors(input: MonitorRevisionKey & { now: number }): Promise<MonitorTopError[]> {
     const state = this.#state(input);
     const totals = new Map<string, number>();
     for (const bucket of monitorErrorRateBuckets(input.now)) {
@@ -81,7 +85,9 @@ export class MemoryMonitorErrorRateRepository implements MonitorErrorRateReposit
         totals.set(message, (totals.get(message) ?? 0) + count);
       }
     }
-    return [...totals].toSorted(([, left], [, right]) => right - left).map(([message]) => message);
+    return [...totals]
+      .toSorted(([, left], [, right]) => right - left)
+      .map(([message]) => ({ message, cause: state.causes.get(message) ?? null }));
   }
 
   async claimReport(input: MonitorRevisionKey): Promise<boolean> {
@@ -131,6 +137,7 @@ export class MemoryMonitorErrorRateRepository implements MonitorErrorRateReposit
         errors: new Map(),
         setupErrors: new Map(),
         messages: new Map(),
+        causes: new Map(),
         reported: false,
       };
       this.#revisions.set(key, state);

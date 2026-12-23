@@ -188,7 +188,7 @@ export class EvaluationBatchRunService {
     }
   }
 
-  /** Claims the window; owed time a crash left failed is claimed again, so it is read once. */
+  /** Claims the window; owed time a crash left unread is claimed again, so it is read once. */
   private async claimWindow({
     key,
     window,
@@ -199,7 +199,7 @@ export class EvaluationBatchRunService {
     const claim = { ...key, periodStartMs: window.startMs, nowMs: this.now() };
     if (await this.deps.windows.claim(claim)) return true;
     if (window.owed !== true) return false;
-    return this.deps.windows.reclaimCrashed({ ...claim, error: BATCH_STALE_REASON });
+    return this.deps.windows.reclaimCrashed({ ...claim, crashError: BATCH_STALE_REASON });
   }
 
   /** The monitor, when it still runs at batch level with a query and a readable schedule. */

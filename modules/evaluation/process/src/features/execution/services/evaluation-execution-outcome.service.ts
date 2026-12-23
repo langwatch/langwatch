@@ -3,10 +3,14 @@ import {
   EVALUATION_ATTEMPT_FAILED_EVENT_VERSION_LATEST,
   evaluationAttemptFailedEventDataSchema,
   evaluatorErrorTextOf,
+  evaluatorFailureCauseIn,
   scrubbedErrorText,
+  storedFailureCauseOf,
   type EvaluationAttemptFailedEvent,
   type EvaluationExecutionResult,
   type EvaluationProcessingEvent,
+  type EvaluationResultColumns,
+  type EvaluatorFailureCause,
   type ExecuteEvaluationCommandData,
   deriveVerdictPassed,
   deriveVerdictScore,
@@ -20,6 +24,7 @@ import { nowInstant } from "@langwatch/time";
 import { callFreeExecutionResultOf } from "../../../rules/evaluation-call-free.rules.ts";
 import { DAILY_CAP_SKIP, dailyCapDayOf } from "../../../rules/evaluation-daily-cap.rules.ts";
 import { judgedInputsOf } from "../../../rules/evaluation-dependent.rules.ts";
+import { thrownFailureCauseOf } from "../../../rules/evaluation-failure-cause.rules.ts";
 import {
   evaluationFailureLogOf,
   isSetupFailure,
@@ -42,7 +47,6 @@ import {
   type EvaluationReportedEventService,
   type EvaluationReportedResult,
 } from "../../../services/evaluation-reported-event.service.ts";
-import type { EvaluationBatchResultsService } from "../../batch/services/evaluation-batch-results.service.ts";
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
 import type { DailyCapHold, EvaluationDailyCapService } from "./evaluation-daily-cap.service.ts";
 import type { PreparedEvaluation } from "./evaluation-execution-preparation.service.ts";
@@ -70,6 +74,18 @@ function isCustomerFixable(error: unknown): error is HandledError {
   return HandledError.isHandled(error) && error.fault === "customer" && !error.retryable;
 }
 
+/** The columns with why the run failed or skipped, stored even where no column is recorded. */
+function columnsFieldOf({
+  columns,
+  reason,
+}: {
+  columns: EvaluationResultColumns | undefined;
+  reason: string | undefined;
+}): { columns?: EvaluationResultColumns } {
+  if (reason === undefined) return columns ? { columns } : {};
+  return { columns: { ...columns, reason } };
+}
+
 export class EvaluationExecutionOutcomeService {
   static create(input: {
     executionReceipt: Pick<EvaluationExecutionReceiptService, "execute">;
@@ -83,8 +99,6 @@ export class EvaluationExecutionOutcomeService {
     resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
     /** Holds part of a monitor's daily cap around its judge call (ADR-241); absent, no cap. */
     dailyCap?: Pick<EvaluationDailyCapService, "hold" | "settle" | "release">;
-    /** Counts a batch item's outcome toward its window (ADR-261); absent, none counts. */
-    batches?: Pick<EvaluationBatchResultsService, "observe">;
     logger?: OutcomeLogger;
   }): EvaluationExecutionOutcomeService {
     return new EvaluationExecutionOutcomeService({ logger: defaultLogger, ...input });
@@ -100,7 +114,6 @@ export class EvaluationExecutionOutcomeService {
       monitorErrorRates?: Pick<MonitorErrorRateService, "observe" | "runsLastHour">;
       resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
       dailyCap?: Pick<EvaluationDailyCapService, "hold" | "settle" | "release">;
-      batches?: Pick<EvaluationBatchResultsService, "observe">;
       logger: OutcomeLogger;
     },
   ) {}
@@ -144,7 +157,6 @@ export class EvaluationExecutionOutcomeService {
     // A version the monitor no longer runs cannot pause the revision that replaced it.
     if (!reported) return;
     const { status, error, reason } = reported.data;
-    await this.deps.batches?.observe({ data, monitorId: prepared.monitor.id, status, reason });
     if (!this.deps.monitorErrorRates || prepared.isHistorical) return;
     await this.deps.monitorErrorRates.observe({
       projectId: data.tenantId,
@@ -154,6 +166,7 @@ export class EvaluationExecutionOutcomeService {
       isGuardrail: !!data.isGuardrail,
       outcome: status,
       error,
+      cause: evaluatorFailureCauseIn(reason),
     });
   }
 
@@ -231,7 +244,10 @@ export class EvaluationExecutionOutcomeService {
       inputs: result.inputs ?? null,
       costId,
       evaluatorVersion: prepared.evaluatorVersion,
-      ...(columns ? { columns } : {}),
+      ...columnsFieldOf({
+        columns,
+        reason: result.status === "processed" ? undefined : result.reason,
+      }),
     };
 
     return this.deps.reportedEvents.emit(
@@ -380,10 +396,15 @@ export class EvaluationExecutionOutcomeService {
     engine: PreparedEvaluation["engine"];
   }): Promise<EvaluationProcessingEvent[]> {
     const failure = evaluationFailureLogOf({ data, error, engine });
+    const message = error instanceof Error ? error.message : String(error);
+    const cause = storedFailureCauseOf({
+      details: message,
+      cause: thrownFailureCauseOf({ error, engine, evaluatorType: data.evaluatorType }),
+    });
     if (HandledError.isHandled(error) && error.retryable) {
       if (!isRetriedLater(error)) throw error;
       const retry = this.planRetry({ data, error });
-      if (retry) return this.retryLater({ data, error, retry, failure });
+      if (retry) return this.retryLater({ data, error, retry, failure, cause });
     }
 
     const columns = await this.deps.resultColumns?.forOnlineRun({
@@ -403,11 +424,10 @@ export class EvaluationExecutionOutcomeService {
         status: "skipped",
         details: error.message,
         evaluatorVersion,
-        ...(columns ? { columns } : {}),
+        ...columnsFieldOf({ columns, reason: cause }),
       });
     }
 
-    const message = error instanceof Error ? error.message : String(error);
     if (HandledError.isHandled(error) && isSetupFailure(error)) {
       this.deps.logger.info(
         { ...error.meta, ...failure },
@@ -426,7 +446,7 @@ export class EvaluationExecutionOutcomeService {
       error: message,
       errorDetails: scrubbedErrorText(message),
       evaluatorVersion,
-      ...(columns ? { columns } : {}),
+      ...columnsFieldOf({ columns, reason: cause }),
     });
   }
 
@@ -457,11 +477,13 @@ export class EvaluationExecutionOutcomeService {
     error,
     retry,
     failure,
+    cause,
   }: {
     data: ExecuteEvaluationCommandData;
     error: HandledError;
     retry: PlannedRetry;
     failure: EvaluationFailureLog;
+    cause: EvaluatorFailureCause | undefined;
   }): Promise<EvaluationProcessingEvent[]> {
     if (await this.deps.erasedTraces.isErased(data)) return [];
     this.deps.logger.warn(
@@ -487,7 +509,7 @@ export class EvaluationExecutionOutcomeService {
         traceId: data.traceId,
         isGuardrail: data.isGuardrail,
         attempt: retry.attempt,
-        error: evaluatorErrorTextOf(error.message),
+        error: evaluatorErrorTextOf(error.message, { cause }),
         nextAttemptAt: retry.nextAttemptAt,
       }),
       idempotencyKey: `${data.tenantId}:${data.evaluationId}:attempt_failed:${retry.attempt}`,

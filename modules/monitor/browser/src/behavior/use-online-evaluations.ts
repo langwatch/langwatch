@@ -56,6 +56,7 @@ export function useOnlineEvaluations({
       checkType: monitor.checkType,
       enabled: monitor.enabled,
       autoPausedReason: monitor.enabled ? null : (monitor.autoPausedReason ?? null),
+      autoPausedCause: monitor.enabled ? null : (monitor.autoPausedCause ?? null),
       executionMode: monitor.executionMode,
       createdByName: monitor.createdBy?.name ?? null,
       performance: performanceByMonitor.get(monitor.id),

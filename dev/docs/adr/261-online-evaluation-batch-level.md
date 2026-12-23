@@ -83,12 +83,10 @@ level, customer copy says traces or conversations, never "runs".
    after a released window counts once. A run skipped with reason code `daily_cap_reached` counts
    as capped, any other skip as skipped, before or after the judge call; only a run that ended
    with an error counts as failed. "120 of 312 judged" is that judged count over matched. A lost
-   write elsewhere cannot change the counts: they are the results. The Redis tally each settled
-   item still adds to (kept 90 days, one script per item, retried when refused) is read only for a
-   window none of whose runs carries the window: runs written before the column, or a target that
-   lacks it while an upgrade rolls. A window whose runs have not landed yet reads 0 until the fold
-   writes them, seconds behind. Once the tally also expired, 90 days after the window started, the
-   window reads its sent items as judged. `BatchPeriodEnd` stays out of the LangWatchQL
+   write elsewhere cannot change the counts: they are the results. A window none of whose runs
+   carries it reads 0: its runs have not landed yet, seconds behind, or were written before the
+   column. A window whose worker stopped is stored as `crashed` and shown as failed with "Took
+   longer than an hour"; only a crashed window may run again (ADR-266). `BatchPeriodEnd` stays out of the LangWatchQL
    `evaluations` view, like the judge token columns.
 8. **The judged run.** A batch item is judged with the variables it carries, never sampled (a batch
    judges what it matched; the cap bounds what it spends), never queued for the micro-batch, and

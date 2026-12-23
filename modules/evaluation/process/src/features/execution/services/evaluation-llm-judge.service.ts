@@ -28,6 +28,7 @@ import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { Trace } from "@langwatch/trace-contract";
 
+import type { CausedEvaluationResult } from "../../../rules/evaluation-failure-cause.rules.ts";
 import { withJudgeTokens } from "../../../rules/evaluation-judge-tokens.rules.ts";
 import {
   llmJudgeRequestOf,
@@ -91,7 +92,7 @@ function judgeCallFailure({
   error: unknown;
   queued: boolean;
   projectId: string;
-}): SingleEvaluationResult {
+}): CausedEvaluationResult {
   if (!AiCallFailedError.is(error)) throw error;
   const failure = evaluatorFailureOf(error.originalErrorMessage);
   // An empty account answers 429 too, but no retry refills it.
@@ -105,7 +106,13 @@ function judgeCallFailure({
   );
   const named = failure.cause === "evaluator_error" ? "The judge model call failed." : failure.hint;
   const details = `${named}${schemaRefusalOf({ failure, error })} (reference ${reference})`;
-  return { status: "error", error_type: "JudgeCallFailed", details, traceback: [] };
+  return {
+    status: "error",
+    error_type: "JudgeCallFailed",
+    details,
+    traceback: [],
+    reason: failure.cause,
+  };
 }
 
 type EvaluationLlmJudgeDeps = Readonly<{
@@ -282,7 +289,7 @@ export class EvaluationLlmJudgeService {
     droppedCategories: string[];
     signal?: AbortSignal | undefined;
     queued?: boolean;
-  }): Promise<SingleEvaluationResult> {
+  }): Promise<CausedEvaluationResult> {
     const judgeSettings = llmJudgeSettingsOf({ resultType: engine.resultType, settings });
     const request = llmJudgeRequestOf({
       resultType: engine.resultType,
@@ -291,7 +298,9 @@ export class EvaluationLlmJudgeService {
       stableVariables: promptCache?.stableVariables,
       contextOnly: promptCache?.contextOnly,
     });
-    if (request.kind === "skip") return { status: "skipped", details: request.details };
+    if (request.kind === "skip") {
+      return { status: "skipped", details: request.details, reason: request.reason };
+    }
     signal?.throwIfAborted();
     const block = this.stableBlockOf({ projectId, monitorId, stableText: request.stableText });
     const ttl = await this.cacheTtlOf({ block, ttl: promptCache?.ttl });

@@ -218,9 +218,10 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
   @unit
   Scenario: A first window a crash left failed is read again
     Given the worker claimed the evaluation's first window and crashed before it read any trace
-    And the clock recorded that window as failed for taking longer than an hour
+    And the clock recorded that window as crashed
     When the batch clock runs the evaluation again
     Then it claims that window again from the first window start and reads it
+    And so it does for a crash an earlier release recorded as failed for taking longer than an hour
     And a window that failed for any other reason is not read again
 
   @unit

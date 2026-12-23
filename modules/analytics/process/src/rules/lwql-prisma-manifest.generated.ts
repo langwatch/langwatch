@@ -775,6 +775,7 @@ export interface LwqlPrismaRows {
     readonly updatedAt: "DateTime";
     readonly autoPausedAt: "DateTime?";
     readonly autoPausedReason: "String?";
+    readonly autoPausedCause: "String?";
     readonly evaluatorLabel: "String?";
     readonly createdById: "String?";
     readonly updatedById: "String?";

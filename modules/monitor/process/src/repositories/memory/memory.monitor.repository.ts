@@ -37,7 +37,11 @@ import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
 import type { MonitorRepository } from "../monitor.repository.ts";
 
 /** Switching a monitor on or off by hand replaces a pause it recorded itself. */
-const NOT_AUTO_PAUSED = { autoPausedAt: null, autoPausedReason: null } as const;
+const NOT_AUTO_PAUSED = {
+  autoPausedAt: null,
+  autoPausedReason: null,
+  autoPausedCause: null,
+} as const;
 
 function clearedWhenSwitched(enabled: boolean | undefined) {
   return enabled === undefined ? {} : NOT_AUTO_PAUSED;
@@ -223,6 +227,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
     revision: Instant;
     pausedAt: Instant;
     reason: string;
+    cause: string | null;
   }): Promise<boolean> {
     const row = this.#find(input);
     if (!row?.enabled || row.updatedAt.getTime() !== input.revision.epochMilliseconds) return false;
@@ -230,6 +235,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       enabled: false,
       autoPausedAt: toDate(input.pausedAt),
       autoPausedReason: input.reason,
+      autoPausedCause: input.cause,
       updatedAt: toDate(nowInstant()),
     });
     return true;

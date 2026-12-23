@@ -1,4 +1,8 @@
-import { redactedText, safeEvaluatorDetails } from "@langwatch/evaluation-contract";
+import {
+  evaluatorResultCauseOf,
+  redactedText,
+  safeEvaluatorDetails,
+} from "@langwatch/evaluation-contract";
 import {
   type AppendStore,
   AbstractMapProjection,
@@ -181,6 +185,7 @@ export class ExperimentRunResultStorageMapProjection
       EvaluationDetails: safeEvaluatorDetails({
         status: event.data.status,
         details: event.data.details ?? null,
+        cause: evaluatorResultCauseOf({ error_type: event.data.errorType }),
       }),
       EvaluationCost: event.data.cost ?? null,
       EvaluationInputs: event.data.inputs ? JSON.stringify(event.data.inputs) : null,

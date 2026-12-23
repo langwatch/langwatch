@@ -43,8 +43,6 @@ export const BATCH_SCHEDULES_PER_PAGE = 500;
 export const BATCH_SCHEDULE_PAGES_PER_TICK = 400;
 /** A window still running this long after it started stopped with its worker. */
 export const BATCH_STALE_RUNNING_MS = 60 * 60 * 1000;
-/** How long a window's judged, capped and failed tally is kept. */
-export const BATCH_TALLY_TTL_MS = 90 * DAY_MS;
 /** How long a sent batch item's job id absorbs a resend. */
 export const BATCH_ITEM_DEDUP_TTL_MS = 2 * DAY_MS;
 
@@ -60,10 +58,17 @@ export type BatchWindow = Readonly<{ startMs: number; endMs: number; owed?: true
 /** An evaluation's earliest recorded window, and whether a crash left it failed. */
 export type BatchFirstWindow = Readonly<{ startMs: number; endMs: number; crashed: boolean }>;
 
-/** How a window ended. */
-export type BatchWindowStatus = "running" | "judged" | "capped" | "limited" | "failed";
+/** How a window ended; `crashed` is one whose worker stopped, which the clock may run again. */
+export type BatchWindowStatus = "running" | "judged" | "capped" | "limited" | "failed" | "crashed";
 
-/** What one batch item's judged run counted as, for its window's tally. */
+/** The status a window is shown and reported with: a crash reads as a failure. */
+export function shownBatchStatusOf<Status extends BatchWindowStatus>(
+  status: Status,
+): Exclude<Status, "crashed"> | "failed" {
+  return status === "crashed" ? "failed" : (status as Exclude<Status, "crashed">);
+}
+
+/** What one batch item's judged run counts as in its window. */
 export type BatchItemOutcome = "judged" | "capped" | "skipped" | "failed";
 
 /** The window that ends at `endMs`: back to the slot before it, or `windowDays` when set. */
@@ -198,7 +203,10 @@ function owedWindowsOf({
   }));
 }
 
-/** The earliest recorded window as the clock reads it; crashed when stale cleanup failed it. */
+/**
+ * The earliest recorded window as the clock reads it. Releases before the `crashed` status stored
+ * a crash as failed with {@link BATCH_STALE_REASON}, so those rows read as crashed too.
+ */
 export function batchFirstWindowOf(
   earliest: Readonly<{
     periodStartMs: number;
@@ -210,7 +218,9 @@ export function batchFirstWindowOf(
   return {
     startMs: earliest.periodStartMs,
     endMs: earliest.periodEndMs,
-    crashed: earliest.status === "failed" && earliest.error === BATCH_STALE_REASON,
+    crashed:
+      earliest.status === "crashed" ||
+      (earliest.status === "failed" && earliest.error === BATCH_STALE_REASON),
   };
 }
 
@@ -276,7 +286,7 @@ export function batchWindowStatusOf({
   sent: number;
   matched: number;
   limit?: number;
-}): Exclude<BatchWindowStatus, "running" | "failed"> {
+}): Exclude<BatchWindowStatus, "running" | "failed" | "crashed"> {
   if (capped) return "capped";
   if (sent >= limit && matched > sent) return "limited";
   return "judged";
@@ -385,33 +395,8 @@ export function topicTextOf(variables: Readonly<Record<string, unknown>>): strin
     .slice(0, TOPIC_TEXT_MAX_CHARACTERS);
 }
 
-/** How many times a batch item's tally write is tried before it is given up. */
-export const BATCH_TALLY_ATTEMPTS = 3;
-
 /** How a window's items settled: judged, capped, skipped and failed. */
 export type BatchItemCounts = Readonly<Record<BatchItemOutcome, number>>;
-
-/**
- * A window's counts as read (ADR-261 §7): its runs when any recorded the window; else the tally,
- * kept for a window whose runs predate the column; once that expired, its sent items read as
- * judged. Expiry counts from the window's start: every tally write comes later and outlives it.
- */
-export function batchCountsOf({
-  window,
-  counts,
-  tally,
-  nowMs,
-}: {
-  window: { sent: number; startedAtMs: number };
-  counts: BatchItemCounts | null;
-  tally: BatchItemCounts | null;
-  nowMs: number;
-}): BatchItemCounts {
-  if (counts) return counts;
-  if (tally) return tally;
-  const expired = nowMs - window.startedAtMs > BATCH_TALLY_TTL_MS;
-  return { judged: expired ? window.sent : 0, capped: 0, skipped: 0, failed: 0 };
-}
 
 /** What a window's judged items said: passes among those with a verdict, and their scores. */
 export type BatchVerdicts = Readonly<{

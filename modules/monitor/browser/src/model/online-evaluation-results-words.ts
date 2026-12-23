@@ -34,6 +34,7 @@ export type OnlineEvaluationSummaryRow = {
   level: string;
   enabled: boolean;
   autoPausedReason: string | null;
+  autoPausedCause?: string | null;
   executionMode: string;
   createdByName: string | null;
   /** Epoch milliseconds; null when the list did not carry it. */

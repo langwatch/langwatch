@@ -20,7 +20,6 @@ import {
   type MonitorPerformanceBucket,
 } from "../monitor-performance.repository.ts";
 import { ObjectStorageEvaluationLangevalsStagingRepository } from "../object-storage/object-storage.evaluation-langevals-staging.repository.ts";
-import { MemoryEvaluationBatchTallyRepository } from "./memory.evaluation-batch-tally.repository.ts";
 import { MemoryEvaluationBatchWindowRepository } from "./memory.evaluation-batch-window.repository.ts";
 import { MemoryEvaluationConversationMarkRepository } from "./memory.evaluation-conversation-mark.repository.ts";
 import { MemoryEvaluationCostRepository } from "./memory.evaluation-cost.repository.ts";
@@ -67,7 +66,7 @@ class MemoryMonitorPerformanceRepository extends MonitorPerformanceRepository {
       const scheduledAt = run.scheduledAt ?? run.createdAt;
       if (scheduledAt < input.since || scheduledAt >= input.until) continue;
       const isError = run.status === "error";
-      const errorCode = isError ? evaluatorErrorCodeOf(run.error) : "";
+      const errorCode = isError ? evaluatorErrorCodeOf(run.error, { reason: run.reason }) : "";
       const key = `${run.evaluatorId}\u0000${errorCode}`;
       const row = rows.get(key) ?? {
         tenantId: input.tenantId,
@@ -110,7 +109,7 @@ class MemoryMonitorPerformanceRepository extends MonitorPerformanceRepository {
       if (run.status === "skipped") row.skipped += 1;
       if (run.status === "error") {
         row.errors += 1;
-        const code = evaluatorErrorCodeOf(run.error);
+        const code = evaluatorErrorCodeOf(run.error, { reason: run.reason });
         row.errorsByCode[code] = (row.errorsByCode[code] ?? 0) + 1;
       }
       rows.set(run.evaluatorType, row);
@@ -245,7 +244,6 @@ export class MemoryEvaluationRepositories {
       microbatchQueue: MemoryEvaluationMicrobatchQueueRepository.create(),
       conversationMarks: MemoryEvaluationConversationMarkRepository.create(),
       batchWindows: MemoryEvaluationBatchWindowRepository.create(),
-      batchTallies: MemoryEvaluationBatchTallyRepository.create(),
       estimateCache: MemoryOnlineEvaluationEstimateCacheRepository.create(),
       onlineResults: MemoryOnlineEvaluationResultsRepository.create({ runs }),
       storedErrors: MemoryEvaluationStoredErrorRepository.create(),
