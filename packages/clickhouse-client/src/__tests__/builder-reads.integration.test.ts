@@ -463,6 +463,8 @@ const metricPoint = (
   MetricKind: "gauge",
   AggregationTemporality: "unspecified",
   DedupVersion: 1,
+  // The migration's TTL deletes rows 308 days after TimeUnixMs; 0 keeps these past that date.
+  _retention_days: 0,
 });
 const METRIC_POINTS = [
   metricPoint(A, SERIES_1, 100, 1, 1),
@@ -1218,6 +1220,10 @@ describe("given builder statements sent as a reader under a row policy on ClickH
       `CREATE ROW POLICY ${READER}_paged ON ${DATABASE}.paged_spans USING ${POLICY} TO ${READER}`,
       `SYSTEM STOP MERGES ${DATABASE}.paged_spans`,
       metricPointsDdl(),
+      // Old and new versions stay rows: an election removed from a shape then shows in its rows.
+      ...["stored_spans", "trace_summaries", "simulation_runs", "evaluation_runs"].map(
+        (table) => `SYSTEM STOP MERGES ${DATABASE}.${table}`,
+      ),
       `CREATE ROW POLICY ${READER}_metric_points ON ${DATABASE}.metric_data_points USING ${POLICY} TO ${READER}`,
       `CREATE TABLE ${DATABASE}.versioned_spans (TenantId String, TraceId String, SpanId String,
          SpanName String, StartTime DateTime64(9), UpdatedAt DateTime64(3))
@@ -1243,21 +1249,25 @@ describe("given builder statements sent as a reader under a row policy on ClickH
       table: `${DATABASE}.stored_spans`,
       values: SPANS,
       format: "JSONEachRow",
+      clickhouse_settings: { optimize_on_insert: 0 },
     });
     await admin.insert({
       table: `${DATABASE}.trace_summaries`,
       values: SUMMARIES,
       format: "JSONEachRow",
+      clickhouse_settings: { optimize_on_insert: 0 },
     });
     await admin.insert({
       table: `${DATABASE}.simulation_runs`,
       values: RUNS,
       format: "JSONEachRow",
+      clickhouse_settings: { optimize_on_insert: 0 },
     });
     await admin.insert({
       table: `${DATABASE}.evaluation_runs`,
       values: EVALUATIONS,
       format: "JSONEachRow",
+      clickhouse_settings: { optimize_on_insert: 0 },
     });
     // Both versions of s1 stay as rows: no merge, and no insert-time dedup.
     await admin.insert({

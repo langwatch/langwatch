@@ -276,7 +276,20 @@ describe("given analytics' and the trace filter's shapes sent as a reader on Cli
           ),
         )
         .build();
+      const unscoped: Sendable = {
+        sql:
+          "SELECT TraceId FROM trace_summaries WHERE TenantId = {tenantId:String} AND " +
+          "TraceId IN (SELECT TraceId FROM stored_spans WHERE SpanName = 'llm')",
+        params: { tenantId: A },
+        settings: built.settings,
+      };
       expect(await rowsOf({ statement: built, tenants: EVERY_TENANT })).toEqual(["t1", "t3"]);
+      // The probe has teeth: without the inner predicate, B's llm span on t2 admits A's t2.
+      expect(await rowsOf({ statement: unscoped, tenants: EVERY_TENANT })).toEqual([
+        "t1",
+        "t2",
+        "t3",
+      ]);
     });
   });
 

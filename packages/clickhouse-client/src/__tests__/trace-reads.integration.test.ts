@@ -37,6 +37,7 @@ const READER_PASSWORD = "trace-reads-reader-test-login";
 const A = "proj_a";
 const B = "proj_b";
 const C = "proj_c";
+const EVERY_TENANT = [A, B, C].join(",");
 const NOW = Date.now();
 const DAY = 86_400_000;
 const POLICY =
@@ -186,21 +187,39 @@ async function rowsOf({
   statement,
   database = DATABASE,
   ordered = false,
+  tenants,
 }: {
   statement: Sendable;
   database?: string;
   ordered?: boolean;
+  /** Overrides the statement's tenant setting, to show the text predicate holds alone. */
+  tenants?: string;
 }): Promise<string[]> {
+  const settings = {
+    ...statement.settings,
+    ...(tenants === undefined ? {} : { [TENANT_IDS_SETTING]: tenants }),
+  };
   const result = await readers[database]!.query({
     query: statement.sql,
     query_params: { ...statement.params },
-    clickhouse_settings: statement.settings as Record<string, string | number>,
+    clickhouse_settings: settings as Record<string, string | number>,
     format: "JSONEachRow",
   });
   const rows = (await result.json<Record<string, unknown>>()).map((row) =>
     Object.values(row).map(String).join("|"),
   );
   return ordered ? rows : rows.toSorted();
+}
+
+/** The rows under the statement's own setting, checked equal to those under every tenant's. */
+async function isolatedRowsOf(input: {
+  statement: Sendable;
+  database?: string;
+  ordered?: boolean;
+}): Promise<string[]> {
+  const rows = await rowsOf(input);
+  expect(await rowsOf({ ...input, tenants: EVERY_TENANT })).toEqual(rows);
+  return rows;
 }
 
 const set: ReaderScope = tenantScope.set({ tenantIds: [A, B] });
@@ -309,7 +328,7 @@ describe("given trace's built reads sent as a reader under a row policy on Click
     /** @scenario "Trace's remaining reads return main's rows on 26.8" */
     it("counts sessions of latest versions, tenants A and B only", async () => {
       // A: c2, c1, c3, c5; B: c1, c6.
-      expect(await rowsOf({ statement: sessionCountRead({ scope: set }) })).toEqual(["6"]);
+      expect(await isolatedRowsOf({ statement: sessionCountRead({ scope: set }) })).toEqual(["6"]);
     });
   });
 
@@ -317,14 +336,14 @@ describe("given trace's built reads sent as a reader under a row policy on Click
     /** @scenario "Trace's remaining reads return main's rows on 26.8" */
     it("returns pages by cost, the second after a tie on the sort value", async () => {
       const first = sessionPageRead({ scope: set, cursor: undefined, limit: 2 });
-      expect(await rowsOf({ statement: first, ordered: true })).toEqual([
+      expect(await isolatedRowsOf({ statement: first, ordered: true })).toEqual([
         "proj_b|c1|1|5",
         "proj_a|c2|1|3",
       ]);
 
       const cursor = { sortValue: 2, conversationId: "c1", tenantId: A };
       const second = sessionPageRead({ scope: set, cursor, limit: 2 });
-      expect(await rowsOf({ statement: second, ordered: true })).toEqual([
+      expect(await isolatedRowsOf({ statement: second, ordered: true })).toEqual([
         "proj_a|c3|1|2",
         "proj_b|c6|1|2",
       ]);
@@ -337,7 +356,7 @@ describe("given trace's built reads sent as a reader under a row policy on Click
       const built = sessionMembersRead({ scope: set, minCost: 3, term: "hello" });
 
       // A: t1 (c2, cost 3), t5 (c5's log); B: t1 (c1, cost 5), t6 (c6's log). Never C's t7.
-      expect(await rowsOf({ statement: built })).toEqual(["t1", "t1", "t5", "t6"]);
+      expect(await isolatedRowsOf({ statement: built })).toEqual(["t1", "t1", "t5", "t6"]);
     });
   });
 
@@ -346,7 +365,7 @@ describe("given trace's built reads sent as a reader under a row policy on Click
     it("returns one row per run, a WrittenAt tie broken by AcceptedAt then LastEventId", async () => {
       const built = instantEvalRunsRead({ scope: single, runIds: ["r1", "r2", "r1"] });
 
-      expect(await rowsOf({ statement: built })).toEqual([
+      expect(await isolatedRowsOf({ statement: built })).toEqual([
         `r1|${NOW - 20}|null`,
         `r2|${NOW - 40}|null`,
       ]);
@@ -373,7 +392,7 @@ describe("given trace's built reads sent as a reader under a row policy on Click
         const holds = await columns.holds({ table: "evaluation_runs" });
         const built = evaluationAttemptsRead({ scope: single, traceId: "tr", holds });
 
-        expect(await rowsOf({ statement: built, database, ordered: true })).toEqual(
+        expect(await isolatedRowsOf({ statement: built, database, ordered: true })).toEqual(
           expected[database],
         );
       }
@@ -387,14 +406,14 @@ describe("given trace's built reads sent as a reader under a row policy on Click
       const built = braidActivityRead({ scope: single, braids, sinceMs: NOW - 10_000 });
 
       // s2 in both; s3 only in the wide braid; s1's latest version is not web; B's s9 never.
-      expect(await rowsOf({ statement: built })).toEqual(["1|2"]);
+      expect(await isolatedRowsOf({ statement: built })).toEqual(["1|2"]);
     });
 
     /** @scenario "Trace braid's reads return main's rows on 26.8" */
     it("marks the spans of a trace that match the braid, on latest versions", async () => {
       const built = braidMarkedRead({ scope: single, braid: braidOf(1000), traceId: "t1" });
 
-      expect(await rowsOf({ statement: built })).toEqual(["s1|0", "s2|1"]);
+      expect(await isolatedRowsOf({ statement: built })).toEqual(["s1|0", "s2|1"]);
     });
   });
 
@@ -405,7 +424,7 @@ describe("given trace's built reads sent as a reader under a row policy on Click
       const built = attributeKeysRead({ scope: single, sampleRows: 50_000, ...input });
 
       // Every version is sampled: s1's two versions count twice.
-      expect(await rowsOf({ statement: built, ordered: true })).toEqual([
+      expect(await isolatedRowsOf({ statement: built, ordered: true })).toEqual([
         "orchestrator|4",
         "model|2",
         "region|1",
