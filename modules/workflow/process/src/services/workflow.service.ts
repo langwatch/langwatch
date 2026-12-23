@@ -416,6 +416,7 @@ export class WorkflowService {
       ...(opts.waitForPendingGrant === undefined
         ? {}
         : { waitForPendingGrant: opts.waitForPendingGrant }),
+      ...(opts.onlineEvaluation ? { onlineEvaluation: opts.onlineEvaluation } : {}),
     });
   }
 

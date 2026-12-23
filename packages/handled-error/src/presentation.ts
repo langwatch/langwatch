@@ -2612,6 +2612,16 @@ const presentations = {
     describe: () =>
       "The migration cannot start for this organization right now — another pass appears to be working it. Wait a moment, then retry.",
   },
+  migration_waits_for_older_release: {
+    title: "Waiting for an older version to stop",
+    describe: (error) => {
+      const [, time] = /T(\d{2}:\d{2})/.exec(str(error, "until", "")) ?? [];
+      if (!time) {
+        return "A server or worker on an older version of LangWatch is still running. The migration starts by itself within about an hour after the last one stops. Finish the rollout if one is stuck.";
+      }
+      return `Servers from before this upgrade may still be running until ${time} UTC. The migration starts by itself within about an hour after that, or run it yourself then.`;
+    },
+  },
   migration_not_available_on_installation: {
     title: "This migration is not available here yet",
     describe: () =>

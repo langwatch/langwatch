@@ -16,15 +16,15 @@ import {
   type PrismaQueryContext,
   type PrismaQueryExecutor,
 } from "@langwatch/prisma-client";
-import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
-import { fromDate, Temporal, toDate } from "@langwatch/time";
+import { fromDate, type Instant, Temporal, toDate } from "@langwatch/time";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { FakeMonitorEvaluators, FakeRecoverySwitch } from "../../app/__tests__/monitor.fixture.ts";
 import { MonitorService } from "../../services/monitor.service.ts";
 import { MemoryMonitorRepository } from "../memory/memory.monitor.repository.ts";
-import type { MonitorRepository } from "../monitor.repository.ts";
+import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
 import { PrismaMonitorRepository } from "../prisma/prisma.monitor.repository.ts";
 
 /** One backend under test, plus the two projects the isolation cases read. */
@@ -134,6 +134,23 @@ function contractCases(backend: Backend): void {
       ).rejects.toBeInstanceOf(Error);
     });
 
+    /** @scenario "A monitor slug is unique inside its project" */
+    it("refuses a second monitor with a slug already taken in that project", async () => {
+      const { slug } = await backend.repository().create(creation({ name: "First" }));
+
+      await expect(
+        backend.repository().create({ ...creation({ name: "Second" }), slug }),
+      ).rejects.toBeInstanceOf(Error);
+      await expect(
+        backend.repository().create({
+          ...creation({ name: "Elsewhere" }),
+          projectId: backend.otherProjectId(),
+          evaluatorId: undefined,
+          slug,
+        }),
+      ).resolves.toMatchObject({ slug });
+    });
+
     it("stores enabled false when asked and enabled true when the field is left out", async () => {
       const paused = await backend.repository().create({ ...creation(), enabled: false });
       const live = await backend.repository().create(creation());
@@ -151,6 +168,23 @@ function contractCases(backend: Backend): void {
       const written = await backend.repository().create(creation());
 
       expect(written.mappings).toEqual({ mapping: {}, expansions: [] });
+    });
+
+    /** @scenario "Null mappings stay null when an evaluation is written" */
+    it("keeps no mapping apart from an empty one on update and copy", async () => {
+      const { id: monitorId, ...rest } = await backend.repository().create(creation());
+      const update = { ...creation({ id: monitorId }), slug: rest.slug };
+
+      const cleared = await backend.repository().update({ ...update, mappings: null });
+      expect(cleared.mappings).toBeNull();
+      const copyId = id("monitor");
+      const copy = await backend
+        .repository()
+        .createReplica({ ...cleared, id: copyId, name: copyId, slug: copyId });
+      expect(copy.mappings).toBeNull();
+
+      const emptied = await backend.repository().update(update);
+      expect(emptied.mappings).toEqual({ mapping: {}, expansions: [] });
     });
 
     /** @scenario "A monitor is found by its slug inside its own project" */
@@ -448,9 +482,173 @@ function contractCases(backend: Backend): void {
         cappedUntil: later,
       });
     });
+
+    /** @scenario "A resumed fact about another mark or revision clears nothing" */
+    it("clears only the mark and the revision it is told", async () => {
+      const written = await backend.repository().create(creation());
+      const key = { id: written.id, projectId: backend.projectId() };
+      const revision = fromDate(written.updatedAt);
+      const until = Temporal.Instant.from("2026-12-15T00:00:00Z");
+      await backend.repository().markCapped({ ...key, revision, until });
+
+      const olderMark = await backend.repository().clearCapped({
+        ...key,
+        revision,
+        until: Temporal.Instant.from("2026-12-14T00:00:00Z"),
+      });
+      const olderRevision = await backend.repository().clearCapped({
+        ...key,
+        revision: fromDate(new Date(written.updatedAt.getTime() - 1_000)),
+        until,
+      });
+      expect([olderMark, olderRevision]).toEqual([false, false]);
+      await expect(backend.repository().findById(key)).resolves.toMatchObject({
+        cappedUntil: new Date("2026-12-15T00:00:00.000Z"),
+      });
+
+      await expect(backend.repository().clearCapped({ ...key, revision, until })).resolves.toBe(
+        true,
+      );
+      await expect(backend.repository().findById(key)).resolves.toMatchObject({
+        cappedUntil: null,
+        updatedAt: written.updatedAt,
+      });
+    });
+  });
+
+  describe("when the upgrade's move records a monitor's check type, query and end rule", () => {
+    const QUIET_END = { onEndedAttribute: false, alsoEndsWhen: null, quietMinutes: 5 };
+    const MOVED_PLAN: MonitorMatchPlan = {
+      version: 2,
+      mode: "conversation_end",
+      conditions: [],
+      end: { onEndedAttribute: false, quietMinutes: 5, conditions: [] },
+      reads: [],
+      dependsOn: [],
+      runsAfter: [],
+      variables: [],
+    };
+
+    /** @scenario "The move's write on Postgres keeps everything else and refuses a stale revision" */
+    it("writes only those, keeps updatedAt, and refuses a stale revision or a stored query", async () => {
+      const written = await backend.repository().create(creation());
+      const key = { id: written.id, projectId: backend.projectId() };
+      const revision = fromDate(written.updatedAt);
+      const statement = "SELECT TraceId,\n  ConversationId\nFROM conversations";
+      const query = { statement, matchPlan: MOVED_PLAN, endRule: QUIET_END };
+
+      const moved = await backend.repository().recordMove({
+        ...key,
+        revision,
+        readCheckType: written.checkType,
+        checkType: "langevals/llm_boolean",
+        query,
+      });
+      const movedBefore = await backend.repository().recordMove({
+        ...key,
+        revision,
+        readCheckType: written.checkType,
+        checkType: "langevals/llm_score",
+      });
+      const overStored = await backend.repository().recordMove({
+        ...key,
+        revision,
+        readCheckType: "langevals/llm_boolean",
+        checkType: "langevals/llm_boolean",
+        query: { ...query, statement: "SELECT TraceId FROM traces" },
+      });
+      const stale = await backend.repository().recordMove({
+        ...key,
+        revision: fromDate(new Date(written.updatedAt.getTime() - 1_000)),
+        readCheckType: "langevals/llm_boolean",
+        checkType: "langevals/llm_score",
+      });
+
+      expect([moved, movedBefore, overStored, stale]).toEqual([true, false, false, false]);
+      const after = await backend.repository().findById(key);
+      expect(after).toMatchObject({
+        checkType: "langevals/llm_boolean",
+        query: statement,
+        matchPlan: MOVED_PLAN,
+        endRule: QUIET_END,
+        preconditionsAfterQuery: true,
+        updatedAt: written.updatedAt,
+        enabled: written.enabled,
+        preconditions: written.preconditions,
+        parameters: written.parameters,
+        mappings: written.mappings,
+        sample: written.sample,
+        name: written.name,
+        slug: written.slug,
+      });
+    });
+
+    /** @scenario "The move's write on Postgres keeps everything else and refuses a stale revision" */
+    it("writes the query-only mark only on a row that has a query, keeping updatedAt", async () => {
+      const MARK = [{ field: "traces.error", rule: "is", value: "query_only" }];
+      const withQuery = await backend.repository().create(creation());
+      const without = await backend.repository().create(creation());
+      const statement = "SELECT TraceId FROM traces WHERE TraceName = 'checkout'";
+      await backend.repository().recordMove({
+        id: withQuery.id,
+        projectId: backend.projectId(),
+        revision: fromDate(withQuery.updatedAt),
+        readCheckType: withQuery.checkType,
+        checkType: withQuery.checkType,
+        query: { statement, matchPlan: STORED_PLAN, endRule: null },
+      });
+      const mark = (row: typeof withQuery) =>
+        backend.repository().recordMove({
+          id: row.id,
+          projectId: backend.projectId(),
+          revision: fromDate(row.updatedAt),
+          readCheckType: row.checkType,
+          checkType: row.checkType,
+          queryOnlyPreconditions: MARK,
+        });
+
+      expect([await mark(withQuery), await mark(without)]).toEqual([true, false]);
+      const marked = await backend
+        .repository()
+        .findById({ id: withQuery.id, projectId: backend.projectId() });
+      expect(marked).toMatchObject({ preconditions: MARK, query: statement });
+      expect(marked?.updatedAt).toEqual(withQuery.updatedAt);
+    });
+
+    /** @scenario "The move's write on Postgres keeps everything else and refuses a stale revision" */
+    it("refuses an update whose read row is no longer the stored one", async () => {
+      const input = creation();
+      const created = await backend.repository().create(input);
+      const revision = fromDate(created.updatedAt);
+      const update = (read: { query: string | null; revision: Instant }) =>
+        backend.repository().update({ ...input, name: "Saved", read });
+
+      await expect(update({ query: "SELECT TraceId FROM traces", revision })).rejects.toMatchObject(
+        { code: "monitor_not_found" },
+      );
+      await expect(
+        update({ query: null, revision: revision.subtract({ milliseconds: 1 }) }),
+      ).rejects.toMatchObject({ code: "monitor_not_found" });
+      await expect(update({ query: null, revision })).resolves.toMatchObject({ name: "Saved" });
+    });
+
+    /** @scenario "A patch that does not name the check type keeps the one the move wrote" */
+    it("keeps the stored check type on an update that does not name one", async () => {
+      const input = creation();
+      const created = await backend.repository().create(input);
+      const stale = { ...input, name: "Saved", checkType: "langevals/stale" };
+
+      await expect(
+        backend.repository().update({ ...stale, keepsCheckType: true }),
+      ).resolves.toMatchObject({ name: "Saved", checkType: created.checkType });
+      await expect(backend.repository().update(stale)).resolves.toMatchObject({
+        checkType: "langevals/stale",
+      });
+    });
   });
 
   describe("when an experiment is published as a monitor twice", () => {
+    /** @scenario "Publishing an experiment again keeps its monitor's slug" */
     it("edits the row the first save created rather than adding another", async () => {
       const experimentId = id("experiment");
       const published = {
@@ -470,12 +668,92 @@ function contractCases(backend: Backend): void {
       const first = await backend
         .repository()
         .upsertForExperiment({ ...published, id: id("monitor") });
-      const second = await backend
-        .repository()
-        .upsertForExperiment({ ...published, id: id("monitor"), name: "Answer relevancy v2" });
+      await expect(
+        backend.repository().findByExperiment({ projectId: backend.projectId(), experimentId }),
+      ).resolves.toMatchObject([{ id: first.id }]);
+      await expect(
+        backend
+          .repository()
+          .findByExperiment({ projectId: backend.otherProjectId(), experimentId }),
+      ).resolves.toEqual([]);
+      const second = await backend.repository().upsertForExperiment({
+        ...published,
+        id: id("monitor"),
+        name: "Answer relevancy v2",
+        slug: "answer-relevancy-v2",
+      });
 
       expect(second.id).toBe(first.id);
       expect(second.name).toBe("Answer relevancy v2");
+      expect(second.slug).toBe("answer-relevancy");
+    });
+
+    /** @scenario "An evaluation written with a query judges nothing on the old path" */
+    it("refuses a publish over a row changed since it was read", async () => {
+      const published = {
+        projectId: backend.projectId(),
+        experimentId: id("experiment"),
+        name: "Answer relevancy",
+        checkType: "ragas/answer_relevancy",
+        slug: "answer-relevancy",
+        preconditions: [],
+        parameters: {},
+        mappings: { mapping: {}, expansions: [] },
+        sample: 0.5,
+        enabled: true,
+        executionMode: "ON_MESSAGE" as const,
+      };
+      const first = await backend
+        .repository()
+        .upsertForExperiment({ ...published, id: id("monitor") });
+      const read = { query: null, revision: fromDate(first.updatedAt) };
+      const again = (over: { name: string; read: MonitorRead }) =>
+        backend.repository().upsertForExperiment({ ...published, ...over, id: id("monitor") });
+
+      await expect(
+        again({ name: "Stale", read: { ...read, query: "SELECT TraceId FROM traces" } }),
+      ).rejects.toBeInstanceOf(MonitorNotFoundError);
+      await expect(again({ name: "As read", read })).resolves.toMatchObject({
+        id: first.id,
+        name: "As read",
+      });
+    });
+  });
+
+  describe("when a monitor is updated through the service", () => {
+    const service = () =>
+      MonitorService.create({
+        repository: backend.repository(),
+        evaluators: new FakeMonitorEvaluators([backend.evaluatorId()]),
+        featureFlags: new FakeRecoverySwitch(),
+        users: { getProfiles: async () => [] },
+        generateId: () => id("monitor"),
+      });
+    const input = (name: string) => {
+      const { id: _id, slug: _slug, ...rest } = creation({ name });
+      return rest;
+    };
+
+    /** @scenario "Renaming a monitor keeps its slug" */
+    it("stores the new name and keeps the slug it was created with", async () => {
+      const created = await service().create(input("PII in reply"));
+
+      const renamed = await service().update({ ...input("PII in answer"), id: created.id });
+
+      expect(renamed).toMatchObject({ name: "PII in answer", slug: created.slug });
+    });
+
+    /** @scenario "Two monitors with the same name both stay editable" */
+    it("saves both monitors that share a name, each under its own slug", async () => {
+      const first = await service().create(input("PII in reply"));
+      const second = await service().create(input("Toxicity"));
+
+      const firstSaved = await service().update({ ...input("PII in reply"), id: first.id });
+      const secondSaved = await service().update({ ...input("PII in reply"), id: second.id });
+
+      expect(firstSaved.slug).toBe(first.slug);
+      expect(secondSaved).toMatchObject({ name: "PII in reply", slug: second.slug });
+      expect(second.slug).not.toBe(first.slug);
     });
   });
 
@@ -535,12 +813,11 @@ function contractCases(backend: Backend): void {
     /** @scenario "The query fields are stored beside the monitor and read back as written" */
     it("keeps the fields an update leaves out and clears the ones it sends as null", async () => {
       const written = await backend.repository().create({ ...creation(), ...query });
-      const { id: monitorId, slug, ...rest } = creation({ id: written.id });
+      const { id: monitorId, slug: _slug, ...rest } = creation({ id: written.id });
 
       await backend.repository().update({
         ...rest,
         id: monitorId,
-        slug,
         dailyCapUsd: null,
         endRule: null,
       });
@@ -580,14 +857,14 @@ function contractCases(backend: Backend): void {
       const written = await backend
         .repository()
         .create({ ...creation(), ...query, systemCreated: true });
-      const { id: monitorId, slug, ...rest } = creation({ id: written.id });
+      const { id: monitorId, slug: _slug, ...rest } = creation({ id: written.id });
       const read = () =>
         backend.repository().findById({ id: monitorId, projectId: backend.projectId() });
 
-      await backend.repository().update({ ...rest, id: monitorId, slug });
+      await backend.repository().update({ ...rest, id: monitorId });
       expect((await read())?.systemCreated).toBe(true);
 
-      await backend.repository().update({ ...rest, id: monitorId, slug, systemCreated: false });
+      await backend.repository().update({ ...rest, id: monitorId, systemCreated: false });
       expect((await read())?.systemCreated).toBe(false);
     });
 
@@ -720,7 +997,8 @@ describe("given the memory monitor repository", () => {
         seed: [{ ...monitor, evaluator: evaluators[1] ?? null }],
       });
 
-      await seeded.update({ ...saved, name: "Seeded again" });
+      const { slug: _slug, ...write } = saved;
+      await seeded.update({ ...write, name: "Seeded again" });
 
       const found = await seeded.findEnabledGuardrails({
         projectId: "project_memory_a",
@@ -818,6 +1096,36 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
       ["team", { slug: namespace }],
       ["organization", { slug: namespace }],
     ]);
+  });
+
+  describe("when an evaluation is written with no mapping", () => {
+    /** @scenario "Null mappings stay null when an evaluation is written" */
+    it("stores an SQL null, never a JSON one", async () => {
+      const repository = PrismaMonitorRepository.create({ prisma: database() });
+      const write = {
+        id: id("monitor"),
+        projectId,
+        name: "No mapping",
+        checkType: "langevals/basic",
+        preconditions: [],
+        parameters: {},
+        mappings: { mapping: {}, expansions: [] },
+        sample: 1,
+        executionMode: "ON_MESSAGE" as const,
+        evaluatorId,
+        slug: `slug-${randomUUID()}`,
+      };
+      await repository.create(write);
+      const updated = await repository.update({ ...write, mappings: null });
+      const copyId = id("monitor");
+      await repository.createReplica({ ...updated, id: copyId, name: copyId, slug: copyId });
+
+      const sqlNull = await database().monitor.findMany({
+        where: { projectId, mappings: { equals: Prisma.DbNull } },
+        select: { id: true },
+      });
+      expect(sqlNull.map((row) => row.id).toSorted()).toEqual([write.id, copyId].toSorted());
+    });
   });
 
   describe("when a stored query setting has a shape this release cannot read", () => {
