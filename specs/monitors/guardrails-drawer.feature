@@ -56,6 +56,7 @@ Feature: Guardrails Drawer
     Given the guardrails code block is displayed
     When I switch to the Go snippet
     Then the snippet checks that the HTTP status is outside 200 to 299 before it decodes passed
+    And the error branch returns an error rather than reading passed
     Because a missing passed field on an error body would otherwise decode as false and refuse the end user
 
   Scenario: Python code shows async by default

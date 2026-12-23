@@ -43,7 +43,7 @@ import {
   redactSecretFragments,
 } from "@langwatch/evaluation-contract";
 import {
-  type AVAILABLE_EVALUATORS,
+  AVAILABLE_EVALUATORS,
   EvaluatorInvalidConfigError,
   EvaluatorNotFoundError,
   EvaluatorWorkflowNotFoundError,
@@ -393,8 +393,16 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
 /** What a timeout needs to know about a call that is still running. */
 type EvaluationCallProgress = {
   isGuardrail: boolean;
-  checkType: string;
+  /** Unset until a lookup names the evaluator; a built-in id is known at once. */
+  checkType: string | undefined;
 };
+
+/** Unresolved identity fails closed: the slug may still be a PII monitor. */
+function guardrailTimeoutPassed({ checkType }: { checkType: string | undefined }): boolean {
+  if (checkType === undefined) return false;
+
+  return guardrailPassesWhenUnrun({ evaluatorType: checkType });
+}
 
 /**
  * The JSON answer, or for a caller that asks for an event stream, the same
@@ -418,7 +426,7 @@ async function answerEvaluation({
 }): Promise<RestAnswer<"protocol">> {
   const progress: EvaluationCallProgress = {
     isGuardrail: asGuardrail || body.as_guardrail === true,
-    checkType: evaluatorSlug,
+    checkType: evaluatorSlug in AVAILABLE_EVALUATORS ? evaluatorSlug : undefined,
   };
   const execute = (wait: EvaluationWait) => run(wait, progress);
 
@@ -432,7 +440,7 @@ async function answerEvaluation({
 
       throw new EvaluationResponseTimeoutError({
         waitedMs: PLAIN_JSON_WAIT_MS,
-        passed: guardrailPassesWhenUnrun({ evaluatorType: progress.checkType }),
+        passed: guardrailTimeoutPassed({ checkType: progress.checkType }),
       });
     }
   }

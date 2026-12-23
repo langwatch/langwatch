@@ -144,9 +144,14 @@ describe("GuardrailsDrawer", () => {
         expect(container.textContent).toContain("resp.StatusCode < 200 || resp.StatusCode >= 300"),
       );
       const snippet = container.textContent ?? "";
-      expect(snippet.indexOf("resp.StatusCode < 200 || resp.StatusCode >= 300")).toBeLessThan(
-        snippet.indexOf("json.NewDecoder(resp.Body).Decode(&guardrail)"),
-      );
+      const statusCheck = snippet.indexOf("resp.StatusCode < 200 || resp.StatusCode >= 300");
+      const decode = snippet.indexOf("json.NewDecoder(resp.Body).Decode(&guardrail)");
+      const errorBranch = snippet.slice(statusCheck, decode);
+
+      expect(statusCheck).toBeGreaterThan(-1);
+      expect(decode).toBeGreaterThan(statusCheck);
+      // jsdom drawer tests pin the rendered snippet; they do not compile or run Go.
+      expect(errorBranch).toContain('return "", fmt.Errorf');
     });
 
     /** @scenario "API key placeholder in code" */

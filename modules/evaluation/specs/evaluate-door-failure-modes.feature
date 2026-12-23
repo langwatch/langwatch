@@ -85,6 +85,13 @@ Feature: The evaluate and guardrail doors fail cleanly
     And the body carries passed true
 
   @integration
+  Scenario: A guardrail whose monitor is still resolving when the wait ends does not pass
+    Given a guardrail call whose monitor slug is still being resolved
+    When 95 seconds pass
+    Then it answers 504 with code "evaluation_response_timeout"
+    And the body carries passed false, because the unresolved slug may be PII detection
+
+  @integration
   Scenario: A judge that finishes after its plain JSON caller stopped waiting is recorded once
     Given a plain JSON evaluate call that answered 504 because its judge was slow
     When the judge finishes later with a verdict and a cost

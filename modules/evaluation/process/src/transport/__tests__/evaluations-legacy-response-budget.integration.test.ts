@@ -55,7 +55,14 @@ const timedOutResult = {
 function slowJudgeDoor({
   refusedReports = 0,
   holdFirstReport = false,
-}: { refusedReports?: number; holdFirstReport?: boolean } = {}) {
+  findMonitorBySlug,
+  resolveSavedEvaluator,
+}: {
+  refusedReports?: number;
+  holdFirstReport?: boolean;
+  findMonitorBySlug?: EvaluationApi["findMonitorBySlug"];
+  resolveSavedEvaluator?: EvaluationApi["resolveSavedEvaluator"];
+} = {}) {
   let refusalsLeft = refusedReports;
   let releaseFirstReport: ((error: Error) => void) | undefined;
   const reportAttempts: ReportEvaluationCommandData[] = [];
@@ -75,7 +82,8 @@ function slowJudgeDoor({
   const app = runtime.mount(evaluationsLegacyRest.router(), {
     app: () =>
       createApiFixture<EvaluationApi>({
-        findMonitorBySlug: async () => null,
+        findMonitorBySlug: findMonitorBySlug ?? (async () => null),
+        ...(resolveSavedEvaluator ? { resolveSavedEvaluator } : {}),
         listCustomEvaluators: async () => [],
         findModelForFeature: async () => null,
         runEvaluator: (input) => {
@@ -254,6 +262,75 @@ describe("given a plain JSON guardrail call whose judge is still working", () =>
         code: "evaluation_response_timeout",
         passed: true,
       });
+    });
+  });
+});
+
+describe("given a plain JSON guardrail call whose monitor is still resolving", () => {
+  describe("when 95 seconds pass before the monitor slug is known", () => {
+    /** @scenario "A guardrail whose monitor is still resolving when the wait ends does not pass" */
+    it("answers 504 with passed false", async () => {
+      const door = slowJudgeDoor({
+        findMonitorBySlug: () => new Promise(() => undefined),
+      });
+      const answered = door.call({
+        path: "/api/guardrails/privacy-check/evaluate",
+        body: { data: { input: "My name is Jane Doe" }, trace_id: "trace-1" },
+      });
+
+      await vi.advanceTimersByTimeAsync(PLAIN_JSON_WAIT_MS);
+      const response = await answered;
+      const body = (await response.json()) as { code?: string; passed?: boolean };
+
+      expect(response.status).toBe(504);
+      expect(body).toMatchObject({
+        code: "evaluation_response_timeout",
+        passed: false,
+      });
+      expect(door.runs).toHaveLength(0);
+    });
+  });
+
+  describe("when 95 seconds pass while a built-in exact match lookup is still open", () => {
+    it("answers 504 with passed true", async () => {
+      const door = slowJudgeDoor({
+        findMonitorBySlug: () => new Promise(() => undefined),
+      });
+      const answered = door.call({ path: GUARDRAIL_PATH });
+
+      await vi.advanceTimersByTimeAsync(PLAIN_JSON_WAIT_MS);
+      const response = await answered;
+      const body = (await response.json()) as { code?: string; passed?: boolean };
+
+      expect(response.status).toBe(504);
+      expect(body).toMatchObject({
+        code: "evaluation_response_timeout",
+        passed: true,
+      });
+    });
+  });
+
+  describe("when 95 seconds pass before a saved evaluator is known", () => {
+    /** @scenario "A guardrail whose monitor is still resolving when the wait ends does not pass" */
+    it("answers 504 with passed false", async () => {
+      const door = slowJudgeDoor({
+        resolveSavedEvaluator: () => new Promise(() => undefined),
+      });
+      const answered = door.call({
+        path: "/api/guardrails/evaluators%2Fprivacy-check/evaluate",
+        body: { data: { input: "My name is Jane Doe" }, trace_id: "trace-1" },
+      });
+
+      await vi.advanceTimersByTimeAsync(PLAIN_JSON_WAIT_MS);
+      const response = await answered;
+      const body = (await response.json()) as { code?: string; passed?: boolean };
+
+      expect(response.status).toBe(504);
+      expect(body).toMatchObject({
+        code: "evaluation_response_timeout",
+        passed: false,
+      });
+      expect(door.runs).toHaveLength(0);
     });
   });
 });
