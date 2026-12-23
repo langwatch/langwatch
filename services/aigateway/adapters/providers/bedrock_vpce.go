@@ -277,7 +277,7 @@ func (r *BifrostRouter) buildConverseInput(
 	dropped := paramsDroppedFrom(dispatchCtx)
 	stampParamsDropped(ctx, dropped)
 
-	input, err := converseInputFromChat(ctx, bfReq, model, cred)
+	input, err := converseInputFromChat(ctx, bfReq, cred)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -288,10 +288,10 @@ func (r *BifrostRouter) buildConverseInput(
 func converseInputFromChat(
 	ctx context.Context,
 	bfReq *bfschemas.BifrostChatRequest,
-	model string,
 	cred domain.Credential,
 ) (*bedrockruntime.ConverseInput, error) {
-	policy := converseCacheFor(model, bedrockModelID(model, cred))
+	modelID := bedrockModelID(bfReq.Model, cred)
+	policy := converseCacheFor(bfReq.Model, modelID)
 	system, messages, err := mapBedrockMessages(ctx, bfReq.Input, policy)
 	if err != nil {
 		return nil, err
@@ -300,12 +300,12 @@ func converseInputFromChat(
 	// The family checks read the id the request is dispatched as, the same
 	// one bedrockConverseEndpoint routed on, so a deployment alias of an
 	// OpenAI model maps like the model itself.
-	additional, err := mapBedrockAdditionalFields(ctx, bfReq.Params, bedrockModelID(model, cred))
+	additional, err := mapBedrockAdditionalFields(ctx, bfReq.Params, modelID)
 	if err != nil {
 		return nil, err
 	}
 	return &bedrockruntime.ConverseInput{
-		ModelId:                      aws.String(bedrockModelID(model, cred)),
+		ModelId:                      aws.String(modelID),
 		Messages:                     messages,
 		System:                       system,
 		InferenceConfig:              mapBedrockInferenceConfig(bfReq.Params),

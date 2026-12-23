@@ -25,7 +25,7 @@ func (c converseResponses) input(ctx context.Context) (*bedrockruntime.ConverseI
 	if chat == nil {
 		return nil, classifyRequestBuildError(ctx, fmt.Errorf("responses body could not be converted for Bedrock"))
 	}
-	return converseInputFromChat(ctx, chat, c.call.model, c.call.cred)
+	return converseInputFromChat(ctx, chat, c.call.cred)
 }
 
 func dispatchResponsesConverse(ctx context.Context, c converseResponses) (*domain.Response, error) {
