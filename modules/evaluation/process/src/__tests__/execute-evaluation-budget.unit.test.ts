@@ -120,6 +120,21 @@ describe("an online evaluation with a daily cap of 1.00 USD", () => {
       expect(run.stops[0]).not.toHaveProperty("budget");
     });
 
+    /** @scenario "The cap probe that finds the day spent records the evaluation as capped" */
+    it("records the stop when a batch window asks before its first page", async () => {
+      const run = harness({ answer: dailyCapSpent() });
+
+      const answer = await run.budgets.check({
+        data: { tenantId: PROJECT, isGuardrail: false },
+        monitor: cappedMonitor(),
+      });
+
+      expect(answer).toMatchObject({ kind: "stopped" });
+      expect(run.stops).toEqual([
+        expect.objectContaining({ monitorId: MONITOR, day: spendDayOf(nowEpochMs()).day }),
+      ]);
+    });
+
     /** @scenario "A stop that could not be recorded is recorded by the next stopped run" */
     it("records the stop on the next skipped run when the first record failed", async () => {
       const run = harness({ answer: dailyCapSpent(), failedRecords: 1 });

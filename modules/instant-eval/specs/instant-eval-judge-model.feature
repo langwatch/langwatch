@@ -174,6 +174,29 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       And Instant Evals is not called
 
     @unit
+    Scenario: A decision judge reads the conversation its prompt names
+      Given a conversation-level decision judge whose prompt reads "Read {{conversation}}."
+      And the statement selects the conversation's transcript as conversation
+      When the conversation is evaluated
+      Then Instant Evals is asked about the transcript as a section named Conversation
+      And the question points at "the conversation below" instead of the raw braces
+
+    @unit
+    Scenario: A decision judge never skips a conversation that has text
+      Given a conversation-level decision judge of any result type
+      And its prompt may or may not name the conversation
+      When a conversation whose transcript has text is evaluated
+      Then Instant Evals is asked about the transcript
+      And the result is never skipped as nothing to judge
+
+    @unit
+    Scenario: A decision judge whose named variable is empty is skipped
+      Given a decision judge whose prompt reads "Read {{conversation}}."
+      And the conversation's transcript came back blank
+      When the conversation is evaluated
+      Then the result is skipped as nothing to judge
+
+    @unit
     Scenario Outline: A refused judge is an error with the reason
       Given <refusal>
       When a trace is evaluated by a judge on Instant Evals

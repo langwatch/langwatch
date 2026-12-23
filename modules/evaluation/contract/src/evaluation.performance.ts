@@ -148,6 +148,8 @@ const onlineEvaluationSummarySchema = z.object({
   cappedUntil: z.number().int().nullable(),
   /** Its newest run in the window, epoch ms; null without one. Older servers leave it out. */
   lastRunAt: z.number().int().nullable().optional(),
+  /** The stored text of its most common skip when it skipped everything it ran; else null. */
+  topSkipReason: z.string().nullable().optional(),
 });
 
 const resultWindowSchema = z.object({

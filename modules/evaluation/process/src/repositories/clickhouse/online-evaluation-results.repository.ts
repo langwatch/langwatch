@@ -8,6 +8,7 @@ import type { BatchWindowRunCounts } from "../../rules/evaluation-batch.rules.ts
 import { ONLINE_ORIGINS, ORIGIN_LATE_COLUMN } from "../../rules/evaluation-online-origin.rules.ts";
 import {
   LOG_REFERENCE_RE2,
+  rawFailureReasonsLimitOf,
   shownFailureReasons,
 } from "../../rules/online-evaluation-results.rules.ts";
 import {
@@ -653,7 +654,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
         conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
         start: clickHouseMomentOf(input.startMs),
         end: clickHouseMomentOf(input.endMs),
-        limit: input.limit,
+        limit: rawFailureReasonsLimitOf({ shown: input.limit }),
       },
     });
     return shownFailureReasons({

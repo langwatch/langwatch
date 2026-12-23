@@ -208,7 +208,7 @@ export class EvaluationJudgingService {
     const guardrailSkip = instantEvalGuardrailSkipOf({ direction: guardrailDirection });
     if (guardrailSkip.kind === "skipped") return { result: guardrailSkip.result };
 
-    const inputs = instantEvalJudgeInputsOf(mappedData);
+    const inputs = instantEvalJudgeInputsOf({ data: mappedData, prompt: judge.settings.prompt });
     const request = buildInstantEvalJudgeRequest({ judge, inputs, extraQuestions });
     if (request.kind === "nothing_to_judge") {
       return { result: instantEvalSkipResultOf("nothing_to_judge") };
