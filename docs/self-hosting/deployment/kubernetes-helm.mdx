@@ -168,7 +168,7 @@ A missing required key leaves the pods that read it in `CreateContainerConfigErr
 
 To add the keys later on chart-managed ClickHouse, delete the `<release>-lwql-access-render-<hash>` Job so the next sync or upgrade runs it again. Once it is `Complete`, restart the ClickHouse StatefulSet and the app and workers Deployments, which read the passwords at startup.
 
-With external PostgreSQL, the `DATABASE_URL` user needs `CREATE ROLE`, or at least `ALTER ROLE` on a pre-created `lwql_ro`, because the app re-converges the role on every boot. On PostgreSQL 16 or later, if another user created `lwql_ro`, also run `GRANT lwql_ro TO <database-url-user> WITH ADMIN OPTION`. Without these rights LangWatchQL stays unavailable and the rest of LangWatch runs normally. See the chart README for the exact role statements.
+With external PostgreSQL, the `DATABASE_URL` user needs the `CREATEROLE` attribute, even when `lwql_ro` already exists, because the app re-converges the role on every boot. On PostgreSQL 16 or later, if another user created `lwql_ro`, also run `GRANT "lwql_ro" TO "<database-url-user>" WITH ADMIN OPTION`. Without these rights LangWatchQL stays unavailable and the rest of LangWatch runs normally. See the chart README for the exact role statements.
 
 With external ClickHouse, add these query masking rules to the server's `config.d`, for example as `config.d/query-masking.yaml`. Each LangWatchQL statement carries its tenant capability as `SETTINGS custom_api_key_hash = '…'`, and ClickHouse also logs it as a bare sha256 hex value. Without the rules the server log file, `system.text_log` and `system.query_log` keep it. Chart-managed ClickHouse renders the same rules for you.
 
