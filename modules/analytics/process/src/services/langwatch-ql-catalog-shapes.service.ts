@@ -104,6 +104,8 @@ export interface LangWatchQLPostgresMapping {
    * view's WHERE clause because the reader role sees only that view.
    */
   readonly rowFilter?: string;
+  /** SQL over the base alias the approved view exposes a column as, keyed by exposed name. */
+  readonly columnExpressions?: Readonly<Record<string, string>>;
   /**
    * Exposed columns naming one source row, set when {@link tenantPath} repeats that row once per
    * project of its team or organization. The LangWatchQL view keeps one copy per these columns,

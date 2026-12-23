@@ -127,6 +127,9 @@
                 "pages": [
                   "agent-testing/scenarios",
                   "agent-testing/test-suites",
+                  "agent-testing/designing-a-suite",
+                  "agent-testing/check-the-world",
+                  "agent-testing/build-a-scenario-suite",
                   "agent-testing/evaluators",
                   "agent-testing/run-parameters",
                   "agent-testing/setup-and-teardown-hooks"
@@ -765,6 +768,7 @@
               "ai-gateway/providers/xai",
               "ai-gateway/providers/groq",
               "ai-gateway/providers/cerebras",
+              "ai-gateway/providers/mistral",
               "ai-gateway/providers/deepseek",
               "ai-gateway/providers/doubleword",
               "ai-gateway/providers/voyage",
@@ -1658,6 +1662,13 @@
               "api-reference/model-providers/list-organization",
               "api-reference/model-providers/update-model-providers",
               "api-reference/model-providers/update-organization"
+            ]
+          },
+          {
+            "group": "Credits",
+            "pages": [
+              "api-reference/credits/overview",
+              "api-reference/credits/read-the-organisation-s-credits"
             ]
           },
           {

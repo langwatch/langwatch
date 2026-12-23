@@ -152,6 +152,27 @@ export class MigrationPassAlreadyRunningError extends HandledError {
 }
 
 /**
+ * A targeted run refused because a process of an older release may still be running. `until` is
+ * when a release too old to announce itself stops counting as running; null while one is seen.
+ */
+export class MigrationWaitsForOlderReleaseError extends HandledError {
+  declare readonly code: "migration_waits_for_older_release";
+
+  constructor({ migrationName, until }: { migrationName: string; until: string | null }) {
+    super(
+      "migration_waits_for_older_release",
+      "An older release may still be running; the migration starts by itself once it has stopped",
+      {
+        httpStatus: 409,
+        fault: "customer",
+        meta: { migrationName, until },
+      },
+    );
+    this.name = "MigrationWaitsForOlderReleaseError";
+  }
+}
+
+/**
  * Refused on self-hosted for a migration not yet released there - the
  * runner never drives it for any tenant until release flips its
  * declaration, and a targeted run must not become the bypass.

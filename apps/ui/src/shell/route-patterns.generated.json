@@ -178,6 +178,7 @@
   "/gateway/routing-policies",
   "/gateway/usage",
   "/gateway/models",
+  "/gateway/models/playground",
   "/gateway/models/usage",
   "/gateway/cache-rules",
   "/gateway/guardrails",

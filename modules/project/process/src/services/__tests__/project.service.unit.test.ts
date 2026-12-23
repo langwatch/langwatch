@@ -377,6 +377,10 @@ class StubOrganizationService {
     throw new Error("not used by this test");
   }
 
+  listGroupIdsForMember(): Promise<never> {
+    throw new Error("not used by this test");
+  }
+
   listGroupsForMember(): Promise<never> {
     throw new Error("not used by this test");
   }

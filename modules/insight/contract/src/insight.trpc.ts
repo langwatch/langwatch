@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import {
   configureInsightDailyRunInputSchema,
+  insightBoardDailyRunSchema,
   insightBoardDailyRunScopeSchema,
   insightDailyRunRequestedSchema,
   insightDailyRunSettingSchema,
@@ -20,11 +21,16 @@ import {
   INSIGHT_PROCESSING_EVENT_TYPES,
 } from "./insight.constants.ts";
 import {
+  commentOnInsightInputSchema,
   fileInsightInputSchema,
+  insightActionRunSchema,
+  insightCommentSentSchema,
   insightEntrySchema,
   insightProjectScopeSchema,
   insightScopeSchema,
   markInsightsSeenInputSchema,
+  postponeInsightInputSchema,
+  runInsightActionInputSchema,
 } from "./insight.ts";
 
 export const insightTrpc = defineTrpcContract("insights")
@@ -48,10 +54,28 @@ export const insightTrpc = defineTrpcContract("insights")
   .withInput(insightScopeSchema)
   .withOutput(z.void())
 
+  // A card's actions: ids go up, the module reads the stored prompt and posts it to Langy.
+  .mutation("runAction")
+  .withInput(runInsightActionInputSchema)
+  .withOutput(insightActionRunSchema)
+
+  .mutation("comment")
+  .withInput(commentOnInsightInputSchema)
+  .withOutput(insightCommentSentSchema)
+
+  .mutation("postpone")
+  .withInput(postponeInsightInputSchema)
+  .withOutput(z.void())
+
   // The caller's own daily run on one board; refetched when it is set, or a run starts or settles.
   .query("getBoardDailyRun", { invalidatedBy: INSIGHT_DAILY_RUN_SETTING_EVENT_TYPES })
   .withInput(insightBoardDailyRunScopeSchema)
   .withOutput(insightDailyRunSettingSchema)
+
+  // The caller's own daily run on every board they have one on: the inbox names a failed run.
+  .query("getDailyRuns", { invalidatedBy: INSIGHT_DAILY_RUN_SETTING_EVENT_TYPES })
+  .withInput(insightProjectScopeSchema)
+  .withOutput(insightBoardDailyRunSchema.array())
 
   .mutation("configureBoardDailyRun")
   .withInput(configureInsightDailyRunInputSchema)

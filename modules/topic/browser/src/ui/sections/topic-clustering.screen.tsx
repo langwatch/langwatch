@@ -70,6 +70,11 @@ const CLUSTERING_FAILURE_GUIDANCE: Partial<
     description:
       "Add the API key for your topic clustering or embeddings model in Settings → Model Providers, then run topic clustering again.",
   },
+  model_provider_endpoint_refused: {
+    title: "Your model provider's endpoint isn't allowed",
+    description:
+      "This instance blocks calls to the endpoint set for your topic clustering or embeddings model. Choose an endpoint it allows in Settings → Model Providers, then run topic clustering again.",
+  },
   model_provider_quota: {
     title: "Your model provider refused the request",
     description:

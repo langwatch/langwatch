@@ -31,6 +31,8 @@ export type StubInsightHostOptions = {
   enabled?: boolean | undefined;
   /** `release_dashboards`; on unless a test says otherwise. */
   dashboardsEnabled?: boolean | undefined;
+  /** `release_insight_actions`; off unless a test says otherwise, so a card draws as before it. */
+  actionsEnabled?: boolean | undefined;
   /** A viewer unless a test says otherwise: `analytics:view` is all insight asks for. */
   permissions?: readonly string[];
   query?: Readonly<Record<string, string | undefined>>;
@@ -60,6 +62,10 @@ export class StubInsightHost extends InsightHostApi {
 
   isEnabled(): boolean | undefined {
     return "enabled" in this.options ? this.options.enabled : true;
+  }
+
+  isActionsEnabled(): boolean | undefined {
+    return "actionsEnabled" in this.options ? this.options.actionsEnabled : false;
   }
 
   isDashboardsEnabled(): boolean | undefined {
@@ -209,11 +215,14 @@ export function insightEntry(overrides: Partial<InsightEntry> = {}): InsightEntr
     ownerUserId: "user-filer",
     filedByUserId: "user-filer",
     findingKey: null,
+    actions: [],
+    draft: null,
     filedAt: nowInstant().epochMilliseconds,
     renewedAt: null,
     seenAt: null,
     archivedAt: null,
     keptAt: null,
+    postponedUntil: null,
     ...overrides,
   };
 }

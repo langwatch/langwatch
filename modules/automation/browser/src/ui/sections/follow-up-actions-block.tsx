@@ -278,8 +278,8 @@ function FollowUpChips({
     dataset: datasetSummary,
     label: state.label.label.trim() || "no label yet",
   };
-  // Shown while its settings are open, and for every ticked action once Save was pressed.
-  const shownIssue = (kind: Kind) => (showIssues || open === kind ? issues[kind] : undefined);
+  // Shown only once Save was pressed, never while the member is still filling it in.
+  const shownIssue = (kind: Kind) => (showIssues ? issues[kind] : undefined);
   const tick = (kind: Kind, on: boolean) => {
     if (kind === "alert") {
       const current = state.alert.delivery;

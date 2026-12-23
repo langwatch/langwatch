@@ -147,6 +147,9 @@
       "path": "../../../packages/api/tsconfig.build.json"
     },
     {
+      "path": "../../analytics/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../account-suspension/contract/tsconfig.build.json"
     },
     {

@@ -39,6 +39,7 @@ import { TableToolbar, type TableToolbarProps } from "@langwatch/design-system/t
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { keepPreviousData } from "@tanstack/react-query";
 import {
+  type CellContext,
   type ColumnDef,
   type Header,
   type HeaderContext,
@@ -553,6 +554,35 @@ function DataColumnHeader({ column }: HeaderContext<DatasetTableRowData, unknown
   );
 }
 
+/** Stable like DataColumnHeader: rebuilt per tick, the box would remount and lose focus. */
+function SelectAllHeader({ column }: HeaderContext<DatasetTableRowData, unknown>) {
+  const { rowSelection } = column.columnDef.meta ?? {};
+  return (
+    <Checkbox.Root
+      size="sm"
+      top="1px"
+      aria-label="Select all rows"
+      checked={rowSelection?.allSelected ?? false}
+      onCheckedChange={() => rowSelection?.onToggleAll()}
+    >
+      <Checkbox.HiddenInput data-select-all="" />
+      <Checkbox.Control />
+    </Checkbox.Root>
+  );
+}
+
+/** Stable for the same reason, and so one tick does not rebuild every row's checkbox. */
+function SelectRowCell({ column, row }: CellContext<DatasetTableRowData, unknown>) {
+  const { rowSelection } = column.columnDef.meta ?? {};
+  return (
+    <RowCheckbox
+      rowIndex={row.index}
+      checked={rowSelection?.selectedRows.has(row.index) ?? false}
+      onToggle={(index) => rowSelection?.onToggleRow(index)}
+    />
+  );
+}
+
 /** The selection checkbox column, then one column per dataset column. */
 function buildTableColumns({
   columnHelper,
@@ -581,28 +611,20 @@ function buildTableColumns({
   cols.push(
     columnHelper.display({
       id: "select",
-      header: () => (
-        <Checkbox.Root
-          size="sm"
-          top="1px"
-          aria-label="Select all rows"
-          checked={allSelected}
-          onCheckedChange={() => (allSelected ? clearRowSelection() : selectAllRows(rowCount))}
-        >
-          <Checkbox.HiddenInput data-select-all="" />
-          <Checkbox.Control />
-        </Checkbox.Root>
-      ),
-      cell: (info) => (
-        <RowCheckbox
-          rowIndex={info.row.index}
-          checked={selectedRows.has(info.row.index)}
-          onToggle={toggleRowSelection}
-        />
-      ),
+      header: SelectAllHeader,
+      cell: SelectRowCell,
       size: CHECKBOX_WIDTH_PX,
       enableResizing: false,
-      meta: { columnType: "checkbox", columnId: "__checkbox__" },
+      meta: {
+        columnType: "checkbox",
+        columnId: "__checkbox__",
+        rowSelection: {
+          selectedRows,
+          allSelected,
+          onToggleRow: toggleRowSelection,
+          onToggleAll: () => (allSelected ? clearRowSelection() : selectAllRows(rowCount)),
+        },
+      },
     }) as ColumnDef<DatasetTableRowData>,
   );
 

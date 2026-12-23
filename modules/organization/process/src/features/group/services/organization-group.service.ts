@@ -129,6 +129,11 @@ export class OrganizationGroupService {
     }));
   }
 
+  /** For per-request callers: never reads the organization's bindings. */
+  async listGroupIdsForMember(input: ListMemberOrganizationGroupsInput): Promise<string[]> {
+    return this.groups.findIdsForMember(listMemberOrganizationGroupsInputSchema.parse(input));
+  }
+
   async createGroup(input: CreateOrganizationGroupInput): Promise<OrganizationGroup> {
     const parsed = createOrganizationGroupInputSchema.parse(input);
     const memberIds = [...new Set(parsed.memberIds ?? [])];

@@ -3,9 +3,9 @@
  * condition over its traces, or after quiet minutes. Each issue shows on its own control.
  * @see modules/monitor/specs/online-evaluation-editor-conversation-level.feature
  */
-import { Checkbox } from "@langwatch/design-system/checkbox";
 import {
   Button,
+  chakra,
   Code,
   HStack,
   IconButton,
@@ -13,7 +13,10 @@ import {
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
+import { Switch } from "@langwatch/design-system/switch";
+import { ToggleRow } from "@langwatch/design-system/toggle-row";
 import { Plus, X } from "lucide-react";
+import { useId } from "react";
 
 import type { EndRuleDraft, EndRuleIssues } from "../../model/online-evaluation-end-rule.ts";
 import {
@@ -109,52 +112,81 @@ export function EndRuleControls({
   onChange: (endRule: EndRuleDraft) => void;
   issues?: EndRuleIssues | undefined;
 }) {
+  const id = useId();
+  const attributeId = `${id}-attribute`;
+  const quietId = `${id}-quiet`;
   return (
     <VStack align="stretch" gap={2} data-testid="end-rule">
-      <Checkbox
-        size="sm"
-        checked={endRule.onEndedAttribute}
-        onCheckedChange={({ checked }) => onChange({ ...endRule, onEndedAttribute: !!checked })}
-        data-testid="end-rule-attribute"
+      <ToggleRow
+        on={endRule.onEndedAttribute}
+        label={
+          <chakra.label
+            htmlFor={attributeId}
+            cursor="pointer"
+            data-testid="end-rule-attribute-label"
+          >
+            The agent marks it ended
+          </chakra.label>
+        }
+        hint={
+          <>
+            A trace sets <Code fontSize="xs">langwatch.conversation.ended</Code>
+          </>
+        }
       >
-        <Text as="span" textStyle="sm">
-          A trace sets <Code fontSize="xs">langwatch.conversation.ended</Code>
-        </Text>
-      </Checkbox>
-      <HStack gap={2} flexWrap="wrap">
-        <Text textStyle="sm" color="fg.muted">
-          Or a trace has
-        </Text>
-        <AlsoEndsWhen endRule={endRule} onChange={onChange} />
-      </HStack>
-      <IssueText issue={issues.alsoEndsWhen} testId="end-rule-condition-issue" />
-      <HStack gap={2}>
-        <Checkbox
+        <Switch
           size="sm"
-          checked={endRule.isQuietOn}
-          onCheckedChange={({ checked }) => onChange({ ...endRule, isQuietOn: !!checked })}
-          data-testid="end-rule-quiet"
-        >
-          <Text as="span" textStyle="sm">
-            Or after
-          </Text>
-        </Checkbox>
-        <Input
-          size="xs"
-          width="64px"
-          inputMode="numeric"
-          aria-label="Quiet minutes"
-          aria-invalid={issues.quietMinutes ? true : undefined}
-          disabled={!endRule.isQuietOn}
-          value={endRule.quietMinutes}
-          onChange={(event) => onChange({ ...endRule, quietMinutes: event.target.value })}
-          data-testid="end-rule-quiet-minutes"
+          ids={{ hiddenInput: attributeId }}
+          inputProps={{ "aria-label": "Ends when a trace marks it ended" }}
+          checked={endRule.onEndedAttribute}
+          onCheckedChange={({ checked }) => onChange({ ...endRule, onEndedAttribute: checked })}
+          data-testid="end-rule-attribute"
         />
-        <Text textStyle="sm" color={endRule.isQuietOn ? undefined : "fg.muted"}>
-          minutes with no new trace
-        </Text>
-      </HStack>
+      </ToggleRow>
+      <ToggleRow
+        on={endRule.isQuietOn}
+        label={
+          <chakra.label htmlFor={quietId} cursor="pointer" data-testid="end-rule-quiet-label">
+            It goes quiet
+          </chakra.label>
+        }
+        hint={
+          <>
+            No new trace for{" "}
+            <Input
+              size="xs"
+              width="48px"
+              marginX={1}
+              inputMode="numeric"
+              aria-label="Quiet minutes"
+              aria-invalid={issues.quietMinutes ? true : undefined}
+              disabled={!endRule.isQuietOn}
+              value={endRule.quietMinutes}
+              onChange={(event) => onChange({ ...endRule, quietMinutes: event.target.value })}
+              data-testid="end-rule-quiet-minutes"
+            />{" "}
+            minutes
+          </>
+        }
+      >
+        <Switch
+          size="sm"
+          ids={{ hiddenInput: quietId }}
+          inputProps={{ "aria-label": "Ends after quiet minutes" }}
+          checked={endRule.isQuietOn}
+          onCheckedChange={({ checked }) => onChange({ ...endRule, isQuietOn: checked })}
+          data-testid="end-rule-quiet"
+        />
+      </ToggleRow>
+      <ToggleRow
+        on={endRule.alsoEndsWhen !== null}
+        label="A trace matches a condition"
+        hint="Optional"
+      >
+        <AlsoEndsWhen endRule={endRule} onChange={onChange} />
+      </ToggleRow>
       <IssueText issue={issues.quietMinutes} testId="end-rule-quiet-issue" />
+      <IssueText issue={issues.alsoEndsWhen} testId="end-rule-condition-issue" />
       <IssueText issue={issues.rule} testId="end-rule-issue" />
     </VStack>
   );

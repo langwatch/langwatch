@@ -25,6 +25,8 @@ export interface InstantEvalJudgedSpend {
   readonly latePage?: number;
   /** Input tokens the classifier billed for. */
   readonly inputTokens: number;
+  /** Output tokens the classifications reported; absent or zero when none were. */
+  readonly outputTokens?: number;
   /** Classifications made, which is one per judged text. */
   readonly requests: number;
   /** The summed cost of routed calls, and the input tokens it covers; absent is unrouted. */
@@ -57,6 +59,7 @@ export class InstantEvalJudgedSpendService {
     runId,
     latePage,
     inputTokens,
+    outputTokens,
     requests,
     costNanoUsd,
     routedInputTokens,
@@ -82,6 +85,7 @@ export class InstantEvalJudgedSpendService {
       projectId,
       requestId,
       inputTokens,
+      ...(outputTokens ? { outputTokens } : {}),
       requests,
       ...pickInstantEvalRoutedSpend({ costNanoUsd, routedInputTokens }),
       ...(runId ? { runId } : {}),

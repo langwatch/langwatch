@@ -67,6 +67,7 @@ if TYPE_CHECKING:
     from .monitors import MonitorsFacade
     from .virtual_keys import VirtualKeysFacade
     from .gateway_budgets import GatewayBudgetsFacade
+    from .models_facade import ModelsFacade
     from .spend_events import SpendEventsFacade
     from .webhooks import WebhooksFacade
     from .secrets import SecretsFacade
@@ -94,6 +95,7 @@ if TYPE_CHECKING:
     monitors: MonitorsFacade
     virtual_keys: VirtualKeysFacade
     gateway_budgets: GatewayBudgetsFacade
+    models: ModelsFacade
     spend_events: SpendEventsFacade
     webhooks: WebhooksFacade
     secrets: SecretsFacade
@@ -145,6 +147,7 @@ _LAZY_FACADES = {
     "monitors": (".monitors", "MonitorsFacade"),
     "virtual_keys": (".virtual_keys", "VirtualKeysFacade"),
     "gateway_budgets": (".gateway_budgets", "GatewayBudgetsFacade"),
+    "models": (".models_facade", "ModelsFacade"),
     "spend_events": (".spend_events", "SpendEventsFacade"),
     "webhooks": (".webhooks", "WebhooksFacade"),
     "secrets": (".secrets", "SecretsFacade"),
@@ -290,6 +293,7 @@ __all__ = [
     "traces",
     "virtual_keys",
     "gateway_budgets",
+    "models",
     "spend_events",
     "webhooks",
     "secrets",

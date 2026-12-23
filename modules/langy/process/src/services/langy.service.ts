@@ -18,6 +18,7 @@ import {
   type LangyTurnOutcomeCounts,
   type LangyUsageCount,
 } from "@langwatch/langy-contract";
+import type { Instant } from "@langwatch/time";
 
 import type { LangyConversationCommands } from "../eventing/langy-conversation.commands.ts";
 import {
@@ -141,6 +142,10 @@ export class LangyService {
     query?: string;
   }): Promise<ContractConversationListPage> {
     return this.conversations.getPage(input);
+  }
+
+  findRunConversationIds(input: { projectId: string; since: Instant }): Promise<string[]> {
+    return this.conversations.findRunConversationIds(input);
   }
 
   findRecentTeamConversationIds(input: { projectId: string; limit: number }): Promise<string[]> {

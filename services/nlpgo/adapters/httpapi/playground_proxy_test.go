@@ -348,6 +348,53 @@ func TestPlaygroundProxy_DispatcherErrorReturns502(t *testing.T) {
 	}
 }
 
+// The Bedrock Converse lane keeps no native body, so its refusal is an envelope of the status and
+// message; every other lane's body is passed on as it came.
+//
+// @scenario "a provider's refusal keeps its status, message and retry headers"
+func TestPlaygroundProxy_ProviderRefusalKeepsItsStatusAndMessage(t *testing.T) {
+	refused := &domain.UpstreamError{
+		StatusCode: http.StatusForbidden,
+		Message:    "The security token included in the request is invalid.",
+		ErrorCode:  "UnrecognizedClientException",
+		Provider:   "bedrock",
+	}
+	native := &domain.UpstreamError{
+		StatusCode: http.StatusTooManyRequests,
+		Body:       []byte(`{"error":{"message":"slow down","code":"rate_limit_exceeded"}}`),
+		Headers:    map[string]string{"Retry-After": "7"},
+	}
+	for name, stream := range map[string]string{"sync": "false", "stream": "true"} {
+		t.Run(name, func(t *testing.T) {
+			call := func(refusal error) (*http.Response, string) {
+				srv := newProxyTestServer(t, &fakeProxy{syncErr: refusal, streamErr: refusal})
+				body := `{"model":"gpt-5-mini","messages":[],"stream":` + stream + `}`
+				req, err := http.NewRequest(http.MethodPost, srv.URL+"/go/proxy/v1/chat/completions", strings.NewReader(body))
+				require.NoError(t, err)
+				req.Header.Set("x-litellm-model", "openai/gpt-5-mini")
+				req.Header.Set("x-litellm-api_key", "sk-test")
+				resp, err := http.DefaultClient.Do(req)
+				require.NoError(t, err)
+				defer resp.Body.Close()
+				raw, err := io.ReadAll(resp.Body)
+				require.NoError(t, err)
+				return resp, string(raw)
+			}
+
+			answered, body := call(refused)
+			assert.Equal(t, http.StatusForbidden, answered.StatusCode)
+			assert.JSONEq(t, `{"type":"error","error":{"type":"provider_error",
+				"code":"UnrecognizedClientException",
+				"message":"The security token included in the request is invalid."}}`, body)
+
+			limited, body := call(native)
+			assert.Equal(t, http.StatusTooManyRequests, limited.StatusCode)
+			assert.Equal(t, "7", limited.Header.Get("Retry-After"))
+			assert.JSONEq(t, string(native.Body), body)
+		})
+	}
+}
+
 // A refusal the dispatcher made of the caller keeps its own status, so a
 // scenario judge that hits a rate limit reads the limit, not "Bad Gateway".
 func TestPlaygroundProxy_DispatcherRefusalKeepsItsStatus(t *testing.T) {
@@ -642,6 +689,26 @@ func TestPlaygroundProxy_CatalogMarkRenamesTheLimit(t *testing.T) {
 
 	assert.NotContains(t, string(fake.gotRequest.Body), `"max_tokens"`)
 	assert.Contains(t, string(fake.gotRequest.Body), `"max_completion_tokens":64`)
+}
+
+// @scenario "Renaming the limit keeps the tool schema's property order"
+func TestPlaygroundProxy_ReasoningOverridesKeepToolSchemaOrder(t *testing.T) {
+	fake := okProxy()
+	tools := `[{"type":"function","function":{"name":"submit_verdict","parameters":{"type":"object",` +
+		`"properties":{"reasoning":{"type":"string","description":"why"},"label":{"type":"string","enum":["pass","fail"]}},` +
+		`"required":["reasoning","label"],"additionalProperties":false}}}]`
+	messages := `[{"role":"system","content":"judge"},{"role":"user","content":"x"}]`
+
+	postChatCompletion(t, RouterDeps{PlaygroundProxy: fake, ModelCatalog: fakeCatalog{}},
+		`{"model":"openai/gpt-5-mini","max_tokens":64,"temperature":0,"messages":`+messages+`,"tools":`+tools+`}`)
+
+	sent := string(fake.gotRequest.Body)
+	assert.Contains(t, sent, `"tools":`+tools)
+	assert.Contains(t, sent, `"messages":`+messages)
+	assert.Less(t, strings.Index(sent, `"reasoning":{`), strings.Index(sent, `"label":{`))
+	assert.NotContains(t, sent, `"max_tokens"`)
+	assert.Contains(t, sent, `"max_completion_tokens"`)
+	assert.Contains(t, sent, `"temperature":1`)
 }
 
 func TestPlaygroundProxy_DoublyPrefixedReasoningModelKeepsTheNameRule(t *testing.T) {
