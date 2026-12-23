@@ -168,12 +168,15 @@ describe("the monitors REST family", () => {
       expect(written?.mappings).toEqual({ mapping: {}, expansions: [] });
     });
 
-    it("stores preconditions of any JSON shape as main did, and lists them back", async () => {
+    it("stores preconditions a run can apply, and lists them back", async () => {
       const api = mountMonitorRest();
-      const preconditions = [{ field: "input", rule: "contains", value: "hi" }, "legacy", 3];
+      const preconditions = [
+        { field: "input", rule: "contains", value: "hi" },
+        { field: "metadata.value", key: "plan", rule: "is", value: "pro" },
+      ];
 
       const response = await api.post("/api/monitors", {
-        name: "Loose",
+        name: "Gated",
         checkType: "langevals/llm_boolean",
         evaluatorId: "evaluator-1",
         preconditions,
@@ -184,6 +187,44 @@ describe("the monitors REST family", () => {
       expect(listed.status).toBe(200);
       const [written] = await api.repository.findAll({ projectId: TEST_PROJECT.id });
       expect(written?.preconditions).toEqual(preconditions);
+    });
+
+    /** @scenario "A precondition list with one invalid element is refused on write, naming the element" */
+    it("refuses a precondition list with one invalid element, naming it, and writes nothing", async () => {
+      const api = mountMonitorRest();
+
+      const response = await api.post("/api/monitors", {
+        name: "Loose",
+        checkType: "langevals/llm_boolean",
+        evaluatorId: "evaluator-1",
+        preconditions: [
+          { field: "input", rule: "contains", value: "hi" },
+          { field: "input", rule: "starts_with", value: "hi" },
+        ],
+      });
+
+      expect(response.status).toBe(422);
+      const body: {
+        code?: string;
+        meta?: { fields?: string[]; reasons?: { message?: string }[] };
+      } = await response.json();
+      expect(body.code).toBe("validation_error");
+      expect(body.meta?.fields).toEqual(["preconditions.1.rule"]);
+      expect(body.meta?.reasons?.[0]?.message).toContain("Precondition 1");
+      await expect(api.repository.findAll({ projectId: TEST_PROJECT.id })).resolves.toEqual([]);
+    });
+
+    it("refuses the same element on an update and leaves the monitor as it was", async () => {
+      const api = mountMonitorRest({ seed: [seeded] });
+
+      const response = await api.patch("/api/monitors/monitor-1", {
+        preconditions: [{ field: "spans.media", rule: "contains", value: "image" }],
+      });
+
+      expect(response.status).toBe(422);
+      await expect(errorCodeOf(response)).resolves.toBe("validation_error");
+      const [stored] = await api.repository.findAll({ projectId: TEST_PROJECT.id });
+      expect(stored?.preconditions).toEqual([]);
     });
   });
 
