@@ -246,7 +246,7 @@ function LabelSettings({
   );
 }
 
-/** Whether an action needs one result, so is off here. One already stored can still be taken off. */
+/** Whether an action needs one result, so is off here; one already stored can be taken off. */
 function isOffAtBatchLevel({
   kind,
   state,
