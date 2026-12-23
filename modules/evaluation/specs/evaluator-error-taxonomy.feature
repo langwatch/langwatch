@@ -31,6 +31,10 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
       | This trace has no contexts, so the evaluator skipped it                                              | evaluator_missing_field      |
       | 400 {"detail":[{"type":"string_type","msg":"Input should be a valid string"}]}                       | evaluator_output_format      |
       | The judge model answered without calling the verdict tool                                            | evaluator_no_verdict         |
+      | The security token included in the request is invalid.                                                | evaluator_credential_invalid |
+      | The provided model identifier is invalid.                                                            | evaluator_model_retired      |
+      | No provider on this key serves the model "no-such-model"                                             | evaluator_model_disabled     |
+      | Your request was flagged as potentially violating our usage policy                                   | evaluator_content_filtered   |
       | 500 Internal Server Error                                                                            | evaluator_internal_error     |
       | Instant Evals could not judge this trace: instant_eval_free_budget_exhausted. This organization has used its $1 of free Instant Evals. | evaluator_free_evals_used_up |
 
@@ -123,6 +127,14 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
     Given an LLM judge whose provider refuses the project's key
     When the judge call fails
     Then the result is an error filed under evaluator_credential_invalid with a reference to the log line
+
+  @unit
+  Scenario: The native judge's failure names the provider and what to do
+    Given an LLM judge whose provider refuses the key, the model or the content, or fails without a named cause
+    When the judge call fails
+    Then the error starts with the provider's name and says what to do next
+    And stored again it keeps the provider's name and its cause
+    And a judge that names no model of its own names the provider of the model that ran
 
   @unit
   Scenario: An out of credit judge is not retried

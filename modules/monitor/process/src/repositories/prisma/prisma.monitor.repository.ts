@@ -436,7 +436,6 @@ export class PrismaMonitorRepository
 
   async update(
     input: MonitorUpdateInput & {
-      slug: string;
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
       cappedUntil?: null;
@@ -466,7 +465,6 @@ export class PrismaMonitorRepository
           ...(input.actorId !== undefined ? { updatedById: input.actorId } : {}),
           ...(input.systemCreated === false ? { systemCreated: false } : {}),
           ...queryColumns(input),
-          slug: input.slug,
         },
       }),
     );
@@ -508,7 +506,6 @@ export class PrismaMonitorRepository
     const configuration = {
       name: input.name,
       checkType: input.checkType,
-      slug: input.slug,
       preconditions: input.preconditions as Prisma.InputJsonValue,
       parameters: input.parameters as Prisma.InputJsonValue,
       mappings: input.mappings as Prisma.InputJsonValue,
@@ -523,6 +520,7 @@ export class PrismaMonitorRepository
       update: configuration,
       create: {
         ...configuration,
+        slug: input.slug,
         id: input.id,
         projectId: input.projectId,
         experimentId: input.experimentId,

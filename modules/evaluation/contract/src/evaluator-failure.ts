@@ -158,28 +158,29 @@ const CAUSE_RULES: readonly CauseRule[] = [
     cause: "evaluator_model_disabled",
     kind: "evaluator_error",
     pattern:
-      "provider \\S+ is not (?:configured|enabled)|is configured but disabled|no model configured|not in the models list|model provider is disabled|not enabled for this project",
+      "provider \\S+ is not (?:configured|enabled)|is configured but disabled|no model configured|not in the models list|model provider is disabled|not enabled for this project|no provider on this key serves",
     hint: "The evaluator's model or its provider is not enabled for this project. Enable it in Settings > Model Providers, or pick another model for the evaluator.",
   },
   {
     cause: "evaluator_model_retired",
     kind: "evaluator_error",
     pattern:
-      "deprecated|does not exist|model_not_found|end of its life|decommissioned|no longer (?:available|supported)|notfounderror|model[^.]{0,60} not found",
+      "deprecated|does not exist|model_not_found|end of its life|decommissioned|no longer (?:available|supported)|notfounderror|model[^.]{0,60} not found|model identifier is invalid|invalid model\\b|(?:^|error: )model: \\S+$",
     hint: "The evaluator's model is retired or no longer exists at the provider. Pick a current model in the evaluator's settings.",
   },
   {
     cause: "evaluator_credential_invalid",
     kind: "evaluator_credential_invalid",
     pattern:
-      "invalid api key|incorrect api key|api key (?:not found|not set|is missing|missing|expired|is not valid|not valid|invalid)|api_key_invalid|no api key|missing api key|invalid[_ ]?(?:x-)?api[_ -]?key|unauthori[sz]ed|authentication|permission denied|access denied|invalid subscription key|credentials? (?:not found|missing|invalid|expired)|could not load credentials|\\b401\\b|\\b403\\b",
+      "invalid api key|incorrect api key|api key (?:not found|not set|is missing|missing|expired|is not valid|not valid|invalid)|api_key_invalid|no api key|missing api key|invalid[_ ]?(?:x-)?api[_ -]?key|unauthori[sz]ed|authentication|permission denied|access denied|invalid subscription key|credentials? (?:not found|missing|invalid|expired)|could not load credentials|security token included in the request is invalid|signature we calculated does not match|not authorized to perform|access is denied|\\b401\\b|\\b403\\b",
     hint: "The evaluator's model provider rejected its credentials. Check the provider's API key in Settings > Model Providers.",
   },
   {
     cause: "evaluator_content_filtered",
     kind: "evaluator_content_filtered",
-    pattern: "content filter|content_filter|content management policy",
-    hint: "The evaluator's model provider refused the content with its content filter.",
+    pattern:
+      "content filter|content_filter|content management policy|flagged as potentially violating",
+    hint: "The evaluator's model provider refused the content with its content filter. Pick another model, or map a different field.",
   },
   {
     cause: "evaluator_rate_limited",
@@ -300,6 +301,22 @@ export function plainErrorLineOf(details: string | null | undefined): string {
     : `${plain.slice(0, PLAIN_LINE_MAX_LENGTH - 3)}...`;
 }
 
+/** What a text naming its provider goes on with: a cause's hint, or the judge's own line. */
+const NAMED_PROVIDER = new RegExp(
+  `^([^:\\n]{2,40}: )(?:${[...CAUSE_RULES.map(({ hint }) => escapedForPattern(hint)), "The judge model "].join("|")})`,
+);
+
+/** An evaluator's error text with the model provider that caused it named first, "" names none. */
+export function providerErrorTextOf({
+  provider,
+  text,
+}: {
+  provider: string;
+  text: string;
+}): string {
+  return provider ? `${provider}: ${text}` : text;
+}
+
 /** The causes of the `error_type`s our own engines and judges set where the run failed. */
 const CAUSE_OF_ERROR_TYPE: ReadonlyMap<string, EvaluatorFailureCause> = new Map([
   ...Object.values(CODE_ENGINE_ERROR_TYPES).map((type) => [type, "evaluator_error"] as const),
@@ -404,7 +421,8 @@ export function evaluatorErrorTextOf(
   details: string | null | undefined,
   known: KnownCause = {},
 ): string {
-  const { cause, hint } = evaluatorFailureOf(details, known);
+  const { cause, hint: plainHint, message } = evaluatorFailureOf(details, known);
+  const hint = `${NAMED_PROVIDER.exec(message)?.[1] ?? ""}${plainHint}`;
   const reference = REFERENCE_SUFFIX.exec(details?.trim() ?? "")?.[0];
   if (cause !== "evaluator_error") {
     const refusal =

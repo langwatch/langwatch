@@ -82,7 +82,6 @@ describe("PrismaMonitorRepository", () => {
         const configuration = {
           name: "Answer relevancy",
           checkType: "ragas/answer_relevancy",
-          slug: "answer-relevancy",
           preconditions: [{ field: "input", rule: "contains", value: "hello" }],
           parameters: { model: "gpt-5-mini" },
           mappings: { mapping: {}, expansions: [] },
@@ -96,6 +95,7 @@ describe("PrismaMonitorRepository", () => {
         expect(calls[0]?.update).toEqual(configuration);
         expect(calls[0]?.create).toEqual({
           ...configuration,
+          slug: "answer-relevancy",
           id: "monitor_generated",
           projectId: "project_1",
           experimentId: "experiment_1",
