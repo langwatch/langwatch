@@ -179,6 +179,12 @@ function syncOver({
   return { sync, requests, reads, progress, logs, summaries, failures };
 }
 
+/** A clock at NOW when the run starts and past the run's budget at every read after. */
+function clockPastBudgetAfterStart() {
+  let reads = 0;
+  return () => (reads++ === 0 ? NOW : NOW + EMAIL_VERIFIED_SYNC_RUN_BUDGET_MS);
+}
+
 /** The real module, wired as the worker wires it, over the recording channel. */
 async function moduleOver({
   rows,
@@ -301,15 +307,45 @@ describe("the email verified sync", () => {
   });
 
   describe("given an overridden Customer.io base ending in /v1", () => {
-    /** @scenario "An overridden Customer.io base takes the Track calls at its origin" */
-    it("puts the person at the origin's Track path", async () => {
-      const { channel, requests } = customerIo({ baseUrl: "http://sim/v1" });
+    /** @scenario "An overridden Customer.io base takes the Track calls under its path" */
+    it.each([
+      { base: "http://127.0.0.1:5596/v1", track: "http://127.0.0.1:5596" },
+      { base: "https://proxy.example/cio/v1", track: "https://proxy.example/cio" },
+      { base: "https://proxy.example/cio/v1/", track: "https://proxy.example/cio" },
+    ])("puts the person on the Track path under $base", async ({ base, track }) => {
+      const { channel, requests } = customerIo({ baseUrl: base });
 
       await channel.updatePersonOrThrow({ userId: "confirmed", traits: { email_verified: true } });
 
       expect(requests.map(({ method, url }) => [method, url])).toEqual([
-        ["PUT", "http://sim/api/v1/customers/confirmed"],
+        ["PUT", `${track}/api/v1/customers/confirmed`],
       ]);
+    });
+  });
+
+  describe("given a Customer.io base set to a regional CDP endpoint", () => {
+    /** @scenario "A regional CDP base takes the Track calls at that region's Track host" */
+    it.each([
+      { base: "https://cdp.customer.io/v1", track: "https://track.customer.io" },
+      { base: "https://cdp-eu.customer.io/v1", track: "https://track-eu.customer.io" },
+      { base: "https://cdp.customer.io/v1/", track: "https://track.customer.io" },
+    ])("sends the person of $base to $track", async ({ base, track }) => {
+      const { channel, requests } = customerIo({ baseUrl: base });
+
+      await channel.updatePersonOrThrow({ userId: "confirmed", traits: { email_verified: true } });
+
+      expect(requests.map(({ url }) => url)).toEqual([`${track}/api/v1/customers/confirmed`]);
+    });
+  });
+
+  describe("given a Customer.io base that is not an http or https URL", () => {
+    /** @scenario "A Customer.io base that is not an http or https URL refuses the boot" */
+    it("is refused by the config leaf, while an http one is taken", () => {
+      const { schema } = nurturingConfig.customerIoBaseUrl;
+
+      expect(schema.validate("cdp.customer.io/v1")).toBe(false);
+      expect(schema.validate("localhost:5596/v1")).toBe(false);
+      expect(schema.validate("http://127.0.0.1:5596/v1")).toBe(true);
     });
   });
 
@@ -681,6 +717,31 @@ describe("the email verified sync", () => {
     });
   });
 
+  describe("given a list whose sends outlast the run's time budget", () => {
+    /** @scenario "A list run that is running out of time stops" */
+    it("sends no one after the budget is used and says it ran out of time", async () => {
+      let time = NOW;
+      const rows = people(5);
+      const { sync, requests, summaries, progress } = syncOver({
+        rows,
+        settings: { userIds: rows.map(({ userId }) => userId) },
+        clock: () => time,
+        failWith: () => {
+          time += EMAIL_VERIFIED_SYNC_RUN_BUDGET_MS / 2;
+          return undefined;
+        },
+      });
+
+      await sync.run({ now: NOW });
+
+      expect(sentIds(requests)).toEqual(["user-000", "user-001"]);
+      expect(summaries.map(({ payload }) => payload)).toEqual([
+        { sent: 2, skipped: 0, refused: 0, stopped: "out_of_time" },
+      ]);
+      expect(await progress.getProgress()).toEqual({});
+    });
+  });
+
   describe("given a walk that caught up", () => {
     /** @scenario "A walk that caught up starts over from the first person a week after its pass began" */
     it("sends everyone again on the run after the week's run", async () => {
@@ -713,6 +774,13 @@ describe("the email verified sync", () => {
         stopped: "none",
       },
       {
+        ending: "out of time",
+        rows: people(3),
+        clock: clockPastBudgetAfterStart(),
+        counts: [0, 0, 0],
+        stopped: "out_of_time",
+      },
+      {
         ending: "on a stop for later",
         rows: people(3),
         failWith: answering(503, ["user-001"]),
@@ -726,8 +794,8 @@ describe("the email verified sync", () => {
         counts: [1, 0, 0],
         stopped: "alarm",
       },
-    ])("$ending leaves one line of counts", async ({ rows, failWith, counts, stopped }) => {
-      const { sync, summaries } = syncOver({ rows, failWith });
+    ])("$ending leaves one line of counts", async ({ rows, failWith, clock, counts, stopped }) => {
+      const { sync, summaries } = syncOver({ rows, failWith, clock });
 
       await sync.run({ now: NOW }).catch(() => undefined);
 

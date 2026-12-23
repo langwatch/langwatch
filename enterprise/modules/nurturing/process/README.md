@@ -228,5 +228,5 @@ Known limits:
 - After a refusals-in-a-row alarm the place stays before those people, so the same five are retried
   each run and the alarm repeats until someone acts. That is on purpose: five refusals in a row more
   likely mean a bad payload or setting than bad people, and moving past would drop them silently.
-- A user id list run has no time budget. It holds at most 500 people, so in the worst case (every
-  call timing out at 10 s) it could outlast its lease. Lists are for the staged switch-on only.
+- A user id list run has the same time budget as the walk (8 minutes) but saves no place: a run
+  that stops `out_of_time` starts the list over, so its tail waits until Customer.io answers faster.

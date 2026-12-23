@@ -26,14 +26,17 @@ const REGIONAL_TRACK_ENDPOINTS: Readonly<{ us: string; eu: string }> = {
 };
 
 /**
- * An overridden base (a local analyticssim) takes the Track calls too: none reach the vendor.
- * That base ends in the CDP's `/v1`, and the Track path starts at its origin.
+ * An override (analyticssim, a proxy) takes the Track calls too, under its path less the CDP's
+ * `/v1`. A vendor CDP endpoint as override goes to that region's Track host: CDP has no such path.
  */
 function trackBaseUrlOf({
   customerIoBaseUrl,
   customerIoRegion,
 }: CustomerIoChannelOptions["config"]): string {
-  if (customerIoBaseUrl) return new URL(customerIoBaseUrl).origin;
+  const override = customerIoBaseUrl?.replace(/\/$/, "");
+  if (override === REGIONAL_ENDPOINTS.us) return REGIONAL_TRACK_ENDPOINTS.us;
+  if (override === REGIONAL_ENDPOINTS.eu) return REGIONAL_TRACK_ENDPOINTS.eu;
+  if (override) return override.replace(/\/v1$/, "");
   return customerIoRegion === "us" ? REGIONAL_TRACK_ENDPOINTS.us : REGIONAL_TRACK_ENDPOINTS.eu;
 }
 

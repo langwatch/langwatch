@@ -21,10 +21,23 @@ Feature: Nurturing tells Customer.io whether each person confirmed their email
 
   # The base ends in /v1 for the CDP calls; the Track API's path carries its own version.
   @unit
-  Scenario: An overridden Customer.io base takes the Track calls at its origin
-    Given a Customer.io base URL ending in /v1
+  Scenario: An overridden Customer.io base takes the Track calls under its path
+    Given a Customer.io base URL ending in /v1, with or without a path prefix
     When a person is updated
-    Then the call goes to /api/v1/customers on that base's origin
+    Then the call goes to /api/v1/customers under that base without its /v1
+
+  # The CDP host serves no Track path.
+  @unit
+  Scenario: A regional CDP base takes the Track calls at that region's Track host
+    Given a Customer.io base URL set to the US or EU CDP endpoint
+    When a person is updated
+    Then the call goes to that region's Track host
+
+  @unit
+  Scenario: A Customer.io base that is not an http or https URL refuses the boot
+    Given a Customer.io base URL with no http or https scheme
+    When the config is read
+    Then it is refused, whether or not the sync is switched on
 
   @unit
   Scenario: A confirmed person is sent true and an unconfirmed one false
@@ -87,6 +100,14 @@ Feature: Nurturing tells Customer.io whether each person confirmed their email
     Then it stops there with its place saved after the last person sent
     And the summary line says it ran out of time
 
+  # A list moves no watermark, so the next run starts the list over.
+  @unit
+  Scenario: A list run that is running out of time stops
+    Given the sync is switched on with a list and Customer.io answers slowly
+    When a run uses up its time budget partway through the list
+    Then it sends no one after that point
+    And the summary line says it ran out of time
+
   @unit
   Scenario: Many people changed at the same instant are each sent once
     Given the sync is switched on over more people than two pages hold, all changed at one instant
@@ -97,7 +118,7 @@ Feature: Nurturing tells Customer.io whether each person confirmed their email
   @unit
   Scenario: Every run leaves one summary line
     Given the sync is switched on
-    When a run finishes, finds nothing to send, stops for later, stops with the alarm or fails
+    When a run finishes, finds nothing to send, runs out of time, stops for later, stops with the alarm or fails
     Then it leaves exactly one info line of counts, with no name, email address or user id
 
   # A keyless channel drops each call unsent, so counting them as sent would be a false summary.

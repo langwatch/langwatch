@@ -24,7 +24,7 @@ export const EMAIL_VERIFIED_SYNC_FULL_PASS_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** How long one run's outbox lease lasts. */
 export const EMAIL_VERIFIED_SYNC_LEASE_MS = 10 * 60 * 1000;
-/** A walk stops sending after this long, so no second worker starts it over a live run. */
+/** A run stops sending after this long, so no second worker starts it over a live run. */
 export const EMAIL_VERIFIED_SYNC_RUN_BUDGET_MS = EMAIL_VERIFIED_SYNC_LEASE_MS - 2 * 60 * 1000;
 
 /** Refusals in a row that stop a run with the alarm: one refusal is skipped, many is a fault. */
@@ -48,7 +48,7 @@ type EmailVerifiedSyncDependencies = Readonly<{
     input: Readonly<{ userId: string; traits: Partial<CioPersonTraits> }>,
   ) => Promise<void>;
   settings: EmailVerifiedSyncSettings;
-  /** Read between sends, to keep a walk within its budget. */
+  /** Read between sends, to keep a run within its budget. */
   clock: Readonly<{ nowMs(): number }>;
   /**
    * One increment per failed send, its `outcome` the only attribute: `refused` (skipped), `later`
@@ -135,15 +135,22 @@ export class NurturingEmailVerifiedSyncService {
     now,
     counts,
   }: Readonly<{ now: number; counts: RunCounts }>): Promise<RunEnd> {
-    const { userIds } = this.dependencies.settings;
-    if (userIds.length === 0) return this.walk({ now, counts });
+    const { settings, clock } = this.dependencies;
+    const { userIds } = settings;
+    const deadline = clock.nowMs() + EMAIL_VERIFIED_SYNC_RUN_BUDGET_MS;
+    if (userIds.length === 0) return this.walk({ now, counts, deadline });
 
     const people = await this.dependencies.users.listEmailVerifications({
       upTo: now,
       limit: userIds.length,
       userIds,
     });
-    const { stopped, alarm } = await this.send({ people, streak: { refusalsInARow: 0 }, counts });
+    const { stopped, alarm } = await this.send({
+      people,
+      streak: { refusalsInARow: 0 },
+      counts,
+      deadline,
+    });
     if (alarm) this.alarm(alarm);
     return stopped ?? "none";
   }
@@ -152,9 +159,9 @@ export class NurturingEmailVerifiedSyncService {
   private async walk({
     now,
     counts,
-  }: Readonly<{ now: number; counts: RunCounts }>): Promise<RunEnd> {
-    const { progress, settings, clock } = this.dependencies;
-    const deadline = clock.nowMs() + EMAIL_VERIFIED_SYNC_RUN_BUDGET_MS;
+    deadline,
+  }: Readonly<{ now: number; counts: RunCounts; deadline: number }>): Promise<RunEnd> {
+    const { progress, settings } = this.dependencies;
     const stored = await progress.getProgress();
     const passStartedAt = stored.passStartedAt ?? now;
     let after: Position | undefined = stored.passStartedAt === undefined ? undefined : stored.after;
@@ -229,12 +236,12 @@ export class NurturingEmailVerifiedSyncService {
     pageStart?: Position;
     streak: Streak;
     counts: RunCounts;
-    deadline?: number;
+    deadline: number;
   }): Promise<SendOutcome> {
     let streak = streakSoFar;
     let handledUpTo = pageStart;
     for (const person of people) {
-      if (deadline !== undefined && this.dependencies.clock.nowMs() >= deadline) {
+      if (this.dependencies.clock.nowMs() >= deadline) {
         return { handledUpTo, stopped: "out_of_time", streak };
       }
       const outcome = await this.sendOne({ person, counts });
