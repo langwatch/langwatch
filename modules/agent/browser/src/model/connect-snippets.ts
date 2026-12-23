@@ -164,7 +164,7 @@ export function typescriptSnippet({
       ? `    environment: ${quoted(environment)},`
       : '    environment: process.env.APP_ENV ?? "development",',
     "    parameters: z.object({",
-    '      model: z.enum(["gpt-5", "gpt-5-mini"]).default("gpt-5-mini"),',
+    '      model: z.enum(["gpt-6-sol", "gpt-6-luna"]).default("gpt-6-luna"),',
     "    }),",
     "  },",
     "  async ({ messages, params }) => {",

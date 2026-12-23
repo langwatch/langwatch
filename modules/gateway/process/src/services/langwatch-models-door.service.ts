@@ -16,7 +16,8 @@ import { generate } from "@langwatch/ksuid";
 import { nowEpochMs } from "@langwatch/time";
 import { z } from "zod";
 
-import { isLangwatchModelsKeyId } from "../rules/gateway-config-wire.rules.ts";
+import { spendKeyOf } from "../rules/gateway-config-wire.rules.ts";
+import { readJson } from "../rules/gateway-internal-door.rules.ts";
 import {
   checkCompletion,
   type CompletionWire,
@@ -39,7 +40,10 @@ import {
   stoppedAnswer,
   type SystemOneUsage,
   unchargedSkipRefusal,
+  unreleasedAnswer,
+  usageWireOf,
 } from "../rules/langwatch-models-door-refusals.rules.ts";
+import { type LicenceStanding, licencePaymentOf } from "../rules/langwatch-models-licence.rules.ts";
 import {
   checkSystemOne,
   EVALS_MAX_QUESTIONS,
@@ -76,6 +80,10 @@ type LangwatchModelsDoorCollaborators = Readonly<{
   isInstantRouted: (input: { organizationId: string; projectId: string }) => Promise<boolean>;
   /** release_langwatch_models_api: a virtual key never reaches a model its organisation lacks. */
   isModelsApiReleased: (input: { organizationId: string }) => Promise<boolean>;
+  /** A licence's managed key: its contract pays when entitled, else refused (ADR-271). */
+  licenceOf: (
+    key: Pick<Envelope, "virtual_key_id" | "organization_id">,
+  ) => Promise<LicenceStanding>;
 }>;
 
 /** One call's time at the door, payer read and judge together, under the gateway's 90 s wait. */
@@ -98,14 +106,6 @@ const piiSchema = z.object({
   text: z.string().min(1),
   entities: z.array(z.string().min(1)).optional(),
 });
-
-function readJson(raw: string): unknown {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return undefined;
-  }
-}
 
 /**
  * The judge's or PII model's request key: fresh for every call and namespaced by operation and
@@ -263,6 +263,7 @@ export class LangwatchModelsDoorService {
           schema: checked.schema,
           requestKey: getRequestKey({ operation: wire, envelope }),
           signal: deadline.signal,
+          ...spendKeyOf(envelope.virtual_key_id),
           ...(checked.model.job === "instant"
             ? {
                 isInstantRouted: await this.instantRouting.isFlagOn({
@@ -298,6 +299,12 @@ export class LangwatchModelsDoorService {
     | Readonly<{ outcome: "refused"; answer: LangwatchModelsDoorAnswer }>
     | Readonly<{ outcome: "paid"; billedAs?: InstantEvalBilledAs }>
   > {
+    const byLicence = licencePaymentOf(
+      await beforeDeadline({ promise: this.collaborators.licenceOf(envelope), signal }).catch(
+        () => undefined,
+      ),
+    );
+    if (byLicence.outcome !== "not_licence") return byLicence;
     const released = await beforeDeadline({
       promise: this.collaborators.isModelsApiReleased({ organizationId: envelope.organization_id }),
       signal,
@@ -375,9 +382,7 @@ export class LangwatchModelsDoorService {
         requestKey: getRequestKey({ operation, envelope }),
         signal,
         spendModel: model.id,
-        ...(isLangwatchModelsKeyId(envelope.virtual_key_id)
-          ? {}
-          : { virtualKeyId: envelope.virtual_key_id }),
+        ...spendKeyOf(envelope.virtual_key_id),
         ...(model.job === "evals" ? { route: { job: "llm_judge" } } : {}),
         ...(model.job === "instant"
           ? await this.instantRouting.routeOf({
@@ -484,16 +489,4 @@ async function beforeDeadline<T>({
   } finally {
     signal.removeEventListener("abort", onAbort);
   }
-}
-
-/** Release off: refused by name. Unread (late or failed): a retry, never a free call. */
-function unreleasedAnswer(released: false | undefined): LangwatchModelsDoorAnswer {
-  if (released === false) {
-    return refusal(400, "model_not_allowed", "LangWatch models are not on for this organisation");
-  }
-  return refusal(503, "hosted_service_unavailable", "LangWatch models could not be checked; retry");
-}
-
-function usageWireOf(usage: { characters: number; costUsd: number }) {
-  return { characters: usage.characters, cost_usd: usage.costUsd };
 }

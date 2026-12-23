@@ -253,7 +253,7 @@ const client = new OpenAI();
 
 async function chat(message: string) {
   const response = await client.chat.completions.create({
-    model: "gpt-5-mini",
+    model: "gpt-6-luna",
     messages: [{ role: "user", content: message }],
   });
   return response.choices[0].message.content;
@@ -298,7 +298,7 @@ async function chat(message: string) {
     span.setInput(message);
     span.setAttribute("langwatch.labels", ["document_parsing"]);
     const response = await client.chat.completions.create({
-      model: "gpt-5-mini",
+      model: "gpt-6-luna",
       messages: [{ role: "user", content: message }],
     });
     const text = response.choices[0].message.content;
@@ -532,7 +532,7 @@ Create a new prompt in the LangWatch project.
 **Parameters:**
 - `name` (required): Prompt name
 - `messages` (required): Array of `{role, content}` messages
-- `model` (required): Model name (e.g., `"gpt-6-luna"`, `"claude-sonnet-4-5-20250929"`)
+- `model` (required): Model name (e.g., `"gpt-6-luna"`, `"claude-sonnet-5-5"`)
 - `modelProvider` (required): Provider name (e.g., `"openai"`, `"anthropic"`)
 - `handle` (optional): URL-friendly handle
 - `description` (optional): Prompt description

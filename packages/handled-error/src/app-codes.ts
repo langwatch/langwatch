@@ -696,6 +696,7 @@ export const APP_ERROR_CODES = [
   "migration_run_requires_enrollment",
   "migration_state_not_found",
   "migration_unknown",
+  "migration_waits_for_older_release",
   "missing_annotator",
   "missing_credentials",
   "missing_provider",
@@ -1177,5 +1178,6 @@ export const APP_ERROR_CODES = [
   "workflow_result_too_large",
   "workflow_version_not_found",
   "workflow_version_required",
+  "workflow_version_taken",
 ] as const;
 export type AppErrorCode = (typeof APP_ERROR_CODES)[number];

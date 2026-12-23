@@ -839,6 +839,7 @@
     "MigrationStepCollectionError",
     "MigrationStepDeclarationError",
     "MigrationUnknownError",
+    "MigrationWaitsForOlderReleaseError",
     "MissingAnnotatorError",
     "MissingApiDoorError",
     "MissingChunkError",
@@ -1626,6 +1627,7 @@
     "WorkflowStudioEventInvalidError",
     "WorkflowVersionNotFoundError",
     "WorkflowVersionRequiredError",
+    "WorkflowVersionTakenError",
     "ZodError"
   ],
   "errorCodes": [
@@ -2411,6 +2413,7 @@
     "migration_run_requires_enrollment",
     "migration_state_not_found",
     "migration_unknown",
+    "migration_waits_for_older_release",
     "missing_annotator",
     "missing_credentials",
     "missing_model",
@@ -2921,7 +2924,8 @@
     "workflow_optimization_removed",
     "workflow_result_too_large",
     "workflow_version_not_found",
-    "workflow_version_required"
+    "workflow_version_required",
+    "workflow_version_taken"
   ],
   "restRoutes": [
     "ALL /.well-known/oauth-authorization-server",
@@ -5740,6 +5744,7 @@
     "evaluations.getMonitorPerformanceForProject",
     "evaluations.getOnlineEvaluationResults",
     "evaluations.listOnlineEvaluationBatches",
+    "evaluations.listOnlineEvaluationLatestResults",
     "evaluations.listOnlineEvaluationSummaries",
     "evaluations.listOnlineEvaluationTopics",
     "evaluations.previewOnlineEvaluationTest",
