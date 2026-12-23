@@ -59,6 +59,7 @@ vi.mock("../../../behavior/automation-api.ts", () => {
 // The real dataset client, answered by withPeerReads, in place of the setup file's empty list.
 vi.unmock("@langwatch/dataset-client");
 
+import { buildScoreRule, printScoreStatement } from "../../../model/follow-up-statement.ts";
 import { fakeAutomationHost, renderWithAutomationHost } from "../../../testing.tsx";
 import { FollowUpActionsBlock } from "../follow-up-actions-block.tsx";
 import { FollowUpDeleteNote } from "../follow-up-delete-note.tsx";
@@ -498,6 +499,31 @@ describe("FollowUpActionsBlock", () => {
       await userEvent.type(line(), "7");
       setScoreRange({ min: 1, max: 5 });
       expect(line()).toHaveValue("7");
+    });
+
+    /** @scenario "The average score line follows the judge's range until it is typed" */
+    it("keeps a saved line when the judge's range changes", async () => {
+      reads.followUps = [
+        {
+          ...slackOnFail,
+          query: printScoreStatement(MONITOR),
+          notificationCadence: "immediate",
+          actionParams: {
+            slackIntegrationId: "slack-1",
+            ...buildScoreRule({ threshold: 2, windowMinutes: 1440 }),
+          },
+        },
+      ];
+      const { setScoreRange } = renderBlock({
+        monitorId: MONITOR,
+        scoreRange: { min: 1, max: 5 },
+      });
+      await userEvent.click(screen.getByRole("button", { name: "Change Send alert" }));
+      const line = () => screen.getByRole("textbox", { name: "Average score line" });
+      expect(line()).toHaveValue("2");
+
+      setScoreRange({ min: 0, max: 10 });
+      expect(line()).toHaveValue("2");
     });
 
     /** @scenario "The average score line starts inside the judge's range" */
