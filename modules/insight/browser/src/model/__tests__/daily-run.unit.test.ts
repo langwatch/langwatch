@@ -292,6 +292,7 @@ describe("given a board that is on", () => {
         { outcome: "skipped", reason: "langy_off" },
         "Ended 12:34 · Langy is not available to you in this project",
       ],
+      [{ outcome: "skipped", reason: null }, "Ended 12:34 · it did not finish"],
       [{ outcome: "nothing", reason: null }, "Ran 12:34"],
       [{ outcome: "nothing", reason: null, renewedCount: 1 }, "Ran 12:34 · seen again 1"],
     ] satisfies [Partial<InsightLastRun>, string][])(
