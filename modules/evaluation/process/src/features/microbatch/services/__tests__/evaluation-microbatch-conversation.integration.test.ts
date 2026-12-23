@@ -8,6 +8,7 @@
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import type { AnalyticsApi, LangWatchQLProtections } from "@langwatch/analytics-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
+import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import type {
   MonitorApi,
@@ -83,7 +84,9 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("a conversation-level micro-batch r
   /** Trace ids are made unique per test, so each scratch read sees only its own rows. */
   const id = (name: string) => `${project}-${name}`;
 
-  async function insertTraces(rows: { trace: string; conversation: string; minute: number }[]) {
+  async function insertTraces(
+    rows: { trace: string; conversation: string; minute: number; origin?: string }[],
+  ) {
     await client.insert({
       table: `${DATABASE}.traces`,
       format: "JSONEachRow",
@@ -92,6 +95,7 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("a conversation-level micro-batch r
         TraceId: id(row.trace),
         ConversationId: id(row.conversation),
         OccurredAt: OCCURRED_AT + row.minute * 60_000,
+        Origin: row.origin ?? "",
       })),
     });
   }
@@ -207,7 +211,8 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("a conversation-level micro-batch r
     await client.command({
       query:
         `CREATE TABLE ${DATABASE}.traces ` +
-        "(TenantId String, TraceId String, ConversationId String, OccurredAt DateTime64(3)) " +
+        "(TenantId String, TraceId String, ConversationId String, OccurredAt DateTime64(3), " +
+        "Origin String) " +
         "ENGINE = MergeTree ORDER BY TraceId",
     });
     await client.command({
@@ -219,7 +224,8 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("a conversation-level micro-batch r
     await client.command({
       query:
         `CREATE VIEW ${DATABASE}.conversations AS SELECT TenantId, ConversationId, ` +
-        "argMax(t.TraceId, t.OccurredAt) AS TraceId, uniqExact(t.TraceId) AS TraceCount " +
+        "argMax(t.TraceId, t.OccurredAt) AS TraceId, uniqExact(t.TraceId) AS TraceCount, " +
+        "argMax(t.Origin, t.OccurredAt) AS Origin " +
         `FROM ${DATABASE}.traces AS t GROUP BY TenantId, ConversationId`,
     });
     inDatabase = createClient({ url: clickHouseUrl, database: DATABASE });
@@ -341,6 +347,41 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("a conversation-level micro-batch r
           microbatch: expect.objectContaining({ variables: { turns: 2 } }),
         }),
       ]);
+      expect(await queued()).toEqual([]);
+    });
+  });
+
+  describe("when the query keeps the live application's traffic", () => {
+    /** @scenario "Ten of twenty conversations are judged at conversation level" */
+    it("judges the ten application conversations and none of the ten simulations", async () => {
+      const indexes = Array.from({ length: 20 }, (_, index) => index);
+      const originOf = (index: number) => {
+        if (index >= 10) return "simulation";
+        return index < 3 ? "" : "application";
+      };
+      await insertTraces(
+        indexes.map((index) => ({
+          trace: `t${index}`,
+          conversation: `c${index}`,
+          minute: index,
+          origin: originOf(index),
+        })),
+      );
+      for (const index of indexes) {
+        await enqueue({ trace: `t${index}`, conversation: `c${index}`, stage: "ended" });
+      }
+      const { tick, sent } = runnerOver(
+        conversationMonitor(
+          "SELECT TraceId, ConversationId, TraceCount AS turns FROM conversations " +
+            `WHERE ${applicationTrafficConditionOf("conversation")}`,
+        ),
+      );
+
+      for (let run = 0; run < MICROBATCH_MAX_TICKS; run++) await tick();
+
+      expect(sent.map((item) => item.threadId).toSorted()).toEqual(
+        indexes.slice(0, 10).map((index) => id(`c${index}`)),
+      );
       expect(await queued()).toEqual([]);
     });
   });

@@ -146,7 +146,7 @@ Feature: Batch level in the online evaluation editor
   Scenario: Picking Batch over traces bounds the statement by the window
     When the member picks Batch
     Then the Query tab reads FROM traces and bounds OccurredAt by the period start and end
-    And Plain words reads "Every day's traces, the judge reads the input and the output."
+    And Plain words reads "Every day's traces from your live application, not tests or simulations, the judge reads the input and the output."
 
   @integration
   Scenario: Picking Conversation as the batch item reads the conversations view

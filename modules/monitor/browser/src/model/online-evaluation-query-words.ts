@@ -3,6 +3,7 @@
  * printer that turns edits made in Plain words or Variables back into that statement. Pure:
  * the parse itself comes from monitor.describeQuery. ADR-235.
  */
+import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
 import type { MonitorConditionKind, MonitorMatchPlan } from "@langwatch/monitor-contract";
 
 import { isPeriodCondition, periodConditionsOf } from "./online-evaluation-batch.ts";
@@ -67,6 +68,20 @@ export const CONDITION_FIELDS = [
   { key: "customer", label: "Customer ID", ops: ["=", "!="], numeric: false, needsKey: false },
   { key: "label", label: "Label", ops: ["="], numeric: false, needsKey: false },
   { key: "error", label: "Had an error", ops: ["yes"], numeric: false, needsKey: false },
+  {
+    key: "application_trace",
+    label: "Live application",
+    ops: ["yes"],
+    numeric: false,
+    needsKey: false,
+  },
+  {
+    key: "application_conversation",
+    label: "Live application",
+    ops: ["yes"],
+    numeric: false,
+    needsKey: false,
+  },
   { key: "custom", label: "Custom condition", ops: ["sql"], numeric: false, needsKey: false },
 ] as const;
 
@@ -79,6 +94,17 @@ export const EVALUATION_FIELD_KEY = "evaluation" as const;
 /** The field that takes no value: the trace either ended its conversation or did not. */
 export const CONVERSATION_ENDED_FIELD_KEY = "conversation_ended" as const;
 
+/** The field keeping the live application's traffic, by the item it filters. */
+const APPLICATION_FIELD_KEYS = {
+  trace: "application_trace",
+  conversation: "application_conversation",
+} as const satisfies Record<EditorLevel, string>;
+
+/** Whether a field keeps only the live application's traffic; it takes no value. */
+export function isApplicationField(key: string): boolean {
+  return key === APPLICATION_FIELD_KEYS.trace || key === APPLICATION_FIELD_KEYS.conversation;
+}
+
 /** The fields offered where the micro-batch runs, and nowhere else (ADR-246, ADR-254). */
 const MICROBATCH_FIELD_KEYS: readonly string[] = [CUSTOM_FIELD_KEY, EVALUATION_FIELD_KEY];
 
@@ -88,10 +114,18 @@ export function isMicrobatchField(key: ConditionFieldKey): boolean {
 }
 
 /** The fields only the `conversations` view answers. */
-const CONVERSATION_FIELD_KEYS: readonly string[] = ["turns", "user", "customer", "label", "error"];
+const CONVERSATION_FIELD_KEYS: readonly string[] = [
+  APPLICATION_FIELD_KEYS.conversation,
+  "turns",
+  "user",
+  "customer",
+  "label",
+  "error",
+];
 
 /** The trace fields an end condition leaves out: the attribute has its own control. */
 const NOT_AN_END_FIELD_KEYS: readonly string[] = [
+  APPLICATION_FIELD_KEYS.trace,
   CONVERSATION_ENDED_FIELD_KEY,
   EVALUATION_FIELD_KEY,
 ];
@@ -307,8 +341,25 @@ export function conditionWords(condition: QueryCondition): ConditionWords | unde
   return isWritable ? words : undefined;
 }
 
+/** The condition keeping the live application's traffic, as each item prints it. */
+function readApplicationCondition(text: string): ConditionWords | undefined {
+  const spaced = text
+    .replace(/\s+/g, " ")
+    .replace(/\( | \)/g, (paren) => paren.trim())
+    .replace(/ ?, ?/g, ", ")
+    .replace(/ in ?\(/i, " IN (");
+  for (const item of ["trace", "conversation"] as const) {
+    if (spaced === applicationTrafficConditionOf(item)) {
+      return { field: APPLICATION_FIELD_KEYS[item], op: "yes", value: "" };
+    }
+  }
+  return undefined;
+}
+
 function readCondition(condition: QueryCondition): ConditionWords | undefined {
   const text = condition.text.trim();
+  const application = readApplicationCondition(text);
+  if (application) return application;
   const metadata = new RegExp(
     String.raw`^Attributes\['metadata\.([^']+)'\]\s*${OPERATOR}\s*${STRING}$`,
   ).exec(text);
@@ -416,10 +467,22 @@ function readEvaluationCondition(text: string): ConditionWords | undefined {
   return { field: "evaluation", key, op: passed === "1" ? "passed" : "failed", value: "" };
 }
 
+/** The condition a new evaluation starts with: the live application's traffic only. */
+function applicationTrafficOf(item: EditorLevel): QueryCondition {
+  return {
+    kind: item === "trace" ? "attribute" : "custom",
+    text: applicationTrafficConditionOf(item),
+  };
+}
+
 /** The condition text the words print to; the inverse of `conditionWords`. */
 export function printCondition(words: ConditionWords): QueryCondition {
   const value = conditionField(words.field).numeric ? words.value.trim() : words.value;
   switch (words.field) {
+    case "application_trace":
+      return applicationTrafficOf("trace");
+    case "application_conversation":
+      return applicationTrafficOf("conversation");
     case "metadata":
       return {
         kind: "attribute",
@@ -493,6 +556,7 @@ export function conditionWordsProblem(words: ConditionWords): string | undefined
   if (field.key === CUSTOM_FIELD_KEY && !words.value.trim()) return "Write the condition in SQL.";
   if (field.key === EVALUATION_FIELD_KEY) return evaluationWordsProblem(words);
   if (field.key === CONVERSATION_ENDED_FIELD_KEY || field.key === "error") return undefined;
+  if (isApplicationField(field.key)) return undefined;
   if (field.key === "tool" && !words.value.trim()) return "Name the tool.";
   if (field.needsKey && !(words.key ?? "").trim()) return "Name the metadata key.";
   if (field.needsKey && !/^[\w.-]*$/.test((words.key ?? "").trim())) {
@@ -528,6 +592,15 @@ export function conditionWordsProblemInput(words: ConditionWords): "key" | "valu
   return conditionWordsProblem(words) === undefined ? undefined : "value";
 }
 
+/** How the condition keeping application traffic reads, after "Every trace". */
+export const APPLICATION_TRAFFIC_WORDS = "from your live application, not tests or simulations";
+
+/** Whether a condition keeps only the live application's traffic. */
+export function isApplicationCondition(condition: QueryCondition): boolean {
+  const words = conditionWords(condition);
+  return words !== undefined && isApplicationField(words.field);
+}
+
 /**
  * The token text of a condition: its words, or one name for a condition the editor cannot say.
  * `nameOf` names the evaluation a condition on another evaluation's result reads.
@@ -543,6 +616,7 @@ export function conditionLabel(
   }
   if (words?.field === CONVERSATION_ENDED_FIELD_KEY) return "Conversation ended";
   if (words?.field === "error") return "Had an error";
+  if (words && isApplicationField(words.field)) return APPLICATION_TRAFFIC_WORDS;
   if (words) {
     const field = conditionField(words.field);
     const subject = words.field === "metadata" ? `Metadata ${words.key ?? ""}` : field.label;
@@ -784,9 +858,9 @@ function printLines({
   return lines.join("\n");
 }
 
-/** What a new online evaluation reads before anyone edits it. */
+/** What a new online evaluation reads before anyone edits it: its live application's traces. */
 export const DEFAULT_QUERY_PARTS: QueryParts = {
-  conditions: [],
+  conditions: [applicationTrafficOf("trace")],
   variables: [
     { name: "input", expression: "CapturedInput" },
     { name: "output", expression: "CapturedOutput" },
@@ -795,7 +869,7 @@ export const DEFAULT_QUERY_PARTS: QueryParts = {
 
 /** What a new conversation-level evaluation reads: the whole conversation. */
 export const DEFAULT_CONVERSATION_QUERY_PARTS: QueryParts = {
-  conditions: [],
+  conditions: [applicationTrafficOf("conversation")],
   variables: [{ name: "conversation", expression: "conversation(ConversationId)" }],
 };
 
@@ -814,9 +888,11 @@ export function partsForLevel({
   parts: QueryParts;
   level: EditorLevel;
 }): QueryParts {
-  const conditions = parts.conditions.filter((condition) => {
+  const conditions = parts.conditions.flatMap((condition) => {
     const words = conditionWords(condition);
-    return words !== undefined && isFieldInScope({ key: words.field, scope: level });
+    if (words === undefined) return [];
+    if (isApplicationField(words.field)) return [applicationTrafficOf(level)];
+    return isFieldInScope({ key: words.field, scope: level }) ? [condition] : [];
   });
   const variables = parts.variables.filter(
     (variable) => variableSource(variable, level) !== undefined,

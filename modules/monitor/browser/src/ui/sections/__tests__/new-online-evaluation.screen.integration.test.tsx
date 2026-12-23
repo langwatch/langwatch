@@ -1,3 +1,4 @@
+import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
 import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
 /**
  * @vitest-environment jsdom
@@ -82,6 +83,11 @@ const spanAttribute = (key: string): Expression =>
 
 /** What LangWatchQL describes for each condition these tests write: its expression tree. */
 const DESCRIBED_CONDITIONS: Readonly<Record<string, Expression>> = {
+  "Attributes['langwatch.origin'] IN ('', 'application')": call(
+    "in",
+    call("arrayElement", column("Attributes"), literal("langwatch.origin")),
+    { kind: "literal", value: ["", "application"] },
+  ),
   "Attributes['metadata.channel'] = 'web'": call(
     "equals",
     call("arrayElement", column("Attributes"), literal("metadata.channel")),
@@ -316,6 +322,10 @@ function renderEditor({ editorEnabled = false }: { editorEnabled?: boolean } = {
   );
 }
 
+const UNFILTERED =
+  "SELECT TraceId,\n  CapturedInput AS input,\n  CapturedOutput AS output\nFROM traces";
+const LIVE_APPLICATION = applicationTrafficConditionOf("trace");
+
 const sentence = () => screen.getByTestId("plain-words-sentence");
 const statementBox = () => screen.getByTestId("query-statement") as HTMLTextAreaElement;
 
@@ -342,15 +352,44 @@ function typeStatement(text: string) {
 describe("given a project with the editor on", () => {
   describe("when the editor opens", () => {
     /** @scenario "A new evaluation starts from a statement that reads the input and the output" */
+    /** @scenario "A new evaluation says it reads the live application" */
     it("reads the input and the output in Plain words and holds the same statement in Query", async () => {
       renderEditor();
+
+      expect(sentence()).toHaveTextContent(
+        "Every trace from your live application, not tests or simulations, the judge reads the input and the output.",
+      );
+      await openTab("Query");
+      expect(statementBox().value).toBe(`${UNFILTERED}\nWHERE ${LIVE_APPLICATION}`);
+    });
+
+    /** @scenario "Removing the condition judges every trace" */
+    it("judges every trace once the live application condition is removed", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor();
+
+      await user.click(within(sentence()).getByTestId("plain-condition-0"));
+      const form = await screen.findByTestId("condition-form");
+      expect(within(form).getByTestId("live-application-note")).toBeInTheDocument();
+      await user.click(within(form).getByRole("button", { name: "Remove" }));
 
       expect(sentence()).toHaveTextContent(
         "Every trace, the judge reads the input and the output.",
       );
       await openTab("Query");
-      expect(statementBox().value).toBe(
-        "SELECT TraceId,\n  CapturedInput AS input,\n  CapturedOutput AS output\nFROM traces",
+      expect(statementBox().value).toBe(UNFILTERED);
+    });
+
+    it("reads a second condition after where", async () => {
+      renderEditor();
+      await openTab("Query");
+      const typed = `${UNFILTERED}\nWHERE ${LIVE_APPLICATION}\n  AND TotalCost > 1`;
+      typeStatement(typed);
+      await waitFor(() => expect(state.described.at(-1)).toBe(typed));
+      await openTab("Plain words");
+
+      expect(sentence()).toHaveTextContent(
+        "Every trace from your live application, not tests or simulations, where Cost > 1, the judge reads",
       );
     });
   });
@@ -405,12 +444,12 @@ describe("given a project with the editor on", () => {
       await user.type(within(form).getByLabelText("Value"), "refund");
       await user.click(within(form).getByRole("button", { name: "Done" }));
 
-      expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
+      expect(within(sentence()).getByTestId("plain-condition-1")).toHaveTextContent(
         "Input mentions refund",
       );
       await openTab("Query");
       expect(statementBox().value).toContain(
-        "WHERE positionCaseInsensitive(CapturedInput, 'refund') > 0",
+        "AND positionCaseInsensitive(CapturedInput, 'refund') > 0",
       );
     });
   });

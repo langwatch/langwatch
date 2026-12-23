@@ -19,6 +19,7 @@ import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
 import {
   conditionLabel,
   conditionWords,
+  isApplicationCondition,
   variableLabel,
   variableSourceWords,
   withCondition,
@@ -235,16 +236,22 @@ export function PlainWordsSentence({
   const [isLevelOpen, setIsLevelOpen] = useState(false);
   const endRuleIssueId = useId();
   const endRuleIssue = isLevelOpen ? undefined : closedEndRuleIssueOf(levelSettings);
-  const conditions = parts.conditions.map((condition, index) => (
-    <ConditionToken
-      key={`${index}:${condition.text}`}
-      parts={parts}
-      index={index}
-      disabled={disabled}
-      onChange={onChange}
-      level={level}
-    />
-  ));
+  const tokens = parts.conditions.map((condition, index) => ({
+    isApplication: isApplicationCondition(condition),
+    token: (
+      <ConditionToken
+        key={`${index}:${condition.text}`}
+        parts={parts}
+        index={index}
+        disabled={disabled}
+        onChange={onChange}
+        level={level}
+      />
+    ),
+  }));
+  // "from your live application" follows the item; every other condition follows "where".
+  const traffic = tokens.filter(({ isApplication }) => isApplication).map(({ token }) => token);
+  const conditions = tokens.filter(({ isApplication }) => !isApplication).map(({ token }) => token);
   const variables = parts.variables.map((variable, index) => (
     <VariableToken
       key={`${index}:${variable.name}`}
@@ -275,6 +282,13 @@ export function PlainWordsSentence({
         onOpenChange={setIsLevelOpen}
         issueId={endRuleIssue ? endRuleIssueId : undefined}
       />
+      {traffic.length > 0 && (
+        <>
+          {" "}
+          {joined(traffic)}
+          {(conditions.length > 0 || reading.kind === "query") && ","}
+        </>
+      )}
       {conditions.length > 0 && <> where {joined(conditions)}</>}
       {reading.kind === "reads" && variables.length > 0 && (
         <>

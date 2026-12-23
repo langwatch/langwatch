@@ -4,6 +4,7 @@
  * a describe that refuses a batch statement without its period as the server does.
  * @see modules/monitor/specs/online-evaluation-editor-batch-level.feature
  */
+import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
 import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type * as Time from "@langwatch/time";
@@ -369,11 +370,13 @@ describe("given a new online evaluation", () => {
     await pickBatch();
     await openTab("Query");
     expect(statement()).toContain("FROM traces");
-    expect(statement()).toContain(TRACE_PERIOD);
+    expect(statement()).toContain(
+      `${TRACE_PERIOD}\n  AND ${applicationTrafficConditionOf("trace")}`,
+    );
     await pause();
     await openTab("Plain words");
     expect(screen.getByTestId("plain-words-sentence")).toHaveTextContent(
-      /^Every day's traces, the judge reads the input and the output\./,
+      /^Every day's traces from your live application, not tests or simulations, the judge reads the input and the output\./,
     );
     expect(screen.queryByText("Bound the batch by its window.")).toBeNull();
   });
@@ -387,7 +390,9 @@ describe("given a new online evaluation", () => {
     await openTab("Variables");
     await pick("batch-item", "Conversation");
     await openTab("Query");
-    expect(statement()).toBe(CONVERSATION_BATCH_STATEMENT);
+    expect(statement()).toBe(
+      `${CONVERSATION_BATCH_STATEMENT}\n  AND ${applicationTrafficConditionOf("conversation")}`,
+    );
 
     await openTab("Variables");
     await pick("batch-item", "Trace");

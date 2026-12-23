@@ -14,6 +14,7 @@ import {
 } from "@langwatch/browser-host/capabilities";
 import { uiDeclarations } from "@langwatch/browser-host/declarations";
 import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
+import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
 import {
   OnlineEvaluationFollowUpActionsToken,
   type OnlineEvaluationFollowUpActionsProps,
@@ -112,8 +113,11 @@ const AFTER_TASK_RESOLVED_EXPRESSION = {
   ],
 };
 
-/** The statement a new evaluation starts from, and one with a condition added. */
-const START = "SELECT TraceId,\n  CapturedInput AS input,\n  CapturedOutput AS output\nFROM traces";
+/** A statement with no condition, the one a new evaluation starts from, and a filtered one. */
+const UNFILTERED =
+  "SELECT TraceId,\n  CapturedInput AS input,\n  CapturedOutput AS output\nFROM traces";
+const LIVE_APPLICATION = applicationTrafficConditionOf("trace");
+const START = `${UNFILTERED}\nWHERE ${LIVE_APPLICATION}`;
 const FILTERED = `SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces WHERE ${CHANNEL_CONDITION}`;
 
 const store = vi.hoisted(() => ({
@@ -182,6 +186,9 @@ function selectionsOf(select: string): PlanInput["selections"] {
 
 /** The conditions describe draws for the WHERE these tests write. */
 function conditionsOf(where: string | undefined) {
+  if (where === LIVE_APPLICATION) {
+    return [{ text: LIVE_APPLICATION, expression: { kind: "column" as const, name: where } }];
+  }
   if (where === AFTER_TASK_RESOLVED) {
     return [{ text: AFTER_TASK_RESOLVED, expression: AFTER_TASK_RESOLVED_EXPRESSION }];
   }
@@ -554,7 +561,7 @@ function savedMonitor(overrides: Record<string, unknown> = {}) {
     id: "monitor_1",
     name: "Polite answers",
     checkType: "langevals/llm_boolean",
-    query: START,
+    query: UNFILTERED,
     level: "trace",
     executionMode: "ON_MESSAGE",
     evaluatorId: "evaluator_saved",
@@ -954,6 +961,19 @@ describe("given a priced model", () => {
     expect(screen.getByTestId("answer-skip")).toHaveTextContent("Skip");
     expect(answer("false")).toHaveAttribute("aria-pressed", "true");
     expect(answer("true")).toHaveAttribute("aria-pressed", "false");
+  });
+});
+
+describe("given a new evaluation's default scope", () => {
+  /** @scenario "The cost estimate and Test it use the default scope" */
+  it("asks the estimate, lists the traces and tests with the live application condition", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    await waitFor(() => expect(store.estimated.at(-1)).toMatchObject({ query: START }));
+    await waitFor(() => expect(store.previewed.at(-1)).toMatchObject({ query: START }));
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).toHaveLength(1));
+    expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({ draft: { query: START } });
   });
 });
 
@@ -1558,7 +1578,20 @@ describe("given a saved online evaluation", () => {
     expect(screen.getByTestId("sample-percent")).toHaveValue("25");
     expect(screen.getByLabelText("Daily cap")).toHaveValue("10");
     await user().click(screen.getByText("Query", { selector: "span" }));
-    expect((screen.getByTestId("query-statement") as HTMLTextAreaElement).value).toBe(START);
+    expect((screen.getByTestId("query-statement") as HTMLTextAreaElement).value).toBe(UNFILTERED);
+  });
+
+  /** @scenario "An existing evaluation keeps the statement it was saved with" */
+  it("shows no live application condition and saves the statement without one", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    renderEdit();
+    const sentence = screen.getByTestId("plain-words-sentence");
+    expect(sentence).toHaveTextContent("Every trace, the judge reads the input and the output.");
+    expect(sentence).not.toHaveTextContent("live application");
+
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]).toMatchObject({ query: UNFILTERED });
   });
 
   /** @scenario "The name is the page title, with an Edit button" */
@@ -1721,7 +1754,7 @@ describe("given a saved online evaluation", () => {
       id: "monitor_1",
       preconditions: [],
       mappings: { mapping: { output: { source: "output" } }, expansions: [] },
-      query: START,
+      query: UNFILTERED,
     });
     expect(host.successes).toEqual([{ title: "Saved as v3" }]);
   });

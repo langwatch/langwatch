@@ -5,6 +5,7 @@
  * the end rule controls, Save and the edit screen, over a describe that answers as the server.
  * @see modules/monitor/specs/online-evaluation-editor-conversation-level.feature
  */
+import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
 import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -177,6 +178,9 @@ const GRANTS = new Set(["evaluations:view", "evaluations:manage", "analytics:vie
 const CONVERSATION_STATEMENT =
   "SELECT TraceId,\n  ConversationId,\n  conversation(ConversationId) AS conversation\nFROM conversations";
 
+/** The statement a new evaluation gets: its live application's conversations. */
+const NEW_CONVERSATION_STATEMENT = `${CONVERSATION_STATEMENT}\nWHERE ${applicationTrafficConditionOf("conversation")}`;
+
 const SAVED_END_RULE = {
   onEndedAttribute: false,
   alsoEndsWhen: "Attributes['metadata.status'] = 'closed'",
@@ -308,11 +312,11 @@ describe("given a new online evaluation", () => {
     await pickLevel("Conversation");
     await openTab("Plain words");
     expect(screen.getByTestId("plain-words-sentence")).toHaveTextContent(
-      "Every ended conversation, the judge reads the conversation.",
+      "Every ended conversation from your live application, not tests or simulations, the judge reads the conversation.",
     );
     await openTab("Query");
     expect((screen.getByTestId("query-statement") as HTMLTextAreaElement).value).toBe(
-      CONVERSATION_STATEMENT,
+      NEW_CONVERSATION_STATEMENT,
     );
 
     await pickLevel("Trace");
@@ -411,7 +415,7 @@ describe("given a new online evaluation", () => {
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
     expect(wrote("monitors.create")[0]).toMatchObject({
       level: "conversation",
-      query: CONVERSATION_STATEMENT,
+      query: NEW_CONVERSATION_STATEMENT,
       endRule: {
         onEndedAttribute: true,
         alsoEndsWhen: "Attributes['metadata.status'] = 'closed'",

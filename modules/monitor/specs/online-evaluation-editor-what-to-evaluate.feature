@@ -37,7 +37,7 @@ Feature: What to evaluate in the online evaluation editor
   @integration
   Scenario: A new evaluation starts from a statement that reads the input and the output
     When the editor opens
-    Then Plain words reads "Every trace, the judge reads the input and the output."
+    Then Plain words reads "Every trace from your live application, not tests or simulations, the judge reads the input and the output."
     And the Query tab holds the same statement over traces
 
   @integration

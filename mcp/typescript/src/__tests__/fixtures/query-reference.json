@@ -2658,6 +2658,14 @@
               "available": true
             },
             {
+              "name": "Origin",
+              "type": "String",
+              "description": "Which product surface produced the latest trace. Empty until it is known, which counts as application.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
               "name": "Models",
               "type": "Array(String)",
               "description": "Every model used anywhere in the conversation, sorted, each once.",

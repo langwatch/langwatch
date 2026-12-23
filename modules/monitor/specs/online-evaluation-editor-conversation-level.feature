@@ -104,7 +104,7 @@ Feature: Conversation level in the online evaluation editor
   @integration
   Scenario: Picking Conversation rewrites the statement over conversations
     When the member picks Conversation
-    Then Plain words reads "Every ended conversation, the judge reads the conversation."
+    Then Plain words reads "Every ended conversation from your live application, not tests or simulations, the judge reads the conversation."
     And the Query tab reads FROM conversations and selects TraceId and ConversationId
     And picking Trace again brings back the statement it had
 
