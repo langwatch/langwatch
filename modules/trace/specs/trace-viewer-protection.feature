@@ -388,6 +388,7 @@ Scenario: A failed group membership read hides group-restricted trace content
     Given "dave" cannot see tool calls, which are restricted to "Admins"
     When "dave" reads a step not typed as a tool whose attributes describe the one tool it ran or its call, or give it a tool's type, such as MCP's "tools/call"
     And it does not matter which tool, or which vendor's prefix the attribute has
+    And a function's arguments, input, output, result or call id describe a call too, such as "function.arguments" or "function_args"
     Then the step's input and output read "[REDACTED] (visible to Admins)", plain text too
     And so does the trace's own input or output with the same text, on every read, export and in the prompt studio
 
@@ -398,7 +399,7 @@ Scenario: A failed group membership read hides group-restricted trace content
     When "dave" reads a step that lists the tools offered to a model, its choice of one, how many it called, messages that hold calls, or a tool's word in its answer format, schema or prompt variables
     Then its question and answer are still visible to "dave"
     And so are those of a step with the word "tool" in its own name, or in a key that describes no tool
-    And so are those of a step that names a function, such as "aws.lambda.function_name", or a tool in its custom metadata
+    And so are those of a step that only names a function, such as "aws.lambda.function_name", or a tool in its custom metadata
 
   @unit
   Scenario: A step's tool mark is not lost on the way to a reader

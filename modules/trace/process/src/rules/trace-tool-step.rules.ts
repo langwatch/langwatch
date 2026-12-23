@@ -7,7 +7,8 @@ const GAP = String.raw`(?: \. | )?`;
 const ONE_CALL = `${GAP}(?:call|use|invocation|execution)`;
 /**
  * A tool, or the call of one: `mcp_tool`, `function_tool`, `tool_call.function`, `function_call`.
- * A `function` alone is any function a step may be about, such as a cloud function's own name.
+ * A `function` alone is any function a step may be about, such as a cloud function's own name:
+ * only what went into it or came out marks a call, see `FUNCTION_DATA`.
  */
 const ONE_TOOL = [
   `(?:(?:(?:mcp|function) ?)?tool(?:${ONE_CALL})?|function${ONE_CALL})`,
@@ -17,7 +18,10 @@ const DETAILS = [
   "name|id|type|kind|title|description|parameters?|params|arguments?|args|kwargs",
   "input|output|result|response|content|schema|json",
 ].join("|");
-const ONE_DETAIL = String.raw`${GAP}(?:${DETAILS})(?: (?:json|schema|\d+))*`;
+const DETAIL_END = String.raw`(?: (?:json|schema|\d+))*`;
+const ONE_DETAIL = `${GAP}(?:${DETAILS})${DETAIL_END}`;
+/** The data of a function's call: `function.arguments`, `function_args`, `function_result`. */
+const FUNCTION_DATA = `function${GAP}(?:arguments?|args|kwargs|input|output|result|response)${DETAIL_END}`;
 
 /** A key that is the tool or its call itself: `tool`, `gen_ai.tool.call`, `mcp_tool`. */
 const TOOL_KEY = new RegExp(String.raw`(?<=^| \. )${ONE_TOOL}$`);
@@ -26,7 +30,9 @@ const TOOL_KEY = new RegExp(String.raw`(?<=^| \. )${ONE_TOOL}$`);
  * A key for one detail of the tool or its call: `tool.name`, `toolCallId`, `tool_args_0`. Nothing
  * else may follow in its segment, so `tool_input_tokens` and `tool_call_count` are none.
  */
-const TOOL_DETAIL_KEY = new RegExp(String.raw`(?:^| )${ONE_TOOL}${ONE_DETAIL}(?= \. |$)`);
+const TOOL_DETAIL_KEY = new RegExp(
+  String.raw`(?:^| )(?:${ONE_TOOL}${ONE_DETAIL}|${FUNCTION_DATA})(?= \. |$)`,
+);
 
 /**
  * What comes before a tool that did not run here: one that was chosen, one in a list, offered or in
@@ -38,8 +44,11 @@ const NOT_RUN_HERE = new RegExp(
   String.raw`(?:^| )(?:choice|(?:${LISTS}) \. \d+|(?:${DESCRIBES}) \.)(?: |$)`,
 );
 
-/** OpenInference's key for the call a model asked for, which is spelt like a tool step's own. */
-const ORDINARY_KEY = /^llm \. function call(?: |$)/;
+/**
+ * Keys spelt like a tool step's own: OpenInference's for the call a model asked for, and
+ * OpenTelemetry's for the line of code a step came from.
+ */
+const ORDINARY_KEY = /^(?:llm \. function call|code \. function)(?: |$)/;
 
 /** A key saying what a step did. An error's type can name a tool the model only asked for. */
 const KIND_KEY = /(?:^| )(?:type|kind|operation|method|(?:operation|method)(?: \.)? (?:name|id))$/;
