@@ -11,7 +11,7 @@ Langy, the in-product assistant: conversations, turns, messages, credentials and
 | Classification | core (`modules/catalogue.json`)                                                                |
 | Subjects       | conversation, credential, langy, message, relay, turn                                          |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser) · [client](client)    |
-| Api token      | `LangyApi` = `moduleApi<LangyApi>()("langy")`, `contract/src/langy.api.ts:590` (89 operations) |
+| Api token      | `LangyApi` = `moduleApi<LangyApi>()("langy")`, `contract/src/langy.api.ts:593` (89 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                     |
 
 ## What langy owns
