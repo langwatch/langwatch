@@ -88,31 +88,8 @@ func (m toolMedia) placeOf(block *bfschemas.ChatContentBlock) mediaPlace {
 // attachments lifted out of it. A marked result is followed by a cache point.
 func toolResultBlocks(m bfschemas.ChatMessage, attached *attachments, cache converseCache) (result, lifted []brtypes.ContentBlock) {
 	id := toolCallID(m)
-	var content []brtypes.ToolResultContentBlock
-	var point *brtypes.CachePointBlock
-	add := func(part conversePart) {
-		if part != (conversePart{}) {
-			content = append(content, part.toolResultBlock())
-		}
-	}
-	if m.Content != nil {
-		add(conversePart{text: aws.ToString(m.Content.ContentStr)})
-		call := attached.toolCall(id)
-		for i := range m.Content.ContentBlocks {
-			block := &m.Content.ContentBlocks[i]
-			if isTextPart(block) {
-				add(conversePart{text: aws.ToString(block.Text)})
-			} else {
-				add(call.read(block))
-			}
-			if marked := bedrockCachePoint(block.CacheControl, cache); marked != nil {
-				point = marked
-			}
-		}
-		for _, part := range call.lifted {
-			lifted = append(lifted, part.contentBlock())
-		}
-	}
+	call := attached.toolCall(id)
+	content, point := toolResultContent(m.Content, call, cache)
 	if len(content) == 0 && id == "" {
 		return nil, nil
 	}
@@ -125,7 +102,35 @@ func toolResultBlocks(m bfschemas.ChatMessage, attached *attachments, cache conv
 	if point != nil {
 		result = append(result, &brtypes.ContentBlockMemberCachePoint{Value: *point})
 	}
+	for _, part := range call.lifted {
+		lifted = append(lifted, part.contentBlock())
+	}
 	return result, lifted
+}
+
+// toolResultContent is what stays in the tool result, and the last cache
+// marker in it. Empty texts are skipped.
+func toolResultContent(message *bfschemas.ChatMessageContent, call *toolCall, cache converseCache) (content []brtypes.ToolResultContentBlock, point *brtypes.CachePointBlock) {
+	if message == nil {
+		return nil, nil
+	}
+	if text := aws.ToString(message.ContentStr); text != "" {
+		content = append(content, conversePart{text: text}.toolResultBlock())
+	}
+	for i := range message.ContentBlocks {
+		block := &message.ContentBlocks[i]
+		part := conversePart{text: aws.ToString(block.Text)}
+		if !isTextPart(block) {
+			part = call.read(block)
+		}
+		if part != (conversePart{}) {
+			content = append(content, part.toolResultBlock())
+		}
+		if marked := bedrockCachePoint(block.CacheControl, cache); marked != nil {
+			point = marked
+		}
+	}
+	return content, point
 }
 
 func toolCallID(m bfschemas.ChatMessage) string {

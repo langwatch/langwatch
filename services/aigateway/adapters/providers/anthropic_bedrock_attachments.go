@@ -2,6 +2,9 @@ package providers
 
 import (
 	"context"
+	"encoding/base64"
+	"slices"
+	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	bfanthropic "github.com/maximhq/bifrost/core/providers/anthropic"
@@ -14,14 +17,14 @@ import (
 func prepareAnthropicAttachments(ctx context.Context, messages []bfanthropic.AnthropicMessage) heldDocuments {
 	for i := range messages {
 		content := &messages[i].Content
-		content.ContentBlocks = withContentDocumentsOpened(content.ContentBlocks)
+		content.ContentBlocks = withDocumentsReady(content.ContentBlocks)
 		for j := range content.ContentBlocks {
 			block := &content.ContentBlocks[j]
 			switch {
 			case block.Type == bfanthropic.AnthropicContentBlockTypeCompaction:
 				*block = compactionText(block)
 			case block.Type == bfanthropic.AnthropicContentBlockTypeToolResult && block.Content != nil:
-				block.Content.ContentBlocks = withContentDocumentsOpened(block.Content.ContentBlocks)
+				block.Content.ContentBlocks = withDocumentsReady(block.Content.ContentBlocks)
 			case messages[i].Role != bfanthropic.AnthropicMessageRoleUser && isAnthropicAttachment(block):
 				*block = anthropicText(roleLeftOut(ctx, anthropicAttachment(block)), block.CacheControl)
 			}
@@ -44,38 +47,49 @@ func compactionText(block *bfanthropic.AnthropicContentBlock) bfanthropic.Anthro
 	return anthropicText(summary, block.CacheControl)
 }
 
-// withContentDocumentsOpened puts the texts and images of a document whose
-// source is "content" in its place. A cache marker stays on the last of them.
-func withContentDocumentsOpened(blocks []bfanthropic.AnthropicContentBlock) []bfanthropic.AnthropicContentBlock {
-	var opened []bfanthropic.AnthropicContentBlock
-	for i, block := range blocks {
-		inner := contentDocumentBlocks(&block)
-		if inner == nil {
-			if opened != nil {
-				opened = append(opened, block)
-			}
-			continue
-		}
-		if opened == nil {
-			opened = append(make([]bfanthropic.AnthropicContentBlock, 0, len(blocks)+len(inner)), blocks[:i]...)
-		}
-		if block.CacheControl != nil {
-			inner[len(inner)-1].CacheControl = block.CacheControl
-		}
-		opened = append(opened, inner...)
-	}
-	if opened == nil {
+// withDocumentsReady puts the texts and images of a document whose source is
+// "content" in its place, with its cache marker on the last of them. A "text"
+// source becomes base64, so text that looks like base64 is not decoded later.
+func withDocumentsReady(blocks []bfanthropic.AnthropicContentBlock) []bfanthropic.AnthropicContentBlock {
+	if !slices.ContainsFunc(blocks, func(block bfanthropic.AnthropicContentBlock) bool { return documentSource(&block) != nil }) {
 		return blocks
 	}
-	return opened
+	ready := make([]bfanthropic.AnthropicContentBlock, 0, len(blocks))
+	for i := range blocks {
+		block := blocks[i]
+		source := documentSource(&block)
+		if inner := contentDocumentBlocks(&block); inner != nil {
+			if block.CacheControl != nil {
+				inner[len(inner)-1].CacheControl = block.CacheControl
+			}
+			ready = append(ready, inner...)
+			continue
+		}
+		if source != nil && source.Type == "text" {
+			block.Source = &bfanthropic.AnthropicBlockSource{SourceObj: &bfanthropic.AnthropicSource{
+				Type: "base64", MediaType: aws.String("text/plain"),
+				Data: aws.String(base64.StdEncoding.EncodeToString([]byte(aws.ToString(source.Data)))),
+			}}
+		}
+		ready = append(ready, block)
+	}
+	return ready
+}
+
+func documentSource(block *bfanthropic.AnthropicContentBlock) *bfanthropic.AnthropicSource {
+	if block.Type != bfanthropic.AnthropicContentBlockTypeDocument || block.Source == nil {
+		return nil
+	}
+	return block.Source.SourceObj
 }
 
 func contentDocumentBlocks(block *bfanthropic.AnthropicContentBlock) []bfanthropic.AnthropicContentBlock {
-	if block.Type != bfanthropic.AnthropicContentBlockTypeDocument || block.Source == nil || block.Source.SourceObj == nil {
+	source := documentSource(block)
+	if source == nil {
 		return nil
 	}
 	var content bfanthropic.AnthropicContent
-	if raw := block.Source.SourceObj.Content; len(raw) == 0 || content.UnmarshalJSON(raw) != nil {
+	if raw := source.Content; len(raw) == 0 || content.UnmarshalJSON(raw) != nil {
 		return nil
 	}
 	if text := aws.ToString(content.ContentStr); text != "" {
@@ -125,10 +139,11 @@ func (h heldDocuments) restore(items []bfschemas.ResponsesMessage) {
 
 func anthropicDocumentFile(block *bfanthropic.AnthropicContentBlock) *bfschemas.ResponsesInputMessageContentBlockFile {
 	file := &bfschemas.ResponsesInputMessageContentBlockFile{Filename: block.Title}
-	if block.Source == nil || block.Source.SourceObj == nil {
-		return file
+	if source := documentSource(block); source != nil {
+		file.FileURL, file.FileType, file.FileData = source.URL, source.MediaType, source.Data
+		if source.Type == "base64" && !strings.HasPrefix(aws.ToString(source.Data), "data:") {
+			file.FileData = aws.String("data:" + aws.ToString(source.MediaType) + ";base64," + aws.ToString(source.Data))
+		}
 	}
-	source := block.Source.SourceObj
-	file.FileURL, file.FileType, file.FileData = source.URL, source.MediaType, source.Data
 	return file
 }

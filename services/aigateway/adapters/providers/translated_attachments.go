@@ -28,14 +28,17 @@ func eachToolResultDocument(messages []bfanthropic.AnthropicMessage, visit func(
 	for i := range messages {
 		blocks := messages[i].Content.ContentBlocks
 		for j := range blocks {
-			if blocks[j].Type != bfanthropic.AnthropicContentBlockTypeToolResult || blocks[j].Content == nil {
-				continue
+			if blocks[j].Type == bfanthropic.AnthropicContentBlockTypeToolResult && blocks[j].Content != nil {
+				eachDocument(blocks[j].Content.ContentBlocks, visit)
 			}
-			for k := range blocks[j].Content.ContentBlocks {
-				if block := &blocks[j].Content.ContentBlocks[k]; block.Type == bfanthropic.AnthropicContentBlockTypeDocument {
-					visit(block)
-				}
-			}
+		}
+	}
+}
+
+func eachDocument(blocks []bfanthropic.AnthropicContentBlock, visit func(*bfanthropic.AnthropicContentBlock)) {
+	for i := range blocks {
+		if blocks[i].Type == bfanthropic.AnthropicContentBlockTypeDocument {
+			visit(&blocks[i])
 		}
 	}
 }

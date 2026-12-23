@@ -102,7 +102,10 @@ func fileBytes(ctx context.Context, file *bfschemas.ChatInputFile) (data []byte,
 // decodes to readable text counts as base64.
 func bareFileData(given string, stated ...string) ([]byte, error) {
 	data, err := decodeBase64(given)
-	if format, _ := converseDocumentFormat(stated...); slices.Contains(plainTextFormats, format) && (err != nil || !isReadableText(data)) {
+	if err == nil && isReadableText(data) {
+		return data, nil
+	}
+	if format, _ := converseDocumentFormat(stated...); slices.Contains(plainTextFormats, format) {
 		return []byte(given), nil
 	}
 	return data, err

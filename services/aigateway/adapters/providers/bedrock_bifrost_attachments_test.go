@@ -46,7 +46,9 @@ func (b *bedrockStandIn) PreLLMHook(ctx *bfschemas.BifrostContext, req *bfschema
 	} else {
 		body, err = bfbedrock.ToBedrockResponsesRequest(ctx, req.ResponsesRequest)
 	}
-	assert.NoError(b.t, err)
+	if err != nil {
+		b.t.Errorf("bifrost could not convert the request: %v", err)
+	}
 	b.bodies = append(b.bodies, body)
 	status := http.StatusOK
 	if len(b.statuses) >= len(b.bodies) {
@@ -218,9 +220,9 @@ func TestBedrockMessagesAttachmentsThroughBifrost(t *testing.T) {
 
 	t.Run("every source of a document is sent, with one line of text at most", func(t *testing.T) {
 		got, err := sendOnBifrost(t, bedrockRequest(domain.RequestTypeMessages, claudeID, `{"role":"user","content":[`+
-			`{"type":"document","source":{"type":"text","media_type":"text/plain","data":"hello"}},`+pdfDocument+`]}`))
+			`{"type":"document","source":{"type":"text","media_type":"text/plain","data":"aGVsbG8="}},`+pdfDocument+`]}`))
 		require.NoError(t, err)
-		assert.Equal(t, [][]string{{"[Attached file]", "document.txt hello", "Q3.pdf hello"}}, got)
+		assert.Equal(t, [][]string{{"[Attached file]", "document.txt aGVsbG8=", "Q3.pdf hello"}}, got)
 
 		got, err = sendOnBifrost(t, bedrockRequest(domain.RequestTypeMessages, claudeID, `{"role":"user","content":[`+
 			`{"type":"document","source":{"type":"content","content":[{"type":"text","text":"One."},`+redSource+`]}},{"type":"text","text":"Read."}]}`))

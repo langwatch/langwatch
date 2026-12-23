@@ -187,8 +187,11 @@ func (r *BifrostRouter) dispatchMessagesTranslated(
 		return r.dispatchMessagesTranslatedBedrockVPCE(ctx, bfCtx, bfReq, model, cred, endpoint)
 	}
 
-	if err := prepareBedrockMessages(bfCtx, bfReq, cred, req.Body); err != nil {
+	if err := prepareBedrockMessages(bfCtx, bfReq, cred); err != nil {
 		return nil, anthropicUpstreamError(http.StatusBadRequest, refusalText(err))
+	}
+	if err := carryBedrockCacheTTL(bfCtx, bfReq, req.Body); err != nil {
+		return nil, anthropicUpstreamError(http.StatusBadRequest, err.Error())
 	}
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
@@ -276,8 +279,11 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 		return r.dispatchMessagesTranslatedBedrockVPCEStream(ctx, bfCtx, bfReq, req, model, cred, endpoint)
 	}
 
-	if err := prepareBedrockMessages(bfCtx, bfReq, cred, req.Body); err != nil {
+	if err := prepareBedrockMessages(bfCtx, bfReq, cred); err != nil {
 		return nil, anthropicUpstreamError(http.StatusBadRequest, refusalText(err))
+	}
+	if err := carryBedrockCacheTTL(bfCtx, bfReq, req.Body); err != nil {
+		return nil, anthropicUpstreamError(http.StatusBadRequest, err.Error())
 	}
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)

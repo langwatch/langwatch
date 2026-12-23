@@ -181,13 +181,14 @@ type toolAttachmentTries struct{ sent, refused bool }
 
 type toolAttachmentTriesKey struct{}
 
+func isFirstBedrockTry(ctx context.Context, cred domain.Credential) bool {
+	return cred.ProviderID == domain.ProviderBedrock && ctx.Value(toolAttachmentTriesKey{}) == nil
+}
+
 // withToolAttachments sends a Bedrock call, and once more without the
 // attachments of its tool results when Bedrock refuses it with them. An agent
 // cannot fix what its tool returned, and the refused turn stays in its history.
-func withToolAttachments[T any](ctx context.Context, cred domain.Credential, send func(context.Context) (T, error)) (T, error) {
-	if cred.ProviderID != domain.ProviderBedrock {
-		return send(ctx)
-	}
+func withToolAttachments[T any](ctx context.Context, send func(context.Context) (T, error)) (T, error) {
 	tries := &toolAttachmentTries{}
 	ctx = context.WithValue(ctx, toolAttachmentTriesKey{}, tries)
 	answer, err := send(ctx)

@@ -22,37 +22,54 @@ func prepareBedrockChat(ctx context.Context, req *bfschemas.BifrostChatRequest, 
 	if req.Provider != bfschemas.Bedrock {
 		return nil
 	}
-	attached := newAttachments(ctx, bifrostToolMedia(req.Model, bedrockModelID(req.Model, cred)))
-	// Bifrost sends a system message that stands alone as the user's.
-	alone := len(req.Input) == 1 && req.Input[0].Role != bfschemas.ChatMessageRoleAssistant
-	var messages []bfschemas.ChatMessage
-	var lifted []bfschemas.ChatContentBlock
-	flush := func() {
-		if len(lifted) > 0 {
-			messages = append(messages, bfschemas.ChatMessage{
-				Role: bfschemas.ChatMessageRoleUser, Content: &bfschemas.ChatMessageContent{ContentBlocks: lifted},
-			})
-			lifted = nil
+	chat := chatPreparation{
+		attached: newAttachments(ctx, bifrostToolMedia(req.Model, bedrockModelID(req.Model, cred))),
+		// Bifrost sends a system message that stands alone as the user's.
+		alone: len(req.Input) == 1 && req.Input[0].Role != bfschemas.ChatMessageRoleAssistant,
+	}
+	for i := range req.Input {
+		if err := chat.add(req.Input[i]); err != nil {
+			return err
 		}
 	}
-	for _, m := range req.Input {
-		switch {
-		case m.Role == bfschemas.ChatMessageRoleTool:
-			lifted = append(lifted, attached.prepareToolMessage(m)...)
-		case m.Role == bfschemas.ChatMessageRoleUser || alone:
-			flush()
-			if err := attached.prepareUserMessage(m); err != nil {
-				return err
-			}
-		default:
-			flush()
-			m = attached.asText(m)
-		}
-		messages = append(messages, m)
-	}
-	flush()
-	req.Input = messages
+	chat.flush()
+	req.Input = chat.messages
 	return nil
+}
+
+// chatPreparation is the conversation under construction. lifted holds the
+// attachments that wait for the last tool result of their turn.
+type chatPreparation struct {
+	attached *attachments
+	alone    bool
+	messages []bfschemas.ChatMessage
+	lifted   []bfschemas.ChatContentBlock
+}
+
+func (c *chatPreparation) add(m bfschemas.ChatMessage) error {
+	switch {
+	case m.Role == bfschemas.ChatMessageRoleTool:
+		c.lifted = append(c.lifted, c.attached.prepareToolMessage(m)...)
+	case m.Role == bfschemas.ChatMessageRoleUser || c.alone:
+		c.flush()
+		if err := c.attached.prepareUserMessage(m.Content); err != nil {
+			return err
+		}
+	default:
+		c.flush()
+		m = c.attached.asText(m)
+	}
+	c.messages = append(c.messages, m)
+	return nil
+}
+
+func (c *chatPreparation) flush() {
+	if len(c.lifted) > 0 {
+		c.messages = append(c.messages, bfschemas.ChatMessage{
+			Role: bfschemas.ChatMessageRoleUser, Content: &bfschemas.ChatMessageContent{ContentBlocks: c.lifted},
+		})
+		c.lifted = nil
+	}
 }
 
 func (a *attachments) prepareToolMessage(m bfschemas.ChatMessage) (lifted []bfschemas.ChatContentBlock) {
@@ -71,28 +88,25 @@ func (a *attachments) prepareToolMessage(m bfschemas.ChatMessage) (lifted []bfsc
 	return lifted
 }
 
-func (a *attachments) prepareUserMessage(m bfschemas.ChatMessage) error {
-	if m.Content == nil {
+func (a *attachments) prepareUserMessage(content *bfschemas.ChatMessageContent) error {
+	if content == nil {
 		return nil
 	}
-	first, hasText := -1, false
-	for i := range m.Content.ContentBlocks {
-		block := &m.Content.ContentBlocks[i]
+	for i := range content.ContentBlocks {
+		block := &content.ContentBlocks[i]
 		if isTextPart(block) {
-			hasText = hasText || aws.ToString(block.Text) != ""
 			continue
 		}
 		part, err := a.inUserMessage(block)
 		if err != nil {
 			return err
 		}
-		if part.document != nil && first < 0 {
-			first = i
-		}
 		*block = part.chatBlock(block.CacheControl)
 	}
-	if first >= 0 && !hasText {
-		m.Content.ContentBlocks = slices.Insert(m.Content.ContentBlocks, first, textBlock(attachedFileLine, nil))
+	isFile := func(block bfschemas.ChatContentBlock) bool { return block.File != nil }
+	hasText := func(block bfschemas.ChatContentBlock) bool { return aws.ToString(block.Text) != "" }
+	if slices.ContainsFunc(content.ContentBlocks, isFile) && !slices.ContainsFunc(content.ContentBlocks, hasText) {
+		content.ContentBlocks = slices.Insert(content.ContentBlocks, 0, textBlock(attachedFileLine, nil))
 	}
 	return nil
 }
@@ -117,8 +131,8 @@ func (p conversePart) chatBlock(cache *bfschemas.CacheControl) bfschemas.ChatCon
 }
 
 // prepareBedrockMessages does the same for a /v1/messages request, which
-// bifrost converts from the Responses shape, and then carries its cache TTL.
-func prepareBedrockMessages(bfCtx *bfschemas.BifrostContext, req *bfschemas.BifrostResponsesRequest, cred domain.Credential, body []byte) error {
+// bifrost converts from the Responses shape.
+func prepareBedrockMessages(bfCtx *bfschemas.BifrostContext, req *bfschemas.BifrostResponsesRequest, cred domain.Credential) error {
 	if req.Provider != bfschemas.Bedrock {
 		return nil
 	}
@@ -148,8 +162,9 @@ func prepareBedrockMessages(bfCtx *bfschemas.BifrostContext, req *bfschemas.Bifr
 		items = append(items, item)
 	}
 	flush()
-	req.Input = textForDocumentItems(items)
-	return carryBedrockCacheTTL(bfCtx, req, body)
+	textForDocumentItems(items)
+	req.Input = items
+	return nil
 }
 
 func (a *attachments) prepareToolOutput(item bfschemas.ResponsesMessage) (lifted []bfschemas.ResponsesMessageContentBlock) {
@@ -186,36 +201,42 @@ func (a *attachments) prepareItem(item bfschemas.ResponsesMessage) error {
 
 // textForDocumentItems adds a line to each user turn that has a document and
 // no text of its own. The items of a turn follow each other, a block in each.
-func textForDocumentItems(items []bfschemas.ResponsesMessage) []bfschemas.ResponsesMessage {
-	document, hasText := -1, false
-	closeTurn := func() {
-		if document >= 0 && !hasText {
-			content := items[document].Content
-			content.ContentBlocks = slices.Insert(content.ContentBlocks, 0, conversePart{text: attachedFileLine}.responsesBlock(nil))
-		}
-		document, hasText = -1, false
-	}
-	for i, item := range items {
-		if item.ResponsesToolMessage != nil && item.Output != nil {
-			continue
-		}
-		if item.Role == nil || *item.Role != bfschemas.ResponsesInputMessageRoleUser {
-			closeTurn()
-			continue
-		}
-		if item.Content == nil {
-			continue
-		}
-		hasText = hasText || aws.ToString(item.Content.ContentStr) != ""
-		for _, block := range item.Content.ContentBlocks {
-			hasText = hasText || aws.ToString(block.Text) != ""
-			if block.ResponsesInputMessageContentBlockFile != nil && document < 0 {
-				document = i
-			}
+func textForDocumentItems(items []bfschemas.ResponsesMessage) {
+	turn := userTurn{}
+	for i := range items {
+		switch item := &items[i]; {
+		case item.ResponsesToolMessage != nil && item.Output != nil:
+			// A tool result is part of the user's turn, and none of its text.
+		case item.Role != nil && *item.Role == bfschemas.ResponsesInputMessageRoleUser && item.Content != nil:
+			turn.add(item.Content)
+		default:
+			turn.end()
 		}
 	}
-	closeTurn()
-	return items
+	turn.end()
+}
+
+type userTurn struct {
+	document *bfschemas.ResponsesMessageContent
+	hasText  bool
+}
+
+func (u *userTurn) add(content *bfschemas.ResponsesMessageContent) {
+	u.hasText = u.hasText || aws.ToString(content.ContentStr) != ""
+	for i := range content.ContentBlocks {
+		u.hasText = u.hasText || aws.ToString(content.ContentBlocks[i].Text) != ""
+		if content.ContentBlocks[i].ResponsesInputMessageContentBlockFile != nil && u.document == nil {
+			u.document = content
+		}
+	}
+}
+
+func (u *userTurn) end() {
+	if u.document != nil && !u.hasText {
+		line := conversePart{text: attachedFileLine}.responsesBlock(nil)
+		u.document.ContentBlocks = slices.Insert(u.document.ContentBlocks, 0, line)
+	}
+	*u = userTurn{}
 }
 
 // asChatAttachment is the image or file a Responses block carries, nil for any
