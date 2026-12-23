@@ -87,7 +87,11 @@ workers:
     - { name: ADMIN_EMAILS, value: "you@yourcompany.com" }
 ```
 
-Shipped features are on by default on a self-hosted install, including LangWatchQL (`release_lwql_workbench`) and Instant Evals (`release_instant_evals`). Experimental features stay off until an operator turns them on in **Ops > Feature flags** (`/ops/feature-flags`), for all projects or for chosen ones. To turn a feature on from your values file instead, list its key in `app.featureFlagForceEnable` (for example `release_online_evaluations_editor`); on other setups set `FEATURE_FLAG_FORCE_ENABLE` on the app. Instant Evals needs no flag: with a license that names it, or a decision model picked in **Settings, Default models**, it is on. The same page switches a feature off. Dashboard widgets need both `release_dashboards` and `release_lwql_workbench`. The Query API (`POST /api/v1/query`) works without either.
+Shipped features are on by default on a self-hosted install, including LangWatchQL (`release_lwql_workbench`) and Instant Evals (`release_instant_evals`). Experimental features stay off until an operator turns them on in **Ops > Feature flags** (`/ops/feature-flags`), for all projects or for chosen ones. The same page switches a feature off.
+
+To turn a feature on from your values file instead, list its key in `app.featureFlagForceEnable` (for example `release_online_evaluations_editor`). On other setups set `FEATURE_FLAG_FORCE_ENABLE` on the app.
+
+Instant Evals needs no flag: with a license that names it, or a decision model picked in **Settings, Default models**, it is on. Dashboard widgets need both `release_dashboards` and `release_lwql_workbench`. The Query API (`POST /api/v1/query`) works without either.
 
 ### License
 
