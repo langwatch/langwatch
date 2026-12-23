@@ -94,12 +94,12 @@ func fileBytes(ctx context.Context, file *bfschemas.ChatInputFile) (data []byte,
 }
 
 // bareFileData reads file data without a data URL. A binary type is base64. A
-// text type carries the text itself, or padded base64 of a readable text. A
-// file of no known type is base64 too, unless it can only be a text.
+// text type carries the text itself, or base64 of a readable text. A file of
+// no known type is base64 too, unless it can only be a text.
 func bareFileData(given string, stated ...string) ([]byte, error) {
 	format, unknown := converseDocumentFormat(stated...)
 	isText := slices.Contains(plainTextFormats, format)
-	if isText || unknown != nil {
+	if (isText || unknown != nil) && !isShortWord(given) {
 		if text, err := base64.StdEncoding.DecodeString(given); err == nil && isReadableText(text) {
 			return text, nil
 		}
@@ -108,6 +108,13 @@ func bareFileData(given string, stated ...string) ([]byte, error) {
 		return []byte(given), nil
 	}
 	return decodeBase64(given)
+}
+
+// isShortWord is true for data such as "file" or "1547", which is valid base64
+// by chance: only its padding would show that it was encoded.
+func isShortWord(given string) bool {
+	const encoded = 16
+	return len(given) < encoded && !strings.HasSuffix(given, "=")
 }
 
 // isOnlyText is true for a word, too short for a file, and for what holds
