@@ -36,7 +36,7 @@ async function nurturingPlacingProjectOne() {
       customerIoBaseUrl: void 0,
       posthogKey: void 0,
       posthogHost: void 0,
-      emailVerifiedSync: { enabled: false, userIds: [], maxPerRun: 500 },
+      emailVerifiedSync: { enabled: false, userIds: [], maxPerRun: 500, laterRunsBeforeAlarm: 4 },
     },
     resources: { own: () => void 0, ownService: () => void 0 },
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),

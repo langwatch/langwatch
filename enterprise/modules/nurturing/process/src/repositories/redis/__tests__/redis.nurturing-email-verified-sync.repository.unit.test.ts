@@ -25,6 +25,19 @@ describe("RedisNurturingEmailVerifiedSyncRepository", () => {
     });
   });
 
+  describe("when a count of runs stopped for later was saved", () => {
+    it("reads it back, and 0 before any was saved", async () => {
+      const repository = RedisNurturingEmailVerifiedSyncRepository.create({
+        redis: memoryRedisDouble(),
+      });
+
+      await expect(repository.getLaterRuns()).resolves.toBe(0);
+      await repository.saveLaterRuns(3);
+
+      await expect(repository.getLaterRuns()).resolves.toBe(3);
+    });
+  });
+
   describe("when the value is missing or cannot be read", () => {
     it.each([null, "not json", '{"after":"user-1"}', '{"unknown":1}'])(
       "answers an empty place for %s",

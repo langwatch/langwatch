@@ -34,10 +34,30 @@ Feature: Nurturing tells Customer.io whether each person confirmed their email
     Then the call goes to that region's Track host
 
   @unit
+  Scenario: A US deployment takes the Track calls at the US Track host
+    Given the US region and no Customer.io base URL
+    When a person is updated
+    Then the call goes to the US Track host
+
+  @unit
   Scenario: A Customer.io base that is not an http or https URL refuses the boot
     Given a Customer.io base URL with no http or https scheme
     When the config is read
     Then it is refused, whether or not the sync is switched on
+
+  # The URL is named in errors and logs, so it must never hold a secret.
+  @unit
+  Scenario: A Customer.io base carrying credentials refuses the boot
+    Given a Customer.io base URL with a user name or password in it
+    When the config is read
+    Then it is refused without the URL being repeated
+
+  # Fewer than five a run could never see five refusals in a row.
+  @unit
+  Scenario: A per-run cap below the refusals alarm refuses the boot
+    Given a per-run cap of four people
+    When the config is read
+    Then it is refused, while five is taken
 
   @unit
   Scenario: A confirmed person is sent true and an unconfirmed one false
@@ -67,7 +87,7 @@ Feature: Nurturing tells Customer.io whether each person confirmed their email
   @unit
   Scenario: A send Customer.io cannot take for now stops the run and the next run starts at that person
     Given the sync is switched on over more people than one page holds
-    And Customer.io answers 429, 503 or nothing for a person in the second page
+    And Customer.io answers 408, 429, 503 or nothing for a person in the second page
     When the sync runs, stops, and runs again once Customer.io takes calls
     Then the first run sends no one after that person
     And the second run starts at that person and sends everyone after them
@@ -82,6 +102,29 @@ Feature: Nurturing tells Customer.io whether each person confirmed their email
     And after five refusals in a row the walk keeps its place before the first of them
     And it does so when the refusals span two pages
     And a person who is sent nothing does not end the run of refusals
+
+  # One person who always gets a 5xx would otherwise hold the walk in silence.
+  @unit
+  Scenario: Several runs in a row stopping for later raise the alarm
+    Given the sync is switched on with a limit of runs that stop for later
+    When that many runs in a row stop for later
+    Then the alarm fires: an error line and the alarm's failure count
+    And a run that does not stop for later starts the count again
+
+  # A write still committing must not be stepped over.
+  @unit
+  Scenario: A change made moments ago waits for a later run
+    Given a person changed less than five minutes before a run
+    When the walk runs
+    Then they are not sent
+    And a later run sends them
+
+  @unit
+  Scenario: A run prunes its own outbox rows older than a week
+    Given the sync runs as its scheduled process
+    When a run completes
+    Then its rows dispatched more than seven days ago are deleted
+    And a prune that fails leaves the run completed
 
   # The outbox retries a handler that throws, within seconds and about ten times; a stop must not.
   @unit

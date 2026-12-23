@@ -17,4 +17,7 @@ export interface NurturingEmailVerifiedSyncRepository {
   /** The stored progress; empty when none was saved or it cannot be read back. */
   getProgress(): Promise<EmailVerifiedSyncProgress>;
   saveProgress(progress: EmailVerifiedSyncProgress): Promise<void>;
+  /** How many runs in a row have stopped for later; 0 when none was saved. */
+  getLaterRuns(): Promise<number>;
+  saveLaterRuns(runs: number): Promise<void>;
 }

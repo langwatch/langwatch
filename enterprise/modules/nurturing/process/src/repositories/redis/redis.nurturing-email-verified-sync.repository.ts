@@ -11,8 +11,9 @@ import {
 export type NurturingEmailVerifiedSyncRedis = Pick<RedisConnection, "get" | "set">;
 
 const PROGRESS_KEY = "nurturing:email-verified-sync:progress";
+const LATER_RUNS_KEY = "nurturing:email-verified-sync:later-runs";
 
-/** One key, no expiry: an evicted key restarts the walk from the first account. */
+/** No expiry: an evicted key restarts the walk, or the count of runs stopped for later. */
 export class RedisNurturingEmailVerifiedSyncRepository implements NurturingEmailVerifiedSyncRepository {
   readonly #redis: NurturingEmailVerifiedSyncRedis;
 
@@ -41,5 +42,13 @@ export class RedisNurturingEmailVerifiedSyncRepository implements NurturingEmail
 
   async saveProgress(progress: EmailVerifiedSyncProgress): Promise<void> {
     await this.#redis.set(PROGRESS_KEY, JSON.stringify(progress));
+  }
+
+  async getLaterRuns(): Promise<number> {
+    return Number(await this.#redis.get(LATER_RUNS_KEY)) || 0;
+  }
+
+  async saveLaterRuns(runs: number): Promise<void> {
+    await this.#redis.set(LATER_RUNS_KEY, String(runs));
   }
 }

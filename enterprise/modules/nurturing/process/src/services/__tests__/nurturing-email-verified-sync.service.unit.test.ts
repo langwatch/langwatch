@@ -98,10 +98,12 @@ function customerIo({
   failWith,
   apiKey = "sk_test",
   baseUrl,
+  region = "eu",
 }: {
   failWith?: (request: SentRequest) => Answer | undefined;
   apiKey?: string;
   baseUrl?: string;
+  region?: "us" | "eu";
 } = {}) {
   const requests: SentRequest[] = [];
   const fetchFn = vi.fn<typeof fetch>(async (url, init) => {
@@ -118,7 +120,7 @@ function customerIo({
       : new Response("refused", { status: answer });
   });
   const channel = HttpCustomerIoChannel.create({
-    config: { customerIoApiKey: apiKey, customerIoRegion: "eu", customerIoBaseUrl: baseUrl },
+    config: { customerIoApiKey: apiKey, customerIoRegion: region, customerIoBaseUrl: baseUrl },
     fetchFn,
     errorReporter: { capture: () => undefined },
   });
@@ -168,7 +170,13 @@ function syncOver({
     users,
     progress,
     updatePerson: updatePerson ?? ((input) => channel.updatePersonOrThrow(input)),
-    settings: { enabled: true, userIds: [], maxPerRun: 1000, ...settings },
+    settings: {
+      enabled: true,
+      userIds: [],
+      maxPerRun: 1000,
+      laterRunsBeforeAlarm: 4,
+      ...settings,
+    },
     failures: { inc: (attributes) => void failures.push(attributes ?? {}) },
     logger: {
       info: (payload, message) => void summaries.push({ payload, message }),
@@ -237,6 +245,7 @@ describe("the email verified sync", () => {
         enabled: leaves.enabled.schema.parse(undefined),
         userIds: leaves.userIds.schema.parse(undefined),
         maxPerRun: leaves.maxPerRun.schema.parse(undefined),
+        laterRunsBeforeAlarm: leaves.laterRunsBeforeAlarm.schema.parse(undefined),
       };
       const rows = [
         person({ userId: "confirmed" }),
@@ -262,7 +271,7 @@ describe("the email verified sync", () => {
       ];
       const { app, requests } = await moduleOver({
         rows,
-        emailVerifiedSync: { enabled: true, userIds: [], maxPerRun: 500 },
+        emailVerifiedSync: { enabled: true, userIds: [], maxPerRun: 500, laterRunsBeforeAlarm: 4 },
       });
 
       await app.syncEmailVerified({ now: NOW });
@@ -282,7 +291,7 @@ describe("the email verified sync", () => {
     it("schedules no run, reads nobody and counts no send", async () => {
       const { app, requests, reads } = await moduleOver({
         rows: [person({ userId: "confirmed" })],
-        emailVerifiedSync: { enabled: true, userIds: [], maxPerRun: 500 },
+        emailVerifiedSync: { enabled: true, userIds: [], maxPerRun: 500, laterRunsBeforeAlarm: 4 },
         apiKey: "",
       });
 
@@ -299,7 +308,7 @@ describe("the email verified sync", () => {
     it("schedules the run", async () => {
       const { app } = await moduleOver({
         rows: [],
-        emailVerifiedSync: { enabled: true, userIds: [], maxPerRun: 500 },
+        emailVerifiedSync: { enabled: true, userIds: [], maxPerRun: 500, laterRunsBeforeAlarm: 4 },
       });
 
       expect(schedulesRuns(app)).toBe(true);
@@ -335,6 +344,42 @@ describe("the email verified sync", () => {
       await channel.updatePersonOrThrow({ userId: "confirmed", traits: { email_verified: true } });
 
       expect(requests.map(({ url }) => url)).toEqual([`${track}/api/v1/customers/confirmed`]);
+    });
+  });
+
+  describe("given the US region and no Customer.io base override", () => {
+    /** @scenario "A US deployment takes the Track calls at the US Track host" */
+    it("sends the person to the US Track host", async () => {
+      const { channel, requests } = customerIo({ region: "us" });
+
+      await channel.updatePersonOrThrow({ userId: "confirmed", traits: { email_verified: true } });
+
+      expect(requests.map(({ url }) => url)).toEqual([
+        "https://track.customer.io/api/v1/customers/confirmed",
+      ]);
+    });
+  });
+
+  describe("given a Customer.io base carrying a user name or password", () => {
+    /** @scenario "A Customer.io base carrying credentials refuses the boot" */
+    it.each(["https://user:pass@proxy.example/v1", "https://user@proxy.example/v1"])(
+      "refuses %s without repeating it",
+      (base) => {
+        const result = nurturingConfig.customerIoBaseUrl.schema.safeParse(base);
+
+        expect(result.success).toBe(false);
+        expect(result.error?.message).not.toContain("proxy.example");
+      },
+    );
+  });
+
+  describe("given a per-run cap too low for the refusals alarm", () => {
+    /** @scenario "A per-run cap below the refusals alarm refuses the boot" */
+    it("is refused by the config leaf, while the alarm's count is taken", () => {
+      const { schema } = nurturingConfig.emailVerifiedSync.maxPerRun;
+
+      expect(schema.validate(String(EMAIL_VERIFIED_SYNC_ALARM_REFUSALS_IN_A_ROW - 1))).toBe(false);
+      expect(schema.validate(String(EMAIL_VERIFIED_SYNC_ALARM_REFUSALS_IN_A_ROW))).toBe(true);
     });
   });
 
@@ -419,13 +464,13 @@ describe("the email verified sync", () => {
 
   describe("given Customer.io cannot take a call in the second page for now", () => {
     /** @scenario "A send Customer.io cannot take for now stops the run and the next run starts at that person" */
-    it.each([429, 503, "no answer"] as const)(
+    it.each([408, 429, 503, "no answer"] as const)(
       "on %s stops there, and the next run starts at that person and sends everyone after",
       async (answer) => {
         const rows = people(250, (index) => CHANGED_AT + index);
         const ids = rows.map(({ userId }) => userId);
         let failing = true;
-        const { sync, requests, logs } = syncOver({
+        const { sync, requests, logs, failures } = syncOver({
           rows,
           failWith: (request) => (failing ? answering(answer, ["user-150"])(request) : undefined),
         });
@@ -438,6 +483,7 @@ describe("the email verified sync", () => {
         expect(sentIds(requests.slice(0, firstRun))).toEqual(ids.slice(0, 151));
         expect(sentIds(requests.slice(firstRun))).toEqual(ids.slice(150));
         expect(logs).toEqual([]);
+        expect(failures).toEqual([{ outcome: "later" }]);
       },
     );
   });
@@ -445,7 +491,7 @@ describe("the email verified sync", () => {
   describe("given Customer.io rejects the key", () => {
     /** @scenario "A rejected key or many refusals in a row stop the run with an alarm" */
     it.each([401, 403])("on %s stops the run and fires the alarm", async (status) => {
-      const { sync, requests, logs, failures } = syncOver({
+      const { sync, requests, progress, logs, failures } = syncOver({
         rows: people(3),
         failWith: answering(status, ["user-001"]),
       });
@@ -461,6 +507,7 @@ describe("the email verified sync", () => {
         },
       ]);
       expect(failures).toEqual([{ outcome: "key_rejected" }]);
+      expect((await progress.getProgress()).after?.userId).toBe("user-000");
     });
   });
 
@@ -529,15 +576,85 @@ describe("the email verified sync", () => {
     });
   });
 
+  describe("given a taken send between two streaks of four refusals", () => {
+    /** @scenario "A rejected key or many refusals in a row stop the run with an alarm" */
+    it("starts counting again and raises no alarm", async () => {
+      const rows = people(9);
+      const ids = rows.map(({ userId }) => userId);
+      const { sync, requests, logs } = syncOver({
+        rows,
+        failWith: answering(
+          400,
+          ids.filter((userId) => userId !== "user-004"),
+        ),
+      });
+
+      await sync.run({ now: NOW });
+
+      expect(sentIds(requests)).toEqual(ids);
+      expect(logs.filter(({ level }) => level === "error")).toEqual([]);
+    });
+  });
+
+  describe("given runs that keep stopping for later", () => {
+    /** @scenario "Several runs in a row stopping for later raise the alarm" */
+    it("fires the alarm at the configured run and not before", async () => {
+      const { sync, logs, failures } = syncOver({
+        rows: people(3),
+        settings: { laterRunsBeforeAlarm: 3 },
+        failWith: answering(503, ["user-000"]),
+      });
+
+      await sync.run({ now: NOW });
+      await sync.run({ now: NOW });
+      const beforeThird = [...logs];
+      await sync.run({ now: NOW });
+
+      expect(beforeThird).toEqual([]);
+      expect(logs).toEqual([
+        {
+          level: "error",
+          payload: { reason: "stuck_on_later", runs: 3 },
+          message: expect.stringContaining("the email verified sync stopped"),
+        },
+      ]);
+      expect(failures.at(-1)).toEqual({ outcome: "stuck_on_later" });
+    });
+
+    /** @scenario "Several runs in a row stopping for later raise the alarm" */
+    it("starts counting again after a run that did not stop for later", async () => {
+      let failing = true;
+      const { sync, logs } = syncOver({
+        rows: people(3),
+        settings: { userIds: ["user-000"], laterRunsBeforeAlarm: 3 },
+        failWith: () => (failing ? 503 : undefined),
+      });
+
+      await sync.run({ now: NOW });
+      await sync.run({ now: NOW });
+      failing = false;
+      await sync.run({ now: NOW });
+      failing = true;
+      await sync.run({ now: NOW });
+      await sync.run({ now: NOW });
+
+      expect(logs).toEqual([]);
+    });
+  });
+
   describe("given the sync runs as its scheduled process", () => {
     /** The process's handler over the real sync; resolving tells the outbox not to retry. */
-    function scheduledRun(over: Parameters<typeof syncOver>[0]) {
+    function scheduledRun({
+      pruneFails = false,
+      ...over
+    }: Parameters<typeof syncOver>[0] & { pruneFails?: boolean }) {
       const synced = syncOver(over);
       const prunes: unknown[] = [];
       const handle = runEmailVerifiedSync({
         syncEmailVerified: (input) => synced.sync.run(input),
         deleteDispatchedBefore: async (params) => {
           prunes.push(params);
+          if (pruneFails) throw new Error("the prune failed");
           return 0;
         },
         now: () => NOW,
@@ -587,6 +704,26 @@ describe("the email verified sync", () => {
         },
       ]);
       expect(alarmLines(logs)).toHaveLength(example.alarms);
+      expect(prunes).toHaveLength(1);
+    });
+
+    /** @scenario "A run prunes its own outbox rows older than a week" */
+    it("prunes this process's rows dispatched over seven days ago", async () => {
+      const { handle, prunes } = scheduledRun({ rows: [] });
+
+      await handle();
+
+      expect(prunes).toEqual([
+        { processName: EMAIL_VERIFIED_SYNC_PROCESS_NAME, before: NOW - 7 * 24 * 60 * 60 * 1000 },
+      ]);
+    });
+
+    /** @scenario "A run prunes its own outbox rows older than a week" */
+    it("completes the run when the prune is rejected", async () => {
+      const { handle, prunes } = scheduledRun({ rows: [], pruneFails: true });
+
+      await expect(handle()).resolves.toBeUndefined();
+
       expect(prunes).toHaveLength(1);
     });
 
@@ -657,9 +794,31 @@ describe("the email verified sync", () => {
       const rows = people(250);
       const { sync, requests } = syncOver({ rows, settings: { maxPerRun: 60 } });
 
-      for (let run = 0; run < 6; run++) await sync.run({ now: NOW });
+      const sentPerRun: number[] = [];
+      for (let run = 0; run < 6; run++) {
+        const before = requests.length;
+        await sync.run({ now: NOW });
+        sentPerRun.push(requests.length - before);
+      }
 
+      expect(sentPerRun).toEqual([60, 60, 60, 60, 10, 0]);
       expect(sentIds(requests)).toEqual(rows.map(({ userId }) => userId));
+    });
+  });
+
+  describe("given a person changed a minute before the run", () => {
+    /** @scenario "A change made moments ago waits for a later run" */
+    it("leaves them for now and sends them on a later run", async () => {
+      const { sync, requests } = syncOver({
+        rows: [person({ userId: "just-changed", updatedAt: NOW - 60_000 })],
+      });
+
+      await sync.run({ now: NOW });
+      const atFirst = sentIds(requests);
+      await sync.run({ now: NOW + 15 * 60 * 1000 });
+
+      expect(atFirst).toEqual([]);
+      expect(sentIds(requests)).toEqual(["just-changed"]);
     });
   });
 
@@ -717,6 +876,31 @@ describe("the email verified sync", () => {
     });
   });
 
+  describe("given a list run whose key Customer.io rejects", () => {
+    /** @scenario "A rejected key or many refusals in a row stop the run with an alarm" */
+    it("fires the alarm and says the run stopped with it", async () => {
+      const { sync, logs, failures, summaries } = syncOver({
+        rows: people(3),
+        settings: { userIds: ["user-001"] },
+        failWith: answering(401, ["user-001"]),
+      });
+
+      await sync.run({ now: NOW });
+
+      expect(logs).toEqual([
+        {
+          level: "error",
+          payload: { reason: "key_rejected", status: 401 },
+          message: expect.stringContaining("the email verified sync stopped"),
+        },
+      ]);
+      expect(failures).toEqual([{ outcome: "key_rejected" }]);
+      expect(summaries.map(({ payload }) => payload)).toEqual([
+        { sent: 0, skipped: 0, refused: 0, stopped: "alarm" },
+      ]);
+    });
+  });
+
   describe("given a list whose sends outlast the run's time budget", () => {
     /** @scenario "A list run that is running out of time stops" */
     it("sends no one after the budget is used and says it ran out of time", async () => {
@@ -750,6 +934,7 @@ describe("the email verified sync", () => {
       const { sync, requests } = syncOver({ rows });
 
       await sync.run({ now: NOW });
+      await sync.run({ now: NOW + EMAIL_VERIFIED_SYNC_FULL_PASS_MS - 1 });
       await sync.run({ now: NOW + EMAIL_VERIFIED_SYNC_FULL_PASS_MS });
       const beforeRestart = requests.length;
       await sync.run({ now: NOW + EMAIL_VERIFIED_SYNC_FULL_PASS_MS + 15 * 60 * 1000 });

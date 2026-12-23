@@ -140,6 +140,8 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
       url: `${this.trackBaseUrl}/api/v1/customers/${encodeURIComponent(userId)}`,
       method: "PUT",
       body: { ...traits, _update: true },
+      // The sync logs a failure itself, by user id and status, never the response body.
+      logsFailure: false,
     });
   }
 
@@ -163,11 +165,13 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
     url,
     method,
     body,
+    logsFailure = true,
   }: {
     path: CustomerIoPath;
     url: string;
     method: "POST" | "PUT";
     body: unknown;
+    logsFailure?: boolean;
   }): Promise<void> {
     if (!this.apiKey) return;
 
@@ -195,15 +199,17 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
             ? await response.text().catch(() => "<unreadable>")
             : "<unreadable>";
         failure = new CustomerIoCallError({ path, status: response.status });
-        logger.error(
-          { path, status: response.status, responseBody: responseBody.slice(0, 500) },
-          `[CIO] <<< ${path} FAILED: HTTP ${response.status}`,
-        );
+        if (logsFailure) {
+          logger.error(
+            { path, status: response.status, responseBody: responseBody.slice(0, 500) },
+            `[CIO] <<< ${path} FAILED: HTTP ${response.status}`,
+          );
+        }
         this.errorReporter?.capture(failure, { path, status: response.status });
       }
     } catch (error) {
       failure = error instanceof Error ? error : new Error(String(error));
-      logger.error({ error, path }, `[CIO] <<< ${path} EXCEPTION`);
+      if (logsFailure) logger.error({ error, path }, `[CIO] <<< ${path} EXCEPTION`);
       this.errorReporter?.capture(failure);
     } finally {
       clearTimeout(timeoutId);

@@ -31,13 +31,14 @@ export const EMAIL_VERIFIED_SYNC_RUN_BUDGET_MS = EMAIL_VERIFIED_SYNC_LEASE_MS - 
 export const EMAIL_VERIFIED_SYNC_ALARM_REFUSALS_IN_A_ROW = 5;
 
 /** Why a run stopped with the alarm; each is also the alarm's counter outcome. */
-type EmailVerifiedSyncAlarmReason = "key_rejected" | "refusals_in_a_row";
+type EmailVerifiedSyncAlarmReason = "key_rejected" | "refusals_in_a_row" | "stuck_on_later";
 
 /** The deployment's switch, its optional list of people and its pace. */
 export type EmailVerifiedSyncSettings = Readonly<{
   enabled: boolean;
   userIds: readonly string[];
   maxPerRun: number;
+  laterRunsBeforeAlarm: number;
 }>;
 
 type EmailVerifiedSyncDependencies = Readonly<{
@@ -53,7 +54,7 @@ type EmailVerifiedSyncDependencies = Readonly<{
   /**
    * One increment per failed send, its `outcome` the only attribute: `refused` (skipped), `later`
    * (the run stopped; the next run resumes there) or an alarm reason (`key_rejected`,
-   * `refusals_in_a_row`).
+   * `refusals_in_a_row`, `stuck_on_later`).
    */
   failures: CounterHandle;
   /** Lines carry a user id and an HTTP status, never an email address or a response body. */
@@ -124,10 +125,21 @@ export class NurturingEmailVerifiedSyncService {
     const counts: RunCounts = { sent: 0, skipped: 0, refused: 0 };
     let stopped: RunEnd = "error";
     try {
-      stopped = await this.syncPeople({ now, counts });
+      const end = await this.syncPeople({ now, counts });
+      await this.countLaterRuns(end);
+      stopped = end;
     } finally {
       this.dependencies.logger.info({ ...counts, stopped }, "the email verified sync ran");
     }
+  }
+
+  /** Alarms once enough runs in a row stopped for later: one person or an outage holds the rest. */
+  private async countLaterRuns(end: RunEnd): Promise<void> {
+    const { progress, settings } = this.dependencies;
+    const before = await progress.getLaterRuns();
+    const runs = end === "later" ? before + 1 : 0;
+    if (runs !== before) await progress.saveLaterRuns(runs);
+    if (runs >= settings.laterRunsBeforeAlarm) this.alarm({ reason: "stuck_on_later", runs });
   }
 
   /** Sends the listed people, or walks every account when no list is set. */
@@ -307,16 +319,20 @@ export class NurturingEmailVerifiedSyncService {
   private alarm({
     reason,
     failure,
+    runs,
   }: {
     reason: EmailVerifiedSyncAlarmReason;
-    failure: SendFailure;
+    failure?: SendFailure;
+    runs?: number;
   }): void {
     this.dependencies.failures.inc({ outcome: reason });
     // Do not reword "the email verified sync stopped": a Grafana log alert matches it
-    // (langwatch-saas, infrastructure/grafana/alerts.json).
+    // (kept with the hosted deployment's alert rules).
     this.dependencies.logger.error(
-      { reason, status: failure.status },
-      "the email verified sync stopped: Customer.io rejected its key or refused many in a row",
+      { reason, ...(failure ? { status: failure.status } : { runs }) },
+      failure
+        ? "the email verified sync stopped: Customer.io rejected its key or refused many in a row"
+        : "the email verified sync stopped: run after run Customer.io could not take its calls",
     );
   }
 }

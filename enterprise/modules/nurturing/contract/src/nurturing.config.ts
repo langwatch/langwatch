@@ -7,6 +7,15 @@ const onOrOff = z
   .enum(["on", "off"])
   .default("off")
   .transform((value) => value === "on");
+/** An http(s) URL without credentials: errors and logs name the URL. */
+const baseUrl = z
+  .url({ protocol: /^https?$/ })
+  .refine((value) => !hasCredentials(value), "must not carry a user name or password");
+function hasCredentials(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const { username, password } = new URL(value);
+  return Boolean(username || password);
+}
 /** A comma list of at most 500 user ids; unset or empty means no list. */
 const userIdList = z
   .string()
@@ -24,7 +33,7 @@ export const nurturingConfig = Config.define((c) => ({
   /** Customer.io's data centre; the channel sends to the EU one unless this names "us". */
   customerIoRegion: c.env("CUSTOMER_IO_REGION", z.enum(["us", "eu"]).optional()),
   /** Replaces the regional CDP endpoint, e.g. a local analyticssim; absent, the vendor's. */
-  customerIoBaseUrl: c.env("CUSTOMER_IO_BASE_URL", z.url({ protocol: /^https?$/ }).optional()),
+  customerIoBaseUrl: c.env("CUSTOMER_IO_BASE_URL", baseUrl.optional()),
   posthogKey,
   posthogHost,
   /** Off at release; switch-on steps: process README, "Switching on the email verified sync". */
@@ -32,10 +41,15 @@ export const nurturingConfig = Config.define((c) => ({
     enabled: c.env("NURTURING_EMAIL_VERIFIED_SYNC", onOrOff),
     /** Set, each run sends only these people (at most 500); unset, it walks everyone. */
     userIds: c.env("NURTURING_EMAIL_VERIFIED_SYNC_USER_IDS", userIdList),
-    /** The most people one run of the walk sends, every 15 minutes. */
+    /** The most people one run sends; under five, the refusals-in-a-row alarm could not fire. */
     maxPerRun: c.env(
       "NURTURING_EMAIL_VERIFIED_SYNC_MAX_PER_RUN",
-      z.coerce.number().int().positive().max(10_000).default(500),
+      z.coerce.number().int().min(5).max(10_000).default(500),
+    ),
+    /** Runs in a row stopping for later that raise the alarm; 4 is an hour. */
+    laterRunsBeforeAlarm: c.env(
+      "NURTURING_EMAIL_VERIFIED_SYNC_LATER_RUNS_BEFORE_ALARM",
+      z.coerce.number().int().positive().max(1_000).default(4),
     ),
   },
 }));

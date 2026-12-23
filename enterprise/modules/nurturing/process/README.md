@@ -145,16 +145,17 @@ Declared at `src/eventing/nurturing.pipeline.ts:366`. Events: `nurturingSignalRe
 
 ## Configuration
 
-| Kind   | Leaf                          | Environment variable                        | Declared at                              |
-| ------ | ----------------------------- | ------------------------------------------- | ---------------------------------------- |
-| secret | `–`                           | `CUSTOMER_IO_API_KEY`                       | `src/app/nurturing.app.ts:52`            |
-| config | `customerIoRegion`            | `CUSTOMER_IO_REGION`                        | `../contract/src/nurturing.config.ts:25` |
-| config | `customerIoBaseUrl`           | `CUSTOMER_IO_BASE_URL`                      | `../contract/src/nurturing.config.ts:27` |
-| config | `posthogKey`                  | `POSTHOG_KEY`                               | `../contract/src/nurturing.config.ts:28` |
-| config | `posthogHost`                 | `POSTHOG_HOST`                              | `../contract/src/nurturing.config.ts:29` |
-| config | `emailVerifiedSync.enabled`   | `NURTURING_EMAIL_VERIFIED_SYNC`             | `../contract/src/nurturing.config.ts:32` |
-| config | `emailVerifiedSync.userIds`   | `NURTURING_EMAIL_VERIFIED_SYNC_USER_IDS`    | `../contract/src/nurturing.config.ts:34` |
-| config | `emailVerifiedSync.maxPerRun` | `NURTURING_EMAIL_VERIFIED_SYNC_MAX_PER_RUN` | `../contract/src/nurturing.config.ts:36` |
+| Kind   | Leaf                                     | Environment variable                                    | Declared at                              |
+| ------ | ---------------------------------------- | ------------------------------------------------------- | ---------------------------------------- |
+| secret | `–`                                      | `CUSTOMER_IO_API_KEY`                                   | `src/app/nurturing.app.ts:52`            |
+| config | `customerIoRegion`                       | `CUSTOMER_IO_REGION`                                    | `../contract/src/nurturing.config.ts:34` |
+| config | `customerIoBaseUrl`                      | `CUSTOMER_IO_BASE_URL`                                  | `../contract/src/nurturing.config.ts:36` |
+| config | `posthogKey`                             | `POSTHOG_KEY`                                           | `../contract/src/nurturing.config.ts:37` |
+| config | `posthogHost`                            | `POSTHOG_HOST`                                          | `../contract/src/nurturing.config.ts:38` |
+| config | `emailVerifiedSync.enabled`              | `NURTURING_EMAIL_VERIFIED_SYNC`                         | `../contract/src/nurturing.config.ts:41` |
+| config | `emailVerifiedSync.userIds`              | `NURTURING_EMAIL_VERIFIED_SYNC_USER_IDS`                | `../contract/src/nurturing.config.ts:43` |
+| config | `emailVerifiedSync.maxPerRun`            | `NURTURING_EMAIL_VERIFIED_SYNC_MAX_PER_RUN`             | `../contract/src/nurturing.config.ts:45` |
+| config | `emailVerifiedSync.laterRunsBeforeAlarm` | `NURTURING_EMAIL_VERIFIED_SYNC_LATER_RUNS_BEFORE_ALARM` | `../contract/src/nurturing.config.ts:50` |
 
 <!-- readme:generated:end -->
 
@@ -166,12 +167,12 @@ API's person update with `_update: true`, so Customer.io never creates a profile
 only sign-in is Microsoft and who is unconfirmed is sent no value. It ships off; switch it on in
 stages, one deploy per stage, reading the values back in Customer.io before the next:
 
-| Stage            | Settings                                                                                                                         |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| 1. One account   | `NURTURING_EMAIL_VERIFIED_SYNC=on`, `NURTURING_EMAIL_VERIFIED_SYNC_USER_IDS=<one user id>`                                       |
-| 2. A small group | the same, with a comma list of at most 500 user ids                                                                              |
-| 3. Everyone      | unset `NURTURING_EMAIL_VERIFIED_SYNC_USER_IDS`; `NURTURING_EMAIL_VERIFIED_SYNC_MAX_PER_RUN` paces the walk (default 500 per run) |
-| Off              | unset `NURTURING_EMAIL_VERIFIED_SYNC` or set it to `off`                                                                         |
+| Stage            | Settings                                                                                                                                     |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. One account   | `NURTURING_EMAIL_VERIFIED_SYNC=on`, `NURTURING_EMAIL_VERIFIED_SYNC_USER_IDS=<one user id>`                                                   |
+| 2. A small group | the same, with a comma list of at most 500 user ids                                                                                          |
+| 3. Everyone      | unset `NURTURING_EMAIL_VERIFIED_SYNC_USER_IDS`; `NURTURING_EMAIL_VERIFIED_SYNC_MAX_PER_RUN` paces the walk (default 500 per run, at least 5) |
+| Off              | unset `NURTURING_EMAIL_VERIFIED_SYNC` or set it to `off`                                                                                     |
 
 Stage 1 uses one test account: a real app account from a test sign-up, with the same id in
 Customer.io, alone in its own organisation and younger than 21 days. During the test, no sign-in,
@@ -194,7 +195,7 @@ After a run at each stage, read the values back yourself, before the next stage 
   confirm `email_verified` equals the app's value. At stage 3, check a sample.
 - Confirm no person was created (an id that was not in Customer.io is still absent) and no campaign
   started for them.
-- At stage 1, this also proves the key works on the Track API: a 401 fails the run with the alarm.
+- At stage 1, this also proves the key works on the Track API: a 401 stops the run with the alarm.
 
 If anything differs, switch the job off and stop.
 
@@ -209,6 +210,9 @@ When a send fails:
   status (never the email address), skips them and goes on; the weekly pass tries them again.
 - A 408, 429, 5xx or no answer stops the run with its place saved at the person before, so the next
   run starts at the failed person.
+- Once `NURTURING_EMAIL_VERIFIED_SYNC_LATER_RUNS_BEFORE_ALARM` runs in a row (default 4, an
+  hour) have stopped for `later`, that run and each one after it raises the alarm, counted under
+  `stuck_on_later`.
 - A 401 or 403, or five refusals in a row, stops the run with the alarm: an error line from
   `langwatch:nurturing` and `nurturing_email_verified_sync_failures_total` counted under
   `key_rejected` or `refusals_in_a_row`. After refusals in a row the place stays before them, even
@@ -223,8 +227,8 @@ Known limits:
 
 - New changes wait behind the weekly full pass: at the default pace, 100,000 users take about
   50 hours, so a fresh confirmation can read `false` for about two days.
-- A stop for `later` never raises the alarm: if one person always gets a 5xx, or Customer.io stays
-  unreachable, nobody behind them is sent. Watch the `later` count of the failures counter.
+- A stop for `later` keeps its place: if one person always gets a 5xx, or Customer.io stays
+  unreachable, nobody behind them is sent until someone acts on the alarm.
 - After a refusals-in-a-row alarm the place stays before those people, so the same five are retried
   each run and the alarm repeats until someone acts. That is on purpose: five refusals in a row more
   likely mean a bad payload or setting than bad people, and moving past would drop them silently.
