@@ -16,7 +16,7 @@ import {
   type PrismaQueryContext,
   type PrismaQueryExecutor,
 } from "@langwatch/prisma-client";
-import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
 import { fromDate, Temporal, toDate } from "@langwatch/time";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -151,6 +151,23 @@ function contractCases(backend: Backend): void {
       const written = await backend.repository().create(creation());
 
       expect(written.mappings).toEqual({ mapping: {}, expansions: [] });
+    });
+
+    /** @scenario "Null mappings stay null when an evaluation is written" */
+    it("keeps no mapping apart from an empty one on update and copy", async () => {
+      const { id: monitorId, ...rest } = await backend.repository().create(creation());
+      const update = { ...creation({ id: monitorId }), slug: rest.slug };
+
+      const cleared = await backend.repository().update({ ...update, mappings: null });
+      expect(cleared.mappings).toBeNull();
+      const copyId = id("monitor");
+      const copy = await backend
+        .repository()
+        .createReplica({ ...cleared, id: copyId, name: copyId, slug: copyId });
+      expect(copy.mappings).toBeNull();
+
+      const emptied = await backend.repository().update(update);
+      expect(emptied.mappings).toEqual({ mapping: {}, expansions: [] });
     });
 
     /** @scenario "A monitor is found by its slug inside its own project" */
@@ -931,6 +948,36 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
       ["team", { slug: namespace }],
       ["organization", { slug: namespace }],
     ]);
+  });
+
+  describe("when an evaluation is written with no mapping", () => {
+    /** @scenario "Null mappings stay null when an evaluation is written" */
+    it("stores an SQL null, never a JSON one", async () => {
+      const repository = PrismaMonitorRepository.create({ prisma: database() });
+      const write = {
+        id: id("monitor"),
+        projectId,
+        name: "No mapping",
+        checkType: "langevals/basic",
+        preconditions: [],
+        parameters: {},
+        mappings: { mapping: {}, expansions: [] },
+        sample: 1,
+        executionMode: "ON_MESSAGE" as const,
+        evaluatorId,
+        slug: `slug-${randomUUID()}`,
+      };
+      await repository.create(write);
+      const updated = await repository.update({ ...write, mappings: null });
+      const copyId = id("monitor");
+      await repository.createReplica({ ...updated, id: copyId, name: copyId, slug: copyId });
+
+      const sqlNull = await database().monitor.findMany({
+        where: { projectId, mappings: { equals: Prisma.DbNull } },
+        select: { id: true },
+      });
+      expect(sqlNull.map((row) => row.id).toSorted()).toEqual([write.id, copyId].toSorted());
+    });
   });
 
   describe("when a stored query setting has a shape this release cannot read", () => {

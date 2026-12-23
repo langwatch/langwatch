@@ -359,7 +359,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
   async update(
     input: MonitorUpdateInput & {
       slug: string;
-      mappings: MonitorMappingState;
+      mappings: MonitorMappingState | null;
       matchPlan?: MonitorMatchPlan | null;
       cappedUntil?: null;
       systemCreated?: false;

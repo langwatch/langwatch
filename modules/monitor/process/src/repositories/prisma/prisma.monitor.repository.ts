@@ -399,8 +399,7 @@ export class PrismaMonitorRepository
         checkType: input.checkType,
         preconditions: input.preconditions as Prisma.InputJsonValue,
         parameters: input.parameters as Prisma.InputJsonValue,
-        mappings:
-          input.mappings === null ? Prisma.JsonNull : (input.mappings as Prisma.InputJsonValue),
+        mappings: jsonOrNull(input.mappings),
         sample: input.sample,
         enabled: input.enabled,
         executionMode: input.executionMode,
@@ -488,7 +487,7 @@ export class PrismaMonitorRepository
   async update(
     input: MonitorUpdateInput & {
       slug: string;
-      mappings: MonitorMappingState;
+      mappings: MonitorMappingState | null;
       matchPlan?: MonitorMatchPlan | null;
       cappedUntil?: null;
       systemCreated?: false;
@@ -505,7 +504,7 @@ export class PrismaMonitorRepository
           checkType: input.checkType,
           preconditions: input.preconditions as Prisma.InputJsonValue,
           parameters: input.parameters as Prisma.InputJsonValue,
-          mappings: input.mappings as Prisma.InputJsonValue,
+          mappings: jsonOrNull(input.mappings),
           sample: input.sample,
           ...(input.enabled !== undefined
             ? { enabled: input.enabled, ...clearedWhenSwitched(input.enabled) }

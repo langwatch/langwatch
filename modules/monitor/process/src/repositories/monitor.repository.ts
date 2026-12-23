@@ -92,7 +92,7 @@ export interface MonitorRepository {
   update(
     input: MonitorUpdateInput & {
       slug: string;
-      mappings: MonitorMappingState;
+      mappings: MonitorMappingState | null;
       matchPlan?: MonitorMatchPlan | null;
       /** Null clears a capped mark, when the write changed the daily cap. */
       cappedUntil?: null;

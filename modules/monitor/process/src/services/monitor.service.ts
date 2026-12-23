@@ -301,7 +301,8 @@ export class MonitorService {
       ...(preconditionsAfterQuery === undefined ? {} : { preconditionsAfterQuery }),
       ...(readQuery === undefined ? {} : { readQuery }),
       slug: slugifyMonitorName(parsed.name),
-      mappings: monitorMappingsInputSchema.parse(parsed.mappings),
+      // Null keeps an evaluator's defaults; an empty mapping gives a custom one no input at all.
+      mappings: parsed.mappings === null ? null : monitorMappingsInputSchema.parse(parsed.mappings),
     });
   }
 
@@ -411,7 +412,6 @@ export class MonitorService {
       name,
       slug: `${slugifyMonitorName(name)}-${id.slice(-5)}`,
       enabled: false,
-      mappings: source.mappings ?? { mapping: {}, expansions: [] },
       cappedUntil: null,
     });
     // Automation copies the source's follow-up actions onto the replica from this fact.
