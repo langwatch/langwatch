@@ -131,7 +131,7 @@ async function mountedBudgets() {
           user: { id: userId, name: "Ada", email: "ada@acme.test" },
           teams: [],
         }),
-        listGroupsForMember: async () => [],
+        listGroupIdsForMember: async () => [],
         getGroup: async ({ organizationId, groupId }) => {
           const group = store.groups.find(
             (candidate) => candidate.id === groupId && candidate.organizationId === organizationId,

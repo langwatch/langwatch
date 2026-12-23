@@ -71,6 +71,11 @@ export interface CioPersonTraits extends CioOrganizationUsageTraits {
   utm_campaign: string;
   how_heard: string;
   createdAt: number;
+  /**
+   * Whether the person confirmed their address, from user's own row; sent only by the email
+   * verified sync, update-only. Missing when unknown (an unconfirmed Microsoft-only sign-in).
+   */
+  email_verified?: boolean;
   integration_method: string;
   /**
    * ADR-038 org intent ("agent_governance" | "llm_ops") for

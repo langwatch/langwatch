@@ -24,6 +24,7 @@ import { MemoryAuthzLedgerReadRepository } from "../../repositories/memory/memor
 import { MemoryAuthzReadRepository } from "../../repositories/memory/memory.authz-read.repository.ts";
 import { AuthorizationService, BRAID_REVOCATION_BOUND_MS } from "../authorization.service.ts";
 import type { AuthzCollectorService } from "../authz-collector.service.ts";
+import { NO_PERSONAL_PROJECTS } from "../authz-personal-projects.service.ts";
 import type { AuthzService } from "../authz.service.ts";
 
 const ORG = "org_acme";
@@ -112,6 +113,8 @@ function ledger({ now, epoch }: { now: () => number; epoch?: () => number }) {
         }) as AuthzScopeRef,
     }),
     sharedReads: reads,
+    personalProjects: { judgeEach: async () => NO_PERSONAL_PROJECTS },
+    looks: { record: async () => undefined },
     ...(epoch === undefined ? {} : { epochReader: async () => epoch(), cacheEnabled: () => true }),
     now,
   });

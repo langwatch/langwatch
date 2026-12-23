@@ -1129,7 +1129,8 @@
           "ui": "/insights",
           "mcp": [
             "platform_list_insights",
-            "platform_get_insight"
+            "platform_get_insight",
+            "platform_get_insight_reactions"
           ],
           "skill": null,
           "docs": null
@@ -1144,7 +1145,7 @@
       "consumes": [
         "traces"
       ],
-      "notes": "Behind the release_insights flag. The two MCP tools and the REST reads also need the release_insight_actions flag, and answer 403 insight_actions_not_enabled while it is off."
+      "notes": "Behind the release_insights flag. platform_list_insights, platform_get_insight and the personal REST reads also need the release_insight_actions flag, and answer 403 insight_actions_not_enabled while it is off. platform_get_insight_reactions and its REST read need only release_insights."
     },
     {
       "id": "ai-gateway",
@@ -1819,7 +1820,10 @@
             },
             "platform": {
               "ui": "/settings/subscription",
-              "mcp": null,
+              "mcp": [
+                "platform_list_models",
+                "platform_get_credits"
+              ],
               "skill": null,
               "docs": "https://langwatch.ai/docs/ai-gateway/langwatch-models.md"
             },

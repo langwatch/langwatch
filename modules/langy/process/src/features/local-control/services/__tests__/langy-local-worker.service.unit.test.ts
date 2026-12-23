@@ -48,6 +48,7 @@ function buildWorker(options: { own: boolean }) {
     origin: "interactive",
     visibility: "private",
     access: "open",
+    ownerUserId: options.own ? USER_ID : "owner-1",
   };
   const worker = LangyLocalWorkerService.create({
     runtime,

@@ -9,6 +9,10 @@ import { createModuleApi, type ContractApiMap } from "@langwatch/api/web";
 import type { AuthzOwnStanding, AuthzOwnStandingInput } from "@langwatch/authz-contract";
 import type { identityTrpc } from "@langwatch/identity-contract";
 import type { OpsApiGetBadgeCountsOutput } from "@langwatch/ops-contract";
+import type {
+  ProjectPersonalPrivacy,
+  ProjectPersonalPrivacyInput,
+} from "@langwatch/project-contract";
 
 export type NavigationHomeResolution = {
   destination: string;
@@ -118,6 +122,13 @@ export type NavigationApiMap = ContractApiMap<typeof identityTrpc> & {
           seatLimitInfo?: { status: string; message: string };
         };
       };
+    };
+  };
+
+  project: {
+    /** Whether somebody else's personal project is closed, and what may be said (ADR-272). */
+    personalPrivacy: {
+      query: { input: ProjectPersonalPrivacyInput; output: ProjectPersonalPrivacy };
     };
   };
 

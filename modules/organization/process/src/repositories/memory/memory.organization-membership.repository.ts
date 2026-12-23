@@ -19,7 +19,6 @@ import {
   type User,
   type OrganizationAdmission,
   auditImpersonationMetadataSchema,
-  auditTargetNameMetadataSchema,
   ORGANIZATION_KIND,
   PricingModel,
   readDirectorySeat,
@@ -29,6 +28,12 @@ import { nowInstant, Temporal, type Instant } from "@langwatch/time";
 
 import type { DeveloperAdmissionVia } from "../../rules/admission-audit.rules.ts";
 import { auditOriginOf } from "../../rules/audit-origin.rules.ts";
+import {
+  auditLookProjectIds,
+  auditLookProjects,
+  extractAuditRightReceiverId,
+  pickAuditTargetName,
+} from "../../rules/audit-personal-project.rules.ts";
 import { extractAuditStaffAccess } from "../../rules/audit-staff-access.rules.ts";
 import { isCustomRole } from "../../rules/custom-role-naming.rules.ts";
 import {
@@ -100,11 +105,32 @@ function matchesAuditFilters(row: MemoryAuditLogRow, filters: AuditLogFilters): 
   return (
     row.organizationId === filters.organizationId &&
     (!filters.userId || row.userId === filters.userId) &&
-    (!filters.projectId || row.projectId === filters.projectId) &&
+    (!filters.projectId ||
+      row.projectId === filters.projectId ||
+      auditLookProjectIds(row).includes(filters.projectId)) &&
     (!filters.action || row.action.includes(filters.action)) &&
     (!filters.targetKind || row.targetKind === filters.targetKind) &&
-    (!filters.targetId || row.targetId === filters.targetId)
+    (!filters.targetId || row.targetId === filters.targetId) &&
+    isWithinDates(row.createdAt.epochMilliseconds, filters) &&
+    (!filters.lookedInto || recordsLookInto(row.metadata, filters.lookedInto))
   );
+}
+
+function isWithinDates(
+  atMs: number,
+  { startDate, endDate }: Pick<AuditLogFilters, "startDate" | "endDate">,
+): boolean {
+  if (startDate !== undefined && atMs < startDate) return false;
+  return endDate === undefined || atMs <= endDate;
+}
+
+function recordsLookInto(
+  metadata: unknown,
+  { projectId, ownerUserId }: NonNullable<AuditLogFilters["lookedInto"]>,
+): boolean {
+  const { projectIds, ownerUserIds } = (metadata ?? {}) as Record<string, unknown>;
+  const lists = (list: unknown, id: string) => Array.isArray(list) && list.includes(id);
+  return lists(projectIds, projectId) || lists(ownerUserIds, ownerUserId);
 }
 
 export class MemoryOrganizationMembershipRepository implements OrganizationMembershipRepository {
@@ -1058,16 +1084,29 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
 
     return {
       totalCount: rows.length,
-      auditLogs: page.map((row) => this.enrichedAuditLog(row)),
+      auditLogs: page.map((row) =>
+        this.enrichedAuditLog({ row, organizationId: filters.organizationId }),
+      ),
     };
   }
 
   // -- shared reads ------------------------------------------------------
 
-  private enrichedAuditLog(row: MemoryAuditLogRow): EnrichedAuditLog {
+  private enrichedAuditLog({
+    row,
+    organizationId,
+  }: {
+    row: MemoryAuditLogRow;
+    organizationId: string;
+  }): EnrichedAuditLog {
+    const findProject = (id: string) => {
+      const found = this.memory.projects.get(id);
+      const team = found && this.memory.teams.get(found.teamId);
+      return team?.organizationId === organizationId ? found : undefined;
+    };
     const isGateway = row.action.startsWith("gateway.");
     const user = row.userId ? this.memory.users.get(row.userId) : undefined;
-    const project = row.projectId ? this.memory.projects.get(row.projectId) : undefined;
+    const project = row.projectId ? findProject(row.projectId) : undefined;
     const actorUserId =
       row.actorUserId ??
       auditImpersonationMetadataSchema.safeParse(row.metadata).data?.impersonatorId ??
@@ -1087,10 +1126,14 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
       args: isGateway ? { before: row.before, after: row.after } : row.args,
       user: user ? { id: user.id, name: user.name, email: user.email } : null,
       project: project ? { id: project.id, name: project.name } : null,
+      ...auditLookProjects({ row, findName: (id) => findProject(id)?.name }),
       source: isGateway ? "gateway" : "platform",
       targetKind: row.targetKind,
       targetId: row.targetId,
-      targetName: auditTargetNameMetadataSchema.safeParse(row.metadata).data?.targetName ?? null,
+      targetName: pickAuditTargetName({
+        metadata: row.metadata,
+        receiver: this.memory.users.get(extractAuditRightReceiverId(row) ?? ""),
+      }),
       before: row.before,
       after: row.after,
       actorUserId,

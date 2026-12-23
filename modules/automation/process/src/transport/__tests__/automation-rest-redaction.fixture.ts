@@ -363,6 +363,7 @@ export function createPublicApiRig(
         checks: [],
         customGraph: null,
         pausedWithEvaluation: paused.includes(row.id),
+        heldForOwner: false,
       }));
     },
     findPausedWithEvaluation,

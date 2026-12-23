@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { DEFAULT_CLICKHOUSE_SETTINGS } from "@langwatch/clickhouse-client";
 import {
+  filledTestRow,
   migrateTestClickHouseOnce,
   privateRouteOrgId,
   routedTestQueryClient,
@@ -179,8 +180,9 @@ describe("given stored scenario runs whose errors quote a provider key", () => {
     const racing: Parameters<typeof ClickHouseSimulationStoredErrorRepository.create>[0]["client"] =
       {
         query: (request) => client.query(request),
-        command: async (request) => {
-          if (erased || !request.sql.includes("INSERT INTO")) return client.command(request);
+        command: (request) => client.command(request),
+        insert: async (request) => {
+          if (erased) return client.insert(request);
           erased = true;
           await ch.command({
             query:
@@ -244,9 +246,10 @@ describe("given stored scenario runs whose errors quote a provider key", () => {
     const racing: Parameters<typeof ClickHouseSimulationStoredErrorRepository.create>[0]["client"] =
       {
         query: (request) => client.query(request),
-        command: async (request) => {
-          await client.command(request);
-          if (raced || !request.sql.includes("INSERT INTO")) return;
+        command: (request) => client.command(request),
+        insert: async (request) => {
+          await client.insert(request);
+          if (raced) return;
           raced = true;
           await ch.insert({
             table: "simulation_runs",
@@ -270,11 +273,75 @@ describe("given stored scenario runs whose errors quote a provider key", () => {
     expect(raced).toBe(true);
     expect((await latest("run_raced"))!.Error).toBe(REDACTED);
   });
+
+  /** @scenario "The stored-error cleanup's newer version keeps every other column of the row" */
+  it("carries every other column of a fully filled row into its newer version", async () => {
+    const stored = async () => {
+      const result = await ch.query({
+        query: `
+          SELECT * EXCEPT (Error, Reasoning, \`Evaluations.Details\`, UpdatedAt)
+          FROM simulation_runs FINAL
+          WHERE TenantId = {tenantId:String} AND ScenarioRunId = {key:String}
+        `,
+        query_params: { tenantId: TENANT, key: "run_full" },
+        format: "JSONEachRow",
+        clickhouse_settings: { output_format_json_quote_64bit_integers: 1 },
+      });
+      return (await result.json()) as Record<string, unknown>[];
+    };
+    await ch.insert({
+      table: "simulation_runs",
+      format: "JSONEachRow",
+      values: [
+        await filledTestRow({
+          client: ch,
+          table: "simulation_runs",
+          at: time(0),
+          overrides: run("run_full", { Error: LEAKED }),
+        }),
+      ],
+      clickhouse_settings: { async_insert: 0 },
+    });
+    const before = await stored();
+
+    const report = await sweep(false, []);
+
+    const copy = await ch.query({
+      query: `
+        SELECT Error AS text, toString(toUnixTimestamp64Milli(UpdatedAt)) AS version
+        FROM simulation_runs FINAL
+        WHERE TenantId = {tenantId:String} AND ScenarioRunId = {key:String}
+      `,
+      query_params: { tenantId: TENANT, key: "run_full" },
+      format: "JSONEachRow",
+    });
+    expect(report.rowsRewritten).toBeGreaterThan(0);
+    expect(before).toHaveLength(1);
+    expect(await copy.json()).toEqual([{ text: REDACTED, version: String(T0 + 1) }]);
+    expect(await stored()).toEqual(before);
+  });
+
+  /** @scenario "The stored-error cleanup rewrites an error text larger than a request URL may carry" */
+  it("rewrites a leaked error text over a megabyte long", async () => {
+    const long = `${"the judge kept retrying the call. ".repeat(40_000)}${LEAKED}`;
+    await ch.insert({
+      table: "simulation_runs",
+      format: "JSONEachRow",
+      values: [run("run_huge", { Error: long })],
+      clickhouse_settings: { async_insert: 0 },
+    });
+
+    await sweep(false, []);
+
+    const stored = (await latest("run_huge"))!.Error as string;
+    expect(stored).toBe(`${"the judge kept retrying the call. ".repeat(40_000)}${REDACTED}`);
+  });
 });
 
 const PRIVATE_ORGANIZATION = privateRouteOrgId("stored-error-private");
 const PRIVATE_TENANT = `${randomUUID()}-stored-error-private`;
 const SHARED_TENANT = `${randomUUID()}-stored-error-shared`;
+const GHOST_TENANT = `${randomUUID()}-stored-error-ghost`;
 
 describe("given leaked scenario runs on the shared instance and on an organization's private instance", () => {
   let shared: ClickHouseClient;
@@ -304,13 +371,17 @@ describe("given leaked scenario runs on the shared instance and on an organizati
       sharedUrl,
       privateUrls: { [PRIVATE_ORGANIZATION]: privateUrl },
       directory: {
-        organizationForTenant: async (tenantId) =>
-          tenantId === PRIVATE_TENANT ? PRIVATE_ORGANIZATION : "organization-shared",
+        organizationForTenant: async (tenantId) => {
+          // A tenant whose project is gone has no organisation to route by.
+          if (tenantId === GHOST_TENANT) return null;
+          return tenantId === PRIVATE_TENANT ? PRIVATE_ORGANIZATION : "organization-shared";
+        },
       },
     });
     for (const [client, tenantId] of [
       [shared, SHARED_TENANT],
       [isolated, PRIVATE_TENANT],
+      [shared, GHOST_TENANT],
     ] as const) {
       await client.insert({
         table: "simulation_runs",
@@ -345,5 +416,27 @@ describe("given leaked scenario runs on the shared instance and on an organizati
     expect(await errorOn(shared, SHARED_TENANT)).toEqual([REDACTED]);
     expect(await errorOn(isolated, PRIVATE_TENANT)).toEqual([REDACTED]);
     expect(await errorOn(shared, PRIVATE_TENANT)).toEqual([]);
+  });
+
+  /** @scenario "The stored-error cleanup passes a tenant whose project is gone" */
+  it("passes a tenant no route reaches, names it, and redacts the others", async () => {
+    const report = await SimulationStoredErrorRedactionService.create({
+      storedErrors: ClickHouseSimulationStoredErrorRepository.create({
+        client: routed.client,
+        privateOrganizations: () => [...routed.client.privateRoutes().keys()],
+      }),
+      traces: { findErasedTraceIds: async () => [] },
+    }).redact({
+      dryRun: false,
+      signal: new AbortController().signal,
+      resumeFrom: null,
+      save: async () => undefined,
+    });
+
+    expect(report.tenantsSkipped).toBe(1);
+    expect(report.skippedTenants).toEqual([GHOST_TENANT]);
+    expect(await errorOn(shared, SHARED_TENANT)).toEqual([REDACTED]);
+    expect(await errorOn(isolated, PRIVATE_TENANT)).toEqual([REDACTED]);
+    expect(await errorOn(shared, GHOST_TENANT)).toEqual([LEAKED]);
   });
 });

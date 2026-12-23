@@ -6,6 +6,7 @@ import {
   legacyProjectKeyUseWindowKey,
   type LegacyProjectKeyUse,
 } from "@langwatch/api-key-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   legacyProjectKeyHasFullAccess,
   legacyProjectKeyScopeEnforced,
@@ -20,8 +21,8 @@ import { trace } from "@opentelemetry/api";
 const HOSTED_MCP_ROUTE = "MCP /mcp";
 
 /**
- * A key read: the live project it belongs to, a legacy key whose project keeps it to ingestion,
- * or an unknown key the caller refuses.
+ * A key read: the live project it belongs to, a legacy key whose project keeps it to ingestion, as
+ * every personal project does (ADR-272), or an unknown key the caller refuses.
  */
 export type McpLiveProjectLookup =
   | { kind: "live"; project: { id: string; teamId: string } }
@@ -34,31 +35,41 @@ export type McpLiveProjectLookup =
  */
 export class ProjectMcpProjectLookupService {
   readonly #projects: ProjectApi;
+  readonly #authorization: Pick<AuthzApi, "findClosedPersonalProjects">;
   readonly #featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   readonly #logger: Pick<Logger, "info" | "warn">;
   /** One legacy key line per project per window in this process. */
   readonly #window = createWarnThrottle(LEGACY_PROJECT_KEY_LOG_WINDOW_MS);
 
-  private constructor(
-    projects: ProjectApi,
-    featureFlags: Pick<FeatureFlagApi, "isEnabled">,
-    logger: Pick<Logger, "info" | "warn">,
-  ) {
+  private constructor({
+    projects,
+    authorization,
+    featureFlags,
+    logger,
+  }: {
+    projects: ProjectApi;
+    authorization: Pick<AuthzApi, "findClosedPersonalProjects">;
+    featureFlags: Pick<FeatureFlagApi, "isEnabled">;
+    logger: Pick<Logger, "info" | "warn">;
+  }) {
     this.#projects = projects;
+    this.#authorization = authorization;
     this.#featureFlags = featureFlags;
     this.#logger = logger;
   }
 
   static create({
     projects,
+    authorization,
     featureFlags,
     logger = createLogger(LEGACY_PROJECT_KEY_LOGGER_NAME),
   }: {
     projects: ProjectApi;
+    authorization: Pick<AuthzApi, "findClosedPersonalProjects">;
     featureFlags: Pick<FeatureFlagApi, "isEnabled">;
     logger?: Pick<Logger, "info" | "warn">;
   }): ProjectMcpProjectLookupService {
-    return new ProjectMcpProjectLookupService(projects, featureFlags, logger);
+    return new ProjectMcpProjectLookupService({ projects, authorization, featureFlags, logger });
   }
 
   async resolveLiveProjectByApiKey(input: { apiKey: string }): Promise<McpLiveProjectLookup> {
@@ -69,6 +80,11 @@ export class ProjectMcpProjectLookupService {
     // ADR-144 decision 7: an aggregate accepts no key, its own included.
     if (!identity || isAggregateProjectKind(identity.kind)) return { kind: "unknown" };
 
+    if (await this.#isClosed(identity)) {
+      this.#recordOutsideScope({ project: identity, enforced: true });
+      return { kind: "ingestion_only" };
+    }
+
     const live = { kind: "live", project: { id: identity.id, teamId: identity.teamId } } as const;
     // The bearer is the project's legacy key: past ingestion unless full access, so it is logged,
     // and refused once its project is enforced.
@@ -78,6 +94,16 @@ export class ProjectMcpProjectLookupService {
     this.#recordOutsideScope({ project: identity, enforced });
 
     return enforced ? { kind: "ingestion_only" } : live;
+  }
+
+  /** The key names nobody, so a personal project is closed to it whatever the flags say. */
+  async #isClosed({ id, organizationId }: { id: string; organizationId: string }) {
+    const closed = await this.#authorization.findClosedPersonalProjects({
+      organizationId,
+      projectIds: [id],
+      asker: { type: "anonymous" },
+    });
+    return closed.size > 0;
   }
 
   #recordOutsideScope(input: {

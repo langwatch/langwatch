@@ -562,7 +562,7 @@ export function DefaultModelOverrideDrawer({ editingId }: Props) {
     <Drawer
       open={open}
       onClose={onClose}
-      size="sm"
+      size="lg"
       title={editing ? "Edit default models" : "Add default models"}
       data-testid="default-model-override-drawer"
       footer={{
@@ -704,7 +704,15 @@ function RoleRow({
           </Box>
         </Tooltip>
         <Box flex={1} />
-        <Box width="240px" flexShrink={0}>
+        {/* 340px, wide enough for "LangWatch Instant (preview)" whole (about 190px of text in
+            Inter, more in a fallback font, plus icon, padding and chevron). On a phone the drawer
+            is narrower than that, so the box may shrink to fit and the long name truncates. */}
+        <Box
+          width="340px"
+          minWidth={0}
+          flexShrink={1}
+          data-testid={`role-row-${role.toLowerCase()}-picker`}
+        >
           <ProviderModelSelector
             model={current || unsetDefault || ""}
             query={{ data: pickerOptions, isLoading: false }}

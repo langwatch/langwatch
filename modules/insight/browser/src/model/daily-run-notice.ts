@@ -1,13 +1,13 @@
 /**
- * What the Insights inbox says of a board's daily run that filed nothing because it failed or
- * never finished: one quiet sentence per board, gone once a later run ends well. Pure.
+ * What the Insights inbox says of a board's daily run that failed or never finished:
+ * one quiet sentence per board, gone once a later run ends well. Pure.
  * @see modules/insight/specs/insight-daily-run-hardening.feature
  */
 
 import type { InsightBoardDailyRun } from "@langwatch/insight-contract";
 import { differenceInCalendarDays, format } from "@langwatch/time";
 
-import { failureWordsOf, runTimeWords } from "./daily-run.ts";
+import { failureWordsOf, filedSentence, runTimeWords } from "./daily-run.ts";
 
 export type DailyRunNotice = Readonly<{
   /** The board pointer's kind and id, one notice per board. */
@@ -24,12 +24,17 @@ function runOn({ at, now, timezone }: { at: number; now: number; timezone: strin
   return { subject: "The daily run", on: ` on ${format(at, "MMM d", zone)}` };
 }
 
+type Ended = { at: number; happened: string; filedCount: number };
+
 /** What went wrong, as "… timed out", and when it last started, for a board that is on. */
-function whatHappened({ setting }: InsightBoardDailyRun): { at: number; happened: string } | null {
-  if (setting.lostRun) return { at: setting.lostRun.startedAt, happened: "never finished" };
+function whatHappened({ setting }: InsightBoardDailyRun): Ended | null {
+  if (setting.lostRun) {
+    return { at: setting.lostRun.startedAt, happened: "never finished", filedCount: 0 };
+  }
   const { lastRun } = setting;
   if (lastRun?.outcome !== "failed") return null;
-  return { at: lastRun.at, happened: failureWordsOf(lastRun).happened };
+  const { at, filedCount } = lastRun;
+  return { at, happened: failureWordsOf(lastRun).happened, filedCount };
 }
 
 /**
@@ -51,7 +56,7 @@ export function dailyRunNotices({
     const { settings } = setting;
     const { subject, on } = runOn({ at: ended.at, now, timezone: settings?.timezone ?? "UTC" });
     const next = settings ? `it runs again ${runTimeWords(settings)}` : "the next run tries again";
-    const text = `${subject} for ${board.name}${on} ${ended.happened}. Nothing was filed; ${next}.`;
+    const text = `${subject} for ${board.name}${on} ${ended.happened}. ${filedSentence(ended)}; ${next}.`;
     return [{ key: `${board.kind}:${board.id}`, text }];
   });
 }

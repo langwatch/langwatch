@@ -113,11 +113,15 @@ Feature: A scenario canary health check that fires a real run and says what brok
     And exactly one run was queued
 
   @unit
-  Scenario: The canary run uses the model configured on the canary scenario
-    Given the canary scenario is queued with no model override
+  Scenario: The canary run uses the health probe model, not the canary scenario's
+    Given the deployment's health probe model, PLATFORM_HEALTH_PROBE_MODEL
     When the probe runs the canary
-    Then the queued run carries no model override
-    And the run inherits the model configured on the canary scenario record
+    Then the queued run asks for that model as its simulator and its judge
+    And it carries no parameter override
+
+  # A prompt target keeps its own stored model: its temperature, max tokens and
+  # response format are tuned for it. So the canary plan's prompt must use a
+  # current model, or the canary fails the day its provider retires that model.
 
   @integration
   Scenario: A request with no project API key is refused before any run is queued
@@ -266,3 +270,9 @@ Feature: A scenario canary health check that fires a real run and says what brok
     Then the response is 400
     And no scenario run is queued
     And no run plan lookup is attempted
+
+  @unit
+  Scenario: A models pick sent over the tRPC wire never reaches the launcher
+    Given a tRPC run call whose body carries a simulator and a judge model pick
+    When the run reaches the launcher
+    Then the launcher input carries no models pick
