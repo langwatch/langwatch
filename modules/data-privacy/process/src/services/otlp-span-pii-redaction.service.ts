@@ -18,7 +18,6 @@ import type {
 } from "@langwatch/otlp/trace-request";
 import {
   isHeldOutIdentifierAttribute,
-  redactAttributeNative,
   redactStringNative,
   reservesModelOrToolName,
 } from "@langwatch/redaction/pii";
@@ -27,6 +26,7 @@ import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 import {
   markPiiAnalysisIncomplete,
   markUnfinishedIncomplete,
+  redactKeyValuesNative,
   storeAnswered,
   maskSpanNationalIds,
   spanAttributeSetsOf,
@@ -44,7 +44,7 @@ import {
   analysisItemOf,
   budgetUsedAfter,
 } from "../rules/pii-redaction-budget.rules.ts";
-import { spanCallsOf, spanGroupsOf } from "../rules/pii-span-calls.rules.ts";
+import { analysisCallsOf, spanGroupsOf } from "../rules/pii-span-calls.rules.ts";
 import { OtlpRecordPiiRedactionService } from "./otlp-record-pii-redaction.service.ts";
 import {
   DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH,
@@ -99,31 +99,6 @@ export class OtlpSpanPiiRedactionService {
     this.records = OtlpRecordPiiRedactionService.create({ deps: merged, policy: this.policy });
   }
 
-  private redactKeyValuesNative(
-    attributes: OtlpKeyValue[],
-    policy: ResolvedDataPrivacy,
-    compiled: {
-      secrets: readonly RegExp[] | undefined;
-      piiExceptions: readonly RegExp[] | undefined;
-    },
-  ): void {
-    for (const attr of attributes) {
-      const value = attr.value.stringValue;
-      if (typeof value === "string" && value.length > 0) {
-        const { text } = redactAttributeNative({
-          key: attr.key,
-          value,
-          policy,
-          compiledSecretPatterns: compiled.secrets,
-          compiledPiiExceptions: compiled.piiExceptions,
-        });
-        if (text !== value) {
-          attr.value.stringValue = text;
-        }
-      }
-    }
-  }
-
   /**
    * Native in-process pass over every string attribute, event/link attribute, status message,
    * and resource attribute of a span. Runs the secrets scrubber (when enabled) and
@@ -140,7 +115,7 @@ export class OtlpSpanPiiRedactionService {
 
     const compiled = this.policy.compileNativePatterns(policy);
     for (const attrs of spanAttributeSetsOf(span)) {
-      this.redactKeyValuesNative(attrs, policy, compiled);
+      redactKeyValuesNative({ attributes: attrs, policy, compiled });
     }
 
     if (
@@ -160,7 +135,7 @@ export class OtlpSpanPiiRedactionService {
     }
 
     if (resource?.attributes) {
-      this.redactKeyValuesNative(resource.attributes, policy, compiled);
+      redactKeyValuesNative({ attributes: resource.attributes, policy, compiled });
     }
   }
 
@@ -281,7 +256,7 @@ export class OtlpSpanPiiRedactionService {
   /**
    * The analysis-service batch path for spans: collects every string value of each span
    * (attributes, events, links, status message, resource), each within its own budget, and sends
-   * the spans in as few calls as fit the model's batch size (`spanCallsOf`), each span's key kept.
+   * the spans in as few calls as fit the model's batch (`analysisCallsOf`), each span's key kept.
    */
   private async lambdaRedactSpans({
     spans,
@@ -346,7 +321,10 @@ export class OtlpSpanPiiRedactionService {
       sent.flat().map(({ item }) => item),
       options,
     );
-    for (const call of callsOf({ sent, options })) {
+    for (const call of analysisCallsOf({
+      spans: sent,
+      together: options.readAround?.mode === "redact",
+    })) {
       try {
         await this.clearSpanCall({ call, options, cleared });
         store(call);
@@ -506,17 +484,4 @@ export class OtlpSpanPiiRedactionService {
   ): Promise<void> {
     await this.records.redactMetricAttributes(metric, piiRedactionLevel, tenantId);
   }
-}
-
-/** The batch's analysis calls; around patterns one, so a name found in one span hides in all. */
-function callsOf<Sent extends { item: PiiAnalysisItem }>({
-  sent,
-  options,
-}: {
-  sent: readonly (readonly Sent[])[];
-  options: PIICheckOptions;
-}): Sent[][] {
-  if (options.readAround?.mode !== "redact") return spanCallsOf(sent);
-  const all = sent.flat();
-  return all.length === 0 ? [] : [all];
 }

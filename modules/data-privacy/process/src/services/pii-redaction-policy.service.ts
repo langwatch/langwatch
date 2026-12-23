@@ -21,6 +21,7 @@ import {
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import { NAME_AND_PLACE_ENTITIES, presidioEntitiesFor } from "../rules/pii-analysis.rules.ts";
+import { reconcilePiiLevel } from "../rules/pii-redaction-level.rules.ts";
 import type { DataPrivacyResolutionService } from "./data-privacy-resolution.service.ts";
 import type { PiiAnalysisService } from "./pii-analysis.service.ts";
 import type { PiiReadAroundRedactionService } from "./pii-read-around-redaction.service.ts";
@@ -249,33 +250,6 @@ function findRecordKeys({
   return sent.map((item) => item.recordKey ?? "");
 }
 
-/**
- * Static defaults for PII service deps (no lazy caching, no mutable state).
- */
-
-function requestLevelToPiiLevel(level: PIIRedactionLevel): PiiLevel {
-  switch (level) {
-    case "STRICT":
-      return "strict";
-    case "DISABLED":
-      return "disabled";
-    default:
-      return "essential";
-  }
-}
-
-/**
- * The PII level to enforce, reconciling the resolved policy with the optional per-request level
- * carried on the ingestion command.
- */
-function reconcilePiiLevel(policyLevel: PiiLevel, requestLevel: PIIRedactionLevel): PiiLevel {
-  if (policyLevel !== "essential") {
-    return policyLevel;
-  }
-
-  return requestLevelToPiiLevel(requestLevel);
-}
-
 export class PiiRedactionPolicyService {
   static create(deps: OtlpSpanPiiRedactionServiceDependencies): PiiRedactionPolicyService {
     return new PiiRedactionPolicyService(deps);
@@ -377,7 +351,10 @@ export class PiiRedactionPolicyService {
       };
     }
 
-    const level = reconcilePiiLevel(resolved.pii.level, requestLevel);
+    const level = reconcilePiiLevel({
+      policyLevel: resolved.pii.level,
+      requestLevel,
+    });
 
     return {
       kind: "native",

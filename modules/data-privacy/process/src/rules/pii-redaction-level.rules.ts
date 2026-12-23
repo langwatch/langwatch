@@ -3,6 +3,7 @@ import type {
   DataPrivacyPiiRedactionLevel,
   PiiLevel,
 } from "@langwatch/data-privacy-contract";
+import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 const SCOPED_LEVEL: Readonly<Record<DataPrivacyPiiRedactionLevel, PiiLevel>> = {
   STRICT: "strict",
@@ -47,4 +48,29 @@ export function withPiiRedactionLevel({
       ...(keepsModelScope && readAround && { readAround }),
     },
   };
+}
+
+function requestLevelToPiiLevel(level: PIIRedactionLevel): PiiLevel {
+  switch (level) {
+    case "STRICT":
+      return "strict";
+    case "DISABLED":
+      return "disabled";
+    default:
+      return "essential";
+  }
+}
+
+/**
+ * The PII level to enforce, reconciling the resolved policy with the optional per-request level
+ * carried on the ingestion command.
+ */
+export function reconcilePiiLevel({
+  policyLevel,
+  requestLevel,
+}: {
+  policyLevel: PiiLevel;
+  requestLevel: PIIRedactionLevel;
+}): PiiLevel {
+  return policyLevel === "essential" ? requestLevelToPiiLevel(requestLevel) : policyLevel;
 }

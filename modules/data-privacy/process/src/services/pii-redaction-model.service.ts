@@ -2,7 +2,6 @@ import type {
   PiiEvaluationAccess,
   PiiEvaluationOnModel,
   PiiEvaluationOnModelInput,
-  PiiLevel,
 } from "@langwatch/data-privacy-contract";
 import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
@@ -11,7 +10,6 @@ import type { ConcurrencyLimiter } from "@langwatch/limiter";
 import { createLogger } from "@langwatch/observability";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import { nowInstant } from "@langwatch/time";
-import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import { modelTextOf, modelTextsOf, pieceAnswersOf } from "../rules/pii-field-pack.rules.ts";
 import { clearPlannedBatch } from "../rules/pii-line-answers.rules.ts";
@@ -22,6 +20,7 @@ import {
   batchCharactersOf,
   errorDetailOf,
   failureName,
+  type ModelClearInput,
   PII_REDACTION_MODEL_SPAN_DEADLINE_MS,
   PII_REDACTION_MODEL_SPLIT_FLAG,
   retryFieldsOf,
@@ -77,25 +76,6 @@ type SentPieces = Readonly<{
 
 /** An answer that could not be put back into the texts, which its calls cost all the same. */
 type UnusedAnswer = Omit<SentPieces, "answers"> & Readonly<{ unplaceable: Fallback["detail"] }>;
-
-/** One strict-analysis batch, as the redaction pass hands it to Presidio. */
-type ModelClearInput = {
-  texts: readonly string[];
-  piiRedactionLevel: PIIRedactionLevel;
-  entities?: readonly string[] | undefined;
-  projectId?: string | undefined;
-  /** The level in force (policy reconciled with the request); absent when none was resolved. */
-  effectivePiiLevel?: PiiLevel | undefined;
-  /** The project's policy could not be resolved, so its level is not known (not merely unset). */
-  levelUnresolved?: true | undefined;
-  spareNamesAndPlaces?: readonly boolean[] | undefined;
-  /** Per text, the listed field's key it is the whole value of, under a field rule. */
-  fields?: readonly (string | undefined)[] | undefined;
-  /** The record's trace and span, when it has them; its spend request id is derived from it. */
-  recordKey?: string | undefined;
-  /** Per text, its record's key, when one call holds several records: each is priced alone. */
-  recordKeys?: readonly string[] | undefined;
-};
 
 /** What the model service is built from; `log` and `now` default in `create`. */
 type ModelServiceInput = {
