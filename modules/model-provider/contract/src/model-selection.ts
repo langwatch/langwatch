@@ -7,9 +7,13 @@ import {
 } from "./catalog/decision-models.ts";
 import { isLatestAlias } from "./catalog/latest-aliases.ts";
 import { allLitellmModels, isChatSurfaceCatalogModel } from "./catalog/model-catalog.ts";
+import { isShutDownModel, modelShutdownOf } from "./catalog/model-shutdowns.ts";
 import type { ModelOption } from "./model-options.ts";
 import { buildCustomModelDisplayNames, modelDisplayLabel } from "./model-provider-display-names.ts";
-import type { ModelProviderEditorValue as MaybeStoredModelProvider } from "./model-provider-registry.ts";
+import {
+  findModelProviderDefinition,
+  type ModelProviderEditorValue as MaybeStoredModelProvider,
+} from "./model-provider-registry.ts";
 
 export type ModelOptionGroup = {
   provider: string;
@@ -49,6 +53,37 @@ const PROVIDER_NOT_ENABLED_REMEDY =
 const DECISION_MODEL_WITHDRAWN_REMEDY =
   "This decision model is no longer available to this project. Pick a different model.";
 
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+
+/** Says its provider shut a saved model down, or `otherwise` while the model still answers. */
+export function shutdownReasonOr({
+  modelId,
+  otherwise,
+}: {
+  modelId: string;
+  otherwise: string;
+}): string {
+  const shutdown = modelShutdownOf({ modelId });
+  if (!shutdown.isShutDown) return otherwise;
+  const provider = modelId.split("/")[0] ?? "";
+  const name = findModelProviderDefinition(provider)?.name ?? provider;
+  const [year, month, day] = shutdown.date.split("-").map(Number);
+  return `${name} shut this model down on ${day} ${MONTHS[(month ?? 1) - 1]} ${year}. Pick a different model.`;
+}
+
 /**
  * Why the project cannot run the chosen model, with the remedy that works: re-adding a provider
  * cannot bring back a decision model the catalogue no longer offers, and that provider may well
@@ -57,7 +92,14 @@ const DECISION_MODEL_WITHDRAWN_REMEDY =
 export const unavailableModelReason = ({ model }: { model: string }): string =>
   isServedOnlyAsBuiltIn(model)
     ? DECISION_MODEL_WITHDRAWN_REMEDY
-    : `${model.split("/")[0] ?? ""} ${PROVIDER_NOT_ENABLED_REMEDY}`;
+    : shutdownReasonOr({
+        modelId: model,
+        otherwise: `${model.split("/")[0] ?? ""} ${PROVIDER_NOT_ENABLED_REMEDY}`,
+      });
+
+/** The mark beside a saved model the project cannot run. */
+export const unavailableModelMark = ({ model }: { model: string }): string =>
+  isShutDownModel(model) ? "Model no longer offered" : "Update needed";
 
 export type GroupedModelOptions = ModelOptionGroup[];
 

@@ -1,7 +1,7 @@
 /**
  * Whether a decision can fill a caller's JSON schema without inventing anything, and how: which
  * question to ask, how the answer becomes JSON. A refusal means "send it to an LLM".
- * Nothing calls it until the chat endpoint exists.
+ * The completion behind chat completions and Responses calls it (ADR-004).
  * @see modules/instant-eval-judge/specs/json-schema-passthrough.feature
  */
 

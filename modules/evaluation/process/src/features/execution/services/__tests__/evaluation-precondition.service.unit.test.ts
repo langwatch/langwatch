@@ -105,8 +105,10 @@ describe("EvaluationPreconditionService.areMet", () => {
   });
 
   describe("given a regex rule on an array field", () => {
-    it("matches a single element, as the preview does", () => {
-      expect(met({ field: "metadata.labels", rule: "matches_regex", value: "^beta$" })).toBe(true);
+    /** @scenario "A regex on a list field tests its JSON form, as stored monitors ran" */
+    it("tests the list's JSON text, not each element", () => {
+      expect(met({ field: "metadata.labels", rule: "matches_regex", value: "^beta$" })).toBe(false);
+      expect(met({ field: "metadata.labels", rule: "matches_regex", value: "beta" })).toBe(true);
     });
   });
 

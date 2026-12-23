@@ -54,6 +54,8 @@ export const INSTANT_EVAL_JUDGE_CONCURRENCY = 128;
 export interface InstantEvalJudgeUsage {
   requests: number;
   inputTokens: number;
+  /** Output tokens the judgements reported: carried to the spend row, never priced. */
+  outputTokens: number;
   skipped: Record<string, number>;
   limiterWaitMs: number;
   /** The summed cost of routed judgements, and the input tokens that cost covers. */
@@ -135,6 +137,7 @@ export class InstantEvalJudgeRowsService {
     const usage: InstantEvalJudgeUsage = {
       requests: 0,
       inputTokens: 0,
+      outputTokens: 0,
       skipped: {},
       limiterWaitMs: 0,
       costNanoUsd: 0,
@@ -245,6 +248,7 @@ export class InstantEvalJudgeRowsService {
       if (error instanceof InstantEvalJudgeStoppedError) {
         usage.requests += 1;
         usage.inputTokens += error.inputTokens;
+        usage.outputTokens += error.outputTokens;
         recordRoutedCost({ judgement: error, usage });
       }
       if (signal?.aborted || isAbortError(error)) throw error;
@@ -319,6 +323,7 @@ function record({
 }): void {
   usage.requests += 1;
   usage.inputTokens += judgement.inputTokens;
+  usage.outputTokens += judgement.outputTokens ?? 0;
   usage.limiterWaitMs += judgement.limiterWaitMs ?? 0;
   recordRoutedCost({ judgement, usage });
   if (judgement.skippedReason) {

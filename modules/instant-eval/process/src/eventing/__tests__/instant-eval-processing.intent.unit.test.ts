@@ -120,6 +120,7 @@ class ScriptedExecutor implements InstantEvalRunExecutor {
       failed: 1,
       skipped: 0,
       inputTokens: 900,
+      outputTokens: 30,
       requests: 500,
       costNanoUsd: 0,
       routedInputTokens: 0,
@@ -129,7 +130,10 @@ class ScriptedExecutor implements InstantEvalRunExecutor {
     };
   }
 
-  async finish(): Promise<InstantEvalSpend> {
+  readonly finished: Parameters<InstantEvalRunExecutor["finish"]>[0][] = [];
+
+  async finish(input: Parameters<InstantEvalRunExecutor["finish"]>[0]): Promise<InstantEvalSpend> {
+    this.finished.push(input);
     if (this.raises) throw this.raises;
 
     return { costUsd: 0.000021, priceUsd: 0.0000273 };
@@ -190,6 +194,7 @@ const FINISH_PAYLOAD = {
   requests: 1_000,
   costNanoUsd: 0,
   routedInputTokens: 0,
+  outputTokens: 0,
 };
 
 describe("given a step that succeeds", () => {
@@ -222,6 +227,26 @@ describe("given a step that succeeds", () => {
         cursor: "t1000",
         hasNextPage: true,
       });
+    });
+  });
+
+  describe("when a page's judgements reported output tokens", () => {
+    /** @scenario "A run's or a query's spend record keeps the output tokens its judgements reported" */
+    it("records them with the page, and the finish hands the run's sum to the spend", async () => {
+      const executor = new ScriptedExecutor();
+      const { deps: dispatch, commands } = deps();
+
+      await createInstantEvalJudgePageHandler({ ...dispatch, executor })(
+        PAGE_PAYLOAD,
+        intentContext(1),
+      );
+      await createInstantEvalFinishHandler({ ...dispatch, executor })(
+        { ...FINISH_PAYLOAD, outputTokens: 90 },
+        intentContext(1),
+      );
+
+      expect(commands.pages[0]).toMatchObject({ inputTokens: 900, outputTokens: 30 });
+      expect(executor.finished[0]).toMatchObject({ inputTokens: 2_000, outputTokens: 90 });
     });
   });
 
@@ -280,6 +305,7 @@ describe("given a page whose run already reads as stalled", () => {
         requests: 0,
         costNanoUsd: 0,
         routedInputTokens: 0,
+        outputTokens: 0,
         cursor: null,
         cursorSpanId: null,
         hasNextPage: false,
@@ -447,6 +473,7 @@ describe("given a routed page that reported after its run finished", () => {
     requests: 4,
     costNanoUsd: 5000,
     routedInputTokens: 0,
+    outputTokens: 0,
   };
 
   describe("when it is billed", () => {

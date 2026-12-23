@@ -4,6 +4,7 @@ import {
   PII_DETECTION_EVALUATOR,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
+import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 
 import {
   PII_EVALUATION_EMPTY_RESULT,
@@ -39,6 +40,7 @@ export class EvaluationPiiModelService {
     idempotencyKey,
     signal,
     droppedCategories,
+    onlineEvaluation,
   }: {
     projectId: string;
     data: Record<string, unknown>;
@@ -46,8 +48,11 @@ export class EvaluationPiiModelService {
     idempotencyKey: string | undefined;
     signal: AbortSignal | undefined;
     droppedCategories: readonly string[];
+    /** The online evaluation the check's spend row names (ADR-275). */
+    onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   }): Promise<SingleEvaluationResult> {
-    const result = await this.#check({ projectId, data, settings, idempotencyKey, signal });
+    const call = { projectId, data, settings, idempotencyKey, signal, onlineEvaluation };
+    const result = await this.#check(call);
     return this.deps.evaluators.augmentResult({
       evaluatorType: PII_DETECTION_EVALUATOR,
       mappedData: data,
@@ -63,12 +68,14 @@ export class EvaluationPiiModelService {
     settings,
     idempotencyKey,
     signal,
+    onlineEvaluation,
   }: {
     projectId: string;
     data: Record<string, unknown>;
     settings: Record<string, unknown> | undefined;
     idempotencyKey: string | undefined;
     signal: AbortSignal | undefined;
+    onlineEvaluation: OnlineEvaluationSpendReference | undefined;
   }): Promise<SingleEvaluationResult> {
     const text = piiEvaluationTextOf(data);
     if (!text) return PII_EVALUATION_EMPTY_RESULT;
@@ -81,6 +88,7 @@ export class EvaluationPiiModelService {
       minThreshold,
       requestKey: idempotencyKey,
       signal,
+      ...(onlineEvaluation ? { onlineEvaluation } : {}),
     });
     const result =
       answer.kind === "answered"

@@ -13,7 +13,7 @@ import { executionResultOf } from "./evaluation-execution-result.rules.ts";
 import { isTopicClusteringEngine, topicResultOf } from "./evaluation-topic-clustering.rules.ts";
 
 /**
- * Results that need no evaluator call and no daily cap hold. A query engine reads a column the
+ * Results that need no evaluator call and no budget check. A query engine reads a column the
  * micro-batch already selected (ADR-247). A topic clustering item reads the topic its window found;
  * the window held the cap (ADR-262). Pure.
  */
