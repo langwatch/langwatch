@@ -1,5 +1,6 @@
 import type {
   InsightFiledEventData,
+  InsightPostponedEventData,
   InsightReaderEventData,
   InsightRenewedEventData,
 } from "@langwatch/insight-contract";
@@ -14,6 +15,7 @@ type InsightCommandSenders = {
   markInsightSeen: CommandSender<InsightReaderEventData & Envelope>;
   archiveInsight: CommandSender<InsightReaderEventData & Envelope>;
   keepInsight: CommandSender<InsightReaderEventData & Envelope>;
+  postponeInsight: CommandSender<InsightPostponedEventData & Envelope>;
 };
 
 /**
@@ -51,6 +53,10 @@ export class InsightCommandsService {
 
   async keepInsight(input: InsightReaderEventData & Envelope): Promise<void> {
     await this.senders().keepInsight.send(input);
+  }
+
+  async postponeInsight(input: InsightPostponedEventData & Envelope): Promise<void> {
+    await this.senders().postponeInsight.send(input);
   }
 
   private senders(): InsightCommandSenders {

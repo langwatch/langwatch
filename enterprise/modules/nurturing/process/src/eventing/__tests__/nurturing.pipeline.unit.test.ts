@@ -1070,8 +1070,8 @@ describe("nurturing's onlineEvaluationCapped peer subscriber", () => {
   });
 
   describe("when a budget stopped the evaluation, not its own daily cap", () => {
-    /** @scenario "A stop by a budget is not told a second time" */
-    it("tells no one, since the budget's own notice did", async () => {
+    /** @scenario "A stop by a budget is not told as a daily cap" */
+    it("tells no one, since the message is about the daily cap", async () => {
       const { posthog, customerIoFetch, deliverFact } = nurturingOverMemoryPostHog(jane());
       const fact = cappedFact("project-1");
 

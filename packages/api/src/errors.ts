@@ -1021,3 +1021,8 @@ export class LiveStreamCrossSiteBlockedError extends HandledError {
     this.name = "LiveStreamCrossSiteBlockedError";
   }
 }
+
+/** A caller the door turned away, as opposed to a door that could not answer. */
+export function isHandledRefusal(failure: unknown): failure is HandledError {
+  return failure instanceof HandledError && (failure.httpStatus ?? 500) < 500;
+}

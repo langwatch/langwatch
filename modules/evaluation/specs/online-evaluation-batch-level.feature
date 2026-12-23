@@ -39,6 +39,14 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     And the 3 windows before them do not run
 
   @unit
+  Scenario: Moving the hour of a batch evaluation reads no trace twice
+    Given a daily evaluation whose last window ended at 06:00
+    And a member then moved its hour to 18:00
+    When the clock ticks after 18:00
+    Then the next window runs from 06:00 to 18:00
+    And a schedule that names how many days a window reads keeps that whole length
+
+  @unit
   Scenario: A window that already ran is not run again
     Given the window that ended at 00:00 today ran
     When the clock ticks again before the next slot

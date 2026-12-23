@@ -73,6 +73,8 @@ export type LangyStartConversationTurnInput = {
   turnContext: object;
   /** Asked for a new conversation; team only where team Langy is released, else private. */
   visibility?: LangyConversationVisibility;
+  /** The API key that started the turn; absent for one the person started in the app. */
+  startedByApiKeyId?: string;
 };
 
 export type LangyTurnResultInput = {

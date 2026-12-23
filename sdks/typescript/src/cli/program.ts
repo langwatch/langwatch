@@ -20,6 +20,7 @@ import { TRACE_SOURCES } from "./commands/dashboards/definitionInput";
 import type { QuestionDraft } from "./commands/instant-evals/questionFlags";
 import type { ListModelProvidersOptions } from "./commands/model-providers/list";
 import type { SetModelProviderOptions } from "./commands/model-providers/set";
+import type { TryModelOptions } from "./commands/models/models";
 import { parsePromptSpec } from "./types";
 import { parseDatasetVersionFlag } from "./utils/datasetVersionFlag";
 import { SOURCE_TYPE_BY_TOOL } from "./utils/governance/otel-env-block";
@@ -409,6 +410,7 @@ export function buildProgram({ bin }: { bin?: string } = {}): Command {
   registerAnalyticsReportCommands(program);
   registerDashboardCommands(program);
   registerModelProviderCommands(program);
+  registerModelsCommands(program);
   registerModelDefaultCommands(program);
   registerVirtualKeysCommands(program);
   registerGatewayBudgetsCommands(program);
@@ -2505,6 +2507,45 @@ function registerDashboardCommands(program: Command): void {
   );
 }
 
+function registerModelsCommands(program: Command): void {
+  const modelsCmd = program
+    .command("models")
+    .description("LangWatch's own models: list them with prices, read your credits, try one");
+
+  emitsResult(
+    modelsCmd
+      .command("list")
+      .description("List the LangWatch models this key can call, with their prices")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async () => {
+      const { listModelsCommand: impl } = await import("./commands/models/models.js");
+      return impl();
+    },
+  );
+
+  emitsResult(
+    modelsCmd
+      .command("credits")
+      .description("Show the organization's credits, auto top-up and monthly limit")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async () => {
+      const { modelsCreditsCommand: impl } = await import("./commands/models/models.js");
+      return impl();
+    },
+  );
+
+  emitsResult(
+    modelsCmd
+      .command("try <model> <question>")
+      .description("Ask a LangWatch model one yes or no question (the PII model redacts the text)")
+      .option("--input <text>", "The text the question is about (default: the question itself)")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async (model: string, question: string, options: TryModelOptions) => {
+      const { tryModelCommand: impl } = await import("./commands/models/models.js");
+      return impl(model, question, options);
+    },
+  );
+}
 function registerModelProviderCommands(program: Command): void {
   // Add model-provider command group
   const modelProviderCmd = program

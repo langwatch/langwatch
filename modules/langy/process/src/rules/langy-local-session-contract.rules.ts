@@ -102,6 +102,8 @@ export interface ControlTurnStarter {
     userId: string;
     text: string;
     idempotencyKey: string;
+    /** The key the folder connected with; absent on a debt recorded without one. */
+    startedByApiKeyId?: string;
   }): Promise<void>;
 }
 
@@ -151,5 +153,6 @@ export type LangyLocalConversationTurns = Readonly<{
     messages: { role: "user" | "assistant" | "system"; parts: LangyMessagePart[] }[];
     isRetry: boolean;
     turnContext: Record<string, never>;
+    startedByApiKeyId?: string;
   }): Promise<{ conversationId: string; turnId: string }>;
 }>;

@@ -7,6 +7,7 @@ import type {
   SessionKeyPresented,
 } from "@langwatch/authorization";
 import { moduleApi } from "@langwatch/module";
+import type { Instant } from "@langwatch/time";
 import type { z } from "zod";
 
 import type { LangyLocalRecord } from "./event-sourcing/folds/turn-fold.ts";
@@ -179,6 +180,9 @@ export type LangyLocalWaitInput = LangyKeyCaller &
 /** The terminal's key owner (none for a key no person owns), and the request it addresses. */
 export type LangyControlOwnerInput = Readonly<{ actor: Actor | null }>;
 export type LangyControlRequestInput = LangyControlOwnerInput & Readonly<{ requestId: string }>;
+/** An approval, and the key it came in on: the session key it answers with names that key. */
+export type LangyControlApproveInput = LangyControlRequestInput &
+  Readonly<{ requestingApiKeyId?: string }>;
 export type LangyControlRequestCancelled = z.infer<typeof langyControlCancelResultSchema>;
 /** One UI action the page channel serves, as `langwatch ui actions` lists it. */
 export type LangyUiActionListing = Readonly<{
@@ -433,6 +437,11 @@ export interface LangyApi {
   }): Promise<LangyTurnOutcomeCounts>;
   /** One conversation's turns; `LangyConversationNotFoundError` when the project holds none. */
   getTurnFacts(input: { projectId: string; conversationId: string }): Promise<LangyTurnFacts[]>;
+  /**
+   * Ids of the project's conversations of origin `run` created since the instant, newest first and
+   * capped. Archived ones are included: their traces remain.
+   */
+  findRunConversationIds(input: { projectId: string; since: Instant }): Promise<string[]>;
   /** The setup skill's prompt the empty states copy; an unknown skill throws `not_found`. */
   getSetupSkillPrompt(input: { projectId: string; skill: string }): Promise<{ body: string }>;
   /** Rollout gate, then the key's owner; an unowned or unentitled key throws. */
@@ -464,7 +473,7 @@ export interface LangyApi {
   listLocalControlRequests(input: LangyControlOwnerInput): Promise<ListControlRequestsResponse>;
   /** Approves one addressed request, answering its session key once. */
   approveLocalControlRequest(
-    input: LangyControlRequestInput,
+    input: LangyControlApproveInput,
   ): Promise<ApproveControlRequestResponse>;
   cancelLocalControlRequest(input: LangyControlRequestInput): Promise<LangyControlRequestCancelled>;
   /** The session-key door's check: who holds a minted key; any other key throws its refusal. */

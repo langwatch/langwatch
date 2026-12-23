@@ -48,13 +48,17 @@ export const storedObjectRest = defineRestRouter(StoredObjectApi)
   .withAudit("storedObjects.createUpload")
   .withInput(storedObjectsCreateUploadInputSchema)
   .refusedOnAggregate()
+  .withCredential("project", { key: true })
   .withPermission("project:update")
   .withRateLimit({ requests: STORED_OBJECT_UPLOADS_PER_MINUTE, seconds: 60 })
   .withOutput(storedObjectsCreateUploadOutputSchema)
   .withDocs({ tags: ["Stored Objects"], summary: "Create a stored-object upload" })
-  .handle(async ({ app, input, scope }) =>
-    app.createUpload({ ...input, projectId: ownProject({ scope, projectId: input.projectId }) }),
-  )
+  .handle(async ({ app, input, scope, key }) => {
+    const projectId = ownProject({ scope, projectId: input.projectId });
+    await app.authorizeContentWrite({ projectId, requester: key });
+
+    return app.createUpload({ ...input, projectId });
+  })
 
   .post("/uploads/:storedObjectId/confirmation", "confirmStoredObjectUpload")
   .keepsRecords()
@@ -62,15 +66,16 @@ export const storedObjectRest = defineRestRouter(StoredObjectApi)
   .withParams(storedObjectParamsSchema)
   .withInput(storedObjectsConfirmUploadInputSchema.pick({ projectId: true }))
   .refusedOnAggregate()
+  .withCredential("project", { key: true })
   .withPermission("project:update")
   .withOutput(storedObjectsConfirmUploadOutputSchema)
   .withDocs({ tags: ["Stored Objects"], summary: "Confirm a stored-object upload" })
-  .handle(async ({ app, input, scope }) =>
-    app.confirmUpload({
-      projectId: ownProject({ scope, projectId: input.projectId }),
-      objectId: input.storedObjectId,
-    }),
-  )
+  .handle(async ({ app, input, scope, key }) => {
+    const projectId = ownProject({ scope, projectId: input.projectId });
+    await app.authorizeContentWrite({ projectId, requester: key });
+
+    return app.confirmUpload({ projectId, objectId: input.storedObjectId });
+  })
 
   .put("/uploads/:storedObjectId/content", "putStoredObjectUploadContent")
   .keepsRecords()
@@ -130,14 +135,18 @@ export const storedObjectRest = defineRestRouter(StoredObjectApi)
   .withoutConfirmation("Langy keys cannot hold project:manage")
   .withParams(z.object({ storedObjectId: storedObjectsDeleteInputSchema.shape.id }))
   .withInput(storedObjectsDeleteInputSchema.pick({ projectId: true, idempotencyKey: true }))
+  .withCredential("project", { key: true })
   .withPermission("project:manage")
   .withOutput(storedObjectsDeleteOutputSchema)
   .withDocs({ tags: ["Stored Objects"], summary: "Delete a stored object" })
-  .handle(async ({ app, input, scope }) =>
-    app.delete({
+  .handle(async ({ app, input, scope, key }) => {
+    const projectId = ownProject({ scope, projectId: input.projectId });
+    await app.authorizeContentWrite({ projectId, requester: key });
+
+    return app.delete({
       id: input.storedObjectId,
-      projectId: ownProject({ scope, projectId: input.projectId }),
+      projectId,
       idempotencyKey: input.idempotencyKey,
-    }),
-  )
+    });
+  })
   .build();

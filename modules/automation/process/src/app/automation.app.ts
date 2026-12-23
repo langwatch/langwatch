@@ -170,6 +170,11 @@ import { AutomationFollowUpActionsService } from "../services/automation-follow-
 import { AutomationNotificationDeliveryUnavailableService } from "../services/automation-notification-delivery-unavailable.service.ts";
 import { AutomationNotificationDeliveryService } from "../services/automation-notification-delivery.service.ts";
 import { AutomationOpsReadsService } from "../services/automation-ops-reads.service.ts";
+import {
+  AutomationOwnerHoldService,
+  type AutomationHoldAuthorization,
+  type AutomationHolds,
+} from "../services/automation-owner-hold.service.ts";
 import { AutomationProviderRegistryService } from "../services/automation-provider-registry.service.ts";
 import { AutomationPublicApiService } from "../services/automation-public-api.service.ts";
 import {
@@ -316,6 +321,8 @@ export type AutomationInfrastructure = Readonly<{
   traceFilters: AutomationTraceFilterCompiler;
   limits: AutomationCallCounter;
   audit: AutomationAuditSink;
+  /** Whether an automation waits for its personal project's owner (ADR-272). */
+  holds: AutomationHolds;
   /** The deployment's public origin, for `platformUrl`. Optional: not every install serves REST. */
   publicBaseUrl?: string;
   // Peer APIs are resolved from setup.dependencies; this holds the module's own ports only.
@@ -331,6 +338,8 @@ type AutomationInfrastructureInput = Readonly<{
   channels?: AutomationChannels;
   traces: Pick<TraceApi, "translateTraceFilter">;
   auditLog: AuditLogApi;
+  authorization: AutomationHoldAuthorization;
+  projects: Pick<ProjectApi, "findOrganizationId" | "findPersonalWorkspaceOwner">;
   verifier: UnsubscribeTokenVerifier;
   /** The key the verifier checks with, so every link this process mails verifies. */
   unsubscribeSigningSecret: string | undefined;
@@ -377,7 +386,7 @@ type AutomationDependencies = Readonly<{
   evaluations: typeof EvaluationApi;
   datasets: typeof DatasetApi;
   annotations: typeof AnnotationApi;
-  /** Who a runaway automation's limit notice reaches: its organization's administrators. */
+  /** Who a runaway automation's limit notice reaches: the owner, or a shared project's admins. */
   authorization: typeof AuthzApi;
   /** Where every mail automation sends goes out; notification writes the envelope. */
   notifications: typeof NotificationService;
@@ -510,6 +519,8 @@ export class AutomationModule implements AutomationApi {
         channels: setup.channels,
         traces: setup.dependencies.traces,
         auditLog: setup.dependencies.auditLog,
+        authorization: setup.dependencies.authorization,
+        projects,
         verifier: HmacUnsubscribeTokenAdapter.create({ secret: unsubscribeSigningSecret }),
         unsubscribeSigningSecret,
         repositories: setup.repositories,
@@ -542,6 +553,7 @@ export class AutomationModule implements AutomationApi {
         traces: setup.dependencies.traces,
         authz: setup.dependencies.authorization,
         delivery: infrastructure.delivery,
+        holds: infrastructure.holds,
         slackDestinations: infrastructure.slackDestinations,
         suppression: automation.#automation,
         baseHost: publicBaseUrl ?? "",
@@ -602,8 +614,16 @@ export class AutomationModule implements AutomationApi {
       store: input.repositories.emailCaps,
       fallback: MemoryAutomationEmailCapRepository.create(),
     });
+    const holds = AutomationOwnerHoldService.create({
+      authorization: input.authorization,
+      projects: input.projects,
+      auditLog: input.auditLog,
+      triggers: input.repositories.triggers,
+      clock,
+    });
 
     return {
+      holds,
       delivery,
       emailCaps,
       verifier: input.verifier,
@@ -616,6 +636,7 @@ export class AutomationModule implements AutomationApi {
         clock,
         delivery,
         emailCaps,
+        holds,
       }),
       logger,
       slackDestinations: input.slackDestinations,
@@ -716,6 +737,7 @@ export class AutomationModule implements AutomationApi {
           monitors: dependencies.monitors,
           now: () => clock.now(),
         }),
+        holds: infrastructure.holds,
         projects: dependencies.projects,
         traces: dependencies.traces,
         baseHost,
@@ -889,6 +911,7 @@ export class AutomationModule implements AutomationApi {
       clock: infrastructure.clock,
       triggers: repositories.triggers,
       instances: repositories.processStore,
+      holds: infrastructure.holds,
     });
     const automation = AutomationService.create({
       triggers: repositories.triggers,
@@ -907,6 +930,7 @@ export class AutomationModule implements AutomationApi {
       }),
       persistCaps,
       slackConnections: infrastructure.slackConnections,
+      holds: infrastructure.holds,
     });
     const rules = AutomationRulesService.create({
       automation,
@@ -949,6 +973,7 @@ export class AutomationModule implements AutomationApi {
       limits: infrastructure.limits,
       filterValidation,
       logger: infrastructure.logger,
+      holds: infrastructure.holds,
       queries: triggerQueries,
     };
     const authoring = AutomationAuthoringService.create(authoringCollaborators);
@@ -1407,8 +1432,11 @@ export class AutomationModule implements AutomationApi {
   }
 
   /** Replaces one automation's condition, keeping it from matching everything. */
-  replaceAutomationFilters(input: AutomationApiUpdateTriggerFiltersInput): Promise<Trigger> {
-    return this.#authoring.replaceFilters(input);
+  replaceAutomationFilters(
+    input: AutomationApiUpdateTriggerFiltersInput,
+    author: AutomationAuthor,
+  ): Promise<Trigger> {
+    return this.#authoring.replaceFilters({ input, author });
   }
 
   /** Updates an automation; delivery settings go through the save's persist hook. */

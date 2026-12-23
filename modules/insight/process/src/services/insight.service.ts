@@ -1,4 +1,8 @@
-import type { FileInsightInput, InsightEntry } from "@langwatch/insight-contract";
+import type {
+  FileInsightInput,
+  InsightEntry,
+  PostponeInsightInput,
+} from "@langwatch/insight-contract";
 import { generate, KSUID_RESOURCES } from "@langwatch/ksuid";
 import { nowInstant } from "@langwatch/time";
 
@@ -7,6 +11,8 @@ import type { InsightCommandsService } from "./insight-commands.service.ts";
 
 /** How many of one person's newest insights in a project one inbox read carries. */
 const INBOX_READ_LIMIT = 500;
+
+const DAY_MS = 86_400_000;
 
 /**
  * One person's inbox: reads come from the projections and answer only what the reader owns,
@@ -59,6 +65,9 @@ export class InsightService {
       filedByUserId: userId,
       // Only a run names its finding; a saved answer is matched by nothing.
       findingKey: null,
+      // Only a run proposes what the card offers.
+      actions: [],
+      draft: null,
     };
     const { insightId, ...entry } = filed;
     await this.commands.fileInsight({ tenantId: input.projectId, occurredAt, ...filed });
@@ -77,7 +86,17 @@ export class InsightService {
       seenAt: occurredAt,
       archivedAt: null,
       keptAt: null,
+      postponedUntil: null,
     };
+  }
+
+  /** One insight the reader owns; another person's answers `insight_not_found`. */
+  getForReader(scope: {
+    projectId: string;
+    insightId: string;
+    userId: string;
+  }): Promise<InsightEntry> {
+    return this.insights.getForReader(scope);
   }
 
   /**
@@ -119,6 +138,13 @@ export class InsightService {
   async keep(scope: { projectId: string; insightId: string; userId: string }): Promise<void> {
     await this.insights.getForReader(scope);
     await this.commands.keepInsight(this.readerAct(scope));
+  }
+
+  /** The date is the server's, so a postponement means the same days whoever's clock asked. */
+  async postpone({ days, ...scope }: PostponeInsightInput & { userId: string }): Promise<void> {
+    await this.insights.getForReader(scope);
+    const act = this.readerAct(scope);
+    await this.commands.postponeInsight({ ...act, until: act.occurredAt + days * DAY_MS });
   }
 
   private readerAct({
