@@ -66,7 +66,7 @@ type SpendLogger = {
 };
 
 /** One call the model answered, as the model service saw it. */
-type PiiRedactionAnsweredCall = Readonly<{
+export type PiiRedactionAnsweredCall = Readonly<{
   organizationId: string;
   projectId: string;
   texts: readonly string[];
