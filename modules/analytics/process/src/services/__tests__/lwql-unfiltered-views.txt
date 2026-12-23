@@ -15,6 +15,7 @@ billing_events
 billing_events__floor
 coding_session_events
 coding_session_events__floor
+coding_session_events__unjoined
 coding_sessions
 coding_sessions__floor
 coding_tool_results

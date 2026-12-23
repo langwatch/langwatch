@@ -451,7 +451,9 @@ The MCP server provides tools organized into categories. Your AI assistant autom
 
 Dataset tools are listed on the [datasets page](/datasets/programmatic-access#mcp-tools-ai-coding-agents). Annotation tools are `platform_list_annotations`, `platform_get_annotation`, `platform_create_annotation` and `platform_delete_annotation`.
 
-Insight tools read your own insights and need a personal API key: `platform_list_insights` lists them, and `platform_get_insight` returns one with the actions its card offers and its draft. Both need two feature flags on for the project: `release_insights` (while it is off they answer 403 `insights_not_enabled`) and `release_insight_actions` (while it is off they answer 403 `insight_actions_not_enabled`).
+Insight tools need a personal API key: `platform_list_insights` lists your own insights, and `platform_get_insight` returns one of them, or one of the project's team insights, by its ID with its audience (`person` or `team`), the actions its card offers and its draft. Both need two feature flags on for the project: `release_insights` (while it is off they answer 403 `insights_not_enabled`) and `release_insight_actions` (while it is off they answer 403 `insight_actions_not_enabled`).
+
+`platform_get_insight_reactions` returns each member's reactions to one of the project's team insights: when they opened it, kept, finished or postponed it, and their last button press or comment. It takes any key with `analytics:view`, a project key too, and needs only `release_insights`. A personal insight, or another project's, answers 404.
 
 ### Organization Management (requires org-level API key)
 

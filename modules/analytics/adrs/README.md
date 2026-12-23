@@ -11,3 +11,4 @@
 - [ADR-009: Stock widgets count distinct traces exactly through a grouping that can spill, and up-loops no longer gathers its repeats](./009-exact-distinct-counts-through-a-spilling-grouping.md)
 - [ADR-010: A read of a whole-history view needs a lower bound its scan can use, and a limit refusal says which views it read](./010-lwql-required-time-window.md)
 - [ADR-011: The conversations view groups trace_analytics by conversation, and a page names the conversations it reads](./011-conversations-view.md)
+- [ADR-012: A statement that reads no joined column of a view is sent to the view's unjoined twin](./012-lwql-skip-unused-view-join.md)

@@ -17,6 +17,7 @@ import {
   INSIGHT_DAILY_RUN_TURN_WAIT_MS,
   INSIGHT_PIPELINE_NAME,
   InsightApi,
+  type InsightActedEventData,
   type InsightFiledEventData,
 } from "@langwatch/insight-contract";
 import { generate, KSUID_RESOURCES } from "@langwatch/ksuid";
@@ -128,17 +129,21 @@ export async function installInsight({
     auditLines,
     /**
      * Files an insight the way the scheduled run will: through the pipeline's own command,
-     * for a named owner and with no person who saved it. No door does this yet.
+     * for a named owner, or the team's with none, and with no person who saved it.
      */
     fileByRun: async ({
       ownerUserId,
+      projectId = PROJECT,
       ...card
-    }: { ownerUserId: string } & Partial<
-      Pick<InsightFiledEventData, "actions" | "draft" | "source" | "board">
+    }: { ownerUserId: string | null; projectId?: string } & Partial<
+      Pick<
+        InsightFiledEventData,
+        "actions" | "draft" | "source" | "board" | "audience" | "turnSource"
+      >
     >): Promise<string> => {
       const { fileInsight } = eventing.getPipeline(INSIGHT_PIPELINE_NAME).commands;
       if (!fileInsight) throw new Error("The insight pipeline registered no fileInsight command");
-      const { projectId, ...filed } = filing();
+      const { projectId: _projectId, ...filed } = filing();
       const data: InsightFiledEventData = {
         ...filed,
         insightId: generate(KSUID_RESOURCES.INSIGHT).toString(),
@@ -148,11 +153,13 @@ export async function installInsight({
         source: null,
         board: null,
         filedVia: "run",
+        audience: "person",
         ownerUserId,
         filedByUserId: null,
         findingKey: null,
         actions: [],
         draft: null,
+        turnSource: null,
         ...card,
       };
       await fileInsight.send({
@@ -161,6 +168,19 @@ export async function installInsight({
         ...data,
       });
       return data.insightId;
+    },
+    /** A member's press or comment on a card, recorded as the pipeline's own command does. */
+    actOn: async ({
+      projectId = PROJECT,
+      ...acted
+    }: { projectId?: string } & InsightActedEventData): Promise<void> => {
+      const { actOnInsight } = eventing.getPipeline(INSIGHT_PIPELINE_NAME).commands;
+      if (!actOnInsight) throw new Error("The insight pipeline registered no actOnInsight command");
+      await actOnInsight.send({
+        tenantId: projectId,
+        occurredAt: nowInstant().epochMilliseconds,
+        ...acted,
+      });
     },
     /** The types of the events one insight's stream holds, oldest first. */
     eventTypesOf: async ({ projectId, insightId }: { projectId: string; insightId: string }) => {
