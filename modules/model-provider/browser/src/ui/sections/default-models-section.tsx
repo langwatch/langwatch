@@ -4,6 +4,7 @@
  *           specs/model-providers/model-default-config-cascade.feature.
  */
 import type { WireOf } from "@langwatch/api/web";
+import { useUiDeployment } from "@langwatch/browser-host/capabilities";
 import { ListTable } from "@langwatch/design-system/list-table";
 import { Menu } from "@langwatch/design-system/menu";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
@@ -21,6 +22,7 @@ import { useFeatureFlag } from "@langwatch/feature-flag-client";
 import { FrontendFlags, NOT_TARGETED } from "@langwatch/feature-flag-contract";
 import {
   canonicalModelId,
+  isLangWatchJudgeModelId,
   isOwnDecisionModelId,
   isShutDownModel,
   LANGWATCH_DECISION_MODEL_ID,
@@ -102,8 +104,11 @@ export function DefaultModelsSection({
   customModels = [],
 }: DefaultModelsSectionProps) {
   const isUnavailable: UnavailableAtScopes = ({ model, scopes }) => {
-    // A LangWatch hosted model (Instant, Judge) needs no provider key of the org's own.
-    if (isLangWatchHostedModelId(model)) return false;
+    // A LangWatch hosted model needs no provider key of the org's own, only that it is offered:
+    // Judge (preview) on Cloud with its flag on, Instant by the access answer.
+    if (isLangWatchHostedModelId(model)) {
+      return !(isLangWatchJudgeModelId(model) ? isJudgePreviewOffered : isHostedOffered);
+    }
     if (enabledProviderKeys && !enabledProviderKeys.has(model.split("/")[0] ?? "")) return true;
     return (
       isShutDownModel(model) && !isCustomModelInScopes({ model, scopes, customModels, hierarchy })
@@ -120,12 +125,15 @@ export function DefaultModelsSection({
     projectId,
   });
 
-  // LangWatch Judge (preview) is a hosted model too, offered on its own flag, asked of the
-  // organization only as the drawer and the server's save gate ask it.
-  const { enabled: isJudgePreviewOffered } = useFeatureFlag(
-    FrontendFlags.release_langwatch_judge_preview,
-    { projectId: NOT_TARGETED, organizationId: hierarchy.organization.id, enabled: !!projectId },
-  );
+  // LangWatch Judge (preview) is a hosted model too: runs only on Cloud, with its flag on for the
+  // organization, which is asked of the organization only as the server's gate asks it.
+  const { isSaaS } = useUiDeployment();
+  const { enabled: isJudgeFlagOn } = useFeatureFlag(FrontendFlags.release_langwatch_judge_preview, {
+    projectId: NOT_TARGETED,
+    organizationId: hierarchy.organization?.id ?? NOT_TARGETED,
+    enabled: !!projectId && !!hierarchy.organization,
+  });
+  const isJudgePreviewOffered = isSaaS && isJudgeFlagOn;
 
   const utils = modelProviderApi.useUtils();
   const deleteMutation = modelProviderApi.modelProvider.deleteDefaultModelsConfig.useMutation();

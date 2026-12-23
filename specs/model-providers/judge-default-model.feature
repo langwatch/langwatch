@@ -120,6 +120,19 @@ Feature: Judge column in Default models
     When I open Settings, Model providers
     Then the Judge cell reads "LangWatch Judge (preview)" with no "Update needed" badge
 
+  @integration
+  Scenario: A saved LangWatch Judge (preview) is marked Update needed where its runs are refused
+    Given a Default models config stores langwatch/judge-preview for Judge
+    And the judge preview flag is off for my organization, or this is a self-hosted install
+    When I open Settings, Model providers
+    Then the Judge cell carries the "Update needed" badge
+
+  @integration
+  Scenario: The Default models section renders before the organisation graph has loaded
+    Given the organisation graph has not loaded
+    When I open Settings, Model providers
+    Then the Default models table renders without an error
+
   @unit
   Scenario: The Judge picker never lists LangWatch Judge (preview) where its flag is off
     Given the judge preview flag is off, as on every self-hosted install by default
