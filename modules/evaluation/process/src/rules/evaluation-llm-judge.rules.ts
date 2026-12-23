@@ -531,8 +531,7 @@ export function llmJudgeRequestOf({
     budget,
     // A messages judge's system turn already holds its instructions; its other turns do not.
     reservedTexts: [system, settings.messages ? turnsTemplateOf(settings.messages) : instructions],
-    perTraceContent:
-      !!traceContent.input || !!traceContent.output || traceContent.contexts.length > 0,
+    perTraceContent: !isBlankContent(traceContent),
   });
   const stableNames = new Set(stable.map(({ name }) => name));
   const perTrace = Object.fromEntries(
@@ -542,15 +541,11 @@ export function llmJudgeRequestOf({
   const judgeable =
     stable.some(({ name }) => !contextOnly.includes(name)) ||
     hasNamedVariableText({ prompt: template, data: perTrace });
-  if (!content.input && !content.output && content.contexts.length === 0 && !judgeable) {
-    const dropped = stableSections.some(({ name }) => !contextOnly.includes(name));
-    return {
-      kind: "skip",
-      details: dropped
-        ? `The maximum of ${budget} tokens leaves no room for the stable content`
-        : "No content to evaluate",
-      reason: dropped ? "evaluator_input_too_large" : "evaluator_missing_field",
-    };
+  if (isBlankContent(content) && !judgeable) {
+    return nothingToJudgeOf({
+      isStableDropped: stableSections.some(({ name }) => !contextOnly.includes(name)),
+      budget,
+    });
   }
   const named = namedContentOf(template);
   const stableText = stable.length > 0 ? stableContextTextOf(stable) : "";
@@ -590,6 +585,32 @@ export function llmJudgeRequestOf({
     ...asked,
     schema: llmJudgeVerdictSchemaOf({ resultType, categories: settings.categories }),
     ...(fitted.omittedTokens > 0 ? { note: llmJudgeOmissionNoteOf(fitted) } : {}),
+  };
+}
+
+function isBlankContent({ input, output, contexts }: LlmJudgeContent): boolean {
+  return !input && !output && contexts.length === 0;
+}
+
+/** Why the judge is not asked: the stable content was over the budget, or there was no content. */
+function nothingToJudgeOf({
+  isStableDropped,
+  budget,
+}: {
+  isStableDropped: boolean;
+  budget: number;
+}): LlmJudgeRequest {
+  if (isStableDropped) {
+    return {
+      kind: "skip",
+      details: `The maximum of ${budget} tokens leaves no room for the stable content`,
+      reason: "evaluator_input_too_large",
+    };
+  }
+  return {
+    kind: "skip",
+    details: "No content to evaluate",
+    reason: "evaluator_missing_field",
   };
 }
 
