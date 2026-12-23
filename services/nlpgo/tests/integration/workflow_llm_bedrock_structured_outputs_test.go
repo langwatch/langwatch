@@ -223,7 +223,7 @@ func TestSync_RealWorkflowEndToEnd_BedrockStructuredOutputs(t *testing.T) {
 
 	// The fix: `output` must come back as a real JSON boolean, and
 	// `reason` as a non-empty string. Pre-fix the engine fell through
-	// recoverJSONObject's "did not parse as a JSON object" branch and
+	// extractSignatureOutputs' "did not parse as a JSON object" branch and
 	// dumped the model's raw prose into the first declared field
 	// (`output`) as a string. We assert (a) `output` is a bool with
 	// the right value, and (b) `reason` is populated separately —
