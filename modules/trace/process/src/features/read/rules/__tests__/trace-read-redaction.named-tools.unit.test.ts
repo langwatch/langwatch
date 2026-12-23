@@ -228,6 +228,63 @@ describe("given a tool step cut to the plan's preview before it is protected", (
   });
 });
 
+const SMOLAGENTS = "openinference.instrumentation.smolagents";
+
+/** A trace of one stored step whose input and output are plain text, as `scopeName` sent it. */
+function storedStepOf({ scopeName, type }: { scopeName: string; type?: string }): Trace {
+  const stored = createTestSpan({
+    name: "Step 1",
+    spanAttributes: {
+      "langwatch.input": SECRET,
+      "langwatch.output": SECRET,
+      ...(type === undefined ? {} : { "langwatch.span.type": type }),
+    },
+  });
+  const span = mapNormalizedSpanToSpan({
+    ...stored,
+    instrumentationScope: { name: scopeName, version: null },
+  });
+
+  return { ...traceOf({ type: "span", params: {} }), spans: [span] };
+}
+
+describe("given a step whose library leaves a tool's result unmarked", () => {
+  describe.each([undefined, "chain", "unknown"])("when its type is %s", (type) => {
+    const trace = storedStepOf({ scopeName: SMOLAGENTS, type });
+
+    /** @scenario "A generic step of a library that leaves tool results unmarked is hidden" */
+    it("hides its text from a viewer who cannot see tool calls", () => {
+      const shown = applyTraceProtections(trace, outsider);
+
+      expect(shown.spans?.[0]?.input).toEqual({ type: "text", value: P });
+      expect(shown.spans?.[0]?.output).toEqual({ type: "text", value: P });
+      expect(JSON.stringify(shown)).not.toContain("4471");
+      expect(JSON.stringify(detailRead(trace, outsider))).not.toContain("4471");
+    });
+
+    /** @scenario "A generic step of a library that leaves tool results unmarked is hidden" */
+    it("shows a viewer who can see tool calls the trace as captured", () => {
+      expect(applyTraceProtections(trace, insider)).toEqual(trace);
+    });
+  });
+
+  /** @scenario "A generic step of a library that leaves tool results unmarked is hidden" */
+  it.each([
+    ["a model's step of that library", { scopeName: SMOLAGENTS, type: "llm" }],
+    ["an agent's step of that library", { scopeName: SMOLAGENTS, type: "agent" }],
+    ["the same step of another library", { scopeName: "acme.instrumentation", type: "chain" }],
+    ["the same untyped step of another library", { scopeName: "acme.instrumentation" }],
+  ])("still shows the text of %s", (_step, sent) => {
+    const trace = storedStepOf(sent);
+
+    expect(applyTraceProtections(trace, outsider).spans?.[0]).toMatchObject({
+      input: { value: SECRET },
+      output: { value: SECRET },
+    });
+    expect(detailRead(trace, outsider)).toMatchObject({ input: SECRET, output: SECRET });
+  });
+});
+
 /** Tool data an agent's step returned, in shapes that were shown as a tool turn or a message. */
 const LEAKS: [shape: string, value: unknown][] = [
   ["a customer beside a call id", { tool_call_id: "call_1", id: "cust_9", name: "Quillfeather" }],

@@ -160,6 +160,24 @@ function holdsToolMark({
   });
 }
 
+/** Libraries that put a tool's result, as plain text, on a step that does not say so. */
+const UNMARKED_RESULT_SCOPES: ReadonlySet<string> = new Set([
+  "openinference.instrumentation.smolagents",
+]);
+/** The step types that say nothing of what the step did. */
+const GENERIC_STEP_TYPES: ReadonlySet<string> = new Set(["span", "chain", "unknown"]);
+
+/** Whether a step may hold a tool's result unsaid, by the library that sent it and its type. */
+export function mayHoldUnmarkedResult({
+  scopeName,
+  type,
+}: {
+  scopeName: string;
+  type: string;
+}): boolean {
+  return UNMARKED_RESULT_SCOPES.has(scopeName) && GENERIC_STEP_TYPES.has(type);
+}
+
 /** Attributes known to be a tool step's by what they were made from: see {@link keepToolMark}. */
 const toolStepAttributes = new WeakSet<object>();
 
@@ -179,9 +197,18 @@ export function declaresToolStep(attributes: unknown): boolean {
 /**
  * The attributes `to` made from `from`, still known as a tool step's when making them lost the
  * mark: unflattening keeps one of `gen_ai` and `gen_ai.tool.name`, a preview cuts records short.
+ * `isToolStep` marks them where something beside the attributes tells.
  */
-export function keepToolMark<T>({ from, to }: { from: unknown; to: T }): T {
-  if (isPlainObject(to) && declaresToolStep(from)) toolStepAttributes.add(to);
+export function keepToolMark<T>({
+  from,
+  to,
+  isToolStep = false,
+}: {
+  from: unknown;
+  to: T;
+  isToolStep?: boolean;
+}): T {
+  if (isPlainObject(to) && (isToolStep || declaresToolStep(from))) toolStepAttributes.add(to);
 
   return to;
 }

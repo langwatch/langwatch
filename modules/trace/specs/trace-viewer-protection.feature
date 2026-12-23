@@ -264,6 +264,16 @@ Scenario: A failed group membership read hides group-restricted trace content
     Then plain text and a user's message under "output" are visible to "dave"
     And so are a query, an output, a response and an assistant's JSON on a model's step alone
 
+  # The exception to that limit, by the library's own name: OpenInference's smolagents puts a tool's
+  # result, as plain text, on a chain step named "Step 1".
+  @unit
+  Scenario: A generic step of a library that leaves tool results unmarked is hidden
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads a smolagents step that has no type, or is only a chain
+    Then its input and output read "[REDACTED] (visible to Admins)"
+    And a model's or an agent's step of smolagents, and the same step of any other library, read as before
+    And a viewer who can see tool calls reads all of them as captured
+
   # A role and a content prove nothing on their own: a tool can be given, or return, a record of
   # that shape. So a message counts only where a supported format keeps its messages: the value
   # itself or a list of them, "messages", "choices[].message", a list of wrapped messages,
