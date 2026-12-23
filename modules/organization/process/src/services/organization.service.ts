@@ -114,7 +114,7 @@ export class OrganizationService {
     });
   }
 
-  private readonly groupService: OrganizationGroupService;
+  readonly groupService: OrganizationGroupService;
 
   private readonly teamAccess: OrganizationTeamAccessService;
 
@@ -441,12 +441,6 @@ export class OrganizationService {
     input: Parameters<OrganizationGroupService["listGroupsForMember"]>[0],
   ): ReturnType<OrganizationGroupService["listGroupsForMember"]> {
     return this.groupService.listGroupsForMember(input);
-  }
-
-  async listGroupIdsForMember(
-    input: Parameters<OrganizationGroupService["listGroupIdsForMember"]>[0],
-  ): ReturnType<OrganizationGroupService["listGroupIdsForMember"]> {
-    return this.groupService.listGroupIdsForMember(input);
   }
 
   async createGroup(

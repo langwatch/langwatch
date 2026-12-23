@@ -245,7 +245,7 @@ describe("OrganizationService groups", () => {
       const { service, authz, groupRepository } = buildService();
 
       await expect(
-        service.listGroupIdsForMember({ organizationId: "org_1", userId: "user_1" }),
+        service.groupService.listGroupIdsForMember({ organizationId: "org_1", userId: "user_1" }),
       ).resolves.toEqual(["group_1", "group_2"]);
 
       expect(groupRepository.findIdsForMember).toHaveBeenCalledWith({

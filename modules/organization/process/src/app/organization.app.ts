@@ -2244,7 +2244,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   }
 
   listGroupIdsForMember(input: ListMemberOrganizationGroupsInput): Promise<string[]> {
-    return this.#dependencies.organizations.listGroupIdsForMember(input);
+    return this.#dependencies.organizations.groupService.listGroupIdsForMember(input);
   }
 
   resolveBindingScopeNames(input: {
