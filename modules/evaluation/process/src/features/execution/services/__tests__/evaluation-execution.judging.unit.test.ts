@@ -307,6 +307,7 @@ describe("EvaluationExecutionService with a judge on Instant Evals", () => {
       expect(result).toEqual({
         status: "skipped",
         details: expect.stringContaining("guardrail_stream_chunk"),
+        reason: "guardrail_stream_chunk",
       });
       expect(judge).not.toHaveBeenCalled();
     });

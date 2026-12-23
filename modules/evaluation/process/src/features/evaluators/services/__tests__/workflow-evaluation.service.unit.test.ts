@@ -3,7 +3,6 @@
  */
 
 import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
-import { evaluatorFailureHintOf } from "@langwatch/evaluation-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 import { describe, expect, it, vi } from "vitest";
@@ -104,8 +103,8 @@ describe("WorkflowEvaluationService.run", () => {
   });
 
   describe("given the workflow fails because its model provider refused the key", () => {
-    /** @scenario "Each failure cause lands in its own category with a plain message" */
-    it("reports the cause's plain sentence and none of the caught text", async () => {
+    /** @scenario "A customer's own error message never decides its cause" */
+    it("reports a workflow failure and none of the caught text", async () => {
       const workflows = stubWorkflows(() =>
         Promise.reject(new Error("Error code: 401 - Incorrect API key provided: sk-ab**yz")),
       );
@@ -118,15 +117,15 @@ describe("WorkflowEvaluationService.run", () => {
 
       expect(outcome.result).toMatchObject({
         status: "error",
-        details: evaluatorFailureHintOf("evaluator_credential_invalid"),
+        details: "Workflow execution failed",
       });
       expect(JSON.stringify(outcome)).not.toContain("sk-ab");
     });
   });
 
   describe("given a failed node answers an error naming a rate limit and no result", () => {
-    /** @scenario "Each failure cause lands in its own category with a plain message" */
-    it("reports the cause's plain sentence from the answer's own error", async () => {
+    /** @scenario "A customer's own error message never decides its cause" */
+    it("reports the workflow's own error message", async () => {
       const workflows = stubWorkflows(() =>
         Promise.resolve({
           status: "error",
@@ -142,7 +141,7 @@ describe("WorkflowEvaluationService.run", () => {
 
       expect(outcome.result).toMatchObject({
         status: "error",
-        details: evaluatorFailureHintOf("evaluator_rate_limited"),
+        details: "Error code: 429 - Rate limit reached for requests",
       });
     });
   });

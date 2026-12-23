@@ -21,6 +21,7 @@ import {
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
+import { DEFAULT_LLM_JUDGE_MODEL } from "@langwatch/monitor-contract";
 
 import { isReservedInPython } from "./online-evaluation-code-names.ts";
 import {
@@ -163,9 +164,6 @@ export type JudgeDraft = Readonly<{
     reasons?: readonly string[] | undefined;
   }>;
 }>;
-
-/** The model a judge saved without one runs on; a new judge takes the project's own default. */
-const UNNAMED_LLM_MODEL = "openai/gpt-6-luna";
 
 /** The task first, then each variable under its own label, so the judge sees where each ends. */
 export const DEFAULT_PROMPTS: Readonly<Record<EvaluatorJudgeResultType, string>> = {
@@ -749,7 +747,7 @@ function judgeSettingsOf(
   settings: Record<string, unknown>,
   resultType: EvaluatorJudgeResultType,
 ): JudgeSettings | undefined {
-  const model = settings.model ?? UNNAMED_LLM_MODEL;
+  const model = settings.model ?? DEFAULT_LLM_JUDGE_MODEL;
   const prompt = settings.prompt ?? DEFAULT_PROMPTS[resultType];
   const categories = categoriesOf(settings.categories);
   const scoreMin = numberOr(settings.min, 0);

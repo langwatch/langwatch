@@ -155,6 +155,8 @@ const onlineEvaluationSummarySchema = z.object({
   lateTraces: z.number().int().nonnegative().optional(),
   /** The stored text of its most common skip when it skipped everything it ran; else null. */
   topSkipReason: z.string().nullable().optional(),
+  /** The code that skip was stored with; null for a row older than the code. */
+  topSkipCode: z.string().nullable().optional(),
 });
 
 const resultWindowSchema = z.object({
@@ -220,6 +222,8 @@ const onlineEvaluationFailureReasonSchema = z.object({
   status: z.enum(["error", "skipped"]),
   message: z.string(),
   count: z.number().int().positive(),
+  /** The code a skip was stored with; left out for an error and for a row older than the code. */
+  skipCode: z.string().optional(),
 });
 export type OnlineEvaluationFailureReason = z.infer<typeof onlineEvaluationFailureReasonSchema>;
 
@@ -320,6 +324,8 @@ const onlineEvaluationLatestResultSchemaDefinition = z.object({
   label: z.string().nullable(),
   /** The details when judged, the error text when it errored, the skip details when skipped. */
   details: z.string().nullable(),
+  /** The code a skip was stored with; left out for any other result and for older rows. */
+  skipCode: z.string().optional(),
 });
 export interface OnlineEvaluationLatestResultSchema extends Named<
   typeof onlineEvaluationLatestResultSchemaDefinition

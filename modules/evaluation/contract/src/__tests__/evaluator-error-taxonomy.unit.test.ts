@@ -1,4 +1,9 @@
 /** @see modules/evaluation/specs/evaluator-error-taxonomy.feature */
+import {
+  CODE_ENGINE_ERROR_TYPES,
+  CODE_EVALUATOR_ERROR_TYPE,
+  WORKFLOW_ERROR_TYPE,
+} from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -7,6 +12,9 @@ import {
   evaluatorFailureHintOf,
   evaluatorFailureKindSchema,
   evaluatorFailureOf,
+  deriveEvaluatorResultCause,
+  evaluatorResultErrorTextOf,
+  evaluatorResultFailureOf,
   providerErrorTextOf,
   scrubbedErrorText,
 } from "../evaluator-failure.ts";
@@ -161,5 +169,49 @@ describe("evaluatorFailureOf", () => {
       const { kind } = evaluatorFailureOf(evaluatorFailureHintOf(cause));
       expect(evaluatorFailureKindSchema.options).toContain(kind);
     }
+  });
+});
+
+const CUSTOMER_MESSAGES = [
+  "ValueError: order 401 has no items",
+  "field 'plan' is deprecated",
+  "KeyError: 'quota'",
+];
+const CUSTOMER_ERROR_TYPES = [
+  CODE_ENGINE_ERROR_TYPES.raised,
+  CODE_EVALUATOR_ERROR_TYPE,
+  WORKFLOW_ERROR_TYPE,
+];
+
+describe("evaluatorResultFailureOf", () => {
+  /** @scenario "A customer's own error message never decides its cause" */
+  it.each(
+    CUSTOMER_MESSAGES.flatMap((details) => CUSTOMER_ERROR_TYPES.map((type) => [details, type])),
+  )("keeps %j from a %s as its own message", (details, error_type) => {
+    const result = { details, error_type };
+
+    expect(evaluatorResultErrorTextOf(result)).toBe(details);
+    expect(evaluatorResultFailureOf(result)).toMatchObject({
+      cause: "evaluator_error",
+      kind: "evaluator_error",
+    });
+  });
+
+  it("still redacts a key a customer's own message quotes", () => {
+    const text = evaluatorResultErrorTextOf({
+      details: "ValueError: sk-proj-abcd1234wxyz refused",
+      error_type: CODE_ENGINE_ERROR_TYPES.raised,
+    });
+
+    expect(text).toBe("ValueError: [redacted] refused");
+  });
+
+  it("reads code stopped at its limit as a timeout, and an unknown type by its text", () => {
+    expect(deriveEvaluatorResultCause({ error_type: CODE_ENGINE_ERROR_TYPES.timeout })).toBe(
+      "evaluator_timeout",
+    );
+    const provider = { details: "Error code: 401", error_type: "AuthenticationError" };
+    expect(deriveEvaluatorResultCause(provider)).toBeUndefined();
+    expect(evaluatorResultFailureOf(provider).cause).toBe("evaluator_credential_invalid");
   });
 });

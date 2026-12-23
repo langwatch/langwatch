@@ -4,6 +4,7 @@
  */
 import { AVAILABLE_EVALUATORS } from "@langwatch/evaluator-contract";
 import { defaultChatModelOf } from "@langwatch/model-provider-contract";
+import { DEFAULT_LLM_JUDGE_MODEL } from "@langwatch/monitor-contract";
 import { describe, expect, it } from "vitest";
 
 /** Models their provider no longer serves: a call answers 404, so no default may name one. */
@@ -30,7 +31,7 @@ describe("given the provider retired gpt-5-mini and gpt-5-nano", () => {
       providers: [{ provider: "openai", enabled: true }],
     });
     const model = started.status === "found" ? started.model : "none";
-    const defaults = [model, ...evaluatorModelDefaults()];
+    const defaults = [model, DEFAULT_LLM_JUDGE_MODEL, ...evaluatorModelDefaults()];
 
     expect(defaults.length).toBeGreaterThan(10);
     expect(defaults.filter(isRetiredModel)).toEqual([]);

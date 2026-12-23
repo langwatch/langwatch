@@ -11,6 +11,9 @@ import {
 } from "../../../rules/legacy-model-provider.rules.ts";
 import { pickMaxTokensCeiling } from "../../../rules/max-tokens-ceiling.rules.ts";
 
+/** A refusal an evaluation files as "model not enabled" by this, never by its sentence. */
+const MODEL_NOT_ENABLED = { reason: "model_not_enabled" } as const;
+
 const GENERATION_PARAMS = [
   "temperature",
   "max_tokens",
@@ -67,10 +70,14 @@ export class ModelProviderEvaluatorModelEnvService {
     const modelProvider = modelProviders[provider];
 
     if (!modelProvider) {
-      throw new EvaluatorConfigError(`Provider ${provider} is not configured`);
+      throw new EvaluatorConfigError(`Provider ${provider} is not configured`, {
+        meta: MODEL_NOT_ENABLED,
+      });
     }
     if (!modelProvider.enabled) {
-      throw new EvaluatorConfigError(`Provider ${provider} is not enabled`);
+      throw new EvaluatorConfigError(`Provider ${provider} is not enabled`, {
+        meta: MODEL_NOT_ENABLED,
+      });
     }
 
     const modelName = model.split("/").slice(1).join("/");
@@ -87,6 +94,7 @@ export class ModelProviderEvaluatorModelEnvService {
           `Model ${modelName} is not in the ${
             embeddings ? "embedding models" : "models"
           } list for ${provider}, please select another model for running this evaluation`,
+          { meta: MODEL_NOT_ENABLED },
         );
       }
     }

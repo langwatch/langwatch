@@ -612,7 +612,6 @@ export class EvaluationModule implements EvaluationApiContract {
     });
     const batchResults = EvaluationBatchResultsService.create({
       windows: repositories.batchWindows,
-      tallies: repositories.batchTallies,
       results: repositories.onlineResults,
       monitors: dependencies.monitors,
       editorFlag,
@@ -868,7 +867,6 @@ export class EvaluationModule implements EvaluationApiContract {
           flag: microbatchFlag,
         }),
         budgets,
-        batches: batchResults,
       }),
       eventing: EvaluationProcessingStoresAdapter.create({
         runs: EvaluationRunProjectionService.create({

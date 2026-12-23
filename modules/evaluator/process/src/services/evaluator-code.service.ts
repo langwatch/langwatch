@@ -1,6 +1,7 @@
 import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
 import {
   CODE_EVALUATOR_CHECK_PREFIX,
+  CODE_EVALUATOR_ERROR_TYPE,
   codeEvaluatorConfigSchema,
   codeEvaluatorOutputFields,
   EvaluatorNotFoundError,
@@ -27,6 +28,7 @@ import type { EvaluatorRepository } from "../repositories/evaluator.repository.t
 import {
   codeEngineFailureOf,
   codeEngineResultOf,
+  codeRunFailureOf,
   codeVariablesMissingResultOf,
   missingCodeVariablesOf,
 } from "../rules/evaluator-code-engine.rules.ts";
@@ -68,14 +70,16 @@ function isRetriedByCaller({
   return AuthzGrantNotConfirmedError.is(error) && error.retryable;
 }
 
-/** A run that threw, as the error result its caller records. */
+/** A run that threw, as the error result recorded; a missing evaluator names its cause. */
 function thrownRunResultOf(error: unknown): SingleEvaluationResult {
-  return {
+  const failed: SingleEvaluationResult & { reason?: string } = {
     status: "error",
     details: error instanceof Error ? error.message : String(error),
-    error_type: "CODE_EVALUATOR_ERROR",
+    error_type: CODE_EVALUATOR_ERROR_TYPE,
     traceback: [error instanceof Error ? (error.stack ?? "") : ""],
+    ...(error instanceof EvaluatorNotFoundError ? { reason: error.code } : {}),
   };
+  return failed;
 }
 
 export class EvaluatorCodeService {
@@ -122,12 +126,7 @@ export class EvaluatorCodeService {
         return codeEngineResultOf(answer.result ?? {});
       }
       if (answer.status !== "success") {
-        return {
-          status: "error",
-          details: answer.error?.message ?? "Code evaluator execution failed",
-          error_type: "CODE_EVALUATOR_ERROR",
-          traceback: answer.error?.traceback ? [answer.error.traceback] : [],
-        };
+        return codeRunFailureOf(answer.error);
       }
 
       return {

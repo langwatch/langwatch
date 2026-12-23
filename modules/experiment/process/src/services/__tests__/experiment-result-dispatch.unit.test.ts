@@ -122,6 +122,28 @@ describe("buildEvaluatorResultDispatch", () => {
 
 const LEAKED_KEY_TEXT = `Incorrect API key provided: sk-proj-${"abcd1234wxyz"}`;
 
+describe("given a code evaluator that raises an error naming order 401", () => {
+  /** @scenario "A customer's own error message never decides its cause" */
+  it("records the code's own message", () => {
+    const dispatch = buildEvaluatorResultDispatch({
+      tenantId: "project-1",
+      runId: "run-1",
+      experimentId: "experiment-1",
+      evaluatorName: "Order check",
+      occurredAt: 1234,
+      event: { rowIndex: 0, targetId: "target-1", evaluatorId: "code" },
+      result: {
+        status: "error",
+        error_type: "CODE_EVALUATOR_ERROR",
+        details: "ValueError: order 401 has no items",
+        traceback: [],
+      },
+    } as never);
+
+    expect(dispatch.details).toBe("ValueError: order 401 has no items");
+  });
+});
+
 describe("given a judge or target whose provider rejected its key", () => {
   /** @scenario "A batch evaluation error is stored with its hint and no key text" */
   it("records the judge's traceback with no key text", () => {

@@ -51,6 +51,7 @@ export class MonitorAutoPauseService {
       revision: fromDate(monitor.updatedAt),
       pausedAt,
       reason: monitorAutoPauseReason(fact),
+      cause: fact.topCause ?? null,
     });
     if (!applied) return;
 

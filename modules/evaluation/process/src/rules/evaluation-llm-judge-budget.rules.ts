@@ -28,7 +28,7 @@ export type LlmJudgeContent = { input: string; output: string; contexts: string[
 /** The content cut to the budget with the tokens left out, or why nothing fits. */
 export type LlmJudgeFittedContent =
   | { kind: "fitted"; content: LlmJudgeContent; omittedTokens: number; budget: number }
-  | { kind: "skip"; details: string };
+  | { kind: "skip"; details: string; reason: "evaluator_input_too_large" };
 
 type FieldKey = "input" | "output" | "contexts";
 /** `tokens` counts every place the field is sent in: `uses` times its text. */
@@ -163,7 +163,7 @@ export function llmJudgeFittedContentOf({
   const room = Math.floor((budget - reserved) * (1 - TOKEN_COUNT_SLACK));
   if (room < MIN_CONTENT_TOKENS) {
     const details = `The evaluator prompt takes ${reserved} tokens, which leaves no room for the content within the maximum of ${budget} tokens.`;
-    return { kind: "skip", details };
+    return { kind: "skip", details, reason: "evaluator_input_too_large" };
   }
 
   const fitted: LlmJudgeContent = { ...content };

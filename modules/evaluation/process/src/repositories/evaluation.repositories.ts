@@ -1,6 +1,5 @@
 import type { LangevalsPayloadStaging } from "../channels/langevals.channel.ts";
 import type { EvaluationAnalyticsFoldCacheRepository } from "./evaluation-analytics-fold-cache.repository.ts";
-import type { EvaluationBatchTallyRepository } from "./evaluation-batch-tally.repository.ts";
 import type { EvaluationBatchWindowRepository } from "./evaluation-batch-window.repository.ts";
 import type { EvaluationConversationMarkRepository } from "./evaluation-conversation-mark.repository.ts";
 import type { EvaluationCostRepository } from "./evaluation-cost.repository.ts";
@@ -32,7 +31,6 @@ export interface EvaluationRepositories {
   /** Each batch-level evaluation's windows (ADR-261). */
   readonly batchWindows: EvaluationBatchWindowRepository;
   /** Each batch window's judged, capped and failed items, for 90 days (ADR-261). */
-  readonly batchTallies: EvaluationBatchTallyRepository;
   /** The judged mark of each conversation end, for 30 days (ADR-260). */
   readonly conversationMarks: EvaluationConversationMarkRepository;
   /** The cost strip's traffic, counts and call sizes, for a few minutes (ADR-243). */

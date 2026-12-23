@@ -83,7 +83,7 @@ function profile(input: {
   };
 }
 
-function factEvent({ id = "event-1" }: { id?: string } = {}): Event {
+function factEvent({ id = "event-1", topCause }: { id?: string; topCause?: string } = {}): Event {
   return {
     id,
     aggregateId: `monitor:${FACT.monitorId}:${FACT.monitorRevision}`,
@@ -93,7 +93,7 @@ function factEvent({ id = "event-1" }: { id?: string } = {}): Event {
     occurredAt: FACT.occurredAt,
     type: EVALUATION_MONITOR_ERROR_RATE_EXCEEDED_EVENT_TYPE,
     version: "2026-09-30",
-    data: FACT,
+    data: { ...FACT, ...(topCause === undefined ? {} : { topCause }) },
   };
 }
 
@@ -157,6 +157,31 @@ describe("monitor's auto-pause peer lane", () => {
       expect(monitor?.autoPausedReason).toBe(
         "95% of evaluations failed in the last hour (114 of 120). Most common error: Evaluator timed out",
       );
+    });
+  });
+
+  describe("when evaluation reports the cause of the most common error", () => {
+    /** @scenario "The cause of a pause is stored beside its reason" */
+    it("stores the cause, and clears it once the monitor is turned back on", async () => {
+      const { app, definition, repository } = autoPauseLane();
+      const key = { id: "monitor-1", projectId: "project-1" };
+
+      await definition.handle(factEvent({ topCause: "evaluator_timeout" }), CONTEXT);
+      expect((await repository.findById(key))?.autoPausedCause).toBe("evaluator_timeout");
+
+      await app.toggle({ ...key, enabled: true });
+      expect((await repository.findById(key))?.autoPausedCause ?? null).toBeNull();
+    });
+
+    /** @scenario "The cause of a pause is stored beside its reason" */
+    it("stores none for a fact from a release that names no cause", async () => {
+      const { definition, repository } = autoPauseLane();
+
+      await definition.handle(factEvent(), CONTEXT);
+
+      const monitor = await repository.findById({ id: "monitor-1", projectId: "project-1" });
+      expect(monitor?.enabled).toBe(false);
+      expect(monitor?.autoPausedCause ?? null).toBeNull();
     });
   });
 
