@@ -10,6 +10,7 @@ import {
   type MonitorMatchPlan,
 } from "@langwatch/monitor-contract";
 import { Temporal } from "@langwatch/time";
+import type { TraceApi } from "@langwatch/trace-contract";
 
 import {
   DRAFT_CONVERSATION_KEY,
@@ -27,9 +28,16 @@ import {
   draftVariablesOf,
   newestReadStartsOf,
   type DraftReadBounds,
+  type DraftTestTraceInput,
 } from "../../../rules/evaluation-draft-test.rules.ts";
 import { beforeDeadline } from "./evaluation-draft-test-deadline.service.ts";
+import {
+  canReadMappings,
+  withMappedInputs,
+  type DraftMappings,
+} from "./evaluation-draft-test-mapped.service.ts";
 import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
+import type { EvaluationExecutionService } from "./evaluation-execution.service.ts";
 
 const isoOf = (ms: number): string => Temporal.Instant.fromEpochMilliseconds(ms).toString();
 
@@ -47,6 +55,10 @@ export type EvaluationDraftTraceReadDeps = Readonly<{
     | "hydrateLangWatchQLTextPage"
     | "assertLangWatchQLWithinBounds"
   >;
+  /** Builds the input of a query without variables from the draft's own mappings (ADR-274). */
+  execution: Pick<EvaluationExecutionService, "readInputs">;
+  /** What the member may read, and whether they hold `cost:view`, as trace reads decide it. */
+  traces: Pick<TraceApi, "resolveViewerProtections">;
   now?: () => number;
   deadlineMs?: number;
 }>;
@@ -59,7 +71,8 @@ type DraftRead = Readonly<{
   DraftReadBounds;
 
 /** The listed traces, and those whose texts alone are past the page's bytes ceiling. */
-type MatchedTraces = OnlineEvaluationTestPreview & Readonly<{ tooLarge: ReadonlySet<string> }>;
+type MatchedTraces = Omit<OnlineEvaluationTestPreview, "traces"> &
+  Readonly<{ traces: DraftTestTraceInput[]; tooLarge: ReadonlySet<string> }>;
 
 /**
  * Reads the traces an unsaved online evaluation's query matches, with the variables it selects, as
@@ -88,6 +101,7 @@ export class EvaluationDraftTraceReadService {
     sampleIncludes = [],
     schedule,
     windowMs,
+    mapped,
     userId,
     signal,
   }: {
@@ -102,6 +116,7 @@ export class EvaluationDraftTraceReadService {
     sampleIncludes?: readonly string[];
     /** A backtest's window in place of the level's own: the last 7 days, or a batch's period. */
     windowMs?: number;
+    mapped: DraftMappings | undefined;
     userId: string;
     signal: AbortSignal;
   }): Promise<MatchedTraces> {
@@ -110,8 +125,9 @@ export class EvaluationDraftTraceReadService {
     if (!(await bounded(this.deps.flag.isOn(projectId)))) {
       throw new OnlineEvaluationTestUnavailableError();
     }
+    const hasMappings = canReadMappings({ level, mapped });
     const read = await bounded(
-      this.readOf({ projectId, level, query, schedule, windowMs, userId }),
+      this.readOf({ projectId, level, query, schedule, windowMs, userId, hasMappings }),
     );
     const sql = query;
     const matched =
@@ -175,7 +191,18 @@ export class EvaluationDraftTraceReadService {
         variables: draftVariablesOf({ row: byTrace.get(traceId), plan: read.plan }),
       };
     });
-    return { window, traces, hasMore, tooLarge };
+    const built = await bounded(
+      withMappedInputs({
+        deps: this.deps,
+        projectId,
+        userId,
+        level,
+        mapped,
+        hasVariables: read.plan.variables.length > 0,
+        traces,
+      }),
+    );
+    return { window, traces: built, hasMore, tooLarge };
   }
 
   /** The traces a run reads: a backtest's are the newest, a test's any the query matched. */
@@ -289,6 +316,7 @@ export class EvaluationDraftTraceReadService {
     schedule,
     windowMs,
     userId,
+    hasMappings,
   }: {
     projectId: string;
     level: Draft["level"];
@@ -296,6 +324,7 @@ export class EvaluationDraftTraceReadService {
     schedule: Draft["schedule"];
     windowMs?: number | undefined;
     userId: string;
+    hasMappings: boolean;
   }): Promise<DraftRead> {
     const batchSchedule = level === "batch" ? draftBatchScheduleOf(schedule) : undefined;
     const described = await this.deps.monitors.describeQuery({
@@ -310,7 +339,11 @@ export class EvaluationDraftTraceReadService {
       sql: query,
     });
     const issues = statement.valid
-      ? draftTestIssues({ selections: statement.selections, plan: described.matchPlan })
+      ? draftTestIssues({
+          selections: statement.selections,
+          plan: described.matchPlan,
+          hasMappings,
+        })
       : statement.issues.map((issue) => ({ field: "query" as const, ...issue }));
     if (issues.length > 0) throw new MonitorQueryInvalidError(issues);
     const caller = await this.deps.analytics.resolveRunCaller({ userId, projectId });

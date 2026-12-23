@@ -153,6 +153,7 @@ function harness({
   const keyPasses: LangWatchQLPassInput[] = [];
   const pages: LangWatchQLTextHydrationInput[] = [];
   const runs: DraftRun[] = [];
+  const mappedReads: { traceId: string; mappings: unknown }[] = [];
   const storedReads: {
     traceIds: readonly string[];
     withoutInputs?: boolean;
@@ -210,6 +211,13 @@ function harness({
         return run(input);
       },
     },
+    execution: {
+      readInputs: async ({ traceId, mappings }) => {
+        mappedReads.push({ traceId, mappings });
+        const data = { type: "default" as const, data: { input: `mapped ${traceId}` } };
+        return { kind: "built", data, droppedCategories: [], systemInstructions: "" };
+      },
+    },
     costs: { recordEntry: async (entry) => ({ id: entry.id }) },
     topics: MemoryEvaluationTopicsChannel.create(),
     traces: protections,
@@ -242,7 +250,7 @@ function harness({
   });
   const backtest = (input: OnlineEvaluationTraceBacktestInput) =>
     service.backtest({ input, by: USER });
-  return { service, tests, backtest, keyPasses, pages, runs, storedReads };
+  return { service, tests, backtest, keyPasses, pages, runs, mappedReads, storedReads };
 }
 
 async function refusalOf(promise: Promise<unknown>): Promise<unknown> {
@@ -281,6 +289,19 @@ describe("Feature: Backtest an unsaved online evaluation on past traces", () => 
         ["trace-b", { input: "order?" }],
       ]);
       expect(result.window.from).toBe("2026-11-22T12:00:00Z");
+    });
+
+    /** @scenario "A moved evaluation is backtested on past traces with its own mappings" */
+    it("judges what the mappings read when the query selects no variable", async () => {
+      const description = { valid: true, matchPlan: { ...PLAN, variables: [] } } as const;
+      const { backtest, runs, mappedReads } = harness({ description });
+      const mappings = { mapping: { input: { source: "input" } }, expansions: [] };
+      const query = "SELECT TraceId FROM traces";
+
+      await backtest(inputOf({ draft: { ...DRAFT, query, mappings } }));
+
+      expect(mappedReads).toEqual([{ traceId: "trace-a", mappings }]);
+      expect(runs.map((run) => run.data.data)).toEqual([{ input: "mapped trace-a" }]);
     });
 
     /** @scenario "A backtest on past traces picks the newest matches, trying the last day first" */

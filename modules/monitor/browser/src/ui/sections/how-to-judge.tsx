@@ -48,8 +48,10 @@ import {
   type JudgeMessage,
   type JudgePromptMode,
 } from "../../model/online-evaluation-judge.ts";
+import type { OwnInputs } from "../../model/online-evaluation-own-inputs.ts";
 import { EnginePicker } from "../blocks/engine-picker.tsx";
 import { JudgeAnswers } from "../blocks/judge-answers.tsx";
+import { OwnInputsNote } from "../blocks/own-inputs-note.tsx";
 import { PiiJudgeBody } from "../blocks/pii-judge-body.tsx";
 import { QueryJudgeBody } from "../blocks/query-judge-body.tsx";
 import { ScoreRange } from "../blocks/score-range.tsx";
@@ -444,6 +446,7 @@ export function HowToJudgeSection({
   readOnlyReason,
   modelPrice,
   defaultModel,
+  ownInputs,
   isBatch = false,
 }: {
   projectId: string;
@@ -452,6 +455,8 @@ export function HowToJudgeSection({
   judge: JudgeDraft;
   onChange: (judge: JudgeDraft) => void;
   variables: readonly string[];
+  /** What the judge reads while the query of a saved evaluation selects no variable. */
+  ownInputs?: OwnInputs | undefined;
   /** Whether the evaluation runs at batch level, where Topic clustering is offered. */
   isBatch?: boolean;
   /** Shown once Save was pressed. */
@@ -467,6 +472,7 @@ export function HowToJudgeSection({
   return (
     <EditorSection number={2} title="How to judge" testId="how-to-judge">
       <VStack align="stretch" gap={3}>
+        {ownInputs && <OwnInputsNote reads={ownInputs.reads} />}
         {readOnlyReason ? (
           <Alert.Root status="info" size="sm" data-testid="judge-read-only">
             <Alert.Indicator />

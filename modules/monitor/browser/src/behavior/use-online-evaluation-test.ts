@@ -13,6 +13,7 @@ import { useRef, useState } from "react";
 
 import type { BatchSchedule } from "../model/online-evaluation-batch.ts";
 import type { JudgeWrite } from "../model/online-evaluation-judge.ts";
+import type { OwnInputs } from "../model/online-evaluation-own-inputs.ts";
 import { TEST_TRACE_LIMIT } from "../model/online-evaluation-test-gate.ts";
 import { monitorApi } from "./monitor-api.ts";
 
@@ -44,6 +45,8 @@ type Draft = Readonly<{
   write: JudgeWrite;
   level?: MonitorQueryLevel;
   schedule?: BatchSchedule | undefined;
+  /** The saved mappings the judge reads when the query selects no variable (ADR-274). */
+  mappings?: OwnInputs["mappings"] | undefined;
 }>;
 
 export type StartInput = Draft &
@@ -69,6 +72,7 @@ export function testDraftOf(input: StartInput): OnlineEvaluationTestInput["draft
     engine: write.engine,
     ...(isCode && savedCodeVersion !== undefined ? { evaluatorVersion: savedCodeVersion } : {}),
     ...(schedule ? { schedule } : {}),
+    ...(input.mappings === undefined ? {} : { mappings: input.mappings }),
   };
 }
 

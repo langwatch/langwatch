@@ -10,6 +10,9 @@ import { repurposesMonitor } from "./monitor-system-created.rules.ts";
 /** The marks a write sets, each absent when the write leaves it as stored. */
 type MonitorWriteMarks = { systemCreated?: false; evaluatorSince?: Instant };
 
+/** The marks a repository stores: those, and that a query match answers to the preconditions. */
+type StoredMarks = MonitorWriteMarks & { preconditionsAfterQuery?: true };
+
 /**
  * A system-created evaluation turned into another workload is billed from this write on, and one
  * moved to another evaluator says since when it runs it, so older verdicts are told apart.
@@ -37,9 +40,13 @@ export function monitorWriteMarksOf({
 export function markColumnsOf({
   systemCreated,
   evaluatorSince,
-}: MonitorWriteMarks): Partial<Pick<Monitor, "systemCreated" | "evaluatorSince">> {
+  preconditionsAfterQuery,
+}: StoredMarks): Partial<
+  Pick<Monitor, "systemCreated" | "evaluatorSince" | "preconditionsAfterQuery">
+> {
   return {
     ...(systemCreated === false ? { systemCreated } : {}),
     ...(evaluatorSince ? { evaluatorSince: toDate(evaluatorSince) } : {}),
+    ...(preconditionsAfterQuery ? { preconditionsAfterQuery } : {}),
   };
 }

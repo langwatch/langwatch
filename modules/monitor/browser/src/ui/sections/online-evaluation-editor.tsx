@@ -53,10 +53,16 @@ import {
   unreadVariablesOf,
 } from "../../model/online-evaluation-judge.ts";
 import { judgedOnOf } from "../../model/online-evaluation-judged-on.ts";
+import {
+  conditionsApplyOf,
+  hasKeptConditions,
+} from "../../model/online-evaluation-preconditions.ts";
 import { pricePerThousand } from "../../model/online-evaluation-price.ts";
 import type { TemplateStart } from "../../model/online-evaluation-templates.ts";
 import { testBlockedReason } from "../../model/online-evaluation-test-gate.ts";
 import { CostStrip } from "../blocks/cost-strip.tsx";
+import { OnlyWhenConditions } from "../blocks/only-when-conditions.tsx";
+import { KeptConditionsTestNote } from "../blocks/own-inputs-note.tsx";
 import { SaveVersionDialog } from "../blocks/save-version-dialog.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { HowToJudgeSection } from "./how-to-judge.tsx";
@@ -162,6 +168,7 @@ function useEditorTest({
     statement: what.statement,
     level,
     schedule,
+    ownInputs: form.ownInputs,
     parses,
   });
   const savedCode = savedCodeOf(edit);
@@ -181,6 +188,7 @@ function useEditorTest({
     write: form.write,
     level,
     schedule,
+    mappings: form.ownInputs?.mappings,
     savedCodeEvaluatorId,
     savedCodeVersion,
   };
@@ -217,7 +225,6 @@ function EditorHeader({
   isEdit,
   nameError,
   onHistory,
-  onCancel,
   onSave,
 }: {
   listHref: string;
@@ -225,7 +232,6 @@ function EditorHeader({
   isEdit: boolean;
   nameError: string | undefined;
   onHistory: () => void;
-  onCancel: () => void;
   onSave: () => void;
 }) {
   return (
@@ -279,9 +285,6 @@ function EditorHeader({
             <History size={14} /> History
           </Button>
         )}
-        <Button size="sm" variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
         <Button
           size="sm"
           colorPalette="orange"
@@ -464,7 +467,6 @@ export function OnlineEvaluationEditor({
         isEdit={!!origin}
         nameError={issues.name}
         onHistory={() => setIsHistoryOpen(true)}
-        onCancel={() => host.navigate(listHref)}
         onSave={onSave}
       />
 
@@ -505,6 +507,14 @@ export function OnlineEvaluationEditor({
                 endRuleIssues={form.issues.endRule}
                 unreadNames={unreadVariablesOf({ judge: form.judge, variables: form.variables })}
               />
+              {hasKeptConditions(form.conditions) && (
+                <OnlyWhenConditions
+                  conditions={form.conditions.conditions}
+                  onChange={form.setConditions}
+                  issue={issues.conditions}
+                  apply={conditionsApplyOf({ origin, isBatch: what.isBatch })}
+                />
+              )}
               <SectionRule />
               <HowToJudgeSection
                 projectId={projectId}
@@ -512,6 +522,7 @@ export function OnlineEvaluationEditor({
                 onChange={form.setJudge}
                 defaultModel={form.defaultModel}
                 variables={form.variables}
+                ownInputs={form.ownInputs}
                 issues={issues.judge}
                 readOnlyReason={edit?.judgeReadOnlyReason}
                 isBatch={what.isBatch}
@@ -568,6 +579,7 @@ export function OnlineEvaluationEditor({
                 monitorId: origin?.monitor.id,
               }}
             />
+            <KeptConditionsTestNote conditions={form.conditions} />
           </Box>
         </Grid>
         <CostStrip

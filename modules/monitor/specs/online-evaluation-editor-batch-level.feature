@@ -126,6 +126,13 @@ Feature: Batch level in the online evaluation editor
     And saving it again sends the same schedule
 
   @integration
+  Scenario: Kept conditions on a batch-level evaluation say they do not apply
+    Given a saved batch-level evaluation that kept the condition "Input contains refund" from its earlier setup
+    When the member opens its edit address
+    Then the "Only when" block still shows the condition
+    And its note says a batch judges everything the query matches, so the conditions do not apply at Batch level
+
+  @integration
   Scenario: The Batches section lists windows newest first
     Given a batch-level evaluation with a judged, a capped and a limited window
     When the member opens its Results tab

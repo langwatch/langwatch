@@ -7,6 +7,7 @@ import type {
   MonitorExecutionMode,
   MonitorExperimentUpsertInput,
   MonitorMappingState,
+  MonitorEndRule,
   MonitorMatchPlan,
   MonitorSummary,
   MonitorToggleInput,
@@ -16,6 +17,9 @@ import type {
   MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import type { Instant } from "@langwatch/time";
+
+/** What a write holds the row to: the upgrade's move sets a query and keeps the revision. */
+export type MonitorRead = Readonly<{ query: string | null; revision: Instant }>;
 
 /** The rows a monitor is stored in, as the feature reads and writes them. */
 export interface MonitorRepository {
@@ -57,19 +61,41 @@ export interface MonitorRepository {
     revision: Instant;
     until: Instant;
   }): Promise<boolean>;
+  /**
+   * The upgrade move's write on a monitor still at `revision` (its `updatedAt`), which it keeps:
+   * the check type, a query with its plan and end rule where none is stored, or the query-only
+   * mark where one is. False when it is gone, was changed since, or got a query meanwhile.
+   */
+  recordMove(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    /** The check type as the caller read it: a move keeps updatedAt, so it guards the write. */
+    readCheckType: string;
+    checkType: string;
+    query?: Readonly<{
+      statement: string;
+      matchPlan: MonitorMatchPlan;
+      endRule: MonitorEndRule | null;
+    }>;
+    /** Preconditions for a row that keeps its own query, so the old path judges nothing for it. */
+    queryOnlyPreconditions?: Monitor["preconditions"];
+  }): Promise<boolean>;
   create(
     input: MonitorCreateInput & {
       id: string;
       slug: string;
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
+      /** True when the write names the preconditions: a query match then answers to them. */
+      preconditionsAfterQuery?: true;
     },
   ): Promise<Monitor>;
   createReplica(input: Monitor): Promise<Monitor>;
   /** Never writes the slug: callers address the monitor by the one its creation set. */
   update(
     input: MonitorUpdateInput & {
-      mappings: MonitorMappingState;
+      mappings: MonitorMappingState | null;
       matchPlan?: MonitorMatchPlan | null;
       /** Null clears a capped mark, when the write changed the daily cap. */
       cappedUntil?: null;
@@ -77,6 +103,12 @@ export interface MonitorRepository {
       systemCreated?: false;
       /** When the write moved the monitor to another evaluator. */
       evaluatorSince?: Instant;
+      /** True when the write names the preconditions; absent keeps the stored mark. */
+      preconditionsAfterQuery?: true;
+      /** True when a write does not name the check type; the stored one stays, whatever it is. */
+      keepsCheckType?: true;
+      /** The row as the caller read it; one a write changed since refuses. */
+      read?: MonitorRead;
     },
   ): Promise<Monitor>;
   delete(input: { id: string; projectId: string }): Promise<void>;

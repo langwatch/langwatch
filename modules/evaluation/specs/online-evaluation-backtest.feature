@@ -126,6 +126,12 @@ Feature: Backtest an unsaved online evaluation on past traces or a dataset
     And the draft runs on each matched trace with the variables the page pass loaded
 
   @unit
+  Scenario: A moved evaluation is backtested on past traces with its own mappings
+    Given a draft whose query selects no variable and which names its own mappings
+    When the member backtests the draft on past traces
+    Then the draft runs on each matched trace with the input those mappings read
+
+  @unit
   Scenario: A backtest on past traces runs on at most the number of traces it asks for, up to 50
     Given the query matches 60 traces in the window
     When the member backtests the draft on past traces asking for 50

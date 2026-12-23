@@ -61,13 +61,14 @@ Feature: Topic clustering in the online evaluation editor and on its Results tab
     Then a Topics card lists each topic with a share bar and its share of the conversations
     And Other is the last row
     And the share of labels card is not shown, since the Topics card lists the same labels
+    And no daily Judged chart sits above the Topics card
 
   @integration
   Scenario: The Results tab of a topic clustering evaluation counts each conversation once
     Given a topic clustering evaluation whose overlapping windows judged 10 conversations 30 times
     When the member opens its Results tab
     Then the header names its kind as "Topic clustering"
-    And the headline reads "Most common topic" with the leading topic's share of the 10 conversations
+    And the headline reads "Topics" with how many topics it found, and the largest one's share of the 10 conversations under it
     And Judged reads 10, as the Topics card counts, not the 30 results
 
   @integration
