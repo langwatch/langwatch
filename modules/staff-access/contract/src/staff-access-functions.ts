@@ -127,6 +127,39 @@ const contentCategorySchema = z.enum(["input", "output", "system", "tools"]);
 const scopeTierSchema = z.enum(["ORGANIZATION", "DEPARTMENT", "TEAM", "PROJECT"]);
 const piiLevelSchema = z.enum(["disabled", "essential", "strict", "custom"]);
 const projectIdInput = z.string().min(1).max(200);
+const namedPatternSchema = z.enum([
+  "sign_off",
+  "mail_header",
+  "greeting",
+  "contact_person",
+  "initials",
+  "full_name",
+]);
+/** Its patterns are checked by data privacy, which names the one it refuses. */
+const readAroundSchema = z
+  .object({
+    mode: z.enum(["redact", "count"]),
+    patterns: z
+      .array(
+        z.union([
+          z.object({ named: namedPatternSchema }).strict(),
+          z
+            .object({
+              label: z.string().max(40).optional(),
+              pattern: z.string().min(1).max(1_000),
+              ignoreCase: z.boolean().optional(),
+              unit: z.enum(["characters", "lines"]),
+              before: z.number().int().min(0),
+              after: z.number().int().min(0),
+            })
+            .strict(),
+        ]),
+      )
+      .min(1)
+      .max(20),
+  })
+  .strict();
+const nanoUsd = z.number().int().nonnegative();
 
 const piiModelScopeRow = z
   .object({
@@ -135,6 +168,8 @@ const piiModelScopeRow = z
     /** JSON keys whose values alone reach the model; empty sends every text whole. */
     fields: z.array(z.string()),
     skipCategories: z.array(contentCategorySchema),
+    /** The patterns the model reads around; absent when it reads whole texts. */
+    readAround: readAroundSchema.optional(),
     /** The tier whose rule sets the level; null when the platform default applies. */
     setAt: scopeTierSchema.nullable(),
     /** Whether that rule is the tier's personal-projects-only rule. */
@@ -145,7 +180,7 @@ const piiModelScopeRow = z
 export const STAFF_ACCESS_PRIVACY_FUNCTIONS = {
   "privacy.pii_model_scope": entry({
     title:
-      "Each project's PII level, model fields and skipped categories, and which rule sets them",
+      "Each project's PII level, model fields, skipped categories and patterns, and their rule",
     scope: "org",
     answers:
       "Which texts of each project the PII redaction model reads under Strict, and whether the " +
@@ -154,7 +189,8 @@ export const STAFF_ACCESS_PRIVACY_FUNCTIONS = {
     output: staffAccessPageSchema(piiModelScopeRow),
   }),
   "privacy.set_pii_model_scope": entry({
-    title: "Set the PII model fields and skipped categories on one Strict rule (changes settings)",
+    title:
+      "Set the PII model fields, skipped categories and patterns on one rule (changes settings)",
     scope: "org",
     writes: true,
     answers:
@@ -162,7 +198,10 @@ export const STAFF_ACCESS_PRIVACY_FUNCTIONS = {
       "whose values alone reach it, and the content categories it never reads, on the project's " +
       "own rule, its team's or its organization's (pass personalOnly when the read named a " +
       "personal-only rule). The rule must already be at the Strict or " +
-      "Custom level; its other settings are kept. Empty lists send every text whole again.",
+      "Custom level; its other settings are kept. Empty lists send every text whole again. " +
+      "readAround makes the model read only the text around the patterns given (Strict only): " +
+      "count measures and changes nothing, redact applies it and leaves the rule-based analysis. " +
+      "Left out it stays as it is, null takes it away.",
     input: z
       .object({
         projectId: projectIdInput,
@@ -172,9 +211,38 @@ export const STAFF_ACCESS_PRIVACY_FUNCTIONS = {
         personalOnly: z.boolean().optional(),
         fields: z.array(z.string().trim().min(1).max(128)).max(100),
         skipCategories: z.array(contentCategorySchema).max(4),
+        readAround: readAroundSchema.nullable().optional(),
       })
       .strict(),
     output: piiModelScopeRow,
+  }),
+  "privacy.pii_read_around_estimates": entry({
+    title: "What reading around a project's patterns would have read and cost, per UTC day",
+    scope: "org",
+    answers:
+      "Whether a project's patterns are worth switching on: the characters around the matches of " +
+      "each of the last days (30 at most), our expected cost and the customer's price, in " +
+      "nano-USD. Counted while the rule is in count mode; a day without traces is left out.",
+    input: z.object({ projectId: projectIdInput, days: z.number().int().min(1).max(30) }).strict(),
+    output: z
+      .object({
+        days: z.array(
+          z
+            .object({
+              day: z.string(),
+              wholeCharacters: z.number(),
+              windows: z.number(),
+              characters: z.number(),
+              distinctCharacters: z.number(),
+              unsearchedCharacters: z.number(),
+              ourCostLowNanoUsd: nanoUsd,
+              ourCostHighNanoUsd: nanoUsd,
+              customerPriceNanoUsd: nanoUsd,
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
   }),
   "privacy.set_pii_model_kept_free": entry({
     title: "Keep the organization's PII model free whatever its admins change (changes settings)",

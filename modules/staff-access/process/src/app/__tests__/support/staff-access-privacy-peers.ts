@@ -11,6 +11,18 @@ import {
 } from "@langwatch/data-privacy-contract";
 import { ProjectNotFoundError } from "@langwatch/project-contract";
 
+/** One day counted; its windows are the days asked for, so a call shows what it was given. */
+const ONE_DAY = {
+  day: "2026-12-22",
+  wholeCharacters: 1_000_000,
+  characters: 50_000,
+  distinctCharacters: 40_000,
+  unsearchedCharacters: 0,
+  ourCostLowNanoUsd: 29_200_000,
+  ourCostHighNanoUsd: 44_000_000,
+  customerPriceNanoUsd: 25_000_000,
+};
+
 export type PrivacyPeerState = {
   /** Every scope write data privacy was asked for, with the audit rows written before it. */
   writes: (PiiModelScopeWrite & { auditRowsBefore: number })[];
@@ -29,7 +41,10 @@ export function privacyPeer({
 }: {
   state: PrivacyPeerState;
   audit: readonly unknown[];
-}): Pick<DataPrivacyApi, "getPiiModelScope" | "setPiiModelScope" | "setPiiModelKeptFree"> {
+}): Pick<
+  DataPrivacyApi,
+  "findPiiReadAroundEstimates" | "getPiiModelScope" | "setPiiModelScope" | "setPiiModelKeptFree"
+> {
   const scopeOf = ({
     organizationId,
     projectId,
@@ -50,6 +65,10 @@ export function privacyPeer({
     );
   };
   return {
+    findPiiReadAroundEstimates: async ({ days, ...project }) => {
+      scopeOf(project);
+      return [{ ...ONE_DAY, windows: days }];
+    },
     getPiiModelScope: async (input) => {
       state.reads.push({ ...input });
       return scopeOf(input);
@@ -71,6 +90,7 @@ export function privacyPeer({
         ...current,
         fields: [...input.fields],
         skipCategories: [...input.skipCategories],
+        ...(input.readAround && { readAround: input.readAround }),
       };
       state.scopes.set(input.projectId, written);
       return written;
