@@ -22,7 +22,7 @@
 5. **The daily cap is a ledger bucket.** The debit writer also debits `(ONLINE_EVALUATION, evaluation id, DAY)` for a row that names an evaluation, whether or not it has a cap, so a cap set at noon counts the morning. The limit stays `Monitor.dailyCapUsd`; no `GatewayBudget` row mirrors it and it is not on the Budgets page. The scope is a string in ClickHouse and not a Postgres enum value, which the previous release could not read.
 6. **Who may name an evaluation.** Only a row without a virtual key charges an evaluation's day, so a caller's own request metadata cannot. A backfill's rows also carry a backfill id: they charge the budgets and not the evaluation's day. A PII model call is charged when an online evaluation made it; redacting a stored trace still charges no budget (ADR-201).
 7. **Guardrails are charged, never stopped.**
-8. **What a person sees.** A stopped run is a reported skip with one reason, `daily_cap_reached` or `budget_exceeded`, that says which limit and when it resets. The evaluation reads "Stopped until" that time, at most the end of the UTC day. One `online_evaluation_capped` fact is recorded per evaluation, day, limit and revision. A daily cap is announced by nurturing as before; a budget is announced only by its own crossing notice. Each later trace asks again, so a raised limit or a new period starts the evaluation with no job. Skips count toward neither the error rate nor billing.
+8. **What a person sees.** A stopped run is a reported skip with one reason, `daily_cap_reached` or `budget_exceeded`, that says which limit and when it resets. The evaluation reads "Stopped until" that time, at most the end of the UTC day. One `online_evaluation_capped` fact is recorded per evaluation, day, limit and revision. A daily cap is announced by nurturing as before; a budget is announced only by its own crossing notice. Each later trace asks again, so a raised limit or a new period starts the evaluation with no job. Raising a budget changes no evaluation, so the "Stopped until" mark is ended by an `online_evaluation_resumed` fact, recorded once runs have been let through for ten seconds: as long as any reading is kept, so a reading from before the stop cannot end it. Skips count toward neither the error rate nor billing.
 9. **Failure.** When the ledger cannot be read, the last reading decides. When there is none, the run goes ahead and the failure is logged.
 10. **Behind the editor flag.** `release_online_evaluations_editor` gates the check, for caps and budgets alike. Spend is charged with the flag on or off. Staff can list the organisations already over a blocking budget with the ops function `orgs.over_blocking_budget`, which answers ids and a count.
 
@@ -32,9 +32,16 @@ Measured on native services with one worker process debiting and 3 simulated pod
 
 | Judge call | Traces per second | Cap | Past the cap |
 | --- | --- | --- | --- |
-OVERSHOOT_ROWS
+| Cheap: 0.00135 USD, 1.5 s | 1.5 | 1 USD | 0.003 to 0.004 USD |
+| Cheap | 10 | 1 USD | 0.034 to 0.041 USD |
+| Cheap | 10 | 5 USD | 0.030 to 0.037 USD |
+| Expensive: 0.05 USD, 4 s | 1.5 | 1 USD | 0.34 to 0.35 USD |
+| Expensive | 10 | 1 USD | 3.50 to 3.95 USD |
+| Expensive | 10 | 5 USD | 2.30 to 2.52 USD |
 
-Rate times call duration times price explains most of it: those calls were running when the cap was reached. The rest is the time until the ledger shows a finished call, usually 0.3 to 1.6 seconds, and the age of the reading. Reading the ledger before every call gave about the same figures as reading it every second, so a shorter age would add load on ClickHouse for no gain.
+The overshoot is an amount in USD, not a share of the cap: a larger cap is passed by about the same. Rate times call duration times price explains most of it, since those calls were running when the cap was reached. The rest is the time until the ledger shows a finished call, usually 0.3 to 1.6 seconds, and the age of the reading.
+
+The dearest row is the exception. Ten expensive calls a second spend 0.50 USD a second, so a 1 USD cap goes from nothing to spent inside one ten-second reading, and the one-second readings never start. With a 5 USD cap they do. In an earlier run, reading every second from the start left that row 2.20 to 2.75 USD past the cap, and reading before every call 2.10 to 2.45 USD, so a shorter age helps only this case and adds load on ClickHouse for every evaluation.
 
 **This is looser than ADR-241's hold for expensive judges.** That hold kept the day's mean cost aside for each running call, so an expensive judge at a high rate stayed near its cap once a mean was known. We took the looser check because most judges cost near the cheap case, where the difference is cents; because it is the check virtual keys already get, on the same total; and because a tighter one needs a reservation store shared by every process. Counting running calls inside one process would not do: production runs ten or more worker processes, and each would see a tenth of them.
 

@@ -78,6 +78,13 @@ export interface MonitorRepository {
     /** Preconditions for a row that keeps its own query, so the old path judges nothing for it. */
     queryOnlyPreconditions?: Monitor["preconditions"];
   }): Promise<boolean>;
+  /** Ends that mark, keeping `updatedAt`; false when the monitor changed or carries another. */
+  clearCapped(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    until: Instant;
+  }): Promise<boolean>;
   create(
     input: MonitorCreateInput & {
       id: string;
@@ -89,9 +96,9 @@ export interface MonitorRepository {
     },
   ): Promise<Monitor>;
   createReplica(input: Monitor): Promise<Monitor>;
+  /** Never writes the slug: callers address the monitor by the one its creation set. */
   update(
     input: MonitorUpdateInput & {
-      slug: string;
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
       /** Null clears a capped mark, when the write changed the daily cap. */
@@ -111,6 +118,7 @@ export interface MonitorRepository {
     experimentId: string;
     ids: readonly string[];
   }): Promise<void>;
+  /** The slug is written on create only; a republish keeps the stored one. */
   upsertForExperiment(
     input: MonitorExperimentUpsertInput & {
       id: string;

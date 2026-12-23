@@ -6,7 +6,7 @@
 import type { EvaluationExecutionResult } from "@langwatch/evaluation-contract";
 import { createTestLogger } from "@langwatch/test-harness";
 import { nowEpochMs } from "@langwatch/time";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
 import { spendDayOf } from "../rules/online-evaluation-budget.rules.ts";
@@ -120,6 +120,21 @@ describe("an online evaluation with a daily cap of 1.00 USD", () => {
       expect(run.stops[0]).not.toHaveProperty("budget");
     });
 
+    /** @scenario "The cap probe that finds the day spent records the evaluation as capped" */
+    it("records the stop when a batch window asks before its first page", async () => {
+      const run = harness({ answer: dailyCapSpent() });
+
+      const answer = await run.budgets.check({
+        data: { tenantId: PROJECT, isGuardrail: false },
+        monitor: cappedMonitor(),
+      });
+
+      expect(answer).toMatchObject({ kind: "stopped" });
+      expect(run.stops).toEqual([
+        expect.objectContaining({ monitorId: MONITOR, day: spendDayOf(nowEpochMs()).day }),
+      ]);
+    });
+
     /** @scenario "A stop that could not be recorded is recorded by the next stopped run" */
     it("records the stop on the next skipped run when the first record failed", async () => {
       const run = harness({ answer: dailyCapSpent(), failedRecords: 1 });
@@ -208,6 +223,53 @@ describe("an online evaluation under a blocking budget that is spent", () => {
     const events = await run.evaluate();
 
     expect(events).toContainEqual(judged);
+  });
+
+  describe("when it is marked stopped and the budget was raised", () => {
+    const cappedUntil = new Date(spendDayOf(nowEpochMs()).endsAt);
+
+    afterEach(() => vi.useRealTimers());
+
+    const markedHarness = () => {
+      const run = harness();
+      run.deps.monitors.getById.mockResolvedValue({ ...cappedMonitor(), cappedUntil });
+      vi.useFakeTimers({ toFake: ["Date"], now: cappedUntil.getTime() - 60_000 });
+      return run;
+    };
+
+    /** @scenario "An evaluation let through again stops reading as stopped" */
+    it("records once that it runs again after ten seconds of room", async () => {
+      const run = markedHarness();
+
+      await run.evaluate();
+      expect(run.resumed).toEqual([]);
+      vi.setSystemTime(cappedUntil.getTime() - 49_000);
+      await run.evaluate();
+      await run.evaluate();
+
+      expect(run.resumed).toEqual([
+        expect.objectContaining({
+          projectId: PROJECT,
+          monitorId: MONITOR,
+          monitorRevision: 0,
+          cappedUntil: cappedUntil.getTime(),
+        }),
+      ]);
+    });
+
+    /** @scenario "A reading from before the stop does not end it" */
+    it("records nothing when a stop follows the run let through", async () => {
+      const run = markedHarness();
+      await run.evaluate();
+      run.gateway.answer = budgetSpent();
+      await run.evaluate();
+      run.gateway.answer = { decision: "allow" };
+      vi.setSystemTime(cappedUntil.getTime() - 49_000);
+
+      await run.evaluate();
+
+      expect(run.resumed).toEqual([]);
+    });
   });
 
   /** @scenario "A guardrail is charged but never stopped" */

@@ -69,7 +69,7 @@ describe("WorkflowEvaluationService.run", () => {
         onlineEvaluation,
       });
 
-      expect(run).toHaveBeenCalledWith(expect.objectContaining({ onlineEvaluation }), {});
+      expect(run).toHaveBeenCalledWith(expect.anything(), { onlineEvaluation });
     });
   });
 

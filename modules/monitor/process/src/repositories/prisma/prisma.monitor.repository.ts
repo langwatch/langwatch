@@ -485,9 +485,23 @@ export class PrismaMonitorRepository
     return count === 1;
   }
 
+  async clearCapped(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    until: Instant;
+  }): Promise<boolean> {
+    const { id, projectId } = input;
+    const revision = toDate(input.revision);
+    const { count } = await this.prisma.monitor.updateMany({
+      where: { id, projectId, updatedAt: revision, cappedUntil: toDate(input.until) },
+      data: { cappedUntil: null, updatedAt: revision },
+    });
+    return count === 1;
+  }
+
   async update(
     input: MonitorUpdateInput & {
-      slug: string;
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
       cappedUntil?: null;
@@ -520,7 +534,6 @@ export class PrismaMonitorRepository
           ...(input.actorId !== undefined ? { updatedById: input.actorId } : {}),
           ...writtenMarks(input),
           ...queryColumns(input),
-          slug: input.slug,
         },
       }),
     );
@@ -562,7 +575,6 @@ export class PrismaMonitorRepository
     const configuration = {
       name: input.name,
       checkType: input.checkType,
-      slug: input.slug,
       preconditions: input.preconditions as Prisma.InputJsonValue,
       parameters: input.parameters as Prisma.InputJsonValue,
       mappings: input.mappings as Prisma.InputJsonValue,
@@ -577,6 +589,7 @@ export class PrismaMonitorRepository
       update: configuration,
       create: {
         ...configuration,
+        slug: input.slug,
         id: input.id,
         projectId: input.projectId,
         experimentId: input.experimentId,

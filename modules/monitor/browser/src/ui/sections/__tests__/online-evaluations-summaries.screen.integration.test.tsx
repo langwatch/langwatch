@@ -323,6 +323,25 @@ describe("given the online evaluations editor is on", () => {
       expect(within(row).queryByText("Waiting for traces")).toBeNull();
     });
 
+    /** @scenario An evaluation whose runs were all skipped says why instead of waiting for traces */
+    it("says every conversation was skipped as nothing to judge", () => {
+      state.summaries = [
+        summary({
+          metric: null,
+          totals: totals({ skipped: 12 }),
+          topSkipReason: "Instant Evals skipped this evaluation: nothing_to_judge",
+        }),
+      ];
+      state.monitors = [monitor({ level: "thread" })];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      const row = rowOf("mon_judge");
+      expect(
+        within(row).getByText("All 12 conversations skipped: nothing to judge"),
+      ).toBeInTheDocument();
+      expect(within(row).queryByText("Waiting for traces")).toBeNull();
+    });
+
     /** @scenario A stopped evaluation reads as stopped until tomorrow */
     it("reads a cap ending at the next midnight as capped until tomorrow", () => {
       const tomorrow = new Date();

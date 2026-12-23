@@ -8,6 +8,7 @@ import {
   type GatewayBudgetResource,
   type GatewayResolvedBudget,
   ONLINE_EVALUATION_SCOPE,
+  type OnlineEvaluationBudgetCheck,
   type OnlineEvaluationBudgetStop,
   onlineEvaluationBudgetId,
 } from "@langwatch/gateway-contract";
@@ -115,25 +116,28 @@ export function readingMaxAgeMsOf(standings: readonly BudgetStanding[]): number 
   return isNear ? NEAR_LIMIT_READING_MAX_AGE_MS : READING_MAX_AGE_MS;
 }
 
-/** The spent budget that stops the evaluation longest; none while every one has room. */
-export function onlineEvaluationStopOf({
+/** Stopped by the spent budget that lasts longest; allowed while every one has room. */
+export function onlineEvaluationDecisionOf({
   standings,
   now,
 }: {
   standings: readonly BudgetStanding[];
   now: number;
-}): OnlineEvaluationBudgetStop | undefined {
+}): Exclude<OnlineEvaluationBudgetCheck, { decision: "unreadable" }> {
   const until = ({ endsAt }: BudgetStanding) => endsAt ?? Number.MAX_SAFE_INTEGER;
   const [spent] = standings
     // A period that ended since the reading counts as nothing spent.
     .filter((standing) => until(standing) > now)
     .filter((standing) => standing.spentNanoUsd >= limitNanoUsdOf(standing))
     .toSorted((left, right) => until(right) - until(left));
-  if (!spent) return undefined;
+  if (!spent) return { decision: "allow" };
   return {
-    budget: spent.budget,
-    limitUsd: spent.limitUsd,
-    spentUsd: spent.spentNanoUsd / NANO_PER_USD,
-    resumesAt: spent.endsAt,
+    decision: "stop",
+    stop: {
+      budget: spent.budget,
+      limitUsd: spent.limitUsd,
+      spentUsd: spent.spentNanoUsd / NANO_PER_USD,
+      resumesAt: spent.endsAt,
+    },
   };
 }

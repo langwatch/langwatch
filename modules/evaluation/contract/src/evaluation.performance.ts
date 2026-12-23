@@ -144,7 +144,7 @@ const onlineEvaluationSummarySchema = z.object({
    * run recorded judge tokens.
    */
   promptCacheShare: z.number().min(0).max(1).nullable(),
-  /** When it runs again after its daily cap or a budget stopped it; null while it is not stopped (ADR-275). */
+  /** When it runs again after a daily cap or budget stop; null while not stopped (ADR-275). */
   cappedUntil: z.number().int().nullable(),
   /** Its newest run in the window, epoch ms; null without one. Older servers leave it out. */
   lastRunAt: z.number().int().nullable().optional(),
@@ -153,6 +153,8 @@ const onlineEvaluationSummarySchema = z.object({
    * when it does not judge arriving traces, or by a previous release.
    */
   lateTraces: z.number().int().nonnegative().optional(),
+  /** The stored text of its most common skip when it skipped everything it ran; else null. */
+  topSkipReason: z.string().nullable().optional(),
 });
 
 const resultWindowSchema = z.object({

@@ -25,6 +25,7 @@ import type {
 } from "../repositories/evaluation-topic.repository.ts";
 import {
   type AssignableTopic,
+  assignmentsOf,
   type ClusterItem,
   evenSpreadOf,
   FIRST_WINDOW_P95_CEILING,
@@ -486,28 +487,4 @@ function rowsOf(
     p95Distance: topic.p95,
     embeddingsModel,
   }));
-}
-
-/** Ward members get their topic; every other item the nearest topic within 1.1 times its p95. */
-function assignmentsOf(input: {
-  items: readonly ClusterItem[];
-  found: readonly HierarchyTopic[];
-  names: readonly string[];
-}): (string | null)[] {
-  const byItem = new Map<number, string>();
-  input.found.forEach((topic, index) => {
-    for (const item of topic.items) byItem.set(item.index, input.names[index]!);
-  });
-  const spread = new Set(
-    evenSpreadOf({ count: input.items.length, limit: TOPIC_WARD_MAX_ITEMS }).map(
-      (position) => input.items[position]!.index,
-    ),
-  );
-  return input.items.map((item) => {
-    const member = byItem.get(item.index);
-    if (member !== undefined) return member;
-    if (spread.has(item.index)) return null;
-    const nearest = nearestTopicOf({ vector: item.vector, topics: input.found });
-    return nearest.kind === "nearest" ? input.names[nearest.index]! : null;
-  });
 }

@@ -5,6 +5,7 @@ import {
   EVALUATION_LIFECYCLE_EVENT_VERSION,
   EVALUATION_MONITOR_ERROR_RATE_EXCEEDED_EVENT_TYPE,
   EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE,
+  EVALUATION_ONLINE_EVALUATION_RESUMED_EVENT_TYPE,
   EVALUATION_RAN_EVENT_TYPE,
   EVALUATION_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE,
   EVALUATION_TRACE_ROWS_ERASED_EVENT_TYPE,
@@ -18,6 +19,7 @@ import {
   RECORD_MONITOR_ERROR_RATE_EXCEEDED_COMMAND_TYPE,
   RECORD_BATCH_WINDOW_SETTLED_COMMAND_TYPE,
   RECORD_ONLINE_EVALUATION_CAPPED_COMMAND_TYPE,
+  RECORD_ONLINE_EVALUATION_RESUMED_COMMAND_TYPE,
   RECORD_TRACE_ROWS_ERASE_FAILED_COMMAND_TYPE,
   type EvaluationBatchWindowSettledEvent,
   type RecordBatchWindowSettledCommandData,
@@ -32,15 +34,18 @@ import {
   type EvaluationLifecycleCompletedEvent,
   type EvaluationMonitorErrorRateExceededEvent,
   type EvaluationOnlineEvaluationCappedEvent,
+  type EvaluationOnlineEvaluationResumedEvent,
   type EvaluationRanEvent,
   type RecordEvaluationLifecycleCompletedCommandData,
   type RecordEvaluationRanCommandData,
   type RecordMonitorErrorRateExceededCommandData,
   type RecordOnlineEvaluationCappedCommandData,
+  type RecordOnlineEvaluationResumedCommandData,
   recordEvaluationLifecycleCompletedCommandDataSchema,
   recordEvaluationRanCommandDataSchema,
   recordMonitorErrorRateExceededCommandDataSchema,
   recordOnlineEvaluationCappedCommandDataSchema,
+  recordOnlineEvaluationResumedCommandDataSchema,
 } from "./evaluation-lifecycle.events.ts";
 
 /**
@@ -194,6 +199,45 @@ export class RecordOnlineEvaluationCappedCommand implements CommandHandler<
 
   static getAggregateId(payload: RecordOnlineEvaluationCappedCommandData): string {
     return `monitor:${payload.monitorId}:${payload.day}`;
+  }
+}
+
+/**
+ * Records that a stopped online evaluation was let through again (ADR-275). Keyed by the monitor
+ * and the mark it carried; several processes may each record it, and clearing twice is harmless.
+ */
+export class RecordOnlineEvaluationResumedCommand implements CommandHandler<
+  Command<RecordOnlineEvaluationResumedCommandData>,
+  EvaluationOnlineEvaluationResumedEvent
+> {
+  static readonly schema = defineCommandSchema(
+    RECORD_ONLINE_EVALUATION_RESUMED_COMMAND_TYPE,
+    recordOnlineEvaluationResumedCommandDataSchema,
+    "Record that a stopped online evaluation runs again",
+  );
+
+  handle(
+    command: Command<RecordOnlineEvaluationResumedCommandData>,
+  ): EvaluationOnlineEvaluationResumedEvent[] {
+    const data = command.data;
+    const aggregateId = RecordOnlineEvaluationResumedCommand.getAggregateId(data);
+    return [
+      EventUtils.createEvent<EvaluationOnlineEvaluationResumedEvent>({
+        aggregateType: EVALUATION_LIFECYCLE_AGGREGATE_TYPE,
+        aggregateId,
+        tenantId: createTenantId(command.tenantId),
+        type: EVALUATION_ONLINE_EVALUATION_RESUMED_EVENT_TYPE,
+        version: EVALUATION_LIFECYCLE_EVENT_VERSION,
+        data,
+        metadata: {},
+        occurredAt: data.occurredAt,
+        idempotencyKey: `${data.tenantId}:${aggregateId}:${data.occurredAt}:resumed`,
+      }),
+    ];
+  }
+
+  static getAggregateId(payload: RecordOnlineEvaluationResumedCommandData): string {
+    return `monitor:${payload.monitorId}:${payload.cappedUntil}`;
   }
 }
 

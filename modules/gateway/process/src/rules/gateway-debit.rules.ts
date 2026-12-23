@@ -25,7 +25,7 @@ export type SpendOutcome =
  */
 export function isDebitedOutcome({ data }: SpendOutcome): boolean {
   const redacts = data.request_type === PII_REDACTION_REQUEST_TYPE;
-  if (redacts && namedOnlineEvaluation(data) === undefined) return false;
+  if (redacts && !namedOnlineEvaluation(data).id) return false;
   return data.cost_nano_usd !== 0 || Object.values(data.usage).some((quantity) => quantity !== 0);
 }
 
@@ -49,15 +49,21 @@ const onlineEvaluationMetadataSchema = z.object({
   online_evaluation_backfill_id: z.string().optional(),
 });
 
-/** The online evaluation a platform call was made for. A key's own metadata never counts. */
+/** The online evaluation a platform call was made for, "" for none; a key's own is ignored. */
 function namedOnlineEvaluation(
   data: Pick<ConfirmSpendCommandData, "metadata" | "virtual_key_id">,
-): z.infer<typeof onlineEvaluationMetadataSchema> | undefined {
-  if (data.virtual_key_id || !data.metadata) return undefined;
-  return onlineEvaluationMetadataSchema.safeParse(JSON.parse(data.metadata) as unknown).data;
+): { id: string; isBackfill: boolean } {
+  const metadata = data.virtual_key_id ? "" : data.metadata;
+  const named = metadata
+    ? onlineEvaluationMetadataSchema.safeParse(JSON.parse(metadata) as unknown).data
+    : undefined;
+  return {
+    id: named?.online_evaluation_id ?? "",
+    isBackfill: Boolean(named?.online_evaluation_backfill_id),
+  };
 }
 
-/** The online evaluation whose day a call is charged to; a backfill's call is charged to none. */
+/** The online evaluation whose day a call is charged to; none for a backfill call. */
 function onlineEvaluationIdOf({
   data,
   attribution,
@@ -69,7 +75,7 @@ function onlineEvaluationIdOf({
     metadata: data.metadata,
     virtual_key_id: attribution.virtual_key_id,
   });
-  return named && !named.online_evaluation_backfill_id ? named.online_evaluation_id : "";
+  return named.isBackfill ? "" : named.id;
 }
 
 /** The debit one outcome writes, charged to `attribution`. */

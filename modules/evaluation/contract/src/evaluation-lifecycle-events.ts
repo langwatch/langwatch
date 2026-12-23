@@ -107,6 +107,29 @@ export type EvaluationOnlineEvaluationCappedEventData = z.infer<
   typeof evaluationOnlineEvaluationCappedEventDataSchema
 >;
 
+export const EVALUATION_ONLINE_EVALUATION_RESUMED_EVENT_TYPE =
+  "lw.evaluation.online_evaluation_resumed" as const;
+
+/** A stopped online evaluation runs again before its mark ends, as when a budget is raised. */
+const evaluationOnlineEvaluationResumedEventDataSchemaDefinition = z.object({
+  tenantId: z.string().min(1),
+  occurredAt: z.number().int().nonnegative(),
+  projectId: z.string().min(1),
+  monitorId: z.string().min(1),
+  /** The monitor's updatedAt, in epoch milliseconds, when it was let through. */
+  monitorRevision: z.number().int().nonnegative(),
+  /** The mark the monitor carried then; a later stop's mark is left alone. */
+  cappedUntil: z.number().int().nonnegative(),
+});
+export interface EvaluationOnlineEvaluationResumedEventDataSchema extends Named<
+  typeof evaluationOnlineEvaluationResumedEventDataSchemaDefinition
+> {}
+export const evaluationOnlineEvaluationResumedEventDataSchema: EvaluationOnlineEvaluationResumedEventDataSchema =
+  evaluationOnlineEvaluationResumedEventDataSchemaDefinition;
+export type EvaluationOnlineEvaluationResumedEventData = z.infer<
+  typeof evaluationOnlineEvaluationResumedEventDataSchema
+>;
+
 export const EVALUATION_BATCH_WINDOW_SETTLED_EVENT_TYPE =
   "lw.evaluation.batch_window_settled" as const;
 

@@ -92,6 +92,24 @@ describe("monitor's daily cap mark", () => {
     });
   });
 
+  describe("when evaluation reports the monitor runs again", () => {
+    /** @scenario "A resumed fact clears the capped mark" */
+    it("clears the mark and leaves the revision as it was", async () => {
+      const { service, read } = harness([{ ...stored, cappedUntil: MIDNIGHT }]);
+
+      await service.clearCapped({
+        tenantId: "project_1",
+        occurredAt: Date.parse("2026-12-13T16:00:00.000Z"),
+        projectId: "project_1",
+        monitorId: "monitor_1",
+        monitorRevision: UPDATED.getTime(),
+        cappedUntil: MIDNIGHT.getTime(),
+      });
+
+      expect(await read()).toMatchObject({ cappedUntil: null, updatedAt: UPDATED });
+    });
+  });
+
   describe("when the fact no longer fits the monitor", () => {
     /** @scenario "A capped fact about a deleted monitor is ignored" */
     it("writes nothing for a monitor that is gone", async () => {

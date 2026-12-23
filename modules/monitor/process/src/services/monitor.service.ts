@@ -300,7 +300,6 @@ export class MonitorService {
       ...(systemCreated === undefined ? {} : { systemCreated }),
       ...(preconditionsAfterQuery === undefined ? {} : { preconditionsAfterQuery }),
       ...(readQuery === undefined ? {} : { readQuery }),
-      slug: slugifyMonitorName(parsed.name),
       mappings: monitorMappingsInputSchema.parse(parsed.mappings),
     });
   }

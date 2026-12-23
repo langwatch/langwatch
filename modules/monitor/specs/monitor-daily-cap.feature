@@ -48,6 +48,18 @@ Feature: A monitor that reached its daily cap reads as capped until the next UTC
     When evaluation's fact about the old cap is delivered
     Then the monitor does not read as capped
 
+  @unit
+  Scenario: A resumed fact clears the capped mark
+    Given a monitor marked capped until the next UTC midnight
+    When evaluation reports that it runs again
+    Then the monitor no longer reads as capped
+
+  @integration
+  Scenario: A resumed fact about another mark or revision clears nothing
+    Given a monitor marked capped until 2026-12-15T00:00:00Z
+    When a resumed fact names an older mark or an older revision
+    Then the monitor still reads as capped until 2026-12-15T00:00:00Z
+
   @integration
   Scenario: A mark never moves an earlier capped-until over a later one
     Given a monitor marked capped until 2026-12-15T00:00:00Z

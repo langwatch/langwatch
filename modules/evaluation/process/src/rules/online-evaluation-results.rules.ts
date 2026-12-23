@@ -49,6 +49,15 @@ export function failureReasonTextOf(text: string): string {
     ? `${chars.slice(0, FAILURE_REASON_MAX_CHARS).join("")}…`
     : chars.join("");
 }
+
+/**
+ * Raw texts read per status: redaction and truncation merge texts after the read, so the query
+ * keeps more than are shown or a merged reason could lose to one counted whole.
+ */
+export function rawFailureReasonsLimitOf({ shown }: { shown: number }): number {
+  return Math.max(shown * 20, 100);
+}
+
 /**
  * Stored texts counted as the Results tab shows them: texts that read the same once redacted
  * and cut become one reason with their counts summed, the most frequent `limit` of each kind first.

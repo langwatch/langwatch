@@ -2,6 +2,7 @@ import type {
   EvaluationBatchWindowSettledEventData,
   EvaluationMonitorErrorRateExceededEventData,
   EvaluationOnlineEvaluationCappedEventData,
+  EvaluationOnlineEvaluationResumedEventData,
   EvaluationRunData,
 } from "@langwatch/evaluation-contract";
 import type { EventingCommands, RetentionPolicyResolver } from "@langwatch/eventing";
@@ -111,6 +112,16 @@ export class EvaluationLifecycleService {
     input: Omit<EvaluationOnlineEvaluationCappedEventData, "tenantId">,
   ): Promise<void> {
     await this.#senders().recordOnlineEvaluationCapped.send({
+      ...input,
+      tenantId: input.projectId,
+    });
+  }
+
+  /** Throws to be retried: the next run let through sends it again. */
+  async onlineEvaluationResumed(
+    input: Omit<EvaluationOnlineEvaluationResumedEventData, "tenantId">,
+  ): Promise<void> {
+    await this.#senders().recordOnlineEvaluationResumed.send({
       ...input,
       tenantId: input.projectId,
     });

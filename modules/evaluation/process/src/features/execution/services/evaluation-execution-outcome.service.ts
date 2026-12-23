@@ -174,7 +174,7 @@ export class EvaluationExecutionOutcomeService {
     if (callFree.kind === "answered") {
       return this.report({ data, prepared, result: callFree.result, costId: null });
     }
-    const model = judgeModelOf(prepared.settings);
+    const { model } = judgeModelOf(prepared.settings);
     const isAfforded = (await this.deps.backfills?.affords({ data, model })) ?? true;
     if (!isAfforded) {
       return this.dropBackfilled({ data, prepared });

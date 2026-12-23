@@ -15,7 +15,13 @@ import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.servi
 /** How many recorded stops one process remembers; a forgotten one is sent again and absorbed. */
 const STOPS_REMEMBERED = 5_000;
 
-type BudgetedMonitor = Pick<MonitorWithEvaluator, "id" | "dailyCapUsd" | "updatedAt">;
+/** As long as a budget reading is kept, so one from before the stop never ends its mark. */
+const RESUMED_AFTER_MS = 10_000;
+
+type BudgetedMonitor = Pick<
+  MonitorWithEvaluator,
+  "id" | "dailyCapUsd" | "updatedAt" | "cappedUntil"
+>;
 
 export type OnlineEvaluationBudgetAnswer =
   | Readonly<{ kind: "may_run" }>
@@ -25,18 +31,20 @@ const MAY_RUN: OnlineEvaluationBudgetAnswer = { kind: "may_run" };
 
 type OnlineEvaluationBudgetDeps = Readonly<{
   budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
-  lifecycle: Pick<EvaluationLifecycleService, "onlineEvaluationCapped">;
+  lifecycle: Pick<EvaluationLifecycleService, "onlineEvaluationCapped" | "onlineEvaluationResumed">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOn">;
   logger?: Logger;
 }>;
 
 /**
  * Behind release_online_evaluations_editor, asks the gateway's budgets before a judge call and
- * records the first stop. A gateway that cannot answer lets the run through. ADR-275.
+ * records a stop and its end. A gateway that cannot answer lets the run through. ADR-275.
  * Spec: modules/evaluation/specs/online-evaluation-budgets.feature
  */
 export class OnlineEvaluationBudgetService {
   readonly #recorded = new Set<string>();
+  /** Since when each evaluation still marked stopped has been let through, by monitor. */
+  readonly #letThroughSince = new Map<string, number>();
 
   static create(deps: OnlineEvaluationBudgetDeps): OnlineEvaluationBudgetService {
     return new OnlineEvaluationBudgetService(
@@ -64,7 +72,9 @@ export class OnlineEvaluationBudgetService {
     if (data.isGuardrail) return MAY_RUN;
     if (!(await this.deps.editorFlag.isOn(data.tenantId))) return MAY_RUN;
     const answer = await this.ask({ projectId: data.tenantId, monitor, model });
+    if (answer.decision === "allow") await this.endStop({ projectId: data.tenantId, monitor });
     if (answer.decision !== "stop") return MAY_RUN;
+    this.#letThroughSince.delete(monitor.id);
     await this.recordStop({ projectId: data.tenantId, monitor, stop: answer.stop });
     return { kind: "stopped", stop: answer.stop };
   }
@@ -137,6 +147,41 @@ export class OnlineEvaluationBudgetService {
       this.logger.warn(
         { projectId, monitorId: monitor.id, error },
         "The online evaluation's stop was not recorded; the next stopped run records it",
+      );
+    }
+  }
+
+  /** Raising a budget changes no monitor, so the mark it left is ended here. Never throws. */
+  private async endStop({
+    projectId,
+    monitor,
+  }: {
+    projectId: string;
+    monitor: BudgetedMonitor;
+  }): Promise<void> {
+    const now = nowEpochMs();
+    const cappedUntil = monitor.cappedUntil?.getTime() ?? 0;
+    if (cappedUntil <= now) {
+      this.#letThroughSince.delete(monitor.id);
+      return;
+    }
+    const since = this.#letThroughSince.get(monitor.id);
+    if (since === undefined) this.#letThroughSince.set(monitor.id, now);
+    if (since === undefined || now - since < RESUMED_AFTER_MS) return;
+    this.#letThroughSince.delete(monitor.id);
+    const monitorRevision = monitor.updatedAt.getTime();
+    try {
+      await this.deps.lifecycle.onlineEvaluationResumed({
+        occurredAt: now,
+        projectId,
+        monitorId: monitor.id,
+        monitorRevision,
+        cappedUntil,
+      });
+    } catch (error) {
+      this.logger.warn(
+        { projectId, monitorId: monitor.id, error },
+        "The end of the online evaluation's stop was not recorded; a later run records it",
       );
     }
   }

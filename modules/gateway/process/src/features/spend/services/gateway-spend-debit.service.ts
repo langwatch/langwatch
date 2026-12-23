@@ -137,7 +137,7 @@ export class GatewaySpendDebitService {
     }));
   }
 
-  /** The evaluation's own UTC day, charged with or without a cap so a new cap counts it (ADR-275). */
+  /** The evaluation's own UTC day, charged with or without a cap so a new cap counts it. */
   private onlineEvaluationRow(
     payload: WriteGatewayDebitsPayload,
     providerKey: string | null,

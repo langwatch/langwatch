@@ -94,6 +94,18 @@ Feature: Online evaluations spend within the gateway's budgets
     Then the next trace is judged
 
   @unit
+  Scenario: An evaluation let through again stops reading as stopped
+    Given an evaluation marked stopped until 00:00 UTC by a budget that was then raised
+    When its traces have been let through for 10 seconds
+    Then one online_evaluation_resumed fact is recorded for the mark it carried
+
+  @unit
+  Scenario: A reading from before the stop does not end it
+    Given an evaluation marked stopped until 00:00 UTC
+    When one trace is let through and the next one is stopped
+    Then no online_evaluation_resumed fact is recorded
+
+  @unit
   Scenario: A guardrail is charged but never stopped
     Given the organization's blocking budget is spent
     When a guardrail is evaluated

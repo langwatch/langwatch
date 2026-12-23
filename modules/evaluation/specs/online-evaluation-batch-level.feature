@@ -159,7 +159,6 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     Given the evaluation's last judged item spent its daily cap
     When the next window asks the cap before its first page
     Then the evaluation is recorded as capped for the day, as a capped judge call records it
-    And a probe refused only by calls still in flight records nothing
 
   @unit
   Scenario: The daily cap does not stop a window of a query-engine evaluation
