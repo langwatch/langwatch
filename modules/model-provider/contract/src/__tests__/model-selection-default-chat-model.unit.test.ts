@@ -4,9 +4,9 @@
 import { describe, expect, it } from "vitest";
 
 import { expandLatestAlias } from "../catalog/latest-aliases.ts";
-import { defaultChatModelOf } from "../default-chat-model.ts";
 import { allModelOptions } from "../model-options.ts";
 import type { ModelProviderEditorValue } from "../model-provider-registry.ts";
+import { defaultChatModelOf } from "../model-selection.ts";
 
 const row = (
   provider: string,
@@ -58,6 +58,19 @@ describe("given a project that starts an LLM judge", () => {
       const model = modelOf({ resolved: "openai/gpt-6-luna", providers: [AZURE] });
 
       expect(model).toBe("azure/judge-deployment");
+    });
+
+    /** @scenario "A new LLM judge starts on a model one of the project's providers offers" */
+    it("never starts on a disabled provider's deployment", () => {
+      const retired = row("azure", {
+        enabled: false,
+        customModels: [{ modelId: "retired-deployment", displayName: "Retired", mode: "chat" }],
+      });
+
+      expect(modelOf({ resolved: undefined, providers: [retired, AZURE] })).toBe(
+        "azure/judge-deployment",
+      );
+      expect(modelOf({ resolved: undefined, providers: [retired] })).toBe("none");
     });
 
     it("skips a model the provider's own list does not carry", () => {

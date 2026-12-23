@@ -42,6 +42,8 @@ describe("the average score line an alert starts at", () => {
     expect(startingScoreLineOf({ min: 1, max: 5 })).toBe(3);
     expect(startingScoreLineOf({ min: 0, max: 1 })).toBe(0.5);
     expect(startingScoreLineOf({ min: 0, max: 0.33 })).toBe(0.17);
+    expect(startingScoreLineOf({ min: 0.001, max: 0.003 })).toBe(0.002);
+    expect(startingScoreLineOf({ min: 1.001, max: 1.004 })).toBe(1.0025);
     expect(startingScoreLineOf(undefined)).toBe(0.5);
     expect(startingScoreLineOf({ min: 5, max: 1 })).toBe(0.5);
   });

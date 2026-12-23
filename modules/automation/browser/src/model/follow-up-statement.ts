@@ -58,7 +58,9 @@ export type ScoreRange = Readonly<{ min: number; max: number }>;
 /** The average score line an alert starts at: the middle of the range, 0.5 when none is known. */
 export function startingScoreLineOf(range: ScoreRange | undefined): number {
   if (!range || !(range.max > range.min)) return BATCH_METRIC_DEFAULTS.average_score;
-  return Math.round(((range.min + range.max) / 2) * 100) / 100;
+  const middle = Number(((range.min + range.max) / 2).toPrecision(12));
+  const rounded = Math.round(middle * 100) / 100;
+  return rounded > range.min && rounded < range.max ? rounded : middle;
 }
 
 /** The windows the rate control offers, in minutes. */
