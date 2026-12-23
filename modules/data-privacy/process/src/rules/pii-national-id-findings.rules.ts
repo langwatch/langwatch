@@ -14,6 +14,7 @@ import {
   mergeRanges,
   NATIONAL_ID_VALIDATORS,
   sourceRange,
+  withoutListNumbers,
 } from "@langwatch/redaction/pii";
 
 import { codeUnitToCodepointConverter } from "./pii-analysis.rules.ts";
@@ -122,6 +123,7 @@ function findNationalIds({ text, wanted }: { text: string; wanted: readonly stri
  */
 function findInView({ text, wanted }: { text: string; wanted: readonly string[] }): FoundInView[] {
   const byStart = new Map<number, FoundInView>();
+  const items = withoutListNumbers(text);
   for (let from = 0; from < text.length; from += SCAN_WINDOW - SCAN_OVERLAP) {
     const window = text.slice(from, from + SCAN_WINDOW);
     for (const found of findEssentialPii({ text: window, entities: wanted })) {
@@ -130,7 +132,7 @@ function findInView({ text, wanted }: { text: string; wanted: readonly string[] 
       const edge = { from, windowLength: window.length, textLength: text.length };
       if (touchesCutEdge({ start: found.start, end: found.end, ...edge })) continue;
       const start = from + found.start;
-      if (embeddedInLongerNumber({ text, start, end: start + raw.length })) continue;
+      if (embeddedInLongerNumber({ text: items, start, end: start + raw.length })) continue;
       byStart.set(start, { start, end: start + raw.length, entity: found.entity, raw });
     }
     if (from + SCAN_WINDOW >= text.length) break;

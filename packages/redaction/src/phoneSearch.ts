@@ -9,10 +9,9 @@ type ParseCandidate = (
   offset: number,
   text: string,
 ) => CandidateMatch | undefined;
-type LibraryMatcher = { parseAndVerify: ParseCandidate };
 
 const NOT_ASCII = /[^\0-\x7f]/;
-/** How every national number under +1 starts, the 1 itself first or not; Canada's may have seven. */
+/** How a national number under +1 starts, the 1 itself first or not; Canada's may have seven. */
 const US_NATIONAL = /^1*(?:[2-9]\d{9}|3\d{6})/;
 /** What a call abroad is dialled with from the US. */
 const US_DIALS_ABROAD = "011";
@@ -35,9 +34,13 @@ export class PhoneSearch {
   /** International numbers and US ones, as `findPhoneNumbersInText` finds them. */
   inText(text: string): { startsAt: number; endsAt: number }[] {
     const matcher = new PhoneNumberMatcher(text, { defaultCountry: "US", v2: true });
-    const library = matcher as unknown as LibraryMatcher;
-    const parse = library.parseAndVerify.bind(matcher);
-    library.parseAndVerify = (candidate, offset) => this.verify({ parse, candidate, offset, text });
+    const library: unknown = Reflect.get(matcher, "parseAndVerify");
+    if (typeof library === "function") {
+      const parse: ParseCandidate = library.bind(matcher);
+      const parseAndVerify = (candidate: string, offset: number) =>
+        this.verify({ parse, candidate, offset, text });
+      Object.assign(matcher, { parseAndVerify });
+    }
     const found: { startsAt: number; endsAt: number }[] = [];
     while (matcher.hasNext()) found.push(matcher.next()!);
     return found;

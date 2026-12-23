@@ -1027,6 +1027,17 @@ describe("redaction of JSON text", () => {
       );
     });
 
+    /** @scenario "A field of many megabytes is scanned for credentials in line with its length" */
+    it("finishes on a field of megabytes with a credential in every part", RUNAWAY, () => {
+      const [, key] = CREDENTIALS[3]!;
+      const line = String.raw`a line of text, \n`;
+      const part = `${line.repeat(8_000)} ${key} `;
+      const textOf = (share: number) => `{"c":"${part.repeat(40 * share)}"}`;
+
+      expect(secrets(textOf(1))).not.toContain(key);
+      expect(timesSlower({ textOf, redact: secrets })).toBeLessThan(MOST_TIMES_SLOWER);
+    });
+
     it("masks every card number in a long list", () => {
       const redacted = pii(`[${"4111111111111111,".repeat(1_000)}1]`);
 

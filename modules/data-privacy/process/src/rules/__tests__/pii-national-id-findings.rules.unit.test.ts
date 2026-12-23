@@ -345,6 +345,13 @@ describe("maskNationalIdsInText", () => {
     expect(merged.anonymized).toBeUndefined();
   });
 
+  /** @scenario "A value after a list number is redacted" */
+  it("masks an Aadhaar number after a list number", () => {
+    expect(maskNationalIdsInText("Members:\n1 2341 2341 2346\n2 2345 6789 0124")).toBe(
+      "Members:\n1 [IN_AADHAAR]\n2 [IN_AADHAAR]",
+    );
+  });
+
   it("masks a CPF that stands past the native engine's scan limit", () => {
     const text = `${"a".repeat(250_001)} CPF 123.456.789-09`;
 

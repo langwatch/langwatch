@@ -11,6 +11,7 @@ Feature: Redacting values that follow an escape in JSON text
   # edit covers whole escapes of the text as sent.
   #
   # Bindings: packages/redaction/src/__tests__/jsonEscapes.unit.test.ts,
+  # packages/redaction/src/__tests__/phoneSearch.unit.test.ts,
   # packages/redaction/src/__tests__/jsonEscapes.asSent.unit.test.ts and
   # modules/data-privacy/process/src/rules/__tests__/pii-national-id-findings.rules.unit.test.ts
 
@@ -156,6 +157,19 @@ Feature: Redacting values that follow an escape in JSON text
     Then redaction of that value takes time in line with its length
 
   @unit
+  Scenario: Phone numbers are looked up once however often they are read
+    When a trace is ingested whose input is one long line of numbers with a
+      credential in it
+    Then each number is checked against the phone rules at most once
+    And the phone numbers found are those the phone library finds
+
+  @unit
+  Scenario: A field of many megabytes is scanned for credentials in line with its length
+    When a trace is ingested with a field far past the length that is scanned at once
+    Then every credential in it is redacted
+    And redaction takes time in line with the length of the field
+
+  @unit
   Scenario: Deeply nested quotes do not slow redaction down
     When a trace is ingested whose input holds half a million characters of quotes,
       each opening one level deeper, with credentials after them
@@ -215,3 +229,4 @@ Feature: Redacting values that follow an escape in JSON text
       escape before it
     Then the stored input is still valid JSON
     And so are the tool arguments inside it
+    But tool arguments that were no valid JSON when sent stay as they are

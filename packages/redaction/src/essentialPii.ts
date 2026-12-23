@@ -5,6 +5,7 @@ import { isIdentifierShapedValue, MAX_IDENTIFIER_LENGTH } from "./identifierHold
 import {
   beyondDecoded,
   type JsonReading,
+  listReadings,
   mergeRanges,
   rangeInView,
   sourceRange,
@@ -64,6 +65,8 @@ type Recognizer = RecognizerFinder & {
    * proof: bitcoin and card once matched on shape and hit machine identifiers.
    */
   isSelfProving?: boolean;
+  /** An excepted match is only dropped: what another recognizer finds over it stays masked. */
+  dropsExceptions?: boolean;
 };
 
 function luhnValid(raw: string): boolean {
@@ -203,6 +206,22 @@ function findEmailAddresses(text: string): RecognizerMatch[] {
   return matches;
 }
 
+/** A card in groups, wherever it starts and ends but inside a longer number. */
+const GROUPED_CARD = /(?<!\d)\d{4}([ -])(?:\d{4}\1\d{4}\1\d{4}|\d{6}\1\d{5})(?!\d)/g;
+
+const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+
+/** The cards in groups that a letter touches: groups tell a card from the digits of an id. */
+function findCardsAtLetters(text: string): RecognizerMatch[] {
+  return Array.from(text.matchAll(GROUPED_CARD), ({ 0: raw, index }) => ({ raw, index })).filter(
+    ({ raw, index }) => {
+      const beside = `${text[index - 1] ?? " "}${text[index + raw.length] ?? " "}`;
+      // The digits of a UUID may start in its first group, four characters in.
+      return /\w/.test(beside) && !UUID.test(text.slice(Math.max(0, index - 4), index + 32));
+    },
+  );
+}
+
 const RECOGNIZERS: Recognizer[] = [
   {
     entity: "EMAIL_ADDRESS",
@@ -225,6 +244,13 @@ const RECOGNIZERS: Recognizer[] = [
     regex: /\b\d(?:[ -]?\d){12,18}\b/g,
     validate: creditCardValid,
     isSelfProving: true,
+  },
+  {
+    entity: "CREDIT_CARD",
+    scan: ({ text }) => findCardsAtLetters(text),
+    validate: creditCardValid,
+    isSelfProving: true,
+    dropsExceptions: true,
   },
   {
     entity: "IBAN_CODE",
@@ -507,7 +533,7 @@ function recognizedSpanFor({
   recognizer: Recognizer;
   match: RecognizerMatch;
   text: string;
-  excepted: (span: Span) => boolean;
+  excepted: (span: Span, recognizer: Recognizer) => boolean;
   allowed: ReadonlySet<string> | null;
   isIdentifierShaped: boolean;
 }): Span | null {
@@ -521,7 +547,7 @@ function recognizedSpanFor({
     entity,
   };
   if (!isValidRecognizerMatch({ recognizer, raw, span, text })) return null;
-  if (excepted(span)) return null;
+  if (excepted(span, recognizer)) return null;
   return span;
 }
 
@@ -609,7 +635,7 @@ function collectRecognizerSpans({
 }: {
   text: string;
   allowed: ReadonlySet<string> | null;
-  excepted: (span: Span) => boolean;
+  excepted: (span: Span, recognizer: Recognizer) => boolean;
   isIdentifierShaped: boolean;
 }): Span[] {
   const spans: Span[] = [];
@@ -991,12 +1017,14 @@ function collectCandidateSpans({
   isIdentifierShaped: boolean;
   phones: PhoneSearch;
 }): Span[] {
-  const excepted = (span: Span): boolean => {
+  const excepted = (span: Span, recognizer?: Recognizer): boolean => {
     const veto =
       !!exceptPatterns &&
       exceptPatterns.length > 0 &&
       matchesPiiException(text.slice(span.start, span.end), exceptPatterns);
-    if (veto) protectedRanges.push({ start: span.start, end: span.end });
+    if (veto && !recognizer?.dropsExceptions) {
+      protectedRanges.push({ start: span.start, end: span.end });
+    }
     return veto;
   };
 
@@ -1050,12 +1078,32 @@ const IBAN_IN_GROUPS =
   /\b[A-Z]{2}\d{2}(?:(?:\r\n|[\s-])?[A-Z0-9]{4}){2,7}(?:(?:\r\n|[\s-])?[A-Z0-9]{1,3})?(?![A-Z0-9])/g;
 const LAST_GROUP = /[\s-]+[A-Z0-9]*$/;
 
+/** How long the IBANs of each country are, from the SWIFT registry. */
+const IBAN_LENGTHS: ReadonlyMap<string, number> = new Map(
+  (
+    "NO15 BE16 DK18 FI18 FK18 FO18 GL18 NL18 SD18 MK19 SI19 AT20 BA20 EE20 KZ20 LT20 LU20 MN20 XK20 " +
+    "CH21 HR21 LI21 LV21 BG22 BH22 CR22 DE22 GB22 GE22 IE22 ME22 RS22 VA22 AE23 GI23 IL23 IQ23 " +
+    "OM23 SO23 TL23 AD24 CZ24 ES24 MD24 PK24 RO24 SA24 SE24 SK24 TN24 VG24 LY25 PT25 ST25 IS26 " +
+    "TR26 BI27 DJ27 FR27 GR27 IT27 MC27 MR27 SM27 AL28 AZ28 BY28 CY28 DO28 GT28 HN28 HU28 LB28 " +
+    "NI28 PL28 SV28 BR29 EG29 PS29 QA29 UA29 YE30 JO30 KW30 MU30 MT31 SC31 LC32 RU33"
+  )
+    .split(" ")
+    .map((entry) => [entry.slice(0, 2), Number(entry.slice(2))]),
+);
+
+/** Whether an IBAN's country has them, and at this length. */
+function isRegisteredIban(raw: string): boolean {
+  const compact = raw.replaceAll(/[\s-]/g, "");
+  return IBAN_LENGTHS.get(compact.slice(0, 2)) === compact.length;
+}
+
 /**
  * The cards and IBANs written in groups, which their check digits prove. Four groups inside an
- * IBAN that pass the card check are no card.
+ * IBAN of a country that has them are no card, though they pass the card check.
  */
 function valuesInGroups(view: string): Span[] {
-  const ibans = ibansInGroups(view);
+  const found = ibansInGroups(view);
+  const ibans = found.filter(({ start, end }) => isRegisteredIban(view.slice(start, end)));
   const cards: Span[] = [];
   let next = 0;
   for (const { 1: raw, index: start } of view.matchAll(CARD_IN_GROUPS)) {
@@ -1065,7 +1113,7 @@ function valuesInGroups(view: string): Span[] {
     if (next < ibans.length && ibans[next]!.start <= start) continue;
     cards.push({ start, end, entity: "CREDIT_CARD" });
   }
-  return [...cards, ...ibans];
+  return [...cards, ...found];
 }
 
 function ibansInGroups(view: string): Span[] {
@@ -1192,10 +1240,14 @@ function spansAsSent({
   const phones = new PhoneSearch();
   const options: DetectorOptions = { allowed, exceptPatterns, isIdentifierShaped, phones };
   const excepted: ProtectedRange[] = [];
+  const items = listReadings(scan.decoded);
   const spansIn = (reading: JsonReading): Span[] => {
     const protectedRanges: ProtectedRange[] = [];
     const kept = keptSpansOf({ text: reading.view, ...options, protectedRanges });
-    excepted.push(...protectedRanges.map((range) => sourceRange(reading, range)));
+    // Without its list number a value may be an exception that it is not in the text as sent.
+    if (!items.includes(reading)) {
+      excepted.push(...protectedRanges.map((range) => sourceRange(reading, range)));
+    }
     if (scan.written.length === 0 || scan.written.includes(reading)) {
       return kept.map((span) => ({ ...span, ...sourceRange(reading, span) }));
     }
@@ -1204,7 +1256,7 @@ function spansAsSent({
       ...sourceRange(reading, wholePhone({ view: reading.view, span, phones: options.phones })),
     }));
   };
-  const spans = scan.decoded.flatMap(spansIn);
+  const spans = [...scan.decoded, ...items].flatMap(spansIn);
   const matches = scan.written.flatMap(spansIn);
   if (scan.written.length > 0) {
     const kept = mergeRanges(excepted);
@@ -1256,6 +1308,10 @@ function keptSpansOf({
   for (const span of scannable) {
     if (span.start >= lastEnd) {
       kept.push(span);
+      lastEnd = span.end;
+    } else if (span.end > lastEnd) {
+      // Two values that share characters go under one marker, so neither leaves a part of it.
+      kept.push({ ...kept.pop()!, end: span.end });
       lastEnd = span.end;
     }
   }
