@@ -38,12 +38,13 @@ export function medicareValid(raw: string): boolean {
   return isLength && digits[8] === weightedSum({ digits, weights: MEDICARE_WEIGHTS }) % 10;
 }
 
-/** Whether a word can end or start at `at`: at a sign, or at the capital in `passportNumber`. */
+/** Whether a word can end or start at `at`: a sign, or a capital as in `acnNumber`, `ACNNumber`. */
 function isWordEdge({ text, at }: { text: string; at: number }): boolean {
   const before = text.charAt(at - 1);
   const after = text.charAt(at);
   if (!/\p{L}/u.test(before) || !/\p{L}/u.test(after)) return true;
-  return /\p{Ll}/u.test(before) && /\p{Lu}/u.test(after);
+  if (!/\p{Lu}/u.test(after)) return false;
+  return /\p{Ll}/u.test(before) || /\p{Ll}/u.test(text.charAt(at + 1));
 }
 
 /** Whether one of the words, or its plural, stands near the range as a word of its own. */

@@ -68,6 +68,8 @@ describe("findStrictOnlyIds", () => {
     `{"acn_number":"004 085 616"}`,
     `{"acnNumber":"004 085 616"}`,
     `{"companyACN":"004 085 616"}`,
+    `{"ACNNumber":"004 085 616"}`,
+    `{"MEDICARENumber":"2123 45670 1"}`,
     "ACNs 004 085 616",
     "004 085 616 is the ACN",
   ])("reads the word in %j", (text) => {
