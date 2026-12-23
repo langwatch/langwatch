@@ -11,6 +11,7 @@ import { PrismaOrganizationSeatPeakRepository } from "./prisma.organization-seat
 import { PrismaOrganizationSeatRepository } from "./prisma.organization-seat.repository.ts";
 import { PrismaOrganizationUserDirectoryRepository } from "./prisma.organization-user-directory.repository.ts";
 import { PrismaOrganizationRepository } from "./prisma.organization.repository.ts";
+import { PrismaOverseerAccessRequestRepository } from "./prisma.overseer-access-request.repository.ts";
 import { PrismaPersonalTeamScopeRepository } from "./prisma.personal-team-scope.repository.ts";
 import { PrismaPlusAddressDomainRepository } from "./prisma.plus-address-domain.repository.ts";
 import { PrismaScopeGraphRepository } from "./prisma.scope-graph.repository.ts";
@@ -64,6 +65,7 @@ export const PostgresOrganizationRepositories = {
     userDirectory: PrismaOrganizationUserDirectoryRepository.create(prisma),
     seatHolds: PrismaSeatHoldRepository.create(prisma),
     seatRequests: PrismaSeatRequestRepository.create(prisma),
+    overseerAccessRequests: PrismaOverseerAccessRequestRepository.create(prisma),
     accessNotices: PrismaOrganizationAccessNoticeRepository.create(prisma),
   }),
 };

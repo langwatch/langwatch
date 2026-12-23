@@ -20,6 +20,7 @@ import { TRACE_SOURCES } from "./commands/dashboards/definitionInput";
 import type { QuestionDraft } from "./commands/instant-evals/questionFlags";
 import type { ListModelProvidersOptions } from "./commands/model-providers/list";
 import type { SetModelProviderOptions } from "./commands/model-providers/set";
+import type { TryModelOptions } from "./commands/models/models";
 import { parsePromptSpec } from "./types";
 import { parseDatasetVersionFlag } from "./utils/datasetVersionFlag";
 import { SOURCE_TYPE_BY_TOOL } from "./utils/governance/otel-env-block";
@@ -409,6 +410,7 @@ export function buildProgram({ bin }: { bin?: string } = {}): Command {
   registerAnalyticsReportCommands(program);
   registerDashboardCommands(program);
   registerModelProviderCommands(program);
+  registerModelsCommands(program);
   registerModelDefaultCommands(program);
   registerVirtualKeysCommands(program);
   registerGatewayBudgetsCommands(program);
@@ -2505,6 +2507,45 @@ function registerDashboardCommands(program: Command): void {
   );
 }
 
+function registerModelsCommands(program: Command): void {
+  const modelsCmd = program
+    .command("models")
+    .description("LangWatch's own models: list them with prices, read your credits, try one");
+
+  emitsResult(
+    modelsCmd
+      .command("list")
+      .description("List the LangWatch models this key can call, with their prices")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async () => {
+      const { listModelsCommand: impl } = await import("./commands/models/models.js");
+      return impl();
+    },
+  );
+
+  emitsResult(
+    modelsCmd
+      .command("credits")
+      .description("Show the organization's credits, auto top-up and monthly limit")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async () => {
+      const { modelsCreditsCommand: impl } = await import("./commands/models/models.js");
+      return impl();
+    },
+  );
+
+  emitsResult(
+    modelsCmd
+      .command("try <model> <question>")
+      .description("Ask a LangWatch model one yes or no question (the PII model redacts the text)")
+      .option("--input <text>", "The text the question is about (default: the question itself)")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async (model: string, question: string, options: TryModelOptions) => {
+      const { tryModelCommand: impl } = await import("./commands/models/models.js");
+      return impl(model, question, options);
+    },
+  );
+}
 function registerModelProviderCommands(program: Command): void {
   // Add model-provider command group
   const modelProviderCmd = program
@@ -6824,6 +6865,32 @@ async function runIngestAttributes(
   }
 }
 
+async function runIngestContext(options: {
+  sessionId?: string;
+  agent?: string;
+  settle?: string;
+  callPid?: string;
+}): Promise<void> {
+  try {
+    const { runContextProcess, settleContextDeclaration } =
+      await import("./commands/ingestion/context.js");
+    const { settle, sessionId, callPid } = options;
+    if (settle && sessionId) {
+      const pid = Number(callPid);
+      await settleContextDeclaration({
+        ref: settle,
+        sessionId,
+        callPid: Number.isInteger(pid) && pid > 1 ? pid : undefined,
+      });
+      return;
+    }
+    await runContextProcess(options);
+  } catch {
+    // Never break the session the agent runs this from.
+    void 0;
+  }
+}
+
 function registerIngestCaptureCommands(ingestCmd: Command): void {
   // `langwatch ingest codex` — recover codex conversation content. Codex
   // itself runs this after every completed turn (via its `notify` setting,
@@ -6928,16 +6995,10 @@ function registerIngestCaptureCommands(ingestCmd: Command): void {
       .option(
         "--agent <tool>",
         `the agent the session belongs to: ${sessionContextHookArguments().join(", ")}`,
-      ),
-  ).action(async (options: { sessionId?: string; agent?: string }) => {
-    try {
-      const { runContextProcess } = await import("./commands/ingestion/context.js");
-      await runContextProcess(options);
-    } catch {
-      // Never break the session the agent runs this from.
-      void 0;
-    }
-  });
+      )
+      .addOption(new Option("--settle <ref>").hideHelp())
+      .addOption(new Option("--call-pid <pid>").hideHelp()),
+  ).action(runIngestContext);
 
   // `langwatch ingest attributes`: a tool declares the custom attributes of the
   // turns that follow (the conversation or channel a message came from), for a

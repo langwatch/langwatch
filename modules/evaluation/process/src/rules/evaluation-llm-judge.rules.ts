@@ -40,6 +40,16 @@ const REASONING = z
     "A short justification, written before the answer: the condition the instructions give, the evidence in the content that settles it (quote the values or name the tool result), and the answer that follows.",
   );
 
+// A category judge asks in langevals llm_category's words: the same evidence on long agent
+// transcripts got other labels with the pass/fail wording and the category list in the system turn.
+const CATEGORY_REASONING = z
+  .string()
+  .describe(
+    "A short justification, written before the label: the evidence in the content that decides the category (quote the values or name the tool result)",
+  );
+const CATEGORY_LABEL = "the final decision of the category for the message";
+const CATEGORY_SYSTEM_SUFFIX = ". Always output a valid json for the function call";
+
 // The field is `result`, not `passed`: customer prompts often state a fail condition, and a
 // judge asked "did it pass" flips their polarity (ported from langevals llm_boolean).
 const RESULT_FRAMING =
@@ -110,6 +120,11 @@ export function llmJudgeSettingsOf({
 const PLACEHOLDER = /\{\{\s*([A-Za-z_][\w.]*)\s*\}\}/g;
 const CONTENT_KEYS = ["input", "output", "contexts"] as const;
 type ContentKey = (typeof CONTENT_KEYS)[number];
+
+/** The variables a prompt names, each once. */
+export function promptVariablesOf(prompt: string): string[] {
+  return [...new Set([...prompt.matchAll(PLACEHOLDER)].flatMap(([, name]) => name ?? []))];
+}
 
 /** The content fields the prompt names: their text goes into the task instead of a section. */
 function namedContentOf(prompt: string): Set<ContentKey> {
@@ -224,6 +239,23 @@ function numberFromNumericText(value: unknown): unknown {
   return typeof value === "string" && /^\s*-?\d+(?:\.\d+)?\s*$/.test(value) ? Number(value) : value;
 }
 
+/** A label folded for comparison: no surrounding quotes or spaces, one space between words. */
+function foldedLabel(label: string): string {
+  return label
+    .trim()
+    .replace(/^["'`]+|["'`.]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+/** A label that names one category in other case, spacing or quotes, as that category's name. */
+function categoryNamed({ value, names }: { value: unknown; names: readonly string[] }): unknown {
+  if (typeof value !== "string" || names.includes(value)) return value;
+  const matches = names.filter((name) => foldedLabel(name) === foldedLabel(value));
+  return matches.length === 1 ? matches[0] : value;
+}
+
 /** The verdict tool's arguments for a result type. */
 export function llmJudgeVerdictSchemaOf({
   resultType,
@@ -246,10 +278,13 @@ export function llmJudgeVerdictSchemaOf({
         .describe("The final score the instructions ask for."),
     });
   }
-  const [first, ...rest] = categories.map((category) => category.name);
+  const names = categories.map((category) => category.name);
+  const [first, ...rest] = names;
   return z.object({
-    reasoning: REASONING,
-    label: z.enum([first ?? "", ...rest]).describe("The one category the content falls in."),
+    reasoning: CATEGORY_REASONING,
+    label: z
+      .preprocess((value) => categoryNamed({ value, names }), z.enum([first ?? "", ...rest]))
+      .describe(CATEGORY_LABEL),
   });
 }
 
@@ -272,6 +307,21 @@ export type LlmJudgeRequest =
       stableText: string;
     }
   | { kind: "skip"; details: string };
+
+/** The system turn: the instructions, or a category judge's prompt alone (the task lists them). */
+function systemOf({
+  resultType,
+  settings,
+  instructions,
+}: {
+  resultType: EvaluatorJudgeResultType;
+  settings: LlmJudgeSettings;
+  instructions: string;
+}): string {
+  if (resultType === "pass_fail") return `${instructions}\n\n${RESULT_FRAMING}`;
+  if (resultType === "category") return `${settings.prompt}${CATEGORY_SYSTEM_SUFFIX}`;
+  return instructions;
+}
 
 const STABLE_CONTEXT_HEADING =
   "# Stable context\nThe same on every run; the task below refers to it by name.";
@@ -325,7 +375,7 @@ export function llmJudgeRequestOf({
     return { kind: "skip", details: "The category judge lists no categories to answer with" };
   }
   const instructions = taskOf({ resultType, settings });
-  const system = resultType === "pass_fail" ? `${instructions}\n\n${RESULT_FRAMING}` : instructions;
+  const system = systemOf({ resultType, settings, instructions });
   const budget = llmJudgeTokenBudgetOf({ maxTokens: settings.maxTokens, model: settings.model });
   const stableSections = stableOf({ data, stableVariables });
   const sectionNames = new Set(stableSections.map(({ name }) => name));

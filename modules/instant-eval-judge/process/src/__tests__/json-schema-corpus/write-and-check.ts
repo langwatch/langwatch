@@ -8,7 +8,7 @@ import type {
   InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
 
-import { checkAnswerText } from "./answer-check.ts";
+import { answers } from "./answers.ts";
 import type { RunOutcome } from "./run-outcome.ts";
 
 export function writeAndCheck({
@@ -23,7 +23,7 @@ export function writeAndCheck({
   if (!verdict) return { outcome: "failed", failure: "no_answer" };
   const filling = fit.fill({ verdict, answeredBy: "decision" });
   if (filling.outcome === "not_filled") return { outcome: "failed", failure: filling.reason };
-  const checked = checkAnswerText({ schema, text: filling.content });
+  const checked = answers.checkAnswerText({ schema, text: filling.content });
   if (checked.outcome === "failed") return { outcome: "failed", failure: checked.failure };
   return { outcome: "valid", json: checked.json };
 }

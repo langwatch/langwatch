@@ -1,0 +1,185 @@
+Feature: Online evaluations judge traces that arrive late
+  As someone running online evaluations
+  I want a trace that reaches LangWatch hours or days after it ran to be judged like any other
+  So that a delayed upload, an offline client or a slow queue leaves no gap in my results
+
+  A trace is judged when it arrives at most three days after it started. The
+  limit is one constant for every online evaluation, with no setting. A daily
+  cap, where one is set, limits what an import can cost; without one every trace
+  within the three days is judged. A trace's age is measured when it arrives, so
+  time it spends in our queues never counts against it. The one-minute
+  micro-batch reads the same three days before a queued trace's arrival.
+
+  A trace event delivered more than a day after it was written starts nothing.
+  Rebuilding projections never runs the trigger at all
+  (packages/eventing/specs/eventing-framework.feature).
+
+  Rule: A trace is judged when it arrives at most three days after it started
+
+    @integration
+    Scenario: A trace that arrives within three days of its start is queued for evaluation
+      Given traces that started 23 hours, 30 hours and 71 hours before they arrived
+      When the evaluation trigger runs on each
+      Then each is queued for the project's online evaluations
+
+    @integration
+    Scenario: A trace that arrives more than three days after its start is not queued
+      Given traces that started 73 hours and six months before they arrived
+      When the evaluation trigger runs on each
+      Then nothing is queued
+
+    @integration
+    Scenario: The conversation of a trace that arrives late is queued
+      Given a conversation-level evaluation
+      And a trace of a conversation that started 30 hours before it arrived
+      When the evaluation trigger runs
+      Then the end of its conversation is queued once
+
+    @integration
+    Scenario: The micro-batch judges a queued trace that arrived within three days of its start
+      Given queued traces that started 23 hours, 30 hours and 71 hours before they arrived
+      When the one-minute micro-batch runs
+      Then each is judged
+
+    @integration
+    Scenario: A conversation uploaded late in one go is judged once, with every turn
+      Given three turns of one conversation uploaded together 30 hours after they ran
+      When the one-minute micro-batch runs
+      Then the conversation is judged once, on its last trace, with all three turns
+
+    @integration
+    Scenario: A late trace is judged on every span it has
+      Given a trace whose spans started 71 hours, 48 hours 10 minutes and 47 hours 50 minutes before it arrived
+      When its evaluation reads the trace's spans and events
+      Then it reads all three spans
+
+  Rule: Time spent in our own queues never counts against a trace
+
+    @integration
+    Scenario: A trace whose event waited over an hour in our queues is still queued for evaluation
+      Given a trace whose event waited 61 minutes before the trigger ran
+      When the evaluation trigger runs
+      Then the trace is queued for the project's online evaluations
+
+    @integration
+    Scenario: A trace that passes the limit while it waits in our queues is still queued
+      Given a trace that arrived just under three days after it started
+      And whose event then waited 30 minutes before the trigger ran
+      When the evaluation trigger runs
+      Then the trace is queued for the project's online evaluations
+
+    @unit
+    Scenario: A trace whose origin is settled after it passed the limit is still queued
+      Given a trace that arrived one minute before it was three days old
+      And whose origin was settled five minutes after it arrived
+      When the evaluation trigger runs on the origin resolution
+      Then the trace is queued for the project's online evaluations
+      And so is one whose summary was first written after it waited in our queues
+
+    @integration
+    Scenario: A judge that is briefly unavailable is tried again on a trace that arrived late
+      Given a trace that started 20 hours before it arrived, with or without its origin
+      When the judge is unavailable on the evaluation's first attempt
+      Then the next attempt is queued
+
+  Rule: Old events never judge a trace again
+
+    @unit
+    Scenario: A trace event delivered more than a day after it was written starts no evaluation
+      Given a span event and an origin resolution written over 24 hours ago on a recent trace
+      When either is delivered to the evaluation trigger again
+      Then no evaluation is dispatched
+
+    @unit
+    Scenario: A topic assignment on a recent trace starts no evaluation
+      Given a topic-assigned event written just now on a recent trace
+      When it reaches the evaluation trigger
+      Then no evaluation is dispatched
+
+    @unit
+    Scenario: A project's stored trace history delivered to the trigger again starts no evaluation
+      Given span events and origin resolutions written from 25 hours to six months ago
+      And their traces' summaries were just rebuilt
+      When every one of them is delivered to the evaluation trigger again
+      Then no evaluation is dispatched
+
+    @unit
+    Scenario: A trace event from the previous release, without its write time, is judged by its arrival
+      Given a span event that names no write time
+      When it arrived just now on a trace that started 30 hours earlier
+      Then the evaluation trigger accepts it
+      And the same event is declined once it arrived over 24 hours ago
+
+  Rule: Results say how many traces arrived too late
+
+    The count is read from the stored spans' write time when the results are
+    read, so no counter is written per trace. It counts a project's traces, not
+    only the ones an evaluation's query would have matched.
+
+    @integration
+    Scenario: Traces that arrived more than three days after they started are counted once each
+      Given a project with a trace that arrived 5 days late over two spans
+      And a trace that arrived 2 days late
+      And a trace that arrived on time and got another span 5 days later
+      And another project with a trace that arrived 5 days late
+      When the project's late traces are counted over the last week
+      Then 1 trace arrived too late
+
+    @integration
+    Scenario: A late trace is counted from the moment asked for
+      Given a trace that arrived too late two days ago and one that did an hour ago
+      When late traces are counted since a week ago and since yesterday
+      Then the counts are 2 and 1
+
+    @integration
+    Scenario: Traces whose summaries were rebuilt are not counted as late
+      Given a trace that arrived on time a month ago
+      And its summary was rebuilt today
+      When the project's late traces are counted over the last week
+      Then no trace arrived too late
+
+    @integration
+    Scenario: A late trace whose logs arrived before its spans is counted
+      Given a trace whose summary was first dated by a log when it arrived
+      And whose first span started 5 days before that
+      And a trace whose log arrived 8 days ago, on time, and whose spans arrived today
+      When the project's late traces are counted over the last week
+      Then 2 traces arrived too late
+
+    @integration
+    Scenario: A trace that arrived in time and got an older span later is not counted as late
+      Given a trace whose first span arrived within the limit
+      And a second span that started longer ago arrived an hour later
+      When the project's late traces are counted over the last week
+      Then no trace arrived too late
+
+    @unit
+    Scenario: The Results tab carries how many traces arrived too late since the evaluation was created
+      Given an evaluation on arriving traces created halfway through the window
+      When the Results tab reads the window
+      Then it carries the traces that arrived too late since the evaluation was created
+
+    @unit
+    Scenario: The list carries late traces only for evaluations that judged nothing this week
+      Given an evaluation that judged traces this week and one that did not
+      When the viewer opens the online evaluations list
+      Then only the second carries how many traces arrived too late
+      And a list whose evaluations all judged something reads no late traces
+
+    @unit
+    Scenario: An evaluation that does not judge arriving traces carries no late traces
+      Given a paused evaluation, a guardrail and a batch-level evaluation
+      When the viewer opens the online evaluations list
+      Then none of them carries late traces
+
+    @unit
+    Scenario: Results are still read when the late traces cannot be counted
+      Given the late traces read fails
+      When the list and the Results tab are read
+      Then both answer without a late traces count
+
+    @unit
+    Scenario: Results do not wait for a slow count of late traces
+      Given the late traces read does not answer
+      When the list and the Results tab are read
+      Then both answer without a late traces count

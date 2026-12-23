@@ -44,6 +44,14 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
       And it names no run
 
     @unit
+    Scenario: A run's or a query's spend record keeps the output tokens its judgements reported
+      Given a run or a judged query whose judgements reported output tokens
+      When its spend is recorded
+      Then the record and the judge's priced fact carry the summed output tokens beside the input tokens
+      And its cost and price are the same as they were without them
+      And a page event written before output tokens were kept counts as none
+
+    @unit
     Scenario: A retried finish records the same request rather than a second one
       Given a run whose finish is delivered twice
       When its spend is recorded both times

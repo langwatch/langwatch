@@ -1,5 +1,6 @@
 import type { Named } from "@langwatch/module";
 import type {
+  HeldReason,
   TenantMigrationRecord,
   TenantMigrationStatus,
 } from "@langwatch/system-migrations/types";
@@ -107,12 +108,17 @@ const tenantMigrationStatusSchema: z.ZodType<TenantMigrationStatus> = z.enum([
   "rolled_back",
 ]);
 
+/** Why a held tenant is held, annotated with the runner's own union as above. */
+const heldReasonSchema: z.ZodType<HeldReason> = z.enum(["proof", "pending", "person"]);
+
 /** One tenant's row on the ledger, as the runner writes it. @see above. */
 const tenantMigrationRecordSchema = z.object({
   migrationName: z.string(),
   tenantId: z.string(),
   status: tenantMigrationStatusSchema,
   report: z.unknown(),
+  /** Why a held (`migrated`) tenant is held; a steady step's bare `migrated` names none. */
+  heldReason: heldReasonSchema.optional(),
 }) satisfies z.ZodType<TenantMigrationRecord>;
 
 /** One tenant's row with when it last moved, as the attention list and `listTenants` read it. */

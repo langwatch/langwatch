@@ -139,6 +139,13 @@ export type JudgeDraft = Readonly<{
   query: QueryJudge;
   /** The kinds of personal data PII detection looks for, and the confidence it needs. */
   pii: PiiJudge;
+  /** The prompt as it stood at the level left, given back when that level is picked again. */
+  promptBefore?: Readonly<{ level: "trace" | "conversation"; prompt: string; became: string }>;
+  /** The marks and reasons of the result types left, given back when one is picked again. */
+  setAside?: Readonly<{
+    failOn: Partial<Record<EvaluatorJudgeResultType, readonly string[]>>;
+    reasons?: readonly string[] | undefined;
+  }>;
 }>;
 
 /** The LLM judge's model until the member picks one: the catalogue default. */
@@ -176,6 +183,55 @@ export function withLevelPrompt({
   const prompts = level === "conversation" ? CONVERSATION_DEFAULT_PROMPTS : DEFAULT_PROMPTS;
   const prompt = prompts[judge.resultType];
   return prompt === judge.prompt ? judge : { ...judge, prompt };
+}
+
+/** `{{ name }}` in a prompt, spaces allowed inside the braces. */
+const placeholder = (name: string) => new RegExp(String.raw`\{\{\s*${name}\s*\}\}`, "g");
+
+/** A prompt's trace variables read as {{conversation}}, the variable a conversation starts with. */
+function promptOverConversation(prompt: string): string {
+  return prompt
+    .replace(
+      new RegExp(
+        String.raw`${placeholder("input").source}\s+and\s+${placeholder("output").source}`,
+        "g",
+      ),
+      "{{conversation}}",
+    )
+    .replace(placeholder("input"), "{{conversation}}")
+    .replace(placeholder("output"), "{{conversation}}")
+    .replace(/\{\{conversation\}\}(\s+and\s+\{\{conversation\}\})+/g, "{{conversation}}");
+}
+
+/** The prompt moved to a level it has not been at: a default one swapped, another reworded. */
+function promptAtLevel({ judge, to }: { judge: JudgeDraft; to: "trace" | "conversation" }) {
+  if (ALL_DEFAULT_PROMPTS.includes(judge.prompt)) {
+    return withLevelPrompt({ judge, level: to }).prompt;
+  }
+  return to === "conversation"
+    ? promptOverConversation(judge.prompt)
+    : judge.prompt.replace(placeholder("conversation"), "{{input}} and {{output}}");
+}
+
+/**
+ * The judge after the level changed: its prompt reads the new level's variables, so it never
+ * names one the query stopped selecting. A prompt nobody edited since the last change goes back
+ * to the words it had at the level picked again, since rewording it twice would not.
+ */
+export function withPromptOverLevel({
+  judge,
+  from,
+  to,
+}: {
+  judge: JudgeDraft;
+  from: "trace" | "conversation";
+  to: "trace" | "conversation";
+}): JudgeDraft {
+  if (from === to) return judge;
+  const before = judge.promptBefore;
+  const isUnedited = before?.level === to && before.became === judge.prompt;
+  const prompt = isUnedited ? before.prompt : promptAtLevel({ judge, to });
+  return { ...judge, prompt, promptBefore: { level: from, prompt: judge.prompt, became: prompt } };
 }
 
 /** A starter's body: it passes when `variable` holds any text. */
@@ -263,20 +319,26 @@ function defaultPromptsHolding(
   );
 }
 
-/** The result type moved, with the failing answers it can still give and its default prompt. */
+/**
+ * The result type moved, with its default prompt and the marks and reasons it had when it was
+ * last picked. A score has neither, so what the type left held is set aside.
+ */
 export function withResultType(
   judge: JudgeDraft,
   resultType: EvaluatorJudgeResultType,
 ): JudgeDraft {
   const prompts = defaultPromptsHolding(judge.prompt);
   const prompt = prompts ? prompts[resultType] : judge.prompt;
-  const failOn = resultType === "pass_fail" ? ["false"] : [];
+  if (resultType === judge.resultType) return judge;
+  const marks = { ...judge.setAside?.failOn, [judge.resultType]: judge.failOn };
+  const reasons = judge.resultType === "score" ? judge.setAside?.reasons : judge.reasons;
   return {
     ...judge,
     resultType,
     prompt,
-    failOn,
-    reasons: resultType === "score" ? [] : judge.reasons,
+    failOn: marks[resultType] ?? (resultType === "pass_fail" ? ["false"] : []),
+    reasons: resultType === "score" ? [] : (reasons ?? judge.reasons),
+    setAside: { failOn: marks, reasons },
   };
 }
 

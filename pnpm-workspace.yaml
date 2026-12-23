@@ -39,7 +39,7 @@ catalog:
   '@elevenlabs/client': 1.23.0
   '@elevenlabs/elevenlabs-js': 2.58.0
   '@emotion/react': ^11.14.0
-  '@hono/node-server': ^2.1.11
+  '@hono/node-server': ^2.1.13
   '@hookform/resolvers': ^5.4.0
   '@langwatch/scenario': 1.8.3-dev.otel3
   '@mdx-js/react': ^3.1.0
@@ -121,7 +121,7 @@ catalog:
   dotenv: ^17.4.2
   esbuild: ^0.28.2
   fast-deep-equal: ^3.1.3
-  hono: 4.13.23
+  hono: 4.13.27
   hono-openapi: ^1.3.1
   hyparquet: 1.32.0
   hyparquet-compressors: ^1.1.3
@@ -147,7 +147,7 @@ catalog:
   nanoid: ^6.0.0
   next-themes: ^0.4.6
   node-pty: ^1.0.0
-  nodemailer: ^10.6.5
+  nodemailer: ^10.6.7
   nprogress: ^0.2.0
   numeral: ^2.0.6
   openapi-types: ^12.1.3
@@ -282,14 +282,14 @@ overrides:
   '@fastify/busboy@<3.2.7': '>=3.2.7 <4'
   '@grpc/grpc-js@<1.14.5': '>=1.14.5 <2'
   '@hono/node-server@<1.19.13': '>=1.19.13 <2'
-  '@hono/node-server@>=2.0.0 <2.1.11': '>=2.1.11 <3'
+  '@hono/node-server@>=2.0.0 <2.1.13': '>=2.1.13 <3'
   '@langchain/community>fast-xml-parser': ^5.7.0
   '@langchain/core@<0.3.80': '>=0.3.80'
   '@langchain/core@>=1.0.0 <1.5.4': '>=1.5.4 <2'
   '@langwatch/scenario': file:./vendor/langwatch-scenario-1.8.3-dev.otel3.tgz
   '@langwatch/scenario@1.8.3-dev.otel3>langwatch': workspace:*
   '@modelcontextprotocol/client@>=2.0.0 <2.2.0': '>=2.2.0 <3'
-  '@modelcontextprotocol/sdk>@hono/node-server': '>=2.1.11 <3'
+  '@modelcontextprotocol/sdk>@hono/node-server': '>=2.1.13 <3'
   '@modelcontextprotocol/sdk@>=1.10.0 <1.32.0': '>=1.32.0 <2'
   '@opensearch-project/opensearch': '-'
   # One API copy per process: a second one refuses the first one's global registrations.
@@ -300,6 +300,7 @@ overrides:
   # otlp-transformer 0.55.0 imports only types from the deprecated sdk-trace-base.
   '@opentelemetry/otlp-transformer@0.55.0>@opentelemetry/sdk-trace-base': npm:@opentelemetry/sdk-trace@3.1.1
   '@opentelemetry/propagator-jaeger@<2.9.0': '>=2.9.0'
+  '@opentelemetry/resources@>=2.0.0 <2.12.1': '>=2.12.1 <3'
   '@opentelemetry/sdk-node@<0.217.0': '>=0.217.0'
   '@opentelemetry/web-common@0.301.1': 0.301.2
   '@tiptap/core@<3.30.4': '>=3.30.4 <4'
@@ -309,6 +310,7 @@ overrides:
   axios@>=1.0.0 <1.22.0: '>=1.22.0 <2'
   body-parser@<1.20.6: '>=1.20.6 <2'
   body-parser@>=2.0.0 <2.4.0: '>=2.4.0 <3'
+  bowser@<2.15.0: '>=2.15.0 <2.15.1'
   brace-expansion@<1.1.22: '>=1.1.22 <2'
   brace-expansion@>=2.0.0 <2.1.7: '>=2.1.7 <3'
   brace-expansion@>=4.0.0 <5.0.12: '>=5.0.12 <6'
@@ -329,8 +331,8 @@ overrides:
   flatted@<3.6.1: '>=3.6.1 <4'
   follow-redirects@<1.16.2: '>=1.16.2 <2'
   form-data@<4.0.7: '>=4.0.7'
-  glob: ^14.0.9
-  hono@<4.13.23: '>=4.13.23 <4.13.24'
+  glob: ^15.0.5
+  hono@<4.13.27: '>=4.13.27 <4.13.28'
   domutils@<4.1.0: '>=4.1.0 <5'
   ip-address@<10.7.1: '>=10.7.1 <11'
   js-yaml@>=3.0.0 <3.15.2: '>=3.15.2 <4'
@@ -354,7 +356,7 @@ overrides:
   nx>minimatch: 10.2.5
   mysql2@<3.26.5: '>=3.26.5 <4'
   next@>=13.0.0 <15.5.15: '>=15.5.15'
-  nodemailer@<10.6.5: '>=10.6.5 <11'
+  nodemailer@<10.6.7: '>=10.6.7 <11'
   picomatch: '>=4.0.4'
   pino: ^10.3.1
   pino-pretty: ^13.1.3

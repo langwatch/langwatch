@@ -250,10 +250,21 @@ return to `FINAL`.
 keyed `evaluations__ids` twin and grants it (analytics ADR 006, amendment). Until it runs, an online
 evaluation page pass reads an evaluations subquery as written, at its old memory cost.
 
+**coding_session_events__unjoined twin.** The blocking step
+`analytics:reprovision-lwql-session-events-unjoined-twin` starts the upgrade so the reconciler
+creates `coding_session_events__unjoined` and grants it (analytics ADR 012). Until the twin exists
+and the reader may read it, a statement that reads no `Attributes` is answered with the join, at its
+old cost and after one refused try.
+
 **conversations view.** The blocking step `analytics:reprovision-lwql-conversations-view` starts
 the upgrade so the reconciler creates `conversations` and `conversations__floor` and grants them
 (analytics ADR 011). Until it runs, a statement over `conversations` is refused as naming an
 unknown table, so a conversation-level online evaluation cannot run yet.
+
+**Origin on the conversations view.** The blocking step
+`analytics:reprovision-lwql-conversations-origin` starts the upgrade so the reconciler adds
+`Origin` to `conversations` and `conversations__floor`. Until it runs, a statement that filters
+conversations by origin, as new conversation-level evaluations do, is refused.
 
 **Batch evaluation results.** The blocking step
 `analytics:reprovision-lwql-batch-evaluation-nullable-results` starts the upgrade so the reconciler

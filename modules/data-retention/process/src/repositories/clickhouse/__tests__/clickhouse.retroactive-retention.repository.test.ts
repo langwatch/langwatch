@@ -94,6 +94,7 @@ describe("ClickHouseRetroactiveRetentionRepository", () => {
       "evaluation_analytics",
       "evaluation_analytics_rollup",
       "eval_results",
+      "eval_results_by_question",
       "langy_analytics_events",
       "dspy_steps",
     ];

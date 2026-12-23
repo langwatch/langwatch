@@ -33,6 +33,7 @@ The last section shows the exact usage report the install sends to LangWatch onc
 | Row | Result | What to do |
 |-----|--------|------------|
 | Reach the connect host | Fail | The install cannot open `connect.langwatch.ai:443`. It needs that only with a license that names hosted services. See [Connect](/self-hosting/connect). |
+| LangWatch Instant Evals judge, LangWatch managed models | Not checked | The organization cannot use this LangWatch model yet, and the row names the one reason: the license does not include it (an admin activates one in **Settings > License**), an admin switched it off (switch it back on in **Settings > Connect**), Connect is switched off for the install (unset `LANGWATCH_CONNECT_DISABLED`), or, for the judge, the install is set to judge without LangWatch's model. See [Connect](/self-hosting/connect). |
 | AI Gateway control plane | Fail | The gateway reports a control plane that is not this install. Point `GATEWAY_CONTROL_PLANE_URL` on the gateway at this app and restart it. |
 | Model provider connection | Not checked | No stored key could be tested. The row names the reason for each provider. |
 | Postgres migrations, ClickHouse migrations | Fail | A migration is pending or failed. Run `pnpm task upgrade` from the app image, then restart; the failed row names the step. Follow it on **Ops > Upgrades** (`/ops/upgrades`). See [Run the upgrade](/self-hosting/upgrade#run-the-upgrade). |

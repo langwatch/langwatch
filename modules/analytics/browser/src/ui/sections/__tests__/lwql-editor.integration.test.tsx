@@ -89,6 +89,7 @@ vi.mock("@monaco-editor/react", () => ({
           hasTextFocus: () => true,
           getValue: model.getValue,
           setValue: vi.fn(),
+          getDomNode: () => element.parentElement,
         },
         monaco,
       );

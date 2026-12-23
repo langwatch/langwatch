@@ -33,7 +33,8 @@ import { AutomationSettlementDispatchService } from "../../features/settlement/s
 import { type Instant, Temporal, toDate } from "@langwatch/time";
 import { sealWith } from "./trigger-secrets.fixture.ts";
 import type { Monitor } from "@langwatch/monitor-contract";
-import { monitorGateOver } from "../testing.ts";
+import type { AutomationHolds } from "../../services/automation-owner-hold.service.ts";
+import { monitorGateOver, NOTHING_HELD } from "../testing.ts";
 
 function unavailable(): never {
   throw new Error("unused test capability");
@@ -281,12 +282,14 @@ export const SETTLEMENT_PROJECT: Project = {
   lastCodingAgentPullRequestAt: null,
 };
 
-/** The two ProjectApi reads settlement makes, counting project reads. */
+/** The ProjectApi reads settlement makes, counting project reads. */
 export function createSettlementProjects(): SettlementProjects {
   const projects: SettlementProjects = Object.assign<ProjectApi, SettlementProjectReads>(
     createApiFixture<ProjectApi>(
       {
         getOrganizationId: () => Promise.resolve("organization-1"),
+        findPersonalWorkspaceOwner: async () => null,
+        findOrganizationId: () => Promise.resolve("organization-1"),
         findById: (id) => {
           projects.reads += 1;
           return Promise.resolve(id === SETTLEMENT_PROJECT.id ? SETTLEMENT_PROJECT : null);
@@ -456,7 +459,10 @@ class SettlementObservability extends AutomationSettlementObservability {
   }
 }
 
-export function createSettlementFixture(trigger: TriggerSummary): {
+export function createSettlementFixture(
+  trigger: TriggerSummary,
+  holds: Pick<AutomationHolds, "isHeld"> = NOTHING_HELD,
+): {
   service: AutomationSettlementDispatchService;
   automation: SettlementAutomationService;
   projects: SettlementProjects;
@@ -506,6 +512,7 @@ export function createSettlementFixture(trigger: TriggerSummary): {
     confirmation,
     persistActions,
     notifyCaps,
+    holds,
     monitorGate: monitorGateOver(monitors, () => clock.now()),
     delivery,
     emailCaps: AutomationEmailCapService.create({

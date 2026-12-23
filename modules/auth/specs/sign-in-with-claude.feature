@@ -42,6 +42,13 @@ Feature: Sign in with Claude
       And with no base set, Anthropic's own discovery document is read
       And a production deployment ignores the base and reads Anthropic's own
 
+    @integration
+    Scenario: The Helm chart hands Claude's id and secret to the app container
+      Given the chart is rendered with Claude's client id and client secret
+      Then the application container receives CLAUDE_CLIENT_ID and CLAUDE_CLIENT_SECRET
+      And it receives nothing belonging to any other provider
+      And either credential can be read from a referenced secret instead
+
   Rule: Only an address Claude vouched for signs anybody in
 
     @integration
@@ -97,7 +104,48 @@ Feature: Sign in with Claude
       When it arrives
       Then it is refused before any account is read or written
 
-  Rule: Claude's refusals and buttons say what Anthropic allows
+  Rule: Claude is offered only once its release flag is on
+
+    LangWatch Cloud's Claude OAuth app waits for Anthropic's approval, and until then
+    everybody but its test users lands on Anthropic's "Can't sign in" page. The SYSTEM
+    flag release_sign_in_with_claude holds Claude back without unmounting it, so an
+    operator turns it on from Ops > Feature Flags with no deploy.
+
+    @unit
+    Scenario: LangWatch Cloud keeps Sign in with Claude off until an operator turns it on
+      Given the release flag release_sign_in_with_claude has no rule
+      When LangWatch Cloud resolves it for the whole deployment
+      Then it is off
+      And a self-hosted install resolves it on, its operator having registered their own Claude app
+
+    @unit
+    Scenario: With the flag off, neither the sign-in nor the sign-up rail offers Claude
+      Given Google and Claude are mounted and the release flag is off
+      When the deployment's sign-in methods are resolved for the rail
+      Then Google is offered and Claude is not
+      And once the flag is on, Claude is offered after Google again
+      And a deployment that names Claude as its own provider leaves Claude off its rail and keeps its other providers and its password setting
+      And that deployment shows its sign-in page rather than sending everyone on to Claude
+
+    @integration
+    Scenario: With the flag off, a Claude sign-in or link started directly is refused
+      Given Claude is mounted and the release flag is off
+      When a request starts a Claude sign-in at /sign-in/social or a Claude link at /link-social
+      Then it is refused with CLAUDE_SIGN_IN_UNAVAILABLE before anything is sent to Claude
+      And a person refused is told Claude is not available here, not to try again
+      And once the flag is on, the same start is sent on to Claude
+      And the generic OAuth spellings /sign-in/oauth2 and /oauth2/link send nothing to Claude either
+
+    @integration
+    Scenario: With the flag off, Settings does not offer Claude in the Connect menu
+      Given the deployment mounted Google, GitHub and Claude and the release flag is off
+      When the reader opens the "Connect" menu in settings
+      Then Google and GitHub are listed and Claude is not
+      And a Claude account the reader already linked still shows in the list
+      And the menu takes what is held back from the server, as the rail and the start routes do
+      And while the server cannot say what is held back, the menu offers nothing to connect
+
+  Rule: Claude's refusals say what Anthropic allows, and its buttons match the other providers'
 
     @unit
     Scenario: Claude's access_denied says the sign-in didn't complete
@@ -114,18 +162,20 @@ Feature: Sign in with Claude
       And then it sends them back to Settings, not to the sign-in page
 
     @integration
-    Scenario: The sign-in rail shows Claude in Anthropic's own button
-      Given the method set offers Claude
+    Scenario: Claude's rail button is drawn like Google's and GitHub's
+      Given the method set offers Google, GitHub and Claude
       When the rail renders
-      Then Claude's button reads "Continue with Claude" with Claude's mark in Claude's colour
+      Then Claude's button is the same button as Google's and GitHub's: the same light border, the mark pinned left at the same size, the label centred
+      And it reads "Continue with Claude" beside Claude's mark in Claude's colour
       And pressing it starts the Claude sign-in
+      And the screen that sends one person on to Claude uses the same button as for any other provider
 
     @integration
-    Scenario: Settings links Claude with Anthropic's own button and words
+    Scenario: Settings offers Claude in the Connect menu with Claude's mark
       Given the deployment offers Claude and the reader has not linked it
-      When the settings page renders
-      Then the button reads "Link your Claude account"
-      And pressing it links Claude through the account-linking route
+      When the reader opens the "Connect" menu in settings
+      Then Claude is listed with Claude's mark in Claude's colour
+      And picking it links Claude through the account-linking route
 
   Rule: Turning Claude off or rolling it back locks nobody out
 
