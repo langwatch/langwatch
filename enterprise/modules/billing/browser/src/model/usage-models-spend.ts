@@ -21,18 +21,29 @@ const TWO_DECIMALS = new Intl.NumberFormat("en-GB", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
+// Two to four decimals, so a spend of a few cents adds up with the allowance beside it.
+const CENTS_AMOUNT = new Intl.NumberFormat("en-GB", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 4,
+});
 const SIX_DECIMALS = new Intl.NumberFormat("en-GB", {
   minimumFractionDigits: 6,
   maximumFractionDigits: 6,
 });
 
+function amountFormatOf({ usd }: { usd: number }): Intl.NumberFormat {
+  const size = Math.abs(usd);
+  if (usd === 0 || size >= 1) return TWO_DECIMALS;
+  return size >= 0.01 ? CENTS_AMOUNT : SIX_DECIMALS;
+}
+
 /**
- * "12.50 USD", the form the Models pages write. Below a cent six decimals keep a small spend from
- * reading as nothing; below the sixth, "< 0.000001 USD".
+ * "12.50 USD", in the steps the Models pages use (`usdText` in the gateway module, which billing
+ * cannot import): two decimals from a dollar, up to four from a cent, six below a cent, and
+ * "< 0.000001 USD" below the sixth.
  */
 export function modelsSpendText({ usd }: { usd: number }): string {
   if (usd > 0 && usd < SMALLEST_SHOWN_USD)
     return `< ${SIX_DECIMALS.format(SMALLEST_SHOWN_USD)} USD`;
-  const format = usd === 0 || usd >= 0.01 ? TWO_DECIMALS : SIX_DECIMALS;
-  return `${format.format(usd)} USD`;
+  return `${amountFormatOf({ usd }).format(usd)} USD`;
 }

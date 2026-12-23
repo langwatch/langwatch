@@ -4,7 +4,7 @@
  * @see specs/licensing/usage-page.feature
  */
 import { Card } from "@langwatch/design-system/card";
-import { Button, HStack, Text } from "@langwatch/design-system/primitives";
+import { Button, Text } from "@langwatch/design-system/primitives";
 import { SettingList, SettingRow } from "@langwatch/design-system/settings-card";
 import { FREE_ALLOWANCE_LABEL, freeAllowanceText } from "@langwatch/instant-eval-client";
 
@@ -29,12 +29,18 @@ function Value({ children, testId }: { children: string; testId: string }) {
   );
 }
 
-function Unavailable({ what, retry }: { what: string; retry: () => void }) {
+/** The failure is the row's hint so the label keeps its column; only the button is the value. */
+function UnavailableRow({
+  label,
+  what,
+  retry,
+}: {
+  label: string;
+  what: string;
+  retry: () => void;
+}) {
   return (
-    <HStack gap={2}>
-      <Text textStyle="bodySm" color="fg.muted">
-        {`${what} could not be read just now.`}
-      </Text>
+    <SettingRow label={label} hint={`${what} could not be read just now.`}>
       <Button
         size="xs"
         variant="outline"
@@ -43,25 +49,25 @@ function Unavailable({ what, retry }: { what: string; retry: () => void }) {
       >
         Retry
       </Button>
-    </HStack>
+    </SettingRow>
   );
 }
 
 export function UsageModelsCard({ spent, allowance }: UsageModelsCardProps) {
-  // A reader without the grant sees no money, and is not told of a failure either.
-  if (spent.state === "forbidden" && allowance.state === "forbidden") return null;
+  // A reader without the grant, or an organisation without the Models release, sees no money and
+  // is not told of a failure. With no row to draw the card is left out, not shown as a title alone.
+  const hasAllowanceRow =
+    allowance.state === "unavailable" || (allowance.state === "read" && allowance.value !== null);
+  if (spent.state === "forbidden" && !hasAllowanceRow) return null;
+  const spendHint = (isPartial: boolean) =>
+    `Strict checks, Instant Evals and model calls${isPartial ? ", for the projects you can access" : ""}.${
+      hasAllowanceRow ? " Includes what the free allowance covered, not money owed." : ""
+    }`;
   return (
     <Card data-testid="usage-models-card" title="LangWatch models">
       <SettingList variant="boxed">
         {spent.state === "read" && (
-          <SettingRow
-            label="Spent this month"
-            hint={
-              spent.value.isPartial
-                ? "Strict checks, Instant Evals and model calls, for the projects you can access"
-                : "Strict checks, Instant Evals and model calls"
-            }
-          >
+          <SettingRow label="Spent this month" hint={spendHint(spent.value.isPartial)}>
             <Value testId="usage-models-spent">{modelsSpendText({ usd: spent.value.usd })}</Value>
           </SettingRow>
         )}
@@ -73,19 +79,22 @@ export function UsageModelsCard({ spent, allowance }: UsageModelsCardProps) {
           </SettingRow>
         )}
         {spent.state === "unavailable" && (
-          <SettingRow label="Spent this month">
-            <Unavailable what="Spend this month" retry={spent.retry} />
-          </SettingRow>
+          <UnavailableRow label="Spent this month" what="Spend this month" retry={spent.retry} />
         )}
         {allowance.state === "read" && allowance.value !== null && (
-          <SettingRow label="Free allowance" hint={FREE_ALLOWANCE_LABEL}>
+          <SettingRow
+            label="One-off free allowance"
+            hint={`${FREE_ALLOWANCE_LABEL}. Not renewed each month.`}
+          >
             <Value testId="usage-models-allowance">{freeAllowanceText(allowance.value)}</Value>
           </SettingRow>
         )}
         {allowance.state === "unavailable" && (
-          <SettingRow label="Free allowance">
-            <Unavailable what="The free allowance" retry={allowance.retry} />
-          </SettingRow>
+          <UnavailableRow
+            label="One-off free allowance"
+            what="The free allowance"
+            retry={allowance.retry}
+          />
         )}
       </SettingList>
     </Card>

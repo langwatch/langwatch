@@ -7,7 +7,7 @@ import { createUiQueryClient } from "@langwatch/browser/query-client";
 import { answeringUiTransport, UiProcedureRefusal } from "@langwatch/browser/testing-transport";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import "@testing-library/jest-dom/vitest";
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -94,15 +94,20 @@ describe("the LangWatch models card on the usage page", () => {
     expect(await screen.findByTestId("usage-models-allowance")).toHaveTextContent(
       "0.62 of 1.00 USD left",
     );
-    expect(screen.getByText("Free allowance")).toBeVisible();
+    expect(screen.getByText("One-off free allowance")).toBeVisible();
   });
 
   /** @scenario "An organization with no free allowance shows no allowance row" */
   it("leaves the allowance row out when the organization has none", async () => {
-    open({ allowance: () => ({ allowance: null }) });
+    const { calls } = open({ allowance: () => ({ allowance: null }) });
 
     await screen.findByTestId("usage-models-spent");
-    await waitFor(() => expect(screen.queryByText("Free allowance")).toBeNull());
+    await waitFor(() =>
+      expect(calls.some((call) => call.path === "instantEval.freeAllowance")).toBe(true),
+    );
+    // Let the answer to the allowance read land before looking for a row it must not draw.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByText("One-off free allowance")).toBeNull();
     expect(screen.queryByText(/could not be read/)).toBeNull();
   });
 
@@ -169,5 +174,57 @@ describe("the LangWatch models card on the usage page", () => {
 
     await screen.findByTestId("usage-models-spent");
     expect(screen.getByText(/for the projects you can access/)).toBeVisible();
+  });
+
+  /** @scenario "An organization without the Models release sees no spend row and no error" */
+  it("treats a 404 from the spend read like a refusal: no spend row, no error, allowance kept", async () => {
+    open({
+      spend: () => {
+        throw new UiProcedureRefusal("NOT_FOUND", 404);
+      },
+    });
+
+    expect(await screen.findByTestId("usage-models-allowance")).toBeVisible();
+    expect(screen.queryByText(/Spent this month/)).toBeNull();
+    expect(screen.queryByText(/could not be read/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull();
+  });
+
+  /** @scenario "A paid organization refused the spend sees no empty card" */
+  it("shows no card when the spend is refused and the organization has no allowance", async () => {
+    const { calls } = open({
+      spend: () => {
+        throw new UiProcedureRefusal("FORBIDDEN", 403);
+      },
+      allowance: () => ({ allowance: null }),
+    });
+
+    await waitFor(() => expect(calls).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByTestId("usage-models-card")).toBeNull());
+    expect(screen.queryByText("LangWatch models")).toBeNull();
+  });
+
+  /** @scenario "An organization without the Models release sees no spend row and no error" */
+  it("shows no card when the spend read is 404 and there is no allowance", async () => {
+    const { calls } = open({
+      spend: () => {
+        throw new UiProcedureRefusal("NOT_FOUND", 404);
+      },
+      allowance: () => ({ allowance: null }),
+    });
+
+    await waitFor(() => expect(calls).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByTestId("usage-models-card")).toBeNull());
+  });
+
+  /** @scenario "The free allowance is a one-off and the spend includes what it covered" */
+  it("calls the allowance one-off and says the spend includes what it covered", async () => {
+    open();
+
+    expect(await screen.findByText("One-off free allowance")).toBeVisible();
+    expect(screen.getByText(/Not renewed each month/)).toBeVisible();
+    expect(
+      screen.getByText(/Includes what the free allowance covered, not money owed/),
+    ).toBeVisible();
   });
 });
