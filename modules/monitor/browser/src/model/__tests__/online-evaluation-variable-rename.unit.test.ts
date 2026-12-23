@@ -70,6 +70,14 @@ describe("online evaluation variable rename", () => {
   });
 
   /** @scenario "A rename reaches only the variable's own references" */
+  it("keeps an f-string field's conversion and format text, and renames the fields inside it", () => {
+    const rename = { from: "r", to: "answer" };
+    expect(codeWithRename({ code: 'f"{r:r<10} {r!r:>{r}} {r[1:r]} {r != r}"', rename })).toBe(
+      'f"{answer:r<10} {answer!r:>{answer}} {answer[1:answer]} {answer != answer}"',
+    );
+  });
+
+  /** @scenario "A rename reaches only the variable's own references" */
   it("reads only one name changed in place as a rename", () => {
     expect(variableRenameOf({ before: ["input", "output"], after: ["input", "answer"] })).toEqual(
       RENAME,

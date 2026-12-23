@@ -25,18 +25,24 @@ const store = vi.hoisted(() => ({
 }));
 
 vi.mock("@langwatch/dataset-client", () => ({
-  datasetClient: {
-    dataset: {
-      getAll: {
-        useQuery: () => ({
-          data: store.datasets,
-          isLoading: false,
-          isError: false,
-          refetch: () => Promise.resolve(),
-        }),
-      },
-    },
-  },
+  datasetClient: createApiFixture(
+    {
+      dataset: createApiFixture(
+        {
+          getAll: {
+            useQuery: () => ({
+              data: store.datasets,
+              isLoading: false,
+              isError: false,
+              refetch: () => Promise.resolve(),
+            }),
+          },
+        } as never,
+        "datasetClient.dataset",
+      ),
+    } as never,
+    "datasetClient",
+  ),
 }));
 
 vi.mock("../../../behavior/monitor-api.ts", () => ({

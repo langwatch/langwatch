@@ -321,9 +321,12 @@ function messagesModeOf({
 }: {
   isDecision: boolean;
   settings: unknown;
-}): Partial<Pick<JudgeDraft, "promptMode" | "messages">> {
+}): Partial<Pick<JudgeDraft, "promptMode" | "messages" | "prompt">> {
   const messages = isDecision ? [] : findSavedMessages(recordOf(settings).messages);
-  return messages.length > 0 ? { promptMode: "messages", messages } : {};
+  if (messages.length === 0) return {};
+  const system = messages.find((message) => message.role === "system");
+  // The saved prompt joins every message's text; the editor's own is the system message.
+  return { promptMode: "messages", messages, ...(system ? { prompt: system.content } : {}) };
 }
 
 /** Saved messages with known roles; none, and the judge opens on its prompt. */

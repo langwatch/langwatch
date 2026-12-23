@@ -189,6 +189,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then its prompt says in a few words what each number from 1 to 5 means
 
   @unit
+  Scenario: A system message someone wrote stays when the result type changes
+    Given a saved LLM judge written as messages whose system message was edited
+    When it is opened and its result type is switched
+    Then every message stays exactly as written
+
+  @unit
   Scenario: Changing the result type changes the default prompt in both ways of writing it
     Given an LLM judge written as messages, its system message still the default
     When the member changes the result type

@@ -316,18 +316,24 @@ function dataPrivacyFixture() {
 
 /** One dataset whose columns match none of the query's variables. */
 vi.mock("@langwatch/dataset-client", () => ({
-  datasetClient: {
-    dataset: {
-      getAll: {
-        useQuery: () => ({
-          data: [{ id: "dataset_1", name: "Support QA", columnTypes: [{ name: "question" }] }],
-          isLoading: false,
-          isError: false,
-          refetch: () => Promise.resolve(),
-        }),
-      },
-    },
-  },
+  datasetClient: createApiFixture(
+    {
+      dataset: createApiFixture(
+        {
+          getAll: {
+            useQuery: () => ({
+              data: [{ id: "dataset_1", name: "Support QA", columnTypes: [{ name: "question" }] }],
+              isLoading: false,
+              isError: false,
+              refetch: () => Promise.resolve(),
+            }),
+          },
+        } as never,
+        "datasetClient.dataset",
+      ),
+    } as never,
+    "datasetClient",
+  ),
 }));
 
 vi.mock("../../../behavior/monitor-api.ts", () => {

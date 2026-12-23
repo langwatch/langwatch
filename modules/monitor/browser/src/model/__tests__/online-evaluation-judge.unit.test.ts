@@ -399,4 +399,47 @@ describe("given a judge written as messages", () => {
       { role: "user", content: "{{output}}" },
     ]);
   });
+
+  describe("when a saved judge is opened again", () => {
+    const reopened = (system: string) => {
+      const messages = [
+        { role: "system", content: system },
+        { role: "user", content: "{{output}}" },
+      ];
+      const reading = judgeOfEvaluator({
+        id: "evaluator_1",
+        type: "evaluator",
+        config: {
+          evaluatorType: "langevals/llm_boolean",
+          settings: {
+            model: "openai/gpt-6-luna",
+            prompt: messages.map((message) => message.content).join("\n\n"),
+            messages,
+          },
+        },
+      });
+      if (reading.kind !== "editable") throw new Error("the judge opened read-only");
+      return reading.judge;
+    };
+
+    /** @scenario "Changing the result type changes the default prompt in both ways of writing it" */
+    it("moves a system message still on the default to the new result type's", () => {
+      const judge = reopened(DEFAULT_PROMPTS.pass_fail);
+
+      expect(judge.prompt).toBe(DEFAULT_PROMPTS.pass_fail);
+      expect(withResultType(judge, "score").messages[0]?.content).toBe(DEFAULT_PROMPTS.score);
+    });
+
+    /** @scenario "A system message someone wrote stays when the result type changes" */
+    it("keeps a system message someone edited exactly as written", () => {
+      const written = `${DEFAULT_PROMPTS.pass_fail}\nBe strict about refunds. `;
+      const judge = reopened(written);
+
+      for (const resultType of ["score", "category", "pass_fail"] as const) {
+        const switched = withResultType(judge, resultType);
+        expect(switched.messages).toEqual(judge.messages);
+        expect(switched.messages[0]?.content).toBe(written);
+      }
+    });
+  });
 });

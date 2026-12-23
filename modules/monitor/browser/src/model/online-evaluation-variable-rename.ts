@@ -56,6 +56,21 @@ function fieldEndOf({ text, start }: { text: string; start: number }): number {
   return -1;
 }
 
+/** Where a field's conversion or format starts, outside brackets; its last brace without one. */
+function formatStartOf(field: string): number {
+  let depth = 0;
+  for (let at = 1; at < field.length - 1; at += 1) {
+    FIELD_STRING.lastIndex = at;
+    const quoted = FIELD_STRING.exec(field)?.[0];
+    const char = field.charAt(at);
+    if (quoted) at += quoted.length - 1;
+    else if ("([{".includes(char)) depth += 1;
+    else if (")]}".includes(char)) depth -= 1;
+    else if (depth === 0 && (char === ":" || (char === "!" && field[at + 1] !== "="))) return at;
+  }
+  return field.length - 1;
+}
+
 /** An f-string with each replacement field rewritten; its text and escaped braces stay. */
 function withFields({ text, rewrite }: { text: string; rewrite: (field: string) => string }) {
   let written = "";
@@ -79,6 +94,12 @@ export function codeWithRename({ code, rename }: { code: string; rename: Variabl
   return code.replace(PYTHON_TOKEN, (token: string, prefix?: string, quoted?: string) => {
     if (quoted === undefined) return token === rename.from ? rename.to : token;
     if (!/f/i.test(prefix ?? "")) return token;
-    return withFields({ text: token, rewrite: (code) => codeWithRename({ code, rename }) });
+    // The format after a field's ":" is literal text, but for the fields nested in it.
+    const rewrite = (field: string): string => {
+      const at = formatStartOf(field);
+      const format = withFields({ text: field.slice(at, -1), rewrite });
+      return `${codeWithRename({ code: field.slice(0, at), rename })}${format}}`;
+    };
+    return withFields({ text: token, rewrite });
   });
 }
