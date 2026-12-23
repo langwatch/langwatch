@@ -243,6 +243,14 @@ Feature: LLM block — Studio signature node executes via the Go AI Gateway
     Then the response Content carries that JSON string lifted from the tool_call
     And the engine extracts each declared output field from the JSON
 
+  @integration @v1
+  Scenario: a Bedrock Claude model that refuses a forced tool is asked to call it
+    Given a signature node with a json_schema response format on Claude Opus 5.5 or Sonnet 5.5, or a later release
+    When nlpgo builds the gateway request body
+    Then the body offers the synthesized tool with tool_choice "auto"
+    And a system message tells the model to answer only by calling it
+    And the response Content is the tool call's JSON, even when the model wrote text before it
+
   # ============================================================================
   # Multi-turn chat history preserved across signature nodes
   # ============================================================================

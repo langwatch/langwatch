@@ -1,12 +1,16 @@
 package providers
 
 import (
+	"context"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	brtypes "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 	"github.com/bytedance/sonic"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
+
+	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
 // conversationShape renders a mapped Converse conversation as one string per
@@ -44,7 +48,7 @@ func mapMessagesJSON(t *testing.T, raw string) ([]brtypes.SystemContentBlock, []
 	if err := sonic.Unmarshal([]byte(raw), &in); err != nil {
 		t.Fatalf("unmarshal messages: %v", err)
 	}
-	system, messages, err := mapBedrockMessages(in, converseCache{points: true})
+	system, messages, err := mapBedrockMessages(context.Background(), in, converseCache{points: true})
 	if err != nil {
 		t.Fatalf("mapBedrockMessages: %v", err)
 	}
@@ -173,7 +177,7 @@ func TestMapBedrockMessages(t *testing.T) {
 			]`), &in); err != nil {
 				t.Fatal(err)
 			}
-			_, messages, err := mapBedrockMessages(in, converseCache{points: true})
+			_, messages, err := mapBedrockMessages(context.Background(), in, converseCache{points: true})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -185,5 +189,53 @@ func TestMapBedrockMessages(t *testing.T) {
 				t.Fatalf("Converse requires the toolResult content field; got %d blocks", len(result.Value.Content))
 			}
 		})
+	})
+}
+
+func TestMapBedrockMessagesImages(t *testing.T) {
+	mapUserContent := func(t *testing.T, content string) ([]brtypes.Message, error) {
+		t.Helper()
+		var in []bfschemas.ChatMessage
+		if err := sonic.Unmarshal([]byte(`[{"role":"user","content":`+content+`}]`), &in); err != nil {
+			t.Fatal(err)
+		}
+		_, messages, err := mapBedrockMessages(context.Background(), in, converseCache{points: true})
+		return messages, err
+	}
+
+	/** @scenario "An image in a user message reaches the model" */
+	t.Run("an inline image is sent as bytes between the texts around it", func(t *testing.T) {
+		messages, err := mapUserContent(t, `[
+			{"type":"text","text":"What is this?"},
+			{"type":"image_url","image_url":{"url":"data:image/png;base64,aGVsbG8="}},
+			{"type":"text","text":"One word."}]`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		content := messages[0].Content
+		if len(content) != 3 {
+			t.Fatalf("got %d blocks, want 3", len(content))
+		}
+		image, ok := content[1].(*brtypes.ContentBlockMemberImage)
+		if !ok {
+			t.Fatalf("want an image, got %T", content[1])
+		}
+		if image.Value.Format != brtypes.ImageFormatPng {
+			t.Fatalf("got format %q, want png", image.Value.Format)
+		}
+		source, ok := image.Value.Source.(*brtypes.ImageSourceMemberBytes)
+		if !ok || string(source.Value) != "hello" {
+			t.Fatalf("got source %#v, want the decoded bytes", image.Value.Source)
+		}
+	})
+
+	/** @scenario "An image Converse cannot take is a bad request" */
+	t.Run("an unsupported or private image is refused", func(t *testing.T) {
+		for _, url := range []string{"data:image/bmp;base64,aGVsbG8=", "http://127.0.0.1/a.png"} {
+			_, err := mapUserContent(t, `[{"type":"image_url","image_url":{"url":"`+url+`"}}]`)
+			if !herr.IsCode(err, domain.ErrBadRequest) {
+				t.Fatalf("%s: got %v, want a bad request", url, err)
+			}
+		}
 	})
 }

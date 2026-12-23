@@ -17,7 +17,14 @@ import {
   type ModelProviderJudgeStructuredResult,
 } from "@langwatch/model-provider-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
-import { generateText, tool } from "ai";
+import {
+  generateText,
+  type LanguageModel,
+  type LanguageModelUsage,
+  NoObjectGeneratedError,
+  Output,
+  tool,
+} from "ai";
 import { z } from "zod";
 
 import type { ExecutionDialect } from "../rules/execution-handle.rules.ts";
@@ -31,6 +38,11 @@ import {
   unreadableMediaKindsOf,
   unsendableAudioMediaTypesOf,
 } from "../rules/judge-structured.rules.ts";
+import {
+  ASKED_TOOL_INSTRUCTION,
+  judgeVerdictWireOf,
+  type JudgeVerdictWire,
+} from "../rules/judge-verdict-wire.rules.ts";
 import { hourCacheWritesOf } from "../rules/vercel-provider-usage.rules.ts";
 import type { AiCallFailureService } from "./ai-call-failure.service.ts";
 import type { ModelProviderExecutionHandleService } from "./model-provider-execution-handle.service.ts";
@@ -106,6 +118,69 @@ function cacheOptionOf({
   return { cache: { dialect, model, key: promptCache.key, ...ttl } };
 }
 
+/** What the model answered: the parsed verdict, why the schema refused it, or none at all. */
+type JudgeAnswer = {
+  verdict:
+    | { kind: "given"; object: unknown }
+    | { kind: "refused"; error: unknown }
+    | { kind: "missing" };
+  usage: LanguageModelUsage | undefined;
+};
+
+/** Everything one judge call sends beside its schema and how the verdict comes back. */
+type JudgeCall = { model: LanguageModel } & ReturnType<typeof judgePromptOf> &
+  Pick<Parameters<typeof generateText>[0], "abortSignal" | "maxRetries" | "temperature">;
+
+/** The verdict as the arguments of one tool call, forced where the model accepts that. */
+async function verdictByTool({
+  call,
+  schema,
+  isForced,
+}: {
+  call: JudgeCall;
+  schema: z.ZodType;
+  isForced: boolean;
+}): Promise<JudgeAnswer> {
+  const result = await generateText({
+    ...call,
+    tools: { [VERDICT_TOOL]: tool({ description: VERDICT_TOOL_DESCRIPTION, inputSchema: schema }) },
+    toolChoice: isForced ? { type: "tool", toolName: VERDICT_TOOL } : "auto",
+  });
+  const called = result.toolCalls.find(({ toolName }) => toolName === VERDICT_TOOL);
+  if (!called) return { verdict: { kind: "missing" }, usage: result.usage };
+  return {
+    verdict: called.invalid
+      ? { kind: "refused", error: called.error }
+      : { kind: "given", object: called.input },
+    usage: result.usage,
+  };
+}
+
+/** The verdict as the answer's own JSON, for a model that refuses tools. */
+async function verdictByJson({
+  call,
+  schema,
+}: {
+  call: JudgeCall;
+  schema: z.ZodType;
+}): Promise<JudgeAnswer> {
+  try {
+    const result = await generateText({
+      ...call,
+      output: Output.object({ schema, name: VERDICT_TOOL }),
+    });
+    return { verdict: { kind: "given", object: result.output }, usage: result.usage };
+  } catch (error) {
+    if (!NoObjectGeneratedError.isInstance(error)) throw error;
+    return { verdict: { kind: "refused", error }, usage: error.usage };
+  }
+}
+
+/** The system turn, ending in the instruction to call the tool when nothing else forces it. */
+function systemFor({ system, wire }: { system: string; wire: JudgeVerdictWire }): string {
+  return wire === "asked_tool" ? `${system}\n\n${ASKED_TOOL_INSTRUCTION}` : system;
+}
+
 type JudgeStructuredDependencies = {
   execution: Pick<ModelProviderExecutionHandleService, "resolveWithModel">;
   aiCallFailures: AiCallFailureService;
@@ -150,18 +225,11 @@ export class ModelProviderJudgeStructuredService {
       refuseUnsendableMedia({ model, messages });
       const cacheOption = cacheOptionOf({ input, dialect, model });
 
-      // A forced tool call carries the schema on every OpenAI-compatible wire; a JSON response
-      // format does not (the proxy handle drops it without structured outputs), see ADR-236.
-      const result = await generateText({
+      const wire = judgeVerdictWireOf(model);
+      const system = systemFor({ system: input.system, wire });
+      const call: JudgeCall = {
         model: handle,
-        ...judgePromptOf({ model, system: input.system, messages, ...cacheOption }),
-        tools: {
-          [VERDICT_TOOL]: tool({
-            description: VERDICT_TOOL_DESCRIPTION,
-            inputSchema: input.schema,
-          }),
-        },
-        toolChoice: { type: "tool", toolName: VERDICT_TOOL },
+        ...judgePromptOf({ model, system, messages, ...cacheOption }),
         abortSignal: judgeAbortSignal(input),
         ...(input.maxRetries === undefined ? {} : { maxRetries: input.maxRetries }),
         ...judgeTemperatureOptionOf({
@@ -169,17 +237,20 @@ export class ModelProviderJudgeStructuredService {
           temperature: input.temperature,
           deterministic: input.deterministic,
         }),
-      });
-      const verdict = result.toolCalls.find((call) => call.toolName === VERDICT_TOOL);
-      const hourWrites = hourCacheWritesOf(result.usage.raw);
-      return { model, verdict, usage: result.usage, hourWrites };
+      };
+      const answer =
+        wire === "json_schema"
+          ? await verdictByJson({ call, schema: input.schema })
+          : await verdictByTool({ call, schema: input.schema, isForced: wire === "forced_tool" });
+      return { ...answer, model, hourWrites: hourCacheWritesOf(answer.usage?.raw) };
     });
     // The model answered: a missing or invalid verdict is its answer, not a passing failure.
     const { verdict } = answered;
-    if (!verdict || verdict.invalid) {
-      const reason = verdict?.invalid
-        ? judgeInvalidVerdictReasonOf(verdict.error)
-        : "The judge model answered without calling the verdict tool";
+    if (verdict.kind !== "given") {
+      const reason =
+        verdict.kind === "refused"
+          ? judgeInvalidVerdictReasonOf(verdict.error)
+          : "The judge model answered without calling the verdict tool";
       this.logger.warn({ featureKey: feature.key, reason }, "The judge gave no valid verdict");
       throw new AiCallFailedError({
         featureKey: feature.key,
@@ -189,8 +260,8 @@ export class ModelProviderJudgeStructuredService {
         retryable: false,
       });
     }
-    // The SDK parsed the arguments with the schema and types a generic one's as unknown.
-    const object = verdict.input as z.infer<Schema>;
+    // The SDK parsed the verdict with the schema and types a generic one's as unknown.
+    const object = verdict.object as z.infer<Schema>;
 
     const usage = judgeUsageOf(answered.usage);
     const projectRates = await this.projectRates(input.projectId);

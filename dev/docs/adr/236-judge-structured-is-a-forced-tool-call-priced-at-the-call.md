@@ -26,6 +26,11 @@ timeoutMs, maxRetries?, temperature? })`, answering `{ object, model, usage, cos
   (`toolChoice: { type: "tool" }`). Tool arguments carry the schema on every OpenAI-compatible
   wire the proxy serves. An answer with no tool call, or arguments the schema rejects, refuses
   as `ai_call_failed`.
+- **Wire, for models that refuse a forced tool** (added 2026-12-23, `judgeVerdictWireOf`). Claude
+  Opus 5.5, Sonnet 5.5, Fable 5.1 and later answer 400 to a forced tool, so they get the same tool
+  with `toolChoice: "auto"` and a last system line that asks for it. OpenAI and Azure models that
+  reason and cannot stop (GPT-6.1 Sol, GPT-6.2 and later) answer 400 to any tool on chat
+  completions, so they get the schema as `response_format` and answer JSON.
 - **Messages.** A user turn is a list of content parts: text, image or audio. Media arrives as
   base64 bytes with a media type; the caller resolves `/api/files` references (through
   `StoredObjectApi`) before the call, so model-provider never reads storage. Assistant turns are

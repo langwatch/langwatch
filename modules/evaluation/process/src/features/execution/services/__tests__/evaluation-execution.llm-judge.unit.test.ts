@@ -9,6 +9,7 @@ import type { EvaluatorApi, EvaluatorEngine } from "@langwatch/evaluator-contrac
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   AiCallFailedError,
+  AiContentFilteredError,
   ModelNotConfiguredError,
   type ModelProviderApi,
 } from "@langwatch/model-provider-contract";
@@ -316,7 +317,7 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
 
         expect(result).toMatchObject({ status: "error" });
         expect(result.error).toMatch(
-          /^The evaluator's model provider rejected its credentials\. .+ \(reference evaluation_\w+\)$/,
+          /^OpenAI: The evaluator's model provider rejected its credentials\. .+ \(reference evaluation_\w+\)$/,
         );
         expect(evaluatorFailureOf(result.error).cause).toBe("evaluator_credential_invalid");
         expect(JSON.stringify(result)).not.toContain("sk-live-1234");
@@ -336,7 +337,30 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         const result = await service.execute(judgeRun);
 
         expect(result.error).toMatch(
-          /^The judge model call failed\. \(reference evaluation_\w+\)$/,
+          /^OpenAI: The judge model call failed\. Run it again, or pick another model\. \(reference evaluation_\w+\)$/,
+        );
+      });
+    });
+
+    describe("when the provider's content filter refuses the judged content", () => {
+      /** @scenario "The native judge's failure names the provider and what to do" */
+      it("records an error naming the provider and the filter, on a queued run too", async () => {
+        const answer = async () => {
+          throw new AiContentFilteredError({
+            featureKey: "evaluator.create_default",
+            role: "DEFAULT",
+            featureDisplayName: "New evaluator model",
+          });
+        };
+        const { service } = buildService({ answer });
+
+        const result = await service.execute({
+          ...judgeRun,
+          monitor: { ...monitorWith(PASS_FAIL), queued: true },
+        });
+
+        expect(result.error).toBe(
+          "OpenAI: The evaluator's model provider refused the content with its content filter. Pick another model, or map a different field.",
         );
       });
     });
