@@ -172,11 +172,11 @@ describe("<DefaultModelOverrideDrawer/> Instant Evals column", () => {
       expect(picker).toHaveTextContent("LangWatch Instant (preview)");
       const style = getComputedStyle(picker);
       // jsdom has no layout, so it cannot measure whether the text is cut off. This test guards the
-      // container width only (and that the row cannot squeeze it); the full name is proven by the
-      // PR's browser screenshot of the drawer.
+      // container width only: 340px on a wide screen, free to shrink so a phone-width drawer does
+      // not scroll sideways. The whole name and the 390px fit are proven by browser screenshots.
       expect(style.width).toBe("340px");
-      expect(style.minWidth).toBe("340px");
-      expect(style.flexShrink).toBe("0");
+      expect(style.minWidth).toBe("0px");
+      expect(style.flexShrink).toBe("1");
     });
 
     it("reads LangWatch Instant (preview) as the value when nothing is set", () => {

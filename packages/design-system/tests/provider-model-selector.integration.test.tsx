@@ -215,6 +215,25 @@ describe("<ProviderModelSelector/>", () => {
       expect(onChange).toHaveBeenCalledWith(MINI.value);
     });
 
+    /** @scenario Enter after a search that only matches a "Coming soon" model picks nothing */
+    it("picks nothing on Enter when the only match cannot be picked yet", async () => {
+      const onChange = vi.fn();
+      const SOON: ModelPickerOption = {
+        label: "LangWatch Judge",
+        value: "langwatch/judge",
+        subtitle: "Coming soon",
+        disabled: true,
+      };
+      renderSelector({ options: [MINI, SOON], inheritOption, onChange });
+      const user = userEvent.setup();
+
+      await user.click(trigger());
+      await user.type(screen.getByPlaceholderText("Search models"), "judge");
+      await user.keyboard("{Enter}");
+
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
     /** @scenario Enter after a search picks the first match, not the entry that clears the field */
     it("leaves the Not configured entry highlighted while nothing has been typed", async () => {
       renderSelector({ options: [CUSTOM, MINI], inheritOption });

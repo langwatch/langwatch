@@ -189,7 +189,11 @@ describe("hostedDecisionModelUnavailableNote", () => {
       /comes with a LangWatch Enterprise licence that includes it/,
       /check the licence in Settings, License/,
     ],
-    ["switched_off", /switched off for your organization/, /Settings, Connect/],
+    [
+      "switched_off",
+      /switched off for your organization/,
+      /switch it back on in Settings, Connect/,
+    ],
     ["not_connected", /connected to LangWatch/, /whoever runs the install/i],
     ["ask_operator", /off on this install/, /whoever runs it/],
   ])("says why %s, and what to do about it", (offer, why, how) => {

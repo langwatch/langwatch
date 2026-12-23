@@ -704,13 +704,13 @@ function RoleRow({
           </Box>
         </Tooltip>
         <Box flex={1} />
-        {/* Wide enough for "LangWatch Instant (preview)" whole (about 190px of text in Inter,
-            more in a fallback font, plus icon, padding and chevron). The lg drawer leaves the row
-            room; the box keeps its width, so the spacer gives way, not the picker. */}
+        {/* 340px, wide enough for "LangWatch Instant (preview)" whole (about 190px of text in
+            Inter, more in a fallback font, plus icon, padding and chevron). On a phone the drawer
+            is narrower than that, so the box may shrink to fit and the long name truncates. */}
         <Box
           width="340px"
-          minWidth="340px"
-          flexShrink={0}
+          minWidth={0}
+          flexShrink={1}
           data-testid={`role-row-${role.toLowerCase()}-picker`}
         >
           <ProviderModelSelector

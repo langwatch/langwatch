@@ -41,5 +41,8 @@ describe("usdText", () => {
     expect(usdText({ usd: 0.5 })).toBe("0.50 USD");
     expect(usdText({ usd: 0.99996 })).toBe("1.00 USD");
     expect(usdText({ usd: 1.004 })).toBe("1.00 USD");
+    // Rounding at a dollar: the total is the exact sum, so it reads to two decimals.
+    expect([0.5, 0.504].map((usd) => usdText({ usd }))).toEqual(["0.50 USD", "0.504 USD"]);
+    expect(usdText({ usd: 0.5 + 0.504 })).toBe("1.00 USD");
   });
 });

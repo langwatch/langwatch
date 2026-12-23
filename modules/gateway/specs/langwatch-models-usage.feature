@@ -237,6 +237,8 @@ Feature: LangWatch Models usage
       Given by-model rows of 0.0449, 0.0149 and 0.0149 USD with a total of 0.0747 USD
       Then they are shown as "0.0449 USD", "0.0149 USD" and "0.0149 USD" and the total as "0.0747 USD"
       And an amount from a dollar up is shown to two decimals
+      And rows add up to the total to the digits shown, within rounding: the total is the exact sum, not the sum of the rounded rows
+      And rows of 0.5 and 0.504 USD are shown as "0.50 USD" and "0.504 USD" and their total of 1.004 USD as "1.00 USD"
 
     @unit
     Scenario: A model keeps one colour on the cards, the chart and the legend

@@ -100,7 +100,7 @@ Feature: LangWatch Models overview
       Then the cards with cloud prices, the free allowance and the month's spend are not shown
       And nothing is read for them
       And the page says the models API is available on LangWatch cloud, that a self-hosted install reaches it through LangWatch Connect, which an Enterprise licence enables and Settings, Connect reports on, and links to the docs
-      And it does not tell the admin to switch Connect on, because Settings, Connect has no switch
+      And it does not tell the admin to switch Connect on, because Connect as a whole has no switch in Settings, Connect
 
   Rule: The summary strip never invents a figure
 
