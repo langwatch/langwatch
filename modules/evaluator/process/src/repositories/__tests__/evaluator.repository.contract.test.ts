@@ -166,6 +166,34 @@ function contractCases(backend: Backend): void {
     });
   });
 
+  describe("when the project's evaluators are listed", () => {
+    /** @scenario "The project's evaluators are listed by name in natural order" */
+    it("orders them by name in natural order, then by id, and an edit does not move one", async () => {
+      const named = [
+        { id: backend.id("order-b"), name: "relevancy" },
+        { id: backend.id("order-c"), name: "10. Tone" },
+        { id: backend.id("order-d"), name: "9. Toxicity" },
+        { id: backend.id("order-a"), name: "Relevancy" },
+        { id: backend.id("order-f"), name: "2. Faithfulness" },
+        { id: backend.id("order-e"), name: "2. Faithfulness" },
+      ];
+      for (const evaluator of named) await create(evaluator);
+      await backend.repository().update({
+        id: backend.id("order-d"),
+        projectId: backend.projectId(),
+        data: { config: { evaluatorType: "langevals/exact_match", cased: true } },
+      });
+
+      const listed = await backend.repository().findAll({ projectId: backend.projectId() });
+
+      expect(listed.map((evaluator) => evaluator.id)).toEqual(
+        ["order-e", "order-f", "order-d", "order-c", "order-a", "order-b"].map((suffix) =>
+          backend.id(suffix),
+        ),
+      );
+    });
+  });
+
   describe("when an evaluator is archived", () => {
     it("stamps the row and hides it from every read", async () => {
       const created = await create();

@@ -48,6 +48,7 @@ function unusedRepository(): EvaluatorRepository {
     findWithWorkflowPins: notUsedHere,
     findVersionsRunning: notUsedHere,
     clearWorkflowPins: notUsedHere,
+    appendEngineMove: notUsedHere,
   };
 }
 

@@ -1,6 +1,7 @@
 export * from "./features/budget/gateway.budget.ts";
 export * from "./gateway.resource-metadata.ts";
 export * from "./features/budget/gateway.budget-bucket-scope.ts";
+export * from "./features/budget/online-evaluation-budget.ts";
 export * from "./features/budget/gateway.budget-period.ts";
 export * from "./features/budget/gateway.budget-window.ts";
 export * from "./gateway-cache-rule.ts";

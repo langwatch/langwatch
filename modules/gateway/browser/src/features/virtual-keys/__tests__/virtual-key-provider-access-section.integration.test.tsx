@@ -4,7 +4,7 @@
  * Spec: specs/ai-gateway/governance/vk-provider-access.feature
  */
 import { DesignSystemTestProvider } from "@langwatch/design-system/testing";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -37,7 +37,7 @@ const orgProvider: OrgModelProvider = {
   provider: "openai",
   enabled: true,
   scopes: [{ scopeType: "ORGANIZATION", scopeId: ORG_ID }],
-  models: ["gpt-5-mini"],
+  models: ["gpt-6-luna"],
 };
 
 const projectProvider: OrgModelProvider = {
@@ -46,7 +46,7 @@ const projectProvider: OrgModelProvider = {
   provider: "openai",
   enabled: true,
   scopes: [{ scopeType: "PROJECT", scopeId: PROJECT_ID }],
-  models: ["gpt-5-mini"],
+  models: ["gpt-6-luna"],
 };
 
 /**
@@ -86,6 +86,45 @@ function Harness({
 describe("VirtualKeyProviderAccessSection", () => {
   afterEach(() => cleanup());
 
+  describe("given a provider that lists a model it has shut down", () => {
+    const providers = [{ ...orgProvider, models: ["gpt-5", "gpt-6-luna"] }];
+    const openModels = () =>
+      userEvent.click(screen.getByTestId(`vk-provider-${ORG_PROVIDER_ID}-models-toggle`));
+
+    describe("when the key has no model limit", () => {
+      /** @scenario A new virtual key cannot be limited to a model that was shut down */
+      it("lists the models that still answer and not that one", async () => {
+        render(<Harness initial={ALL_PROVIDERS} providers={providers} />);
+        await openModels();
+
+        expect(screen.getByTestId("vk-model-openai/gpt-6-luna")).toBeInTheDocument();
+        expect(screen.queryByTestId("vk-model-openai/gpt-5")).not.toBeInTheDocument();
+      });
+    });
+
+    describe("when the key is already limited to it", () => {
+      /** @scenario A virtual key already limited to a model that was shut down can drop it */
+      it("lists it ticked and takes it off the key when unticked", async () => {
+        const onChange = vi.fn();
+        render(
+          <Harness
+            initial={{ ...ALL_PROVIDERS, modelsAllowed: ["openai/gpt-5", "openai/gpt-6-luna"] }}
+            onChange={onChange}
+            providers={providers}
+          />,
+        );
+        await openModels();
+        expect(screen.getByRole("checkbox", { name: "gpt-5" })).toBeChecked();
+
+        await userEvent.click(screen.getByTestId("vk-model-openai/gpt-5"));
+
+        expect(onChange).toHaveBeenLastCalledWith(
+          expect.objectContaining({ modelsAllowed: ["openai/gpt-6-luna"] }),
+        );
+      });
+    });
+  });
+
   describe("given the master 'All providers' checkbox", () => {
     describe("when the box is unchecked", () => {
       /** @scenario Unchecking All providers clears the selection */
@@ -98,8 +137,11 @@ describe("VirtualKeyProviderAccessSection", () => {
         expect(onChange).toHaveBeenLastCalledWith(
           expect.objectContaining({ allProviders: false, providerIds: [] }),
         );
-        expect(screen.getByRole("checkbox", { name: "Alpha Org" })).not.toBeChecked();
-        expect(screen.getByRole("checkbox", { name: "Beta Project" })).not.toBeChecked();
+        // The checkbox writes its input's checked state in an effect after the re-render.
+        await waitFor(() => {
+          expect(screen.getByRole("checkbox", { name: "Alpha Org" })).not.toBeChecked();
+          expect(screen.getByRole("checkbox", { name: "Beta Project" })).not.toBeChecked();
+        });
         expect(screen.getByTestId("vk-providers-invalid")).toHaveTextContent(
           "Select at least one provider, or allow all providers.",
         );

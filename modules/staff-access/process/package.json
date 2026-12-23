@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@langwatch/account-suspension-contract": "workspace:*",
+    "@langwatch/analytics-contract": "workspace:*",
     "@langwatch/api": "workspace:*",
     "@langwatch/api-key-contract": "workspace:*",
     "@langwatch/audit-log-contract": "workspace:*",

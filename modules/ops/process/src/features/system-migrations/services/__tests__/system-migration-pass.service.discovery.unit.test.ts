@@ -135,6 +135,26 @@ describe("SystemMigrationPassService.hasTenantAwaitingRedrive", () => {
     });
   });
 
+  describe("given a steady step whose tenant settled with no hold", () => {
+    /** @scenario "A steady step's settled tenant wakes the re-drive" */
+    it("asks for a pass, so the tenant moves once its condition clears", async () => {
+      const { passes, state, record } = gate({ steps: [stepOf({ id: STEP })] });
+      await record({ name: STEP, status: "finalized" });
+      await state.upsertRecord({
+        migrationName: STEP,
+        tenantId: "org-acme",
+        status: "migrated",
+        report: null,
+      });
+
+      expect(await state.hasUnsettledTenant({ migrationName: STEP })).toBe(false);
+      expect(await passes.hasTenantAwaitingRedrive()).toBe(true);
+
+      await record({ name: STEP, status: "finalized", tenantId: "org-acme" });
+      expect(await passes.hasTenantAwaitingRedrive()).toBe(false);
+    });
+  });
+
   describe("given every declared step is finalised", () => {
     /** @scenario "A latched fleet skips the worker's re-drive" */
     it("skips the pass", async () => {
