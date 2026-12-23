@@ -192,7 +192,7 @@ describe("the typed read builder, for the shapes the repositories issue", () => 
         .build();
       expect(built.sql).toBe(
         "SELECT TraceId FROM trace_summaries WHERE TenantId = {tenantId:String}" +
-          " AND toUnixTimestamp64Milli(OccurredAt) IN ({v0:Array(Int64)})",
+          " AND toUnixTimestamp64Milli(toDateTime64(OccurredAt, 3)) IN ({v0:Array(Int64)})",
       );
       expect(built.params).toEqual({ tenantId: "proj_a", v0: [1000, 2000] });
     });

@@ -16,6 +16,7 @@ import {
   type Expression,
   type ExpressionNode,
   expression,
+  isExpression,
   type JsonObject,
   type TablesOfExpression,
   typeTextOf,
@@ -28,6 +29,8 @@ type E<V, T extends string> = Expression<V, T>;
 /** An argument: an expression, or a value bound the way the function's signature binds it. */
 type Arg<V, T extends string> = E<V, T> | V;
 type Num = number | null;
+/** A number result that is NULL where its input can be: an aggregate of only NULLs is NULL. */
+type NumOf<V> = V extends null ? number | null : number;
 
 const STRING: Binding = { paramType: "String" };
 const UINT64: Binding = { paramType: "UInt64" };
@@ -207,18 +210,32 @@ const zoned =
     call<V, T>({ name, args: [of.node, ...timeZone(zone)], binding: of.binding });
 const numeric =
   (name: string, binding: Binding = FLOAT64) =>
-  <T extends string>(of: E<Num, T>) =>
-    call<number, T>({ name, args: [of.node], binding });
+  <V extends Num, T extends string>(of: E<V, T>) =>
+    call<NumOf<V>, T>({ name, args: [of.node], binding });
 const conditional =
   (name: string) =>
   <V, T extends string, U extends string>(of: E<V, T>, when: Condition<U>) =>
     call<V, T | U>({ name, args: [of.node, when.node], binding: of.binding });
+/**
+ * A plain number binds as Int64 when whole and Float64 when fractional or next to a Float64, never
+ * as a narrower left side: 0.5 is no UInt64, -1 no UInt8. A date would read it as epoch ms.
+ */
+function arithmeticOperand({ left, right }: { left: E<Num, string>; right: unknown }) {
+  if (isExpression(right)) return right.node;
+  if (typeof right !== "number" || left.binding?.conversion !== undefined)
+    throw unsupported(left.node);
+  const whole = Number.isSafeInteger(right) && left.binding?.paramType !== "Float64";
+  return bound(right, whole ? INT64 : FLOAT64);
+}
 const arithmetic =
   (name: string) =>
-  <T extends string, U extends string = never>(left: E<Num, T>, right: Arg<Num, U>) =>
-    call<number, T | U>({
+  <V extends Num, T extends string, W extends Num = never, U extends string = never>(
+    left: E<V, T>,
+    right: E<W, U> | number,
+  ) =>
+    call<NumOf<V | W>, T | U>({
       name,
-      args: [left.node, argumentNode({ value: right, binding: left.binding ?? FLOAT64 })],
+      args: [left.node, arithmeticOperand({ left, right })],
       binding: FLOAT64,
     });
 const textTest =
@@ -302,13 +319,13 @@ export const fn = {
   countIf: <T extends string>(when: Condition<T>) =>
     call<number, T>({ name: "countIf", args: [when.node], binding: UINT64 }),
   sum: numeric("sum"),
-  sumIf: <T extends string, U extends string>(of: E<Num, T>, when: Condition<U>) =>
-    call<number, T | U>({ name: "sumIf", args: [of.node, when.node], binding: FLOAT64 }),
+  sumIf: <V extends Num, T extends string, U extends string>(of: E<V, T>, when: Condition<U>) =>
+    call<NumOf<V>, T | U>({ name: "sumIf", args: [of.node, when.node], binding: FLOAT64 }),
   sumOrNull: <T extends string>(of: E<Num, T>) =>
     call<number | null, T>({ name: "sumOrNull", args: [of.node], binding: FLOAT64 }),
   avg: numeric("avg"),
-  avgIf: <T extends string, U extends string>(of: E<Num, T>, when: Condition<U>) =>
-    call<number, T | U>({ name: "avgIf", args: [of.node, when.node], binding: FLOAT64 }),
+  avgIf: <V extends Num, T extends string, U extends string>(of: E<V, T>, when: Condition<U>) =>
+    call<NumOf<V>, T | U>({ name: "avgIf", args: [of.node, when.node], binding: FLOAT64 }),
   max: unary("max"),
   min: unary("min"),
   any: unary("any"),
@@ -717,7 +734,6 @@ export const fn = {
   JSONExtractFloat: jsonRead<number>("JSONExtractFloat", FLOAT64),
   JSONExtractArrayRaw: jsonRead<readonly string[]>("JSONExtractArrayRaw", STRINGS),
   JSONExtractKeys: jsonRead<readonly string[]>("JSONExtractKeys", STRINGS),
-  /** `JSONExtract(of, path…, type)`: the type checked against the type grammar, then bound. */
   /** `getSubcolumn(of, 'path')`: a JSON value's path, as main's `context.document_id` reads it. */
   getSubcolumn: <T extends string>(of: E<JsonObject | null, T>, path: string) =>
     call<unknown, T>({
@@ -725,6 +741,7 @@ export const fn = {
       args: [of.node, bound(path, STRING)],
       binding: undefined,
     }),
+  /** `JSONExtract(of, path…, type)`: the type checked against the type grammar, then bound. */
   JSONExtract: <V, T extends string, U extends string = never>(
     of: E<string | null, T>,
     type: ColumnType<V>,
@@ -975,13 +992,18 @@ export const fn = {
       binding: { paramType: `Map(String, ${element.paramType})`, element },
     });
   },
-  /** `map(key, value, …)`: each key bound as a String. */
-  map: <V, T extends string>(...entries: readonly (readonly [string, E<V, T>])[]) =>
-    call<Dict<V>, T>({
+  /** `map(key, value, …)`: each key bound as a String; compared, it binds as `mapFromArrays`. */
+  map: <V, T extends string>(...entries: readonly (readonly [string, E<V, T>])[]) => {
+    const element = entries[0]?.[1].binding;
+    return call<Dict<V>, T>({
       name: "map",
       args: entries.flatMap(([key, value]) => [bound(key, STRING), value.node]),
-      binding: arrayOf(entries[0]?.[1].binding),
-    }),
+      binding:
+        element === undefined
+          ? undefined
+          : { paramType: `Map(String, ${element.paramType})`, element },
+    });
+  },
   /** `mapFilter((k, v) -> condition, of)`: the entries the condition keeps. */
   mapFilter: <V, T extends string, U extends string = never>(
     keep: (key: E<string, never>, value: E<V, never>) => Condition<U>,

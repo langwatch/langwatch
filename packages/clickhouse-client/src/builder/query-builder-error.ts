@@ -50,7 +50,8 @@ export type QueryBuilderViolation =
   | { kind: "no-tenant-table" }
   | { kind: "not-an-id-index"; table: string }
   | { kind: "empty-array" }
-  | { kind: "mixed-array"; types: readonly string[] };
+  | { kind: "mixed-array"; types: readonly string[] }
+  | { kind: "null-value" };
 
 /** A read the builder will not build. Named so a test can tell which refusal fired. */
 export class QueryBuilderError extends Error {
@@ -155,5 +156,7 @@ function describe(violation: QueryBuilderViolation): string {
       return "An array literal holds at least one element; an empty typed array is a cast of [].";
     case "mixed-array":
       return `An array literal's elements share one type, not ${violation.types.join(", ")}.`;
+    case "null-value":
+      return "NULL is never a bound value: it would bind as the column's non-null type. Test it with isNull or isNotNull.";
   }
 }

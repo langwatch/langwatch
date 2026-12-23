@@ -364,9 +364,15 @@ export function argumentNode({
   return { kind: "value", value, binding };
 }
 
+/** A NULL binds as the column's non-null type (`\N` reads as ''), so it tests for no NULL. */
+function refuseNull(value: unknown) {
+  if (value === null) throw new QueryBuilderError({ kind: "null-value" });
+}
+
 /** A caller value bound the way the expression it is compared with binds. */
 function operandOf({ against, value }: { against: Expression<unknown, string>; value: unknown }) {
   if (isExpression(value)) return value.node;
+  refuseNull(value);
   if (against.binding === undefined) throw unsupported(against.node);
   return { kind: "value", value, binding: against.binding } as const;
 }
@@ -382,6 +388,9 @@ const compare =
     });
 
 type CteName<Ctes> = Extract<keyof Ctes, string>;
+
+/** A value a comparison binds: never NULL, which `isNull` and `isNotNull` test. */
+type Bound<V> = NoInfer<NonNullable<V>>;
 
 /** A tuple's element values, for a tuple looked up in a CTE of as many columns. */
 type ElementsOf<Value> = Value extends readonly unknown[] ? Value[number] : never;
@@ -410,40 +419,37 @@ type Ids = string | readonly string[];
 export type ConditionOps<Tables extends string, Ctes> = {
   eq: <V, T extends Tables>(
     left: Expression<V, T>,
-    right: NoInfer<V> | Expression<V, Tables>,
+    right: Bound<V> | Expression<V, Tables>,
   ) => Condition;
   ne: <V, T extends Tables>(
     left: Expression<V, T>,
-    right: NoInfer<V> | Expression<V, Tables>,
+    right: Bound<V> | Expression<V, Tables>,
   ) => Condition;
   gt: <V, T extends Tables>(
     left: Expression<V, T>,
-    right: NoInfer<V> | Expression<V, Tables>,
+    right: Bound<V> | Expression<V, Tables>,
   ) => Condition;
   gte: <V, T extends Tables>(
     left: Expression<V, T>,
-    right: NoInfer<V> | Expression<V, Tables>,
+    right: Bound<V> | Expression<V, Tables>,
   ) => Condition;
   lt: <V, T extends Tables>(
     left: Expression<V, T>,
-    right: NoInfer<V> | Expression<V, Tables>,
+    right: Bound<V> | Expression<V, Tables>,
   ) => Condition;
   lte: <V, T extends Tables>(
     left: Expression<V, T>,
-    right: NoInfer<V> | Expression<V, Tables>,
+    right: Bound<V> | Expression<V, Tables>,
   ) => Condition;
   /** Membership in bound values, a constant array such as `arrayZip(…)` of them, or a CTE. */
   oneOf: <V, T extends Tables>(
     left: Expression<V, T>,
-    set:
-      | readonly NoInfer<V>[]
-      | Expression<readonly NoInfer<V>[], Tables>
-      | CteSet<Ctes, NoInfer<V>>,
+    set: readonly Bound<V>[] | Expression<readonly NoInfer<V>[], Tables> | CteSet<Ctes, NoInfer<V>>,
   ) => Condition;
   /** `from` inclusive, `until` exclusive; either may be left open. */
   range: <V, T extends Tables>(
     left: Expression<V, T>,
-    bounds: { from?: NoInfer<V>; until?: NoInfer<V> },
+    bounds: { from?: Bound<V>; until?: Bound<V> },
   ) => Condition;
   isNull: <T extends Tables>(term: Expression<unknown, T>) => Condition;
   isNotNull: <T extends Tables>(term: Expression<unknown, T>) => Condition;
@@ -465,7 +471,10 @@ const MILLIS_OF: Readonly<Record<Conversion, string>> = {
   fromUnixTimestamp64Milli: "toUnixTimestamp64Milli",
 };
 
-/** Bound values compare in the parameter's own type; a DateTime64 compares as epoch millis. */
+/**
+ * Bound values compare in the parameter's own type; a date compares as epoch millis, widened to
+ * DateTime64(3) first, as toUnixTimestamp64Milli refuses a DateTime or a Date.
+ */
 function oneOf(left: Expression<unknown, string>, set: unknown): Condition {
   if (isExpression(set)) {
     // A set reading a column would be evaluated per row, and ClickHouse refuses it as non-constant.
@@ -481,12 +490,19 @@ function oneOf(left: Expression<unknown, string>, set: unknown): Condition {
   }
   if (left.binding === undefined) throw unsupported(left.node);
   const { conversion } = left.binding;
+  const widened: ExpressionNode = {
+    kind: "call",
+    name: "toDateTime64",
+    parameters: [],
+    args: [left.node, { kind: "literal", value: 3 }],
+  };
   const subject: ExpressionNode =
     conversion === undefined
       ? left.node
-      : { kind: "call", name: MILLIS_OF[conversion], parameters: [], args: [left.node] };
+      : { kind: "call", name: MILLIS_OF[conversion], parameters: [], args: [widened] };
   const binding = { paramType: `Array(${left.binding.paramType})` };
   const values: unknown[] = [...set];
+  values.forEach(refuseNull);
   return expression<boolean>({
     kind: "in",
     left: subject,
@@ -557,7 +573,7 @@ export function conditionOpsFor<Tables extends string, Ctes>(): ConditionOps<Tab
 
 type Compared = <V, T extends string, U extends string = never>(
   left: Expression<V, T>,
-  right: NoInfer<V> | Expression<V, U>,
+  right: Bound<V> | Expression<V, U>,
 ) => Condition<T | U>;
 type Terms = readonly [Condition<string>, ...Condition<string>[]];
 
@@ -572,11 +588,11 @@ export type Conditions = {
   /** Membership in bound values or a constant array of them; a CTE set is a callback's. */
   oneOf: <V, T extends string, U extends string = never>(
     left: Expression<V, T>,
-    set: readonly NoInfer<V>[] | Expression<readonly NoInfer<V>[], U>,
+    set: readonly Bound<V>[] | Expression<readonly NoInfer<V>[], U>,
   ) => Condition<T | U>;
   range: <V, T extends string>(
     left: Expression<V, T>,
-    bounds: { from?: NoInfer<V>; until?: NoInfer<V> },
+    bounds: { from?: Bound<V>; until?: Bound<V> },
   ) => Condition<T>;
   isNull: <T extends string>(term: Expression<unknown, T>) => Condition<T>;
   isNotNull: <T extends string>(term: Expression<unknown, T>) => Condition<T>;
@@ -741,6 +757,37 @@ function fragmentText({
     .join("");
 }
 
+/** The kinds that render unbracketed `x op y` text, so an operand of one is bracketed. */
+const CONDITION_KINDS: ReadonlySet<ExpressionNode["kind"]> = new Set([
+  "compare",
+  "in",
+  "isNull",
+  "not",
+]);
+
+/** A condition as an operand keeps its brackets: `a = 1 = b` reads as `(a = 1) = b`. */
+function operandText({
+  inner,
+  render,
+}: {
+  inner: ExpressionNode;
+  render: (inner: ExpressionNode) => string;
+}): string {
+  return CONDITION_KINDS.has(inner.kind) ? `(${render(inner)})` : render(inner);
+}
+
+/** No terms: AND keeps every row, OR keeps none (an empty list of alternatives matches nothing). */
+function logicText({
+  node,
+  render,
+}: {
+  node: ExpressionNode & { kind: "logic" };
+  render: (inner: ExpressionNode) => string;
+}): string {
+  if (node.terms.length === 0) return node.operator === "AND" ? "1" : "0";
+  return `(${node.terms.map(render).join(` ${node.operator} `)})`;
+}
+
 export function renderExpression({
   node,
   context,
@@ -751,6 +798,7 @@ export function renderExpression({
   qualify: boolean;
 }): string {
   const render = (inner: ExpressionNode) => renderExpression({ node: inner, context, qualify });
+  const operand = (inner: ExpressionNode) => operandText({ inner, render });
   switch (node.kind) {
     case "column": {
       const name = node.name.includes(".") ? `\`${node.name}\`` : node.name;
@@ -778,19 +826,17 @@ export function renderExpression({
       return `${node.name}${parameters}(${node.args.map(render).join(", ")})`;
     }
     case "compare":
-      return `${render(node.left)} ${node.operator} ${render(node.right)}`;
+      return `${operand(node.left)} ${node.operator} ${operand(node.right)}`;
     case "in":
-      return inText({ node, context, render });
+      return inText({ node, context, render, operand });
     case "cte":
       return node.name;
     case "logic":
-      return node.terms.length === 0
-        ? "1"
-        : `(${node.terms.map(render).join(` ${node.operator} `)})`;
+      return logicText({ node, render });
     case "not":
       return `NOT (${render(node.term)})`;
     case "isNull":
-      return `${render(node.term)} IS ${node.negated ? "NOT NULL" : "NULL"}`;
+      return `${operand(node.term)} IS ${node.negated ? "NOT NULL" : "NULL"}`;
     case "mapGet":
       return `${render(node.map)}[${render(node.key)}]`;
     case "fragment":
@@ -814,19 +860,21 @@ function inText({
   node,
   context,
   render,
+  operand,
 }: {
   node: ExpressionNode & { kind: "in" };
   context: RenderContext;
   render: (inner: ExpressionNode) => string;
+  operand: (inner: ExpressionNode) => string;
 }): string {
   // A subquery renders its own parentheses: `x IN ((SELECT …))` would read one tuple, not a set.
   if (node.set.kind === "scalar") {
-    return `${render(node.left)} ${node.negated === true ? "NOT IN" : "IN"} ${render(node.set)}`;
+    return `${operand(node.left)} ${node.negated === true ? "NOT IN" : "IN"} ${render(node.set)}`;
   }
-  if (node.set.kind !== "cte") return `${render(node.left)} IN (${render(node.set)})`;
+  if (node.set.kind !== "cte") return `${operand(node.left)} IN (${render(node.set)})`;
   if (!context.ctes.visible.has(node.set.name))
     throw new QueryBuilderError({ kind: "unknown-cte", name: node.set.name });
-  return `${render(node.left)} IN ${node.set.name}`;
+  return `${operand(node.left)} IN ${node.set.name}`;
 }
 
 /**
