@@ -14,7 +14,7 @@ export interface JsonReading {
   boundaries?: Int32Array;
 }
 
-/** How a backslash outside a quoted string is read: as text, or as a line break's or a tab's. */
+/** How a backslash that may be ordinary text is read: as that text, or as part of an escape. */
 type LooseRule = "literal" | "break";
 type Decoded = { view: string; starts: Int32Array; isLoose: boolean };
 
@@ -43,6 +43,8 @@ const ESCAPED_CHARACTERS: Readonly<Record<string, string>> = {
 const HEX_CODE = /^[0-9a-fA-F]{4}$/;
 /** The escapes also read outside a quoted string, where a backslash may be an ordinary one. */
 const LINE_BREAKS = "\n\t\r";
+/** An escape whose letter reads as part of the word after it when its backslash is ordinary. */
+const LETTER_ESCAPE = /\\[bfnrtu]/;
 const JSON_START = /^\s*["[{]/;
 const NESTED_JSON_START = /^\s*[[{]/;
 
@@ -75,7 +77,8 @@ class ViewBuilder {
   /** Whether a backslash that may be ordinary text was read as part of an escape. */
   isLoose = false;
   readonly rule: LooseRule;
-  private readonly text: string;
+  readonly text: string;
+  private isValidJson: boolean | undefined;
   private readonly starts: Int32Array;
   private readonly parts: string[] = [];
   private length = 0;
@@ -84,6 +87,11 @@ class ViewBuilder {
     this.text = text;
     this.rule = rule;
     this.starts = new Int32Array(text.length + 1);
+  }
+
+  /** Whether the whole text is JSON, so that every quoted string in it surely is one. */
+  isJson(): boolean {
+    return (this.isValidJson ??= JSON_START.test(this.text) && isJson(this.text));
   }
 
   /** Text that reads as written. */
@@ -148,12 +156,32 @@ function decode(text: string, rule: LooseRule): Decoded {
     if (close === "none" || (close === "cut" && !mayBeCut)) continue;
     const end = close === "cut" ? text.length : close;
     builder.copy(plainFrom, i);
-    addContent(builder, decodeContent(text, i, end));
+    addQuoted(builder, i, end);
     plainFrom = end;
     i = end + 1;
   }
   builder.copy(plainFrom, text.length);
   return builder.build();
+}
+
+/** Quotes in prose or code may not be a JSON string, so nor may the escapes in them be escapes. */
+function addQuoted(builder: ViewBuilder, from: number, to: number): void {
+  const content = builder.text.slice(from, to);
+  const isUnsure = LETTER_ESCAPE.test(content) && !builder.isJson();
+  builder.isLoose ||= isUnsure;
+  if (isUnsure && builder.rule === "literal") addAsWritten(builder, content, from);
+  else addContent(builder, decodeContent(builder.text, from, to));
+}
+
+/** Quoted text as written; an edit that starts inside one of its escapes covers all of it. */
+function addAsWritten(builder: ViewBuilder, content: string, from: number): void {
+  let i = 0;
+  while (i < content.length) {
+    const length = content[i] === "\\" ? (escapeAt(content, i)?.length ?? 1) : 1;
+    const start = from + i;
+    builder.add(content.slice(i, i + length), () => start);
+    i += length;
+  }
 }
 
 function addContent(builder: ViewBuilder, content: DecodedContent): void {
@@ -229,7 +257,11 @@ export function sourceRange(
   { starts, boundaries }: JsonReading,
   range: { start: number; end: number },
 ): { start: number; end: number } {
-  if (starts !== null) return { start: starts[range.start]!, end: starts[range.end]! };
+  if (starts !== null) {
+    let { end } = range;
+    while (end > range.start && end + 1 < starts.length && starts[end] === starts[end - 1]) end++;
+    return { start: starts[range.start]!, end: starts[end]! };
+  }
   if (boundaries === undefined) return { start: range.start, end: range.end };
   const first = boundaryAfter(boundaries, range.start);
   const start = boundaries[first]! > range.start ? boundaries[first - 1]! : range.start;
@@ -300,24 +332,28 @@ function runAround(levels: Uint8Array, index: number): { start: number; end: num
 }
 
 /**
- * One edit as the edits that keep the JSON valid: text inside strings goes, a number or other
- * bare value becomes a quoted marker, and the punctuation between them stays.
+ * Edits as those that keep the JSON valid: text inside strings goes, a number or other bare value
+ * becomes one quoted marker, and the punctuation between them stays.
  */
-function editsWithinStructure(levels: Uint8Array, edit: TextEdit): TextEdit[] {
+function editsWithinStructure(levels: Uint8Array, edits: readonly TextEdit[]): TextEdit[] {
   const parts: TextEdit[] = [];
-  let i = edit.start;
-  while (i < edit.end) {
-    const level = levels[i]!;
-    if (level === 0) {
-      const start = i;
-      while (i < edit.end && levels[i] === 0) i++;
-      parts.push({ start, end: i, marker: edit.marker });
-    } else if (level > SCALAR) {
-      const quote = quoteAt(level - SCALAR);
-      const run = runAround(levels, i);
-      parts.push({ ...run, marker: `${quote}${edit.marker}${quote}` });
-      i = run.end;
-    } else i++;
+  let cursor = 0;
+  for (const edit of edits) {
+    let i = Math.max(cursor, edit.start);
+    while (i < edit.end) {
+      const level = levels[i]!;
+      if (level === 0) {
+        const start = i;
+        while (i < edit.end && levels[i] === 0) i++;
+        parts.push({ start, end: i, marker: edit.marker });
+      } else if (level > SCALAR) {
+        const quote = quoteAt(level - SCALAR);
+        const run = runAround(levels, i);
+        parts.push({ ...run, marker: `${quote}${edit.marker}${quote}` });
+        i = run.end;
+      } else i++;
+    }
+    cursor = Math.max(cursor, i);
   }
   return parts;
 }
@@ -326,8 +362,7 @@ function editsWithinStructure(levels: Uint8Array, edit: TextEdit): TextEdit[] {
 export function applyEdits({ text, edits }: { text: string; edits: readonly TextEdit[] }): string {
   if (edits.length === 0) return text;
   const levels = JSON_START.test(text) && isJson(text) ? structureOf(text, 1) : null;
-  const applied =
-    levels === null ? edits : edits.flatMap((edit) => editsWithinStructure(levels, edit));
+  const applied = levels === null ? edits : editsWithinStructure(levels, edits);
   let result = "";
   let cursor = 0;
   for (const edit of applied) {
@@ -355,11 +390,27 @@ function changedPart(match: string, replacement: string): TextEdit {
 type Windows = readonly { from: number; to: number }[];
 const wholeView = (view: string): Windows => [{ from: 0, to: view.length }];
 
-/** The matches `String.replace` would visit: every one, or the first for a pattern without `g`. */
-function matchesIn(text: string, regex: RegExp): RegExpExecArray[] {
-  if (regex.global) return [...text.matchAll(regex)];
-  const first = regex.exec(text);
-  return first === null ? [] : [first];
+/** Every match, or the first alone for a pattern without `g`, as `String.replace` visits them. */
+function matchesIn({
+  view,
+  regex,
+  windows,
+}: {
+  view: string;
+  regex: RegExp;
+  windows: Windows;
+}): { match: RegExpExecArray; at: number }[] {
+  const found: { match: RegExpExecArray; at: number }[] = [];
+  for (const { from, to } of windows) {
+    const slice = view.slice(from, to);
+    if (regex.global) {
+      for (const match of slice.matchAll(regex)) found.push({ match, at: from + match.index });
+      continue;
+    }
+    const match = regex.exec(slice);
+    if (match !== null) return [{ match, at: from + match.index }];
+  }
+  return found;
 }
 
 function editsIn({
@@ -375,16 +426,14 @@ function editsIn({
 }): { edits: TextEdit[]; count: number } {
   const edits: TextEdit[] = [];
   let count = 0;
-  for (const { from, to } of windowsOf(reading.view)) {
-    for (const match of matchesIn(reading.view.slice(from, to), regex)) {
-      const replacement = replacementOf(match);
-      if (replacement === null) continue;
-      count++;
-      const { start, end, marker } = changedPart(match[0], replacement);
-      if (start === end && marker === "") continue;
-      const at = from + match.index;
-      edits.push({ ...sourceRange(reading, { start: at + start, end: at + end }), marker });
-    }
+  const { view } = reading;
+  for (const { match, at } of matchesIn({ view, regex, windows: windowsOf(view) })) {
+    const replacement = replacementOf(match);
+    if (replacement === null) continue;
+    count++;
+    const { start, end, marker } = changedPart(match[0], replacement);
+    if (start === end && marker === "") continue;
+    edits.push({ ...sourceRange(reading, { start: at + start, end: at + end }), marker });
   }
   return { edits, count };
 }
@@ -408,6 +457,7 @@ export function replaceInReadings({
   let current = readings;
   let count = 0;
   const scan = (reading: JsonReading): void => {
+    if (count > 0 && !rule.regex.global) return;
     const found = editsIn({ reading, windowsOf, ...rule });
     count += found.count;
     if (found.edits.length > 0) {

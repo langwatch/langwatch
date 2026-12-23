@@ -204,6 +204,24 @@ describe("redaction of JSON text", () => {
       expect(detectSecretsInText({ text: sent })).toHaveLength(1);
     });
 
+    /** @scenario "A backslash that is ordinary text does not hide a credential" */
+    it.each(["re_", "npm_", "ntn_", "r8_"])("redacts %s after a backslash in quotes", (prefix) => {
+      const token = `${prefix}${"a".repeat(36)}`;
+      const sent = JSON.stringify({ content: `use "\\${token}" here` });
+
+      expect(secrets(sent)).not.toContain(token.slice(1));
+      expect(JSON.parse(secrets(sent)).content).toBe('use "[SECRET]" here');
+      expect(secrets(`use "\\${token}" here`)).toBe('use "[SECRET]" here');
+      expect(detectSecretsInText({ text: sent })).toHaveLength(1);
+    });
+
+    it("keeps JSON inside a log line valid", () => {
+      const line = String.raw`INFO sent {"content":"Hi\nada@example.com\nBye"} in 3 ms`;
+      const body = /\{.*\}/.exec(pii(line))?.[0] ?? "";
+
+      expect(JSON.parse(body).content).toContain("[EMAIL_ADDRESS]\nBye");
+    });
+
     it("applies a custom pattern written for the text as sent", () => {
       const sent = JSON.stringify({ arguments: JSON.stringify({ pin: "x81-22" }) });
       const { text } = redactSecretsInText({
@@ -222,6 +240,25 @@ describe("redaction of JSON text", () => {
 
       expect(text).toBe('{"content":"[SECRET] ACME-2"}');
       expect(redactedCount).toBe(1);
+      const escaped = redactSecretsInText({
+        text: String.raw`{"content":"x\nACME-1 ACME-2"}`,
+        customPatterns: [/ACME-\d+/],
+      });
+      expect(escaped).toEqual({
+        text: String.raw`{"content":"x\n[SECRET] ACME-2"}`,
+        redactedCount: 1,
+      });
+    });
+
+    it("replaces a long number matched digit by digit with one marker, quickly", () => {
+      const started = performance.now();
+      const { text } = redactSecretsInText({
+        text: `{"n":${"7".repeat(200_000)}}`,
+        customPatterns: [/7/g],
+      });
+
+      expect(text).toBe('{"n":"[SECRET]"}');
+      expect(performance.now() - started).toBeLessThan(2000);
     });
 
     it("redacts what a custom pattern finds after a line break", () => {
