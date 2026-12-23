@@ -11,6 +11,7 @@ export {
   redactEssentialPiiInText,
   subtractProtectedRanges,
 } from "./essentialPii.ts";
+export { findStrictOnlyIds } from "./strictOnlyIds.ts";
 export { aadhaarValid, cpfValid } from "./nationalIds.ts";
 export { NATIONAL_ID_VALIDATORS } from "./nationalIdFormats.ts";
 export {

@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 
 import { STRICT_ONLY_PII_ENTITIES } from "../piiEntities.ts";
-import { STRICT_ONLY_ID_RECOGNIZERS } from "../strictOnlyIds.ts";
+import { findStrictOnlyIds, STRICT_ONLY_ID_RECOGNIZERS } from "../strictOnlyIds.ts";
 
 function foundIn({ entity, text }: { entity: string; text: string }): string[] {
   return STRICT_ONLY_ID_RECOGNIZERS.filter((recognizer) => recognizer.entity === entity).flatMap(
@@ -52,5 +52,19 @@ describe("STRICT_ONLY_ID_RECOGNIZERS", () => {
     for (const { contextRequired, contextWords } of STRICT_ONLY_ID_RECOGNIZERS) {
       expect(contextRequired && contextWords.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("findStrictOnlyIds", () => {
+  /** @scenario "Identifiers only the analyzer found are masked with a word that names them" */
+  it("finds the number near a word that names it", () => {
+    expect(findStrictOnlyIds("Our ACN is 004 085 616.")).toEqual([
+      { entity: "AU_ACN", start: 11, end: 22 },
+    ]);
+  });
+
+  it("leaves the number without that word, or with it far away", () => {
+    expect(findStrictOnlyIds("Order 004 085 616")).toEqual([]);
+    expect(findStrictOnlyIds(`ACN ${"-".repeat(60)} 004 085 616`)).toEqual([]);
   });
 });

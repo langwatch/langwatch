@@ -377,7 +377,11 @@ function insideIdentifierToken(text: string, span: Span): boolean {
   return HAS_LETTER.test(text.slice(start, end));
 }
 
-function hasContextWord(text: string, span: Span, words: readonly string[]): boolean {
+export function hasContextWord(
+  text: string,
+  span: Pick<Span, "start" | "end">,
+  words: readonly string[],
+): boolean {
   const before = text.slice(Math.max(0, span.start - CONTEXT_WINDOW), span.start);
   const after = text.slice(span.end, span.end + CONTEXT_WINDOW);
   const window = (before + " " + after).toLowerCase();

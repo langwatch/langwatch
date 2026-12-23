@@ -1,3 +1,5 @@
+import { hasContextWord } from "./essentialPii.ts";
+
 /**
  * Patterns for the identifiers that only the strict analyzer found: Australian company and
  * Medicare numbers, and Indian vehicle, voter and passport numbers. Each needs a word near it
@@ -34,6 +36,17 @@ export function medicareValid(raw: string): boolean {
   const digits = digitsOf(raw);
   const isLength = digits.length === 10 || digits.length === 11;
   return isLength && digits[8] === weightedSum({ digits, weights: MEDICARE_WEIGHTS }) % 10;
+}
+
+/** The strict-only identifiers of a text: a valid number with a word near it that names it. */
+export function findStrictOnlyIds(text: string): { entity: string; start: number; end: number }[] {
+  return STRICT_ONLY_ID_RECOGNIZERS.flatMap(({ entity, regex, validate, contextWords }) =>
+    Array.from(text.matchAll(regex)).flatMap(({ 0: raw, index: start }) => {
+      if (validate && !validate(raw)) return [];
+      const span = { start, end: start + raw.length };
+      return hasContextWord(text, span, contextWords) ? [{ entity, ...span }] : [];
+    }),
+  );
 }
 
 export const STRICT_ONLY_ID_RECOGNIZERS: readonly StrictOnlyIdRecognizer[] = [
