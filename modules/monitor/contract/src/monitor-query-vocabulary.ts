@@ -9,6 +9,7 @@ import type {
   LangWatchQLLiteral,
   LangWatchQLSelection,
 } from "@langwatch/analytics-contract";
+import { APPLICATION_ORIGINS, TRACE_ORIGIN_ATTRIBUTE } from "@langwatch/evaluator-contract";
 
 import {
   MONITOR_MATCH_PLAN_VERSION,
@@ -471,11 +472,27 @@ function pickComparedLiteral(expression: LangWatchQLExpression): LangWatchQLLite
   return value?.kind === "literal" ? value.value : undefined;
 }
 
-/** `Attributes['k'] = 'v'` as `trace.attribute.k:"v"`, by text equality. */
+/** Whether a comparison keeps exactly the origins that count as the application. */
+function keepsApplicationOrigins(expression: LangWatchQLExpression): boolean {
+  if (expression.kind !== "call" || expression.name !== "in") return false;
+  const origins = [pickComparedLiteral(expression)].flat();
+  return (
+    origins.length === APPLICATION_ORIGINS.length &&
+    APPLICATION_ORIGINS.every((origin) => origins.includes(origin))
+  );
+}
+
+/**
+ * `Attributes['k'] = 'v'` as `trace.attribute.k:"v"`, by text equality. The application's
+ * traffic is `origin:"application"`, which reads a missing origin as application too.
+ */
 function translateAttribute(expression: LangWatchQLExpression): string | undefined {
   const access = pickComparedOperand(expression);
   const key = access === undefined ? undefined : pickComparedLiteral(access);
   if (typeof key !== "string") return undefined;
+  if (key === TRACE_ORIGIN_ATTRIBUTE && keepsApplicationOrigins(expression)) {
+    return 'origin:"application"';
+  }
   return translateComparison({
     expression,
     field: `trace.attribute.${key}`,
