@@ -16,7 +16,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { evaluatorProposalDraftSchema, proposalOfDraft } from "../evaluator-proposal.rules.ts";
-import { EVALUATOR_TEMPLATES } from "../evaluator-templates.rules.ts";
+import { EVALUATOR_TEMPLATES, UNLISTED_EVALUATOR_TEMPLATES } from "../evaluator-templates.rules.ts";
 
 const RUNS_IN_LANGWATCH = [
   "langevals/llm_boolean",
@@ -69,9 +69,9 @@ function isScopedToApplicationTraffic(query: string): boolean {
 describe("the default scope", () => {
   /** @scenario "Every template judges application traffic only" */
   it("is in every template, unless the template is named as judging all traffic", () => {
-    const unscoped = EVALUATOR_TEMPLATES.filter(
-      ({ query }) => !isScopedToApplicationTraffic(query),
-    ).map(({ id }) => id);
+    const unscoped = [...EVALUATOR_TEMPLATES, ...UNLISTED_EVALUATOR_TEMPLATES]
+      .filter(({ query }) => !isScopedToApplicationTraffic(query))
+      .map(({ id }) => id);
 
     expect(unscoped).toEqual(Object.keys(JUDGES_ALL_TRAFFIC));
   });

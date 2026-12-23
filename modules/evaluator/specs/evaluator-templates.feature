@@ -78,6 +78,13 @@ Feature: Evaluator templates
     Then none carries extra questions or reasons on fail
 
   @unit
+  Scenario: A template taken out of the gallery is still turned on by its id
+    Given "False success claim" is out of the gallery until it is tested on labelled traces
+    When an API request names it by its id
+    Then it is found as before, scoped to application traffic
+    And no list of templates and no Langy proposal example shows it
+
+  @unit
   Scenario: Decision templates still answer the reasons field, empty
     Given published SDKs read a decision template's reasons
     When a client lists the templates
