@@ -12,7 +12,9 @@ import { EventStoreMemory } from "@langwatch/eventing/testing";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   type FileInsightInput,
+  INSIGHT_ACTIONS_FLAG,
   INSIGHT_AGGREGATE_TYPE,
+  INSIGHT_DAILY_RUN_TURN_WAIT_MS,
   INSIGHT_PIPELINE_NAME,
   InsightApi,
   type InsightFiledEventData,
@@ -61,10 +63,13 @@ export type InsightRunPeers = Readonly<{
 
 export async function installInsight({
   isEnabled = true,
+  isActionsEnabled = true,
   peers = {},
 }: {
   /** A function is asked on every check, so a test can turn the flag off between two acts. */
   isEnabled?: boolean | (() => boolean);
+  /** `release_insight_actions`, asked only when `release_insights` is on; a function as above. */
+  isActionsEnabled?: boolean | (() => boolean);
   peers?: InsightRunPeers;
 } = {}) {
   const eventStore = EventStoreMemory.createForTesting();
@@ -79,10 +84,16 @@ export async function installInsight({
   const runtime = await createApp({ role: "worker" })
     .withModules([insightProcessModule])
     .withStores(memoryStores())
+    .withConfig({ insight: { dailyRunTurnWaitMs: INSIGHT_DAILY_RUN_TURN_WAIT_MS } })
     .withEventing(eventing)
     .provide({
       "feature-flag": createApiFixture<FeatureFlagApi>({
-        isEnabled: async () => (typeof isEnabled === "function" ? isEnabled() : isEnabled),
+        isEnabled: async (flag) => {
+          if (flag === INSIGHT_ACTIONS_FLAG) {
+            return typeof isActionsEnabled === "function" ? isActionsEnabled() : isActionsEnabled;
+          }
+          return typeof isEnabled === "function" ? isEnabled() : isEnabled;
+        },
       }),
       project: createApiFixture<ProjectApi>({
         getOrganizationId: async (projectId) => {
@@ -119,7 +130,12 @@ export async function installInsight({
      * Files an insight the way the scheduled run will: through the pipeline's own command,
      * for a named owner and with no person who saved it. No door does this yet.
      */
-    fileByRun: async ({ ownerUserId }: { ownerUserId: string }): Promise<string> => {
+    fileByRun: async ({
+      ownerUserId,
+      ...card
+    }: { ownerUserId: string } & Partial<
+      Pick<InsightFiledEventData, "actions" | "draft" | "source" | "board">
+    >): Promise<string> => {
       const { fileInsight } = eventing.getPipeline(INSIGHT_PIPELINE_NAME).commands;
       if (!fileInsight) throw new Error("The insight pipeline registered no fileInsight command");
       const { projectId, ...filed } = filing();
@@ -135,6 +151,9 @@ export async function installInsight({
         ownerUserId,
         filedByUserId: null,
         findingKey: null,
+        actions: [],
+        draft: null,
+        ...card,
       };
       await fileInsight.send({
         tenantId: projectId,

@@ -22,6 +22,7 @@ function fromRow(row: InsightRow): StoredProjection<InsightState> {
     seenAt: _seenAt,
     archivedAt: _archivedAt,
     keptAt: _keptAt,
+    postponedUntil: _postponedUntil,
     ...state
   } = insightEntryFromRows({ insight: row, reader: undefined });
   return {
@@ -57,7 +58,7 @@ export class PrismaInsightProjectionRepository
   ): Promise<void> {
     const id = context.key ?? context.aggregateId;
     const projectId = String(context.tenantId);
-    const { source, board, replay, ...state } = projection.state;
+    const { source, board, replay, actions, draft, ...state } = projection.state;
     const { replayContext, ...window } = replayColumns(replay);
     const data = {
       ...state,
@@ -65,8 +66,10 @@ export class PrismaInsightProjectionRepository
       sourceMessageId: source?.messageId ?? null,
       ...boardColumns(board),
       ...window,
+      actions,
       // A JSON column takes SQL NULL only by name.
       replayContext: replayContext ?? Prisma.DbNull,
+      draft: draft ?? Prisma.DbNull,
       createdAt: projection.createdAt,
       updatedAt: projection.updatedAt,
       occurredAt: projection.occurredAt,

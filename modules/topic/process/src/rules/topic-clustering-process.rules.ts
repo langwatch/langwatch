@@ -1,24 +1,18 @@
-import crypto from "crypto";
-
+import { dailySlotMinuteOf } from "@langwatch/monitor-contract";
 import { Temporal, toDate } from "@langwatch/time";
 
 export const TOPIC_CLUSTERING_PROCESS_NAME = "topicClustering" as const;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/**
- * The project's stable minute of the UTC day, derived from a sha256 of its
- * id (ADR-051 §"On wake").
- */
+/** The project's stable minute of the UTC day, in milliseconds (ADR-051 §"On wake"). */
 function dailySlotOffsetMs(projectId: string): number {
-  const digest = crypto.createHash("sha256").update(projectId).digest();
-  const minuteOfDay = digest.readUInt32BE(0) % (24 * 60);
-  return minuteOfDay * 60 * 1000;
+  return dailySlotMinuteOf(projectId) * 60 * 1000;
 }
 
 /** The project's daily slot as a five-field cron in UTC, such as `37 14 * * *`. */
 export function dailySlotCron(projectId: string): string {
-  const minuteOfDay = dailySlotOffsetMs(projectId) / 60_000;
+  const minuteOfDay = dailySlotMinuteOf(projectId);
   return `${minuteOfDay % 60} ${Math.floor(minuteOfDay / 60)} * * *`;
 }
 
