@@ -300,7 +300,6 @@ export class MonitorService {
       ...(systemCreated === undefined ? {} : { systemCreated }),
       ...(preconditionsAfterQuery === undefined ? {} : { preconditionsAfterQuery }),
       ...(read === undefined ? {} : { read }),
-      slug: slugifyMonitorName(parsed.name),
       // Null keeps an evaluator's defaults; an empty mapping gives a custom one no input at all.
       mappings: parsed.mappings === null ? null : monitorMappingsInputSchema.parse(parsed.mappings),
     });
