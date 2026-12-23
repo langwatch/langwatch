@@ -146,7 +146,11 @@ import type {
   TraceHeader,
   TraceResourceInfoDto,
 } from "./trace-view.contract.ts";
-import type { Protections, TraceWithholding } from "./trace-viewer-protections.contract.ts";
+import type {
+  Protections,
+  TraceOutgoingContent,
+  TraceWithholding,
+} from "./trace-viewer-protections.contract.ts";
 import type { TracePageSizeBound } from "./trace.errors.ts";
 import type {
   SpanTreeDeltaInput,
@@ -560,6 +564,14 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
    * reading its own run's trace (ADR-229). Content restricted to no one stays hidden.
    */
   resolveAdminProtections(input: { projectId: string }): Promise<Protections>;
+  /**
+   * Trace text for a message whose reader is unknown (an alert, a scheduled report): what the
+   * project's privacy rules hide from an anonymous viewer reads as redacted, the rest unchanged.
+   */
+  hideRestrictedContent<Content extends TraceOutgoingContent>(input: {
+    projectId: string;
+    contents: readonly Content[];
+  }): Promise<Content[]>;
   /** Adds and removes platform labels on one trace for one source; idempotent. */
   setTraceLabels(input: SetTraceLabelsInput): Promise<void>;
   /** The platform labels one trace holds now, with who wrote each. */

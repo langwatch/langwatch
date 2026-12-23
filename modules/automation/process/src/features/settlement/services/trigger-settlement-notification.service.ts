@@ -63,10 +63,11 @@ type NotificationComposition = {
   tenantDailyCap: number;
 };
 
+/** A match as stored: `hydrateCandidates` hides restricted content before anything is sent. */
 type ConfirmedNotificationCandidate = {
   traceId: string;
-  input: string;
-  output: string;
+  input: string | null;
+  output: string | null;
   fullTrace: TraceRecord;
 };
 
@@ -169,19 +170,27 @@ export class TriggerSettlementNotificationService {
     });
   }
 
-  private hydrateCandidates(
+  private async hydrateCandidates(
     projectId: string,
     candidates: ConfirmedNotificationCandidate[],
   ): Promise<SettlementNotificationCandidate[]> {
-    return Promise.all(
-      candidates.map(async ({ traceId, input, output, fullTrace }) => ({
-        traceId,
-        input,
-        output,
-        projectId,
-        fullTrace: await this.readTrace({ projectId, traceId, fallback: fullTrace }),
-      })),
+    const contents = await Promise.all(
+      candidates.map(async (candidate) => {
+        const { traceId, fullTrace: fallback } = candidate;
+        const fullTrace = await this.readTrace({ projectId, traceId, fallback });
+        const { metadata, events: trackedEvents } = fullTrace;
+        return { ...candidate, fullTrace, metadata, trackedEvents };
+      }),
     );
+    const readable = await this.composition.traces.hideRestrictedContent({ projectId, contents });
+
+    return readable.map(({ traceId, input, output, fullTrace, metadata, trackedEvents }) => ({
+      traceId,
+      input: input ?? "",
+      output: output ?? "",
+      projectId,
+      fullTrace: { ...fullTrace, metadata, events: trackedEvents },
+    }));
   }
 
   private templateContext({
@@ -313,8 +322,8 @@ export class TriggerSettlementNotificationService {
 
       candidates.push({
         traceId,
-        input: foldState.computedInput ?? "",
-        output: foldState.computedOutput ?? "",
+        input: foldState.computedInput,
+        output: foldState.computedOutput,
         fullTrace: fallbackTrace({
           projectId: input.projectId,
           traceId,

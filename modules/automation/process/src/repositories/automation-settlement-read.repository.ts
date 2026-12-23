@@ -1,12 +1,13 @@
 import type { EvaluationRunData } from "@langwatch/evaluation-contract";
 import type {
   DerivedTraceEvent,
+  TraceOutgoingContent,
   TraceQueryClassification,
   TraceRecord,
   TraceSummaryData,
 } from "@langwatch/trace-contract";
 
-// Port for the four trace reads settlement needs; AutomationTraceRecordUnavailableError
+// Port for the trace reads settlement needs; AutomationTraceRecordUnavailableError
 // distinguishes composition failures from missing traces.
 
 // What an implementer throws when it cannot answer `getById` AT ALL.
@@ -35,6 +36,12 @@ export abstract class AutomationSettlementTraceRepository {
     occurredAtMs?: number;
     foldVersion?: number;
   }): Promise<DerivedTraceEvent[]>;
+
+  /** Trace text as a message may quote it: what the project's privacy rules hide is redacted. */
+  abstract hideRestrictedContent<Content extends TraceOutgoingContent>(input: {
+    projectId: string;
+    contents: readonly Content[];
+  }): Promise<Content[]>;
 }
 
 /**

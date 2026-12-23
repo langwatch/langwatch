@@ -1,3 +1,5 @@
+import type { TraceRecord } from "./trace-record.ts";
+
 /**
  * Named here rather than imported from the data-privacy contract: these are
  * the categories the READ path reasons about, and a contract that imports
@@ -65,6 +67,15 @@ export interface Protections {
   overPlan?: { members: number; maxMembers: number } | null;
   /** True on the fail-closed view served when the privacy policy could not be resolved. */
   policyUnresolved?: boolean;
+}
+
+/** The parts of a trace a message sent out of the app may quote. */
+export interface TraceOutgoingContent {
+  input?: string | null;
+  output?: string | null;
+  metadata?: Record<string, unknown>;
+  /** The full record's events, whose fields the trace sent as `event.*` attributes. */
+  trackedEvents?: TraceRecord["events"];
 }
 
 /** What the viewer's plan withholds: nothing, or every trace started at or after `fromMs`. */

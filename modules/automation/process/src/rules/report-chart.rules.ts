@@ -112,6 +112,41 @@ function pieSegments({
     .filter((segment) => segment.value > 0);
 }
 
+/** The attributes behind a group whose field is not a metadata key of the same name. */
+const GROUP_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
+  "metadata.model": ["gen_ai.request.model", "gen_ai.response.model"],
+  "metadata.span_type": ["langwatch.span.type"],
+  "events.event_type": ["event.type"],
+};
+
+/** A slice's group value under every name a privacy rule may hide it by. */
+export function groupValueMetadata({
+  groupBy,
+  label,
+}: {
+  groupBy: string;
+  label: string;
+}): Record<string, unknown> {
+  const names = [groupBy.replace(/^metadata\./, ""), ...(GROUP_ATTRIBUTES[groupBy] ?? [])];
+  return Object.fromEntries(names.map((name) => [name, label]));
+}
+
+/** The slices with every hidden group value marked, numbered so two of them stay two slices. */
+export function redactSegments({
+  segments,
+  readable,
+}: {
+  segments: ReportChart["segments"];
+  /** Each slice's `groupValueMetadata`, as an anonymous viewer may read it. */
+  readable: readonly { metadata: Record<string, unknown> }[];
+}): ReportChart["segments"] {
+  return segments.map((segment, index) => {
+    const values = Object.values(readable[index]?.metadata ?? {});
+    const isShown = values.length > 0 && values.every((value) => value === segment.label);
+    return isShown ? segment : { ...segment, label: `[REDACTED] ${index + 1}` };
+  });
+}
+
 export function pieChartOf({
   empty,
   buckets,

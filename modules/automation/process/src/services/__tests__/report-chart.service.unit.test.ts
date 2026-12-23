@@ -12,6 +12,10 @@ vi.mock("@langwatch/observability", async (importOriginal) => ({
 }));
 
 import {
+  contentRestriction,
+  REDACTED,
+} from "../../__tests__/fixtures/content-restriction.fixture.ts";
+import {
   ReportChartService,
   REPORT_CHART_QUERY_CONCURRENCY,
   type ReportChartDeps,
@@ -58,14 +62,17 @@ function makeGraph(overrides: Partial<CustomGraph> = {}): CustomGraph {
 function makeDeps({
   graphs,
   timeseries,
+  hiddenMetadata,
 }: {
   graphs: CustomGraph[];
   timeseries: AnalyticsTimeseriesResult;
+  hiddenMetadata?: string[];
 }) {
   return {
     findCustomGraph: vi.fn(async () => graphs[0] ?? null),
     loadDashboardGraphs: vi.fn(async () => graphs),
     getTimeseries: vi.fn(async () => timeseries),
+    hideRestrictedContent: contentRestriction({ restricted: false, hiddenMetadata }),
   } satisfies ReportChartDeps;
 }
 
@@ -270,6 +277,61 @@ describe("ReportChartService.loadReportCharts", () => {
       expect(deps.getTimeseries).toHaveBeenCalledWith(
         expect.objectContaining({ groupBy: "metadata.model" }),
       );
+    });
+  });
+
+  describe("given a pie grouped by an attribute", () => {
+    const groupedByUser = ({ hiddenMetadata }: { hiddenMetadata: string[] }) =>
+      makeDeps({
+        graphs: [
+          makeGraph({
+            graph: {
+              graphId: "graph-1",
+              graphType: "pie",
+              series: [COUNT_SERIES],
+              groupBy: "metadata.user_id",
+              includePrevious: false,
+              timeScale: 60,
+            },
+          }),
+        ],
+        timeseries: {
+          previousPeriod: [],
+          currentPeriod: [
+            {
+              date: "2026-07-11T09:00:00Z",
+              "metadata.user_id": {
+                "ann@example.com": { [PIPED_COUNT_KEY]: 2 },
+                "bob@example.com": { [PIPED_COUNT_KEY]: 5 },
+              },
+            },
+          ],
+        },
+        hiddenMetadata,
+      });
+    const source: ReportSource = { kind: "customGraph", customGraphId: "graph-1" };
+
+    /** @scenario "A report chart hides the group names the project restricts" */
+    it("marks each slice instead of naming it, and keeps the slices apart", async () => {
+      const [chart] = await run({ deps: groupedByUser({ hiddenMetadata: ["user_id"] }), source });
+
+      expect(chart!.segments).toEqual([
+        { label: `${REDACTED} 1`, value: 5 },
+        { label: `${REDACTED} 2`, value: 2 },
+      ]);
+      expect(chart!.total).toBe(7);
+    });
+
+    it("names the slices when another attribute is the restricted one", async () => {
+      const [chart] = await run({
+        deps: groupedByUser({ hiddenMetadata: ["customer_id"] }),
+        source,
+      });
+
+      expect(chart!.segments.map(({ label }) => label)).toEqual([
+        "bob@example.com",
+        "ann@example.com",
+      ]);
     });
   });
 
@@ -561,6 +623,7 @@ describe("ReportChartService.loadReportCharts", () => {
             currentPeriod: [{ date: "2026-07-11T09:00:00Z", [COUNT_KEY]: 1 }],
           };
         }),
+        hideRestrictedContent: contentRestriction({ restricted: false }),
       };
 
       const charts = await run({

@@ -18,7 +18,7 @@ export class ReportDispatcherService implements ReportDispatcher {
     repositories: Pick<AutomationRepositories, "triggers" | "history" | "customGraphs">;
     projects: AutomationProjectDirectory;
     analytics: Pick<AnalyticsApi, "getTimeseries">;
-    traces: Pick<TraceApi, "readTraceList" | "translateTraceFilter">;
+    traces: Pick<TraceApi, "readTraceList" | "translateTraceFilter" | "hideRestrictedContent">;
     authz: Pick<AuthzApi, "authorizeInternal">;
     delivery: AutomationNotificationDelivery;
     slackDestinations: SlackDestinationService;
@@ -32,6 +32,7 @@ export class ReportDispatcherService implements ReportDispatcher {
       loadDashboardGraphs: ({ projectId, dashboardId }) =>
         repositories.customGraphs.findAllByDashboardId({ dashboardId, projectId }),
       getTimeseries: (timeseries) => input.analytics.getTimeseries(timeseries),
+      hideRestrictedContent: (content) => input.traces.hideRestrictedContent(content),
     });
     const traceList = ReportTraceListService.create({
       traces: input.traces,

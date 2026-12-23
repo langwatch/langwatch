@@ -499,6 +499,14 @@ The redactions for a system reader standing in for the project's Admins: a scena
 resolveAdminProtections(input: { projectId: string }): Promise<Protections>;
 ```
 
+#### `hideRestrictedContent`
+
+Trace text for a message whose reader is unknown (an alert, a scheduled report): what the project's privacy rules hide from an anonymous viewer reads as redacted, the rest unchanged.
+
+```typescript
+hideRestrictedContent<Content extends TraceOutgoingContent>(input: { projectId: string; contents: readonly Content[]; }): Promise<Content[]>;
+```
+
 #### `setTraceLabels`
 
 Adds and removes platform labels on one trace for one source; idempotent.

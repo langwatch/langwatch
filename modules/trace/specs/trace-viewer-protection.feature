@@ -167,3 +167,52 @@ Scenario: A failed group membership read hides group-restricted trace content
     And a custom attribute rule hides another attribute from "dave"
     When "dave" opens the trace
     Then the reserved input media-reference attribute is still absent
+
+  # An alert or a scheduled report quotes a trace to readers nobody identified:
+  # modules/automation/specs/notifications-content-setting.feature.
+
+  @unit
+  Scenario: Trace text for an unknown reader hides what the project restricts
+    Given trace input on a project is visible to "Admins" only
+    When a trace's text is prepared for a message whose reader is unknown
+    Then the input reads "[REDACTED]" and the output is unchanged
+
+  @unit
+  Scenario: Trace text for an unknown reader hides restricted attributes and tool turns
+    Given a custom attribute and the tool calls of a project are restricted
+    When a trace's text is prepared for a message whose reader is unknown
+    Then the metadata that came from that attribute is redacted
+    And the tool turns are gone from the conversation
+
+  @unit
+  Scenario: Trace text for an unknown reader is unchanged without a restriction
+    Given a project with no content restriction
+    When a trace's text is prepared for a message whose reader is unknown
+    Then its input, output and metadata are unchanged
+
+  @unit
+  Scenario: Trace text for an unknown reader is hidden when the privacy policy cannot be read
+    Given a project whose privacy policy cannot be read
+    When a trace's text is prepared for a message whose reader is unknown
+    Then its input, output and metadata are redacted
+
+  @unit
+  Scenario: Trace text for an unknown reader drops the files of hidden content
+    Given trace input on a project is visible to "Admins" only
+    And a trace whose input and output carry files
+    When a trace's text is prepared for a message whose reader is unknown
+    Then the links to the input's files are gone and the output's are kept
+
+  @unit
+  Scenario: Trace text for an unknown reader keeps empty text empty
+    Given trace input on a project is visible to "Admins" only
+    And a trace whose stored input is empty text
+    When a trace's text is prepared for a message whose reader is unknown
+    Then the input is still empty
+
+  @unit
+  Scenario: Trace text for an unknown reader hides restricted event attributes
+    Given a project that restricts a detail and a metric of its tracked events
+    When a trace's text is prepared for a message whose reader is unknown
+    Then that detail is redacted and that metric is left out
+    And the event's other details and metrics are unchanged

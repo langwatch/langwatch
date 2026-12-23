@@ -6,10 +6,15 @@ import type { ReportDispatchDeps } from "./report-dispatch.service.ts";
 
 type ReportTraceListInput = Parameters<ReportDispatchDeps["listReportTraces"]>[0];
 
+type ReportTraces = Pick<
+  TraceApi,
+  "readTraceList" | "translateTraceFilter" | "hideRestrictedContent"
+>;
+
 /** Main's `listReportTraces` (presets.ts): the author's query compiled onto the trace grid read. */
 export class ReportTraceListService {
   static create(input: {
-    traces: Pick<TraceApi, "readTraceList" | "translateTraceFilter">;
+    traces: ReportTraces;
     authz: Pick<AuthzApi, "authorizeInternal">;
     baseHost: string;
   }): ReportTraceListService {
@@ -17,7 +22,7 @@ export class ReportTraceListService {
   }
 
   private constructor(
-    private readonly traces: Pick<TraceApi, "readTraceList" | "translateTraceFilter">,
+    private readonly traces: ReportTraces,
     private readonly authz: Pick<AuthzApi, "authorizeInternal">,
     private readonly baseHost: string,
   ) {}
@@ -51,7 +56,9 @@ export class ReportTraceListService {
       visibilityCutoffMs: null,
       ...(filterWhere ? { filterWhere } : {}),
     });
+    // That proof lists the traces; the report's readers are unknown, so its text is protected.
+    const items = await this.traces.hideRestrictedContent({ projectId, contents: page.items });
     const projectUrl = `${this.baseHost}/${projectSlug}`;
-    return page.items.map((item) => toReportTraceRow({ item, projectUrl }));
+    return items.map((item) => toReportTraceRow({ item, projectUrl }));
   }
 }

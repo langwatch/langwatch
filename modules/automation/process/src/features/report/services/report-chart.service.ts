@@ -16,12 +16,15 @@ import {
 } from "@langwatch/dashboard-contract";
 import { createLogger } from "@langwatch/observability";
 import { Temporal, toDate, toEpochMs } from "@langwatch/time";
+import type { TraceApi } from "@langwatch/trace-contract";
 
 import {
   bucketKeysOf,
   chartTypeOf,
   emptyChartOf,
+  groupValueMetadata,
   pieChartOf,
+  redactSegments,
   seriesInputsOf,
   trendChartOf,
 } from "../../../rules/report-chart.rules.ts";
@@ -75,6 +78,7 @@ export interface ReportChartDeps {
   /** Every panel on a dashboard, in the dashboard's own grid order. */
   loadDashboardGraphs(params: { projectId: string; dashboardId: string }): Promise<CustomGraph[]>;
   getTimeseries(input: AnalyticsTimeseriesInput): Promise<AnalyticsTimeseriesResult>;
+  hideRestrictedContent: TraceApi["hideRestrictedContent"];
 }
 
 /**
@@ -230,7 +234,17 @@ async function buildChart({
 
   const bucketKeys = bucketKeysOf(seriesInputs);
   if (type === "pie") {
-    return [pieChartOf({ empty, buckets, bucketKeys, seriesInputs, graphData })];
+    const chart = pieChartOf({ empty, buckets, bucketKeys, seriesInputs, graphData });
+    const { groupBy } = graphData;
+    if (!groupBy) return [chart];
+    // A slice is named by the value it groups, which the project may restrict.
+    const readable = await deps.hideRestrictedContent({
+      projectId,
+      contents: chart.segments.map(({ label }) => ({
+        metadata: groupValueMetadata({ groupBy, label }),
+      })),
+    });
+    return [{ ...chart, segments: redactSegments({ segments: chart.segments, readable }) }];
   }
 
   const categories = buckets.map((bucket) => formatBucketLabel({ date: bucket.date, timeScale }));
