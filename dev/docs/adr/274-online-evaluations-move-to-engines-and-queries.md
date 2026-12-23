@@ -131,7 +131,13 @@ every row the move writes, and so does this release with the editor flag turned 
    `traces.error` reads only `true` or `false` on every release from 3.18.1, so the old path, on an
    older release or on this one with the flag off, judges nothing for that monitor instead of every
    trace its empty preconditions would pass. A query match drops it before the preconditions are
-   checked, readers never see it, and each write stores it again or drops it with the query.
+   checked, and each write stores it again or drops it with the query. The editor, REST, the CLI
+   and the LangWatchQL `monitors` view leave it out; the staff function that reports an online
+   evaluation's configuration names its field and rule. The mark can go in the first release that
+   no longer supports a rollback to one that judges on preconditions alone, and not before the
+   editor flag is removed. Removing it takes a background data step that deletes the condition from
+   every stored row, after old writers are gone: code that stopped ignoring the mark while rows
+   still held it would judge nothing for them.
    The move gives the same mark to rows the editor saved before this write rule, with their own
    query and empty preconditions, and reports each as `query_only_marked`. A row from before the
    rule with its own query and stored preconditions keeps them, and with the flag off runs on
