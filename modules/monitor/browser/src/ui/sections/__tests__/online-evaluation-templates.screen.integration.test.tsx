@@ -10,7 +10,7 @@ import { LANGWATCH_WRITTEN_MODEL_ID } from "@langwatch/model-provider-contract";
 import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MonitorHostProvider } from "../../../model/monitor-host.ts";
@@ -186,6 +186,8 @@ const store = vi.hoisted(() => ({
   monitors: [] as unknown[],
   proposal: undefined as unknown,
   proposeError: undefined as unknown,
+  /** Set to an empty list to hold Langy's answers; calling an entry gives that answer. */
+  heldProposals: undefined as (() => void)[] | undefined,
   monitorCreateFailures: 0,
 }));
 
@@ -270,6 +272,14 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         proposeTemplate: {
           useMutation: () => {
             const [error, setError] = useState<unknown>(null);
+            // As TanStack Query does: an answer after the caller unmounted is not passed on.
+            const isMounted = useRef(false);
+            useEffect(() => {
+              isMounted.current = true;
+              return () => {
+                isMounted.current = false;
+              };
+            }, []);
             return {
               isPending: false,
               isError: error !== null,
@@ -281,7 +291,11 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               ) => {
                 store.writes.push({ procedure: "evaluators.proposeTemplate", input });
                 if (store.proposeError) setError(store.proposeError);
-                else options.onSuccess(store.proposal);
+                else if (store.heldProposals) {
+                  store.heldProposals.push(() => {
+                    if (isMounted.current) options.onSuccess(store.proposal);
+                  });
+                } else options.onSuccess(store.proposal);
               },
             };
           },
@@ -311,6 +325,7 @@ beforeEach(() => {
   store.monitors = [];
   store.proposal = undefined;
   store.proposeError = undefined;
+  store.heldProposals = undefined;
   store.monitorCreateFailures = 0;
 });
 
@@ -606,19 +621,28 @@ describe("given a member who does not find the evaluation in the templates", () 
 
 describe("given a member who switches project on Describe it", () => {
   /** @scenario "Switching project starts Describe it afresh" */
-  it("drops the description, so a proposal asked for before never opens there", async () => {
-    const { rerender } = renderGallery();
-    await user().click(within(screen.getByTestId("templates-tabs")).getByText("Describe it"));
-    await user().type(screen.getByTestId("describe-text"), "Flag chats with made up hours");
+  it("drops the searched words, and a proposal answered after the switch opens nowhere", async () => {
+    store.proposal = PROPOSAL;
+    store.heldProposals = [];
+    const { host, rerender } = renderGallery();
+    await search("refund");
+    await user().click(screen.getByRole("button", { name: "Describe it" }));
+    expect(screen.getByTestId("describe-text")).toHaveValue("refund");
+    await user().click(screen.getByTestId("describe-propose"));
+    expect(store.heldProposals).toHaveLength(1);
 
     const scope = { projectId: "proj-2", projectSlug: "voice-app" };
+    const next = new FakeMonitorHost({ editorEnabled: true, scope });
     rerender(
-      <MonitorHostProvider value={new FakeMonitorHost({ editorEnabled: true, scope })}>
+      <MonitorHostProvider value={next}>
         <OnlineEvaluationTemplatesScreen />
       </MonitorHostProvider>,
     );
+    for (const answer of store.heldProposals) answer();
 
     expect(screen.getByTestId("describe-text")).toHaveValue("");
+    expect(host.navigations).toEqual([]);
+    expect(next.navigations).toEqual([]);
   });
 });
 

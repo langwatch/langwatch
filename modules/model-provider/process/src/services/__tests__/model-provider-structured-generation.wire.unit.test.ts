@@ -195,17 +195,18 @@ describe("structured generation on the wire", () => {
     });
 
     it.each([
-      ["on its own", ""],
-      ["after reasoning", "<think>Hm.</think>"],
-      ["after prose", "Here it is: "],
-    ])("keeps a reasoning marker inside a value, %s", async (_place, before) => {
+      ["on its own", "", ""],
+      ["after reasoning", "<think>Hm.</think>", ""],
+      ["in prose", "Here it is: ", " Anything else?"],
+      ["in a code fence", "```json\n", "\n```"],
+    ])("keeps a reasoning marker inside a value, %s", async (_place, before, after) => {
       const answer = { name: "literal </think>" };
       const { generate } = await harness({
         model: "custom/in-house",
         reply: (body) =>
           "tools" in body
             ? refusal("this model does not support tools")
-            : completion({ content: `${before}${JSON.stringify({ answer })}` }, "stop"),
+            : completion({ content: `${before}${JSON.stringify({ answer })}${after}` }, "stop"),
       });
 
       await expect(generate()).resolves.toEqual(answer);

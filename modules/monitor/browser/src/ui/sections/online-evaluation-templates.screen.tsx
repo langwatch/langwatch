@@ -352,7 +352,7 @@ export default function OnlineEvaluationTemplatesScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
   const [tab, setTab] = useState<GalleryTab>(() => galleryTabOf(host.route().query.tab));
-  const [describeFrom, setDescribeFrom] = useState("");
+  const [describeFrom, setDescribeFrom] = useState({ projectId: "", words: "" });
   if (!projectId || !projectSlug) return null;
   const listHref = `/${projectSlug}/online-evaluations`;
   return (
@@ -363,7 +363,7 @@ export default function OnlineEvaluationTemplatesScreen() {
           projectId={projectId}
           listHref={listHref}
           onDescribe={(search) => {
-            setDescribeFrom(search.trim());
+            setDescribeFrom({ projectId, words: search.trim() });
             setTab("describe");
           }}
         />
@@ -373,7 +373,7 @@ export default function OnlineEvaluationTemplatesScreen() {
           key={projectId}
           projectId={projectId}
           listHref={listHref}
-          initial={describeFrom}
+          initial={describeFrom.projectId === projectId ? describeFrom.words : ""}
         />
       )}
     </>
