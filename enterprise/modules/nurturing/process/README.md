@@ -148,15 +148,15 @@ Declared at `src/eventing/nurturing.pipeline.ts:366`. Events: `nurturingSignalRe
 | Kind   | Leaf                                     | Environment variable                                    | Declared at                              |
 | ------ | ---------------------------------------- | ------------------------------------------------------- | ---------------------------------------- |
 | secret | `–`                                      | `CUSTOMER_IO_API_KEY`                                   | `src/app/nurturing.app.ts:52`            |
-| config | `customerIoRegion`                       | `CUSTOMER_IO_REGION`                                    | `../contract/src/nurturing.config.ts:34` |
-| config | `customerIoBaseUrl`                      | `CUSTOMER_IO_BASE_URL`                                  | `../contract/src/nurturing.config.ts:36` |
-| config | `posthogKey`                             | `POSTHOG_KEY`                                           | `../contract/src/nurturing.config.ts:37` |
-| config | `posthogHost`                            | `POSTHOG_HOST`                                          | `../contract/src/nurturing.config.ts:38` |
-| config | `emailVerifiedSync.enabled`              | `NURTURING_EMAIL_VERIFIED_SYNC`                         | `../contract/src/nurturing.config.ts:41` |
-| config | `emailVerifiedSync.scope`                | `NURTURING_EMAIL_VERIFIED_SYNC_SCOPE`                   | `../contract/src/nurturing.config.ts:43` |
-| config | `emailVerifiedSync.userIds`              | `NURTURING_EMAIL_VERIFIED_SYNC_USER_IDS`                | `../contract/src/nurturing.config.ts:48` |
-| config | `emailVerifiedSync.maxPerRun`            | `NURTURING_EMAIL_VERIFIED_SYNC_MAX_PER_RUN`             | `../contract/src/nurturing.config.ts:50` |
-| config | `emailVerifiedSync.laterRunsBeforeAlarm` | `NURTURING_EMAIL_VERIFIED_SYNC_LATER_RUNS_BEFORE_ALARM` | `../contract/src/nurturing.config.ts:55` |
+| config | `customerIoRegion`                       | `CUSTOMER_IO_REGION`                                    | `../contract/src/nurturing.config.ts:33` |
+| config | `customerIoBaseUrl`                      | `CUSTOMER_IO_BASE_URL`                                  | `../contract/src/nurturing.config.ts:35` |
+| config | `posthogKey`                             | `POSTHOG_KEY`                                           | `../contract/src/nurturing.config.ts:36` |
+| config | `posthogHost`                            | `POSTHOG_HOST`                                          | `../contract/src/nurturing.config.ts:37` |
+| config | `emailVerifiedSync.enabled`              | `NURTURING_EMAIL_VERIFIED_SYNC`                         | `../contract/src/nurturing.config.ts:40` |
+| config | `emailVerifiedSync.scope`                | `NURTURING_EMAIL_VERIFIED_SYNC_SCOPE`                   | `../contract/src/nurturing.config.ts:42` |
+| config | `emailVerifiedSync.userIds`              | `NURTURING_EMAIL_VERIFIED_SYNC_USER_IDS`                | `../contract/src/nurturing.config.ts:47` |
+| config | `emailVerifiedSync.maxPerRun`            | `NURTURING_EMAIL_VERIFIED_SYNC_MAX_PER_RUN`             | `../contract/src/nurturing.config.ts:49` |
+| config | `emailVerifiedSync.laterRunsBeforeAlarm` | `NURTURING_EMAIL_VERIFIED_SYNC_LATER_RUNS_BEFORE_ALARM` | `../contract/src/nurturing.config.ts:54` |
 
 <!-- readme:generated:end -->
 
