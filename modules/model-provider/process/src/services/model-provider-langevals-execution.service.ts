@@ -48,9 +48,9 @@ export class ModelProviderLangevalsExecutionService {
   }
 
   async prepare(input: ModelProviderExecutionPrepareInput): Promise<LangevalsModelCall> {
-    const parameters = withLangevalsDefaultBaseUrl(
-      await this.#modelProviders.prepareExecution(input),
-    );
+    const parameters = withLangevalsDefaultBaseUrl({
+      parameters: await this.#modelProviders.prepareExecution(input),
+    });
     const unchanged = { parameters, headers: {} };
     if (!parameters.api_base) return unchanged;
 
