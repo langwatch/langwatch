@@ -92,6 +92,25 @@ async function executionOver({
 const DATA = { input: "call me +31612345678", output: "or mail ana@example.com" };
 
 describe("given the PII evaluator on the PII model", () => {
+  describe("when an online evaluation runs it", () => {
+    /** @scenario "A judge call's spend row names the online evaluation it was made for" */
+    it("names the evaluation on the call's priced spend", async () => {
+      const onlineEvaluation = { id: "monitor-1", name: "Tone of voice" };
+      const run = await executionOver();
+
+      await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: DATA },
+        settings: {},
+        idempotencyKey: "evaluation-1",
+        onlineEvaluation,
+      });
+
+      expect(await run.priced()).toEqual([expect.objectContaining({ onlineEvaluation })]);
+    });
+  });
+
   describe("when the model finds a phone number and an email address", () => {
     /** @scenario "A model answer is shaped as the Presidio evaluator's result" */
     it("fails with a score of 2, names each finding and never calls langevals", async () => {

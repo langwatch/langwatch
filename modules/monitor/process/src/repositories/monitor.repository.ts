@@ -30,6 +30,8 @@ export interface MonitorRepository {
   findEnabledGuardrails(input: MonitorEnabledGuardrailInput): Promise<EnabledGuardrailMonitor[]>;
   findById(input: { id: string; projectId: string }): Promise<MonitorWithEvaluator | undefined>;
   findBySlug(input: { projectId: string; slug: string }): Promise<MonitorWithEvaluator[]>;
+  /** The monitor an experiment is published as: one row, or none. */
+  findByExperiment(input: { projectId: string; experimentId: string }): Promise<Monitor[]>;
   findAllByIds(input: { monitorIds: string[]; projectId: string }): Promise<Monitor[]>;
   /** The stored query settings this release cannot read (and so reads as unset). */
   findUnreadableQuerySettings(input: {
@@ -80,6 +82,13 @@ export interface MonitorRepository {
     }>;
     /** Preconditions for a row that keeps its own query, so the old path judges nothing for it. */
     queryOnlyPreconditions?: Monitor["preconditions"];
+  }): Promise<boolean>;
+  /** Ends that mark, keeping `updatedAt`; false when the monitor changed or carries another. */
+  clearCapped(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    until: Instant;
   }): Promise<boolean>;
   create(
     input: MonitorCreateInput & {

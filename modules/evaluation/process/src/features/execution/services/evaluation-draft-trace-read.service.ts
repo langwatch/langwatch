@@ -151,37 +151,16 @@ export class EvaluationDraftTraceReadService {
     const hasMore = matched.ids.length > traceIds.length || matched.more;
     if (traceIds.length === 0) return { window, traces: [], hasMore, tooLarge: new Set() };
 
-    const byTrace = new Map<string, Record<string, unknown>>();
-    // A cut page leaves out rows that still match: read those ids again until a page is complete.
-    // Ids no read brings back are too large to read alone, and are answered as that, not dropped.
-    let pending = traceIds;
-    let tooLarge = new Set<string>();
-    while (pending.length > 0) {
-      await bounded(this.deps.analytics.assertLangWatchQLWithinBounds({ projectId }));
-      const page = await bounded(
-        this.deps.analytics.hydrateLangWatchQLTextPage({
-          ...this.passCaller(read),
-          sql,
-          calls: this.callsOf({ projectId, sql, read }),
-          traceIds: pending,
-          ...draftPageConversationIdsOf({
-            level,
-            wanted: wantedConversations,
-            traceIds: pending,
-            conversations: matched.conversations,
-          }),
-          ...read.bound,
-        }),
-      );
-      for (const row of page.rows) byTrace.set(String(row.TraceId), row);
-      const missing = pending.filter((id) => !byTrace.has(id));
-      if (page.isComplete) break;
-      if (missing.length === pending.length) {
-        tooLarge = new Set(missing);
-        break;
-      }
-      pending = missing;
-    }
+    const { byTrace, tooLarge } = await this.pageRowsOf({
+      read,
+      projectId,
+      sql,
+      level,
+      traceIds,
+      wantedConversations,
+      conversations: matched.conversations,
+      bounded,
+    });
     const kept = traceIds.filter((id) => byTrace.has(id) || tooLarge.has(id));
     const traces = kept.map((traceId) => {
       const conversationId = matched.conversations.get(traceId);
@@ -203,6 +182,60 @@ export class EvaluationDraftTraceReadService {
       }),
     );
     return { window, traces: built, hasMore, tooLarge };
+  }
+
+  /**
+   * The matched traces' rows. A cut page leaves out rows that still match: read those ids again
+   * until a page is complete. Ids no read brings back are too large to read alone.
+   */
+  private async pageRowsOf({
+    read,
+    projectId,
+    sql,
+    level,
+    traceIds,
+    wantedConversations,
+    conversations,
+    bounded,
+  }: {
+    read: DraftRead;
+    projectId: string;
+    sql: string;
+    level: Draft["level"];
+    traceIds: string[];
+    wantedConversations: readonly string[] | undefined;
+    conversations: Map<string, string>;
+    bounded: <T>(read: Promise<T>) => Promise<T>;
+  }): Promise<{
+    byTrace: Map<string, Record<string, unknown>>;
+    tooLarge: ReadonlySet<string>;
+  }> {
+    const byTrace = new Map<string, Record<string, unknown>>();
+    let pending = traceIds;
+    while (pending.length > 0) {
+      await bounded(this.deps.analytics.assertLangWatchQLWithinBounds({ projectId }));
+      const page = await bounded(
+        this.deps.analytics.hydrateLangWatchQLTextPage({
+          ...this.passCaller(read),
+          sql,
+          calls: this.callsOf({ projectId, sql, read }),
+          traceIds: pending,
+          ...draftPageConversationIdsOf({
+            level,
+            wanted: wantedConversations,
+            traceIds: pending,
+            conversations,
+          }),
+          ...read.bound,
+        }),
+      );
+      for (const row of page.rows) byTrace.set(String(row.TraceId), row);
+      const missing = pending.filter((id) => !byTrace.has(id));
+      if (page.isComplete) break;
+      if (missing.length === pending.length) return { byTrace, tooLarge: new Set(missing) };
+      pending = missing;
+    }
+    return { byTrace, tooLarge: new Set() };
   }
 
   /** The traces a run reads: a backtest's are the newest, a test's any the query matched. */

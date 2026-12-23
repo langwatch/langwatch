@@ -21,6 +21,7 @@ import {
 } from "@langwatch/evaluator-contract";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
 import { Temporal } from "@langwatch/time";
+import { LATE_TRACE_LIMIT_MS } from "@langwatch/trace-contract";
 
 import { batchItemOf } from "./online-evaluation-batch.ts";
 import { reasonTextOf, skipDetailOf } from "./online-evaluation-skip-words.ts";
@@ -244,6 +245,7 @@ export function failureReasonRowsOf({
     });
 }
 
+const LATE_TRACE_LIMIT_DAYS = LATE_TRACE_LIMIT_MS / (24 * 60 * 60 * 1000);
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 const count = (value: number) => value.toLocaleString("en-US");
 
@@ -351,6 +353,15 @@ function scoreOrLabelOf({
     };
   }
   return { ...resultWords({ headline: "Waiting for traces" }), bar: [], waiting: true };
+}
+
+/** How many traces arrived too late to be judged; null when none did, or it was not counted. */
+export function lateTracesWordsOf(lateTraces: number | undefined): string | null {
+  if (!lateTraces) return null;
+  const isOne = lateTraces === 1;
+  const traces = `${count(lateTraces)} ${isOne ? "trace" : "traces"} in this project`;
+  const ran = `more than ${LATE_TRACE_LIMIT_DAYS} days after ${isOne ? "it" : "they"} ran`;
+  return `${traces} arrived ${ran}, so ${isOne ? "it wasn't" : "they weren't"} judged`;
 }
 
 /**
@@ -504,9 +515,9 @@ function nextDayKey(key: string): string {
 }
 
 /**
- * When a capped evaluation runs again, in the viewer's zone: "tomorrow" when that is the next
- * calendar day, the time when it is later today, the date when it is further out; null when the
- * cap has passed.
+ * When an evaluation stopped by its daily cap or a budget runs again, in the viewer's zone:
+ * "tomorrow" when that is the next calendar day, the time when it is later today, the date when
+ * it is further out; null when that time has passed.
  */
 export function cappedWordsOf({
   cappedUntil,
@@ -519,7 +530,7 @@ export function cappedWordsOf({
   now: number;
   timeZone: string;
 }): string | null {
-  // A guardrail's runs never count toward the daily cap (ADR-241), so it never reads as capped.
+  // No cap or budget stops a guardrail (ADR-275), so it never reads as stopped.
   if (executionMode === "AS_GUARDRAIL") return null;
   if (cappedUntil === null || cappedUntil <= now) return null;
   const until = dayKey({ at: cappedUntil, timeZone });
@@ -529,16 +540,16 @@ export function cappedWordsOf({
       hour: "2-digit",
       minute: "2-digit",
     }).format(cappedUntil);
-    return `Capped until ${time}`;
+    return `Stopped until ${time}`;
   }
   // A midnight cap lands on the next day at 00:00, which still reads as tomorrow.
-  if (until === nextDayKey(dayKey({ at: now, timeZone }))) return "Capped until tomorrow";
+  if (until === nextDayKey(dayKey({ at: now, timeZone }))) return "Stopped until tomorrow";
   const date = new Intl.DateTimeFormat("en-GB", {
     timeZone,
     day: "numeric",
     month: "short",
   }).format(cappedUntil);
-  return `Capped until ${date}`;
+  return `Stopped until ${date}`;
 }
 
 export const RESULT_WINDOWS = [

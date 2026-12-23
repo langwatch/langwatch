@@ -1,16 +1,19 @@
 /**
- * The most an online evaluation spends in a UTC day, typed as text and checked on save (ADR-241).
+ * The most an online evaluation spends in a UTC day, typed as text and checked on save (ADR-275).
  * It sits on the cost strip, right after the estimated cost.
  */
 import { InputGroup } from "@langwatch/design-system/input-group";
-import { Field, Input } from "@langwatch/design-system/primitives";
-import { Tooltip } from "@langwatch/design-system/tooltip";
+import { Field, HStack, Input } from "@langwatch/design-system/primitives";
+
+import { DailyCapHelp } from "../elements/daily-cap-help.tsx";
 
 export type DailyCapField = Readonly<{
   value: string;
   onChange: (value: string) => void;
   /** Why the typed cap cannot be saved, shown under it. */
   error?: string | undefined;
+  /** The evaluator is a workflow, whose inner evaluators the cap does not count. */
+  isWorkflow?: boolean | undefined;
 }>;
 
 export function DailyCap({ cap }: { cap: DailyCapField }) {
@@ -19,7 +22,7 @@ export function DailyCap({ cap }: { cap: DailyCapField }) {
       <Field.Label textStyle="2xs" fontWeight="normal" color="fg.muted" lineHeight="1.4">
         Daily cap
       </Field.Label>
-      <Tooltip content="Once it spends this much in a day, it pauses until midnight UTC.">
+      <HStack gap={0.5}>
         <InputGroup startElement="$" width="96px">
           <Input
             size="xs"
@@ -33,7 +36,8 @@ export function DailyCap({ cap }: { cap: DailyCapField }) {
             data-testid="daily-cap"
           />
         </InputGroup>
-      </Tooltip>
+        <DailyCapHelp isWorkflow={cap.isWorkflow} />
+      </HStack>
       {cap.error && (
         <Field.ErrorText marginTop={0} whiteSpace="nowrap">
           {cap.error}

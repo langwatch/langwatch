@@ -46,7 +46,10 @@ function textsOf(subject: string, count: number, from = 0): string[] {
   return Array.from({ length: count }, (_, index) => `${subject} question ${from + index}`);
 }
 
-type JudgeCall = { system: string; user: string; temperature?: number; deterministic?: boolean };
+type JudgeCall = { system: string; user: string } & Pick<
+  Parameters<ModelProviderApi["judgeStructured"]>[0],
+  "temperature" | "deterministic" | "onlineEvaluation"
+>;
 type Calls = { embeds: ModelProviderEmbeddingInput[]; judges: JudgeCall[] };
 
 function modelsOver(options: {
@@ -75,6 +78,7 @@ function modelsOver(options: {
         user: text,
         temperature: input.temperature,
         deterministic: input.deterministic,
+        onlineEvaluation: input.onlineEvaluation,
       });
       const answer = (options.name ?? nameBySamples)({ system: input.system, user: text });
       return {
@@ -135,6 +139,23 @@ describe("TopicWindowClusteringService", () => {
       expect(stored.map((row) => row.name).toSorted()).toEqual(["Billing", "Returns", "Shipping"]);
       expect(stored.every((row) => row.embeddingsModel === MODEL)).toBe(true);
       expect(stored.every((row) => row.centroid.length === 1536 && row.p95Distance < 1)).toBe(true);
+    });
+
+    /** @scenario "Every model call of a window names the online evaluation it is made for" */
+    it("names the evaluation on each embedding and naming call", async () => {
+      const { models, calls } = modelsOver({});
+      const { service } = serviceOver(models);
+
+      await service.cluster({
+        ...window([...textsOf("billing", 14), ...textsOf("shipping", 13)]),
+        monitorName: "Topics",
+      });
+
+      const named = [...calls.embeds, ...calls.judges].map((call) => call.onlineEvaluation);
+      expect(calls.judges.length).toBeGreaterThan(0);
+      expect(new Set(named.map((reference) => JSON.stringify(reference)))).toEqual(
+        new Set([JSON.stringify({ id: SCOPE.monitorId, name: "Topics" })]),
+      );
     });
 
     /** @scenario "A first window with fewer than 10 texts finds no topics" */
@@ -280,6 +301,7 @@ describe("TopicWindowClusteringService", () => {
       );
 
       expect(calls.embeds[1]?.texts).toEqual(["Billing", "Shipping"]);
+      expect(calls.embeds[1]?.onlineEvaluation?.id).toBe(SCOPE.monitorId);
       expect(result).toMatchObject({
         kind: "clustered",
         mode: "stable",

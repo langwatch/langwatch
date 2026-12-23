@@ -69,17 +69,17 @@ describe("a judge that reads a variable its query does not select", () => {
     ["LLM judge", llmJudge("Does {{output}} answer {{question}}?")],
     ["decision model", decisionJudge("Does {{output}} answer {{question}}?")],
   ])(
-    "records the %s's run as an error, with no judge and no cap hold",
+    "records the %s's run as an error, with no judge and no budget check",
     async (_name, evaluator) => {
-      const hold = vi.fn();
+      const check = vi.fn();
       const { deps, events } = await prepare({
         ...matchedRun({ evaluator }),
-        dailyCap: { hold, settle: vi.fn(), release: vi.fn() },
+        budgets: { check },
       });
 
       expect(events).toEqual(OUTPUT_MISSING);
       expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
-      expect(hold).not.toHaveBeenCalled();
+      expect(check).not.toHaveBeenCalled();
     },
   );
 

@@ -2121,6 +2121,36 @@ describe("given a saved online evaluation", () => {
     await waitFor(() => expect(document.body).not.toHaveStyle({ pointerEvents: "none" }));
   });
 
+  /** @scenario "The daily cap says what happens when it is reached" */
+  it("says the cap stops the day and that running calls still finish", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    renderEdit();
+
+    await user().hover(screen.getByRole("button", { name: "How the daily cap works" }));
+
+    const help = await screen.findByRole("tooltip");
+    expect(help).toHaveTextContent(
+      "Calls already running when it is reached, and calls that start before the latest spend is read, still finish and are charged",
+    );
+    expect(help).not.toHaveTextContent("workflow");
+  });
+
+  /** @scenario "The daily cap says what it counts when the evaluator is a workflow" */
+  it("says only a workflow's LLM nodes count toward the cap", async () => {
+    const evaluator = { ...SAVED_JUDGE, type: "workflow", config: {}, workflowId: "wf_1" };
+    store.saved = {
+      kind: "found",
+      monitor: savedMonitor({ checkType: "custom/wf_1", evaluator }),
+    };
+    renderEdit();
+
+    await user().hover(screen.getByRole("button", { name: "How the daily cap works" }));
+
+    const help = await screen.findByRole("tooltip");
+    expect(help).toHaveTextContent("only its LLM nodes count toward the cap");
+    expect(help).toHaveTextContent("evaluator nodes and nested workflows count toward budgets");
+  });
+
   /** @scenario "A saved evaluation sampling 0% saves without changing its sample" */
   it("saves a rename of an evaluation that samples 0%", async () => {
     store.saved = { kind: "found", monitor: savedMonitor({ sample: 0 }) };
@@ -2438,7 +2468,7 @@ describe("given a saved online evaluation", () => {
       await user().click(within(screen.getByTestId("pin-version")).getByRole("combobox"));
       await user().click(await screen.findByRole("option", { name: /production/ }));
       const history = screen.getByTestId("version-history");
-      await user().click(within(history).getByRole("button", { name: "Close" }));
+      await user().click(within(history).getAllByRole("button", { name: "Close" })[0]!);
       await waitFor(() => expect(screen.queryByTestId("version-history")).toBeNull());
       await setPrompt("Is {{output}} polite and short?");
       await save();
