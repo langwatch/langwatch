@@ -115,14 +115,9 @@ export function withRetryNote({
 }
 
 /**
- * Curates a provider exception into the disclosure's fields: status, vendor
- * from a fixed list, model id. Never the provider's prose: a rejected key's
- * `message` is the credential itself (main: ai-query.summarize-provider-error).
- */
-/**
  * Google answers a wrong key with HTTP 400, `error.status` INVALID_ARGUMENT and the reason
  * API_KEY_INVALID in `error.details[]`. The AI SDK keeps that body on the error's `responseBody`.
- * Only the yes or no leaves this function; the body is never returned or logged.
+ * Only the yes or no leaves it; the body is never returned or logged.
  */
 function googleRefusesKey(err: unknown): boolean {
   if (typeof err !== "object" || err === null || !("responseBody" in err)) return false;
@@ -147,6 +142,11 @@ function googleRefusesKey(err: unknown): boolean {
   }
 }
 
+/**
+ * Curates a provider exception into the disclosure's fields: status, vendor
+ * from a fixed list, model id. Never the provider's prose: a rejected key's
+ * `message` is the credential itself (main: ai-query.summarize-provider-error).
+ */
 export function summarizeProviderError(
   err: unknown,
   context?: { model?: string },
