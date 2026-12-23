@@ -38,30 +38,78 @@ const CALL_SIGNAL_KEYS: readonly string[] = [
   "function_name",
 ];
 
-/** Message keys holding tool calls in any provider's shape (`tool_calls`, `toolUse`, ...). */
-const TOOL_TURN_KEY =
-  /^((invalid_)?(tool|function)_?(calls?|results?|responses?|invocations?|uses?)(_\w+|block)?|executable_?code|code_?execution_?result)$/i;
+/** The fields that hold calls, or a request's tool definitions, each with a name or id to keep. */
+const TOOL_CALL_KEYS: ReadonlySet<string> = new Set([
+  "tool_calls",
+  "invalid_tool_calls",
+  "tool_call",
+  "toolCalls",
+  "toolCall",
+  "function_call",
+  "functionCall",
+  "tool_use",
+  "toolUse",
+  "toolInvocation",
+  "toolInvocations",
+  "tools",
+  "functions",
+  "function_declarations",
+  "functionDeclarations",
+]);
 
-/** Keys holding a request's tool definitions, Pydantic AI's `function_tools` among them. */
-const TOOL_DEFINITION_KEY =
-  /^((function_|output_|builtin_)?tools|functions|function_?declarations)$/i;
-
-/** Keys whose whole value is a tool's arguments: an argument named `name` is not an identity. */
+/** Section names of a printed prompt that hold a tool's arguments: `tool_args_0`. */
 const TOOL_ARGUMENT_KEY =
   /^(next_)?(tool|function)_?((call|use|invocation)_?)?(inputs?|outputs?|args|kwargs|arguments|parameters)(_json|_\d+)?$/i;
 
-/** Keys holding a tool's result: `tool_result`, `toolUseResult`, `function_response`. */
-const TOOL_RESULT_KEY =
-  /^(tool|function)_?((call|use|invocation)_?)?(results?|responses?)(_\w+)?$/i;
-
-/** A content part `type` naming a tool call or result: `tool_use`, `mcp_call`, `input_json`. */
+/** A `type` that sounds like a tool's, known or not: a record with one is never a message. */
 const TOOL_PART_TYPE =
   /(^|[_-])(tools?|function|mcp)([_-]|$)|_call(_output)?$|input_json|^executable_?code$|^code_?execution_?result$/i;
 /** Written as one word: `toolCall`, AutoGen's `ToolCallRequestEvent`, `FunctionResultContent`. */
 const JOINED_TOOL_PART_TYPE = /^(tool|function)(call|execution|result|use|response|invocation)/i;
 
-/** A role with `tool` as a whole word (`tool-call`, `toolResult`), so not "Tooling engineer". */
-const TOOL_ROLE = /(?:(?<![a-zA-Z])tool|Tool)s?(?![a-z])|(?<![A-Z])TOOLS?(?![A-Z])/;
+/** The `type` of the calls and results supported formats record, in lower case. */
+const TOOL_TURN_TYPES: ReadonlySet<string> = new Set([
+  "tool_use",
+  "server_tool_use",
+  "mcp_tool_use",
+  "tool_result",
+  "mcp_tool_result",
+  "tool-call",
+  "tool-result",
+  "tool-invocation",
+  "dynamic-tool",
+  "tool_call",
+  "tool_call_response",
+  "toolcall",
+  "toolresult",
+  "function",
+  "function_call",
+  "function_call_output",
+  "custom_tool_call",
+  "custom_tool_call_output",
+  "mcp_call",
+  "toolcallrequestevent",
+  "toolcallexecutionevent",
+  "toolcallsummarymessage",
+  "functionexecutionresultmessage",
+]);
+
+/** The roles a tool's result is sent under, in lower case. */
+const TOOL_ROLES: ReadonlySet<string> = new Set([
+  "tool",
+  "tool-call",
+  "tool_call",
+  "toolcall",
+  "tool-result",
+  "tool_result",
+  "toolresult",
+  "tool-response",
+  "tool_response",
+  "toolmessage",
+  "function",
+  "ipython",
+  "observation",
+]);
 
 /**
  * Text that can only be a printed tool turn (a role, id or call list in key form, quotes maybe
@@ -147,8 +195,8 @@ const REACT_STEP_END: ReadonlySet<string> = new Set(["thought", "action", "final
 /** Beyond this nesting a value is hidden whole: fail-closed, and no stack overflow. */
 const MAX_DEPTH = 64;
 
-/** The roles whose words are a conversation's own; any other role is hidden. */
-const SPOKEN_ROLES: ReadonlySet<unknown> = new Set(["system", "user", "assistant"]);
+/** The roles whose words are a conversation's own (`model` is Gemini's); any other is hidden. */
+const SPOKEN_ROLES: ReadonlySet<unknown> = new Set(["system", "user", "assistant", "model"]);
 
 const TEXT_TYPES: ReadonlySet<unknown> = new Set(["text", "input_text", "output_text"]);
 
@@ -174,15 +222,6 @@ function isRecord(value: unknown): value is JsonRecord {
   return proto === Object.prototype || proto === null;
 }
 
-/** A key whose value lists tool calls or definitions, each with a name and an id to keep. */
-function isToolCallKey(key: string): boolean {
-  return (
-    (TOOL_TURN_KEY.test(key) || TOOL_DEFINITION_KEY.test(key)) &&
-    !TOOL_ARGUMENT_KEY.test(key) &&
-    !TOOL_RESULT_KEY.test(key)
-  );
-}
-
 function isPrimitive(value: unknown): boolean {
   return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
 }
@@ -193,18 +232,15 @@ function isToolPartType(type: unknown): boolean {
   );
 }
 
-function isToolResultRole(role: unknown): boolean {
-  if (typeof role !== "string") return false;
-  if (TOOL_ROLE.test(role) || JOINED_TOOL_PART_TYPE.test(role)) return true;
-
-  return ["function", "ipython", "observation"].includes(role.toLowerCase());
+function isOneOf(names: ReadonlySet<string>, value: unknown): boolean {
+  return typeof value === "string" && names.has(value.toLowerCase());
 }
 
-/** A record that is itself a tool turn: a tool-role message, a tool part, or a call's answer. */
+/** A record that is itself a known tool turn: a tool's message or part, or a call's answer. */
 function isToolTurnRecord(record: JsonRecord): boolean {
   return (
-    isToolResultRole(record.role) ||
-    isToolPartType(record.type) ||
+    isOneOf(TOOL_ROLES, record.role) ||
+    isOneOf(TOOL_TURN_TYPES, record.type) ||
     TOOL_TURN_LINK_KEYS.some((key) => key in record)
   );
 }
@@ -224,7 +260,7 @@ function keepIdentityOnly(value: unknown, placeholder: string, depth = 0): unkno
   return Object.fromEntries(
     Object.entries(value).map(([key, item]) => {
       if (TOOL_IDENTITY_KEYS.has(key) && isPrimitive(item)) return [key, item];
-      const wrapsCalls = key === "function" || isToolCallKey(key);
+      const wrapsCalls = key === "function" || TOOL_CALL_KEYS.has(key);
 
       return [
         key,
@@ -476,17 +512,50 @@ function hideToolTurnsInText(value: string, placeholder: string): string {
 }
 
 /**
- * What a plain string is known to be at one point of a walk. `data`: a field's value, never shown.
- * `value`: a span's own input or output, which can name its type (`{ type, value }`). `content`:
- * what a spoken message holds, text or parts. `words`: a text already named as one.
+ * What a captured value is known to be where a walk starts. `data`: nothing is known, so all of it
+ * is hidden. `value`: a span's own input or output. `content`: what a spoken message holds, text or
+ * parts. `words`: a text already named as one.
  */
 export type TextPlace = "data" | "value" | "content" | "words";
+
+/**
+ * Where a walk stands. A message is one only in {@link MESSAGE_PLACES}, and every step not listed
+ * here leads to `data`, so nothing below an argument, a result or an unknown key is ever shown.
+ */
+type Place = TextPlace | "body" | "list" | "messages" | "item" | "candidate";
+
+/** Where a record with a spoken role is a message. */
+const MESSAGE_PLACES: ReadonlySet<Place> = new Set(["value", "body", "messages", "item"]);
+
+/** Where a string that is no JSON is known to be text. */
+const TEXT_PLACES: ReadonlySet<Place> = new Set(["value", "content", "words"]);
+
+/** Every way from a value to the messages in it; `body` is the value itself. */
+const MESSAGE_PATHS: ReadonlyMap<string, Place> = new Map<string, Place>([
+  // OpenAI's and Anthropic's requests, Vercel AI's prompt, LangGraph's state
+  ["body.messages", "messages"],
+  // OpenAI's response, and OpenInference's list of wrapped messages
+  ["body.choices", "item"],
+  ["item.message", "messages"],
+  // Gemini's request and response
+  ["body.contents", "messages"],
+  ["body.candidates", "candidate"],
+  ["candidate.content", "messages"],
+]);
+
+/** What LangWatch's own `{ type, value }` holds, by its type; under any other it is hidden. */
+const TYPED_VALUE_PLACES: ReadonlyMap<unknown, Place> = new Map<unknown, Place>([
+  ["text", "value"],
+  ["json", "body"],
+  ["chat_messages", "body"],
+  ["list", "list"],
+]);
 
 /** What every step of one walk over a captured value carries. */
 interface Walk {
   placeholder: string;
   depth: number;
-  place: TextPlace;
+  place: Place;
 }
 
 /** The plain text a string opens with; from the first line that is anything else, hidden. */
@@ -497,48 +566,76 @@ function showPlainText(value: string, placeholder: string): string {
   return endAt < 0 ? text : `${text.slice(0, text.lastIndexOf("\n", endAt) + 1)}${placeholder}`;
 }
 
+/** What a string's parsed JSON or repr holds that is safe; the string as is if all of it is. */
+function showKnownInParsed({
+  value,
+  parsed,
+  walk: { placeholder, depth, place },
+}: {
+  value: string;
+  parsed: string | object;
+  walk: Walk;
+}): string {
+  // JSON printed inside a text is data, whatever the text around it is known to be.
+  const isInText = place === "content" || place === "words";
+  const inner = isInText && typeof parsed === "object" ? "data" : place;
+  const shown = showKnown(parsed, { placeholder, depth: depth + 1, place: inner });
+  if (shown === placeholder) return placeholder;
+  const text = JSON.stringify(shown);
+
+  return text === JSON.stringify(parsed) ? value : text;
+}
+
 /** A string's plain text where text is expected, and what its JSON or repr holds that is safe. */
-function showKnownInString(value: string, { placeholder, depth, place }: Walk): string {
+function showKnownInString(value: string, walk: Walk): string {
+  const { placeholder, place } = walk;
   // Every hidden field is walked again, and a placeholder opening with `[` is costly to parse.
   if (value === placeholder) return value;
   const isSerialised = mayBeSerialised(value);
   const parsed = isSerialised ? parseSerialised(value) : undefined;
   if (typeof parsed === "string" || (typeof parsed === "object" && parsed !== null)) {
-    // JSON printed inside a text is data, whatever the text around it is known to be.
-    const inner = typeof parsed === "string" || place === "value" ? place : "data";
-    const shown = showKnown(parsed, { placeholder, depth: depth + 1, place: inner });
-    if (shown === placeholder) return placeholder;
-    const text = JSON.stringify(shown);
-
-    return text === JSON.stringify(parsed) ? value : text;
+    return showKnownInParsed({ value, parsed, walk });
   }
   const isCutShort = isSerialised && !value.trimStart().startsWith('"');
 
-  return place === "data" || isCutShort ? placeholder : showPlainText(value, placeholder);
+  return isCutShort || !TEXT_PLACES.has(place) ? placeholder : showPlainText(value, placeholder);
 }
 
-/** Where one field of a record stands: only the text of a message or a typed value is text. */
+/** Whether a record is a message someone spoke, by both where it stands and what it holds. */
+function isMessageAt({ record, place }: { record: JsonRecord; place: Place }): boolean {
+  return MESSAGE_PLACES.has(place) && SPOKEN_ROLES.has(record.role) && !isToolPartType(record.type);
+}
+
+/** Where one field of a record stands: on a known path, or `data`. */
 function placeOfField({
   key,
   record,
+  isMessage,
   place,
 }: {
   key: string;
   record: JsonRecord;
-  place: TextPlace;
-}): TextPlace {
-  if (SPOKEN_ROLES.has(record.role)) {
-    return key === "content" || key === "parts" ? "content" : "data";
-  }
-  const isText = TEXT_TYPES.has(record.type);
+  isMessage: boolean;
+  place: Place;
+}): Place {
+  if (isMessage) return key === "content" || key === "parts" ? "content" : "data";
   if (place === "content") {
+    const isText = TEXT_TYPES.has(record.type);
     const isWords = key === "text" ? isText || record.type == null : key === "content" && isText;
     return isWords ? "words" : "data";
   }
-  if (place !== "value" || key !== "value") return "data";
-  if (record.type === "text") return "words";
+  if (place === "value" && key === "value") return TYPED_VALUE_PLACES.get(record.type) ?? "data";
 
-  return record.type === "list" ? "value" : "data";
+  return MESSAGE_PATHS.get(`${place === "value" ? "body" : place}.${key}`) ?? "data";
+}
+
+/** Where an item of a list stands: at the root, a message or one wrapped as a choice. */
+function placeOfItem({ item, place }: { item: unknown; place: Place }): Place {
+  if (place === "content") return "content";
+  if (!isRecord(item)) return "data";
+  if (place === "list") return "value";
+
+  return place === "value" || place === "body" ? "item" : place;
 }
 
 /** What stands in for a record with nothing safe in it, in the shape its place asks for. */
@@ -553,38 +650,33 @@ function hiddenRecord(record: JsonRecord, { placeholder, place }: Walk): unknown
 function isShapeField({
   key,
   value,
-  isSpoken,
-  namesShape,
+  isMessage,
 }: {
   key: string;
   value: unknown;
-  isSpoken: boolean;
-  namesShape: boolean;
+  isMessage: boolean;
 }): boolean {
-  if (key === "role") return isSpoken;
-
-  return key === "type" && namesShape && SHAPE_TYPES.has(value);
+  return key === "role" ? isMessage : key === "type" && SHAPE_TYPES.has(value);
 }
 
 /** A record with its known safe fields left; one with none is hidden whole, as keys can be data. */
 function showKnownInRecord(record: JsonRecord, walk: Walk): unknown {
   const { placeholder, depth, place } = walk;
   if (isToolTurnRecord(record)) return keepIdentityOnly(record, placeholder, depth);
-  const isSpoken = SPOKEN_ROLES.has(record.role);
-  const namesShape = isSpoken || place !== "data";
+  const isMessage = isMessageAt({ record, place });
   const shown: JsonRecord = {};
-  let holdsKnown = isSpoken;
+  let holdsKnown = isMessage;
   for (const [key, item] of Object.entries(record)) {
-    if (isShapeField({ key, value: item, isSpoken, namesShape })) {
+    if (isShapeField({ key, value: item, isMessage })) {
       shown[key] = item;
       continue;
     }
-    shown[key] = isToolCallKey(key)
+    shown[key] = TOOL_CALL_KEYS.has(key)
       ? keepIdentityOnly(item, placeholder, depth + 1)
       : showKnown(item, {
           placeholder,
           depth: depth + 1,
-          place: placeOfField({ key, record, place }),
+          place: placeOfField({ key, record, isMessage, place }),
         });
     holdsKnown ||= shown[key] != null && shown[key] !== placeholder;
   }
@@ -593,10 +685,8 @@ function showKnownInRecord(record: JsonRecord, walk: Walk): unknown {
 }
 
 function showKnownInArray(items: readonly unknown[], { placeholder, depth, place }: Walk): unknown {
-  const placeOfItem = (item: unknown): TextPlace =>
-    place === "content" || (place === "value" && isRecord(item)) ? place : "data";
   const shown = items.map((item) =>
-    showKnown(item, { placeholder, depth: depth + 1, place: placeOfItem(item) }),
+    showKnown(item, { placeholder, depth: depth + 1, place: placeOfItem({ item, place }) }),
   );
   if (shown.every((item) => item === placeholder)) return placeholder;
   if (place === "content") return shown;
@@ -607,20 +697,27 @@ function showKnownInArray(items: readonly unknown[], { placeholder, depth, place
   );
 }
 
-function showKnown(value: unknown, walk: Walk): unknown {
-  if (value == null) return value;
-  if (walk.depth > MAX_DEPTH) return walk.placeholder;
-  if (typeof value === "string") return showKnownInString(value, walk);
-  if (Array.isArray(value)) return value.length === 0 ? value : showKnownInArray(value, walk);
-  if (!isRecord(value)) return walk.placeholder;
+/** An empty list or record, which has nothing to hide. */
+function isEmpty(value: unknown): boolean {
+  if (Array.isArray(value)) return value.length === 0;
 
-  return Object.keys(value).length === 0 ? value : showKnownInRecord(value, walk);
+  return isRecord(value) && Object.keys(value).length === 0;
+}
+
+function showKnown(value: unknown, walk: Walk): unknown {
+  if (value == null || isEmpty(value)) return value;
+  if (walk.place === "data" || walk.depth > MAX_DEPTH) return walk.placeholder;
+  if (typeof value === "string") return showKnownInString(value, walk);
+  if (walk.place === "words") return walk.placeholder;
+  if (Array.isArray(value)) return showKnownInArray(value, walk);
+
+  return isRecord(value) ? showKnownInRecord(value, walk) : walk.placeholder;
 }
 
 /**
- * A captured value with only what is known safe left: the plain text of system, user and
- * assistant messages and of `place`, and a tool turn's name and id. Any other field, role, JSON,
- * tag or `[label]` line reads `placeholder`, at any depth and inside JSON strings.
+ * A captured value with only what is known safe left: the plain text of `place` and of the messages
+ * on a path of {@link MESSAGE_PATHS}, and a known tool turn's name and id beside them. Any other
+ * field, role, JSON, tag or `[label]` line reads `placeholder`, at any depth and inside strings.
  */
 export function hideToolTurns({
   value,

@@ -222,3 +222,73 @@ describe("given the sidebar's facet payload", () => {
     });
   });
 });
+
+describe("given events whose metrics the event facet tallies", () => {
+  const metric = (key: string, ...values: string[]) => ({
+    key: `event.metrics.${key}`,
+    values: values.map((value) => ({ value, count: 1 })),
+  });
+  const vote = metric("vote", "1", "-1");
+  const eventFacet = (eventMetrics: Record<string, ReturnType<typeof metric>[]>) => ({
+    facets: [
+      {
+        key: "event",
+        kind: "categorical" as const,
+        label: "Event name",
+        group: "span" as const,
+        topValues: Object.entries(eventMetrics).map(([value, metrics]) => ({
+          value,
+          count: 2,
+          eventMetrics: metrics,
+        })),
+        totalDistinct: 2,
+      },
+    ],
+    pending: false,
+  });
+  const captured = eventFacet({
+    thumbs_up_down: [metric("vote", "1", "-1", "4471"), metric("balance", "912.40")],
+    lookup: [metric("vote", "1"), metric("balance", "912.40")],
+  });
+  const topValuesFor = (protections: Protections) =>
+    TraceFacetValuesService.withholdFacetTopValues({ result: captured, protections }).facets[0]
+      ?.topValues;
+
+  describe("when a viewer who cannot see tool calls reads the sidebar", () => {
+    /** @scenario "The event facet lists only the metric values the timeline shows" */
+    it("lists the event names and a feedback event's votes alone", () => {
+      expect(topValuesFor(protectionsFor(hidden))).toEqual([
+        { value: "thumbs_up_down", count: 2, eventMetrics: [vote] },
+        { value: "lookup", count: 2 },
+      ]);
+    });
+
+    /** @scenario "The event facet lists only the metric values the timeline shows" */
+    it("lists no vote where the timeline hides it as well", () => {
+      const names = [
+        { value: "thumbs_up_down", count: 2 },
+        { value: "lookup", count: 2 },
+      ];
+      const byInput = { ...protectionsFor(hidden), canSeeCapturedInput: false };
+      const byRule = {
+        ...protectionsFor(hidden),
+        hiddenAttributes: [{ pattern: "event.metrics.*", visibleTo: "Admins" }],
+      };
+
+      expect(topValuesFor(byInput)).toEqual(names);
+      expect(topValuesFor(byRule)).toEqual(names);
+    });
+  });
+
+  describe("when a viewer who can see tool calls, or on a project without a rule, reads it", () => {
+    /** @scenario "The event facet lists only the metric values the timeline shows" */
+    it.each<[string, Protections]>([
+      ["a tools viewer", protectionsFor(visible)],
+      ["no rule", { canSeeCapturedInput: true, canSeeCapturedOutput: true }],
+    ])("returns every metric value as recorded: %s", (_who, protections) => {
+      expect(
+        TraceFacetValuesService.withholdFacetTopValues({ result: captured, protections }),
+      ).toBe(captured);
+    });
+  });
+});

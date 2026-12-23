@@ -53,9 +53,6 @@ const DSPY_SECTIONS = [
   "[[ ## completed ## ]]",
 ].join("\n\n");
 
-/** What stands in for an item of no known shape beside others that are shown. */
-const HIDDEN_ITEM = { role: "unknown", content: P };
-
 /** Each framework, the attributes its span holds, and what the reader outside still sees. */
 const FRAMEWORKS: [string, Record<string, unknown>, Record<string, unknown>][] = [
   [
@@ -86,14 +83,7 @@ const FRAMEWORKS: [string, Record<string, unknown>, Record<string, unknown>][] =
         allow_text_output: true,
       }),
     },
-    {
-      model_request_parameters: JSON.stringify({
-        function_tools: [{ name: "search", description: P, parameters_json_schema: P }],
-        output_tools: [{ name: "answer", description: P }],
-        builtin_tools: [{ name: "web_search", user_location: P }],
-        allow_text_output: P,
-      }),
-    },
+    { model_request_parameters: P },
   ],
   [
     "a LlamaIndex tool selection",
@@ -131,11 +121,7 @@ const FRAMEWORKS: [string, Record<string, unknown>, Record<string, unknown>][] =
         ],
       },
     },
-    {
-      reply: {
-        content: [HIDDEN_ITEM, HIDDEN_ITEM, { tool_use_id: "toolu_1", content: P }],
-      },
-    },
+    { reply: P },
   ],
   [
     "the Claude Agent SDK's printed blocks",
@@ -144,16 +130,7 @@ const FRAMEWORKS: [string, Record<string, unknown>, Record<string, unknown>][] =
       result: `ToolResultBlock(tool_use_id='toolu_1', content='${SECRET}', is_error=None)`,
       reply: `[TextBlock(text='Checking.'), ToolUseBlock(id='toolu_1', name='search', input={'q': '${SECRET}'})]`,
     },
-    {
-      call: JSON.stringify({ ToolUseBlock: { id: "toolu_1", name: "search", input: P } }),
-      result: JSON.stringify({
-        ToolResultBlock: { tool_use_id: "toolu_1", content: P, is_error: null },
-      }),
-      reply: JSON.stringify([
-        HIDDEN_ITEM,
-        { ToolUseBlock: { id: "toolu_1", name: "search", input: P } },
-      ]),
-    },
+    { call: P, result: P, reply: P },
   ],
   [
     "Vercel AI's tool-call attributes",

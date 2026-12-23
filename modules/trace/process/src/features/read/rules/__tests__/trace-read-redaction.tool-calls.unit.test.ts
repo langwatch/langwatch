@@ -432,10 +432,10 @@ describe("given dave cannot see tool calls recorded in other providers' shapes",
           content: [{ type: "tool_result", tool_use_id: "tu_1", content: PLACEHOLDER }],
         },
         {
-          role: PLACEHOLDER,
+          role: "model",
           parts: [
             { functionCall: { name: "lookup_balance", args: PLACEHOLDER } },
-            { role: "unknown", content: PLACEHOLDER },
+            { type: "text", text: PLACEHOLDER },
           ],
         },
         {

@@ -79,17 +79,91 @@ const chatStep = step({
   output: { type: "chat_messages", value: [{ role: "assistant", content: ANSWER }] },
 });
 
-function summaryOf({ output = ANSWER }: { output?: string }) {
+function summaryOf({ input = QUESTION, output = ANSWER }: { input?: string; output?: string }) {
   return {
     ...createInitState(),
     tenantId: READER,
     traceId: "trace-1",
     occurredAt: 1_000,
-    computedInput: QUESTION,
+    computedInput: input,
     computedOutput: output,
     attributes: { [RESERVED_INPUT_MEDIA_REFS]: STORED_IMAGE },
   };
 }
+
+const said = (content: string) => ({ role: "user", content });
+/** One step's question and answer as an SDK in each supported format records them. */
+const FORMATS: [format: string, input: OwnedSpan["input"], output: OwnedSpan["output"]][] = [
+  ["plain text", { type: "text", value: QUESTION }, { type: "text", value: ANSWER }],
+  [
+    "OpenAI's messages and choices",
+    { type: "json", value: { model: "gpt-5", messages: [said(QUESTION)] } },
+    {
+      type: "json",
+      value: { choices: [{ index: 0, message: { role: "assistant", content: ANSWER } }] },
+    },
+  ],
+  [
+    "Anthropic's content blocks",
+    {
+      type: "json",
+      value: { messages: [{ role: "user", content: [{ type: "text", text: QUESTION }] }] },
+    },
+    {
+      type: "json",
+      value: { type: "message", role: "assistant", content: [{ type: "text", text: ANSWER }] },
+    },
+  ],
+  [
+    "Gemini's parts",
+    { type: "json", value: { contents: [{ role: "user", parts: [{ text: QUESTION }] }] } },
+    {
+      type: "json",
+      value: { candidates: [{ content: { role: "model", parts: [{ text: ANSWER }] } }] },
+    },
+  ],
+  [
+    "Vercel AI's prompt and message parts",
+    {
+      type: "json",
+      value: {
+        system: "Be kind.",
+        messages: [{ role: "user", content: [{ type: "text", text: QUESTION }] }],
+      },
+    },
+    {
+      type: "json",
+      value: [{ role: "assistant", parts: [{ type: "text", text: ANSWER, state: "done" }] }],
+    },
+  ],
+  [
+    "LangChain, as the LangWatch callback records it",
+    { type: "chat_messages", value: [{ role: "user", content: QUESTION }] },
+    {
+      type: "chat_messages",
+      value: [{ role: "assistant", content: ANSWER, function_call: {} }],
+    },
+  ],
+  [
+    "OpenInference's printed request and wrapped messages",
+    { type: "text", value: JSON.stringify({ messages: [said(QUESTION)] }) },
+    { type: "json", value: [{ message: { role: "assistant", content: ANSWER } }] },
+  ],
+  [
+    "Claude Code's joined turns",
+    { type: "chat_messages", value: [{ role: "user", content: QUESTION }] },
+    { type: "text", value: ANSWER },
+  ],
+];
+
+const SECRET = "balance 912.40 on account 4471";
+/** Steps not typed as a tool whose tool data has the shape of a chat message. */
+const FORGED_STEPS: [step: string, content: { [key: string]: unknown }][] = [
+  ["a tool's input", { tool_input: said(SECRET) }],
+  ["a tool's result", { tool_result: said(SECRET) }],
+  ["an agent's steps", { intermediate_steps: [[{ tool: "lookup" }, said(SECRET)]] }],
+  ["bare arguments", { name: "lookup", arguments: { messages: [said(SECRET)] } }],
+];
 
 function drawer({ reader = readerSees, owner = ownerHides } = {}) {
   const reads = {
@@ -111,6 +185,7 @@ function drawer({ reader = readerSees, owner = ownerHides } = {}) {
       async ({ spans }) => spans,
     ),
     readSpansPage: vi.fn<TraceApi["readSpansPage"]>(async () => ({ spans: [], total: 0 })),
+    readSpansSince: vi.fn<TraceApi["readSpansSince"]>(async () => []),
     readSpanSummaries: vi.fn<TraceApi["readSpanSummaries"]>(async () => []),
     readLangwatchSignals: vi.fn<TraceApi["readLangwatchSignals"]>(async () => [
       { spanId: "reader-span", signals: ["genai"] },
@@ -300,6 +375,71 @@ describe("the drawer's views of a braided trace", () => {
       for (const header of [unread, cutShort]) {
         expect(header).toMatchObject({ input: PLACEHOLDER, output: PLACEHOLDER });
       }
+    });
+
+    describe.each(FORGED_STEPS)("and an untyped step holds %s", (_holds, content) => {
+      /** @scenario "Tool data shaped like a chat message is hidden" */
+      it.each([
+        ["an object", { type: "json" as const, value: content }],
+        ["text", { type: "text" as const, value: JSON.stringify(content) }],
+      ])("hides it as %s on the step and as the trace's own text", async (_as, io) => {
+        const { reads, service, view } = drawer({ reader: withTools(false) });
+        const forged = step({ input: io, output: io });
+        reads.readTraceSummary.mockResolvedValueOnce(summaryOf({ input: SECRET, output: SECRET }));
+        reads.readSpans.mockResolvedValue([chatStep, forged]);
+
+        const header = await service.header(view);
+        const spans = await service.spansFull(view);
+
+        expect(header).toMatchObject({ input: PLACEHOLDER, output: PLACEHOLDER });
+        expect(JSON.stringify([header, spans])).not.toContain(SECRET);
+      });
+    });
+
+    /** @scenario "Messages of a supported format stay visible" */
+    it.each(FORMATS)("shows the question and answer recorded as %s", async (_as, input, output) => {
+      const { reads, service, view } = drawer({ reader: withTools(false) });
+      reads.readSpans.mockResolvedValueOnce([step({ input, output })]);
+
+      const header = await service.header(view);
+
+      expect(header).toMatchObject({
+        input: QUESTION,
+        output: ANSWER,
+        inputRedacted: false,
+        outputRedacted: false,
+      });
+    });
+
+    describe("and the trace holds a linked span of another project", () => {
+      const toolTurn = step({
+        input: { type: "chat_messages", value: [{ role: "tool", content: SECRET }] },
+        output: { type: "json", value: { tool_result: SECRET } },
+      });
+      const spans: OwnedSpan[] = [
+        { ...toolTurn, span_id: "reader-span" },
+        { ...toolTurn, span_id: "owner-span", ownerProjectId: OWNER },
+      ];
+
+      /** @scenario "A linked span's tool data is hidden under its own project's rule" */
+      it.each([
+        ["owner's", withTools(true), withTools(false), "reader-span"],
+        ["reader's", withTools(false), withTools(true), "owner-span"],
+      ])("hides only the %s span content where that project does", async (...row) => {
+        const [, reader, owner, shownSpan] = row;
+        const { reads, service, view } = drawer({ reader, owner });
+        reads.readSpansPage.mockResolvedValueOnce({ spans, total: 2 });
+        reads.readSpansSince.mockResolvedValueOnce(spans);
+
+        const page = await service.spansPage({ ...view, limit: 2, offset: 0 });
+        const since = await service.spansSince({ ...view, sinceStartTimeMs: 0 });
+
+        for (const read of [page.spans, since]) {
+          const holding = read.filter((span) => JSON.stringify(span).includes(SECRET));
+          expect(read).toHaveLength(2);
+          expect(holding.map((span) => span.span_id)).toEqual([shownSpan]);
+        }
+      });
     });
 
     /** @scenario "An opened trace keeps a hidden input or output category hidden" */

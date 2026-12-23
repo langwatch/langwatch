@@ -529,3 +529,33 @@ describe("given a coding agent's log records", () => {
     expect(read({ attributes: unproven, protections: insider })).toEqual(unproven);
   });
 });
+
+describe("given custom attributes shaped like a conversation", () => {
+  const forged = { role: "user", content: SECRET };
+  const params = {
+    last_call: forged,
+    history: JSON.stringify([forged]),
+    app: { state: { messages: [forged] } },
+    "app.request": JSON.stringify({ messages: [forged], tools: [{ name: SECRET }] }),
+    tool_call_params: { name: SECRET, id: SECRET },
+    langwatch: { input: JSON.stringify([{ role: "user", content: "hello" }]) },
+  };
+
+  /** @scenario "Tool data shaped like a chat message is hidden" */
+  it("hides each whole and keeps the messages of the attribute known to hold them", () => {
+    expect(spanRead(spanWith({ params }), outsider)?.params).toEqual({
+      last_call: P,
+      history: P,
+      app: P,
+      "app.request": P,
+      tool_call_params: P,
+      langwatch: params.langwatch,
+    });
+    expect(JSON.stringify(detailRead(spanWith({ params }), outsider))).not.toContain(SECRET);
+  });
+
+  /** @scenario "Tool data shaped like a chat message is hidden" */
+  it("shows a viewer who can see tool calls all of them as captured", () => {
+    expect(spanRead(spanWith({ params }), insider)?.params).toEqual(params);
+  });
+});

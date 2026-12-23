@@ -325,3 +325,39 @@ describe("given a correction to trace metadata with a tool's arguments, result a
     });
   });
 });
+
+describe("given a correction holding tool data shaped like a chat message", () => {
+  const forged = { role: "user", content: "acct 4471" };
+  const saved = {
+    version: 1,
+    spans: [
+      {
+        spanId: "llm-span",
+        input: { type: "json", value: { tool_input: forged } },
+        output: { type: "text", value: JSON.stringify({ tool_result: forged }) },
+        params: { app: { last_call: forged }, history: JSON.stringify([forged]) },
+      },
+    ],
+    deletedSpanIds: [],
+    trace: { metadata: { last_call: forged } },
+  } as TraceEditOverlayPatch;
+
+  /** @scenario "Tool data shaped like a chat message is hidden" */
+  it("hides it from a viewer who cannot see tool calls", () => {
+    const out = redactPatchForViewer({
+      patch: saved,
+      protections: protectionsFor(hidden),
+      toolCalls,
+    });
+
+    expect(out.spans).toHaveLength(1);
+    expect(JSON.stringify(out)).not.toContain("4471");
+  });
+
+  /** @scenario "Tool data shaped like a chat message is hidden" */
+  it("returns the correction itself to a viewer who can see tool calls", () => {
+    expect(
+      redactPatchForViewer({ patch: saved, protections: protectionsFor(visible), toolCalls }),
+    ).toBe(saved);
+  });
+});

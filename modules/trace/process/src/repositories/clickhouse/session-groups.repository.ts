@@ -88,11 +88,7 @@ const previewRowSchema = z.looseObject({
   TraceId: chString,
   ComputedInput: chString.nullable(),
   ComputedOutput: chString.nullable(),
-  RootSpanType: chString.nullable(),
 });
-
-/** What the row reads from its latest trace: the previews and the span type they came from. */
-type TracePreview = { input: string | null; output: string | null; rootSpanType: string | null };
 
 const previewRowsSchema = z.array(previewRowSchema);
 
@@ -324,10 +320,10 @@ export class SessionGroupsClickHouseRepository implements SessionGroupsRepositor
     authorization: Authorization;
     timeRange: { from: number; to: number; live?: boolean };
     traceIds: string[];
-  }): Promise<Map<string, TracePreview>> {
+  }): Promise<Map<string, { input: string | null; output: string | null }>> {
     // Keyed by tenant and trace id: the ids are read across every tenant the
     // proof fences, and two of those may hold the same id (ADR-177).
-    const previews = new Map<string, TracePreview>();
+    const previews = new Map<string, { input: string | null; output: string | null }>();
     if (args.traceIds.length === 0) return previews;
 
     const { sql: baseWhere, params } = buildBaseWhere(args.timeRange);
@@ -336,7 +332,7 @@ export class SessionGroupsClickHouseRepository implements SessionGroupsRepositor
     const result = await client.query({
       // ID_BOUND_SKIP: a page's previews, bounded by the page's time range.
       query: `
-        SELECT TenantId, TraceId, ComputedInput, ComputedOutput, RootSpanType
+        SELECT TenantId, TraceId, ComputedInput, ComputedOutput
         FROM ${TABLE_NAME}
         WHERE ${baseWhere}
           AND TraceId IN {previewTraceIds:Array(String)}
@@ -357,7 +353,6 @@ export class SessionGroupsClickHouseRepository implements SessionGroupsRepositor
       previews.set(previewKey(row), {
         input: row.ComputedInput ?? null,
         output: row.ComputedOutput ?? null,
-        rootSpanType: row.RootSpanType ?? null,
       });
     }
     return previews;
@@ -365,7 +360,7 @@ export class SessionGroupsClickHouseRepository implements SessionGroupsRepositor
 
   private toSessionGroupRow(
     row: ClickHouseSessionGroupRow,
-    previews: Map<string, TracePreview>,
+    previews: Map<string, { input: string | null; output: string | null }>,
   ): SessionGroupRow {
     const contextSize = Number(row.MaxContextSizeTokens);
     const services = row.SessionServices ?? [];
@@ -389,7 +384,6 @@ export class SessionGroupsClickHouseRepository implements SessionGroupsRepositor
       warningCount: Number(row.SessionWarningCount),
       totalSpans: Number(row.SessionSpans),
       lastTraceId: row.LastTraceId,
-      rootSpanType: preview?.rootSpanType ?? null,
       input: preview?.input ?? null,
       output: preview?.output ?? null,
     };

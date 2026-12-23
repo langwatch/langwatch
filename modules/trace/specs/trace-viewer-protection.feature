@@ -192,6 +192,24 @@ Scenario: A failed group membership read hides group-restricted trace content
     And an assistant's JSON answer, a structured passage and the custom input read "[REDACTED] (visible to Admins)"
     And a viewer who can see tool calls reads all of them as captured
 
+  # A role and a content prove nothing on their own: a tool can be given, or return, a record of
+  # that shape. So a message counts only where a supported format keeps its messages: the value
+  # itself or a list of them, "messages", "choices[].message", a list of wrapped messages, and
+  # Gemini's "contents" and "candidates[].content".
+  @unit
+  Scenario: Tool data shaped like a chat message is hidden
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads a step not typed as a tool whose tool input, result or custom attribute holds a role and a content
+    Then that record reads "[REDACTED] (visible to Admins)", as an object and as JSON text
+    And so it does on the opened trace, its share page, the prompt studio and in a saved correction
+    And the trace's own input or output with the same text reads the placeholder too
+
+  @unit
+  Scenario: Messages of a supported format stay visible
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" opens a trace whose step recorded plain text, or a conversation as OpenAI, Anthropic, Gemini, Vercel AI, LangChain, OpenInference or Claude Code do
+    Then the question and the answer are visible to "dave" on the step and on the opened trace
+
   @unit
   Scenario: Passages a tool retrieved are hidden
     Given "dave" cannot see tool calls, which are restricted to "Admins"
@@ -238,6 +256,20 @@ Scenario: A failed group membership read hides group-restricted trace content
     Given "dave" can see neither tool calls nor captured input
     When "dave" opens a trace whose steps show its output
     Then the input stays hidden and the output is shown
+
+  @unit
+  Scenario: A linked span's tool data is hidden under its own project's rule
+    Given a trace holding a step of the reader's project and a linked step of another project
+    And only one of the two projects restricts tool calls from "dave"
+    When "dave" reads the trace's spans
+    Then the tool turns and results of that project's step are hidden and the other's are as captured
+
+  @unit
+  Scenario: An export hides tool calls from a viewer who cannot see them
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" exports traces as CSV or JSON, with their spans or without
+    Then the file holds the user's question and no tool call's input or result
+    And a viewer who can see tool calls exports them as captured
 
   @unit
   Scenario: Opening a trace reads no spans for a viewer who can see tool calls
@@ -287,7 +319,7 @@ Scenario: A failed group membership read hides group-restricted trace content
     Given "dave" cannot see tool calls, which are restricted to "Admins"
     When "dave" opens a trace whose model call carries tool turns in any provider's shape
     Then every field of each recognised tool turn other than its type, name and id reads "[REDACTED] (visible to Admins)"
-    And a tool turn that is not recognised is hidden whole
+    And a tool turn that is not recognised is hidden whole, a field that only sounds like a call's too
 
   @unit
   Scenario: A tool result's own name and id are hidden with the rest of it
@@ -533,6 +565,13 @@ Scenario: A failed group membership read hides group-restricted trace content
     When "dave" reads a coding-agent trace whose span content is joined from its log records
     Then the joined content is redacted exactly as captured content would be
 
+  # The plan's preview is cut from what the trace itself stored, before the join.
+  @unit
+  Scenario: Content joined from coding-agent logs is not cut to the plan's preview
+    Given a coding-agent trace older than the plan's visibility window, on a project with no rule
+    When a viewer reads it with the content joined from its log records
+    Then the joined content reads in full and the stored content keeps its preview
+
   @unit
   Scenario: A trace read without its spans hides its input and output
     Given "dave" cannot see tool calls, which are restricted to "Admins"
@@ -571,6 +610,14 @@ Scenario: A failed group membership read hides group-restricted trace content
     Then the values are withheld, as they are on the span itself
     And the values of a tool's name, a model and a token count are still offered
     And a viewer who can see tool calls is offered all of them
+
+  @unit
+  Scenario: The event facet lists only the metric values the timeline shows
+    Given "dave" cannot see tool calls
+    When "dave" opens the sidebar of a project whose events carry metrics
+    Then each event's name is listed, and of its metric values only a feedback event's votes
+    And a vote the timeline hides from "dave" is not listed either
+    And a viewer who can see tool calls is offered every value
 
   @unit
   Scenario: A filter on an unlisted attribute matches nothing

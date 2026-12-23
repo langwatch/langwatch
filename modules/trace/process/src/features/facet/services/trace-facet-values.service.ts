@@ -9,6 +9,7 @@ import type { Authorization } from "@langwatch/authorization";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import type {
+  CategoricalFacetDescriptor,
   CategoricalFacetResult,
   FacetValuesResult,
   Protections,
@@ -25,7 +26,10 @@ import {
   type FacetValuesParams,
 } from "../../../rules/trace-list-cache-key.rules.ts";
 import { TraceTtlCacheService } from "../../../services/trace-ttl-cache.service.ts";
-import { mayReadAttributeKey } from "../../read/rules/trace-read-redaction.rules.ts";
+import {
+  isShownOnTimeline,
+  mayReadAttributeKey,
+} from "../../read/rules/trace-read-redaction.rules.ts";
 import type { TraceTopicNamingService } from "../../topic/services/trace-topic-naming.service.ts";
 import { isExpressionCategorical } from "../rules/trace-facet-classification.rules.ts";
 import { batchedFacetSource } from "../rules/trace-facet-light-twin.rules.ts";
@@ -67,6 +71,30 @@ function mayReadAttributeValues({
     canReadCapturedContent(protections) &&
     mayReadAttributeKey({ key, isEventAttribute: prefix === EVENT_ATTRIBUTE_PREFIX, protections })
   );
+}
+
+type FacetTopValues = CategoricalFacetDescriptor["topValues"];
+
+/**
+ * A facet's top values with the event metrics the trace timeline hides from this viewer left out:
+ * an event can record a tool's result as a metric.
+ */
+function withoutHiddenEventMetrics({
+  topValues,
+  protections,
+}: {
+  topValues: FacetTopValues;
+  protections: Protections;
+}): FacetTopValues {
+  return topValues.map(({ eventMetrics, ...entry }) => {
+    const shown = (eventMetrics ?? []).flatMap(({ key, values }) => {
+      const kept = values.filter(({ value }) =>
+        isShownOnTimeline({ eventName: entry.value, key, value, protections }),
+      );
+      return kept.length > 0 ? [{ key, values: kept }] : [];
+    });
+    return shown.length > 0 ? { ...entry, eventMetrics: shown } : entry;
+  });
 }
 
 function unknownFacetError(
@@ -196,26 +224,25 @@ export class TraceFacetValuesService {
     return toolsHidden && TOOL_TEXT_FACET_KEYS.has(facetKey);
   }
 
-  /** A sidebar payload with the top values of facets this viewer may not list emptied. */
-  static withholdFacetTopValues<R extends { facets: readonly { key: string }[] }>({
-    result,
-    protections,
-  }: {
-    result: R;
-    protections: Protections;
-  }): R {
+  /** A sidebar payload without the top values and event metrics this viewer may not list. */
+  static withholdFacetTopValues<
+    R extends { facets: readonly { key: string; topValues?: FacetTopValues }[] },
+  >({ result, protections }: { result: R; protections: Protections }): R {
     const withheld = result.facets.filter((facet) =>
       TraceFacetValuesService.withholdsFacetValues({ facetKey: facet.key, protections }),
     );
-    if (withheld.length === 0) return result;
+    const toolsHidden = hiddenCategoryAudience({ protections, category: "tools" }).hidden;
+    if (withheld.length === 0 && !toolsHidden) return result;
 
     return {
       ...result,
-      facets: result.facets.map((facet) =>
-        withheld.includes(facet) && "topValues" in facet
-          ? { ...facet, topValues: [], totalDistinct: 0 }
-          : facet,
-      ),
+      facets: result.facets.map((facet) => {
+        if (!facet.topValues) return facet;
+        if (withheld.includes(facet)) return { ...facet, topValues: [], totalDistinct: 0 };
+        if (!toolsHidden) return facet;
+        const topValues = withoutHiddenEventMetrics({ topValues: facet.topValues, protections });
+        return { ...facet, topValues };
+      }),
     };
   }
 

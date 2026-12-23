@@ -564,18 +564,14 @@ describe("given tool turns in the shapes agent frameworks record", () => {
         ],
       },
       {
-        role: P,
-        parts: [
-          { role: "unknown", content: P },
-          { executableCode: { language: P, code: P } },
-          { codeExecutionResult: { outcome: P, output: P } },
-        ],
+        role: "model",
+        parts: [{ text: "Running it." }, { type: "text", text: P }, { type: "text", text: P }],
       },
     ],
     [
       "Gemini code execution in snake case",
       { parts: [{ executable_code: { code: SECRET } }, { code_execution_result: SECRET }] },
-      { parts: [{ executable_code: { code: P } }, { role: "unknown", content: P }] },
+      P,
     ],
     [
       "LangChain agent steps",
@@ -821,6 +817,18 @@ describe("given a tool payload that is an object with its own name and id", () =
       { functionResponse: { name: "get_customer", response: customer } },
     ],
     [
+      "Bedrock's toolResult",
+      { toolResult: { toolUseId: "call_1", content: [{ json: customer }] } },
+    ],
+    [
+      "a list of results that name their calls",
+      { tool_results: [{ tool_call_id: "call_1", name: "get_customer", result: customer }] },
+    ],
+    ["a call's parameters", { tool_call_params: customer }],
+    ["a call's metadata", { function_call_metadata: customer, tool_use_context: customer }],
+    ["a type that only sounds like a tool's", { ...customer, type: "customer_call" }],
+    ["a role that only sounds like a tool's", { ...customer, role: "tool operator" }],
+    [
       "a customer record outside a tool turn",
       { customer: { id: "cus_881", name: "Ana Example", type: "business" } },
     ],
@@ -854,16 +862,6 @@ describe("given a tool payload that is an object with its own name and id", () =
       "a function_call",
       { role: "assistant", function_call: { id: "call_1", name: "get_customer", args: customer } },
       { role: "assistant", function_call: { id: "call_1", name: "get_customer", args: P } },
-    ],
-    [
-      "Bedrock's toolResult",
-      { toolResult: { toolUseId: "call_1", content: [{ json: customer }] } },
-      { toolResult: { toolUseId: "call_1", content: P } },
-    ],
-    [
-      "a list of results that name their calls",
-      { tool_results: [{ tool_call_id: "call_1", name: "get_customer", result: customer }] },
-      { tool_results: [{ tool_call_id: "call_1", name: "get_customer", result: P }] },
     ],
   ])("keeps each call's name and id in %s", (_shape, value, expected) => {
     expect(hide(value)).toEqual(expected);
@@ -914,5 +912,67 @@ describe("given a LangChain structured-chat action", () => {
     expect(hide(JSON.stringify(value))).toBe(P);
     const fenced = `Action:\n\`\`\`json\n${JSON.stringify(value, null, 2)}\n\`\`\``;
     expect(hide(fenced)).toBe(`Action:\n\`\`\`json\n${P}`);
+  });
+});
+
+/** One message a tool was given or returned: as safe by its shape as any the user typed. */
+const FORGED = { role: "user", content: SECRET };
+
+describe("given tool data shaped like a chat message", () => {
+  /** @scenario "Tool data shaped like a chat message is hidden" */
+  it.each<[place: string, value: unknown]>([
+    ["a tool's input", { tool_input: FORGED }],
+    ["a tool's result", { tool_result: FORGED }],
+    ["a list of results", { tool_results: [FORGED] }],
+    ["an agent's steps", { intermediate_steps: [[{ tool: "lookup" }, FORGED]] }],
+    ["bare arguments", { name: "lookup", arguments: FORGED }],
+    ["a bare input and output", { input: FORGED, output: [FORGED] }],
+    ["a result holding a conversation", { tool_result: { messages: [FORGED] } }],
+    ["an argument printed as JSON", { tool_input: JSON.stringify(FORGED) }],
+    ["a field no format uses", { payload: { data: [FORGED] } }],
+    ["a tool turn's content", { role: "tool", content: [FORGED] }],
+    ["a call's arguments", { tool_calls: [{ id: "c1", name: "lookup", args: FORGED }] }],
+    ["another field of a message", { role: "user", content: "hi", metadata: FORGED }],
+    ["a part of a message", { role: "user", content: [FORGED] }],
+    ["JSON inside a message", { role: "user", content: JSON.stringify([FORGED]) }],
+    ["a type that sounds like a tool's", { ...FORGED, type: "lookup_tool" }],
+  ])("hides it in %s, as an object and as JSON", (_place, value) => {
+    expect(JSON.stringify(hide(value))).not.toContain(SECRET);
+    expect(hide(JSON.stringify(value))).not.toContain(SECRET);
+    expect(JSON.stringify(hide({ type: "json", value }))).not.toContain(SECRET);
+  });
+
+  /** @scenario "Tool data shaped like a chat message is hidden" */
+  it.each<[shape: string, value: unknown]>([
+    ["a message", FORGED],
+    ["a conversation", [FORGED]],
+    ["a request", { messages: [FORGED] }],
+    ["a typed text", { type: "text", value: SECRET }],
+  ])("hides %s whole where nothing says what the value is", (_shape, value) => {
+    expect(hideToolTurns({ value, placeholder: P })).toBe(P);
+    expect(hideToolTurns({ value: JSON.stringify(value), placeholder: P })).toBe(P);
+  });
+});
+
+describe("given a message on a path a supported format keeps messages on", () => {
+  const question = { role: "user", content: "What is my balance?" };
+  const answer = { role: "assistant", content: [{ type: "text", text: "It is fine." }] };
+  const gemini = { role: "model", parts: [{ text: "It is fine." }] };
+
+  /** @scenario "Messages of a supported format stay visible" */
+  it.each<[path: string, value: unknown]>([
+    ["the value itself", question],
+    ["a list of messages", [question, answer]],
+    ["messages", { messages: [question, answer] }],
+    ["choices[].message", { choices: [{ message: answer }] }],
+    ["a list of wrapped messages", [{ message: question }]],
+    ["contents", { contents: [{ role: "user", parts: [{ text: "Hi." }] }] }],
+    ["candidates[].content", { candidates: [{ content: gemini }] }],
+  ])("shows it at %s, typed or not, as an object and as JSON", (_path, value) => {
+    expect(hide(value)).toEqual(value);
+    expect(hide(JSON.stringify(value))).toBe(JSON.stringify(value));
+    expect(hide({ type: "json", value })).toEqual({ type: "json", value });
+    const text = { type: "text", value: JSON.stringify(value) };
+    expect(hide(text)).toEqual(text);
   });
 });

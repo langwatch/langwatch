@@ -1,6 +1,6 @@
 /**
- * Spans the coding-agent log join changed are protected again; content it left alone keeps the
- * protection it already had, so a visibility-window teaser is not cut twice.
+ * Spans the coding-agent log join changed pass the content rules again; the plan window's preview
+ * is cut neither from what the join added nor twice from what it left alone.
  * @see modules/trace/specs/trace-viewer-protection.feature
  */
 import type { Protections, Span } from "@langwatch/trace-contract";
@@ -27,22 +27,64 @@ function oldSpan(): Span {
   } as Span;
 }
 
+const PLACEHOLDER = "[REDACTED] (visible to Admins)";
+const visible = { canSee: true, restrictVisibleTo: null };
+const toolsHidden: Protections = {
+  ...protections,
+  contentCategories: {
+    input: visible,
+    output: visible,
+    system: visible,
+    tools: { canSee: false, restrictVisibleTo: "Admins" },
+  },
+};
+
 describe("given a span past the visibility window, already protected once", () => {
   describe("when the log join adds its input and leaves its output alone", () => {
-    /** @scenario "Hidden tool calls are redacted on the tool-call span" */
-    it("keeps the output's existing teaser and protects the added input", () => {
-      const [once] = protectSpans({ spans: [oldSpan()], protections, spanProtection });
-      const joined = { ...once!, input: { type: "text", value: "y".repeat(3_000) } } as Span;
-
+    const readAgain = ({ input, viewer }: { input: Span["input"]; viewer: Protections }) => {
+      const [once] = protectSpans({ spans: [oldSpan()], protections: viewer, spanProtection });
+      const joined = { ...once!, input } as Span;
       const [again] = protectEnrichedSpans({
         spans: [joined],
         original: [once!],
-        protections,
+        protections: viewer,
         spanProtection,
       });
 
-      expect(again!.output).toEqual(once!.output);
-      expect(JSON.stringify(again!.input?.value).length).toBeLessThan(3_000);
+      return { once: once!, joined, again: again! };
+    };
+
+    /** @scenario "Content joined from coding-agent logs is not cut to the plan's preview" */
+    it("reads as joined when no rule hides anything, its teaser not cut again", () => {
+      const input: Span["input"] = { type: "text", value: "y".repeat(3_000) };
+      const { once, joined, again } = readAgain({ input, viewer: protections });
+
+      expect(once.output).not.toEqual(oldSpan().output);
+      expect(again).toEqual(joined);
+    });
+
+    /** @scenario "Content joined from coding-agent logs passes the same protections" */
+    it("still hides the added input's tool result from a viewer who cannot see tool calls", () => {
+      const input: Span["input"] = {
+        type: "chat_messages",
+        value: [
+          { role: "user", content: "y".repeat(3_000) },
+          { role: "tool", content: "balance 4471" },
+        ],
+      };
+
+      expect(readAgain({ input, viewer: toolsHidden }).again.input?.value).toEqual([
+        { role: "user", content: "y".repeat(3_000) },
+        { role: "tool", content: PLACEHOLDER },
+      ]);
+    });
+
+    /** @scenario "Content joined from coding-agent logs passes the same protections" */
+    it("still hides the added input from a viewer who cannot see captured input", () => {
+      const input: Span["input"] = { type: "text", value: "the private repo" };
+      const viewer = { ...protections, canSeeCapturedInput: false };
+
+      expect(readAgain({ input, viewer }).again.input?.value).toBe("[REDACTED]");
     });
   });
 

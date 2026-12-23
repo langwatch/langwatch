@@ -23,14 +23,20 @@ const PROJECT_ID = "project-1";
 const TRACE_ID = "trace-1";
 const CAT = "https://pics.test/cat.png";
 
-function summary(computedInput = "the question"): TraceSummaryData {
+function summary({
+  computedInput = "the question",
+  computedOutput = "the answer",
+}: {
+  computedInput?: string | undefined;
+  computedOutput?: string | undefined;
+}): TraceSummaryData {
   return {
     traceId: TRACE_ID,
     spanCount: 1,
     totalDurationMs: 10,
     computedIOSchemaVersion: "2025-12-18",
     computedInput,
-    computedOutput: "the answer",
+    computedOutput,
     timeToFirstTokenMs: null,
     timeToLastTokenMs: null,
     tokensPerSecond: null,
@@ -118,6 +124,7 @@ type Setup = {
   canSeeToolCalls?: boolean;
   events?: DerivedTraceEvent[];
   computedInput?: string;
+  computedOutput?: string;
 };
 
 function setup(options: Setup = {}) {
@@ -152,7 +159,7 @@ function setup(options: Setup = {}) {
       if (options.withheldTrace) {
         throw new TraceWithheldOverPlanError({ traceId: TRACE_ID, members: 13, maxMembers: 2 });
       }
-      return summary(options.computedInput);
+      return summary(options);
     },
     readSpanSummaries: async () => [],
     readSpans: async (input) => {
@@ -443,6 +450,33 @@ describe("TraceSharedReadService", () => {
 
       expect(header.input).toBe("the question");
       expect(header.output).toBe("[REDACTED] (visible to Admins)");
+    });
+
+    /** @scenario "Tool data shaped like a chat message is hidden" */
+    it.each([
+      ["input", { tool_input: { role: "user", content: "acct 4471" } }],
+      ["result", { tool_result: { role: "user", content: "acct 4471" } }],
+      ["steps", { intermediate_steps: [[{ role: "user", content: "acct 4471" }]] }],
+    ])("hides a tool's %s shaped like a message, on the step and header", async (_as, value) => {
+      const { service } = setup({
+        canSeeToolCalls: false,
+        computedInput: "acct 4471",
+        computedOutput: "acct 4471",
+        spans: [
+          { ...span(0), input: { type: "json", value }, output: { type: "json", value } },
+          {
+            ...span(1),
+            input: { type: "text", value: JSON.stringify(value) },
+            output: { type: "text", value: JSON.stringify(value) },
+          },
+        ],
+      });
+
+      const payload = await service.getSharedTrace(ANONYMOUS);
+
+      expect(payload.header.input).toBe("[REDACTED] (visible to Admins)");
+      expect(payload.header.output).toBe("[REDACTED] (visible to Admins)");
+      expect(JSON.stringify(payload)).not.toContain("acct 4471");
     });
 
     /** @scenario A very large trace shares its timeline without every step's detail */

@@ -373,8 +373,8 @@ export function protectSpans({
 
 /**
  * Spans after a read-time join (coding-agent log content), protected again: the caller protected
- * the trace before the join, so content it adds must pass the same protections. Spans and fields
- * the join left alone keep the protection they already had, so a teaser is not cut twice.
+ * the trace before the join, so content it adds must pass the same content rules. The plan window's
+ * preview is not cut again: neither from the added text nor twice from a field the join left alone.
  */
 export function protectEnrichedSpans({
   spans,
@@ -389,7 +389,11 @@ export function protectEnrichedSpans({
 }): Span[] {
   if (spans === original) return spans;
   const before = new Map((original ?? []).map((span) => [span.span_id, span]));
-  const reprotected = protectSpans({ spans, protections, spanProtection });
+  const reprotected = protectSpans({
+    spans,
+    protections: { ...protections, visibilityCutoffMs: null },
+    spanProtection,
+  });
 
   return reprotected.map((protectedSpan, index) => {
     const joined = spans[index]!;
@@ -1115,30 +1119,28 @@ function canSeeToolCalls(protections: LogVisibility): boolean {
 }
 
 /**
- * Whether one content category is visible. A tool call's arguments need input and its result
- * output, each with tool calls, as on a tool-call span; `all` needs every category.
+ * The gates each content category needs open. A tool call's arguments need input and its result
+ * output, each with tool calls, as on a tool-call span.
  */
+const CATEGORY_GATES: Readonly<Record<LogContentCategory, readonly ContentCategory[]>> = {
+  input: ["input"],
+  output: ["output"],
+  tool_input: ["input", "tools"],
+  tool_output: ["output", "tools"],
+  both: ["input", "output"],
+  all: ["input", "output", "tools"],
+};
+
+/** Whether one content gate is open for this viewer. */
+function isGateOpen(gate: ContentCategory, protections: LogVisibility): boolean {
+  if (gate === "input") return protections.canSeeCapturedInput === true;
+  if (gate === "output") return protections.canSeeCapturedOutput === true;
+  return canSeeToolCalls(protections);
+}
+
+/** Whether one content category is visible: every gate it needs is open. */
 function canSeeCategory(category: LogContentCategory, protections: LogVisibility): boolean {
-  const canSeeInput = protections.canSeeCapturedInput === true;
-  const canSeeOutput = protections.canSeeCapturedOutput === true;
-  switch (category) {
-    case "input":
-      return canSeeInput;
-    case "output":
-      return canSeeOutput;
-    case "tool_input":
-      return canSeeInput && canSeeToolCalls(protections);
-    case "tool_output":
-      return canSeeOutput && canSeeToolCalls(protections);
-    case "both":
-      return canSeeInput && canSeeOutput;
-    case "all":
-      return canSeeInput && canSeeOutput && canSeeToolCalls(protections);
-    default: {
-      const unknownCategory: never = category;
-      return unknownCategory;
-    }
-  }
+  return CATEGORY_GATES[category].every((gate) => isGateOpen(gate, protections));
 }
 
 /**
@@ -1188,22 +1190,6 @@ function collectHiddenCategories(
     ...(input.shouldHideBody ? [input.bodyCategory] : []),
     ...hiddenDerivedKeys.flatMap((key) => findDerivedKeyCategories({ key, derivedAttrPrefixes })),
   ]);
-}
-
-const CATEGORY_GATES: Readonly<Record<LogContentCategory, readonly ContentCategory[]>> = {
-  input: ["input"],
-  output: ["output"],
-  tool_input: ["input", "tools"],
-  tool_output: ["output", "tools"],
-  both: ["input", "output"],
-  all: ["input", "output", "tools"],
-};
-
-/** Whether one content gate is open for this viewer. */
-function isGateOpen(gate: ContentCategory, protections: LogVisibility): boolean {
-  if (gate === "input") return protections.canSeeCapturedInput === true;
-  if (gate === "output") return protections.canSeeCapturedOutput === true;
-  return canSeeToolCalls(protections);
 }
 
 /** The gates that withheld a category from this viewer. */
@@ -1362,7 +1348,7 @@ function withLogToolContentHidden({
       ...findDerivedKeyCategories({ key, derivedAttrPrefixes }),
     ];
     return categories.some((category) => category === "input" || category === "output")
-      ? "words"
+      ? "value"
       : "data";
   };
 

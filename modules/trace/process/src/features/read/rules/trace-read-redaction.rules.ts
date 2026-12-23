@@ -755,6 +755,31 @@ export const applyDerivedTraceEventProtections = (
 };
 
 /**
+ * Whether the trace timeline shows this viewer a value recorded on an event of this name: asked of
+ * the timeline itself, so that a list of such values can never show one the timeline hides.
+ */
+export function isShownOnTimeline({
+  eventName,
+  key,
+  value,
+  protections,
+}: {
+  eventName: string;
+  key: string;
+  value: string;
+  protections: Protections;
+}): boolean {
+  const event = {
+    spanId: "",
+    timestamp: Number.POSITIVE_INFINITY,
+    name: eventName,
+    attributes: { [key]: value },
+  };
+
+  return applyDerivedTraceEventProtections([event], protections)[0]?.attributes[key] === value;
+}
+
+/**
  * Applies redaction protections to a legacy trace and its spans, returning the trace as this viewer
  * may read it.
  */

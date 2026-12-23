@@ -209,3 +209,39 @@ describe("given a tool message whose content is a list of parts", () => {
     );
   });
 });
+
+describe("given tool data shaped like a chat message on a model call", () => {
+  const forged = { role: "user", content: RESULT };
+  const rows = [
+    row({
+      spanId: "call",
+      attributes: {
+        ...LLM,
+        "langwatch.input": JSON.stringify([
+          { role: "user", content: "what is my balance?" },
+          { role: "assistant", content: "One moment.", tool_result: forged },
+          { role: "user", content: JSON.stringify([forged]) },
+        ]),
+        "langwatch.output": JSON.stringify({ tool_result: { messages: [forged] } }),
+      },
+    }),
+  ];
+
+  describe("when a viewer who cannot see tool calls opens the model call", () => {
+    /** @scenario "Tool data shaped like a chat message is hidden" */
+    it("hides it and keeps the messages around it", () => {
+      const read = JSON.stringify(open({ rows, tools: hidden }));
+
+      expect(read).not.toContain(RESULT);
+      expect(read).toContain("what is my balance?");
+      expect(read).toContain("One moment.");
+    });
+  });
+
+  describe("when a viewer who can see tool calls opens the model call", () => {
+    /** @scenario "Tool data shaped like a chat message is hidden" */
+    it("returns it as captured", () => {
+      expect(JSON.stringify(open({ rows, tools: visible }))).toContain(RESULT);
+    });
+  });
+});
