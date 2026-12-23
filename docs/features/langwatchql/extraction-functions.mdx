@@ -33,7 +33,7 @@ Write each one in the top-level `SELECT` list, with an alias (`AS transcript`). 
 
 The cap counts distinct conversations, traces or spans, not rows. A row that repeats a key does not count again, so a query grouping ten thousand rows onto 50 conversations reads 50. A query that needs more keys than the cap is refused with `lwql_app_function_key_cap`.
 
-These functions return message content, so the project's [data privacy policy](/platform/data-privacy) must let you see both **Input** and **Output**. The exceptions: `llm_input_messages` and `first_user_message` need only **Input**, `max_tool_repeats` needs **Input** and **Tool calls**, `span_output` needs only **Output**, and `thread_traces` and `tool_names` return only ids or tool names and need neither. Content set to **Restricted** is shown only to the audience of the rule, and **Dropped** content is never stored.
+These functions return message content, so the project's [data privacy policy](/platform/data-privacy) must let you see what they read. The conversation, message and `trace_json` functions need **Input**, **Output** and **Tool calls**. The exceptions: `llm_input_messages` and `max_tool_repeats` need **Input** and **Tool calls**, `first_user_message` needs only **Input**, `span_output` needs only **Output**, and `thread_traces` and `tool_names` return only ids or tool names and need neither. Content set to **Restricted** is shown only to the audience of the rule, and **Dropped** content is never stored.
 
 ## Export a week of conversations
 

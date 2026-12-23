@@ -261,6 +261,59 @@ describe("given an assistant's JSON answer", () => {
   });
 });
 
+describe("given a provider's built-in tool item in a model's output", () => {
+  const answered = (json: unknown) => [{ role: "assistant", content: JSON.stringify(json) }];
+
+  /** @scenario "A provider's built-in tool item is hidden" */
+  it.each([
+    "file_search_call",
+    "code_interpreter_call",
+    "web_search_call",
+    "image_generation_call",
+    "computer_call",
+    "computer_call_output",
+    "local_shell_call",
+    "local_shell_call_output",
+    "shell_call",
+    "shell_call_output",
+    "apply_patch_call",
+    "apply_patch_call_output",
+    "custom_tool_call",
+    "custom_tool_call_output",
+    "mcp_call",
+    "mcp_approval_request",
+    "mcp_approval_response",
+    "mcp_list_tools",
+    "server_tool_use",
+    "web_search_tool_result",
+    "code_execution_tool_result",
+    "bash_code_execution_tool_result",
+  ])("hides a %s and keeps the message beside it", (type) => {
+    const item = { type, code: SECRET };
+    const message = {
+      type: "message",
+      role: "assistant",
+      content: [{ type: "output_text", text: SAID }],
+    };
+
+    expect(hideOnModelStep(answered([item]))).toEqual([{ role: "assistant", content: P }]);
+    const shown = hideOnModelStep([item, message]);
+    expect(JSON.stringify(shown)).not.toContain(SECRET);
+    expect(shown).toEqual([expect.anything(), message]);
+  });
+
+  /** @scenario "A provider's built-in tool item is hidden" */
+  it.each<[what: string, answer: unknown]>([
+    ["a type of the customer's own", { type: "phone_call", note: SAID }],
+    ["a type in prose", { type: "A web search call, or a shell call", note: SAID }],
+    ["keys that end in call", { phone_call: SAID, last_call: SAID }],
+    ["values that end in call", { reason: "conference call", next: "last_call" }],
+    ["a built-in item's name outside a type", { topic: "web_search_call" }],
+  ])("shows an answer with %s", (_what, answer) => {
+    expectShown({ read: hideOnModelStep, value: answered(answer) });
+  });
+});
+
 describe("given a conversation in a wrapper a tracing library adds", () => {
   const message = { role: "user", content: [{ type: "text", text: SAID }] };
 

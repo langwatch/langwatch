@@ -427,6 +427,15 @@ Scenario: A failed group membership read hides group-restricted trace content
     Then every field of each recognised tool turn other than its type, name and id reads "[REDACTED] (visible to Admins)"
     And a tool turn that is not recognised is hidden whole, a field that only sounds like a call's too
 
+  # OpenAI's Responses API and Anthropic name each tool of their own by an item's type alone.
+  @unit
+  Scenario: A provider's built-in tool item is hidden
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads a model's output that holds a built-in tool's item, such as a "code_interpreter_call", as a list of items or as an assistant's JSON
+    Then the item's code, arguments and results read "[REDACTED] (visible to Admins)"
+    And a message beside it in a list of items is still visible to "dave"
+    And an answer that only sounds like one, such as a "phone_call", is left as written
+
   @unit
   Scenario: A tool turn counts only where a tool turn belongs
     Given "dave" cannot see tool calls, which are restricted to "Admins"

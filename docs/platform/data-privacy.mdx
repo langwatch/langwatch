@@ -50,7 +50,7 @@ Content has four categories: **Input**, **Output**, **System instructions** and 
 
 A saved alert, automation or online evaluation that runs a LangWatchQL query in the background follows **Restricted** on **Input** and **Output**, but not on **Tool calls**.
 
-**Dropped** and both redactions apply to new traces only. A trace stored before the rule keeps its content. **Restricted** applies to stored traces too, because it is checked at read time.
+**Dropped** and both redactions change what is stored for new traces only. A trace stored before the rule keeps its stored content. While a category is set to **Dropped**, its content in older traces is hidden from everyone, admins included. **Restricted** applies to stored traces too, because it is checked at read time.
 
 ## Audience
 
