@@ -231,6 +231,7 @@ describe("given a correction that gives a span a tool call's id or its tool's na
     { spelling: "bare", params: { tool_call_id: "c1" } },
     { spelling: "tool name", params: { tool: { name: "lookup" } } },
     { spelling: "MCP method", params: { "mcp.method.name": "tools/call" } },
+    { spelling: "never-seen vendor", params: { "acme.tool.name": "neverSeen" } },
   ];
 
   describe("when a viewer who cannot see tool calls reads it", () => {

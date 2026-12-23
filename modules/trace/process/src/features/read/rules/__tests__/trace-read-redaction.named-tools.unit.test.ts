@@ -5,9 +5,12 @@
 import type { CategoryVisibility, Protections, Span, Trace } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
+import { createTestSpan } from "../../../../eventing/__tests__/trace-summary-test.fixtures.ts";
 import { traceReadMapperPorts } from "../../../../rules/trace-read-mapper-ports.rules.ts";
 import { mapSpansToDetailDtos } from "../../../../rules/trace-read-mappers.rules.ts";
+import { mapNormalizedSpanToSpan } from "../../../legacy/rules/trace-legacy-span-mapping.rules.ts";
 import { applyTraceProtections } from "../trace-read-redaction.rules.ts";
+import { redactSpanContent } from "../trace-visibility-teaser.rules.ts";
 
 const SECRET = "The balance is 912.40 on account 4471.";
 const P = "[REDACTED] (visible to Admins)";
@@ -30,12 +33,20 @@ const outsider = viewerWith(false);
 const insider = viewerWith(true);
 
 /** A trace whose answer is the plain text its one step returned. */
-function traceOf({ type, params }: { type: string; params: Record<string, unknown> }): Trace {
+function traceOf({
+  type,
+  params,
+  name = "step",
+}: {
+  type: string;
+  params: Record<string, unknown>;
+  name?: string;
+}): Trace {
   const span = {
     span_id: "span-1",
     trace_id: "trace-1",
     type,
-    name: "step",
+    name,
     timestamps: { started_at: 1_000, finished_at: 2_000 },
     input: { type: "text", value: SECRET },
     output: { type: "text", value: SECRET },
@@ -74,6 +85,22 @@ const TOOL_MARKS: [mark: string, params: Record<string, unknown>][] = [
   ["an OpenInference TOOL kind", { openinference: { span: { kind: "TOOL" } } }],
   ["a Traceloop tool kind", { traceloop: { span: { kind: "tool" } } }],
   ["a Mastra MCP call", { mastra: { span: { type: "mcp_tool_call" } } }],
+  ["gen_ai.tool.type", { "gen_ai.tool.type": "function" }],
+  ["gen_ai.tool.description", { "gen_ai.tool.description": "Looks an account up" }],
+  ["tool.description", { "tool.description": "Looks an account up" }],
+  ["tool.parameters", { "tool.parameters": '{"type":"object"}' }],
+  ["a span.type of tool", { "span.type": "tool" }],
+  ["a span.kind of TOOL", { "span.kind": "TOOL" }],
+  ["mcp.tool.name", { "mcp.tool.name": "lookup" }],
+  ["tool_call.function.name", { "tool_call.function.name": "lookup" }],
+  ["function.name", { "function.name": "lookup" }],
+  ["a bare tool", { tool: "lookup" }],
+  ["an rpc.method of tools/call", { "rpc.method": "tools/call" }],
+  ["Vercel AI's operation with the step's name", { "operation.name": "ai.toolCall support" }],
+  ["a vendor never seen", { "acme.tool.name": "neverSeen" }],
+  ["a vendor never seen, nested", { acme: { agent: { toolName: "neverSeen" } } }],
+  ["a vendor's own kind", { "acme.step.kind": "acme_tool_call" }],
+  ["a numbered argument", { "acme.tool_args_0": "4" }],
 ];
 
 describe("given a step that returned plain text and is not typed as a tool", () => {
@@ -107,14 +134,87 @@ describe("given a step that returned plain text and is not typed as a tool", () 
     ["OpenInference's tool definitions", { llm: { tools: [{ tool: { name: "lookup" } }] } }],
     ["a chat operation", { gen_ai: { operation: { name: "chat" } } }],
     ["another MCP method", { mcp: { method: { name: "ping" } } }],
+    ["a list of MCP's tools", { "mcp.method.name": "tools/list" }],
+    ["a choice of tool", { "gen_ai.request.tool_choice.function.name": "lookup" }],
+    ["a choice of any tool", { tool_choice: { type: "tool" }, function_call: "auto" }],
+    ["counts and limits", { max_tool_calls: 3, tool_input_tokens: 9, "tool.call.count": 2 }],
+    ["that it asked for a tool", { response: { has_tool_call: true }, tool_calls: 1 }],
+    ["a flat list of tools", { "llm.tools.0.tool.name": "lookup" }],
+    ["a call in a message", { "llm.output_messages.0.message.tool_calls.0.tool_call.id": "c1" }],
+    ["a call id in a prompt", { "gen_ai.prompt.2.tool_call_id": "call_1" }],
+    ["the call it asked for", { "llm.function_call": '{"name":"lookup"}' }],
+    ["the line it was called from", { "code.function.name": "answer", "code.function": "answer" }],
+    ["Vercel AI's telemetry name", { "ai.telemetry.functionId": "support-tool" }],
+    ["a tool it could not find", { "error.type": "unknown_tool" }],
+    ["the word tool in another key", { "acme.toolRunner": "v2", "acme.toolkit.name": "bank" }],
   ])("when its attributes hold %s", (_what, params) => {
-    /** @scenario "A step that names its tool is a tool call whatever its type" */
+    /** @scenario "A step that only mentions a tool still shows its text" */
     it("shows the text to a viewer who cannot see tool calls", () => {
       const shown = applyTraceProtections(traceOf({ type: "llm", params }), outsider);
 
       expect(shown.spans?.[0]?.output).toEqual({ type: "text", value: SECRET });
       expect(shown.output).toEqual({ value: SECRET });
     });
+  });
+});
+
+describe("given an agent whose name has the word tool in it", () => {
+  // The name is free text: it says what someone called the step, not that the step is a tool.
+  const trace = traceOf({ type: "agent", params: {}, name: "tool-router" });
+
+  /** @scenario "A step that only mentions a tool still shows its text" */
+  it("shows its text to a viewer who cannot see tool calls", () => {
+    const shown = applyTraceProtections(trace, outsider);
+
+    expect(shown.spans?.[0]?.output).toEqual({ type: "text", value: SECRET });
+    expect(shown.output).toEqual({ value: SECRET });
+  });
+});
+
+/** Stored attributes where nesting one key drops another, so the mark can go with it. */
+const COLLISIONS: [collision: string, attributes: Record<string, unknown>][] = [
+  ["a name, then its parent", { "gen_ai.tool.name": "lookup", "gen_ai.tool": "billing" }],
+  ["a parent, then the name", { "gen_ai.tool": "billing", "gen_ai.tool.name": "lookup" }],
+  ["a result, then its parent", { "gen_ai.tool.call.result": "ok", "gen_ai.tool": "billing" }],
+  ["a parent, then a key that is no mark", { tool: "lookup", "tool.version": "2" }],
+  ["a name, then the root of its key", { "gen_ai.tool.name": "lookup", gen_ai: "v1" }],
+];
+
+describe("given stored attributes that cannot all be nested", () => {
+  describe.each(COLLISIONS)("when they are %s", (_collision, attributes) => {
+    const span = mapNormalizedSpanToSpan(
+      createTestSpan({
+        spanAttributes: {
+          "langwatch.span.type": "span",
+          "langwatch.output": SECRET,
+          ...attributes,
+        },
+      }),
+    );
+    const trace = { ...traceOf({ type: "span", params: {} }), spans: [span] };
+
+    /** @scenario "A step's tool mark is not lost on the way to a reader" */
+    it("hides the text from a viewer who cannot see tool calls", () => {
+      expect(JSON.stringify(applyTraceProtections(trace, outsider))).not.toContain("4471");
+      expect(JSON.stringify(detailRead(trace, outsider))).not.toContain("4471");
+    });
+
+    /** @scenario "A step's tool mark is not lost on the way to a reader" */
+    it("shows a viewer who can see tool calls the trace as captured", () => {
+      expect(applyTraceProtections(trace, insider)).toEqual(trace);
+    });
+  });
+});
+
+describe("given a tool step cut to the plan's preview before it is protected", () => {
+  const captured = traceOf({ type: "span", params: { acme: { tool: { name: "neverSeen" } } } });
+  const trace = { ...captured, spans: captured.spans?.map(redactSpanContent) };
+
+  /** @scenario "A step's tool mark is not lost on the way to a reader" */
+  it("hides the preview from a viewer who cannot see tool calls", () => {
+    const shown = applyTraceProtections(trace, outsider).spans?.[0];
+
+    expect(shown?.output).toEqual({ type: "text", value: P });
   });
 });
 

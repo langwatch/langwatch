@@ -537,7 +537,7 @@ describe("given custom attributes shaped like a conversation", () => {
     history: JSON.stringify([forged]),
     app: { state: { messages: [forged] } },
     "app.request": JSON.stringify({ messages: [forged], tools: [{ name: SECRET }] }),
-    tool_call_params: { name: SECRET, id: SECRET },
+    last_call_params: { name: SECRET, id: SECRET },
     langwatch: { input: JSON.stringify([{ role: "user", content: "hello" }]) },
   };
 
@@ -548,7 +548,7 @@ describe("given custom attributes shaped like a conversation", () => {
       history: P,
       app: P,
       "app.request": P,
-      tool_call_params: P,
+      last_call_params: P,
       langwatch: params.langwatch,
     });
     expect(JSON.stringify(detailRead(spanWith({ params }), outsider))).not.toContain(SECRET);

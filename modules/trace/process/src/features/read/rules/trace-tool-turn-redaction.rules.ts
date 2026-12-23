@@ -11,7 +11,7 @@ const TOOL_TURN_LINK_KEYS: readonly string[] = [
 ];
 
 /** Keys naming the tool a message or one of its parts came from; elsewhere they can be data. */
-const TOOL_NAME_KEYS: readonly string[] = ["tool_name", "toolName"];
+const TOOL_NAME_KEYS: readonly string[] = ["tool_name", "toolName", "tool", "function_name"];
 
 /** All that a tool's result keeps by key alone: which call it answers and which tool ran. */
 const RESULT_IDENTITY_KEYS: ReadonlySet<string> = new Set([
@@ -301,7 +301,7 @@ function isToolCall({ role, type }: JsonRecord): boolean {
 function pointsToTool(record: JsonRecord): boolean {
   return (
     TOOL_TURN_LINK_KEYS.some((key) => key in record) ||
-    TOOL_NAME_KEYS.some((key) => record[key] != null)
+    [...TOOL_NAME_KEYS, "call_id"].some((key) => record[key] != null)
   );
 }
 
@@ -330,8 +330,8 @@ function isIdentityField({
 
 /**
  * A tool turn with everything but its identity replaced, whatever its other fields are called.
- * Only a key that wraps calls (`function`, `tool_calls`) is opened to find more of them. What is
- * not known to be a call is treated as a result, which keeps less.
+ * Only a call's own key that wraps calls (`function`, `tool_calls`) is opened to find more. What
+ * is not known to be a call is treated as a result, where such a key can hold what it returned.
  */
 function keepIdentityOnly({
   value,
@@ -357,7 +357,7 @@ function keepIdentityOnly({
   return Object.fromEntries(
     Object.entries(value).map(([key, item]) => {
       if (item == null || isIdentityField({ key, record: value, isCall })) return [key, item];
-      const wrapsCalls = TOOL_CALL_KEYS.has(key) || (isCall && key === "function");
+      const wrapsCalls = isCall && (TOOL_CALL_KEYS.has(key) || key === "function");
       if (!wrapsCalls) return [key, placeholder];
 
       return [

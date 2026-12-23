@@ -85,6 +85,15 @@ const spans: NormalizedSpan[] = [
       "langwatch.output": SECRET,
     },
   }),
+  createTestSpan({
+    spanId: "vendor-span",
+    parentSpanId: "llm-span",
+    spanAttributes: {
+      "langwatch.span.type": "span",
+      "acme.tool.name": "neverSeen",
+      "langwatch.output": SECRET,
+    },
+  }),
 ];
 
 const summary = {

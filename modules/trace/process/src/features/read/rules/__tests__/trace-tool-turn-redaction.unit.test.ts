@@ -968,8 +968,22 @@ describe("given a tool payload that is an object with its own name and id", () =
           },
         ],
       },
+      { role: "tool", tool_calls: P },
+    ],
+    [
+      "tool_calls of an assistant",
       {
-        role: "tool",
+        role: "assistant",
+        tool_calls: [
+          {
+            id: "call_1",
+            type: "function",
+            function: { name: "get_customer", arguments: customer },
+          },
+        ],
+      },
+      {
+        role: "assistant",
         tool_calls: [
           { id: "call_1", type: "function", function: { name: "get_customer", arguments: P } },
         ],
@@ -980,8 +994,28 @@ describe("given a tool payload that is an object with its own name and id", () =
       { role: "assistant", function_call: { id: "call_1", name: "get_customer", args: customer } },
       { role: "assistant", function_call: { id: "call_1", name: "get_customer", args: P } },
     ],
-  ])("keeps each call's name and id in %s", (_shape, value, expected) => {
+  ])("keeps a call's name and id only where a call belongs, in %s", (_shape, value, expected) => {
     expect(hide(value)).toEqual(expected);
+  });
+});
+
+describe("given a tool's result with a field named like a list of calls", () => {
+  const results = [
+    { role: "tool", tool_call_id: "c" },
+    { role: "function", name: "lookup" },
+    { role: "user", tool_call_id: "c" },
+    { type: "tool_result", tool_use_id: "c" },
+  ];
+  const keys = ["tools", "functions", "function_call", "tool_calls"];
+
+  /** @scenario "A tool result's own name and id are hidden with the rest of it" */
+  it.each(keys)("hides all of its %s", (key) => {
+    for (const result of results) {
+      const value = { ...result, [key]: [{ id: SECRET, name: SECRET }] };
+
+      expect(hide(value)).toEqual({ ...result, [key]: P });
+      expect(hide(JSON.stringify(value))).toBe(JSON.stringify({ ...result, [key]: P }));
+    }
   });
 });
 
@@ -1066,9 +1100,13 @@ describe("given a JSON text that repeats a key", () => {
   });
 });
 
+/** Keys that name the tool or the call a message came from. */
+const TOOL_POINTERS = ["tool_name", "toolName", "tool", "function_name", "call_id"];
+const HIDDEN_TEXT = { type: "text", value: P };
+
 describe("given a record that names the tool it came from", () => {
   /** @scenario "A recognised tool turn keeps only its type, name and id" */
-  it.each(["tool_name", "toolName"])("hides what it says beside %s", (key) => {
+  it.each(TOOL_POINTERS)("hides what it says beside %s", (key) => {
     expect(hide([{ role: "assistant", [key]: "lookup", content: SECRET }])).toEqual([
       { role: "assistant", [key]: "lookup", content: P },
     ]);
@@ -1084,6 +1122,8 @@ describe("given a record that names the tool it came from", () => {
     ["a typed value", { type: "text", tool_name: "x", value: SECRET }, { type: "text", value: P }],
     ["a request", { tool_name: "x", messages: [{ role: "assistant", content: SECRET }] }, P],
     ["a record of no known shape", { toolName: "x", id: "call_1", result: SECRET }, P],
+    ["a request by its tool", { tool: "x", messages: [{ role: "user", content: SECRET }] }, P],
+    ["a typed value by its call", { type: "text", call_id: "x", value: SECRET }, HIDDEN_TEXT],
   ])("hides %s that names a tool whole", (_shape, value, expected) => {
     expect(hide(value)).toEqual(expected);
     expect(hide(JSON.stringify(value))).toBe(

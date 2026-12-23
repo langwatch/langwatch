@@ -156,6 +156,36 @@ const FORMATS: [format: string, input: OwnedSpan["input"], output: OwnedSpan["ou
   ],
 ];
 
+/** What the common SDKs record on a model step that was offered tools and ran none. */
+const MODEL_STEP = {
+  gen_ai: {
+    operation: { name: "chat" },
+    output: { type: "text" },
+    request: { model: "gpt-5", tool_choice: "auto" },
+    response: { finish_reasons: ["tool_calls"] },
+    tool: { definitions: [{ type: "function", name: "lookup" }] },
+  },
+  ai: {
+    operationId: "ai.generateText.doGenerate",
+    prompt: { tools: [{ type: "function", name: "lookup" }], toolChoice: { type: "tool" } },
+    telemetry: { functionId: "support-tool" },
+  },
+  llm: {
+    tools: { 0: { tool: { json_schema: '{"name":"lookup"}' } } },
+    request: { type: "chat", functions: { 0: { name: "lookup", parameters: "{}" } } },
+    invocation_parameters: { tool_choice: { type: "function", function: { name: "lookup" } } },
+  },
+  langwatch: {
+    params: { tools: [{ type: "function" }], tool_choice: "auto", parallel_tool_calls: true },
+    langgraph: { langgraph_node: "tools" },
+    gen_ai: { output: { tool_call_count: 1 } },
+  },
+  openinference: { span: { kind: "LLM" } },
+  max_tool_calls: 3,
+  "response.has_tool_call": "true",
+  query_source: "repl_main_thread",
+};
+
 const SECRET = "balance 912.40 on account 4471";
 /** Steps not typed as a tool whose tool data has the shape of a chat message. */
 const FORGED_STEPS: [step: string, content: { [key: string]: unknown }][] = [
@@ -487,7 +517,7 @@ describe("the drawer's views of a braided trace", () => {
     /** @scenario "Messages of a supported format stay visible" */
     it.each(FORMATS)("shows the question and answer recorded as %s", async (_as, input, output) => {
       const { reads, service, view } = drawer({ reader: withTools(false) });
-      reads.readSpans.mockResolvedValue([step({ input, output })]);
+      reads.readSpans.mockResolvedValue([{ ...step({ input, output }), params: MODEL_STEP }]);
 
       const header = await service.header(view);
       const [shown] = await service.spansFull(view);

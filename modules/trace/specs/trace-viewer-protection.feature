@@ -286,14 +286,28 @@ Scenario: A failed group membership read hides group-restricted trace content
     And the tool-call span's argument and result attributes read the same placeholder
     And its name, timings, status and model are still visible to "dave"
 
-  # A model call that only lists the definitions of its tools names none that ran.
   @unit
   Scenario: A step that names its tool is a tool call whatever its type
     Given "dave" cannot see tool calls, which are restricted to "Admins"
-    When "dave" reads a step not typed as a tool whose attributes name a tool or declare a tool call, such as MCP's "tools/call"
+    When "dave" reads a step not typed as a tool whose attributes describe the one tool it ran or its call, or give it a tool's type, such as MCP's "tools/call"
+    And it does not matter which tool, or which vendor's prefix the attribute has
     Then the step's input and output read "[REDACTED] (visible to Admins)", plain text too
     And so does the trace's own input or output with the same text, on every read, export and in the prompt studio
-    And a model call that only lists its tools' definitions still shows its text to "dave"
+
+  # The step itself has to say it is a tool or a tool's result.
+  @unit
+  Scenario: A step that only mentions a tool still shows its text
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    When "dave" reads a step that lists the tools offered to a model, its choice of one, how many it called, or messages that hold calls
+    Then its question and answer are still visible to "dave"
+    And so are those of a step with the word "tool" in its own name, or in a key that describes no tool
+
+  @unit
+  Scenario: A step's tool mark is not lost on the way to a reader
+    Given "dave" cannot see tool calls, which are restricted to "Admins"
+    And a step whose attribute naming its tool is replaced by another when they are nested, or cut to the plan's preview
+    When "dave" reads the step
+    Then its input and output read "[REDACTED] (visible to Admins)"
 
   @unit
   Scenario: A tool result quoted in a later model call is hidden
@@ -333,7 +347,7 @@ Scenario: A failed group membership read hides group-restricted trace content
   @unit
   Scenario: A tool turn counts only where a tool turn belongs
     Given "dave" cannot see tool calls, which are restricted to "Admins"
-    When "dave" reads a record that holds a tool call's id or a tool's name
+    When "dave" reads a record that holds a tool call's id or a tool's name, as "tool", "function_name" or "call_id" too
     Then it is a tool turn if it is a message, a part of one, or has a known tool type or role
     And anywhere else it is hidden whole, its id and name too
 
@@ -351,6 +365,7 @@ Scenario: A failed group membership read hides group-restricted trace content
     Then the whole record reads "[REDACTED] (visible to Admins)"
     And the tool's name and call id on the turn itself are still visible to "dave"
     And a result's own "id" and "name" are hidden, but for the tool's name on a "tool" or "function" message
+    And a result's field named like a list of calls or of tools is hidden whole
     And a record with a name and an id outside a tool turn is hidden whole
 
   @unit

@@ -31,7 +31,8 @@ export function redactedPlaceholder(visibleTo: string): string {
   return `[REDACTED] (visible to ${visibleTo})`;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
+/** A plain record; class instances (Date, Map, ...) are values. */
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return false;
   }
@@ -465,42 +466,6 @@ const PARENT_KEYS: ReadonlySet<string> = new Set(
 export function isAttributeNamespace(path: string): boolean {
   return PARENT_KEYS.has(path) || isKnownSafeKey(`${path}.*`);
 }
-
-/**
- * Attributes, on their own or as the parent of others, that tie a whole span to one tool call:
- * the tool's name, the call's id, or the keys its input or output is read from. A request's list of
- * tool definitions (`gen_ai.tool.definitions`, `llm.tools`) is none: a model call has one too.
- */
-export const TOOL_CALL_SPAN_KEYS: readonly string[] = [
-  ...CONTENT_KEY_CATALOG.tools,
-  "gen_ai.tool.name",
-  "tool.name",
-  "tool_name",
-  "toolName",
-  "mcp_tool.name",
-  "pi.tool.name",
-  "ai.toolCall.name",
-  "ai.toolCall.id",
-  "ai.toolCall.result",
-  "tool.id",
-  "gen_ai.tool.call.id",
-  "tool_call_id",
-  "tool_use_id",
-  "toolCallId",
-  "toolUseId",
-];
-
-/** Attributes that say what a span did, each with the lower-case values that mean a tool call. */
-export const TOOL_CALL_SPAN_VALUES: ReadonlyMap<string, ReadonlySet<string>> = new Map([
-  ["mcp.method.name", new Set(["tools/call"])],
-  ["gen_ai.operation.name", new Set(["execute_tool", "tool"])],
-  ["operation.name", new Set(["ai.toolcall"])],
-  ["ai.operationId", new Set(["ai.toolcall"])],
-  ["langwatch.span.type", new Set(["tool"])],
-  ["openinference.span.kind", new Set(["tool"])],
-  ["traceloop.span.kind", new Set(["tool"])],
-  ["mastra.span.type", new Set(["tool_call", "mcp_tool_call"])],
-]);
 
 /**
  * Whether a category is hidden from this viewer and, if so, who may read it for the placeholder.

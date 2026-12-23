@@ -14,6 +14,7 @@ import {
   spanTypesSchema,
 } from "@langwatch/trace-contract";
 
+import { keepToolMark } from "../../../rules/trace-tool-step.rules.ts";
 import { computeSpanCost } from "../../span/rules/trace-span-cost-matching.rules.ts";
 import {
   extractContexts,
@@ -172,7 +173,10 @@ export function mapNormalizedSpanToSpan(normalizedSpan: NormalizedSpan): Span {
     }),
     timestamps,
     metrics: extractMetrics(normalizedSpan.spanAttributes),
-    params: unflattenDotNotation(normalizedSpan.spanAttributes),
+    params: keepToolMark({
+      from: normalizedSpan.spanAttributes,
+      to: unflattenDotNotation(normalizedSpan.spanAttributes),
+    }),
   };
 
   // Add LLM-specific fields

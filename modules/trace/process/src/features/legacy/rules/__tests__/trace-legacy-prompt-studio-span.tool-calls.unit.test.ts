@@ -246,13 +246,13 @@ describe("given tool data shaped like a chat message on a model call", () => {
   });
 });
 
-describe("given a model call that names the tool it ran", () => {
+describe.each(["gen_ai.tool.name", "acme.tool.name"])("given a model call with %s", (key) => {
   const rows = [
     row({
       spanId: "call",
       attributes: {
         ...LLM,
-        "gen_ai.tool.name": "lookup",
+        [key]: "lookup",
         "langwatch.input": JSON.stringify([{ role: "user", content: RESULT }]),
       },
     }),
