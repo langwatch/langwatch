@@ -52,3 +52,15 @@ Feature: Server-side experiment run returns per-row results
     Given two dataset entries whose input has a target field but no targetId
     When I build the results DataFrame
     Then the target column keeps its input value and the rows keep their plain platform indexes
+
+  @unit @regression
+  Scenario: A dataset target value does not filter platform evaluator scores
+    Given evaluations have target ids and a dataset row has a target input value without a targetId
+    When I build the results DataFrame
+    Then evaluator scores are matched against platform target ids rather than dataset values
+
+  @unit @regression
+  Scenario: A missing platform target id cannot impersonate a known target
+    Given one row has a targetId and another has the same target as an input field
+    When I build the results DataFrame
+    Then the target-specific score is attached only to the row with the platform targetId

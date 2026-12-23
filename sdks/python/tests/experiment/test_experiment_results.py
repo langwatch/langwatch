@@ -102,6 +102,37 @@ class TestBuildDfFromPlatform:
         assert df["q"].tolist() == ["a", "b"]
         assert df["score"].tolist() == [0.5, 0.75]
 
+    # @scenario "A dataset target value does not filter platform evaluator scores"
+    def test_evaluator_target_matching_ignores_dataset_target_values(self):
+        data = {
+            "dataset": [
+                {"index": 0, "entry": {"q": "a", "target": "input-a"}},
+                {"index": 1, "entry": {"q": "b", "target": "input-b"}},
+            ],
+            "evaluations": [
+                {"index": 0, "targetId": "model", "name": "score", "score": 0.5},
+                {"index": 1, "targetId": "model", "name": "score", "score": 0.75},
+            ],
+        }
+        df = Experiment._build_df_from_platform(data)
+        assert df["target"].tolist() == ["input-a", "input-b"]
+        assert df["score"].tolist() == [0.5, 0.75]
+
+    # @scenario "A missing platform target id cannot impersonate a known target"
+    def test_input_target_cannot_impersonate_a_platform_target_id(self):
+        data = {
+            "dataset": [
+                {"index": 0, "targetId": "model", "entry": {"q": "a"}},
+                {"index": 0, "entry": {"q": "b", "target": "model"}},
+            ],
+            "evaluations": [
+                {"index": 0, "targetId": "model", "name": "score", "score": 0.5}
+            ],
+        }
+        df = Experiment._build_df_from_platform(data)
+        assert df["score"].iloc[0] == 0.5
+        assert pd.isna(df["score"].iloc[1])
+
     def test_multi_target_uses_target_as_top_level_index(self):
         data = {
             "dataset": [

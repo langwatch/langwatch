@@ -119,6 +119,10 @@ def build_results_df(
     if df.empty:
         return df
 
+    # Match target-specific scores against the untouched platform keys. If no rows
+    # carry a targetId, the legacy single-target response is matched by row index.
+    target_ids = {key[2] for key in keys if key[2]}
+    platform_targets = pd.Series([key[2] for key in keys], index=df.index)
     # Pivot evaluation scores into columns
     for ev in evaluations:
         idx = ev.get("index")
@@ -127,8 +131,8 @@ def build_results_df(
             continue
         mask = df["index"] == idx
         target_id = ev.get("targetId")
-        if target_id and "target" in df.columns:
-            mask = mask & (df["target"] == target_id)
+        if target_id and target_ids:
+            mask = mask & (platform_targets == target_id)
         score = ev.get("score")
         if score is not None:
             df.loc[mask, name] = score
@@ -138,7 +142,6 @@ def build_results_df(
 
     # Set up proper indexing. Only the run's own target ids group rows: a dataset field
     # merely named "target" is data, not a target the run was made against.
-    target_ids = {key[2] for key in keys if key[2]}
     if len(target_ids) > 1 and "index" in df.columns:
         # Multi-target: use (target, index) MultiIndex for natural grouping
         df = df.set_index(["target", "index"]).sort_index()
