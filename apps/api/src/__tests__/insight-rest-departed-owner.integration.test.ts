@@ -153,7 +153,8 @@ describe.skipIf(!stores)("given a member's personal API key with analytics:view"
       organizationIds: organizationId ? [organizationId] : [],
     });
     await connection?.close();
-  });
+    // 30 s, because closing the api and its worker takes 7 to 10 s by itself.
+  }, 30_000);
 
   describe("when an administrator removes the member from the organisation", () => {
     /** @scenario "A key whose owner left the organisation reads no insights" */

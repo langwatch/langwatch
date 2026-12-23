@@ -161,7 +161,8 @@ describe.skipIf(!stores)("given a team insight member A opened and member A's ow
       organizationIds: organizationId ? [organizationId] : [],
     });
     await connection?.close();
-  });
+    // 30 s, because closing the api and its worker takes 7 to 10 s by itself.
+  }, 30_000);
 
   describe("when a project key without analytics:view asks for the team insight's reactions", () => {
     /** @scenario "getReactions over REST refuses a key without analytics:view" */
