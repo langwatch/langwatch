@@ -589,3 +589,25 @@ func TestConfigWire_A2ATargetAllowList(t *testing.T) {
 		})
 	}
 }
+
+// @scenario "A tiered listed price reaches the gateway with its tiers beside the first one"
+func TestConfigWire_HostedModelTiersDecode(t *testing.T) {
+	var wire configWire
+	require.NoError(t, json.Unmarshal([]byte(`{"hosted_models":[{"id":"langwatch/judge-preview","owned_by":"langwatch",`+
+		`"pricing":{"input_per_1m_tokens_usd":0.24,"output_per_1m_tokens_usd":0,"is_average":true,"tiers":[`+
+		`{"below_input_tokens":8000,"input_per_1m_tokens_usd":0.24,"pricing_version":"v1"},`+
+		`{"input_per_1m_tokens_usd":1.57,"charged_from":"2027-01-01"}]}}]}`), &wire))
+
+	cfg := wire.toDomain()
+
+	require.Len(t, cfg.HostedModels, 1)
+	tiers := cfg.HostedModels[0].Pricing.Tiers
+	require.Len(t, tiers, 2)
+	require.NotNil(t, tiers[0].BelowInputTokens)
+	assert.Equal(t, 8000, *tiers[0].BelowInputTokens)
+	assert.InDelta(t, 0.24, tiers[0].InputPer1MTokensUSD, 1e-9)
+	assert.Equal(t, "v1", tiers[0].PricingVersion)
+	assert.Nil(t, tiers[1].BelowInputTokens)
+	assert.InDelta(t, 1.57, tiers[1].InputPer1MTokensUSD, 1e-9)
+	assert.Equal(t, "2027-01-01", tiers[1].ChargedFrom)
+}
