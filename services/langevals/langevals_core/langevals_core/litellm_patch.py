@@ -819,9 +819,12 @@ def _patch_litellm_params(kwargs, is_async: bool = False) -> tuple[dict, Fence]:
 
     if "extra_headers" in kwargs and isinstance(kwargs["extra_headers"], str):
         kwargs["extra_headers"] = json.loads(kwargs["extra_headers"])
-    # A gateway call takes only the key named for it, never one the env filled in.
+    # A gateway call takes only the key named for it, never one the env filled in. A key the
+    # server's own environment names is kept; the check below still refuses it for an endpoint
+    # the request chose.
     gateway_call = request_env.get("X_LITELLM_use_azure_gateway") or kwargs.get("use_azure_gateway")
-    if gateway_call and call_api_key is None and not request_env.get("X_LITELLM_api_key"):
+    named_key = request_env.get("X_LITELLM_api_key") or os.environ.get("X_LITELLM_api_key")
+    if gateway_call and call_api_key is None and not named_key:
         kwargs.pop("api_key", None)
     refuse_request_endpoint_without_key(kwargs, request_env)
     # Before the azure rewrite below, which moves api_base into a client object.

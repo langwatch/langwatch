@@ -197,6 +197,29 @@ def test_a_gateway_call_with_its_own_key_ignores_an_unprefixed_one(gateway):
     assert_only_the_provider_key(gateway.requests[0])
 
 
+# @scenario "A gateway the server's own environment sets keeps that environment's key"
+def test_a_gateway_set_in_the_server_environment_sends_its_key(gateway, monkeypatch):
+    monkeypatch.setenv("X_LITELLM_use_azure_gateway", "true")
+    monkeypatch.setenv("X_LITELLM_api_base", gateway.url)
+    monkeypatch.setenv("X_LITELLM_api_version", "2024-06-01")
+    monkeypatch.setenv("X_LITELLM_api_key", SERVER_KEY)
+
+    complete_sync()
+
+    assert len(gateway.requests) == 1
+    assert gateway.requests[0]["headers"]["authorization"] == f"Bearer {SERVER_KEY}"
+
+
+# @scenario "A gateway the server's own environment sets keeps that environment's key"
+def test_a_request_named_gateway_does_not_take_the_server_environment_key(gateway, monkeypatch):
+    monkeypatch.setenv("X_LITELLM_api_key", SERVER_KEY)
+    with request_env(gateway_env(gateway.url, None)):
+        with pytest.raises(RequestEndpointWithoutKeyError):
+            complete_sync()
+
+    assert gateway.requests == []
+
+
 # @scenario "Gateway parameters passed as call arguments follow the same rule"
 def test_gateway_params_given_as_call_arguments_carry_their_own_key(gateway):
     response = litellm.completion(

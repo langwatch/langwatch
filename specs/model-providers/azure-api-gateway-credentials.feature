@@ -32,6 +32,13 @@ Feature: An Azure API gateway is called with the provider's own key
       And no request reaches the gateway
 
     @unit
+    Scenario: A gateway the server's own environment sets keeps that environment's key
+      Given the server's own environment sets an Azure gateway URL and its key
+      When an evaluator calls the model with no request settings
+      Then the gateway receives that key
+      And a gateway URL a request names is still refused that server key
+
+    @unit
     Scenario: Gateway parameters passed as call arguments follow the same rule
       Given gateway parameters given as call arguments rather than request settings
       When the model is called with and without a key
