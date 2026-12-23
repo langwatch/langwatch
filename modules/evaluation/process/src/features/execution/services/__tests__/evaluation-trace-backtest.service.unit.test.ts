@@ -128,6 +128,7 @@ function harness({
   deadlineMs,
   currentVersion = 1,
   lastDay = Number.POSITIVE_INFINITY,
+  neverAnswers,
 }: {
   traces?: Record<string, Record<string, unknown>>;
   stored?: TraceEvaluationData[];
@@ -139,7 +140,10 @@ function harness({
   currentVersion?: number | null;
   /** How many of the traces a read of the last day alone finds. */
   lastDay?: number;
+  /** A read before the judging that never comes back. */
+  neverAnswers?: "protections" | "monitor";
 } = {}) {
+  const pending = () => new Promise<never>(() => undefined);
   const keyPasses: LangWatchQLPassInput[] = [];
   const pages: LangWatchQLTextHydrationInput[] = [];
   const runs: DraftRun[] = [];
@@ -187,7 +191,8 @@ function harness({
   });
   const monitors = createApiFixture<MonitorApi>({ describeQuery: async () => description });
   const protections = {
-    resolveViewerProtections: async () => ({ canSeeCosts }) as never,
+    resolveViewerProtections: () =>
+      neverAnswers === "protections" ? pending() : Promise.resolve({ canSeeCosts } as never),
   };
   const tests = EvaluationDraftTestService.create({
     flag: { isOn: async () => true },
@@ -218,7 +223,10 @@ function harness({
       },
     },
     monitors: createApiFixture<MonitorApi>({
-      findById: async () => ({ evaluator: { version: currentVersion } }) as never,
+      findById: () =>
+        neverAnswers === "monitor"
+          ? pending()
+          : Promise.resolve({ evaluator: { version: currentVersion } } as never),
     }),
     authz: createApiFixture<AuthzApi>({ authorizeInternal: async () => PROOF }),
     traces: protections,
@@ -508,6 +516,19 @@ describe("Feature: Backtest an unsaved online evaluation on past traces", () => 
       expect(result.rows.slice(0, 5).map((row) => row.status)).toEqual(Array(5).fill("error"));
       expect(result.rows[5]).toMatchObject({ status: "skipped", agrees: null });
       expect(result.hasLateCosts).toBe(true);
+    });
+  });
+
+  describe("given a read before the judging that is slower than the deadline", () => {
+    /** @scenario "A backtest whose saved evaluation cannot be read in time is refused before any call" */
+    it.each(["protections", "monitor"] as const)("refuses a slow %s read unpaid", async (read) => {
+      const { backtest, keyPasses, runs } = harness({ deadlineMs: 20, neverAnswers: read });
+
+      expect(await refusalOf(backtest(inputOf()))).toMatchObject({
+        code: "query_timeout",
+      });
+      expect(keyPasses).toEqual([]);
+      expect(runs).toEqual([]);
     });
   });
 

@@ -179,6 +179,19 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     And the run's details say what was left out
 
   @unit
+  Scenario: A long system message is counted once
+    Given a judge written as messages whose system message takes over a third of its max tokens
+    When it judges a trace with an output that fits in what is left
+    Then the output is sent whole
+
+  @unit
+  Scenario: A system message holding the trace's own text marks no cached prefix
+    Given a judge written as messages with a stable variable
+    When its system message reads {{output}}
+    Then its stable block carries no cache marker, since every trace would write a new prefix
+    And with a system message that reads nothing of the trace the marker stays
+
+  @unit
   Scenario: Contexts over the budget keep whole contexts from both ends with a marker
     Given ten contexts over their share of the judge's budget
     When they are fitted

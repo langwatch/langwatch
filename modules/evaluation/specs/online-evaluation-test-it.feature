@@ -211,6 +211,14 @@ Feature: Test an unsaved online evaluation on the project's own traces
     And only that trace is answered, with its topic
 
   @unit
+  Scenario: A listed trace past the sample's cap is still grouped with its window
+    Given a batch level topic clustering draft whose latest window holds more traces than a test groups
+    And a listed trace the query matches after that many
+    When the member tests that listed trace
+    Then the grouping keeps to its cap with the listed trace among them
+    And its topic is answered
+
+  @unit
   Scenario: A topic clustering draft with too few traces says how many it needs
     Given a batch level topic clustering draft whose latest window holds 4 traces with text
     When the member tests it

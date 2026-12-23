@@ -199,6 +199,13 @@ Feature: Backtest an unsaved online evaluation on past traces or a dataset
     Then the calls still running answer as out of time and the traces not started are skipped
 
   @unit
+  Scenario: A backtest whose saved evaluation cannot be read in time is refused before any call
+    Given the saved evaluation or the member's protections take longer than the deadline to read
+    When the member backtests the draft on past traces
+    Then the backtest is refused as too slow at the deadline
+    And no trace is judged, so nothing is paid for
+
+  @unit
   Scenario: A topic clustering draft cannot be backtested on past traces
     When the member backtests a topic clustering draft on past traces
     Then the backtest is refused with online_evaluation_backtest_topics_unsupported

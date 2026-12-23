@@ -412,6 +412,29 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     });
   });
 
+  describe("given messages whose system message takes over a third of the budget", () => {
+    /** @scenario "A long system message is counted once" */
+    it("sends whole an output that fits in what the system message leaves", () => {
+      const output = `OPENING ${"filler ".repeat(200)}ENDING`;
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: {
+          messages: [
+            { role: "system", content: `You judge answers. ${"Be fair. ".repeat(350)}` },
+            { role: "user", content: "Is this rude? {{output}}" },
+          ],
+          max_tokens: 2_000,
+        },
+      });
+      const request = askOf(
+        llmJudgeRequestOf({ resultType: "pass_fail", settings, data: { output } }),
+      );
+
+      expect(JSON.stringify(request.messages)).toContain(output);
+      expect(request).not.toHaveProperty("note");
+    });
+  });
+
   describe("given many contexts over their share of the budget", () => {
     /** @scenario Contexts over the budget keep whole contexts from both ends with a marker */
     it("keeps whole contexts from the start and the end and marks the ones left out", () => {
@@ -569,6 +592,38 @@ describe("Feature: An online evaluation's LLM judge reuses a cached prompt prefi
       expect(stableA?.text).toContain(`## system_prompt\n${SYSTEM_PROMPT}`);
       expect(stableA?.text).not.toContain("hi");
       expect(traceA?.text).not.toBe(traceB?.text);
+    });
+  });
+
+  describe("given a judge written as messages with a stable variable", () => {
+    const requestWith = (system: string) =>
+      askOf(
+        llmJudgeRequestOf({
+          resultType: "pass_fail",
+          settings: llmJudgeSettingsOf({
+            resultType: "pass_fail",
+            settings: {
+              messages: [
+                { role: "system", content: system },
+                { role: "user", content: "Is it allowed? {{output}}" },
+              ],
+            },
+          }),
+          data: { system_prompt: SYSTEM_PROMPT, output: "Refund done" },
+          stableVariables: ["system_prompt"],
+        }),
+      );
+
+    /** @scenario "A system message holding the trace's own text marks no cached prefix" */
+    it("marks the stable block only while the system message reads nothing of the trace", () => {
+      const [marked] = partsOf(requestWith("You check answers."));
+      expect(marked).toMatchObject({ cacheBreakpoint: true });
+
+      const perTrace = requestWith("You check this answer: {{output}}");
+      const [unmarked] = partsOf(perTrace);
+      expect(unmarked?.text).toContain(SYSTEM_PROMPT);
+      expect(unmarked).not.toHaveProperty("cacheBreakpoint");
+      expect(perTrace.stableText).toBe("");
     });
   });
 

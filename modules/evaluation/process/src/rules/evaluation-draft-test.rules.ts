@@ -265,3 +265,18 @@ export function draftReadsByConversation({
 }): boolean {
   return level === "conversation" || (level === "batch" && readsConversationsView(query));
 }
+
+/** The first `limit` matched traces, the listed ones among them even when they come later. */
+export function draftSampleOf({
+  ids,
+  limit,
+  includes,
+}: {
+  ids: readonly string[];
+  limit: number;
+  includes: readonly string[];
+}): string[] {
+  const sample = ids.slice(0, limit);
+  const left = [...new Set(includes)].filter((id) => !sample.includes(id));
+  return [...left, ...sample].slice(0, limit);
+}

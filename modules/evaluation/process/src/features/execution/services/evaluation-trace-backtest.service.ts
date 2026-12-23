@@ -24,7 +24,7 @@ import type { EvaluationDraftTestService } from "./evaluation-draft-test.service
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 type EvaluationTraceBacktestDeps = Readonly<{
-  tests: Pick<EvaluationDraftTestService, "judgeWindow">;
+  tests: Pick<EvaluationDraftTestService, "judgeWindow" | "startDeadline">;
   runs: Pick<EvaluationRunRepository, "findTraceEvaluations">;
   /** The saved evaluation, for the evaluator version it runs now. */
   monitors: Pick<MonitorApi, "findById">;
@@ -32,6 +32,13 @@ type EvaluationTraceBacktestDeps = Readonly<{
   authz: Pick<AuthzApi, "authorizeInternal">;
   /** Whether the member holds `cost:view`, through the same protections trace reads use. */
   traces: Pick<TraceApi, "resolveViewerProtections">;
+}>;
+
+/** The evaluation being edited, and the proof its stored verdicts are read with. */
+type SavedEvaluation = Readonly<{
+  authorization: Authorization;
+  monitorId: string;
+  version: number | null;
 }>;
 
 /**
@@ -59,21 +66,25 @@ export class EvaluationTraceBacktestService {
     if (draft.level === "batch" && isTopicClusteringEngine(draft.engine)) {
       throw new OnlineEvaluationBacktestTopicsUnsupportedError();
     }
-    // Read before any call is paid for, so a failed read costs nothing.
-    const protections = await this.deps.traces.resolveViewerProtections({
-      projectId,
-      userId: by.id,
-    });
+    // Read before any call is paid for and inside the test's deadline, so a failed or slow read
+    // costs nothing.
+    const { signal, bounded } = this.deps.tests.startDeadline();
+    const [protections, saved] = await bounded(
+      Promise.all([
+        this.deps.traces.resolveViewerProtections({ projectId, userId: by.id }),
+        this.savedEvaluation({ projectId, monitorId }),
+      ]),
+    );
     const judged = await this.deps.tests.judgeWindow({
       projectId,
       draft,
       windowMs: windowDays * DAY_MS,
       limit,
       by,
+      signal,
     });
     const stored = await this.storedVerdicts({
-      projectId,
-      monitorId,
+      saved,
       traceIds: judged.traces.map((trace) => trace.traceId),
     });
     const isCategory = isCategoryDraft(draft);
@@ -99,23 +110,35 @@ export class EvaluationTraceBacktestService {
 
   /** The verdicts the saved evaluation's current version gave these traces; none for a new one. */
   private async storedVerdicts({
-    projectId,
-    monitorId,
+    saved,
     traceIds,
   }: {
-    projectId: string;
-    monitorId: string | null;
+    saved: SavedEvaluation | undefined;
     traceIds: readonly string[];
   }): Promise<Map<string, OnlineEvaluationStoredVerdict>> {
-    if (monitorId === null || traceIds.length === 0) return new Map();
-    const monitor = await this.deps.monitors.findById({ id: monitorId, projectId });
-    if (monitor === undefined) return new Map();
+    if (saved === undefined || traceIds.length === 0) return new Map();
+    const { authorization, monitorId, version } = saved;
     const runs = await this.deps.runs.findTraceEvaluations({
-      authorization: await this.ownProof({ projectId }),
+      authorization,
       traceIds,
       withoutInputs: true,
     });
-    return storedVerdictsOf({ runs, monitorId, version: monitor.evaluator?.version ?? null });
+    return storedVerdictsOf({ runs, monitorId, version });
+  }
+
+  /** The saved evaluation with the version it runs now; undefined for a new or deleted one. */
+  private async savedEvaluation({
+    projectId,
+    monitorId,
+  }: {
+    projectId: string;
+    monitorId: string | null;
+  }): Promise<SavedEvaluation | undefined> {
+    if (monitorId === null) return undefined;
+    const monitor = await this.deps.monitors.findById({ id: monitorId, projectId });
+    if (monitor === undefined) return undefined;
+    const authorization = await this.ownProof({ projectId });
+    return { authorization, monitorId, version: monitor.evaluator?.version ?? null };
   }
 
   private ownProof({ projectId }: { projectId: string }): Promise<Authorization> {

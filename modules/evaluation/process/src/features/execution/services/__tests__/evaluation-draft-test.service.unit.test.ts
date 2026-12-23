@@ -1016,6 +1016,35 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       ]);
     });
 
+    /** @scenario "A listed trace past the sample's cap is still grouped with its window" */
+    it("keeps the listed trace in the capped sample and answers its topic", async () => {
+      const window = Object.fromEntries(
+        Array.from({ length: 101 }, (_, index) => [
+          `trace-${String(index).padStart(3, "0")}`,
+          { input: `question ${index}`, output: "answer" },
+        ]),
+      );
+      const { service, topics } = harness({ traces: window });
+      topics.answerWith(async ({ texts }) => ({
+        kind: "clustered",
+        mode: "first",
+        assignments: texts.map(() => "Refunds"),
+        topics: ["Refunds"],
+        costUsd: 0.01,
+        embeddingsModel: "memory",
+      }));
+
+      const result = await service.test({
+        input: { ...inputOf(TOPICS_DRAFT), traceIds: ["trace-100"] },
+        by: USER,
+      });
+
+      expect(topics.calls[0]?.texts).toHaveLength(100);
+      expect(result.traces.map((trace) => [trace.traceId, trace.label])).toEqual([
+        ["trace-100", "Refunds"],
+      ]);
+    });
+
     /** @scenario "A topic clustering draft with too few traces says how many it needs" */
     it("skips each trace with the number needed and the number found", async () => {
       const { service, topics } = harness({ traces: windowOf(4) });

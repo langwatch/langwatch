@@ -353,6 +353,12 @@ function templateOf(settings: LlmJudgeSettings): string {
   return settings.messages?.map((message) => message.content).join("\n\n") ?? settings.prompt;
 }
 
+/** The text of the turns after the system one. */
+function turnsTemplateOf(messages: readonly LlmJudgeMessage[]): string {
+  const turns = messages.filter((message) => message.role !== "system");
+  return turns.map((message) => message.content).join("\n\n");
+}
+
 /** A messages judge's system turn: its system messages with what the result type asks. */
 function messagesSystemOf({
   resultType,
@@ -428,6 +434,58 @@ function stableContextTextOf(stable: readonly { name: string; text: string }[]):
   return [STABLE_CONTEXT_HEADING, ...sections].join("\n\n");
 }
 
+/** What the turns after the system one say before the content fills them, for the budget. */
+function unfilledTurnsOf({
+  resultType,
+  settings,
+  values,
+}: {
+  resultType: EvaluatorJudgeResultType;
+  settings: LlmJudgeSettings;
+  values: Record<string, string>;
+}): string {
+  return settings.messages
+    ? filledPrompt({ prompt: turnsTemplateOf(settings.messages), values })
+    : taskOf({ resultType, settings, values });
+}
+
+/** The system turn and the turns after it, with the stable text a cached prefix ends on. */
+function askedTurnsOf({
+  resultType,
+  settings,
+  system,
+  values,
+  blankValues,
+  sections,
+  stableText,
+}: {
+  resultType: EvaluatorJudgeResultType;
+  settings: LlmJudgeSettings;
+  /** A prompt judge's system turn, which never holds the trace's own text. */
+  system: string;
+  values: Record<string, string>;
+  blankValues: Record<string, string>;
+  sections: string;
+  stableText: string;
+}): { system: string; messages: JudgeMessage[]; stableText: string } {
+  const { messages } = settings;
+  const filled = messages ? messagesSystemOf({ resultType, settings, values }) : system;
+  // The provider reads the system turn first: one that holds this trace's own text would make
+  // every cached prefix new, so its stable block is sent without the marker.
+  const isPrefixStable =
+    !messages || filled === messagesSystemOf({ resultType, settings, values: blankValues });
+  const stablePart: JudgeContentPart[] = stableText
+    ? [{ type: "text", text: stableText, ...(isPrefixStable ? { cacheBreakpoint: true } : {}) }]
+    : [];
+  return {
+    system: filled,
+    messages: messages
+      ? messageTurnsOf({ messages, values, sections, stablePart })
+      : promptTurnsOf({ resultType, settings, values, sections, stablePart }),
+    stableText: isPrefixStable ? stableText : "",
+  };
+}
+
 /**
  * The judge call for one run: the evaluator's own prompt as the system turn; the stable context
  * (ADR-249), then the content and the prompt filled with it, as the user turn. Content the prompt
@@ -493,9 +551,7 @@ export function llmJudgeRequestOf({
   );
   const blank: LlmJudgeContent = { input: "", output: "", contexts: [] };
   const blankValues = { ...placeholderValuesOf({ data: perTrace, content: blank }), ...pointers };
-  const unfilled = settings.messages
-    ? filledPrompt({ prompt: template, values: blankValues })
-    : taskOf({ resultType, settings, values: blankValues });
+  const unfilled = unfilledTurnsOf({ resultType, settings, values: blankValues });
   const fitted = llmJudgeFittedContentOf({
     content,
     budget,
@@ -508,21 +564,20 @@ export function llmJudgeRequestOf({
     ...pointers,
   };
   const sections = sectionsOf({ content: fitted.content, named });
-  const stablePart: JudgeContentPart[] = stableText
-    ? [{ type: "text", text: stableText, cacheBreakpoint: true }]
-    : [];
-  const asked = settings.messages
-    ? {
-        system: messagesSystemOf({ resultType, settings, values }),
-        messages: messageTurnsOf({ messages: settings.messages, values, sections, stablePart }),
-      }
-    : { system, messages: promptTurnsOf({ resultType, settings, values, sections, stablePart }) };
+  const asked = askedTurnsOf({
+    resultType,
+    settings,
+    system,
+    values,
+    blankValues,
+    sections,
+    stableText,
+  });
 
   return {
     kind: "ask",
     ...asked,
     schema: llmJudgeVerdictSchemaOf({ resultType, categories: settings.categories }),
-    stableText,
     ...(fitted.omittedTokens > 0 ? { note: llmJudgeOmissionNoteOf(fitted) } : {}),
   };
 }
