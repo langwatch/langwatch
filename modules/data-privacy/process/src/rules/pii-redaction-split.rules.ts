@@ -558,7 +558,9 @@ export function placedFindings({
   if (rebuilt.masked !== answer.anonymized) return { unplaceable: "rebuild" };
   return findings
     .filter(
-      (finding) => finding.entity_type !== "PERSON" || !isPronounName(pieceText.slice(finding.start, finding.end)),
+      (finding) =>
+        finding.entity_type !== "PERSON" ||
+        !isPronounName(pieceText.slice(finding.start, finding.end)),
     )
     .map((finding) => ({
       ...finding,

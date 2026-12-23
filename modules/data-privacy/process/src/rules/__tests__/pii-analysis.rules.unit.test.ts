@@ -162,9 +162,12 @@ describe("clearingOfAnswer", () => {
 
 describe("first-person pronouns", () => {
   /** @scenario "A first-person pronoun the analysis service reads as a person is not redacted" */
-  it.each(["I", "I'm", "I\u2019m", "I've", "I'll", "I'd", " I "])("%j is never a person", (span) => {
-    expect(isPronounName(span)).toBe(true);
-  });
+  it.each(["I", "I'm", "I\u2019m", "I've", "I'll", "I'd", " I "])(
+    "%j is never a person",
+    (span) => {
+      expect(isPronounName(span)).toBe(true);
+    },
+  );
 
   it.each(["Ida", "Ian", "Iris", "Ivy Lee", "I am"])("%j may be a person", (span) => {
     expect(isPronounName(span)).toBe(false);

@@ -239,7 +239,9 @@ describe("HttpInstantEvalDecisionModelChannel", () => {
             code: 400,
             message: "API key not valid: AIzaSyLeakedKey123456789",
             status: "INVALID_ARGUMENT",
-            details: [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason: "API_KEY_INVALID" }],
+            details: [
+              { "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason: "API_KEY_INVALID" },
+            ],
           },
         });
 

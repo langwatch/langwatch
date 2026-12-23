@@ -274,17 +274,6 @@ describe("decisionFailureOf", () => {
     );
   });
 
-  it("maps an own model's 400 to a key refusal only when the body names a dead key", () => {
-    expect(decisionFailureOf({ status: 400, isOwnModel: true, isKeyInvalidBody: true })).toEqual({
-      kind: "final",
-      reason: "classifier_key_invalid",
-    });
-    expect(decisionFailureOf({ status: 400, isOwnModel: true })).toEqual({
-      kind: "final",
-      reason: "classifier_failed",
-    });
-  });
-
   it("reads only Gemini's machine reason as a dead key", () => {
     const body = (reason: string) => ({ error: { details: [{ reason }] } });
     expect(isProviderKeyInvalidBody(body("API_KEY_INVALID"))).toBe(true);

@@ -213,10 +213,8 @@ export function isPronounName(span: string): boolean {
 }
 
 /**
- * The findings without a PERSON finding that is only a first-person pronoun ("I", "I'm",
- * "I've"). The detectors (the PII model and Presidio's name recogniser) both read a capital "I"
- * as a name now and then, which leaves an assistant's reply as "[PERSON]'m sorry". `text` is
- * the text the findings index, in code points.
+ * The findings without a PERSON that is only "I", "I'm" or "I've": both detectors read a
+ * capital "I" as a name now and then. `text` is the one the findings index, in code points.
  */
 export function withoutPronounNames({
   text,
@@ -233,7 +231,7 @@ export function withoutPronounNames({
   );
 }
 
-/** `text` redacted from the findings `isKept` keeps; the rules of {@link redactSparingNamesAndPlaces}. */
+/** `text` redacted from the findings `isKept` keeps, under the rules of the sparing form. */
 function redactFromFindings({
   text,
   findings,
@@ -350,6 +348,22 @@ export function maskGoogleDlpFindings(input: {
   return { redacted, masked };
 }
 
+/** The text redacted without its pronoun findings, or null when none was found or none places. */
+function findRedactionWithoutPronouns({
+  text,
+  findings,
+}: {
+  text: string;
+  findings: unknown;
+}): PiiClearing | null {
+  const found = presidioFindingsSchema.safeParse(findings);
+  if (!found.success) return null;
+  const names = withoutPronounNames({ text, findings: found.data });
+  if (names.length === found.data.length) return null;
+  const redacted = redactFromFindings({ text, findings: names, isKept: () => true });
+  return redacted.kind === "unplaceable" ? null : redacted;
+}
+
 /**
  * How one analysed input was cleared from its answer. A flagged input whose findings cannot be
  * placed keeps the service's own full redaction rather than going unredacted.
@@ -371,17 +385,11 @@ export function clearingOfAnswer({
     });
     if (spared.kind !== "unplaceable") return spared;
   }
-  // A pronoun read as a name is dropped from the findings and the text redacted from the rest;
-  // a text whose findings cannot be placed keeps the service's own redaction below.
-  const results = "results" in response ? response.results : undefined;
-  const found = presidioFindingsSchema.safeParse(results);
-  if (found.success) {
-    const names = withoutPronounNames({ text: input, findings: found.data });
-    if (names.length !== found.data.length) {
-      const redacted = redactFromFindings({ text: input, findings: names, isKept: () => true });
-      if (redacted.kind !== "unplaceable") return redacted;
-    }
-  }
+  const unpronouned = findRedactionWithoutPronouns({
+    text: input,
+    findings: "results" in response ? response.results : undefined,
+  });
+  if (unpronouned) return unpronouned;
   const anonymized = "anonymized" in response ? response.anonymized : undefined;
   return typeof anonymized === "string" && anonymized
     ? { kind: "redacted", text: normalizePresidioMarkers(anonymized) }

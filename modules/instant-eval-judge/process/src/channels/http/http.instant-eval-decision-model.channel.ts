@@ -185,13 +185,13 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
       return {
         kind: "failed",
         status: response.status,
+        // A dead key a provider answers with a 400 (Gemini) is read as the 401 it means.
         failure: decisionFailureOf({
-          status: response.status,
+          status: isKeyInvalidBody ? 401 : response.status,
           isOwnModel,
           isGatewayMetered,
           isBudgetExceeded,
           isOperatorGatewayKey,
-          isKeyInvalidBody,
         }),
         retryAfter: response.headers.get("retry-after"),
       };
