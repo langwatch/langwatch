@@ -12,6 +12,7 @@ import {
   type ColumnRef,
   type ColumnType,
   type Condition,
+  type DateOrNumber,
   type Direction,
   type EpochMs,
   type Expression,
@@ -27,11 +28,13 @@ import {
 import { QueryBuilderError } from "./query-builder-error.ts";
 
 type E<V, T extends string> = Expression<V, T>;
-/** An argument: an expression, or a value bound the way the function's signature binds it. */
-type Arg<V, T extends string> = E<V, T> | V;
+/** An argument: an expression, or a non-null value bound as the signature binds it. */
+type Arg<V, T extends string> = E<V, T> | NonNullable<V>;
 type Num = number | null;
 /** A number result that is NULL where its input can be: an aggregate of only NULLs is NULL. */
 type NumOf<V> = V extends null ? number | null : number;
+/** `R`, or NULL too where the input `V` can be NULL: a date function of a NULL is NULL. */
+type Nulled<V, R> = null extends V ? R | null : R;
 
 const STRING: Binding = { paramType: "String" };
 const UINT64: Binding = { paramType: "UInt64" };
@@ -147,6 +150,15 @@ const overArray =
       args: [of.node],
       binding: binding ?? elementBinding(of) ?? FLOAT64,
     });
+/** `minArray` and `maxArray`: an element of the array, so a date stays a date. */
+const elementOfArray =
+  (name: string) =>
+  <V extends Num, T extends string>(of: Arr<V, T>) =>
+    call<V, T>({ name, args: [of.node], binding: elementBinding(of) ?? FLOAT64 });
+const elementOfArrayIf =
+  (name: string) =>
+  <V extends Num, T extends string, U extends string>(of: Arr<V, T>, when: Condition<U>) =>
+    call<V, T | U>({ name, args: [of.node, when.node], binding: elementBinding(of) ?? FLOAT64 });
 /** `<name>If(array, condition)`: the array aggregate over the rows the condition holds for. */
 const overArrayIf =
   (name: string, binding?: Binding) =>
@@ -247,32 +259,52 @@ const textTest =
       args: [of.node, argumentNode({ value: text, binding: STRING })],
       binding: BOOL,
     });
+/** A quantile of dates is a date, bound as its input; of numbers a Float64. */
+const quantileBinding = (input: Binding | undefined) =>
+  input?.conversion === undefined ? FLOAT64 : input;
 const quantileOf =
   (name: string) =>
-  <T extends string>(level: number, of: E<Num, T>) =>
-    call<number, T>({
+  <V extends Num, T extends string>(level: number, of: E<V, T>) =>
+    call<DateOrNumber<V>, T>({
       name,
       args: [of.node],
-      binding: FLOAT64,
+      binding: quantileBinding(of.binding),
       parameters: [constant({ value: level, min: 0, max: 1 })],
     });
 const quantileOverArray =
   (name: string) =>
-  <T extends string>(level: number, of: Arr<Num, T>) =>
-    call<number, T>({
+  <V extends Num, T extends string>(level: number, of: Arr<V, T>) =>
+    call<DateOrNumber<V>, T>({
       name,
       args: [of.node],
-      binding: FLOAT64,
+      binding: quantileBinding(elementBinding(of)),
       parameters: [constant({ value: level, min: 0, max: 1 })],
     });
 
 const quantileOverArrayIf =
   (name: string) =>
-  <T extends string, U extends string>(level: number, of: Arr<Num, T>, when: Condition<U>) =>
-    call<number, T | U>({
+  <V extends Num, T extends string, U extends string>(
+    level: number,
+    of: Arr<V, T>,
+    when: Condition<U>,
+  ) =>
+    call<DateOrNumber<V>, T | U>({
       name,
       args: [of.node, when.node],
-      binding: FLOAT64,
+      binding: quantileBinding(elementBinding(of)),
+      parameters: [constant({ value: level, min: 0, max: 1 })],
+    });
+const quantileOfIf =
+  (name: string) =>
+  <V extends Num, T extends string, U extends string>(
+    level: number,
+    of: E<V, T>,
+    when: Condition<U>,
+  ) =>
+    call<DateOrNumber<V>, T | U>({
+      name,
+      args: [of.node, when.node],
+      binding: quantileBinding(of.binding),
       parameters: [constant({ value: level, min: 0, max: 1 })],
     });
 
@@ -426,38 +458,18 @@ export const fn = {
       args: [value.node, by.node, when.node],
       binding: value.binding,
     }),
-  quantileExactIf: <T extends string, U extends string>(
-    level: number,
-    of: E<Num, T>,
-    when: Condition<U>,
-  ) =>
-    call<number, T | U>({
-      name: "quantileExactIf",
-      args: [of.node, when.node],
-      binding: FLOAT64,
-      parameters: [constant({ value: level, min: 0, max: 1 })],
-    }),
-  quantileTDigestIf: <T extends string, U extends string>(
-    level: number,
-    of: E<Num, T>,
-    when: Condition<U>,
-  ) =>
-    call<number, T | U>({
-      name: "quantileTDigestIf",
-      args: [of.node, when.node],
-      binding: FLOAT64,
-      parameters: [constant({ value: level, min: 0, max: 1 })],
-    }),
+  quantileExactIf: quantileOfIf("quantileExactIf"),
+  quantileTDigestIf: quantileOfIf("quantileTDigestIf"),
   sumArray: overArray("sumArray", FLOAT64),
   avgArray: overArray("avgArray", FLOAT64),
-  minArray: overArray("minArray"),
-  maxArray: overArray("maxArray"),
+  minArray: elementOfArray("minArray"),
+  maxArray: elementOfArray("maxArray"),
   uniqArray: <T extends string>(of: Arr<unknown, T>) =>
     call<number, T>({ name: "uniqArray", args: [of.node], binding: UINT64 }),
   sumArrayIf: overArrayIf("sumArrayIf", FLOAT64),
   avgArrayIf: overArrayIf("avgArrayIf", FLOAT64),
-  minArrayIf: overArrayIf("minArrayIf"),
-  maxArrayIf: overArrayIf("maxArrayIf"),
+  minArrayIf: elementOfArrayIf("minArrayIf"),
+  maxArrayIf: elementOfArrayIf("maxArrayIf"),
   uniqArrayIf: <T extends string, U extends string>(of: Arr<unknown, T>, when: Condition<U>) =>
     call<number, T | U>({ name: "uniqArrayIf", args: [of.node, when.node], binding: UINT64 }),
   /** `sumMap(keys, values)`: per key, the sum of its values, as a `(keys, sums)` tuple. */
@@ -510,21 +522,21 @@ export const fn = {
       binding: EPOCH_MS,
     }),
   toUnixTimestamp: numeric("toUnixTimestamp", INT64),
-  toDate: <T extends string>(of: E<Num, T>) =>
-    call<string, T>({ name: "toDate", args: [of.node], binding: { paramType: "Date" } }),
+  toDate: <V extends Num, T extends string>(of: E<V, T>) =>
+    call<Nulled<V, string>, T>({ name: "toDate", args: [of.node], binding: { paramType: "Date" } }),
   toStartOfDay: zoned("toStartOfDay"),
   toStartOfHour: zoned("toStartOfHour"),
   /**
    * `toStartOfInterval(of, toInterval<Unit>(n)[, zone])`, the width and zone bound: a minute, hour
    * or day width aligns to the zone's clock, as main's `INTERVAL n HOUR, 'tz'` does.
    */
-  toStartOfInterval: <T extends string>(
-    of: E<Num, T>,
+  toStartOfInterval: <V extends Num, T extends string>(
+    of: E<V, T>,
     width: IntervalWidth,
     { timeZone: zone }: { timeZone?: string } = {},
   ) => {
     const [unit, count] = intervalOf(width);
-    return call<EpochMs, T>({
+    return call<Nulled<V, EpochMs>, T>({
       name: "toStartOfInterval",
       args: [
         of.node,
@@ -541,11 +553,11 @@ export const fn = {
   },
   toStartOfMinute: zoned("toStartOfMinute"),
   /** `mode` is the week's first day and range (0: Sunday, 1: Monday), a checked constant. */
-  toStartOfWeek: <T extends string>(
-    of: E<Num, T>,
+  toStartOfWeek: <V extends Num, T extends string>(
+    of: E<V, T>,
     { mode = 0, timeZone: zone }: { mode?: number; timeZone?: string } = {},
   ) =>
-    call<EpochMs, T>({
+    call<Nulled<V, EpochMs>, T>({
       name: "toStartOfWeek",
       args: [
         of.node,
@@ -554,17 +566,17 @@ export const fn = {
       ],
       binding: of.binding,
     }),
-  toStartOfMonth: <T extends string>(
-    of: E<Num, T>,
+  toStartOfMonth: <V extends Num, T extends string>(
+    of: E<V, T>,
     { timeZone: zone }: { timeZone?: string } = {},
   ) =>
-    call<EpochMs, T>({
+    call<Nulled<V, EpochMs>, T>({
       name: "toStartOfMonth",
       args: [of.node, ...timeZone(zone)],
       binding: of.binding,
     }),
-  toDateTime64: <T extends string>(of: E<unknown, T>, precision: number) =>
-    call<EpochMs, T>({
+  toDateTime64: <V, T extends string>(of: E<V, T>, precision: number) =>
+    call<Nulled<V, EpochMs>, T>({
       name: "toDateTime64",
       args: [of.node, { kind: "literal", value: constant({ value: precision, min: 0, max: 9 }) }],
       binding: EPOCH_MS,
@@ -583,15 +595,15 @@ export const fn = {
     }),
   now: () => call<EpochMs, never>({ name: "now", args: [], binding: EPOCH_MS }),
   /** `addDays(of, days)`, as `of + INTERVAL days DAY`; the count is bound as a parameter. */
-  addDays: <T extends string>(of: E<Num, T>, days: number) =>
-    call<EpochMs, T>({
+  addDays: <V extends Num, T extends string>(of: E<V, T>, days: number) =>
+    call<Nulled<V, EpochMs>, T>({
       name: "addDays",
       args: [of.node, bound(wholeDays(days), UINT32)],
       binding: of.binding,
     }),
   /** `subtractDays(of, days)`, as `of - INTERVAL days DAY`; the count is bound as a parameter. */
-  subtractDays: <T extends string>(of: E<Num, T>, days: number) =>
-    call<EpochMs, T>({
+  subtractDays: <V extends Num, T extends string>(of: E<V, T>, days: number) =>
+    call<Nulled<V, EpochMs>, T>({
       name: "subtractDays",
       args: [of.node, bound(wholeDays(days), UINT32)],
       binding: of.binding,

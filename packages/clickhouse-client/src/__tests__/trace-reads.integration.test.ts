@@ -413,7 +413,7 @@ describe("given trace's built reads sent as a reader under a row policy on Click
     it("marks the spans of a trace that match the braid, on latest versions", async () => {
       const built = braidMarkedRead({ scope: single, braid: braidOf(1000), traceId: "t1" });
 
-      expect(await isolatedRowsOf({ statement: built })).toEqual(["s1|0", "s2|1"]);
+      expect(await isolatedRowsOf({ statement: built })).toEqual(["s1|false", "s2|true"]);
     });
   });
 

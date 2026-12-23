@@ -289,9 +289,9 @@ describe("given a braid's compiled condition as a plain condition", () => {
         .build();
 
       expect(sql).toBe(
-        "SELECT SpanId, (SpanName = {b0_v:Array(String)}[1] AND mapContains(SpanAttributes," +
+        "SELECT SpanId, toBool((SpanName = {b0_v:Array(String)}[1] AND mapContains(SpanAttributes," +
           " {b0_k:Array(String)}[1]) AND SpanAttributes[{b0_k:Array(String)}[2]] =" +
-          " {b0_reader:String}) AS Braided FROM stored_spans WHERE TenantId = {tenantId:String}" +
+          " {b0_reader:String})) AS Braided FROM stored_spans WHERE TenantId = {tenantId:String}" +
           " AND NOT ((SpanName = {b0_v:Array(String)}[1] AND mapContains(SpanAttributes," +
           " {b0_k:Array(String)}[1]) AND SpanAttributes[{b0_k:Array(String)}[2]] =" +
           " {b0_reader:String}))",
@@ -303,7 +303,7 @@ describe("given a braid's compiled condition as a plain condition", () => {
         b0_reader: "proj_reader",
       });
       expect(braidMarkedRead({ scope: single, braid: braidOf(WEB), traceId: "t1" }).sql).toContain(
-        "(SpanAttributes[{b0_k:Array(String)}[1]] = {b0_v:Array(String)}[1]) AS Braided",
+        "toBool((SpanAttributes[{b0_k:Array(String)}[1]] = {b0_v:Array(String)}[1])) AS Braided",
       );
     });
   });

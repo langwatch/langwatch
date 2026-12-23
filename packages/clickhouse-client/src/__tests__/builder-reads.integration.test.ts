@@ -800,7 +800,7 @@ const CENSUS_SHAPES: Record<string, { statement: () => Sendable; rows: string[] 
           passed: fn.has(runs["Criteria.Status"], "PASSED"),
         })
         .build(),
-    rows: ["r1|m1|3|1", "r2|m9|1|0"],
+    rows: ["r1|m1|3|true", "r2|m9|1|false"],
   },
   "a nested column read through a join side": {
     statement: () =>
@@ -872,7 +872,7 @@ const CENSUS_SHAPES: Record<string, { statement: () => Sendable; rows: string[] 
           ),
         }))
         .build(),
-    rows: ["r1|Bot vs Cat|1", "r2||0"],
+    rows: ["r1|Bot vs Cat|true", "r2||false"],
   },
   "bound patterns, types, formats, units and zones, casts and a held default": {
     statement: () =>
@@ -1390,8 +1390,8 @@ describe("given builder statements sent as a reader under a row policy on ClickH
     });
 
     /** @scenario "An outer-only cursor and zipped tuple membership run on 26.8 as main's reads do" */
-    it("returns that span's stale version when the cursor is repeated in the election", async () => {
-      expect(await rowsOf({ statement: page({ inElection: true }) })).toEqual(["s1", "s2"]);
+    it("leaves it off too when not marked outer-only, the time column not declared stable", async () => {
+      expect(await rowsOf({ statement: page({ inElection: true }) })).toEqual(["s2"]);
     });
   });
 

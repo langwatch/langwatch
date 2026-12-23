@@ -77,7 +77,7 @@ const spans = defineClickHouseTable({
   },
 });
 
-/** A's t1 has an evaluation, t2 none; e9 evaluates a trace with no summary. B shares t0 and t1. */
+/** A's t1 has an evaluation, t2 none; e9 evaluates t9, a span with no summary. B shares t0, t1. */
 const SUMMARIES = [
   [A, "t0"],
   [A, "t1"],
@@ -108,6 +108,7 @@ const SPANS = [
   { TenantId: A, TraceId: "t0", SpanId: "a0", StartTime: at(NOW) },
   { TenantId: B, TraceId: "t0", SpanId: "b0", StartTime: at(NOW) },
   { TenantId: B, TraceId: "t1", SpanId: "b1", StartTime: at(NOW) },
+  { TenantId: A, TraceId: "t9", SpanId: "a9", StartTime: at(NOW) },
 ];
 
 let container: StartedClickHouseContainer | undefined;
@@ -254,7 +255,7 @@ describe("given built joins sent as a reader under a row policy on ClickHouse 26
   });
 
   describe("when bound trace ids are joined to two tenant tables under two tenants", () => {
-    /** @scenario "Each joined tenant table matches the tenant of the first earlier side that has one" */
+    /** @scenario "Each joined tenant table matches the tenant of an earlier side no join leaves unmatched" */
     it("never pairs one tenant's summary with the other tenant's span", async () => {
       const ids = boundRows({ name: "ids", arrays: { TraceId: param.strings(["t0", "t1"]) } });
       const wanted = clickhouseRead({ scope: both })
@@ -304,10 +305,55 @@ describe("given built joins sent as a reader under a row policy on ClickHouse 26
         })
         .build();
       // A's t1 and t2 have no span of A's: B's t1 span never stands in for one.
-      const expected = [`${A}|t0|${A}`, `${A}|t1|`, `${A}|t2|`, `${B}|t0|${B}`, `${B}|t1|${B}`];
+      const expected = [
+        `${A}|t0|${A}`,
+        `${A}|t1|`,
+        `${A}|t2|`,
+        `${B}|t0|${B}`,
+        `${B}|t1|${B}`,
+        `||${A}`,
+      ];
 
       expect(await rowsOf({ statement: built })).toEqual(expected);
       expect(await rowsOf({ statement: built, tenants: EVERY_TENANT })).toEqual(expected);
+    });
+  });
+  describe("when bound trace ids are LEFT joined to summaries and then to spans under one tenant", () => {
+    /** @scenario "Each joined tenant table matches the tenant of an earlier side no join leaves unmatched" */
+    it("keeps the span of an id with a span but no summary", async () => {
+      // A's t0 has a summary and a span, t2 a summary only, t9 a span only.
+      const ids = boundRows({
+        name: "ids",
+        arrays: { TraceId: param.strings(["t0", "t2", "t9"]) },
+      });
+      const wanted = clickhouseRead({ scope: single })
+        .from(ids)
+        .select({ TraceId: ids.TraceId })
+        .as("wanted");
+      const built = clickhouseRead({ scope: single })
+        .from(wanted)
+        .leftJoin(summaries, ({ eq }) => eq(summaries.TraceId, wanted.TraceId))
+        .leftJoin(spans, ({ eq }) => eq(spans.TraceId, wanted.TraceId))
+        .select({ TraceId: wanted.TraceId, summary: summaries.TraceId, SpanId: spans.SpanId })
+        .build();
+
+      expect(await rowsOf({ statement: built })).toEqual(["t0|t0|a0", "t2|t2|", "t9||a9"]);
+    });
+  });
+
+  describe("when a FULL join's second side alone holds a row that a later LEFT join matches", () => {
+    /** @scenario "Each joined tenant table matches the tenant of an earlier side no join leaves unmatched" */
+    it("keeps the later side on the row only the second side has", async () => {
+      const built = clickhouseRead({ scope: both })
+        .from(summaries)
+        .fullJoin(evaluations, ({ eq }) => eq(evaluations.TraceId, summaries.TraceId))
+        .leftJoin(spans, ({ eq }) => eq(spans.TraceId, evaluations.TraceId))
+        .select({ EvaluationId: evaluations.EvaluationId, SpanId: spans.SpanId })
+        .where(({ eq }) => eq(summaries.TraceId, ""))
+        .build();
+
+      expect(await rowsOf({ statement: built })).toEqual(["e9|a9"]);
+      expect(await rowsOf({ statement: built, tenants: EVERY_TENANT })).toEqual(["e9|a9"]);
     });
   });
 });

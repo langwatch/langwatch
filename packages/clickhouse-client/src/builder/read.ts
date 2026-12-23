@@ -35,6 +35,7 @@ import {
   renderContext,
   renderExpression,
   type ReturnedRow,
+  slotOf,
   type ValueNode,
   type ValueOfExpression,
   expression,
@@ -673,7 +674,7 @@ export class ClickHouseRead<
     const repeats = repeat.map(({ node }) => {
       const own =
         node.kind === "column" && node.table === table.name && node.name !== table.tenantColumn;
-      if (own && table.timeColumnMoves === true && node.name === table.timeColumn) {
+      if (own && table.timeColumnStable !== true && node.name === table.timeColumn) {
         throw new QueryBuilderError({ kind: "repeat-of-moving-time-column", table: table.name });
       }
       if (own) return node.name;
@@ -767,7 +768,10 @@ export class ClickHouseRead<
     if (!IDENTIFIER.test(alias)) throw new QueryBuilderError({ kind: "bad-alias", name: alias });
     const { select, table } = this.#state;
     if (select.length === 0) throw new QueryBuilderError({ kind: "empty-select" });
-    const keepsTenant = [this.#state, ...this.#state.arms].every(selectsOwnTenant);
+    // A FULL join inside leaves its FROM side's tenant empty on the rows only the other side has.
+    const keepsTenant = [this.#state, ...this.#state.arms].every(
+      (each) => selectsOwnTenant(each) && each.joins.every((join) => join.kind !== "FULL OUTER"),
+    );
     const facts: ClickHouseTableFacts = {
       kind: "derived",
       name: alias,
@@ -951,8 +955,8 @@ function renderSelect({ state, context, keys }: Render): string {
   }
   const selection = selectionOf({ state, tables, keys });
 
-  const list = selection.map(({ key, node }) => {
-    const rendered = render(node);
+  const list = selection.map(({ key, node, binding }) => {
+    const rendered = selectsCondition({ node, binding }) ? `toBool(${render(node)})` : render(node);
     const bare = node.kind === "column" && node.name === key && !qualify;
     return bare ? rendered : `${rendered} AS ${key}`;
   });
@@ -967,6 +971,12 @@ function renderSelect({ state, context, keys }: Render): string {
   ];
   return clauses.filter((clause) => clause !== "").join(" ");
 }
+
+const CONDITION_KINDS = new Set(["compare", "in", "logic", "not", "isNull", "braid"]);
+
+/** A condition, or a call typed Bool that is not a column: ClickHouse returns those as a UInt8. */
+const selectsCondition = ({ node, binding }: { node: ExpressionNode; binding?: Binding }) =>
+  CONDITION_KINDS.has(node.kind) || (node.kind === "call" && binding?.paramType === "Bool");
 
 /** PREWHERE and WHERE: the scope's predicate first, then the caller's, then any election. */
 function filtersOf({
@@ -1062,11 +1072,6 @@ function sourceOf({ state, context }: { state: ReadState; context: RenderContext
       latestVersion: state.latestVersion !== undefined,
     });
   const joined = state.joins.map((join, index) => {
-    // The first earlier side holding a tenant: a FROM side of bound rows holds none.
-    const anchor = [table, ...state.joins.slice(0, index).map((each) => each.table)].find(
-      (each) => each.tenantColumn !== "",
-    );
-    const right = `${join.table.name}.${join.table.tenantColumn}`;
     const side =
       derivedSide({ table: join.table, context }) ??
       joinSide({
@@ -1076,15 +1081,62 @@ function sourceOf({ state, context }: { state: ReadState; context: RenderContext
         final: false,
         latestVersion: join.latestVersion,
       });
-    const on = renderExpression({ node: join.on, context, qualify: true });
     // A side with no tenant column reads no tenant table (`#join`): there is no tenant to match.
+    const anchor =
+      join.table.tenantColumn === "" ? undefined : tenantAnchorOf({ state, index, context });
     const match =
-      anchor === undefined || join.table.tenantColumn === ""
-        ? ""
-        : `${anchor.name}.${anchor.tenantColumn} = ${right} AND `;
+      anchor === undefined ? "" : `${anchor} = ${join.table.name}.${join.table.tenantColumn} AND `;
+    const on = renderExpression({ node: join.on, context, qualify: true });
     return `${join.kind} JOIN ${side} ON ${match}${on}`;
   });
   return { from: [first, ...joined].join(" "), predicate: undefined };
+}
+
+/**
+ * The tenant a joined side matches (typed-query-builder.feature, "Each joined tenant table
+ * matches..."): an earlier side no join null-extends; else, from a tenant FROM, the first
+ * earlier tenant that is not empty; else the scope's one tenant, refused under several.
+ */
+function tenantAnchorOf({
+  state,
+  index,
+  context,
+}: {
+  state: ReadState;
+  index: number;
+  context: RenderContext;
+}): string | undefined {
+  const earlier = state.joins.slice(0, index);
+  const sides = [state.table, ...earlier.map((each) => each.table)];
+  const tenants = sides.flatMap((table, position) => {
+    if (table.tenantColumn === "") return [];
+    const own = position > 0 && earlier[position - 1]?.kind !== "INNER";
+    const extended = own || earlier.slice(position).some((each) => each.kind === "FULL OUTER");
+    return [{ column: `${table.name}.${table.tenantColumn}`, extended }];
+  });
+  if (tenants.length === 0) return undefined;
+  const stable = tenants.find((each) => !each.extended);
+  if (stable !== undefined) return stable.column;
+  // A tenant FROM leaves every row a matched tenant side: only a FULL join's own side replaces it.
+  if (state.table.tenantColumn !== "") {
+    const columns = tenants.map((each) => each.column);
+    const last = columns.pop() ?? "";
+    if (columns.length === 0) return last;
+    return `multiIf(${columns.map((each) => `${each} != '', ${each}`).join(", ")}, ${last})`;
+  }
+  const { scope } = state;
+  if (!("tenantIds" in scope) || scope.tenantIds.length !== 1) {
+    throw new QueryBuilderError({
+      kind: "unanchored-tenant-join",
+      table: state.joins[index]?.table.name ?? "",
+    });
+  }
+  const node: ValueNode = {
+    kind: "value",
+    value: scope.tenantId,
+    binding: { paramType: "String" },
+  };
+  return slotOf({ node, context });
 }
 
 function orderClauseOf({
@@ -1301,9 +1353,9 @@ function tenantPredicate({
 }
 
 /**
- * The conditions an election repeats: conjuncts on the table's keys or time column alone (the
- * window keeps partition pruning), id bounds and terms reading a declared `repeat` column. An
- * outer-only `where` never repeats.
+ * The conditions an election repeats: conjuncts on the table's keys alone, on its time column and
+ * id bounds when the descriptor declares that column stable (the window keeps partition pruning),
+ * and terms reading a declared `repeat` column. An outer-only `where` never repeats.
  */
 function repeatedConditionsOf({
   state,
@@ -1316,25 +1368,51 @@ function repeatedConditionsOf({
   // would elect none and turn a matched row into an unmatched one that passes the filter.
   if (fillsWithDefaults({ state, table })) return [];
   const repeats = table === state.table ? state.repeats : [];
-  // A time column that moves between versions would elect a stale in-window version.
-  const timeRepeats = table.timeColumnMoves !== true;
-  const onKeys = (name: string) =>
-    table.sortKey.includes(name) || (timeRepeats && name === table.timeColumn);
-  const stable = (name: string) => onKeys(name) || repeats.includes(name);
-  // An id bound on any of the table's own columns repeats too, as the raw reads repeat it.
-  const repeatsTerm = (node: ExpressionNode) =>
-    (timeRepeats && node.kind === "idBound" && readsOnly({ node, table, allowed: () => true })) ||
-    (columnsOf(node).some((each) => repeats.includes(each.name)) &&
-      readsOnly({ node, table, allowed: stable }));
-  const termsOf = (node: ExpressionNode): ExpressionNode[] => {
-    if (repeatsTerm(node)) return [node];
-    return node.kind === "logic" && node.operator === "AND" ? node.terms.flatMap(termsOf) : [];
-  };
   const outer = new Set(state.outerOnly);
   return [...state.prewhere, ...state.where.filter((_, index) => !outer.has(index))].flatMap(
-    (node) => (readsOnly({ node, table, allowed: onKeys }) ? [node] : termsOf(node)),
+    (node) => repeatedTermsOf({ node, table, repeats, whole: true }),
   );
 }
+
+/** The terms of one condition an election repeats: the whole of it, or conjuncts of an AND. */
+function repeatedTermsOf({
+  node,
+  table,
+  repeats,
+  whole,
+}: {
+  node: ExpressionNode;
+  table: ClickHouseTableFacts;
+  repeats: readonly string[];
+  whole: boolean;
+}): ExpressionNode[] {
+  // A time column not declared stable may move, and an in-window filter elect a stale version;
+  // an id bound expands to a range on the time column, so it repeats only as that column does.
+  const timeRepeats = table.timeColumnStable === true;
+  if (!timeRepeats && holdsIdBound(node)) return termsOfAnd({ node, table, repeats });
+  const onKeys = (name: string) =>
+    table.sortKey.includes(name) || (timeRepeats && name === table.timeColumn);
+  if (whole && readsOnly({ node, table, allowed: onKeys })) return [node];
+  const stable = (name: string) => onKeys(name) || repeats.includes(name);
+  const repeated =
+    (node.kind === "idBound" && readsOnly({ node, table, allowed: () => true })) ||
+    (columnsOf(node).some((each) => repeats.includes(each.name)) &&
+      readsOnly({ node, table, allowed: stable }));
+  return repeated ? [node] : termsOfAnd({ node, table, repeats });
+}
+
+const termsOfAnd = ({
+  node,
+  table,
+  repeats,
+}: {
+  node: ExpressionNode;
+  table: ClickHouseTableFacts;
+  repeats: readonly string[];
+}): ExpressionNode[] =>
+  node.kind === "logic" && node.operator === "AND"
+    ? node.terms.flatMap((term) => repeatedTermsOf({ node: term, table, repeats, whole: false }))
+    : [];
 
 /** A LEFT join's right side, or any side of a read holding a FULL join. */
 function fillsWithDefaults({

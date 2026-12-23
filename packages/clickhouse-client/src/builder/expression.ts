@@ -32,6 +32,8 @@ export type ColumnType<Value> = Binding & {
 declare const dateBrand: unique symbol;
 /** A DateTime or DateTime64 value: compared as bound epoch ms, returned in a row as its text. */
 export type EpochMs = number & { readonly [dateBrand]?: true };
+/** EpochMs where `V` is a date, else a number: an aggregate that keeps its input's type. */
+export type DateOrNumber<V> = typeof dateBrand extends keyof NonNullable<V> ? EpochMs : number;
 /** What ClickHouse returns for a value in a JSON row: a date, even inside an array, as text. */
 export type ReturnedValue<Value> = Value extends unknown
   ? typeof dateBrand extends keyof Value
@@ -366,7 +368,7 @@ export const unsupported = (node: ExpressionNode) =>
     column: node.kind === "column" ? `${node.table}.${node.name}` : node.kind,
   });
 
-/** An argument: an expression's node, or a caller value bound as `binding`. */
+/** An argument: an expression's node, or a caller value bound as `binding`, never NULL. */
 export function argumentNode({
   value,
   binding,
@@ -375,6 +377,7 @@ export function argumentNode({
   binding: Binding | undefined;
 }): ExpressionNode {
   if (isExpression(value)) return value.node;
+  refuseNull(value);
   if (binding === undefined)
     throw new QueryBuilderError({ kind: "unsupported-operand", column: "value" });
   return { kind: "value", value, binding };
@@ -1030,17 +1033,44 @@ export function columnsOf(node: ExpressionNode): { table: string; name: string }
   }
 }
 
-/** Whether an expression holds an `{{idBound}}` marker anywhere. */
-export function holdsIdBound(node: ExpressionNode): boolean {
+/** The expressions a node holds; a scalar's and a braid's own text holds no caller expression. */
+function childrenOf(node: ExpressionNode): readonly ExpressionNode[] {
   switch (node.kind) {
-    case "idBound":
-      return true;
-    case "logic":
-      return node.terms.some(holdsIdBound);
+    case "cast":
     case "not":
     case "isNull":
-      return holdsIdBound(node.term);
-    default:
-      return false;
+      return [node.term];
+    case "trim":
+      return [node.term, node.chars];
+    case "lambda":
+      return [...node.params, node.body];
+    case "call":
+      return node.args;
+    case "compare":
+      return [node.left, node.right];
+    case "in":
+      return [node.left, node.set];
+    case "logic":
+      return node.terms;
+    case "mapGet":
+      return [node.map, node.key];
+    case "over":
+      return [node.call, ...node.partitionBy, ...node.orderBy.map((each) => each.node)];
+    case "column":
+    case "value":
+    case "literal":
+    case "constant":
+    case "cte":
+    case "lambdaParam":
+    case "fragment":
+    case "idBound":
+    case "scalar":
+    case "braid":
+      return [];
   }
+}
+
+/** Whether an expression holds an `{{idBound}}` marker anywhere. */
+export function holdsIdBound(node: ExpressionNode): boolean {
+  return node.kind === "idBound" || childrenOf(node).some(holdsIdBound);
 }

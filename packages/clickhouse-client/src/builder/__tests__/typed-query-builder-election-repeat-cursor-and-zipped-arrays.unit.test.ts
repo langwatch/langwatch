@@ -16,6 +16,7 @@ const runs = defineClickHouseTable({
   name: "simulation_runs",
   tenantColumn: "TenantId",
   timeColumn: "StartedAt",
+  timeColumnStable: true,
   versionColumn: "UpdatedAt",
   sortKey: ["TenantId", "ScenarioRunId"],
   columns: {
@@ -33,6 +34,7 @@ const spans = defineClickHouseTable({
   name: "stored_spans",
   tenantColumn: "TenantId",
   timeColumn: "StartTime",
+  timeColumnStable: true,
   versionColumn: "UpdatedAt",
   sortKey: ["TenantId", "TraceId", "SpanId"],
   columns: {

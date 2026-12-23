@@ -44,6 +44,7 @@ const storedSpans = defineClickHouseTable({
   name: "stored_spans",
   tenantColumn: "TenantId",
   timeColumn: "StartTime",
+  timeColumnStable: true,
   versionColumn: "UpdatedAt",
   sortKey: ["TenantId", "TraceId", "SpanId"],
   columns: {

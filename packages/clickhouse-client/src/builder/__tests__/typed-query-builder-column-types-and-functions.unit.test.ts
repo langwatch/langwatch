@@ -27,6 +27,7 @@ const runs = defineClickHouseTable({
     ScenarioRunId: column.string(),
     TraceId: column.string(),
     UpdatedAt: column.dateTime64({ precision: 3 }),
+    ArchivedAt: column.nullable(column.dateTime64({ precision: 3 })),
     Metadata: column.nullable(column.string()),
     "Messages.Id": column.array(column.string()),
     "Messages.Role": column.array(column.string()),
@@ -226,7 +227,7 @@ describe("the typed read builder, for column types, aggregate states, lambdas an
         .build();
 
       expect(built.sql).toMatchInlineSnapshot(
-        `"SELECT arraySlice(simulation_runs.\`Messages.Id\`, {v0:Int64}, {v1:Int64}) AS ids, arrayElement(simulation_runs.\`Evaluations.Score\`, {v2:Int64}) AS firstScore, simulation_runs.RoleCosts[{v3:String}] AS agentCosts, has(stored_spans.\`Events.Name\`, {v4:String}) AS named, has(stored_spans.\`Events.Timestamp\`, fromUnixTimestamp64Milli({v5:Int64})) AS early, countIf(arrayElement(simulation_runs.\`Evaluations.Passed\`, {v6:Int64}) = {v7:UInt8}) AS passed FROM (SELECT TenantId, TraceId, Messages.Id, Evaluations.Score, Evaluations.Passed, RoleCosts FROM simulation_runs WHERE TenantId = {tenantId:String}) AS simulation_runs INNER JOIN (SELECT TenantId, TraceId, SpanAttributes, Events.Timestamp, Events.Name FROM stored_spans WHERE TenantId = {tenantId:String}) AS stored_spans ON simulation_runs.TenantId = stored_spans.TenantId AND stored_spans.TraceId = simulation_runs.TraceId WHERE stored_spans.SpanAttributes[{v8:String}] = {v9:String} GROUP BY simulation_runs.\`Messages.Id\`, simulation_runs.\`Evaluations.Score\`, simulation_runs.RoleCosts, stored_spans.\`Events.Name\`, stored_spans.\`Events.Timestamp\`"`,
+        `"SELECT arraySlice(simulation_runs.\`Messages.Id\`, {v0:Int64}, {v1:Int64}) AS ids, arrayElement(simulation_runs.\`Evaluations.Score\`, {v2:Int64}) AS firstScore, simulation_runs.RoleCosts[{v3:String}] AS agentCosts, toBool(has(stored_spans.\`Events.Name\`, {v4:String})) AS named, toBool(has(stored_spans.\`Events.Timestamp\`, fromUnixTimestamp64Milli({v5:Int64}))) AS early, countIf(arrayElement(simulation_runs.\`Evaluations.Passed\`, {v6:Int64}) = {v7:UInt8}) AS passed FROM (SELECT TenantId, TraceId, Messages.Id, Evaluations.Score, Evaluations.Passed, RoleCosts FROM simulation_runs WHERE TenantId = {tenantId:String}) AS simulation_runs INNER JOIN (SELECT TenantId, TraceId, SpanAttributes, Events.Timestamp, Events.Name FROM stored_spans WHERE TenantId = {tenantId:String}) AS stored_spans ON simulation_runs.TenantId = stored_spans.TenantId AND stored_spans.TraceId = simulation_runs.TraceId WHERE stored_spans.SpanAttributes[{v8:String}] = {v9:String} GROUP BY simulation_runs.\`Messages.Id\`, simulation_runs.\`Evaluations.Score\`, simulation_runs.RoleCosts, stored_spans.\`Events.Name\`, stored_spans.\`Events.Timestamp\`"`,
       );
       expect(built.params).toMatchInlineSnapshot(`
         {
@@ -383,7 +384,7 @@ describe("the typed read builder, for column types, aggregate states, lambdas an
         .build();
 
       expect(built.sql).toMatchInlineSnapshot(
-        `"SELECT arrayStringConcat(arrayMap(__x0 -> JSONExtractString(__x0, {v0:String}), arrayFilter(__x1 -> (JSONExtractString(__x1, {v1:String}) = {v2:String} AND JSONExtractString(__x1, {v3:String}) != {v4:String}), JSONExtractArrayRaw(ifNull(Metadata, {v5:String}), {v6:String}))), {v7:String}) AS agents, arrayMap(__x2 -> arraySum(arrayMap(__x3 -> multiply(__x3, {v8:Float64}), __x2)), mapValues(RoleCosts)) AS doubled, arrayExists((__x4, __x5) -> (__x5 = {v9:String} AND startsWith(__x4, {v10:String})), \`Messages.Id\`, \`Messages.Role\`) AS paired, arrayReverseSort(__x6 -> ifNull(__x6, {v11:Float64}), \`Evaluations.Score\`) AS ranked FROM simulation_runs WHERE TenantId = {tenantId:String}"`,
+        `"SELECT arrayStringConcat(arrayMap(__x0 -> JSONExtractString(__x0, {v0:String}), arrayFilter(__x1 -> (JSONExtractString(__x1, {v1:String}) = {v2:String} AND JSONExtractString(__x1, {v3:String}) != {v4:String}), JSONExtractArrayRaw(ifNull(Metadata, {v5:String}), {v6:String}))), {v7:String}) AS agents, arrayMap(__x2 -> arraySum(arrayMap(__x3 -> multiply(__x3, {v8:Float64}), __x2)), mapValues(RoleCosts)) AS doubled, toBool(arrayExists((__x4, __x5) -> (__x5 = {v9:String} AND startsWith(__x4, {v10:String})), \`Messages.Id\`, \`Messages.Role\`)) AS paired, arrayReverseSort(__x6 -> ifNull(__x6, {v11:Float64}), \`Evaluations.Score\`) AS ranked FROM simulation_runs WHERE TenantId = {tenantId:String}"`,
       );
       expect(built.params).toMatchInlineSnapshot(`
         {
@@ -513,7 +514,7 @@ describe("the typed read builder, for column types, aggregate states, lambdas an
         .build();
 
       expect(built.sql).toMatchInlineSnapshot(
-        `"SELECT JSONExtractString(ifNull(Metadata, {v0:String}), {v1:String}, {v2:String}, {v3:String}, {v4:String}) AS status, JSONExtractRaw(ifNull(Metadata, {v5:String}), {v6:String}) AS raw, JSONExtractKeys(ifNull(Metadata, {v7:String})) AS keys, JSONExtractFloat(ifNull(Metadata, {v8:String}), {v9:String}, {v10:Int64}) AS cost, JSONExtract(ifNull(Metadata, {v11:String}), {v12:String}, {v13:String}) AS labels, trim(BOTH {v14:String} FROM replaceRegexpAll(lowerUTF8(ScenarioRunId), {v15:String}, {v16:String})) AS slug, replaceOne(ScenarioRunId, {v17:String}, {v18:String}) AS key, concat({v19:String}, ScenarioRunId, char({v20:UInt8})) AS label, formatDateTime(UpdatedAt, {v21:String}, {v22:String}) AS day, toStartOfWeek(UpdatedAt, 1, {v23:String}) AS week, toStartOfMonth(UpdatedAt) AS month, toStartOfMinute(UpdatedAt) AS minute, dateDiff({v24:String}, UpdatedAt, now64(3)) AS lagMs, toDateTime64({v25:Int64}, 3) AS at, positionCaseInsensitive(ScenarioRunId, {v26:String}) AS found, extractAll(ScenarioRunId, {v27:String}) AS parts, hasAll(\`Messages.Id\`, {v28:Array(String)}) AS all, arrayZip(\`Messages.Id\`, \`Messages.Role\`) AS zipped, arrayEnumerate(\`Messages.Id\`) AS positions, cityHash64(TraceId, {v29:UInt64}) AS hashed, toInt32OrNull(ScenarioRunId) AS vote, toFloat64OrZero(ScenarioRunId) AS number, toUInt16({v30:UInt32}) AS attempts, map({v31:String}, ScenarioRunId, {v32:String}, TraceId) AS pairs FROM simulation_runs WHERE TenantId = {tenantId:String}"`,
+        `"SELECT JSONExtractString(ifNull(Metadata, {v0:String}), {v1:String}, {v2:String}, {v3:String}, {v4:String}) AS status, JSONExtractRaw(ifNull(Metadata, {v5:String}), {v6:String}) AS raw, JSONExtractKeys(ifNull(Metadata, {v7:String})) AS keys, JSONExtractFloat(ifNull(Metadata, {v8:String}), {v9:String}, {v10:Int64}) AS cost, JSONExtract(ifNull(Metadata, {v11:String}), {v12:String}, {v13:String}) AS labels, trim(BOTH {v14:String} FROM replaceRegexpAll(lowerUTF8(ScenarioRunId), {v15:String}, {v16:String})) AS slug, replaceOne(ScenarioRunId, {v17:String}, {v18:String}) AS key, concat({v19:String}, ScenarioRunId, char({v20:UInt8})) AS label, formatDateTime(UpdatedAt, {v21:String}, {v22:String}) AS day, toStartOfWeek(UpdatedAt, 1, {v23:String}) AS week, toStartOfMonth(UpdatedAt) AS month, toStartOfMinute(UpdatedAt) AS minute, dateDiff({v24:String}, UpdatedAt, now64(3)) AS lagMs, toDateTime64({v25:Int64}, 3) AS at, positionCaseInsensitive(ScenarioRunId, {v26:String}) AS found, extractAll(ScenarioRunId, {v27:String}) AS parts, toBool(hasAll(\`Messages.Id\`, {v28:Array(String)})) AS all, arrayZip(\`Messages.Id\`, \`Messages.Role\`) AS zipped, arrayEnumerate(\`Messages.Id\`) AS positions, cityHash64(TraceId, {v29:UInt64}) AS hashed, toInt32OrNull(ScenarioRunId) AS vote, toFloat64OrZero(ScenarioRunId) AS number, toUInt16({v30:UInt32}) AS attempts, map({v31:String}, ScenarioRunId, {v32:String}, TraceId) AS pairs FROM simulation_runs WHERE TenantId = {tenantId:String}"`,
       );
       expect(built.params).toMatchInlineSnapshot(`
         {
@@ -747,6 +748,62 @@ describe("the typed read builder, for column types, aggregate states, lambdas an
       expectTypeOf<RowOf<typeof hours>>().toEqualTypeOf<{ HourBucket: string; LastSeen: string }>();
       expect(built.sql).toContain("StartTime >= fromUnixTimestamp64Milli({v1:Int64})");
       expect(built.params.v1).toBe(1_766_000_000_000);
+    });
+
+    /** @scenario "A selected date is typed as the text ClickHouse returns" */
+    it("keeps a date through the array min and max and the quantiles, a sum a number", () => {
+      const built = clickhouseRead({ scope: single })
+        .from(spans)
+        .select(({ eq }) => ({
+          Latest: fn.maxArray(spans["Events.Timestamp"]),
+          Earliest: fn.minArray(spans["Events.Timestamp"]),
+          LatestOk: fn.maxArrayIf(spans["Events.Timestamp"], eq(spans.SpanId, "s1")),
+          EarliestOk: fn.minArrayIf(spans["Events.Timestamp"], eq(spans.SpanId, "s1")),
+          Median: fn.quantile(0.5, spans.StartTime),
+          EventMedian: fn.quantileExactArray(0.5, spans["Events.Timestamp"]),
+          Total: fn.sumArray(spans["Events.Timestamp"]),
+        }))
+        .build();
+
+      expectTypeOf<RowOf<typeof built>>().toEqualTypeOf<{
+        Latest: string;
+        Earliest: string;
+        LatestOk: string;
+        EarliestOk: string;
+        Median: string;
+        EventMedian: string;
+        Total: number;
+      }>();
+      expect(built.sql).toContain("maxArray(`Events.Timestamp`) AS Latest");
+    });
+
+    /** @scenario "A selected date is typed as the text ClickHouse returns" */
+    it("keeps the NULL of a Nullable date through the date functions", () => {
+      const built = clickhouseRead({ scope: single })
+        .from(runs)
+        .select({
+          Month: fn.toStartOfMonth(runs.ArchivedAt),
+          Week: fn.toStartOfWeek(runs.ArchivedAt),
+          Bucket: fn.toStartOfInterval(runs.ArchivedAt, { hours: 1 }),
+          Later: fn.addDays(runs.ArchivedAt, 1),
+          Earlier: fn.subtractDays(runs.ArchivedAt, 1),
+          Day: fn.toDate(runs.ArchivedAt),
+          Wide: fn.toDateTime64(runs.ArchivedAt, 3),
+          Month2: fn.toStartOfMonth(runs.UpdatedAt),
+        })
+        .build();
+
+      expectTypeOf<RowOf<typeof built>>().toEqualTypeOf<{
+        Month: string | null;
+        Week: string | null;
+        Bucket: string | null;
+        Later: string | null;
+        Earlier: string | null;
+        Day: string | null;
+        Wide: string | null;
+        Month2: string;
+      }>();
+      expect(built.sql).toContain("toStartOfMonth(ArchivedAt) AS Month");
     });
 
     /** @scenario "A selected date is typed as the text ClickHouse returns" */

@@ -17,6 +17,7 @@ const spans = defineClickHouseTable({
   name: "stored_spans",
   tenantColumn: "TenantId",
   timeColumn: "StartTime",
+  timeColumnStable: true,
   versionColumn: "UpdatedAt",
   sortKey: ["TenantId", "TraceId", "SpanId"],
   columns: {
@@ -91,7 +92,7 @@ describe("the typed read builder, for the shapes the repositories issue", () => 
 
       expectTypeOf(built).toHaveProperty("sql");
       expect(built.sql).toMatchInlineSnapshot(
-        `"SELECT countIf(SpanName = {v0:String}) AS errors, sumIf(toFloat64(SpanAttributes[{v1:String}]), SpanAttributes[{v2:String}] = {v3:String}) AS webCost, toStartOfInterval(StartTime, toIntervalSecond({v4:UInt32})) AS bucket, quantileTDigest(0.95)(toUnixTimestamp64Milli(StartTime)) AS p95, if(startsWith(SpanName, {v5:String}), SpanName, {v6:String}) AS named, has(Tags, {v7:String}) AS tagged, ifNull(ParentSpanId, {v8:String}) AS parent FROM stored_spans WHERE TenantId = {tenantId:String} GROUP BY toStartOfInterval(StartTime, toIntervalSecond({v9:UInt32}))"`,
+        `"SELECT countIf(SpanName = {v0:String}) AS errors, sumIf(toFloat64(SpanAttributes[{v1:String}]), SpanAttributes[{v2:String}] = {v3:String}) AS webCost, toStartOfInterval(StartTime, toIntervalSecond({v4:UInt32})) AS bucket, quantileTDigest(0.95)(toUnixTimestamp64Milli(StartTime)) AS p95, if(startsWith(SpanName, {v5:String}), SpanName, {v6:String}) AS named, toBool(has(Tags, {v7:String})) AS tagged, ifNull(ParentSpanId, {v8:String}) AS parent FROM stored_spans WHERE TenantId = {tenantId:String} GROUP BY toStartOfInterval(StartTime, toIntervalSecond({v9:UInt32}))"`,
       );
       expect(built.params).toMatchInlineSnapshot(`
         {

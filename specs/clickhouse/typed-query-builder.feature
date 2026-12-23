@@ -131,9 +131,10 @@ Feature: A typed ClickHouse read builder renders the tenant predicate and the te
 
   @unit
   Scenario: The latest-version election keeps the read's time window
-    Given a read over a table declaring a version column and a time column
-    When it filters on the time column and asks for the latest version
-    Then the election repeats the time filter, so it prunes the same partitions
+    Given a read over a table declaring a version column and a time column stable per key
+    When it filters on the time column, or bounds an id, and asks for the latest version
+    Then the election repeats the time filter and the id bound, so it prunes the same partitions
+    And a table not declaring its time column stable repeats neither
 
   @unit
   Scenario: FINAL is refused on a table whose sort key does not hold its tenant column
@@ -150,11 +151,28 @@ Feature: A typed ClickHouse read builder renders the tenant predicate and the te
     And the join condition equates the two sides' tenant columns
 
   @integration
-  Scenario: Each joined tenant table matches the tenant of the first earlier side that has one
-    Given a derived read of bound trace ids joined to two tenant tables under a scope of two tenants sharing trace ids
+  Scenario: Each joined tenant table matches the tenant of an earlier side no join leaves unmatched
+    Given a read joining tenant tables, where a LEFT join's right side and every side of a FULL join may be unmatched and hold an empty tenant
     When it is built and sent
-    Then the second tenant table's tenant column is equated with the first's
+    Then each joined tenant table's tenant is equated with the first earlier tenant side no join leaves unmatched
+    And with none, from a tenant table, with the first earlier tenant that is not empty
+    And with none, from bound rows, with the scope's one tenant
+    And an id with a span but no summary keeps its span, and a row only the second side of a FULL join has keeps its later sides
     And no row pairs one tenant's summary with the other tenant's span
+
+  @unit
+  Scenario: A join whose only earlier tenant sides may be unmatched is refused under several tenants
+    Given bound trace ids LEFT joined to one tenant table and then joined to another, under a scope of two tenants
+    When it is built
+    Then the build is refused with unanchored-tenant-join
+    And the same read under one tenant matches the second table with the scope's tenant
+
+  @integration
+  Scenario: Every chain of three joins returns the rows of a reference joined one tenant at a time
+    Given four tenant tables whose rows leave unmatched rows on every side, two tenants sharing trace ids
+    When every chain of three inner, left and full joins, from a tenant table or from bound rows, on every earlier side's trace id, is built under one tenant and under both
+    Then each read returns the rows of the same join written by hand with every side filtered to one tenant, once per tenant
+    And the chains the builder refuses are refused with their own refusal
 
   @integration
   Scenario: Built joins keep tenants apart under a scope of two tenants on 26.8
@@ -184,11 +202,12 @@ Feature: A typed ClickHouse read builder renders the tenant predicate and the te
     Then the build is refused with id-bound-in-join
 
   @unit
-  Scenario: A time column declared to move stays out of the election
-    Given a descriptor declaring that its time column moves between a key's versions, as a fold's min over business time does
-    When a latest-version read filters on that time column
-    Then the outer WHERE carries the filter and the election repeats the key filters only
-    And a descriptor not declaring it repeats the time filter as before
+  Scenario: A time column not declared stable stays out of the election
+    Given a descriptor that does not declare its time column stable per key, as a fold's min over business time is not
+    When a latest-version read filters on that time column, or bounds an id on a sort-key column
+    Then the outer WHERE carries the filter and the id bound, and the election repeats the key filters only
+    And asking the election to repeat that time column is refused with repeat-of-moving-time-column
+    And a descriptor declaring it stable repeats both
 
   @unit
   Scenario: A common table expression and a UNION ALL arm inherit the read's scope
@@ -509,7 +528,7 @@ Feature: A typed ClickHouse read builder renders the tenant predicate and the te
   Scenario: An outer-only cursor and zipped tuple membership run on 26.8 as main's reads do
     Given ClickHouse 26.8, the reader identity and a span whose latest version moved before the page cursor
     When the page is built with its cursor outside the election and sent
-    Then the span is not on the page, as main pages it, while a repeated cursor returns its stale version
+    Then the span is not on the page, as main pages it, and a cursor not marked outer-only stays out too, the time column not being declared stable
     And a zipped tuple membership returns exactly its tenant's keys and prunes the primary key as the raw form does
 
   @unit

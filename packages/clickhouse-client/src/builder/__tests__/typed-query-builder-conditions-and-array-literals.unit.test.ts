@@ -180,7 +180,7 @@ describe("typed query builder conditions and array literals", () => {
 
       expect(statement.sql).toMatch(
         pattern(
-          String.raw`^SELECT arrayExists\(__x0 -> \(startsWith\(__x0, {s}\) OR __x0 = {s}\), mapKeys\(SpanAttributes\)\) AS Scenario FROM`,
+          String.raw`^SELECT toBool\(arrayExists\(__x0 -> \(startsWith\(__x0, {s}\) OR __x0 = {s}\), mapKeys\(SpanAttributes\)\)\) AS Scenario FROM`,
         ),
       );
       expect(Object.values(statement.params)).toEqual(
@@ -202,7 +202,7 @@ describe("typed query builder conditions and array literals", () => {
 
       expect(statement.sql).toMatch(
         pattern(
-          String.raw`^SELECT \(DurationMs > \{v\d+:Float64\} AND NOT \(SpanName IS NULL\)\) AS Slow, if\(SpanName IN \(\{v\d+:Array\(String\)\}\), SpanName, {s}\) AS Label FROM stored_spans WHERE .*\(TraceId = {s} AND SpanName != {s}\)`,
+          String.raw`^SELECT toBool\(\(DurationMs > \{v\d+:Float64\} AND NOT \(SpanName IS NULL\)\)\) AS Slow, if\(SpanName IN \(\{v\d+:Array\(String\)\}\), SpanName, {s}\) AS Label FROM stored_spans WHERE .*\(TraceId = {s} AND SpanName != {s}\)`,
         ),
       );
       expect(statement.sql).not.toContain("'");

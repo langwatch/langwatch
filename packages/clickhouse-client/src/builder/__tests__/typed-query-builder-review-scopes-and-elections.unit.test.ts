@@ -1,7 +1,7 @@
 /**
  * ADR-272, "The typed builder": a CTE or union arm built under another scope, a SETTINGS clause
  * under braids, an id bound outside a joined read's WHERE, the elections of sides a join fills
- * with defaults, and a descriptor whose time column moves between versions.
+ * with defaults, and a descriptor not declaring its time column stable per key.
  * @see specs/clickhouse/typed-query-builder.feature
  */
 import {
@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import { boundRows } from "../bound-rows.ts";
 import { column, param } from "../expression.ts";
+import { fn } from "../functions.ts";
 import { clickhouseRead } from "../read.ts";
 import { tenantScope } from "../scope.ts";
 import { defineClickHouseTable } from "../table.ts";
@@ -24,6 +25,7 @@ const summaries = defineClickHouseTable({
   name: "trace_summaries",
   tenantColumn: "TenantId",
   timeColumn: "OccurredAt",
+  timeColumnStable: true,
   versionColumn: "UpdatedAt",
   sortKey: ["TenantId", "TraceId"],
   columns: {
@@ -49,12 +51,11 @@ const spans = defineClickHouseTable({
   },
 });
 
-/** trace_analytics' OccurredAt is a fold's min over business time: it moves between versions. */
+/** trace_analytics' OccurredAt is a fold's min over business time: it is not declared stable. */
 const analytics = defineClickHouseTable({
   name: "trace_analytics",
   tenantColumn: "TenantId",
   timeColumn: "OccurredAt",
-  timeColumnMoves: true,
   versionColumn: "UpdatedAt",
   sortKey: ["TenantId", "TraceId"],
   columns: {
@@ -247,6 +248,38 @@ describe("given a joined read", () => {
       ).toEqual(ID_BOUND_IN_JOIN);
     });
   });
+
+  describe("when an id bound is written inside a function call in the selection", () => {
+    /** @scenario "An id bound anywhere in a joined read is refused" */
+    it("refuses it", () => {
+      expect(
+        refusalOf(() =>
+          clickhouseRead({ scope: single })
+            .from(summaries)
+            .innerJoin(spans, ({ eq }) => eq(spans.TraceId, summaries.TraceId))
+            .select(({ idBound }) => ({ held: fn.countIf(idBound(spans.TraceId, "t1")) }))
+            .build(),
+        ),
+      ).toEqual(ID_BOUND_IN_JOIN);
+    });
+  });
+
+  describe("when an id bound is written in HAVING", () => {
+    /** @scenario "An id bound anywhere in a joined read is refused" */
+    it("refuses it", () => {
+      expect(
+        refusalOf(() =>
+          clickhouseRead({ scope: single })
+            .from(summaries)
+            .innerJoin(spans, ({ eq }) => eq(spans.TraceId, summaries.TraceId))
+            .select({ TraceId: summaries.TraceId })
+            .groupBy(summaries.TraceId)
+            .having(({ idBound }) => idBound(spans.TraceId, "t1"))
+            .build(),
+        ),
+      ).toEqual(ID_BOUND_IN_JOIN);
+    });
+  });
 });
 
 describe("given a latest-version side a join may fill with defaults", () => {
@@ -309,7 +342,7 @@ describe("given a latest-version side a join may fill with defaults", () => {
 
 describe("given bound rows joined to two tenant tables", () => {
   describe("when the read is built", () => {
-    /** @scenario "Each joined tenant table matches the tenant of the first earlier side that has one" */
+    /** @scenario "Each joined tenant table matches the tenant of an earlier side no join leaves unmatched" */
     it("matches the second tenant table's tenant to the first's", () => {
       const scope = tenantScope.set({ tenantIds: ["proj_a", "proj_b"] });
       const ids = boundRows({ name: "ids", arrays: { TraceId: param.strings(["t0"]) } });
@@ -332,9 +365,87 @@ describe("given bound rows joined to two tenant tables", () => {
   });
 });
 
-describe("given a descriptor whose time column moves between versions", () => {
+describe("given bound rows LEFT joined to summaries and then joined to spans", () => {
+  const chained = (scope: ReturnType<typeof tenantScope.set> | typeof single) => {
+    const ids = boundRows({ name: "ids", arrays: { TraceId: param.strings(["t0"]) } });
+    const wanted = clickhouseRead({ scope })
+      .from(ids)
+      .select({ TraceId: ids.TraceId })
+      .as("wanted");
+    return () =>
+      clickhouseRead({ scope })
+        .from(wanted)
+        .leftJoin(summaries, ({ eq }) => eq(summaries.TraceId, wanted.TraceId))
+        .innerJoin(spans, ({ eq }) => eq(spans.TraceId, wanted.TraceId))
+        .select({ SpanId: spans.SpanId })
+        .build();
+  };
+
+  describe("when built under two tenants", () => {
+    /** @scenario "A join whose only earlier tenant sides may be unmatched is refused under several tenants" */
+    it("refuses it, the summary's tenant being empty where no summary matched", () => {
+      const scope = tenantScope.set({ tenantIds: ["proj_a", "proj_b"] });
+
+      expect(refusalOf(chained(scope))).toEqual({
+        code: "store_query_builder",
+        kind: "unanchored-tenant-join",
+      });
+    });
+  });
+
+  describe("when built under one tenant", () => {
+    /** @scenario "A join whose only earlier tenant sides may be unmatched is refused under several tenants" */
+    it("matches the spans with the scope's tenant, never with the summary's", () => {
+      const { sql, params } = chained(single)();
+
+      expect(sql).toMatch(/AS stored_spans ON \{(v\d+):String\} = stored_spans\.TenantId AND /);
+      const slot = /AS stored_spans ON \{(v\d+):String\}/.exec(sql)?.[1] ?? "";
+      expect(params[slot]).toBe("proj_a");
+    });
+  });
+});
+
+describe("given a FULL join followed by a join on its second side", () => {
+  describe("when the read is built", () => {
+    /** @scenario "Each joined tenant table matches the tenant of an earlier side no join leaves unmatched" */
+    it("matches the first earlier tenant that is not empty", () => {
+      const { sql } = clickhouseRead({ scope: single })
+        .from(summaries)
+        .fullJoin(analytics, ({ eq }) => eq(analytics.TraceId, summaries.TraceId))
+        .leftJoin(spans, ({ eq }) => eq(spans.TraceId, analytics.TraceId))
+        .select({ SpanId: spans.SpanId })
+        .build();
+
+      expect(sql).toContain(
+        "AS stored_spans ON multiIf(trace_summaries.TenantId != '', trace_summaries.TenantId, " +
+          "trace_analytics.TenantId) = stored_spans.TenantId AND ",
+      );
+    });
+  });
+
+  describe("when a derived read holding it selects its FROM side's tenant", () => {
+    /** @scenario "Each joined tenant table matches the tenant of an earlier side no join leaves unmatched" */
+    it("does not join it, its tenant being empty on the rows only the second side has", () => {
+      const derived = clickhouseRead({ scope: single })
+        .from(summaries)
+        .fullJoin(analytics, ({ eq }) => eq(analytics.TraceId, summaries.TraceId))
+        .select({ TenantId: summaries.TenantId, TraceId: analytics.TraceId })
+        .as("pairs");
+
+      expect(
+        refusalOf(() =>
+          clickhouseRead({ scope: single })
+            .from(spans)
+            .innerJoin(derived, ({ eq }) => eq(derived.TraceId, spans.TraceId)),
+        ).kind,
+      ).toBe("unjoinable");
+    });
+  });
+});
+
+describe("given a descriptor that does not declare its time column stable per key", () => {
   describe("when a latest-version read filters on that time column", () => {
-    /** @scenario "A time column declared to move stays out of the election" */
+    /** @scenario "A time column not declared stable stays out of the election" */
     it("bounds the outer read only, the election over every version of the key", () => {
       const { sql } = clickhouseRead({ scope: single })
         .from(analytics)
@@ -351,8 +462,25 @@ describe("given a descriptor whose time column moves between versions", () => {
     });
   });
 
+  describe("when a latest-version read holds an id bound on a sort-key column", () => {
+    /** @scenario "A time column not declared stable stays out of the election" */
+    it("leaves the id bound, a range on the time column, out of the election", () => {
+      const { sql } = clickhouseRead({ scope: single })
+        .from(analytics)
+        .latestVersion()
+        .select({ TraceId: analytics.TraceId })
+        .where(({ idBound }) => idBound(analytics.TraceId, "t1"))
+        .build();
+
+      expect(sql.split("{{idBound:trace_analytics.TraceId:").length - 1).toBe(1);
+      expect(sql).toContain(
+        "FROM trace_analytics WHERE TenantId = {tenantId:String} GROUP BY TenantId, TraceId)",
+      );
+    });
+  });
+
   describe("when the election is asked to repeat that time column", () => {
-    /** @scenario "A time column declared to move stays out of the election" */
+    /** @scenario "A time column not declared stable stays out of the election" */
     it("refuses the repeat, which would bring the time filter back into the election", () => {
       expect(
         refusalOf(() =>
@@ -363,18 +491,22 @@ describe("given a descriptor whose time column moves between versions", () => {
       ).toBe("repeat-of-moving-time-column");
     });
   });
+});
 
-  describe("when the descriptor does not declare it moves", () => {
-    /** @scenario "A time column declared to move stays out of the election" */
-    it("repeats the time filter in the election, as before", () => {
+describe("given a descriptor declaring its time column stable per key", () => {
+  describe("when a latest-version read filters on the time column and holds an id bound", () => {
+    /** @scenario "A time column not declared stable stays out of the election" */
+    it("repeats both in the election", () => {
       const { sql } = clickhouseRead({ scope: single })
         .from(summaries)
         .latestVersion()
         .select({ TraceId: summaries.TraceId })
         .where(({ gte }) => gte(summaries.OccurredAt, param.epochMs(NOW)))
+        .where(({ idBound }) => idBound(summaries.TraceId, "t1"))
         .build();
 
       expect(sql.match(/OccurredAt >= /g)).toHaveLength(2);
+      expect(sql.split("{{idBound:trace_summaries.TraceId:").length - 1).toBe(2);
     });
   });
 });

@@ -17,6 +17,7 @@ const evaluations = defineClickHouseTable({
   name: "evaluation_runs",
   tenantColumn: "TenantId",
   timeColumn: "ScheduledAt",
+  timeColumnStable: true,
   versionColumn: "UpdatedAt",
   sortKey: ["TenantId", "EvaluationId"],
   columns: {

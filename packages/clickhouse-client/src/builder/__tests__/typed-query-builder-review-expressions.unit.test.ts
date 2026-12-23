@@ -122,6 +122,52 @@ describe("given the expression layer of the typed builder", () => {
     });
   });
 
+  describe("when a function argument is null", () => {
+    it("refuses it as fn.if's otherwise, which would bind as the non-null type", () => {
+      expect(
+        violationOf(() =>
+          // @ts-expect-error null is not a value an argument binds: fn.nullAs types a NULL
+          fn.if(cond.always(), probes.Parent, null),
+        )?.kind,
+      ).toBe("null-value");
+    });
+
+    it("refuses it in nullIf and concat, which bind their arguments the same way", () => {
+      // @ts-expect-error null is not a value an argument binds
+      expect(violationOf(() => fn.nullIf(probes.Parent, null))?.kind).toBe("null-value");
+      // @ts-expect-error null is not a value an argument binds
+      expect(violationOf(() => fn.concat(probes.Id, null))?.kind).toBe("null-value");
+    });
+
+    it("keeps fn.nullAs as the typed NULL an otherwise takes", () => {
+      const built = read()
+        .select({
+          Id: probes.Id,
+          held: fn.if(cond.always(), probes.Parent, fn.nullAs(column.nullable(column.string()))),
+        })
+        .build();
+      expect(built.sql).toContain("if(1 = 1, Parent, CAST(NULL AS Nullable(String))) AS held");
+    });
+  });
+
+  describe("when a read selects a condition", () => {
+    it("casts it to Bool, so the row holds the boolean its type promises, not a UInt8", () => {
+      const built = clickhouseRead({ scope: single })
+        .from(probes)
+        .select(({ eq }) => ({
+          Id: probes.Id,
+          Same: eq(probes.A, 1),
+          Starts: fn.startsWith(probes.Id, "a"),
+          Flag: probes.Flag,
+        }))
+        .build();
+      expect(built.sql).toBe(
+        "SELECT Id, toBool(A = {v0:UInt8}) AS Same, toBool(startsWith(Id, {v1:String})) AS Starts, Flag" +
+          " FROM probe_rows WHERE TenantId = {tenantId:String}",
+      );
+    });
+  });
+
   describe("when a date tests membership in epoch milliseconds", () => {
     it("widens a DateTime to DateTime64(3) before reading its milliseconds", () => {
       const built = read()

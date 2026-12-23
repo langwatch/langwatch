@@ -39,6 +39,7 @@ export type QueryBuilderViolation =
   | { kind: "unjoinable"; table: string }
   | { kind: "prewhere-in-join" }
   | { kind: "id-bound-in-join" }
+  | { kind: "unanchored-tenant-join"; table: string }
   | { kind: "empty-id-list" }
   | { kind: "set-reads-a-column"; column: string }
   | { kind: "scalar-not-one-value"; selected: number }
@@ -133,6 +134,8 @@ function describe(violation: QueryBuilderViolation): string {
       return "PREWHERE applies to a one-table read; a join side filters in its own subquery.";
     case "id-bound-in-join":
       return "An {{idBound}} marker is written on a one-table read, a CTE or a derived table.";
+    case "unanchored-tenant-join":
+      return `"${violation.table}" can only match the tenant of sides a LEFT join may leave unmatched, and the scope holds several tenants: inner-join a tenant table first.`;
     case "bad-union-order":
       return "A UNION ALL read is ordered by the keys it selects, not by an expression.";
     case "refused-setting":
@@ -160,6 +163,6 @@ function describe(violation: QueryBuilderViolation): string {
     case "mixed-array":
       return `An array literal's elements share one type, not ${violation.types.join(", ")}.`;
     case "null-value":
-      return "NULL is never a bound value: it would bind as the column's non-null type. Test it with isNull or isNotNull.";
+      return "NULL is never a bound value: it would bind as the column's non-null type. Test it with isNull or isNotNull; pass fn.nullAs as an argument.";
   }
 }
