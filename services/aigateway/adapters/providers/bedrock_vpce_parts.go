@@ -3,13 +3,11 @@ package providers
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	brtypes "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
-
-	"github.com/langwatch/langwatch/pkg/herr"
-	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
 // conversePart is one message part as Converse takes it. Exactly one field is
@@ -44,39 +42,45 @@ func (p conversePart) toolResultBlock() brtypes.ToolResultContentBlock {
 
 // userContentBlocks maps a user message onto Converse content blocks in the
 // order its parts were sent, each marked part followed by its cache point.
-func userContentBlocks(ctx context.Context, m bfschemas.ChatMessage, policy converseCache) ([]brtypes.ContentBlock, error) {
-	var blocks []brtypes.ContentBlock
-	err := eachConversePart(ctx, m, func(part conversePart, cache *bfschemas.CacheControl) {
-		blocks = append(blocks, part.contentBlock())
-		if point := bedrockCachePoint(cache, policy); point != nil {
-			blocks = append(blocks, &brtypes.ContentBlockMemberCachePoint{Value: *point})
-		}
-	})
-	return blocks, err
-}
-
-// eachConversePart visits the parts of a message in order, skipping empty
-// texts. A part that cannot be sent is a bad request: an answer to a message
-// with a part missing reads like an answer to the whole message.
-func eachConversePart(ctx context.Context, m bfschemas.ChatMessage, visit func(conversePart, *bfschemas.CacheControl)) error {
+func userContentBlocks(m bfschemas.ChatMessage, attached *attachments, policy converseCache) ([]brtypes.ContentBlock, error) {
 	if m.Content == nil {
-		return nil
+		return nil, nil
 	}
+	var blocks []brtypes.ContentBlock
 	if text := aws.ToString(m.Content.ContentStr); text != "" {
-		visit(conversePart{text: text}, nil)
+		blocks = append(blocks, conversePart{text: text}.contentBlock())
 	}
 	for i := range m.Content.ContentBlocks {
 		block := &m.Content.ContentBlocks[i]
 		if isTextPart(block) && aws.ToString(block.Text) == "" {
 			continue
 		}
-		part, err := conversePartOf(ctx, block)
+		part, err := attached.inUserMessage(block)
 		if err != nil {
-			return herr.New(ctx, domain.ErrBadRequest, herr.M{"message": err.Error()})
+			return nil, err
 		}
-		visit(part, block.CacheControl)
+		blocks = append(blocks, part.contentBlock())
+		if point := bedrockCachePoint(block.CacheControl, policy); point != nil {
+			blocks = append(blocks, &brtypes.ContentBlockMemberCachePoint{Value: *point})
+		}
 	}
-	return nil
+	return blocks, nil
+}
+
+// textForDocuments adds a line to each user message that has a document and no
+// text of its own, which Bedrock refuses.
+func textForDocuments(messages []brtypes.Message) {
+	for i := range messages {
+		first := slices.IndexFunc(messages[i].Content, isBlock[*brtypes.ContentBlockMemberDocument])
+		if first >= 0 && !slices.ContainsFunc(messages[i].Content, isBlock[*brtypes.ContentBlockMemberText]) {
+			messages[i].Content = slices.Insert(messages[i].Content, first, conversePart{text: attachedFileLine}.contentBlock())
+		}
+	}
+}
+
+func isBlock[T brtypes.ContentBlock](block brtypes.ContentBlock) bool {
+	_, ok := block.(T)
+	return ok
 }
 
 func conversePartOf(ctx context.Context, block *bfschemas.ChatContentBlock) (conversePart, error) {
@@ -98,24 +102,6 @@ func conversePartOf(ctx context.Context, block *bfschemas.ChatContentBlock) (con
 	default:
 		return conversePart{}, fmt.Errorf("a %q message part cannot be sent to this Bedrock model, send text, images or files", block.Type)
 	}
-}
-
-// refuseAttachments rejects a system or assistant message that carries more
-// than text, which is all Converse takes there.
-func refuseAttachments(ctx context.Context, m bfschemas.ChatMessage) error {
-	if m.Content == nil {
-		return nil
-	}
-	for i := range m.Content.ContentBlocks {
-		block := &m.Content.ContentBlocks[i]
-		if isTextPart(block) || block.Type == bfschemas.ChatContentBlockTypeRefusal {
-			continue
-		}
-		return herr.New(ctx, domain.ErrBadRequest, herr.M{
-			"message": fmt.Sprintf("a %q part cannot be sent to this Bedrock model in a message with the role %q, send it in a user message", block.Type, m.Role),
-		})
-	}
-	return nil
 }
 
 // isTextPart includes the typeless block that only marks a cache point.

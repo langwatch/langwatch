@@ -293,6 +293,12 @@ func (r *BifrostRouter) validateCredentialEndpoints(ctx context.Context, cred do
 // forwarding an Anthropic body verbatim hands the provider JSON it
 // cannot parse.
 func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred domain.Credential) (*domain.Response, error) {
+	return withToolAttachments(ctx, cred, func(ctx context.Context) (*domain.Response, error) {
+		return r.dispatch(ctx, req, cred)
+	})
+}
+
+func (r *BifrostRouter) dispatch(ctx context.Context, req *domain.Request, cred domain.Credential) (*domain.Response, error) {
 	if err := r.validateCredentialEndpoints(ctx, cred); err != nil {
 		return nil, err
 	}
@@ -445,7 +451,9 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	if err != nil {
 		return nil, classifyRequestBuildError(ctx, err)
 	}
-	noteUnsentToolParts(ctx, bfReq)
+	if err := prepareBedrockChat(dispatchCtx, bfReq, cred); err != nil {
+		return nil, err
+	}
 	stampParamsDropped(ctx, paramsDroppedFrom(dispatchCtx))
 
 	bfCtx := bfschemas.NewBifrostContext(withCredential(dispatchCtx, cred), time.Time{})
@@ -741,6 +749,12 @@ func (r *BifrostRouter) dispatchVoyageDirect(
 //   - RequestTypePassthrough: dedicated dispatchPassthroughStream (Gemini
 //     /v1beta/...:streamGenerateContent).
 func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request, cred domain.Credential) (domain.StreamIterator, error) {
+	return withToolAttachments(ctx, cred, func(ctx context.Context) (domain.StreamIterator, error) {
+		return r.dispatchStream(ctx, req, cred)
+	})
+}
+
+func (r *BifrostRouter) dispatchStream(ctx context.Context, req *domain.Request, cred domain.Credential) (domain.StreamIterator, error) {
 	if err := r.validateCredentialEndpoints(ctx, cred); err != nil {
 		return nil, err
 	}
@@ -854,7 +868,9 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 	if err != nil {
 		return nil, classifyRequestBuildError(ctx, err)
 	}
-	noteUnsentToolParts(ctx, bfReq)
+	if err := prepareBedrockChat(dispatchCtx, bfReq, cred); err != nil {
+		return nil, err
+	}
 	dropped := paramsDroppedFrom(dispatchCtx)
 	stampParamsDropped(ctx, dropped)
 

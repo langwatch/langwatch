@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	bfanthropic "github.com/maximhq/bifrost/core/providers/anthropic"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 
@@ -18,52 +19,33 @@ import (
 // Anthropic body with a line that says so. The conversion to the Responses
 // shape leaves the document out.
 func noteToolResultDocuments(ctx context.Context, messages []bfanthropic.AnthropicMessage) {
+	eachToolResultDocument(messages, func(block *bfanthropic.AnthropicContentBlock) {
+		*block = anthropicText(toolLeftOut(ctx, anthropicAttachment(block), leftOutUnsupported), block.CacheControl)
+	})
+}
+
+func eachToolResultDocument(messages []bfanthropic.AnthropicMessage, visit func(*bfanthropic.AnthropicContentBlock)) {
 	for i := range messages {
 		blocks := messages[i].Content.ContentBlocks
 		for j := range blocks {
-			if blocks[j].Type == bfanthropic.AnthropicContentBlockTypeToolResult && blocks[j].Content != nil {
-				noteDocuments(ctx, blocks[j].Content.ContentBlocks)
+			if blocks[j].Type != bfanthropic.AnthropicContentBlockTypeToolResult || blocks[j].Content == nil {
+				continue
+			}
+			for k := range blocks[j].Content.ContentBlocks {
+				if block := &blocks[j].Content.ContentBlocks[k]; block.Type == bfanthropic.AnthropicContentBlockTypeDocument {
+					visit(block)
+				}
 			}
 		}
 	}
 }
 
-func noteDocuments(ctx context.Context, parts []bfanthropic.AnthropicContentBlock) {
-	for i := range parts {
-		if parts[i].Type != bfanthropic.AnthropicContentBlockTypeDocument {
-			continue
-		}
-		note := leftOutOfToolResult(ctx, string(parts[i].Type), nil)
-		parts[i] = bfanthropic.AnthropicContentBlock{
-			Type: bfanthropic.AnthropicContentBlockTypeText, Text: &note, CacheControl: parts[i].CacheControl,
-		}
-	}
+func anthropicAttachment(block *bfanthropic.AnthropicContentBlock) attachment {
+	return attachment{kind: string(block.Type), name: aws.ToString(block.Title)}
 }
 
-// noteUnsentToolParts prepares a chat request bifrost converts for Bedrock
-// itself. That conversion sends only the texts and images of a tool message, so
-// anything else is replaced with a line that says so.
-func noteUnsentToolParts(ctx context.Context, req *bfschemas.BifrostChatRequest) {
-	if req.Provider != bfschemas.Bedrock {
-		return
-	}
-	for _, m := range req.Input {
-		if m.Role == bfschemas.ChatMessageRoleTool && m.Content != nil {
-			noteUnsentParts(ctx, m.Content.ContentBlocks)
-		}
-	}
-}
-
-func noteUnsentParts(ctx context.Context, parts []bfschemas.ChatContentBlock) {
-	for i := range parts {
-		if isTextPart(&parts[i]) || parts[i].Type == bfschemas.ChatContentBlockTypeImage {
-			continue
-		}
-		note := leftOutOfToolResult(ctx, string(parts[i].Type), nil)
-		parts[i] = bfschemas.ChatContentBlock{
-			Type: bfschemas.ChatContentBlockTypeText, Text: &note, CacheControl: parts[i].CacheControl,
-		}
-	}
+func anthropicText(text string, cache *bfschemas.CacheControl) bfanthropic.AnthropicContentBlock {
+	return bfanthropic.AnthropicContentBlock{Type: bfanthropic.AnthropicContentBlockTypeText, Text: &text, CacheControl: cache}
 }
 
 // restoreResponsesFiles puts the URL and type of each file back on the chat

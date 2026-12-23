@@ -1,16 +1,11 @@
 package providers
 
 import (
-	"context"
-	"fmt"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	brtypes "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
-	"go.uber.org/zap"
-
-	"github.com/langwatch/langwatch/pkg/clog"
 )
 
 // converseModel is what a model takes on the Converse lane.
@@ -50,6 +45,8 @@ func toolMediaOf(name string) toolMedia {
 	switch {
 	case bfschemas.IsAnthropicModel(name):
 		return toolMedia{images: mediaInResult, documents: mediaInResult}
+	case isNovaMicro(name):
+		return toolMedia{}
 	case bfschemas.IsNovaModel(name):
 		return toolMedia{images: mediaInResult, documents: mediaAfterResults}
 	case bedrockMantleModel(name) && !strings.Contains(name, "gpt-oss"):
@@ -58,6 +55,23 @@ func toolMediaOf(name string) toolMedia {
 		return toolMedia{}
 	}
 }
+
+// bifrostToolMedia is the same for a call bifrost converts. That conversion
+// loses a document inside a tool result, so documents follow the results. It
+// sends images to every model, and one that refuses them is asked again without.
+func bifrostToolMedia(requested, resolved string) toolMedia {
+	media := converseModelFor(requested, resolved).toolMedia
+	if media.documents == mediaInResult {
+		media.documents = mediaAfterResults
+	}
+	if !isNovaMicro(requested) && !isNovaMicro(resolved) {
+		media.images = mediaInResult
+	}
+	return media
+}
+
+// isNovaMicro names the one Nova model that reads text only.
+func isNovaMicro(name string) bool { return strings.Contains(name, "nova-micro") }
 
 func (m toolMedia) placeOf(block *bfschemas.ChatContentBlock) mediaPlace {
 	switch block.Type {
@@ -71,104 +85,52 @@ func (m toolMedia) placeOf(block *bfschemas.ChatContentBlock) mediaPlace {
 }
 
 // toolResultBlocks maps a tool message to its Converse tool result, and to the
-// attachments lifted out of it. A part the model cannot take never fails the call:
-// the agent cannot change what its tool returned, so the result says what was
-// left out. A marked result is followed by a cache point.
-func toolResultBlocks(ctx context.Context, m bfschemas.ChatMessage, model converseModel) (result, lifted []brtypes.ContentBlock) {
-	var id string
-	if m.ChatToolMessage != nil {
-		id = aws.ToString(m.ToolCallID)
-	}
-	parts := toolResultParts{ctx: ctx, id: id, media: model.toolMedia}
-	if m.Content != nil {
-		parts.read(m.Content, model.cache)
-	}
-	if len(parts.content) == 0 && id == "" {
-		return nil, nil
-	}
-	if len(parts.content) == 0 {
-		parts.content = []brtypes.ToolResultContentBlock{&brtypes.ToolResultContentBlockMemberText{Value: ""}}
-	}
-	result = []brtypes.ContentBlock{&brtypes.ContentBlockMemberToolResult{
-		Value: brtypes.ToolResultBlock{ToolUseId: aws.String(id), Content: parts.content},
-	}}
-	if parts.point != nil {
-		result = append(result, &brtypes.ContentBlockMemberCachePoint{Value: *parts.point})
-	}
-	return result, parts.lifted
-}
-
-// toolResultParts collects one tool result as its parts are read.
-type toolResultParts struct {
-	ctx      context.Context
-	id       string
-	media    toolMedia
-	content  []brtypes.ToolResultContentBlock
-	lifted   []brtypes.ContentBlock
-	attached int
-	point    *brtypes.CachePointBlock
-}
-
-func (p *toolResultParts) read(content *bfschemas.ChatMessageContent, cache converseCache) {
-	p.addText(aws.ToString(content.ContentStr))
-	for i := range content.ContentBlocks {
-		p.add(&content.ContentBlocks[i])
-		if marked := bedrockCachePoint(content.ContentBlocks[i].CacheControl, cache); marked != nil {
-			p.point = marked
+// attachments lifted out of it. A marked result is followed by a cache point.
+func toolResultBlocks(m bfschemas.ChatMessage, attached *attachments, cache converseCache) (result, lifted []brtypes.ContentBlock) {
+	id := toolCallID(m)
+	var content []brtypes.ToolResultContentBlock
+	var point *brtypes.CachePointBlock
+	add := func(part conversePart) {
+		if part != (conversePart{}) {
+			content = append(content, part.toolResultBlock())
 		}
 	}
+	if m.Content != nil {
+		add(conversePart{text: aws.ToString(m.Content.ContentStr)})
+		call := attached.toolCall(id)
+		for i := range m.Content.ContentBlocks {
+			block := &m.Content.ContentBlocks[i]
+			if isTextPart(block) {
+				add(conversePart{text: aws.ToString(block.Text)})
+			} else {
+				add(call.read(block))
+			}
+			if marked := bedrockCachePoint(block.CacheControl, cache); marked != nil {
+				point = marked
+			}
+		}
+		for _, part := range call.lifted {
+			lifted = append(lifted, part.contentBlock())
+		}
+	}
+	if len(content) == 0 && id == "" {
+		return nil, nil
+	}
+	if len(content) == 0 {
+		content = []brtypes.ToolResultContentBlock{conversePart{}.toolResultBlock()}
+	}
+	result = []brtypes.ContentBlock{&brtypes.ContentBlockMemberToolResult{
+		Value: brtypes.ToolResultBlock{ToolUseId: aws.String(id), Content: content},
+	}}
+	if point != nil {
+		result = append(result, &brtypes.ContentBlockMemberCachePoint{Value: *point})
+	}
+	return result, lifted
 }
 
-func (p *toolResultParts) addText(text string) {
-	if text != "" {
-		p.content = append(p.content, &brtypes.ToolResultContentBlockMemberText{Value: text})
+func toolCallID(m bfschemas.ChatMessage) string {
+	if m.ChatToolMessage == nil {
+		return ""
 	}
-}
-
-func (p *toolResultParts) add(block *bfschemas.ChatContentBlock) {
-	if isTextPart(block) {
-		p.addText(aws.ToString(block.Text))
-		return
-	}
-	place := p.media.placeOf(block)
-	if place == mediaLeftOut {
-		p.addText(leftOutOfToolResult(p.ctx, string(block.Type), nil))
-		return
-	}
-	part, err := conversePartOf(p.ctx, block)
-	switch {
-	case err != nil:
-		p.addText(leftOutOfToolResult(p.ctx, string(block.Type), err))
-	case place == mediaInResult:
-		p.content = append(p.content, part.toolResultBlock())
-	default:
-		p.lift(part)
-	}
-}
-
-// lift moves an attachment after the tool results. Both places carry the same
-// name, so it stays with its call when a turn answers several.
-func (p *toolResultParts) lift(part conversePart) {
-	p.attached++
-	kind := "Image"
-	if part.document != nil {
-		kind = "File"
-	}
-	name := fmt.Sprintf("%s %d from the result of tool call %s", kind, p.attached, p.id)
-	p.addText("[" + name + " is attached after the tool results.]")
-	p.lifted = append(p.lifted, &brtypes.ContentBlockMemberText{Value: name + ":"}, part.contentBlock())
-}
-
-// leftOutOfToolResult logs an attachment that does not reach the model and
-// words it for the model, so it never answers as if nothing was returned.
-func leftOutOfToolResult(ctx context.Context, partType string, reason error) string {
-	clog.Get(ctx).Warn("tool_result_attachment_left_out", zap.String("part_type", partType), zap.Bool("unreadable", reason != nil))
-	kind := "an attachment"
-	switch partType {
-	case string(bfschemas.ChatContentBlockTypeImage):
-		kind = "an image"
-	case string(bfschemas.ChatContentBlockTypeFile), "document":
-		kind = "a file"
-	}
-	return "[The tool also returned " + kind + " that this model cannot read, so it is missing here. Calling the tool again will not help.]"
+	return aws.ToString(m.ToolCallID)
 }

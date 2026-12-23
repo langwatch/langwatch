@@ -121,13 +121,17 @@ describe("evaluatorFailureOf", () => {
   /** @scenario "A decision model's failure names its provider" */
   it.each([
     ["classifier_rate_limited. The decision model is rate limited.", "evaluator_rate_limited"],
-    ["classifier_failed. The classifier could not read this text.", "evaluator_error"],
+    [
+      "classifier_failed. The classifier refused or could not read this text. Retry; if it keeps failing, pick another decision model in Settings > Model Providers.",
+      "evaluator_error",
+    ],
   ])("keeps the provider of a decision model named before %s", (text, cause) => {
     const stored = evaluatorErrorTextOf(
       `OpenAI: Instant Evals could not judge this trace: ${text}`,
     );
 
     expect(stored).toMatch(/^OpenAI: /);
+    if (cause === "evaluator_error") expect(stored).toMatch(/in Settings > Model Providers\.$/);
     expect(evaluatorFailureOf(stored).cause).toBe(cause);
     expect(evaluatorErrorTextOf(stored)).toBe(stored);
   });

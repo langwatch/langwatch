@@ -91,6 +91,7 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
     Given an LLM judge on the project's own decision model, which has no key or is rate limited
     When the judge call fails
     Then the error starts with the provider's name, and keeps it when it is stored
+    And the name never shortens the message, which ends in what to do
     But a failure of LangWatch's own judge names no provider
 
   @unit

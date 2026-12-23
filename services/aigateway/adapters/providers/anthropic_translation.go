@@ -79,9 +79,12 @@ func buildMessagesResponsesRequest(
 	if len(anthReq.Messages) == 0 {
 		return nil, fmt.Errorf("anthropic messages body has no messages")
 	}
-	noteToolResultDocuments(bfCtx, anthReq.Messages)
+	var toolDocuments heldDocuments
 	if provider == bfschemas.Bedrock {
+		toolDocuments = prepareAnthropicAttachments(bfCtx, anthReq.Messages)
 		anthReq.Messages = inlineMidConversationSystem(anthReq.Messages)
+	} else {
+		noteToolResultDocuments(bfCtx, anthReq.Messages)
 	}
 
 	bfReq := anthReq.ToBifrostResponsesRequest(bfCtx)
@@ -89,6 +92,7 @@ func buildMessagesResponsesRequest(
 		return nil, fmt.Errorf("anthropic messages body could not be converted")
 	}
 
+	toolDocuments.restore(bfReq.Input)
 	bfReq.Provider = provider
 	bfReq.Model = model
 	bfReq.Fallbacks = nil
@@ -183,8 +187,8 @@ func (r *BifrostRouter) dispatchMessagesTranslated(
 		return r.dispatchMessagesTranslatedBedrockVPCE(ctx, bfCtx, bfReq, model, cred, endpoint)
 	}
 
-	if err := carryBedrockCacheTTL(bfCtx, bfReq, req.Body); err != nil {
-		return nil, anthropicUpstreamError(http.StatusBadRequest, err.Error())
+	if err := prepareBedrockMessages(bfCtx, bfReq, cred, req.Body); err != nil {
+		return nil, anthropicUpstreamError(http.StatusBadRequest, refusalText(err))
 	}
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
@@ -272,8 +276,8 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 		return r.dispatchMessagesTranslatedBedrockVPCEStream(ctx, bfCtx, bfReq, req, model, cred, endpoint)
 	}
 
-	if err := carryBedrockCacheTTL(bfCtx, bfReq, req.Body); err != nil {
-		return nil, anthropicUpstreamError(http.StatusBadRequest, err.Error())
+	if err := prepareBedrockMessages(bfCtx, bfReq, cred, req.Body); err != nil {
+		return nil, anthropicUpstreamError(http.StatusBadRequest, refusalText(err))
 	}
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)

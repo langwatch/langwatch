@@ -12,7 +12,10 @@ import (
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
+	"github.com/langwatch/langwatch/pkg/clog"
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
@@ -41,6 +44,12 @@ func TestMapBedrockMessagesFiles(t *testing.T) {
 			{`{"filename":"notes.md","file_data":"aGVsbG8="}`, brtypes.DocumentFormatMd, "notes"},
 			{`{"filename":"` + strings.Repeat("a", 240) + `.md","file_data":"aGVsbG8="}`, brtypes.DocumentFormatMd, strings.Repeat("a", 200)},
 			{`{"filename":"notes","file_type":"text/plain","file_data":"hello"}`, brtypes.DocumentFormatTxt, "notes"},
+			{`{"filename":"notes","file_type":"text/plain","file_data":"aGVsbG8="}`, brtypes.DocumentFormatTxt, "notes"},
+			{`{"file_data":"data:text/plain;charset=utf-8;base64,aGVsbG8="}`, brtypes.DocumentFormatTxt, "document"},
+			{`{"file_data":"data:text/csv;name=\"a.csv\";base64,aGVsbG8="}`, brtypes.DocumentFormatCsv, "document"},
+			{`{"filename":"a.csv","file_data":"data:application/octet-stream;base64,aGVsbG8="}`, brtypes.DocumentFormatCsv, "a"},
+			{`{"filename":"main.go","file_data":"data:text/x-go,hello"}`, brtypes.DocumentFormatTxt, "main go"},
+			{`{"filename":"data.json","file_data":"data:application/json;base64,aGVsbG8="}`, brtypes.DocumentFormatTxt, "data json"},
 		}
 		for _, tc := range cases {
 			messages, err := mapUserContent(t, `[{"type":"text","text":"Sum it up."},{"type":"file","file":`+tc.file+`}]`)
@@ -56,17 +65,54 @@ func TestMapBedrockMessagesFiles(t *testing.T) {
 	/** @scenario "An attachment Converse cannot take is a bad request that says why" */
 	t.Run("a part that cannot be sent is refused", func(t *testing.T) {
 		for raw, why := range map[string]string{
-			`[{"role":"user","content":[{"type":"input_audio","input_audio":{"data":"aGVsbG8=","format":"wav"}}]}]`:        "input_audio",
-			`[{"role":"user","content":[{"type":"file","file":{"file_id":"file-1"}}]}]`:                                    "file_id",
-			`[{"role":"user","content":[{"type":"file","file":{"filename":"a.zip","file_data":"aGVsbG8="}}]}]`:             ".zip",
-			`[{"role":"user","content":[{"type":"file","file":{"file_url":"http://127.0.0.1/a.pdf"}}]}]`:                   "file could not be read",
-			`[{"role":"system","content":[{"type":"file","file":{"file_data":` + helloPDF + `}}]}]`:                        "system",
-			`[{"role":"assistant","content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,aGVsbG8="}}]}]`: "assistant",
+			`[{"role":"user","content":[{"type":"input_audio","input_audio":{"data":"aGVsbG8=","format":"wav"}}]}]`: "input_audio",
+			`[{"role":"user","content":[{"type":"file","file":{"file_id":"file-1"}}]}]`:                             "file_id",
+			`[{"role":"user","content":[{"type":"file","file":{"filename":"a.zip","file_data":"UEsDBAAA"}}]}]`:      ".zip",
+			`[{"role":"user","content":[{"type":"file","file":{"file_url":"http://127.0.0.1/a.pdf"}}]}]`:            "file could not be read",
+			`[{"role":"user","content":[{"type":"file","file":{"file_data":"data:application/pdf;base64"}}]}]`:      "no comma",
+			`[{"role":"user","content":[{"type":"file","file":{"file_data":"data:application/pdf;base64,"}}]}]`:     "empty",
 		} {
 			_, err := tryMapMessages(t, raw)
 			require.True(t, herr.IsCode(err, domain.ErrBadRequest), "%s: %v", raw, err)
 			assert.Contains(t, refusalText(err), why)
 		}
+	})
+
+	/** @scenario "Two files with the same name are both sent" */
+	t.Run("names are numbered in message order and stay within the limit", func(t *testing.T) {
+		file := `{"type":"file","file":{"file_data":` + helloPDF + `}}`
+		long := `{"type":"file","file":{"filename":"` + strings.Repeat("a", 240) + `.pdf","file_data":` + helloPDF + `}}`
+		messages, err := tryMapMessages(t, `[{"role":"user","content":[`+file+`,`+file+`,`+long+`,`+long+`]},
+			{"role":"assistant","content":"Ok."},{"role":"user","content":[`+file+`]}]`)
+		require.NoError(t, err)
+		var names []string
+		for _, m := range messages {
+			for _, block := range m.Content {
+				if doc, ok := block.(*brtypes.ContentBlockMemberDocument); ok {
+					names = append(names, aws.ToString(doc.Value.Name))
+				}
+			}
+		}
+		assert.Equal(t, []string{"document", "document-2", strings.Repeat("a", 200), strings.Repeat("a", 198) + "-2", "document-3"}, names)
+	})
+
+	/** @scenario "A file sent without text goes with a line of text" */
+	t.Run("a turn with a file and no text gets a line", func(t *testing.T) {
+		messages, err := mapUserContent(t, `[{"type":"file","file":{"file_data":`+helloPDF+`}}]`)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"[Attached file]", "document hello"}, describeBlocks(t, messages[0].Content))
+	})
+
+	/** @scenario "An attachment outside a user message is named in its place" */
+	t.Run("an assistant or system attachment does not fail the call", func(t *testing.T) {
+		messages, err := tryMapMessages(t, `[
+			{"role":"system","content":[{"type":"text","text":"Help."},{"type":"file","file":{"file_data":`+helloPDF+`}}]},
+			{"role":"user","content":"Draw."},
+			{"role":"assistant","content":[{"type":"text","text":"Here."},`+redImage+`]},
+			{"role":"user","content":"Thanks."}]`)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"Here.", "[This message also had an image that was not passed on, because Bedrock takes attachments only from the user.]"},
+			describeBlocks(t, messages[1].Content))
 	})
 }
 
@@ -177,16 +223,32 @@ func TestMapBedrockMessagesToolResultAttachments(t *testing.T) {
 	/** @scenario "A tool result attachment the model cannot take is named in its place" */
 	t.Run("the result says what was left out and the call goes on", func(t *testing.T) {
 		const audio = `{"type":"input_audio","input_audio":{"data":"aA==","format":"wav"}}`
-		for _, tc := range []struct{ model, part, kind string }{
-			{gptID, `{"type":"file","file":{"file_data":` + helloPDF + `}}`, "a file"},
-			{gptID, `{"type":"image_url","image_url":{"url":"http://127.0.0.1/a.png"}}`, "an image"},
-			{claudeID, audio, "an attachment"},
-			{"openai.gpt-oss-20b-1:0", redImage, "an image"},
+		const never = " that could not be passed on to this model, so it is missing here. Calling the tool again will not help.]"
+		const unreadable = " that could not be loaded, so it is missing here. Another link or file format may work.]"
+		namedFile := `{"type":"file","file":{"filename":"Q3.pdf","file_data":` + helloPDF + `}}`
+		for _, tc := range []struct{ model, part, line string }{
+			{gptID, namedFile, `a file named "Q3.pdf"` + never},
+			{gptID, `{"type":"image_url","image_url":{"url":"http://127.0.0.1/a.png"}}`, "an image" + unreadable},
+			{claudeID, `{"type":"file","file":{"file_id":"file-1"}}`, "a file" + unreadable},
+			{claudeID, audio, "an attachment" + never},
+			{"openai.gpt-oss-20b-1:0", redImage, "an image" + never},
+			{"eu.amazon.nova-micro-v1:0", redImage, "an image" + never},
+			{"eu.amazon.nova-micro-v1:0", namedFile, `a file named "Q3.pdf"` + never},
 		} {
 			got := mapToolResults(t, tc.model, `[{"role":"tool","tool_call_id":"c1","content":[{"type":"text","text":"ok"},`+tc.part+`]}]`)
-			assert.Equal(t, [][]string{{"c1> ok",
-				"c1> [The tool also returned " + tc.kind + " that this model cannot read, so it is missing here. Calling the tool again will not help.]"}}, got)
+			assert.Equal(t, [][]string{{"c1> ok", "c1> [The tool also returned " + tc.line}}, got)
 		}
+	})
+
+	t.Run("the gateway logs what was left out and why", func(t *testing.T) {
+		core, logs := observer.New(zap.WarnLevel)
+		ctx := clog.Set(context.Background(), zap.New(core))
+		var in []bfschemas.ChatMessage
+		require.NoError(t, sonic.Unmarshal([]byte(`[{"role":"tool","tool_call_id":"c1","content":[{"type":"image_url","image_url":{"url":"http://127.0.0.1/a.png"}}]}]`), &in))
+		_, _, err := mapBedrockMessages(ctx, in, converseModelFor(claudeID, claudeID))
+		require.NoError(t, err)
+		require.Len(t, logs.FilterMessage("attachment_left_out").All(), 1)
+		assert.Equal(t, map[string]any{"part_type": "image_url", "reason": "unreadable"}, logs.All()[0].ContextMap())
 	})
 }
 
@@ -214,7 +276,13 @@ func TestAnthropicAttachmentsOnConverse(t *testing.T) {
 	t.Run("a tool result image and a text document are both sent", func(t *testing.T) {
 		got, err := anthropicConverseMessages(t, claudeID, imageResult+","+textDocument)
 		require.NoError(t, err)
-		assert.Equal(t, []string{"t1> image red", "document hello"}, got)
+		assert.Equal(t, []string{"t1> image red", "[Attached file]", "document hello"}, got)
+
+		got, err = anthropicConverseMessages(t, claudeID, `{"type":"tool_result","tool_use_id":"t1","content":[
+			{"type":"text","text":"ok"},
+			{"type":"document","title":"a","source":{"type":"base64","media_type":"application/pdf","data":"aGVsbG8="}}]}`)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"t1> ok", "t1> document hello"}, got)
 
 		got, err = anthropicConverseMessages(t, gptID, imageResult)
 		require.NoError(t, err)
@@ -229,29 +297,5 @@ func TestAnthropicAttachmentsOnConverse(t *testing.T) {
 		require.True(t, herr.IsCode(err, domain.ErrBadRequest), "%v", err)
 		assert.Contains(t, refusalText(err), "file could not be read")
 		assert.NotContains(t, refusalText(err), "file_id")
-	})
-}
-
-/** @scenario "A document in a tool result is named where the conversion would lose it" */
-func TestToolResultDocumentsAreNamed(t *testing.T) {
-	const note = "The tool also returned a file that this model cannot read, so it is missing here. Calling the tool again will not help."
-
-	t.Run("in an Anthropic request that is translated", func(t *testing.T) {
-		got, err := anthropicConverseMessages(t, claudeID, `{"type":"tool_result","tool_use_id":"t1","content":[
-			{"type":"text","text":"ok"},
-			{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"aGVsbG8="}}]}`)
-		require.NoError(t, err)
-		assert.Equal(t, []string{"t1> ok", "t1> [" + note + "]"}, got)
-	})
-
-	t.Run("in a chat request to a Bedrock model bifrost serves", func(t *testing.T) {
-		body := `{"messages":[{"role":"tool","tool_call_id":"c","content":[{"type":"file","file":{"file_data":"aGVsbG8="}},` + redImage + `]}]}`
-		bfReq, _, err := buildChatRequest(context.Background(), &domain.Request{Type: domain.RequestTypeChat, Body: []byte(body)},
-			bfschemas.Bedrock, claudeID)
-		require.NoError(t, err)
-		noteUnsentToolParts(context.Background(), bfReq)
-		blocks := bfReq.Input[0].Content.ContentBlocks
-		assert.Contains(t, aws.ToString(blocks[0].Text), note)
-		assert.Equal(t, bfschemas.ChatContentBlockTypeImage, blocks[1].Type)
 	})
 }

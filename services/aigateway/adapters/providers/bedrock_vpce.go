@@ -524,13 +524,14 @@ func responseFormatJSONSchema(rf *interface{}) (map[string]interface{}, bool) {
 // merge the same way. Images lifted out of tool results follow the last result
 // of their turn, before anything the user says next.
 func mapBedrockMessages(ctx context.Context, in []bfschemas.ChatMessage, model converseModel) ([]brtypes.SystemContentBlock, []brtypes.Message, error) {
-	conversation := &converseConversation{model: model}
+	conversation := &converseConversation{model: model, attached: newAttachments(ctx, model.toolMedia)}
 	for _, m := range in {
-		if err := conversation.add(ctx, m); err != nil {
+		if err := conversation.add(m); err != nil {
 			return nil, nil, err
 		}
 	}
 	conversation.flushLifted()
+	textForDocuments(conversation.messages)
 	return conversation.system, conversation.messages, nil
 }
 
@@ -538,24 +539,25 @@ func mapBedrockMessages(ctx context.Context, in []bfschemas.ChatMessage, model c
 // attachments that wait for the last tool result of their turn.
 type converseConversation struct {
 	model    converseModel
+	attached *attachments
 	system   []brtypes.SystemContentBlock
 	messages []brtypes.Message
 	lifted   []brtypes.ContentBlock
 }
 
-func (c *converseConversation) add(ctx context.Context, m bfschemas.ChatMessage) error {
+func (c *converseConversation) add(m bfschemas.ChatMessage) error {
 	switch m.Role {
 	case bfschemas.ChatMessageRoleSystem, bfschemas.ChatMessageRoleDeveloper:
-		c.system = append(c.system, systemContentBlocks(m, c.model.cache)...)
-		return refuseAttachments(ctx, m)
+		c.system = append(c.system, systemContentBlocks(c.attached.asText(m), c.model.cache)...)
+		return nil
 	case bfschemas.ChatMessageRoleTool:
-		result, lifted := toolResultBlocks(ctx, m, c.model)
+		result, lifted := toolResultBlocks(m, c.attached, c.model.cache)
 		c.messages = appendConverseTurn(c.messages, brtypes.ConversationRoleUser, result)
 		c.lifted = append(c.lifted, lifted...)
 		return nil
 	default:
 		c.flushLifted()
-		role, content, err := converseTurn(ctx, m, c.model.cache)
+		role, content, err := c.turn(m)
 		c.messages = appendConverseTurn(c.messages, role, content)
 		return err
 	}
@@ -566,15 +568,15 @@ func (c *converseConversation) flushLifted() {
 	c.lifted = nil
 }
 
-// converseTurn maps one user or assistant message to the Converse side it lands on
+// turn maps one user or assistant message to the Converse side it lands on
 // and the content blocks it carries there.
-func converseTurn(ctx context.Context, m bfschemas.ChatMessage, policy converseCache) (brtypes.ConversationRole, []brtypes.ContentBlock, error) {
+func (c *converseConversation) turn(m bfschemas.ChatMessage) (brtypes.ConversationRole, []brtypes.ContentBlock, error) {
 	switch m.Role {
 	case bfschemas.ChatMessageRoleUser:
-		content, err := userContentBlocks(ctx, m, policy)
+		content, err := userContentBlocks(m, c.attached, c.model.cache)
 		return brtypes.ConversationRoleUser, content, err
 	case bfschemas.ChatMessageRoleAssistant:
-		return brtypes.ConversationRoleAssistant, assistantContentBlocks(m, policy), refuseAttachments(ctx, m)
+		return brtypes.ConversationRoleAssistant, assistantContentBlocks(c.attached.asText(m), c.model.cache), nil
 	default:
 		return "", nil, fmt.Errorf("unsupported chat message role %q", m.Role)
 	}
