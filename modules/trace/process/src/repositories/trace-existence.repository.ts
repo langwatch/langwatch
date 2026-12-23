@@ -1,6 +1,7 @@
 import type {
   LateTraceCountInput,
   TraceCost,
+  TraceHeadline,
   TracePresence,
   TraceStartTime,
   TraceUsageCount,
@@ -34,6 +35,12 @@ export abstract class TraceExistenceRepository {
     traceIds: readonly string[];
     occurredAt: { from: number; to: number };
   }): Promise<TraceCost[]>;
+
+  /** Each named trace's latest name and duration; unknown and removed ids are absent. */
+  abstract findTraceHeadlines(input: {
+    projectId: string;
+    traceIds: readonly string[];
+  }): Promise<TraceHeadline[]>;
 
   /** Each named trace's latest summary start inside the window; unknown ids are absent. */
   abstract findTraceStartTimes(input: {

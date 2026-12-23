@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`TraceApi`)
 
-Peers call these through the token, declared at `../contract/src/trace.api.ts:225`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/trace.api.ts:233`; nothing else in this package is public.
 It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`.
 
 #### `extractInlineMediaFromEvent`
@@ -521,6 +521,30 @@ findTraceLabels(input: { projectId: string; traceId: string }): Promise<TracePla
 findExistingTraceIds(input: { projectId: string; traceIds: readonly string[]; }): Promise<string[]>;
 ```
 
+#### `listTraceCandidates`
+
+One page of the project's stored traces in the range, newest first.
+
+```typescript
+listTraceCandidates(input: TraceCandidatePageInput): Promise<TraceCandidate[]>;
+```
+
+#### `countTraceCandidates`
+
+The range's distinct stored traces.
+
+```typescript
+countTraceCandidates(input: TraceCandidateRange): Promise<number>;
+```
+
+#### `findTraceCandidateSample`
+
+A spread of the range's stored traces by the hash of their ids, for an estimate.
+
+```typescript
+findTraceCandidateSample(input: TraceCandidateSampleInput): Promise<TraceCandidate[]>;
+```
+
 #### `countLateTraces`
 
 Traces that reached the project before `until` more than {@link LATE_TRACE_LIMIT_MS} after they started, counted from each moment of `since` (epoch ms), in the order asked.
@@ -535,6 +559,14 @@ Each named trace's latest summary cost inside `occurredAt` (epoch ms); unknown i
 
 ```typescript
 findTraceCosts(input: { projectId: string; traceIds: readonly string[]; occurredAt: { from: number; to: number }; }): Promise<TraceCost[]>;
+```
+
+#### `findTraceHeadlines`
+
+Each named trace's latest name and duration, at most 50 ids; unknown or removed ids absent.
+
+```typescript
+findTraceHeadlines(input: TraceHeadlinesInput): Promise<TraceHeadline[]>;
 ```
 
 #### `loadTraces`
@@ -2363,7 +2395,7 @@ interface Input {
   occurredAtMs?: number;
   tenantId?: string;
 }
-type Output = z.infer<typeof agentCallGraphSchema>; // ../contract/src/trace-read.contract.ts:285
+type Output = z.infer<typeof agentCallGraphSchema>; // ../contract/src/trace-read.contract.ts:311
 
 // traces.spanDetail
 // Input: inline, ../contract/src/traces.trpc.ts:639

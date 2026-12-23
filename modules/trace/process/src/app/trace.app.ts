@@ -178,6 +178,9 @@ import {
   type TraceCandidateRange,
   type TraceCandidateSampleInput,
   type TraceCost,
+  type TraceHeadline,
+  type TraceHeadlinesInput,
+  traceHeadlinesInputSchema,
   type TraceDailyGroupSpend,
   type TraceDailySpendGroup,
   type TraceProjectValueSpend,
@@ -3062,6 +3065,12 @@ export class TraceModule implements TraceApi, CollectorApp {
     occurredAt: { from: number; to: number };
   }): Promise<TraceCost[]> {
     return this.#dependencies.traces.existence.findTraceCosts(input);
+  }
+
+  async findTraceHeadlines(input: TraceHeadlinesInput): Promise<TraceHeadline[]> {
+    return this.#dependencies.traces.existence.findTraceHeadlines(
+      traceHeadlinesInputSchema.parse(input),
+    );
   }
 
   loadTraces(input: {

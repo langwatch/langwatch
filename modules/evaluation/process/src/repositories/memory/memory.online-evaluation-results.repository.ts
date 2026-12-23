@@ -17,6 +17,7 @@ import {
   type OnlineEvaluationFailureReasonQuery,
   type OnlineEvaluationBatchCountsQuery,
   type OnlineEvaluationJudgedTracesQuery,
+  type OnlineEvaluationLatestResultQuery,
   OnlineEvaluationResultsRepository,
   type OnlineEvaluationResultBucket,
   type OnlineEvaluationResultBucketQuery,
@@ -26,6 +27,7 @@ import {
   type OnlineEvaluationTopicOutcomeQuery,
   type OnlineEvaluationTopicOverlap,
   type OnlineEvaluationTopicWindow,
+  type StoredLatestResult,
   type TopicItemCounts,
 } from "../online-evaluation-results.repository.ts";
 import type { MemoryEvaluationRunRepository } from "./memory.evaluation-run.repository.ts";
@@ -202,6 +204,38 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
     return [...judged.values()];
   }
 
+  async findLatestResults(input: OnlineEvaluationLatestResultQuery): Promise<StoredLatestResult[]> {
+    if (input.endMs <= input.startMs || input.limit < 1) return [];
+    const runs = this.windowRuns({ ...input, monitorIds: [input.monitorId] });
+    const counted = countedRuns({
+      runs,
+      conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
+    });
+    return [...counted]
+      .flatMap((run): StoredLatestResult[] => {
+        const { status } = run;
+        if (status !== "processed" && status !== "error" && status !== "skipped") return [];
+        return [
+          {
+            evaluationId: run.evaluationId,
+            traceId: run.traceId ?? "",
+            conversationId: run.conversationId ?? null,
+            scheduledAt: run.scheduledAt ?? run.createdAt,
+            status,
+            passed: run.passed ?? null,
+            score: run.score ?? null,
+            label: run.label ?? null,
+            text: (status === "error" ? run.error : run.details) ?? null,
+          },
+        ];
+      })
+      .toSorted(
+        (left, right) =>
+          right.scheduledAt - left.scheduledAt || byteOrder(right.evaluationId, left.evaluationId),
+      )
+      .slice(0, input.limit);
+  }
+
   /** Each item's latest processed result under one evaluation, keyed as the ClickHouse read. */
   private latestPerItem(
     input: OnlineEvaluationTopicWindow & { withVerdict?: boolean },
@@ -283,6 +317,12 @@ function countedRuns({
 function isGoodResult(run: EvaluationRunData): boolean {
   if (run.status === "processed") return true;
   return run.status === "skipped" && !UNJUDGED_SKIP_REASONS.includes(run.reason ?? "");
+}
+
+/** Negative when `left` sorts first in byte order, as ClickHouse orders strings. */
+function byteOrder(left: string, right: string): number {
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
 }
 
 /** An item is its conversation, or its trace when it has none, the kind kept apart. */

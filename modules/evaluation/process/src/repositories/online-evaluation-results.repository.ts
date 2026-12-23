@@ -98,6 +98,10 @@ export abstract class OnlineEvaluationResultsRepository {
    * the evaluator's own skip. A skip by a spent cap or budget is none (ADR-277).
    */
   abstract findJudgedTraces(input: OnlineEvaluationJudgedTracesQuery): Promise<JudgedTrace[]>;
+  /** Up to `limit` counted results, newest first, each with its stored text whole, unredacted. */
+  abstract findLatestResults(
+    input: OnlineEvaluationLatestResultQuery,
+  ): Promise<StoredLatestResult[]>;
 }
 
 export type OnlineEvaluationJudgedTracesQuery = {
@@ -112,6 +116,29 @@ export type OnlineEvaluationJudgedTracesQuery = {
 
 /** A trace with a good result: at the version asked for, at another one, or both. */
 export type JudgedTrace = { traceId: string; atVersion: boolean; atOtherVersion: boolean };
+
+export type OnlineEvaluationLatestResultQuery = {
+  tenantId: string;
+  monitorId: string;
+  startMs: number;
+  endMs: number;
+  limit: number;
+  /** Set when the evaluation is conversation level: only each conversation's latest run counts. */
+  byConversation?: boolean;
+};
+
+/** A processed, errored or skipped result; `text` is its details, or its error text on an error. */
+export type StoredLatestResult = {
+  evaluationId: string;
+  traceId: string;
+  conversationId: string | null;
+  scheduledAt: number;
+  status: "processed" | "error" | "skipped";
+  passed: boolean | null;
+  score: number | null;
+  label: string | null;
+  text: string | null;
+};
 
 export type OnlineEvaluationFailureReasonQuery = {
   tenantId: string;

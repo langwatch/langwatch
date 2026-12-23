@@ -64,6 +64,13 @@ Feature: Online evaluation results in the list and the Results tab
       And the second carries none
 
     @unit
+    Scenario: A caller who may not read captured content reads no skip reason
+      Given an evaluation that skipped all its runs this week
+      And a caller whose captured content is hidden
+      When the list's summaries are read
+      Then its skipped runs are counted and no reason is read
+
+    @unit
     Scenario: A skip reason that is slow to read never holds back the list
       Given several evaluations that skipped all their runs this week
       When one of their skip reasons takes too long to read
@@ -280,6 +287,16 @@ Feature: Online evaluation results in the list and the Results tab
     from the whole stored text, which is then cut at 200 characters; texts that
     read the same once cut are one reason with their counts summed. The field is
     optional on the wire, so a browser of the previous release still reads it.
+    The texts can quote what was judged, so a caller who may not read captured
+    content reads none.
+
+    @unit
+    Scenario: A caller who may not read captured content reads no failure reasons
+      Given an evaluation with a result that failed with an error
+      And a caller whose captured content is hidden
+      When the caller reads the evaluation's results
+      Then the failed result is counted
+      And no failure reason is read
 
     @integration
     Scenario: The Results tab reads the most frequent error and skip reasons with their counts
@@ -321,6 +338,65 @@ Feature: Online evaluation results in the list and the Results tab
       When the Results tab reads the window
       Then the two errors read as one reason counted twice
       And no reason shows the key text
+
+  Rule: The Results tab lists an evaluation's latest results
+
+    evaluations.listOnlineEvaluationLatestResults reads one evaluation's newest
+    results in a window, newest first, under the same counting rules as the
+    Results tab: each result at its latest revision, only online and backfill
+    runs filed under the evaluation's id. Each result carries its trace, its
+    conversation, when it ran, its status and verdict, score or label, and its
+    details with key and token text redacted and cut at 200 characters. Each
+    also carries its trace's name and duration, asked of TraceApi
+    findTraceHeadlines for the listed traces only. A trace with no name reads
+    no name, and a trace the trace module does not return reads neither. Details
+    and error text quote what was judged, so a caller who may not read captured
+    content reads none; the verdict and the trace's name stay, as in the trace list.
+
+    @integration
+    Scenario: The latest results read newest first, up to the limit
+      Given an evaluation with 12 results in the window
+      When the Results tab reads its latest 10 results
+      Then it reads the 10 newest, newest first, each with its trace, when it ran and its verdict
+
+    @integration
+    Scenario: A latest result reads at its latest revision and only from the evaluation's own online runs
+      Given a result that first failed with an error and was then judged
+      And an audit run filed under the evaluation's id
+      When the Results tab reads its latest results
+      Then the result reads once, as judged
+      And the audit run is left out
+
+    @unit
+    Scenario: A latest result carries its trace's name and duration
+      Given a result on a trace named "Reschedule" that took 192 seconds
+      And a result on a trace with no name that took 840 milliseconds
+      And a result on a trace the trace module does not return
+      When the Results tab reads its latest results
+      Then the trace module is asked for the three listed traces once
+      And the first reads the trace name "Reschedule" and the duration 192000 milliseconds
+      And the second reads no trace name and the duration 840 milliseconds
+      And the third reads no trace name and no duration
+
+    @unit
+    Scenario: A latest result's details are redacted and cut at 200 characters
+      Given a result whose details carry a key-shaped string and run past 200 characters
+      When the Results tab reads its latest results
+      Then the key value is redacted and the details are cut at 200 characters
+
+    @unit
+    Scenario: A caller who may not read captured content reads no details
+      Given a judged result and a result that failed with an error, both with text
+      And a caller whose captured content is hidden
+      When the caller reads the evaluation's latest results
+      Then each result reads its status, verdict and trace name
+      And neither reads its details or error text
+
+    @integration
+    Scenario: The latest results are refused while the editor is off
+      Given a project with the online evaluations editor off
+      When the Results tab reads its latest results
+      Then the read is refused with online_evaluations_editor_not_enabled
 
   Rule: The reads are refused where they cannot answer
 
@@ -364,5 +440,5 @@ Feature: Online evaluation results in the list and the Results tab
 
     @unit
     Scenario: Both reads ask only for evaluations:view
-      When the evaluations transport declares the list and the Results tab
+      When the evaluations transport declares the list, the Results tab and its latest results
       Then each asks for evaluations:view

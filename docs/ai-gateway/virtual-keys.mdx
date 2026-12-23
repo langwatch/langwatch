@@ -159,7 +159,7 @@ curl -sS https://app.langwatch.ai/api/gateway/v1/virtual-keys \
     "provider_credential": {
       "kind": "anthropic",
       "api_key": "sk-ant-...",
-      "models": ["claude-sonnet-4-5"]
+      "models": ["claude-sonnet-5-5"]
     }
   }'
 ```
@@ -184,7 +184,7 @@ The credential is write-only. LangWatch encrypts it at rest with the deployment'
   "provider_credential": {
     "kind": "anthropic",
     "base_url": null,
-    "models": ["claude-sonnet-4-5"],
+    "models": ["claude-sonnet-5-5"],
     "updated_at": "2026-12-07T10:00:00.000Z"
   }
 }
@@ -197,7 +197,7 @@ Requests through the key work as for any key: the gateway translates between API
 ```bash
 ANTHROPIC_BASE_URL=https://gateway.langwatch.ai \
 ANTHROPIC_API_KEY=vk-lw-... \
-ANTHROPIC_MODEL=anthropic/claude-sonnet-4-5 \
+ANTHROPIC_MODEL=anthropic/claude-sonnet-5-5 \
 claude -p "hello"
 ```
 

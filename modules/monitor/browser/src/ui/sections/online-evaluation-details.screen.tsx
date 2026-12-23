@@ -11,6 +11,7 @@ import {
   Badge,
   Box,
   HStack,
+  Icon,
   Skeleton,
   Spacer,
   Text,
@@ -21,13 +22,14 @@ import { Switch } from "@langwatch/design-system/switch";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { monitorQueryLevelOf, monitorScheduleSchema } from "@langwatch/monitor-contract";
 import { nowEpochMs } from "@langwatch/time";
-import { Activity, SearchX } from "lucide-react";
+import { Activity, CheckSquare, SearchX } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { LuPencil } from "react-icons/lu";
 
 import { useEditTarget, type EditTarget } from "../../behavior/use-edit-target.ts";
 import { useOnlineEvaluationBackfill } from "../../behavior/use-online-evaluation-backfill.ts";
 import { useOnlineEvaluationBatches } from "../../behavior/use-online-evaluation-batches.ts";
+import { useOnlineEvaluationLatestResults } from "../../behavior/use-online-evaluation-latest-results.ts";
 import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation-results.ts";
 import { useOnlineEvaluationTopics } from "../../behavior/use-online-evaluation-topics.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
@@ -40,12 +42,12 @@ import {
   type ResultTracesHrefOf,
 } from "../../model/online-evaluation-drilldown.ts";
 import { isEditableInEditor, type SavedMonitor } from "../../model/online-evaluation-edit.ts";
+import { latestResultRowsOf } from "../../model/online-evaluation-latest-results.ts";
 import {
   engineBadgeOf,
   matchReadingOf,
   isResultWindowValue,
   linkedWindowOf,
-  levelNameOf,
   resultsLevelOf,
   RESULT_WINDOWS,
 } from "../../model/online-evaluation-results-words.ts";
@@ -59,11 +61,12 @@ import {
 import { refusalOf } from "../../model/results-refusal.ts";
 import { BackfillAction, BackfillProgress } from "../blocks/backfill.tsx";
 import { OnlineEvaluationBatchList } from "../blocks/online-evaluation-batches.tsx";
+import { OnlineEvaluationLatestResults } from "../blocks/online-evaluation-latest-results.tsx";
 import { OnlineEvaluationResultsBody } from "../blocks/online-evaluation-results.tsx";
 import { OnlineEvaluationTopicsCard } from "../blocks/online-evaluation-topics.tsx";
 import { AutoPausedNotice } from "../elements/auto-paused-notice.tsx";
 import { FullWidthListPageContent } from "../elements/full-width-list-page-content.tsx";
-import { EngineChip } from "../elements/result-words.tsx";
+import { EngineChip, LevelChip } from "../elements/result-words.tsx";
 
 function Refused({
   title,
@@ -251,6 +254,52 @@ function TopicsSection({
   );
 }
 
+/** The newest results in the window, read on their own so a failure leaves the rest shown. */
+function LatestResultsSection({
+  projectId,
+  monitorId,
+  window,
+  timeZone,
+}: {
+  projectId: string;
+  monitorId: string;
+  window: { start: number; end: number };
+  timeZone: string;
+}) {
+  const host = useMonitorHost();
+  const latest = useOnlineEvaluationLatestResults({
+    projectId,
+    monitorId,
+    start: window.start,
+    end: window.end,
+    enabled: true,
+  });
+  // A failed refetch keeps the rows it had: the alert sits above them.
+  const failure = latest.isError ? (
+    <Box data-testid="results-latest-error">
+      <HandledErrorAlert
+        error={latest.error}
+        fallbackTitle="Couldn't load the latest results of this online evaluation"
+        onRetry={() => void latest.refetch()}
+      />
+    </Box>
+  ) : null;
+  if (!latest.data) {
+    return failure ?? <Skeleton height="160px" data-testid="results-latest-loading" />;
+  }
+  return (
+    <>
+      {failure}
+      <OnlineEvaluationLatestResults
+        rows={latestResultRowsOf({ results: latest.data.results, timeZone })}
+        onOpenTrace={(traceId) =>
+          host.openOverlay({ drawer: "traceV2Details", params: { traceId } })
+        }
+      />
+    </>
+  );
+}
+
 /** A topic clustering evaluation's labels are its topics, which the Topics card already lists. */
 function showsLabelSharesOf(
   monitor: { evaluator: Parameters<typeof isTopicClusteringEvaluator>[0] } | undefined,
@@ -304,24 +353,34 @@ function topicTilesPropOf({
   return { topicTiles: topics.isError ? "unavailable" : null };
 }
 
-/** The engine, level and status badges, with the switch that pauses or resumes. */
+/** Beside the name in the header: the engine it judges with and the level it judges at. */
 function MonitorFacts({
   monitor,
   engine,
+}: {
+  monitor: Readonly<{ level: string }>;
+  engine: ReturnType<typeof engineBadgeOf>;
+}) {
+  return (
+    <HStack gap={2.5} flexShrink={0} data-testid="monitor-details-facts">
+      <EngineChip engine={engine} />
+      <LevelChip level={monitor.level} />
+    </HStack>
+  );
+}
+
+/** The header's status: Active or Paused, and the switch that pauses or resumes. */
+function MonitorStatus({
+  monitor,
   canManage,
   onToggle,
 }: {
-  monitor: Readonly<{ name: string; level: string; enabled: boolean }>;
-  engine: ReturnType<typeof engineBadgeOf>;
+  monitor: Readonly<{ name: string; enabled: boolean }>;
   canManage: boolean;
   onToggle: (enabled: boolean) => void;
 }) {
   return (
-    <HStack gap={2} flexWrap="wrap" data-testid="monitor-details-facts">
-      <EngineChip engine={engine} />
-      <Badge colorPalette="gray" variant="subtle">
-        {levelNameOf(monitor.level)}
-      </Badge>
+    <HStack gap={2} data-testid="monitor-details-status">
       <Badge colorPalette={monitor.enabled ? "green" : "gray"} variant="subtle">
         {monitor.enabled ? "Active" : "Paused"}
       </Badge>
@@ -461,27 +520,39 @@ export default function OnlineEvaluationDetailsScreen() {
   const engine = data
     ? engineBadgeOf({ checkType: data.checkType, evaluator: data.evaluator })
     : null;
-
   return (
     <>
-      <PageLayout.Header
-        actions={
-          canManage && data ? (
-            <ManageActions
-              backfill={backfill}
-              projectId={projectId}
-              monitorId={monitorId}
-              timeZone={timeZone}
-              editTarget={editTarget}
-              onEdit={() => editMonitor({ host, projectSlug, target: editTarget, monitor: data })}
-            />
-          ) : undefined
-        }
-      >
+      <PageLayout.Header>
         <BackLink href={listHref} onNavigate={(to) => host.navigate(to)}>
           Online evaluations
         </BackLink>
-        {data && <PageLayout.Heading>{data.name}</PageLayout.Heading>}
+        {data && (
+          <>
+            <Icon as={CheckSquare} boxSize="16px" color="fg.muted" flexShrink={0} aria-hidden />
+            <PageLayout.Heading>{data.name}</PageLayout.Heading>
+            <MonitorFacts monitor={data} engine={engine} />
+            <Spacer />
+            <HStack gap={4}>
+              <MonitorStatus
+                monitor={data}
+                canManage={canManage}
+                onToggle={(enabled) => toggle.setEnabled({ id: data.id, enabled })}
+              />
+              {canManage && (
+                <ManageActions
+                  backfill={backfill}
+                  projectId={projectId}
+                  monitorId={monitorId}
+                  timeZone={timeZone}
+                  editTarget={editTarget}
+                  onEdit={() =>
+                    editMonitor({ host, projectSlug, target: editTarget, monitor: data })
+                  }
+                />
+              )}
+            </HStack>
+          </>
+        )}
         {!data && !monitor.isError && <Skeleton height="20px" width="200px" />}
       </PageLayout.Header>
 
@@ -496,14 +567,6 @@ export default function OnlineEvaluationDetailsScreen() {
                 onRetry={() => void monitor.refetch()}
               />
             </Box>
-          )}
-          {data && (
-            <MonitorFacts
-              monitor={data}
-              engine={engine}
-              canManage={canManage}
-              onToggle={(enabled) => toggle.setEnabled({ id: data.id, enabled })}
-            />
           )}
           {data && !data.enabled && data.autoPausedReason && (
             <AutoPausedNotice
@@ -523,9 +586,6 @@ export default function OnlineEvaluationDetailsScreen() {
           />
 
           <HStack gap={3} flexWrap="wrap">
-            <Text textStyle="lg" fontWeight="semibold">
-              Results
-            </Text>
             <Spacer />
             {window === null && (
               <Text textStyle="sm" color="fg.muted" data-testid="results-linked-window">
@@ -564,6 +624,16 @@ export default function OnlineEvaluationDetailsScreen() {
               level={resultsLevelOf({ level: data?.level, query: data?.query })}
               showsLabelShares={showsLabelSharesOf(data)}
               tracesHrefOf={tracesHrefOfMonitor({ projectSlug, monitorId, monitor: data })}
+              afterChart={
+                clustering ? undefined : (
+                  <LatestResultsSection
+                    projectId={projectId}
+                    monitorId={monitorId}
+                    window={results.data.window}
+                    timeZone={timeZone}
+                  />
+                )
+              }
               {...topicTilesPropOf({ clustering, topics: topicsRead.topics })}
             />
           )}

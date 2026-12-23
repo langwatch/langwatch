@@ -90,6 +90,13 @@ export const evaluationTrpcTransport: TrpcRouterDeclaration<EvaluationApi, typeo
     .withPermission("evaluations:view")
     .handle(({ app, input, actor }) => app.getOnlineEvaluationResults(input, { id: actor.id }))
 
+    /** Statuses and verdicts; details only for a caller who may read captured content. */
+    .procedure("listOnlineEvaluationLatestResults")
+    .withPermission("evaluations:view")
+    .handle(({ app, input, actor }) =>
+      app.listOnlineEvaluationLatestResults(input, { id: actor.id }),
+    )
+
     /** Counts and statuses of each window, never a trace's content. */
     .procedure("listOnlineEvaluationBatches")
     .withPermission("evaluations:view")

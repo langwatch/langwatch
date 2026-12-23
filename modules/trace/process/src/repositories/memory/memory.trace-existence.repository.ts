@@ -1,6 +1,7 @@
 import type {
   LateTraceCountInput,
   TraceCost,
+  TraceHeadline,
   TracePresence,
   TraceStartTime,
   TraceUsageCount,
@@ -96,6 +97,30 @@ export class MemoryTraceExistenceRepository extends TraceExistenceRepository {
       const costs = own.flatMap((span) => (span.cost === null ? [] : [span.cost]));
       const totalCost = costs.length === 0 ? null : costs.reduce((sum, cost) => sum + cost, 0);
       return [{ traceId, totalCost }];
+    });
+  }
+
+  /** The root span's name, and first start to last end, as the summary fold reads them. */
+  async findTraceHeadlines(input: {
+    projectId: string;
+    traceIds: readonly string[];
+  }): Promise<TraceHeadline[]> {
+    const rows = this.#removals.rows.filter((row) => row.tenantId === input.projectId);
+    const removed = new Set(
+      [...latestRemovalRows(rows).entries()]
+        .filter(([, row]) => removalStateOf(row).state !== "visible")
+        .map(([traceId]) => traceId),
+    );
+    const spans = this.#store
+      .findByTenants({ tenantIds: [input.projectId] })
+      .filter((span) => input.traceIds.includes(span.traceId) && !removed.has(span.traceId));
+    return input.traceIds.flatMap((traceId) => {
+      const own = spans.filter((span) => span.traceId === traceId);
+      if (own.length === 0) return [];
+      const root = own.find((span) => span.parentSpanId === null);
+      const start = Math.min(...own.map((span) => span.startTimeUnixMs));
+      const end = Math.max(...own.map((span) => span.endTimeUnixMs));
+      return [{ traceId, name: root?.name || null, durationMs: end - start }];
     });
   }
 
