@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyTraceProtections,
   createSpanAttributeRedactor,
+  mayReadAttributeKey,
   toolCallEventSpanIds,
 } from "../trace-read-redaction.rules.ts";
 
@@ -206,6 +207,26 @@ describe("given a braided trace where two projects' spans share one id", () => {
 
     expect([...toolCallEventSpanIds({ events, rows })]).toEqual(["shared"]);
     expect([...toolCallEventSpanIds({ events: [readerSpan], rows })]).toEqual([]);
+  });
+});
+
+describe("given the attributes holding a trace's media references", () => {
+  const mediaRefKeys = [
+    "langwatch.reserved.media_refs.input",
+    "langwatch.reserved.media_refs.output",
+    "langwatch.reserved.media_refs.input.0.url",
+  ];
+  const mayRead = (key: string, tools: CategoryVisibility) =>
+    mayReadAttributeKey({ key, isEventAttribute: false, protections: viewerWith(tools) });
+
+  /** @scenario "The addresses of a tool's images are withheld from facets and filters" */
+  it.each(mediaRefKeys)("hides %s from a viewer who cannot see tool calls", (key) => {
+    expect(mayRead(key, hidden)).toBe(false);
+  });
+
+  /** @scenario "The addresses of a tool's images are withheld from facets and filters" */
+  it.each(mediaRefKeys)("lets a viewer who can see tool calls read %s", (key) => {
+    expect(mayRead(key, visible)).toBe(true);
   });
 });
 

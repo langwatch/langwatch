@@ -11,6 +11,10 @@ import {
 import { translateFilterAst, translateTraceTag } from "../trace-query.rules.ts";
 
 const timeRange = { from: 0, to: 1 };
+const MEDIA_REF_KEYS = [
+  "langwatch.reserved.media_refs.input",
+  "langwatch.reserved.media_refs.output",
+];
 
 function freeTextSql(searchContent: boolean): string | null {
   return translateFilterAst({
@@ -129,12 +133,22 @@ describe("attribute filters and a viewer's access to tool calls", () => {
       ]);
       expect(["tool_name", "app.release_channel"].map(isHidden)).toEqual([false, false]);
     });
+
+    /** @scenario "The addresses of a tool's images are withheld from facets and filters" */
+    it("hides the media references", () => {
+      expect(MEDIA_REF_KEYS.map(matcherFor(false))).toEqual([true, true]);
+    });
   });
 
   describe("given a viewer who can see tool calls", () => {
     /** @scenario "A filter on an attribute holding tool content matches nothing" */
     it("hides none of them", () => {
       expect(["tool_input", "full_command"].map(matcherFor(true))).toEqual([false, false]);
+    });
+
+    /** @scenario "The addresses of a tool's images are withheld from facets and filters" */
+    it("leaves the media references readable", () => {
+      expect(MEDIA_REF_KEYS.map(matcherFor(true))).toEqual([false, false]);
     });
   });
 });

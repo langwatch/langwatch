@@ -519,7 +519,13 @@ function buildSpanAttributeRedactor({
 const withNestedKeys = (keys: readonly string[]): string[] =>
   keys.flatMap((key) => [key, `${key}.*`]);
 
-const CAPTURED_IO_KEYS = [...CONTENT_KEY_CATALOG.input, ...CONTENT_KEY_CATALOG.output];
+/** Captured input and output, and the addresses of their images, which a tool may have returned. */
+const CAPTURED_IO_KEYS = [
+  ...CONTENT_KEY_CATALOG.input,
+  ...CONTENT_KEY_CATALOG.output,
+  RESERVED_INPUT_MEDIA_REFS,
+  RESERVED_OUTPUT_MEDIA_REFS,
+];
 const SPAN_TOOL_KEY_MATCHERS = compileAttributePatterns(
   withNestedKeys([...CAPTURED_IO_KEYS, ...TOOL_SPAN_CONTENT_KEYS]),
 );

@@ -133,6 +133,23 @@ describe("given attributes a facet cannot tie to a span or event", () => {
   });
 });
 
+describe("given the attributes holding a trace's media references", () => {
+  const mediaRefFacets = [
+    "trace.attribute.langwatch.reserved.media_refs.input",
+    "trace.attribute.langwatch.reserved.media_refs.output",
+  ];
+
+  /** @scenario "The addresses of a tool's images are withheld from facets and filters" */
+  it.each(mediaRefFacets)("withholds %s from a viewer who cannot see tool calls", (field) => {
+    expect(resolves(field, hidden)).toBe(false);
+  });
+
+  /** @scenario "The addresses of a tool's images are withheld from facets and filters" */
+  it.each(mediaRefFacets)("offers %s to a viewer who can see tool calls", (field) => {
+    expect(resolves(field, visible)).toBe(true);
+  });
+});
+
 describe("given the sidebar's facet payload", () => {
   const payload = {
     facets: [

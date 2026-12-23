@@ -476,6 +476,13 @@ Scenario: A failed group membership read hides group-restricted trace content
     And a filter on an ordinary custom attribute still applies
 
   @unit
+  Scenario: The addresses of a tool's images are withheld from facets and filters
+    Given "dave" cannot see tool calls
+    When "dave" lists the values of a trace's input or output media references, or filters on them
+    Then the values are withheld and the filter matches nothing
+    And a viewer who can see tool calls may list them and filter on them
+
+  @unit
   Scenario: A user's own words are not hidden because a tool was asked the same thing
     Given "dave" cannot see tool calls
     When "dave" opens a trace whose search tool was called with the question the user typed
