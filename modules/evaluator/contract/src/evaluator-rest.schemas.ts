@@ -7,6 +7,7 @@ import {
   judgeFailOnSchema,
   QUERY_EVALUATOR_TYPE,
   queryEvaluatorSettingsSchema,
+  storedEvaluatorEngineSchema,
 } from "./evaluator-engine.ts";
 import {
   evaluatorLabelSchema,
@@ -121,6 +122,16 @@ export const apiResponseEvaluatorSchema: ApiResponseEvaluatorSchema =
   apiResponseEvaluatorSchemaDefinition;
 
 export type ApiResponseEvaluator = z.infer<typeof apiResponseEvaluatorSchema>;
+
+const recordedEvaluatorEngineSchemaDefinition = z.object({
+  engine: storedEvaluatorEngineSchema.default(null),
+});
+export interface RecordedEvaluatorEngineSchema extends Named<
+  typeof recordedEvaluatorEngineSchemaDefinition
+> {}
+/** The engine the REST answer reads its failing answers from; the answer itself carries none. */
+export const recordedEvaluatorEngineSchema: RecordedEvaluatorEngineSchema =
+  recordedEvaluatorEngineSchemaDefinition;
 
 const validEvaluatorTypes: readonly string[] = [
   ...Object.keys(AVAILABLE_EVALUATORS),
