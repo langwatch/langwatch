@@ -1377,6 +1377,7 @@
     "StoreError",
     "StoreNotAnsweringError",
     "StoreTierUnstatedError",
+    "StoredErrorErasureChecksOwedError",
     "StoredErrorRowKeptChangingError",
     "StoredObjectBytesMissingError",
     "StoredObjectCapabilityUnavailableError",

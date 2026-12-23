@@ -894,8 +894,9 @@ const presentations = {
     describe: () => "Nothing was sent. Insight actions can't reach Langy on this deployment yet.",
   },
   insight_conversation_missing: {
-    title: "This insight has no Langy conversation to send to",
-    describe: () => "Nothing was sent. Ask Langy about it in a new conversation instead.",
+    title: "This can't be sent to Langy from here",
+    describe: () =>
+      "Nothing was sent. This insight has no Langy conversation to add to. Open Langy and ask about it in a new conversation instead.",
   },
   insight_personal_key_required: {
     title: "Insights need an API key that belongs to a person",

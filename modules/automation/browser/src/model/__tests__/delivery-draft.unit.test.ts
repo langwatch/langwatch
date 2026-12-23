@@ -96,7 +96,7 @@ describe("delivery draft", () => {
     expect(publicAllowsInsecureLocalUrls({})).toBe(false);
   });
 
-  /** @scenario "A webhook URL the save would refuse is marked before Save" */
+  /** @scenario "A webhook URL the save would refuse is caught by the editor" */
   it("refuses a webhook URL the save would refuse, as the save words it", () => {
     expect(
       deriveDeliveryIssue({

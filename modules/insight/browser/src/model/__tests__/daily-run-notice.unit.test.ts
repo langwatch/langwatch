@@ -62,6 +62,15 @@ describe("given a board whose daily run is on", () => {
     });
   });
 
+  describe("when its last run filed a problem with the board, then timed out", () => {
+    /** @scenario "A run that filed a board problem never says nothing was filed" */
+    it("says how many it filed", () => {
+      expect(textsOf([boardRun({ lastRun: { filedCount: 1 } })])).toEqual([
+        "Yesterday's daily run for Costs timed out. Filed 1 new; it runs again around 09:00 UTC.",
+      ]);
+    });
+  });
+
   describe("when its last run failed today, or several days ago", () => {
     /** @scenario "A failed run shows in the Insights inbox" */
     it("names the cause, and the day when it was not today or yesterday", () => {

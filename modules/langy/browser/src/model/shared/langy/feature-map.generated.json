@@ -1817,7 +1817,10 @@
             },
             "platform": {
               "ui": "/settings/subscription",
-              "mcp": null,
+              "mcp": [
+                "platform_list_models",
+                "platform_get_credits"
+              ],
               "skill": null,
               "docs": "https://langwatch.ai/docs/ai-gateway/langwatch-models.md"
             },

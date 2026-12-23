@@ -10588,6 +10588,13 @@
                         }
                       ]
                     },
+                    "changes": {
+                      "description": "What a setup or teardown hook said it changed, one plain sentence per line.",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "instance": {
                       "type": "object",
                       "properties": {
@@ -11551,6 +11558,12 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "changes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
                             },
                             "error": {
                               "type": "object",
@@ -116392,7 +116405,7 @@
                         ]
                       },
                       "cappedUntil": {
-                        "description": "While in the future, the online evaluation is stopped by its daily cap or a budget. The limit is checked again at this time, the next UTC midnight at the latest, and a budget still spent then stops it again.",
+                        "description": "While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.",
                         "type": [
                           "string",
                           "null"
@@ -116919,7 +116932,7 @@
                       ]
                     },
                     "cappedUntil": {
-                      "description": "While in the future, the online evaluation is stopped by its daily cap or a budget. The limit is checked again at this time, the next UTC midnight at the latest, and a budget still spent then stops it again.",
+                      "description": "While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.",
                       "type": [
                         "string",
                         "null"
@@ -117855,7 +117868,7 @@
                       ]
                     },
                     "cappedUntil": {
-                      "description": "While in the future, the online evaluation is stopped by its daily cap or a budget. The limit is checked again at this time, the next UTC midnight at the latest, and a budget still spent then stops it again.",
+                      "description": "While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.",
                       "type": [
                         "string",
                         "null"
@@ -118415,7 +118428,7 @@
                       ]
                     },
                     "cappedUntil": {
-                      "description": "While in the future, the online evaluation is stopped by its daily cap or a budget. The limit is checked again at this time, the next UTC midnight at the latest, and a budget still spent then stops it again.",
+                      "description": "While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.",
                       "type": [
                         "string",
                         "null"
@@ -133866,7 +133879,7 @@
                             ]
                           },
                           "hooks": {
-                            "description": "What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.",
+                            "description": "What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`, and a hook's or a call's `changes` over a limit are dropped and flagged `changesTooLarge` on that hook or call; `calls` past 64 KiB in all are dropped and flagged `callsTooLarge`. `turnsRollBack` marks a red team run, whose `calls` cannot be matched to replies by position. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent unless a hook ran or a Scenario Connector call block reported changes.",
                             "type": "object",
                             "properties": {
                               "setup": {
@@ -133903,10 +133916,19 @@
                                     },
                                     "additionalProperties": {}
                                   },
+                                  "changes": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
                                   "stateTooLarge": {
                                     "type": "boolean"
                                   },
                                   "returnedTooLarge": {
+                                    "type": "boolean"
+                                  },
+                                  "changesTooLarge": {
                                     "type": "boolean"
                                   },
                                   "error": {
@@ -133956,10 +133978,19 @@
                                     },
                                     "additionalProperties": {}
                                   },
+                                  "changes": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
                                   "stateTooLarge": {
                                     "type": "boolean"
                                   },
                                   "returnedTooLarge": {
+                                    "type": "boolean"
+                                  },
+                                  "changesTooLarge": {
                                     "type": "boolean"
                                   },
                                   "error": {
@@ -133974,6 +134005,39 @@
                                   "durationMs"
                                 ],
                                 "additionalProperties": false
+                              },
+                              "calls": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "turn": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "changes": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "changesTooLarge": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "turn",
+                                    "changes"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "callsTooLarge": {
+                                "type": "boolean"
+                              },
+                              "turnsRollBack": {
+                                "type": "boolean"
                               }
                             },
                             "additionalProperties": false
@@ -134348,7 +134412,7 @@
                       ]
                     },
                     "hooks": {
-                      "description": "What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent on a run whose agent declared no hooks.",
+                      "description": "What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`, and a hook's or a call's `changes` over a limit are dropped and flagged `changesTooLarge` on that hook or call; `calls` past 64 KiB in all are dropped and flagged `callsTooLarge`. `turnsRollBack` marks a red team run, whose `calls` cannot be matched to replies by position. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent unless a hook ran or a Scenario Connector call block reported changes.",
                       "type": "object",
                       "properties": {
                         "setup": {
@@ -134385,10 +134449,19 @@
                               },
                               "additionalProperties": {}
                             },
+                            "changes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
                             "stateTooLarge": {
                               "type": "boolean"
                             },
                             "returnedTooLarge": {
+                              "type": "boolean"
+                            },
+                            "changesTooLarge": {
                               "type": "boolean"
                             },
                             "error": {
@@ -134438,10 +134511,19 @@
                               },
                               "additionalProperties": {}
                             },
+                            "changes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
                             "stateTooLarge": {
                               "type": "boolean"
                             },
                             "returnedTooLarge": {
+                              "type": "boolean"
+                            },
+                            "changesTooLarge": {
                               "type": "boolean"
                             },
                             "error": {
@@ -134456,6 +134538,39 @@
                             "durationMs"
                           ],
                           "additionalProperties": false
+                        },
+                        "calls": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "turn": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "changes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "changesTooLarge": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "turn",
+                              "changes"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "callsTooLarge": {
+                          "type": "boolean"
+                        },
+                        "turnsRollBack": {
+                          "type": "boolean"
                         }
                       },
                       "additionalProperties": false
@@ -136779,10 +136894,19 @@
                                 },
                                 "additionalProperties": {}
                               },
+                              "changes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
                               "stateTooLarge": {
                                 "type": "boolean"
                               },
                               "returnedTooLarge": {
+                                "type": "boolean"
+                              },
+                              "changesTooLarge": {
                                 "type": "boolean"
                               },
                               "error": {
@@ -136831,10 +136955,19 @@
                                 },
                                 "additionalProperties": {}
                               },
+                              "changes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
                               "stateTooLarge": {
                                 "type": "boolean"
                               },
                               "returnedTooLarge": {
+                                "type": "boolean"
+                              },
+                              "changesTooLarge": {
                                 "type": "boolean"
                               },
                               "error": {
@@ -136848,6 +136981,38 @@
                               "status",
                               "durationMs"
                             ]
+                          },
+                          "calls": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "turn": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "changes": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "changesTooLarge": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "turn",
+                                "changes"
+                              ]
+                            }
+                          },
+                          "callsTooLarge": {
+                            "type": "boolean"
+                          },
+                          "turnsRollBack": {
+                            "type": "boolean"
                           }
                         }
                       }
