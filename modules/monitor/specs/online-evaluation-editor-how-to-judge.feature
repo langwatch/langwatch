@@ -586,6 +586,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then only the label move is retried, with no second version
 
   @integration
+  Scenario: A failed move of a label picked in the same save says which judge runs
+    Given a saved evaluation on the latest version, and a label that points at an older one
+    When the member picks that label, changes How to judge and saves, and the label move fails
+    Then the failure says the new judge is not in use
+
+  @integration
   Scenario: An evaluation on the latest version is saved before its new judge
     Given a saved evaluation that runs the latest version of its evaluator, or a label that points at none
     When the member changes the query and How to judge and saves

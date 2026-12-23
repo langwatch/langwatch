@@ -760,7 +760,7 @@ async function moveLabel({
   label: string;
   evaluatorId: string;
   version: number;
-  /** The evaluation runs the latest version until the label is moved, so the new judge runs. */
+  /** The label points at no version, so the evaluation already runs the one just written. */
   isJudgeLive: boolean;
 }): Promise<boolean> {
   try {
@@ -830,7 +830,8 @@ async function writeEdit(input: SaveEditInput): Promise<{ ok: boolean; version: 
     label,
     evaluatorId,
     version: written.version,
-    isJudgeLive: !appendsFirst,
+    // The evaluation was updated above, so it follows the label picked, not the saved one.
+    isJudgeLive: !assignedLabels.includes(label),
   });
   return { ok: moved, version: written.version };
 }

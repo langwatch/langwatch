@@ -1969,6 +1969,24 @@ describe("given a saved online evaluation", () => {
       expect(wrote("evaluators.assignLabel").map((input) => input.version)).toEqual([3, 3]);
     });
 
+    /** @scenario "A failed move of a label picked in the same save says which judge runs" */
+    it("says the new judge is not in use when latest was swapped for an assigned label", async () => {
+      store.saved = { kind: "found", monitor: savedMonitor() };
+      store.versions = PRODUCTION;
+      store.assignLabelFailures = 1;
+      const { host } = renderEdit();
+      await user().click(within(screen.getByTestId("when-it-runs")).getByRole("combobox"));
+      await user().click(await screen.findByRole("option", { name: /production/ }));
+      setPrompt("Is {{output}} polite and short?");
+      await save();
+      await screen.findByTestId("save-version-dialog");
+      await user().click(screen.getByTestId("save-version"));
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      expect(host.failures[0]?.title).toBe(
+        "Couldn't move production to v3, so the new judge is not in use. Save again to finish.",
+      );
+    });
+
     /** @scenario "An evaluation on a label moves the label last" */
     it("writes the version, updates the evaluation, then moves the label", async () => {
       store.saved = { kind: "found", monitor: savedMonitor({ evaluatorLabel: "production" }) };

@@ -152,26 +152,30 @@ function readSubCondition(
   if (score) group.score = score;
 }
 
-/** The members of an AND-chain. */
+/** The members of an AND-chain, also through its own parentheses. */
 function conjunctsOf(node: LiqeQuery): LiqeQuery[] {
+  if (node.type === "ParenthesizedExpression") {
+    const members = conjunctsOf(node.expression);
+    return members.length > 1 ? members : [node];
+  }
   if (node.type !== "LogicalExpression" || node.operator.operator !== "AND") return [node];
   return [...conjunctsOf(node.left), ...conjunctsOf(node.right)];
 }
 
-/** Whether every tag of a condition bounds the run time. */
-function readsRunAtOnly(node: LiqeQuery): boolean {
-  const fields: (string | null)[] = [];
+/** Whether a condition bounds the run time, alone or joined with other fields by OR or NOT. */
+function readsRunAt(node: LiqeQuery): boolean {
+  let found = false;
   walkAST(node, (tag) => {
-    if (tag.type === "Tag") fields.push(extractTagFieldName(tag));
+    if (tag.type === "Tag" && extractTagFieldName(tag) === EVALUATOR_RUN_AT_FIELD) found = true;
   });
-  return fields.length > 0 && fields.every((field) => field === EVALUATOR_RUN_AT_FIELD);
+  return found;
 }
 
 /** Collect verdict/label/score/run-time sub-conditions out of a located group's AND-chain. */
 function readSubConditions(node: LiqeQuery, group: EvaluatorGroup): void {
   const chain = node.type === "ParenthesizedExpression" ? node.expression : node;
   for (const conjunct of conjunctsOf(chain)) {
-    if (readsRunAtOnly(conjunct)) {
+    if (readsRunAt(conjunct)) {
       group.runAt.push(serialize(conjunct).trim());
       continue;
     }
