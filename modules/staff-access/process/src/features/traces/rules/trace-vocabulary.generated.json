@@ -1125,6 +1125,7 @@
     "RoleTeamNotFoundError",
     "RoleUserNotTeamMemberError",
     "RoleVersionMovedError",
+    "RoleViewerRightFixedError",
     "RoutingPolicyEmptyError",
     "RoutingPolicyHasNoProvidersError",
     "RoutingPolicyModelMustBeConcreteError",

@@ -11,7 +11,12 @@ import {
   type AuthzFindPermissionsBeyondGiverInput,
   PersonalProjectRightInPersonOnlyError,
 } from "@langwatch/authz-contract";
-import { ROLE_KIND, type Role, type RoleCaller } from "@langwatch/role-contract";
+import {
+  ROLE_KIND,
+  type Role,
+  type RoleCaller,
+  type RoleUserCaller,
+} from "@langwatch/role-contract";
 import { describe, expect, it } from "vitest";
 
 import { MemoryRoleRepository } from "../../repositories/memory/memory.role.repository.ts";
@@ -21,7 +26,10 @@ import { createRoleTestApp, testBinding } from "./role.fixture.ts";
 
 const ORG = "org-1";
 const RIGHT = "personalProjects:view";
-const ADAM: RoleCaller = { id: "adam", givenInPersonBy: "adam" };
+const ADAM: RoleUserCaller & Pick<RoleCaller, "givenInPersonBy"> = {
+  id: "adam",
+  givenInPersonBy: "adam",
+};
 const KEY: RoleCaller = { id: "adam", apiKeyId: "key-1" };
 
 /** The three answers authz gives about the right; everything else is Adam's to give. */
