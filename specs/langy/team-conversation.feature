@@ -335,11 +335,12 @@ Feature: Team and private Langy conversations
       Then they see the question with its author and Langy's answer
 
     @integration
-    Scenario: A message from a deleted account shows as from an unknown author
+    Scenario: A message whose sender has no name or no account
       Given a team conversation holds a message whose sender no longer has an account
       When a team member opens the conversation
       Then the message shows "Unknown author" with a plain placeholder avatar
       And a message from a former member who still has an account shows their name
+      And a message from a member whose account has no name shows "Team member", as the Team marker does
 
     # Only a team conversation's starter could post before messages kept their sender (ADR-232 d9).
     @integration

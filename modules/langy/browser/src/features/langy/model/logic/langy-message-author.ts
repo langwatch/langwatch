@@ -6,13 +6,14 @@ export interface LangyTranscriptAuthors {
   self: LangyTeamMemberDto | null;
 }
 
-/** The face drawn above a person's message; a null name is an author no longer known. */
+/** The face drawn above a person's message; `known` is false for an author no longer known. */
 export interface LangyMessageAuthorFace {
   name: string | null;
   image: string | null;
+  known: boolean;
 }
 
-const UNKNOWN_AUTHOR: LangyMessageAuthorFace = { name: null, image: null };
+const UNKNOWN_AUTHOR: LangyMessageAuthorFace = { name: null, image: null, known: false };
 
 /**
  * The author above a person's message in a team conversation, null anywhere else. A message read
@@ -34,7 +35,19 @@ export function langyMessageAuthorFace({
 }
 
 function faceOf({ name, image }: LangyTeamMemberDto): LangyMessageAuthorFace {
-  return { name, image };
+  return { name, image, known: true };
+}
+
+/**
+ * The metadata a message read back from the durable record carries: `recorded`, and its author in
+ * a team conversation. Live history and the time-travel replay both stamp it, so neither falls
+ * back to the reader's own face.
+ */
+export function langyRecordedMessageMetadata({ author }: { author: LangyTeamMemberDto | null }): {
+  recorded: true;
+  author?: LangyTeamMemberDto;
+} {
+  return author ? { recorded: true, author } : { recorded: true };
 }
 
 /** The author a message read back from the durable record carries; null for one this tab sent. */

@@ -35,10 +35,14 @@ export function langyMessageAuthorIds({
   ];
 }
 
+/** Who a person's message names: a member's face, or an account gone (an unknown author). */
+export type LangyMessageAuthor =
+  | { kind: "member"; member: LangyTeamMemberDto }
+  | { kind: "accountGone" };
+
 /**
- * The face above a person's message in a team conversation; a sender with no account left keeps
- * their id and no name, shown as an unknown author. Spec: specs/langy/team-conversation.feature
- * (Rule: Several people talk with Langy in one team conversation)
+ * The author above a person's message in a team conversation. A living account with no name is
+ * still a member, so it is not taken for a deleted one. Spec: specs/langy/team-conversation.feature
  */
 export function langyMessageAuthorOf({
   userId,
@@ -46,6 +50,7 @@ export function langyMessageAuthorOf({
 }: {
   userId: string;
   faces: ReadonlyMap<string, LangyTeamMemberDto>;
-}): LangyTeamMemberDto {
-  return faces.get(userId) ?? { userId, name: null, image: null };
+}): LangyMessageAuthor {
+  const member = faces.get(userId);
+  return member ? { kind: "member", member } : { kind: "accountGone" };
 }

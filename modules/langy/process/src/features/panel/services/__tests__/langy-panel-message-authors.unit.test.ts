@@ -26,7 +26,7 @@ const PROJECT_ID = "project_1";
 const READER = { userId: "member_1", name: "Ada", email: null };
 const AT = Temporal.Instant.fromEpochMilliseconds(1_000);
 
-function profile(id: string, name: string): UserFullProfile {
+function profile(id: string, name: string | null): UserFullProfile {
   return {
     id,
     name,
@@ -49,6 +49,7 @@ const ACCOUNTS = [
   profile("member_1", "Ada"),
   profile("member_2", "Ben"),
   profile("former_1", "Cy"),
+  profile("nameless_1", null),
 ];
 
 const ROWS: LangyMessageRow[] = [
@@ -176,20 +177,29 @@ describe("LangyPanelConversationService.getConversationMessages", () => {
       expect(lookups).toEqual([["member_2", "member_1", "deleted_1", "former_1"]]);
     });
 
-    /** @scenario "A message from a deleted account shows as from an unknown author" */
-    it("keeps a deleted sender's id with no name or picture", async () => {
+    /** @scenario "A message whose sender has no name or no account" */
+    it("names no author for a sender whose account is gone", async () => {
       const { service } = panelOver({ visibility: "team", ownerUserId: "deleted_1" });
 
       const { messages } = await read(service);
 
-      expect(messages.find(({ id }) => id === "m4")?.author).toEqual({
-        userId: "deleted_1",
+      expect(messages.find(({ id }) => id === "m4")?.author).toBeNull();
+    });
+
+    /** @scenario "A message whose sender has no name or no account" */
+    it("keeps the face of a living account that has no name", async () => {
+      const { service } = panelOver({ visibility: "team", ownerUserId: "nameless_1" });
+
+      const { messages } = await read(service);
+
+      expect(messages.find(({ id }) => id === "m6")?.author).toEqual({
+        userId: "nameless_1",
         name: null,
-        image: null,
+        image: "https://faces.test/nameless_1.png",
       });
     });
 
-    /** @scenario "A message from a deleted account shows as from an unknown author" */
+    /** @scenario "A message whose sender has no name or no account" */
     it("names a former member who still has an account", async () => {
       const { service } = panelOver({ visibility: "team", ownerUserId: "former_1" });
 
@@ -213,11 +223,7 @@ describe("LangyPanelConversationService.getConversationMessages", () => {
 
       const { messages } = await read(service);
 
-      expect(messages.find(({ id }) => id === "m6")?.author).toEqual({
-        userId: "deleted_owner",
-        name: null,
-        image: null,
-      });
+      expect(messages.find(({ id }) => id === "m6")?.author).toBeNull();
       expect(lookups).toEqual([["member_2", "member_1", "deleted_1", "former_1", "deleted_owner"]]);
     });
   });

@@ -38,7 +38,10 @@ export class LangyPanelMessageAuthorsService {
     );
     return (row) => {
       const senderId = deriveLangyMessageSenderId({ row, ownerUserId });
-      return senderId ? langyMessageAuthorOf({ userId: senderId, faces }) : null;
+      if (!senderId) return null;
+      const author = langyMessageAuthorOf({ userId: senderId, faces });
+      // The DTO's null author is the unknown author the browser draws.
+      return author.kind === "member" ? author.member : null;
     };
   }
 }

@@ -132,7 +132,8 @@ Each decision carries one label, or none:
    A user message stored without its sender shows the conversation's starter as its author. Only
    messages written by a release that did not yet save the sender lack one; until teammate
    posting ships, only the starter can post. A sender or starter whose account is gone shows as
-   an unknown author. The sender column ships one release before teammate posting, so every
+   an unknown author; one whose account has no name shows as "Team member", as on the Team
+   marker. The sender column ships one release before teammate posting, so every
    worker saves the sender before any non-starter can post.
    That order removes the risk of a teammate's message stored without its sender.
 

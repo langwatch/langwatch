@@ -2,6 +2,7 @@ import { LANGY_CONVERSATION_EVENT_TYPES } from "@langwatch/langy-contract";
 import type { LangyMessageDto } from "@langwatch/langy-contract";
 import { describe, expect, it } from "vitest";
 
+import { langyMessageAuthorFace } from "../../../model/logic/langy-message-author.ts";
 import type { LangyDevLogRecord } from "../../stores/langy-dev-log.ts";
 import { buildTimeTravelView } from "../langy-time-travel.ts";
 
@@ -283,6 +284,42 @@ describe("buildTimeTravelView", () => {
       });
       expect(view!.messages.map((m) => m.id)).toContain("m-old");
       expect(view!.messages.map((m) => m.id)).not.toContain("m-future");
+    });
+  });
+
+  describe("given a team conversation's history rows", () => {
+    // Without the recorded mark a replayed question reads as the reader's own (a wrong name).
+    it("keeps each row's recorded mark and author", () => {
+      seq = 0;
+      const ana = { userId: "user-1", name: "Ana Lima", image: null };
+      const view = buildTimeTravelView({
+        records: [responded(2_000, "t1", 2_000)],
+        scrubSeq: 1,
+        historyMessages: [
+          { ...historyRow("q1", "user", 1_000, "why?"), author: ana },
+          historyRow("q2", "user", 1_500, "and this?"),
+        ],
+      });
+      expect(view!.messages.slice(0, 2).map(({ id, metadata }) => ({ id, metadata }))).toEqual([
+        { id: "q1", metadata: { recorded: true, author: ana } },
+        { id: "q2", metadata: { recorded: true } },
+      ]);
+    });
+
+    it("names the reader on a send still in flight, and each saved row by its stored author", () => {
+      seq = 0;
+      const ana = { userId: "user-1", name: "Ana Lima", image: null };
+      const ben = { userId: "user-2", name: "Ben", image: null };
+      const view = buildTimeTravelView({
+        records: [send(2_000, "and now?")],
+        scrubSeq: 1,
+        historyMessages: [{ ...historyRow("q1", "user", 1_000, "why?"), author: ana }],
+      });
+      expect(
+        view!.messages.map(
+          (message) => langyMessageAuthorFace({ message, authors: { self: ben } })?.name,
+        ),
+      ).toEqual(["Ana Lima", "Ben"]);
     });
   });
 });

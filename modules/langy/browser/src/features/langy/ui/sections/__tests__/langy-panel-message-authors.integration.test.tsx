@@ -1,11 +1,12 @@
 /**
  * @vitest-environment jsdom
- * Team messages name their author or "Unknown author". Spec: specs/langy/team-conversation.feature
+ * Team messages name their author, "Team member" for a nameless account or "Unknown author" for a
+ * gone one. Spec: specs/langy/team-conversation.feature
  * (Rule: Several people talk with Langy in one team conversation); private ones name nobody.
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import type { LangyConversationMessagesDto, LangyMessageDto } from "@langwatch/langy-contract";
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -175,6 +176,7 @@ import {
   HOST_PROJECT_ID,
   langyHostFixture,
 } from "../../../__tests__/support/langy-host-fixture.ts";
+import { useLangyDevLog } from "../../../behavior/stores/langy-dev-log.ts";
 import { LangySidecar } from "../langy-panel.tsx";
 
 function message(
@@ -245,6 +247,7 @@ beforeEach(() => {
   chat.messages = [];
   chat.sendMessage.mockClear();
   useLangyMessageQueue.setState({ messages: [], held: {} });
+  useLangyDevLog.setState({ records: [], scrubSeq: null });
 });
 
 afterEach(() => {
@@ -266,6 +269,22 @@ describe("given a team conversation its starter asked Langy in", () => {
     await waitFor(() => expect(authorNames()).toEqual(["Ana Lima"]));
     expect(screen.getByText("Refunds over the limit go to a person.")).toBeInTheDocument();
   });
+
+  /** @scenario "Every message shows who wrote it" */
+  it("keeps the starter's name when a teammate scrubs the timeline to an earlier moment", async () => {
+    renderPanel({ reader: BEN });
+    await waitFor(() => expect(authorNames()).toEqual(["Ana Lima"]));
+
+    act(() => {
+      useLangyDevLog.setState({
+        records: [{ seq: 1, atMs: 5_000, lane: "signal", conversationId: open.id, cursor: null }],
+        scrubSeq: 1,
+      });
+    });
+
+    expect(await screen.findByText(/Viewing tape/)).toBeInTheDocument();
+    expect(authorNames()).toEqual(["Ana Lima"]);
+  });
 });
 
 describe("given the starter's own team conversation", () => {
@@ -285,24 +304,40 @@ describe("given the starter's own team conversation", () => {
 describe("given a team conversation whose starter's account was deleted", () => {
   beforeEach(() => {
     open.history = history([
-      message("m1", "user", "who closed this?", { userId: "gone", name: null, image: null }),
+      message("m1", "user", "who closed this?", null),
       message("m2", "assistant", "Refunds over the limit go to a person."),
     ]);
   });
 
-  /** @scenario "A message from a deleted account shows as from an unknown author" */
+  /** @scenario "A message whose sender has no name or no account" */
   it("shows a teammate Unknown author on the starter's question", async () => {
     renderPanel({ reader: BEN });
 
     await waitFor(() => expect(authorNames()).toEqual(["Unknown author"]));
   });
 
-  /** @scenario "A message from a deleted account shows as from an unknown author" */
+  /** @scenario "A message whose sender has no name or no account" */
   it("draws a plain placeholder for an unknown author, with no initials", async () => {
     renderPanel({ reader: BEN });
 
     const [unknown] = await screen.findAllByTestId("langy-message-author");
     expect(unknown?.textContent).toBe("Unknown author");
+  });
+});
+
+describe("given a team conversation whose starter's account has no name", () => {
+  beforeEach(() => {
+    open.history = history([
+      message("m1", "user", "who closed this?", { userId: "nameless", name: null, image: null }),
+      message("m2", "assistant", "Refunds over the limit go to a person."),
+    ]);
+  });
+
+  /** @scenario "A message whose sender has no name or no account" */
+  it("shows a teammate Team member, not Unknown author, as on the Team marker", async () => {
+    renderPanel({ reader: BEN });
+
+    await waitFor(() => expect(authorNames()).toEqual(["Team member"]));
   });
 });
 
@@ -314,7 +349,7 @@ describe("given a team conversation whose starter is a former member", () => {
     ]);
   });
 
-  /** @scenario "A message from a deleted account shows as from an unknown author" */
+  /** @scenario "A message whose sender has no name or no account" */
   it("shows a teammate the former member's name, as they still have an account", async () => {
     renderPanel({ reader: BEN });
 

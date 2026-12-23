@@ -12,6 +12,7 @@ import { createLogger } from "@langwatch/observability";
 import {
   PrismaConfigService,
   PrismaConnectionService,
+  PrismaShutdownService,
   PrismaTenancyGuardService,
   type PrismaConnection,
 } from "@langwatch/prisma-client";
@@ -85,8 +86,13 @@ describe.skipIf(!databaseUrl)("given the message rows of a team conversation", (
   });
 
   afterAll(async () => {
-    await connection.client.langyMessageProjection.deleteMany({ where: { projectId: PROJECT_ID } });
-    await connection.client.$disconnect();
+    try {
+      await connection.client.langyMessageProjection.deleteMany({
+        where: { projectId: PROJECT_ID },
+      });
+    } finally {
+      if (connection) await PrismaShutdownService.create().shutdown(connection);
+    }
   });
 
   describe("when the map writes a person's message and Langy's answer", () => {
@@ -172,9 +178,7 @@ describe.skipIf(!databaseUrl)("given the message rows of a team conversation", (
         users: usersWith([]),
       }).authorsOf({ conversation, rows });
 
-      expect(rows.map((message) => authorOf(message))).toEqual([
-        { userId: "owner-1", name: null, image: null },
-      ]);
+      expect(rows.map((message) => authorOf(message))).toEqual([null]);
     });
   });
 });

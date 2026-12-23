@@ -101,8 +101,9 @@ const langyMessageDtoSchemaDefinition = z.object({
   parts: z.array(z.record(z.string(), z.unknown())).default([]),
   createdAtMs: z.number().default(0),
   /**
-   * Who wrote it, in a team conversation only; a null name is an author no longer known. Null in
-   * a private conversation and for Langy's answers; a person's row with no sender names the owner.
+   * Who wrote it, in a team conversation only; a null name is an account with no name set. Null in
+   * a private conversation, for Langy's answers and for an account no longer known; a person's row
+   * with no sender names the owner.
    */
   author: langyTeamMemberDtoSchema.nullable().default(null),
 });

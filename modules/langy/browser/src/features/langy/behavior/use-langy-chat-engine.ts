@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { api } from "../../../behavior/langy-api.ts";
 import { isLangyTranscriptMessage } from "../../transcript/model/langy-transcript.ts";
 import { toEngineMessage } from "../model/langy-engine-parts.ts";
+import { langyRecordedMessageMetadata } from "../model/logic/langy-message-author.ts";
 import type { createLangyChatTransport } from "./logic/langy-chat-transport.ts";
 import {
   createdBoardDestination,
@@ -157,7 +158,7 @@ function toEngineHistory(history: LangyMessageDto[]): UIMessage[] {
           id: m.id,
           role: m.role,
           parts: m.parts,
-          metadata: m.author ? { recorded: true, author: m.author } : { recorded: true },
+          metadata: langyRecordedMessageMetadata({ author: m.author }),
         }),
       )
   );
