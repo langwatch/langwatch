@@ -263,6 +263,41 @@ describe("the email verified sync", () => {
     });
   });
 
+  describe("given the switch is off over people the sync would otherwise send", () => {
+    const rows = [
+      person({ userId: "confirmed" }),
+      person({ userId: "unconfirmed", emailVerified: false }),
+    ];
+
+    /** @scenario "The email verified sync sends nothing until it is switched on" */
+    it("reads nobody, sends nothing and logs no summary in the everyone scope", async () => {
+      const { sync, requests, reads, summaries } = syncOver({
+        rows,
+        settings: { enabled: false, scope: "everyone" },
+      });
+
+      await sync.run({ now: NOW });
+
+      expect(reads).toEqual([]);
+      expect(requests).toEqual([]);
+      expect(summaries).toEqual([]);
+    });
+
+    /** @scenario "The email verified sync sends nothing until it is switched on" */
+    it("reads nobody, sends nothing and logs no summary for a list of existing people", async () => {
+      const { sync, requests, reads, summaries } = syncOver({
+        rows,
+        settings: { enabled: false, scope: "list", userIds: ["confirmed", "unconfirmed"] },
+      });
+
+      await sync.run({ now: NOW });
+
+      expect(reads).toEqual([]);
+      expect(requests).toEqual([]);
+      expect(summaries).toEqual([]);
+    });
+  });
+
   describe("given the sync is switched on in the module", () => {
     /** @scenario "Every email verified call the sync makes is update-only" */
     it("sends only Track API person updates carrying _update true", async () => {
