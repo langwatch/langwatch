@@ -1071,4 +1071,39 @@ describe("first-person pronouns in the model's answer", () => {
       findings: 1,
     });
   });
+
+  /** @scenario "A first-person pronoun in escaped JSON stays when the model's mask is kept" */
+  it("keeps I'm after an escaped backslash, where the model still unfolds the \\n", () => {
+    const text = String.raw`{"content":"I'm in C:\\new, Ivan."}`;
+    const ivan = text.indexOf("Ivan");
+    const answer = {
+      piece: { text: 0, start: 0, end: text.length, whole: true },
+      // The model's offsets: the `\n` after the backslash is one character there.
+      findings: [person(12, 13), person(ivan - 1, ivan + 3)],
+      anonymized: String.raw`{"content":"<PERSON>'m in C:\\new, <PERSON>."}`,
+    };
+
+    expect(clearWholeText({ text, answer, spared: false })).toEqual({
+      text: String.raw`{"content":"I'm in C:\\new, [PERSON]."}`,
+      findings: 1,
+    });
+  });
+
+  /** @scenario "A first-person pronoun in escaped JSON stays when the model's mask is kept" */
+  it("keeps I'm in pretty-printed JSON that also holds an escaped line break", () => {
+    const text = `{\n  "content": "I'm here.\\nBye, Ivan"\n}`;
+    const unfolded = text.replace("\\n", "\n");
+    const ivan = unfolded.indexOf("Ivan");
+    const start = unfolded.indexOf("I'm");
+    const answer = {
+      piece: { text: 0, start: 0, end: text.length, whole: true },
+      findings: [person(start, start + 1), person(ivan, ivan + 4)],
+      anonymized: `{\n  "content": "<PERSON>'m here.\\nBye, <PERSON>"\n}`,
+    };
+
+    expect(clearWholeText({ text, answer, spared: false })).toEqual({
+      text: `{\n  "content": "I'm here.\\nBye, [PERSON]"\n}`,
+      findings: 1,
+    });
+  });
 });

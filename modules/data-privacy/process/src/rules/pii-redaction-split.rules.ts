@@ -437,15 +437,23 @@ export function clearWholeText({
 }
 
 /** The model unfolds only `\n`, `\t` and `\r` (ADR-207), and folds them back in its masked text. */
-function unfoldedEscapes(text: string): string {
-  const unfolded: Record<string, string> = { n: "\n", t: "\t", r: "\r" };
-  return text.replace(/\\\\|\\([ntr])/g, (match, char) => (char ? unfolded[char] : match));
-}
+const UNFOLDED: Readonly<Record<string, string>> = { n: "\n", t: "\t", r: "\r" };
 
-/** A masked text as the model returns it: its line breaks and tabs folded to escapes. */
-function foldedEscapes(text: string): string {
-  const folded: Record<string, string> = { "\n": "\\n", "\t": "\\t", "\r": "\\r" };
-  return text.replace(/[\n\t\r]/g, (char) => folded[char] ?? char);
+/** `text` unfolded, and for each of its UTF-16 offsets the offset it came from in `text`. */
+function unfoldedWithOffsets(text: string): { unfolded: string; origin: number[] } {
+  const origin: number[] = [];
+  let unfolded = "";
+  for (let at = 0; at < text.length; at++) {
+    const char = text[at] ?? "";
+    const next = at + 1 < text.length ? UNFOLDED[text[at + 1] ?? ""] : undefined;
+    origin.push(at);
+    if (char === "\\" && next !== undefined) {
+      unfolded += next;
+      at++;
+    } else unfolded += char;
+  }
+  origin.push(text.length);
+  return { unfolded, origin };
 }
 
 type UnfoldedAnswer =
@@ -453,8 +461,9 @@ type UnfoldedAnswer =
   | Readonly<{ repaired: true; findings: PresidioFinding[]; anonymized: string }>;
 
 /**
- * For a text with escapes the model unfolds, its findings less any pronoun, and the masked text
- * rebuilt from them. Not repaired when they do not rebuild the model's mask.
+ * For a text with escapes the model unfolds, its findings less any pronoun, placed back on the
+ * text, and the masked text built from them. Not repaired when they do not rebuild the model's
+ * mask of the unfolded text.
  */
 function unfoldedWithoutPronouns({
   text,
@@ -467,27 +476,35 @@ function unfoldedWithoutPronouns({
   if (!text.includes("\\") || typeof answer.anonymized !== "string" || !parsed.success) {
     return { repaired: false };
   }
-  const unfolded = unfoldedEscapes(text);
-  for (const candidate of [unfolded, unfolded.trim()]) {
+  const { unfolded, origin } = unfoldedWithOffsets(text);
+  const modelMask = unfoldedWithOffsets(answer.anonymized).unfolded;
+  const leading = unfolded.length - unfolded.trimStart().length;
+  for (const [candidate, shift] of [
+    [unfolded, 0],
+    [unfolded.trim(), leading],
+  ] as const) {
     const rebuilt = rebuiltModelMask({ text: candidate, findings: parsed.data });
-    if (rebuilt.kind !== "rebuilt" || foldedEscapes(rebuilt.masked) !== answer.anonymized) continue;
-    const toCodePoint = codeUnitToCodepointConverter(candidate);
+    if (rebuilt.kind !== "rebuilt" || rebuilt.masked !== modelMask) continue;
     const kept = rebuilt.findings.filter(
       (finding) =>
         finding.entity_type !== "PERSON" ||
         !isPronounName(candidate.slice(finding.start, finding.end)),
     );
     if (kept.length === rebuilt.findings.length) return { repaired: false };
+    const onText = kept.map((finding) => ({
+      ...finding,
+      start: origin[finding.start + shift] ?? text.length,
+      end: origin[finding.end + shift] ?? text.length,
+    }));
+    const toCodePoint = codeUnitToCodepointConverter(text);
     return {
       repaired: true,
-      findings: kept.map((finding) => ({
+      findings: onText.map((finding) => ({
         ...finding,
         start: toCodePoint(finding.start),
         end: toCodePoint(finding.end),
       })),
-      anonymized: foldedEscapes(
-        masked({ text: candidate, findings: kept, marker: (entity) => `<${entity}>` }),
-      ),
+      anonymized: masked({ text, findings: onText, marker: (entity) => `<${entity}>` }),
     };
   }
   return { repaired: false };
