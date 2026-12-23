@@ -143,3 +143,8 @@ f06e730c02b078050502cad0cb8e70547d556583:modules/langy/process/src/rules/__tests
 # generic-api-key entropy bar. It was never a credential; the fixture is now built from a
 # repeated low-entropy piece, so only this pull request's history still carries the literal.
 a0e0784670d8f298f4d9f89dbd2010d3124c0487:modules/evaluation/contract/src/__tests__/evaluator-failure.unit.test.ts:generic-api-key:22
+
+# A redaction test wrote its made-up password as one literal, which clears the generic-api-key
+# entropy bar. It was never a credential; the test now builds it from two pieces, so only this
+# commit still carries the literal.
+8dd789b1cbce2be8b7f46cf62d6b74460616d83a:packages/redaction/src/__tests__/jsonEscapes.unit.test.ts:generic-api-key:465

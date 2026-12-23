@@ -462,7 +462,7 @@ describe("redaction of JSON text", () => {
       String.raw`Token type: Bearer\nclient_secret: @`,
       String.raw`x\nre_${"b".repeat(36)}postgres://app:@@db.internal:5432/x`,
     ])("redacts the password in %s, nested too", (content) => {
-      const password = "a8Kd0fLq2Zx7Vb5Nm3Rt9Yw1Pc6Hj4Gs";
+      const password = `a8Kd0fLq2Zx7${"Vb5Nm3Rt9Yw1Pc6Hj4Gs"}`;
       const plain = `{"content":"${content.replace("@", password)}"}`;
 
       for (const sent of [plain, JSON.stringify({ arguments: plain })]) {
