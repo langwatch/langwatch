@@ -14,15 +14,19 @@ ALTER TABLE "InsightProjection"
 -- ops pre-build: a deployment with insights already filed builds both indexes ahead of the
 -- release, outside Prisma's transaction, where CONCURRENTLY can run. The indexes name columns
 -- this migration adds, so add those first, then build one index at a time:
+--   SET lock_timeout = '5s';
 --   ALTER TABLE "InsightProjection"
 --     ADD COLUMN IF NOT EXISTS "audience" TEXT NOT NULL DEFAULT 'person',
 --     ADD COLUMN IF NOT EXISTS "turnSource" JSONB,
 --     ADD COLUMN IF NOT EXISTS "turnSourceKey" TEXT;
+--   RESET lock_timeout;
 --   CREATE INDEX CONCURRENTLY IF NOT EXISTS "InsightProjection_projectId_audience_filedAt_idx"
 --     ON "InsightProjection" ("projectId", "audience", "filedAt");
 --   CREATE INDEX CONCURRENTLY IF NOT EXISTS "InsightProjection_projectId_turnSourceKey_idx"
 --     ON "InsightProjection" ("projectId", "turnSourceKey");
--- and this migration's statements are then the no-ops that record the same intent. A build
+-- An ALTER that waits blocks every later read and write, hence its timeout: retry it if it stops.
+-- The index builds need the timeout off, as they wait for older transactions. After all that,
+-- this migration's statements are the no-ops that record the same intent. A build
 -- that fails leaves an invalid index under its name, which IF NOT EXISTS then skips: check
 --   SELECT indisvalid FROM pg_index WHERE indexrelid =
 --     '"InsightProjection_projectId_audience_filedAt_idx"'::regclass;

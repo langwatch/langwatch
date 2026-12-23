@@ -175,9 +175,9 @@ behind the card is where the team sees who did what.
 ## Consequences
 
 - A team insight is a row with `audience` `"team"` (decision 11). The repository's owner `WHERE`
-  (`ownedBy`) applies to `"person"` rows only; a team row is read by every reader of the project
-  and appears in no one's personal feed, its filer's included. The read limit of 500 is per scope
-  for the team feed and per owner for a personal feed.
+  (`ownedBy`) applies to `"person"` rows only; a team row is read by every reader of the project and
+  appears in no one's personal feed. The read limit of 500 is per scope for the team feed and per
+  owner for a personal feed.
 - Filing still takes `analytics:view` for a personal insight. A team insight is filed by a team
   Langy turn, a schedule's run or not (decision 12).
 - Reactions add one event, `lw.insight.acted`, and one read with four doors (decision 14);

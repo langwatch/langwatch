@@ -48,7 +48,7 @@ export interface InsightApi {
    * bad action refuses it whole with `validation_error`, naming each in `meta.fieldErrors`.
    */
   fileTeamInsight(input: FileTeamInsightInput): Promise<InsightRecord>;
-  /** Ids the reader does not own are skipped, like ids no insight has. */
+  /** Ids of another person's insights are skipped, like ids no insight has. */
   markInsightsSeen(
     input: { projectId: string; insightIds: readonly string[] } & Reader,
   ): Promise<void>;
