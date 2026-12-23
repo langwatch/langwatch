@@ -1575,6 +1575,7 @@ export const prismaModelFieldCatalogue = {
     "active",
     "pausedReason",
     "pausedAt",
+    "savedById",
     "message",
     "deleted",
     "alertType",

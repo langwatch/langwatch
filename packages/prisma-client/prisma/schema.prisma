@@ -3085,6 +3085,9 @@ model Trigger {
   // and resuming must clear both. Today the only value is "runaway_volume".
   pausedReason         String?
   pausedAt             DateTime?                 @db.Timestamptz(3)
+  // Who last created or changed it: a user, or `svc_<project>` for a key with no user (ADR-272).
+  // A plain id, no relation. NULL = saved before this column; the audit log is asked instead.
+  savedById            String?
   message              String?
   deleted              Boolean                   @default(false)
   alertType            AlertType?

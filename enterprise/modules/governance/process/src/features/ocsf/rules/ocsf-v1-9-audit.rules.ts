@@ -22,15 +22,6 @@ function auditActivityId(action: string): number {
   return OTHER_ACTIVITY;
 }
 
-/** The projects a row is about: by its own column, or as its target. */
-export function auditedProjectIds({
-  projectId,
-  targetKind,
-  targetId,
-}: AuditLogExportEntry): string[] {
-  return [projectId, targetKind === "project" ? targetId : null].filter((id) => id !== null);
-}
-
 /** One audit log row as an API Activity event; who acted is the real actor when one is named. */
 export function auditEntryToOcsfEvent({
   entry,

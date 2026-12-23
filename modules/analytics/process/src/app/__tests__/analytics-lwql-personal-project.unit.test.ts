@@ -181,7 +181,7 @@ describe.each(Object.entries(DOORS))("given a %s naming a member's personal proj
   });
 
   describe("when its owner runs a statement and another member runs the same one", () => {
-    /** @scenario "QP09d With overseer access on, a member's personal project is read as grants allow" */
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
     it("answers the owner and refuses the other member, sending nothing for them", async () => {
       const app = await appOver();
       const projects = [PERSONAL.id];
@@ -202,7 +202,7 @@ describe.each(Object.entries(DOORS))("given a %s naming a member's personal proj
     ["by role", ADMIN],
     ["through a group", GROUP_ADMIN],
   ])("when an organization admin %s names it", (_how, userId) => {
-    /** @scenario "QP09d With overseer access on, a member's personal project is read as grants allow" */
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
     it("answers the admin", async () => {
       const app = await appOver();
 
@@ -214,7 +214,7 @@ describe.each(Object.entries(DOORS))("given a %s naming a member's personal proj
   });
 
   describe("when the other member names the shared project instead", () => {
-    /** @scenario "QP09d With overseer access on, a member's personal project is read as grants allow" */
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
     it("answers, so the refusal is about whose project it is", async () => {
       const app = await appOver();
 

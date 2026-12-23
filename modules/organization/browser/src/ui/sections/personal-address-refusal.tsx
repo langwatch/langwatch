@@ -10,7 +10,6 @@ import {
   PERSONAL_PROJECT_PRIVATE_DESCRIPTION,
   PERSONAL_PROJECT_PRIVATE_TITLE,
 } from "@langwatch/project-contract";
-import type { ReactNode } from "react";
 
 import { useRefusedAddressPrivacy } from "../../behavior/use-refused-address-privacy.ts";
 import { useOrganizationHost } from "../../model/organization-host.ts";
@@ -18,18 +17,14 @@ import { useOrganizationHost } from "../../model/organization-host.ts";
 export function PersonalAddressRefusal({
   organizationName,
   projectSlug,
-  withOverseerAccessOn,
 }: {
   organizationName: string;
   projectSlug: string;
-  /** The page any refused address gets, kept while overseer access is on. */
-  withOverseerAccessOn: ReactNode;
 }) {
   const host = useOrganizationHost();
   const privacy = useRefusedAddressPrivacy({ projectSlug });
 
   if (privacy === undefined) return null;
-  if (privacy && !privacy.areAdminsClosedOut) return <>{withOverseerAccessOn}</>;
 
   // Told apart only for a reader whose role or grant would otherwise open the project.
   const { title, description } = privacy?.isClosed

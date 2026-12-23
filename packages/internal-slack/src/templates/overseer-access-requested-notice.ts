@@ -7,7 +7,7 @@ export const overseerAccessRequestedNotice = defineNotice({
   id: "overseer-access-requested",
   title: "Overseer access requested",
   sentWhen:
-    "An organization admin asks for overseer access to its personal projects; once per organization.",
+    "An organization admin asks for overseer access to its personal projects; once per request.",
   schema: z.object({
     organizationId: z.string().min(1),
     organizationName: z.string(),

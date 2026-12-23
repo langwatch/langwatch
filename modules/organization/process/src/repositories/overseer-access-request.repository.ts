@@ -12,12 +12,14 @@ export type OverseerAccessRequestRow = Readonly<{
 export abstract class OverseerAccessRequestRepository {
   /** The organization's request; empty when nobody asked. */
   abstract find(input: { organizationId: string }): Promise<OverseerAccessRequestRow[]>;
-  /** Stores the request; false when the organization already has one, which stays as it is. */
+  /** Stores the request; one the organization already has stays as it is. */
   abstract recordIfAbsent(input: {
     organizationId: string;
     requestedByUserId: string;
     reason: string | null;
     at: number;
-  }): Promise<boolean>;
+  }): Promise<void>;
   abstract markStaffNotified(input: { organizationId: string; at: number }): Promise<void>;
+  /** Deletes the organization's request; one that is not there is no error. */
+  abstract delete(input: { organizationId: string }): Promise<void>;
 }

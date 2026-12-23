@@ -10,6 +10,7 @@ import type { AuthzScopeRef, CollectedBinding, CollectedGrants, ResourceGrant } 
 import { AuthzEngine } from "../engine.ts";
 import {
   askerCountsAsAdmin,
+  isKeptOnPersonalProject,
   PERSONAL_PROJECT_KEPT_PERMISSIONS,
   PERSONAL_PROJECT_VIEWER_PERMISSIONS,
   type PersonalProjectAccess,
@@ -109,17 +110,6 @@ describe("the personal project rule", () => {
           );
         },
       );
-
-      /** @scenario "PP15 A sealed organisation stays closed whatever the switch says" */
-      it.each(ASKERS)(
-        "lets %s into a sealed organization only as the owner",
-        (_who, asker, olives) => {
-          const sealed = { ...switches, isSealed: true };
-
-          expect(ask({ asker, switches: sealed }).allowed).toBe(olives === "oo");
-          expect(ask({ asker, switches: sealed, ownerUserId: null }).allowed).toBe(false);
-        },
-      );
     },
   );
 
@@ -165,6 +155,51 @@ describe("the personal project rule", () => {
         expect(decision.allowed).toBe(false);
       },
     );
+  });
+
+  describe("when an overseer asks for more than a look", () => {
+    const LOOKS_OR_KEPT = ALL_PERMISSIONS.filter(
+      (permission) =>
+        PERSONAL_PROJECT_VIEWER_PERMISSIONS.has(permission) || isKeptOnPersonalProject(permission),
+    );
+
+    it.each<[string, Asker]>([
+      ["an admin", { keyGrants: adam }],
+      ["an admin with the right", { keyGrants: ada }],
+      [
+        "an admin's own key",
+        {
+          keyGrants: keyGrants(),
+          ownerGrants: adam,
+          keyOrigin: madeBy({ userId: ADAM, createdByUserId: ADAM }),
+        },
+      ],
+    ])("lets %s look and run the project, and change nothing inside", (_who, asker) => {
+      for (const ownerUserId of [OLIVE, null]) {
+        const allowed = ALL_PERMISSIONS.filter(
+          (permission) => ask({ asker, switches: ON, permission, ownerUserId }).allowed,
+        );
+        expect(allowed.filter((permission) => !LOOKS_OR_KEPT.includes(permission))).toEqual([]);
+        expect(allowed).toEqual(expect.arrayContaining([...PERSONAL_PROJECT_VIEWER_PERMISSIONS]));
+        expect(allowed).toContain("project:update");
+      }
+    });
+
+    it("says to an admin that the project is private", () => {
+      const asked = { asker: { keyGrants: adam }, switches: ON, permission: "prompts:manage" };
+      expect(ask(asked)).toMatchObject({
+        allowed: false,
+        denialReason: "personal-project-private",
+      });
+    });
+
+    it("lets the owner do what her grants allow, on or off", () => {
+      for (const [, switches] of STATES) {
+        const asked = { asker: { keyGrants: olive }, switches };
+        expect(ask({ ...asked, permission: "prompts:manage" }).allowed).toBe(true);
+        expect(ask({ ...asked, permission: "triggers:manage" }).allowed).toBe(true);
+      }
+    });
   });
 
   describe("when the right answers", () => {
@@ -276,16 +311,18 @@ describe("the personal project rule", () => {
   });
 
   describe("when it refuses", () => {
-    /** @scenario "PP01c A grant on someone's personal project counts only while overseer access is on" */
+    /** @scenario "PP01c A grant on someone's personal project lets nobody inside" */
     it.each([
       ["an organization-wide role", mia],
       ["a grant on the team", person(MIA, { bindings: [onTeam] })],
       ["a grant on the project", person(MIA, { bindings: [onProject] })],
-    ])("says the project is private to someone with %s, while off", (_what, grants) => {
-      expect(ask({ asker: { keyGrants: grants }, switches: OFF })).toMatchObject({
-        allowed: false,
-        denialReason: "personal-project-private",
-      });
+    ])("says the project is private to someone with %s, on or off", (_what, grants) => {
+      for (const [, switches] of STATES) {
+        expect(ask({ asker: { keyGrants: grants }, switches })).toMatchObject({
+          allowed: false,
+          denialReason: "personal-project-private",
+        });
+      }
     });
 
     it("says so to an admin where the owner is not clear", () => {
@@ -341,9 +378,9 @@ describe("personalProjectAccess()", () => {
   describe("when no permission is named", () => {
     it.each<[string, Asker, PersonalProjectAccess]>([
       ["a person on holding the right", { keyGrants: vera }, "right"],
-      ["a person without it", { keyGrants: mia }, "grant"],
+      ["a person without it", { keyGrants: mia }, "closed"],
       ["a key that carries every view the right answers", adasKey([orgWide("admin")]), "right"],
-      ["a key that carries only some of them", adasKey([orgWide("custom:analyst")]), "admin"],
+      ["a key that carries only some of them", adasKey([orgWide("custom:analyst")]), "closed"],
       [
         "a platform key with a grant on the project",
         { keyGrants: keyGrants([onProject]), keyOrigin: madeBy({ isSystemManaged: true }) },
@@ -352,7 +389,7 @@ describe("personalProjectAccess()", () => {
       [
         "a platform key with only an organization-wide grant",
         { keyGrants: keyGrants(), keyOrigin: madeBy({ isSystemManaged: true }) },
-        "admin",
+        "closed",
       ],
     ])("judges %s", (_who, asker, expected) => {
       expect(accessOf({ asker })).toBe(expected);
@@ -362,7 +399,7 @@ describe("personalProjectAccess()", () => {
   it("judges a key on the one permission named", () => {
     const asker = adasKey([orgWide("custom:analyst")]);
     expect(accessOf({ asker, permission: "traces:view" })).toBe("right");
-    expect(accessOf({ asker, permission: "datasets:view" })).toBe("admin");
+    expect(accessOf({ asker, permission: "datasets:view" })).toBe("closed");
   });
 });
 

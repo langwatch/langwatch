@@ -18,6 +18,7 @@ import { vi } from "vitest";
 import {
   createTestSlackConnections,
   createTestSlackDestinations,
+  NOTHING_HELD,
 } from "../../__tests__/testing.ts";
 import type { AutomationGraphNotifier } from "../../channels/automation-graph-alert.channel.ts";
 import type { AutomationRunawayNotice } from "../../channels/automation-runaway-notice.channel.ts";
@@ -182,6 +183,7 @@ export function createCanonicalAutomationApp(): {
     traceFilters: { assertCompiles: vi.fn() },
     limits: { count: vi.fn(async () => ({ allowed: true, resetAt: 0 })) },
     audit: { record: vi.fn(async () => undefined) },
+    holds: NOTHING_HELD,
   };
   const resources = new ResourceScope();
   resources.own("automation-test-database", () => database.$disconnect());

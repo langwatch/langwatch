@@ -48,10 +48,15 @@ export class AuthzReadAuditWindowService {
 
   /** Opens the key's window without sending anything, for a read another key's record covers. */
   note(key: string): void {
+    this.noteSince({ key, sinceMs: this.now() });
+  }
+
+  /** As `note`, for a window that opened earlier: another process recorded the read then. */
+  noteSince({ key, sinceMs }: { key: string; sinceMs: number }): void {
     if (this.#recorded.size >= MAX_REMEMBERED_READS) {
       const oldest = this.#recorded.keys().next().value;
       if (oldest !== undefined) this.#recorded.delete(oldest);
     }
-    this.#recorded.set(key, this.now() + this.windowMs);
+    this.#recorded.set(key, sinceMs + this.windowMs);
   }
 }

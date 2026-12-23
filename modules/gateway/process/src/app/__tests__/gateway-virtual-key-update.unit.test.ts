@@ -22,7 +22,7 @@ const secrets = new ScopedSecrets(async (handle, build) =>
 );
 
 /** `updateAt` names the project the caller holds `virtualKeys:update` at; `closed` says that
- *  project is a personal one, closed to all but its owner. */
+ *  project is somebody else's personal one. */
 async function gatewayHolding({
   updateAt,
   closed = false,
@@ -50,7 +50,7 @@ async function gatewayHolding({
     dependencies: {
       authz: createApiFixture<AuthzApi>({
         hasPermission,
-        findClosedPersonalProjects: async ({ projectIds }) => new Set(closed ? projectIds : []),
+        passesOwnerOnlyRule: async () => !closed,
       }),
       projects: createApiFixture<ProjectApi>({
         findIdentity: async (id) => ({
@@ -188,12 +188,5 @@ describe("given the virtual key of a personal project", () => {
     });
     expect((await app.disableVirtualKey(write)).status).toBe("DISABLED");
     expect((await app.enableVirtualKey(write)).status).toBe("ACTIVE");
-  });
-
-  /** @scenario "PP08d With overseer access on, whoever may update the key changes all of it" */
-  it("lets an admin change its routing with overseer access on", async () => {
-    const { app } = await gatewayHolding({ updateAt: ["demo"] });
-
-    await expect(app.authorizeVirtualKeyUpdate(redirect)).resolves.toMatchObject({ id: "vk_demo" });
   });
 });

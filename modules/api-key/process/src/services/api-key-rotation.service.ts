@@ -22,11 +22,7 @@ import type { ApiKeyTokenService } from "./api-key-token.service.ts";
 
 type RotationAuthz = Pick<
   AuthzApi,
-  | "listApiKeyBindings"
-  | "listScopeBindings"
-  | "listUserBindings"
-  | "findRolePermissions"
-  | "findClosedPersonalProjects"
+  "listApiKeyBindings" | "listScopeBindings" | "listUserBindings" | "findRolePermissions"
 >;
 type RotationOrganizations = Pick<OrganizationApi, "getPersonalWorkspace">;
 type RotationProjects = Pick<ProjectApi, "findPersonalProjectIds">;
@@ -125,22 +121,15 @@ export class ApiKeyRotationService {
     return { token: generated.token, apiKey };
   }
 
-  /** A person's key is theirs alone to rotate where they were given the right to look, whatever the
-   *  switch says, and where their own project is closed to the organization's admins. */
+  /** A person's key is theirs alone to rotate where they own a personal project, or were given the
+   *  right to look: whoever else rotated it would act inside as them. */
   private async assertOthersMayRotate(person: {
     organizationId: string;
     userId: string;
   }): Promise<void> {
-    if (await this.wasGivenRight(person)) throw new PersonalProjectKeyOwnerOnlyError();
-
-    const projectIds = await this.personalProjectIdsOf(person);
-    if (projectIds.length === 0) return;
-    const closed = await this.authz.findClosedPersonalProjects({
-      organizationId: person.organizationId,
-      projectIds,
-      asker: { type: "organizationAdmins" },
-    });
-    if (closed.size > 0) throw new PersonalProjectKeyOwnerOnlyError();
+    if ((await this.wasGivenRight(person)) || (await this.ownsPersonalProject(person))) {
+      throw new PersonalProjectKeyOwnerOnlyError();
+    }
   }
 
   /** Read from the grant itself, not from what the person may do today: a suspension or a smaller
@@ -165,13 +154,13 @@ export class ApiKeyRotationService {
   }
 
   /** By the project's own record and by its team's: either may be the one that names the owner. */
-  private async personalProjectIdsOf({
+  private async ownsPersonalProject({
     organizationId,
     userId,
   }: {
     organizationId: string;
     userId: string;
-  }): Promise<string[]> {
+  }): Promise<boolean> {
     const [named, workspace] = await Promise.all([
       this.projects.findPersonalProjectIds({ organizationId, ownerUserIds: [userId] }),
       this.organizations
@@ -181,6 +170,6 @@ export class ApiKeyRotationService {
           throw error;
         }),
     ]);
-    return [...new Set([...named, ...(workspace ? [workspace.project.id] : [])])];
+    return named.length > 0 || workspace !== null;
   }
 }

@@ -72,8 +72,8 @@ export class ModelProviderAuthorizationService {
   }
 
   /**
-   * Whether the personal-project rule (ADR-272) leaves this scope's model settings to the asker:
-   * while overseer access is off, a personal project's and its team's are its owner's alone.
+   * Whether the personal-project rule (ADR-272) leaves this scope's model settings to the asker: a
+   * personal project's and its team's are its owner's alone, overseer access or not.
    */
   async passesOwnerOnlyRule(
     asker: AuthzPrincipalRef | null,

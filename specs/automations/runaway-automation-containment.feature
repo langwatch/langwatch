@@ -237,12 +237,20 @@ Feature: Runaway automations are contained without punishing the customer
     # is not mailed about its limits either. The suppression list is read over
     # the network, and failing to read it must not swallow the one mail that
     # explains why an automation stopped producing records.
-    # The email carries no content, so in a personal project it goes to the admins too (ADR-272).
     @unit
     Scenario: An unsubscribed admin is not mailed about a limit
       Given an org admin who unsubscribed from this project's automations
       When the limit email is addressed
       Then that admin is not among the recipients
+
+    # A personal project is its owner's alone, with overseer access on or off (ADR-272, decision 8).
+    @unit
+    Scenario: The limit email of a personal project goes to its owner alone
+      Given an automation in Olive's personal project
+      And a colleague who is an admin only of the team of their own personal project
+      When the limit email is addressed
+      Then Olive is the only recipient, and neither the colleague nor an org admin is mailed
+      And where no owner is on record, nobody is mailed
 
     # The recipients are independent sends, so one unroutable address must not
     # decide that the rest of the organization hears nothing. Only a batch where

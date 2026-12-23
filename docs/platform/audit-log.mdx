@@ -22,7 +22,8 @@ LangWatch writes a row for:
 - Every LangWatch AI Gateway change: virtual keys, budgets, cache rules and guardrails, including the state before and after the change.
 - Every call to the management API on members, invites, SCIM tokens and API keys.
 - Support impersonation, with the impersonating operator recorded on the row.
-- Looks into someone else's personal project by an [overseer](/platform/rbac#overseer-access), as `personal_project.view`: an organization admin, an API key that belongs to an admin or to nobody, or someone given the permission to view personal projects. A look with an API key in the owner's name that somebody else made or rotated is logged too. While overseer access is off, a look into a project with no clear owner, through access given directly to it or its team, is logged.
+- Looks into someone else's personal project by an [overseer](/platform/rbac#overseer-access), as `personal_project.view`: an organization admin, someone given the permission to view personal projects, or an API key one of them made for themselves.
+- Looks into a project with no clear owner, through access given directly to it or its team.
 
 Sign-ins are not logged. Other reads of product data (opening a trace, running a search) are not logged.
 

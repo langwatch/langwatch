@@ -27,8 +27,9 @@ export const DISPUTED = { projectId: "project-disputed", teamId: "team-disputed"
 export const ARCHIVED = { projectId: "project-archived", teamId: "team-olive" };
 export const SHARED = { projectId: "project-shared", teamId: "team-shared" };
 
-export const user = (id: string): AuthzPrincipalRef => ({ type: "user", id });
-export const key = (id: string): AuthzPrincipalRef => ({ type: "apiKey", id });
+type PrincipalOf<Type> = Extract<AuthzPrincipalRef, { type: Type }>;
+export const user = (id: string): PrincipalOf<"user"> => ({ type: "user", id });
+export const key = (id: string): PrincipalOf<"apiKey"> => ({ type: "apiKey", id });
 
 type GrantSeed = Pick<
   AuthzMemoryGrantRow,
@@ -229,7 +230,7 @@ function seededMemory(): AuthzMemoryStore {
 export type State = "off" | "on";
 export const STATES: readonly State[] = ["off", "on"];
 
-export function world({ sealed = [] }: { sealed?: readonly string[] } = {}) {
+export function world() {
   const channels = MemoryAuthzChannels.create();
   const memory = seededMemory();
   const repositories = memoryAuthzRepositoriesOver({ memory });
@@ -251,7 +252,6 @@ export function world({ sealed = [] }: { sealed?: readonly string[] } = {}) {
       demoProjectId: undefined,
       demoProjectUserId: undefined,
       demoProjectSlug: undefined,
-      personalProjectsSealedOrganizationIds: sealed,
     },
     resources: { own: () => void 0, ownService: () => void 0 },
     secrets: createApiFixture<AuthzSetup["secrets"]>({}, "AuthzSecrets"),
@@ -291,8 +291,8 @@ export function world({ sealed = [] }: { sealed?: readonly string[] } = {}) {
 }
 
 /** A world in one state; off leaves the flag as nobody ever set it. */
-export function worldIn(state: State, options: { sealed?: readonly string[] } = {}) {
-  const made = world(options);
+export function worldIn(state: State) {
+  const made = world();
   if (state === "on") made.turn(state);
   return made;
 }
@@ -351,7 +351,7 @@ export async function askEveryWay({
         throw error;
       },
     );
-  const forKey =
+  const forKey: Record<string, boolean> =
     principal.type === "apiKey"
       ? {
           hasApiKeyPermission: await authz.hasApiKeyPermission({

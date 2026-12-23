@@ -128,7 +128,7 @@ export function findPersonalProjectRightStep({
   return { ...base, allowed: true, via: "personal-project-right", matchedBinding };
 }
 
-/** Every grant counts, but where a direct grant alone opens a personal project. */
+/** Every grant counts, but where a direct grant stands in for the owner of a personal project. */
 function bindingsCounted({
   chainBindings,
   personalProjectAccess,
@@ -201,11 +201,10 @@ export function denyStep(context: DecideContext): AuthzDecision {
     return { ...base, allowed: false, denialReason: "membership-disabled" };
   }
   // Only to someone a grant would have admitted: anyone else is not told the project is personal.
-  const isPrivate = personalProjectAccess === "closed" || personalProjectAccess === "direct-grant";
-  if (isPrivate && findGrantingBinding(context)) {
+  if (personalProjectAccess === "closed" && findGrantingBinding(context)) {
     return { ...base, allowed: false, denialReason: "personal-project-private" };
   }
-  const hadAnyPath = grants.isOrgMember || bindingsCounted(context).length > 0;
+  const hadAnyPath = grants.isOrgMember || context.chainBindings.length > 0;
   const unreached = unreachedDenialReason({
     organizationRole: grants.organizationRole,
     hadAnyPath,

@@ -1,6 +1,7 @@
 /**
  * An open stream asks its question again: decided as ever, and never recorded as a new look.
  * @see specs/ai-gateway/governance/personal-project-readers.feature
+ * @see specs/ai-gateway/governance/personal-project-privacy.feature
  * @vitest-environment node
  */
 import { describe, expect, it, vi } from "vitest";
@@ -17,7 +18,7 @@ const OLIVES = "project-olive";
 /** Adam is an admin, and Olive's project is hers. */
 function acme() {
   const looks: string[] = [];
-  const switches = { isSealed: false, isOpen: true };
+  const switches = { isOpen: true };
   const authz = AuthzService.create({
     policies: MemoryAuthzOrganizationPolicyRepository.create(),
     isOnEngine: async () => true,
@@ -61,7 +62,24 @@ function acme() {
       }),
     ]).then((decisions) => decisions.map(({ permitted }) => permitted));
 
-  return { ask, looks, switches };
+  /** The same question from a caller that shows nothing, or records its own look. */
+  const askUnrecorded = () =>
+    Promise.all([
+      authz.hasPermission({
+        userId: "adam",
+        permission: "traces:view",
+        projectId: OLIVES,
+        recordsLook: false,
+      }),
+      authz.can({
+        principal: { type: "user", id: "adam" },
+        permission: "traces:view",
+        scope: { type: "project", id: OLIVES, teamId: "team-olive", organizationId: ORG },
+        recordsLook: false,
+      }),
+    ]);
+
+  return { ask, askUnrecorded, looks, switches };
 }
 
 describe("given an admin looking inside a personal project", () => {
@@ -74,6 +92,14 @@ describe("given an admin looking inside a personal project", () => {
 
     expect(await ask(true)).toEqual([true, true]);
     expect(looks).toHaveLength(2);
+  });
+
+  /** @scenario "PP18b What is not a look writes no row" */
+  it("answers as ever and records nothing where the caller says it is no look", async () => {
+    const { askUnrecorded, looks } = acme();
+
+    expect(await askUnrecorded()).toEqual([true, true]);
+    expect(looks).toEqual([]);
   });
 
   /** @scenario "PP61 A live stream ends soon after its reader may no longer look" */

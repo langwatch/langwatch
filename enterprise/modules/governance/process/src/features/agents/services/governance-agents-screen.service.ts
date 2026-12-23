@@ -21,7 +21,7 @@ type GovernanceAgentsScreenDependencies = {
   organizations: Pick<OrganizationApi, "findMembersWithDepartments">;
   discoveredAgents: DiscoveredAgentRepository;
   registry: Pick<AgentRegistryRepository, "findActiveWithSourceKeys">;
-  personalProjects: Pick<GovernancePersonalProjectsService, "findClosedTo">;
+  personalProjects: Pick<GovernancePersonalProjectsService, "findClosedTo" | "recordLooks">;
   logger: Logger;
   registryPageSize: number;
 };
@@ -60,13 +60,21 @@ export class GovernanceAgentsScreenService {
       this.findActiveRegistry({ organizationId }),
     ]);
 
-    const closedProjectIds = await this.deps.personalProjects.findClosedTo({
+    const { personalProjects } = this.deps;
+    const projectIds = [
+      ...registered.map((agent) => agent.projectId),
+      ...registry.flatMap(({ entry }) => entry.project_id ?? []),
+    ];
+    const closedProjectIds = await personalProjects.findClosedTo({
       organizationId,
-      projectIds: [
-        ...registered.map((agent) => agent.projectId),
-        ...registry.map(({ entry }) => entry.project_id),
-      ],
+      projectIds,
       reader,
+    });
+    await personalProjects.recordLooks({
+      organizationId,
+      projectIds: projectIds.filter((id) => !closedProjectIds.has(id)),
+      reader,
+      permission: "project:view",
     });
 
     const inventory = buildAgentInventory({

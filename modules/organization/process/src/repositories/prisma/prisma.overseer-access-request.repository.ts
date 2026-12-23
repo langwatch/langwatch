@@ -42,12 +42,11 @@ export class PrismaOverseerAccessRequestRepository
     requestedByUserId,
     reason,
     at,
-  }: Parameters<OverseerAccessRequestRepository["recordIfAbsent"]>[0]): Promise<boolean> {
-    const { count } = await this.prisma.overseerAccessRequest.createMany({
+  }: Parameters<OverseerAccessRequestRepository["recordIfAbsent"]>[0]): Promise<void> {
+    await this.prisma.overseerAccessRequest.createMany({
       data: [{ organizationId, requestedByUserId, reason, requestedAt: new Date(at) }],
       skipDuplicates: true,
     });
-    return count === 1;
   }
 
   async markStaffNotified({
@@ -61,5 +60,9 @@ export class PrismaOverseerAccessRequestRepository
       where: { organizationId },
       data: { staffNotifiedAt: new Date(at) },
     });
+  }
+
+  async delete({ organizationId }: { organizationId: string }): Promise<void> {
+    await this.prisma.overseerAccessRequest.deleteMany({ where: { organizationId } });
   }
 }

@@ -26,7 +26,7 @@ function serviceWith(
     existing?: { id: string; name: string; order: number; userId?: string | null }[];
     count?: number;
     byId?: { id: string; userId: string | null } | null;
-    /** What the ask says once a personal project is closed, and nobody asks before that. */
+    /** The ask refuses, as it does everybody but the owner of a personal project. */
     refusesChanges?: boolean;
   } = {},
 ) {
@@ -375,6 +375,7 @@ describe.each(["create", "delete", "rename", "reorder"] as const)(
   "SavedViewService: %s asked for by someone who may only look",
   (change) => {
     /** @scenario "PP55 The right looks inside and changes nothing" */
+    /** @scenario "PP55b With overseer access on, an overseer looks and changes none of these" */
     it("changes no view the project shares", async () => {
       const { world, changes } = changesTo(null);
       const { service, calls } = serviceWith({ ...world, refusesChanges: true });
@@ -401,8 +402,8 @@ describe.each(["create", "delete", "rename", "reorder"] as const)(
       expect(calls.some(({ method }) => method === "authorizeContentPermission")).toBe(false);
     });
 
-    /** @scenario "PP55b With overseer access on, an admin changes these as in a shared project" */
-    it("changes a shared view where the ask refuses nobody", async () => {
+    /** @scenario "PP55b With overseer access on, an overseer looks and changes none of these" */
+    it("changes a shared view for the owner, whom the ask lets through", async () => {
       const { world, changes } = changesTo(null);
       const { service, calls } = serviceWith(world);
 

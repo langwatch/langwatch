@@ -3,7 +3,7 @@
  * memory stores. Whether somebody is the owner is authz's answer; this fake gives it.
  * @see specs/ai-gateway/governance/personal-project-readers.feature
  */
-import type { AuthzApi, AuthzPrincipalRef } from "@langwatch/authz-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type { ModelDefaultScope, ModelProvider } from "@langwatch/model-provider-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -59,7 +59,7 @@ function storedProvider({ projectId }: Place): ModelProvider {
 }
 
 /** Everybody here holds every permission, so what is refused is refused by the owner rule alone. */
-async function world({ isOverseerOn }: { isOverseerOn: boolean }) {
+async function world() {
   /** The people and keys that count as the owner of a personal project, or none on record. */
   const owners: Record<string, readonly string[]> = {
     [OLIVES.projectId]: ["olive", "key-olive"],
@@ -115,8 +115,8 @@ async function world({ isOverseerOn }: { isOverseerOn: boolean }) {
         getStanding: async () => ({ person: true, organization: true }),
         passesOwnerOnlyRule: async ({ asker, scope }) => {
           const ownedBy = owners[scope.id];
-          if (isOverseerOn || ownedBy === undefined) return true;
-          return asker !== null && ownedBy.includes(asker.id);
+          if (ownedBy === undefined) return true;
+          return asker !== null && asker.type !== "anonymous" && ownedBy.includes(asker.id);
         },
       }),
     },
@@ -221,12 +221,14 @@ const CHECKS_PAST_THE_RULE: typeof DECISIONS = {
 
 const refused = { code: "personal_project_model_settings_owner_only", httpStatus: 403 };
 
-describe("given an organization with overseer access off", () => {
+// Authz's owner rule never asks the switch, so each answer holds with overseer access on or off.
+describe("given a personal project's model settings", () => {
   /** @scenario "PP47 Only the owner decides where her prompts go" */
+  /** @scenario "PP47b With overseer access on, still only the owner changes the model settings" */
   it.each(Object.entries({ ...DECISIONS, ...CHECKS_PAST_THE_RULE }))(
     "refuses anybody else who %s, and stores and asks nothing",
     async (_what, decide) => {
-      const { app, probe, stored } = await world({ isOverseerOn: false });
+      const { app, probe, stored } = await world();
       const before = await stored();
 
       for (const id of ["adam", "ada", "vera"]) {
@@ -245,7 +247,7 @@ describe("given an organization with overseer access off", () => {
 
   /** @scenario "PP47 Only the owner decides where her prompts go" */
   it.each(Object.entries(DECISIONS))("lets whom it lets in be who %s", async (_what, decide) => {
-    const { app, owners } = await world({ isOverseerOn: false });
+    const { app, owners } = await world();
 
     await expect(decide({ app, place: OLIVES, by: { id: "olive" } })).resolves.not.toThrow();
 
@@ -256,7 +258,7 @@ describe("given an organization with overseer access off", () => {
 
   /** @scenario "PP47 Only the owner decides where her prompts go" */
   it("refuses a key that is not the owner's to save a provider, and lets her own", async () => {
-    const { app, stored } = await world({ isOverseerOn: false });
+    const { app, stored } = await world();
     const before = await stored();
     const save = (requestedBy: { apiKeyId: string | null; userId: string | null }) =>
       app.upsertUnattributed({
@@ -283,18 +285,16 @@ describe("given an organization with overseer access off", () => {
 
   /** @scenario "PP47 Only the owner decides where her prompts go" */
   it("refuses a key that is not the owner's the default models, on her project and team", async () => {
-    const { app } = await world({ isOverseerOn: false });
-    const ask = (asker: AuthzPrincipalRef, scopes: ModelDefaultScope[]) =>
+    const { app } = await world();
+    const ask = (apiKeyId: string, scopes: ModelDefaultScope[]) =>
       app.assertApiKeyMayWriteDefaultScopes({
-        apiKey: { apiKeyId: asker.id, userId: "olive", organizationId: ORGANIZATION },
+        apiKey: { apiKeyId, userId: "olive", organizationId: ORGANIZATION },
         scopes,
       });
 
     for (const scopes of [at("PROJECT", OLIVES.projectId), at("TEAM", OLIVES.teamId)]) {
-      await expect(ask({ type: "apiKey", id: "key-olive-by-adam" }, scopes)).rejects.toMatchObject(
-        refused,
-      );
-      await expect(ask({ type: "apiKey", id: "key-olive" }, scopes)).resolves.toBeUndefined();
+      await expect(ask("key-olive-by-adam", scopes)).rejects.toMatchObject(refused);
+      await expect(ask("key-olive", scopes)).resolves.toBeUndefined();
     }
   });
 
@@ -302,19 +302,9 @@ describe("given an organization with overseer access off", () => {
   it.each(Object.entries(DECISIONS))(
     "leaves a shared project to whoever holds the permission and %s",
     async (_what, decide) => {
-      const { app } = await world({ isOverseerOn: false });
+      const { app } = await world();
 
       await expect(decide({ app, place: SHARED, by: { id: "mia" } })).resolves.not.toThrow();
     },
   );
-});
-
-describe("given an organization with overseer access on", () => {
-  /** @scenario "PP47b With overseer access on, an admin changes the model settings" */
-  it.each(Object.entries(DECISIONS))("lets an admin be the one who %s", async (_what, decide) => {
-    for (const place of [OLIVES, NOBODYS, SHARED]) {
-      const { app } = await world({ isOverseerOn: true });
-      await expect(decide({ app, place, by: { id: "adam" } })).resolves.not.toThrow();
-    }
-  });
 });

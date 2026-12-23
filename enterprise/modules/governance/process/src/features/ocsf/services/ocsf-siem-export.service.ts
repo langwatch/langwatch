@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
-import { AUDIT_LOG_EXPORT_PAGE_MAX, type AuditLogApi } from "@langwatch/audit-log-contract";
+import {
+  AUDIT_LOG_EXPORT_PAGE_MAX,
+  type AuditLogApi,
+  type AuditLogExportEntry,
+} from "@langwatch/audit-log-contract";
 import {
   decodeOcsfAuditCursor,
   decodeOcsfGovernanceCursor,
@@ -17,7 +21,7 @@ import type { TraceApi } from "@langwatch/trace-contract";
 
 import type { OcsfIngestOrderedReader } from "../../../repositories/governance.repositories.ts";
 import type { GovernancePersonalProjectsService } from "../../../services/governance-personal-projects.service.ts";
-import { auditedProjectIds, auditEntryToOcsfEvent } from "../rules/ocsf-v1-9-audit.rules.ts";
+import { auditEntryToOcsfEvent } from "../rules/ocsf-v1-9-audit.rules.ts";
 import {
   governanceRowToOcsfEvent,
   projectTraceToOcsfEvent,
@@ -34,7 +38,7 @@ type ExportWindow = { limit: number; since?: string; until?: string; cursor?: st
 type OcsfSiemExportDependencies = {
   events: OcsfIngestOrderedReader;
   projects: Pick<ProjectApi, "findInternal" | "findLiveNonGovernanceIdsByOrganization">;
-  personalProjects: Pick<GovernancePersonalProjectsService, "findClosedTo">;
+  personalProjects: Pick<GovernancePersonalProjectsService, "findClosedTo" | "recordLooks">;
   traces: Pick<TraceApi, "listTraceSummaries">;
   auditLog: Pick<AuditLogApi, "findForOrganization">;
   now: () => number;
@@ -73,8 +77,9 @@ function resumePoint({
 }
 
 /**
- * Reads the first project of the walk, from the cursor on, that holds traces in the window. Every
- * cursor carries the lowest bound a read of this walk covered, and the next window opens there.
+ * Reads the first project of the walk, from the cursor on, that holds traces in the window, and
+ * names it as `readFrom`; null when none did. Every cursor carries the lowest bound a read of this
+ * walk covered, and the next window opens there.
  */
 async function walkProjects({
   traces,
@@ -92,7 +97,7 @@ async function walkProjects({
   toMs: number;
   limit: number;
   organizationId: string;
-}): Promise<{ data: OcsfEventsPage["data"]; next: OcsfTracesCursor }> {
+}): Promise<{ data: OcsfEventsPage["data"]; next: OcsfTracesCursor; readFrom: string | null }> {
   let { index, scrollId } = resumePoint({ walk, cursor });
   let covered = Math.min(cursor?.t ?? toMs, toMs);
   const resumeAt = (project: string, scroll: string | null): OcsfTracesCursor => ({
@@ -104,7 +109,7 @@ async function walkProjects({
   const windowEnd = (): OcsfTracesCursor => ({ p: null, s: null, f: covered, t: null });
   for (let visited = 0; visited < EMPTY_PROJECTS_PER_PAGE; visited += 1) {
     const projectId = walk[index];
-    if (projectId === undefined) return { data: [], next: windowEnd() };
+    if (projectId === undefined) return { data: [], next: windowEnd(), readFrom: null };
     const page = await traces.listTraceSummaries({
       query: { projectId, startDate: fromMs, endDate: toMs, pageSize: limit },
       options: { dateField: "updated", scrollId },
@@ -115,12 +120,13 @@ async function walkProjects({
     );
     const nextProject = page.scrollId ? projectId : walk[index + 1];
     const next = nextProject ? resumeAt(nextProject, page.scrollId ?? null) : windowEnd();
-    if (data.length > 0 || !nextProject) return { data, next };
+    const readFrom = data.length > 0 ? projectId : null;
+    if (readFrom !== null || !nextProject) return { data, next, readFrom };
     index += 1;
     scrollId = null;
   }
   const resume = walk[index];
-  return { data: [], next: resume ? resumeAt(resume, null) : windowEnd() };
+  return { data: [], next: resume ? resumeAt(resume, null) : windowEnd(), readFrom: null };
 }
 
 /**
@@ -198,7 +204,7 @@ export class OcsfSiemExportService {
     const now = this.deps.now();
     const requestedTo = input.until === undefined ? (cursor?.t ?? now) : toEpochMs(input.until);
     const toMs = Math.min(requestedTo, now);
-    const { data, next } = await walkProjects({
+    const { data, next, readFrom } = await walkProjects({
       traces: this.deps.traces,
       walk,
       cursor,
@@ -206,6 +212,12 @@ export class OcsfSiemExportService {
       toMs,
       limit: input.limit,
       organizationId: input.organizationId,
+    });
+    await this.deps.personalProjects.recordLooks({
+      organizationId: input.organizationId,
+      projectIds: [readFrom],
+      reader: input.reader,
+      permission: "traces:view",
     });
     return this.page({ data, cursor: next, hasMore: next.p !== null });
   }
@@ -234,18 +246,28 @@ export class OcsfSiemExportService {
     });
     const kept = entries.slice(0, pageSize);
     const last = kept.at(-1);
-    const failedIn = kept.flatMap((entry) => (entry.error ? auditedProjectIds(entry) : []));
+    const failedIn = kept.flatMap((entry) => (entry.error ? entry.auditedProjectIds : []));
     const closed = await this.deps.personalProjects.findClosedTo({
       organizationId: input.organizationId,
       projectIds: failedIn,
       reader: input.reader,
+    });
+    const isErrorHidden = (entry: AuditLogExportEntry) =>
+      entry.auditedProjectIds.some((id) => closed.has(id));
+    await this.deps.personalProjects.recordLooks({
+      organizationId: input.organizationId,
+      projectIds: kept.flatMap((entry) =>
+        entry.error && !isErrorHidden(entry) ? entry.auditedProjectIds : [],
+      ),
+      reader: input.reader,
+      permission: "project:view",
     });
     return this.page({
       data: kept.map((entry) =>
         auditEntryToOcsfEvent({
           entry,
           organizationId: input.organizationId,
-          isErrorHidden: auditedProjectIds(entry).some((id) => closed.has(id)),
+          isErrorHidden: isErrorHidden(entry),
         }),
       ),
       cursor: last ? { t: last.createdAt.getTime(), i: last.id } : watermark,

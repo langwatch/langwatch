@@ -1,6 +1,6 @@
 Feature: An organization's admins ask for overseer access
   Personal projects are private to their owner. With overseer access an organization's admins can
-  look inside. Every look they take is recorded in the audit log (ADR-272). LangWatch turns it on,
+  look inside. Looks are recorded in the audit log (ADR-272). LangWatch turns it on,
   one organization at a time. This is how an admin asks: a card under the people in Settings, Users,
   and one stored request per organization that says who asked, when and why.
 
@@ -47,6 +47,27 @@ Feature: An organization's admins ask for overseer access
       When Ada asks
       Then the request is stored, and she is told it was requested
       And the request is marked as not told to staff
+
+    @unit
+    Scenario: Asking again sends a notice that staff did not get
+      Given Ada has asked, and LangWatch staff were not told
+      When another admin asks
+      Then staff are told of Ada's request, and no second request is stored
+      And once they were told, asking again tells them nothing more
+
+    # The request is closed when an admin's card, or a new ask, finds overseer access on.
+    @unit
+    Scenario: A request is answered once overseer access is on
+      Given Ada has asked, and overseer access was then turned on and seen to be on
+      When it is turned off again
+      Then an admin is offered to ask again
+      And asking stores a new request and tells staff
+
+    @unit
+    Scenario: Someone with no name is shown by their email
+      Given Ada's name is empty
+      When she asks
+      Then the request shows her email
 
     @unit
     Scenario: An installation without the staff Slack keeps the request

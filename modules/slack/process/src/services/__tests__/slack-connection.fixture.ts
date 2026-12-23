@@ -15,7 +15,9 @@ export const PROJECT = "project_a";
 export const OTHER_PROJECT = "project_b";
 export const MANAGER = "user_manager";
 export const VIEWER = "user_viewer";
-/** An admin who sees inside a personal project by the right to look alone. */
+/** An admin of the organization, for whom a personal project is somebody else's. */
+export const ADMIN = "user_admin";
+/** Holds the right to look inside personal projects, and no permission to change one. */
 export const LOOKER = "user_looker";
 
 const projects: Record<string, ProjectIdentity> = {
@@ -55,15 +57,15 @@ function settings({ organizationId }: { organizationId: string }): OrganizationS
   };
 }
 
-/** The service over memory twins; MANAGER holds every permission, VIEWER none. LOOKER holds them
- *  too, and once admins are `closedOut` authz refuses the change itself. */
+/** The service over memory twins; MANAGER and ADMIN hold every permission, VIEWER and LOOKER none
+ *  that changes a connection. In a project `isPersonal` to MANAGER authz lets in nobody else. */
 export function composeSlack({
   connections,
   fingerprintKey = "test-key",
   previousFingerprintKey,
-  closedOut = false,
+  isPersonal = false,
 }: {
-  closedOut?: boolean;
+  isPersonal?: boolean;
   connections?: SlackConnectionRepository;
   fingerprintKey?: string;
   previousFingerprintKey?: string;
@@ -81,10 +83,10 @@ export function composeSlack({
     organizations: { getSettings: (input) => Promise.resolve(settings(input)) },
     authorization: {
       hasPermission: ({ userId }: { userId: string; permission: AuthzPermission }) =>
-        Promise.resolve([MANAGER, LOOKER].includes(userId)),
+        Promise.resolve([MANAGER, ADMIN].includes(userId)),
       authorizeContentPermission: async ({ principal, projectId, permission }) => {
-        const isLooker = principal?.type === "user" && principal.id === LOOKER;
-        if (!closedOut || !isLooker) return;
+        const isOwner = principal?.type === "user" && principal.id === MANAGER;
+        if (!isPersonal || isOwner) return;
         throw new PermissionDeniedError({
           permission,
           scope: { type: "project", id: projectId },

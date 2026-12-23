@@ -108,8 +108,8 @@ export class LangWatchQLQueryScopeService {
     };
   }
 
-  /** One record of everything a key's run reads; a credential bound to one project has its
-   *  door's, or its own permission check's. */
+  /** One record of everything a key's run reads, an access token's under its person. A legacy
+   *  project key names nobody to record. */
   private async recordKeyLook({
     reach,
     projectIds,
@@ -117,9 +117,12 @@ export class LangWatchQLQueryScopeService {
     reach: LangWatchQLKeyReach;
     projectIds: readonly string[];
   }): Promise<void> {
-    if (reach.kind !== "apiKey") return;
+    if (reach.kind === "project") return;
     await this.dependencies.authz.recordPersonalProjectLooks({
-      principal: { type: "apiKey", id: reach.apiKeyId },
+      principal:
+        reach.kind === "apiKey"
+          ? { type: "apiKey", id: reach.apiKeyId }
+          : { type: "user", id: reach.userId },
       organizationId: reach.organizationId,
       projectIds,
       permission: "analytics:view",

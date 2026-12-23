@@ -135,7 +135,7 @@ canBatchPermissionsByIds(args: Queries.AuthzCanBatchPermissionsByIdsInput): Prom
 
 #### `findClosedPersonalProjects`
 
-The personal projects among these closed to the asker, archived included, shared never; for a reader no permission check fronts. Name a permission wherever content is read: it answers as that check would. With overseer access on, none of the organization's own: grants alone decide.
+The personal projects among these closed to the asker, archived included, shared never. Name a permission wherever content is read: it answers as that check would. One an overseer may look inside is not closed to them: before a change ask `authorizeContentPermission`.
 
 ```typescript
 findClosedPersonalProjects(args: Queries.AuthzFindClosedPersonalProjectsInput): Promise<ReadonlySet<string>>;
@@ -143,7 +143,7 @@ findClosedPersonalProjects(args: Queries.AuthzFindClosedPersonalProjectsInput): 
 
 #### `findPersonalProjectLooks`
 
-Of these projects, other people's personal ones that the asker sees inside as an admin, by the right, or by a direct grant while overseer access is off (ADR-272). What a grant alone opens while it is on is no look and is left out, as is the asker's own. It records nothing.
+Of these projects, other people's personal ones that the asker sees inside as an admin, by the right, or by a direct grant where the owner is not clear (ADR-272). The asker's own are left out. It records nothing.
 
 ```typescript
 findPersonalProjectLooks(args: Queries.AuthzPersonalProjectLooksInput): Promise<ReadonlySet<string>>;
@@ -200,7 +200,7 @@ getProjectAnyDecision(args: AuthzGetProjectAnyDecisionInput): Promise<Permission
 #### `hasPermission`
 
 ```typescript
-hasPermission(check: { userId: string; permission: Permission; } & PermissionScopeArg<Permission>): Promise<boolean>;
+hasPermission(check: { userId: string; permission: Permission; /** As in `AuthzCheckInput`. */ recordsLook?: boolean | undefined; } & PermissionScopeArg<Permission>): Promise<boolean>;
 ```
 
 #### `authorizePermission`
@@ -217,7 +217,7 @@ authorizeProjectPermission(args: Queries.AuthzRequireProjectPermissionInput): Pr
 
 #### `authorizeContentPermission`
 
-Asked before a change by a route whose own permission only runs a project, or only looks (ADR-272, decision 4). It asks in personal projects alone, and the right to look does not count. With overseer access on, grants need nothing more. Throws `PermissionDeniedError`.
+Asked before a change by a route whose own permission only runs a project, or only looks (ADR-272, decision 4). It asks in personal projects alone, and looking as an overseer does not count. Throws `PermissionDeniedError`.
 
 ```typescript
 authorizeContentPermission(args: AuthzContentPermissionInput): Promise<void>;
@@ -225,7 +225,7 @@ authorizeContentPermission(args: AuthzContentPermissionInput): Promise<void>;
 
 #### `passesOwnerOnlyRule`
 
-Whether the asker may do here what is the owner's to do in a personal project, such as choosing its model providers. Always true in a shared one, and with overseer access on. Where the owner is not clear, a direct grant that carries every view passes.
+Whether the asker may do here what is the owner's to do in a personal project, such as choosing its model providers. Always true in a shared one, and never for an overseer. Where the owner is not clear, a direct grant that carries every view passes.
 
 ```typescript
 passesOwnerOnlyRule(args: AuthzOwnerOnlyInput): Promise<boolean>;
@@ -1299,12 +1299,11 @@ Declared at `src/eventing/authz-member-offboarded.pipeline.ts:18`. Events: `auth
 
 ## Configuration
 
-| Kind   | Leaf                                    | Environment variable               | Declared at                          |
-| ------ | --------------------------------------- | ---------------------------------- | ------------------------------------ |
-| config | `epochCacheEnabled`                     | `AUTHZ_EPOCH_CACHE`                | `../contract/src/authz.config.ts:31` |
-| config | `demoProjectId`                         | `DEMO_PROJECT_ID`                  | `../contract/src/authz.config.ts:38` |
-| config | `demoProjectUserId`                     | `DEMO_PROJECT_USER_ID`             | `../contract/src/authz.config.ts:40` |
-| config | `demoProjectSlug`                       | `DEMO_PROJECT_SLUG`                | `../contract/src/authz.config.ts:42` |
-| config | `personalProjectsSealedOrganizationIds` | `PERSONAL_PROJECTS_SEALED_ORG_IDS` | `../contract/src/authz.config.ts:44` |
+| Kind   | Leaf                | Environment variable   | Declared at                          |
+| ------ | ------------------- | ---------------------- | ------------------------------------ |
+| config | `epochCacheEnabled` | `AUTHZ_EPOCH_CACHE`    | `../contract/src/authz.config.ts:19` |
+| config | `demoProjectId`     | `DEMO_PROJECT_ID`      | `../contract/src/authz.config.ts:26` |
+| config | `demoProjectUserId` | `DEMO_PROJECT_USER_ID` | `../contract/src/authz.config.ts:28` |
+| config | `demoProjectSlug`   | `DEMO_PROJECT_SLUG`    | `../contract/src/authz.config.ts:30` |
 
 <!-- readme:generated:end -->

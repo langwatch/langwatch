@@ -72,8 +72,8 @@ const isAnothersPersonal = ({
 
 /**
  * Other people's personal projects among these that a key looks inside (ADR-272), asked once for
- * all of them so a run writes one row, not one per project. Not a filter: a project left out here
- * may still be read by grant, which a check of `analytics:view` answers. An outage propagates.
+ * all of them so a run writes one row, not one per project. Not a filter: one left out here is
+ * still asked about by a check of `analytics:view`. An outage propagates.
  */
 export async function findQueryablePersonal({
   authz,

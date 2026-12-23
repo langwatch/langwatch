@@ -526,7 +526,7 @@ Feature: Braids
       Given an organisation with three members, and one with thirty
       When the number of people who will see spans braided into a shared or a personal project is asked for
       Then the project is read once in each
-      And a personal project counts its owner alone while overseer access is off, and the admin too while it is on
+      And a personal project counts its owner alone while overseer access is off, and the admin, who may look, too while it is on
 
     @unit
     Scenario: In a large organisation the number of people is a floor

@@ -154,7 +154,7 @@ export async function mounted() {
       authz: createApiFixture<AuthzApi>({
         getStanding: async () => ({ person: true, organization: true }),
         hasApiKeyPermission: async ({ permission }) => !denied.has(permission),
-        findClosedPersonalProjects: async () => new Set(),
+        passesOwnerOnlyRule: async () => true,
       }),
       projects: createApiFixture<ProjectApi>({
         findOrganizationId: async () => ORGANIZATION_ID,

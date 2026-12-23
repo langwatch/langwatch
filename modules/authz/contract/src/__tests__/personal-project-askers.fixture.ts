@@ -19,8 +19,8 @@ export const MIA = "user-mia";
 export const ADA = "user-ada";
 
 /** Overseer access off, which is the default, and on. */
-export const OFF: PersonalProjectSwitches = { isSealed: false, isOpen: false };
-export const ON: PersonalProjectSwitches = { isSealed: false, isOpen: true };
+export const OFF: PersonalProjectSwitches = { isOpen: false };
+export const ON: PersonalProjectSwitches = { isOpen: true };
 export const STATES: [state: string, switches: PersonalProjectSwitches][] = [
   ["off", OFF],
   ["on", ON],
@@ -126,9 +126,9 @@ export type Asker = {
   keyOrigin?: ApiKeyOrigin;
 };
 
-type Letter = "o" | "r" | "a" | "d" | "g" | "-";
+type Letter = "o" | "r" | "a" | "d" | "-";
 type Ways = `${Letter}${Letter}`;
-/** What the look is put down to; being let in by grants alone, as for "g", is not recorded. */
+/** What the look is put down to. */
 export const LOOKS: Partial<Record<string, PersonalProjectLook["because"]>> = {
   o: "own",
   r: "right",
@@ -149,36 +149,36 @@ const through = (userId: string, ancestors?: ApiKeyOrigin["ancestors"]): ApiKeyO
 const OLIVES_CHAINS: [who: string, keyOrigin: ApiKeyOrigin, ways: Ways][] = [
   ["made through her own key", through(OLIVE, [own(OLIVE)]), "oo"],
   ["made through her older key", through(OLIVE, [madeBy({ userId: OLIVE })]), "oo"],
-  ["made through a key an admin made for her", through(OLIVE, [byAdam(OLIVE)]), "-a"],
+  ["made through a key an admin made for her", through(OLIVE, [byAdam(OLIVE)]), "--"],
   [
     "made two keys down from one an admin made for her",
     through(OLIVE, [own(OLIVE, "key-1"), byAdam(OLIVE)]),
-    "-a",
+    "--",
   ],
-  ["made through a key with no user", through(OLIVE, [madeBy({})]), "-a"],
-  ["made through a key of somebody else", through(OLIVE, [own(ADAM)]), "-a"],
-  ["whose chain cannot be followed", through(OLIVE), "-a"],
+  ["made through a key with no user", through(OLIVE, [madeBy({})]), "--"],
+  ["made through a key of somebody else", through(OLIVE, [own(ADAM)]), "--"],
+  ["whose chain cannot be followed", through(OLIVE), "--"],
 ];
 
 /** The same for someone with the right, whose keys must all name their maker. */
 const ADAS_CHAINS: [who: string, keyOrigin: ApiKeyOrigin, ways: Ways][] = [
   ["made through her own key", through(ADA, [own(ADA)]), "-r"],
-  ["made through a key another admin made for her", through(ADA, [byAdam(ADA)]), "-a"],
+  ["made through a key another admin made for her", through(ADA, [byAdam(ADA)]), "--"],
   [
     "made two keys down from one another admin made for her",
     through(ADA, [own(ADA, "key-1"), byAdam(ADA)]),
-    "-a",
+    "--",
   ],
-  ["made through a key with no maker recorded", through(ADA, [madeBy({ userId: ADA })]), "-a"],
-  ["whose chain cannot be followed", through(ADA), "-a"],
+  ["made through a key with no maker recorded", through(ADA, [madeBy({ userId: ADA })]), "--"],
+  ["whose chain cannot be followed", through(ADA), "--"],
 ];
 
 /**
- * One letter per state, off and then on: own, right, admin, direct grant, let in by grants alone,
- * or refused. First where Olive is the owner, then where the owner is not clear.
+ * One letter per state, off and then on: own, right, admin, direct grant, or refused. First where
+ * Olive is the owner, then where the owner is not clear.
  */
 export const ASKERS: [who: string, asker: Asker, olives: Ways, notClear: Ways][] = [
-  ["the owner", { keyGrants: olive }, "oo", "dg"],
+  ["the owner", { keyGrants: olive }, "oo", "dd"],
   ["an admin by role", { keyGrants: adam }, "-a", "-a"],
   [
     "a member given organization:manage directly",
@@ -192,20 +192,20 @@ export const ASKERS: [who: string, asker: Asker, olives: Ways, notClear: Ways][]
     "-a",
     "-a",
   ],
-  ["a member with an organization-wide role that can view", { keyGrants: mia }, "-g", "-g"],
+  ["a member with an organization-wide role that can view", { keyGrants: mia }, "--", "--"],
   ["a member with the right alone", { keyGrants: vera }, "-r", "-r"],
   ["an admin with the right", { keyGrants: ada }, "-r", "-r"],
   [
     "a member with a grant on the project itself",
     { keyGrants: person(MIA, { bindings: [onProject] }) },
-    "-g",
-    "dg",
+    "--",
+    "dd",
   ],
   [
     "a member with a grant on the project's team",
     { keyGrants: person(MIA, { bindings: [onTeam] }) },
-    "-g",
-    "dg",
+    "--",
+    "dd",
   ],
   [
     "the owner's key, made by the owner",
@@ -215,13 +215,13 @@ export const ASKERS: [who: string, asker: Asker, olives: Ways, notClear: Ways][]
       keyOrigin: madeBy({ userId: OLIVE, createdByUserId: OLIVE }),
     },
     "oo",
-    "dg",
+    "dd",
   ],
   ...OLIVES_CHAINS.map(([who, keyOrigin, ways]): [string, Asker, Ways, Ways] => [
     `the owner's key, ${who}`,
     { keyGrants: keyGrants([onProject]), ownerGrants: olive, keyOrigin },
     ways,
-    "dg",
+    "dd",
   ]),
   ...ADAS_CHAINS.map(([who, keyOrigin, ways]): [string, Asker, Ways, Ways] => [
     `the key of an admin with the right, ${who}`,
@@ -237,7 +237,7 @@ export const ASKERS: [who: string, asker: Asker, olives: Ways, notClear: Ways][]
       keyOrigin: madeBy({ userId: OLIVE }),
     },
     "oo",
-    "dg",
+    "dd",
   ],
   [
     "the owner's key, made by an admin",
@@ -246,8 +246,8 @@ export const ASKERS: [who: string, asker: Asker, olives: Ways, notClear: Ways][]
       ownerGrants: olive,
       keyOrigin: madeBy({ userId: OLIVE, createdByUserId: ADAM }),
     },
-    "-a",
-    "dg",
+    "--",
+    "dd",
   ],
   [
     "the owner's key, made through another key by nobody named",
@@ -256,8 +256,8 @@ export const ASKERS: [who: string, asker: Asker, olives: Ways, notClear: Ways][]
       ownerGrants: olive,
       keyOrigin: madeBy({ userId: OLIVE, lineageApiKeyId: "key-0" }),
     },
-    "-a",
-    "dg",
+    "--",
+    "dd",
   ],
   [
     "an admin's own key",
@@ -276,8 +276,8 @@ export const ASKERS: [who: string, asker: Asker, olives: Ways, notClear: Ways][]
       ownerGrants: mia,
       keyOrigin: madeBy({ userId: MIA, createdByUserId: MIA }),
     },
-    "-g",
-    "-g",
+    "--",
+    "--",
   ],
   [
     "the own key of an admin with the right, carrying the view",
@@ -292,8 +292,8 @@ export const ASKERS: [who: string, asker: Asker, olives: Ways, notClear: Ways][]
   [
     "that admin's key with no maker recorded",
     { keyGrants: keyGrants(), ownerGrants: ada, keyOrigin: madeBy({ userId: ADA }) },
-    "-a",
-    "-a",
+    "--",
+    "--",
   ],
   [
     "that admin's key, made by another admin",
@@ -302,8 +302,8 @@ export const ASKERS: [who: string, asker: Asker, olives: Ways, notClear: Ways][]
       ownerGrants: ada,
       keyOrigin: madeBy({ userId: ADA, createdByUserId: ADAM }),
     },
-    "-a",
-    "-a",
+    "--",
+    "--",
   ],
   [
     "the own key of a member with the right, without the view",
@@ -318,32 +318,32 @@ export const ASKERS: [who: string, asker: Asker, olives: Ways, notClear: Ways][]
   [
     "a customer key with no user",
     { keyGrants: keyGrants(), keyOrigin: madeBy({ createdByUserId: ADAM }) },
-    "-a",
-    "-a",
+    "--",
+    "--",
   ],
   [
     "a customer key with no user, bound to the project itself",
     { keyGrants: keyGrants([onProject]), keyOrigin: madeBy({ createdByUserId: ADAM }) },
-    "-a",
-    "da",
+    "--",
+    "dd",
   ],
   [
     "a platform key granted this very project",
     { keyGrants: keyGrants([onProject]), keyOrigin: madeBy({ isSystemManaged: true }) },
     "oo",
-    "da",
+    "dd",
   ],
   [
     "a platform key granted the project's team",
     { keyGrants: keyGrants([onTeam]), keyOrigin: madeBy({ isSystemManaged: true }) },
     "oo",
-    "da",
+    "dd",
   ],
   [
     "a staff access key, granted the whole organization",
     { keyGrants: keyGrants(), keyOrigin: madeBy({ isSystemManaged: true }) },
-    "-a",
-    "-a",
+    "--",
+    "--",
   ],
   [
     "a platform key whose own grant here lacks the permission",
@@ -351,8 +351,8 @@ export const ASKERS: [who: string, asker: Asker, olives: Ways, notClear: Ways][]
       keyGrants: keyGrants([{ ...onProject, roleKey: "custom:exporter" }, orgWide("admin")]),
       keyOrigin: madeBy({ isSystemManaged: true }),
     },
-    "-a",
-    "-a",
+    "--",
+    "--",
   ],
-  ["a key nothing is known about", { keyGrants: keyGrants() }, "-g", "-g"],
+  ["a key nothing is known about", { keyGrants: keyGrants() }, "--", "--"],
 ];

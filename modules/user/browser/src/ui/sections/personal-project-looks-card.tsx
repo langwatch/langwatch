@@ -48,7 +48,7 @@ function Looks({
   if (looks.length === 0) {
     return (
       <Text fontSize="sm" color="fg.muted">
-        Nobody has looked.
+        No overseer has looked.
       </Text>
     );
   }

@@ -96,9 +96,7 @@ const decide = (userId: string, permission: AuthzPermission, projectId: string) 
     ownerGrants: null,
     permission,
     scope,
-    personalProject: scope.isPersonal
-      ? { ownerUserId: OWNER, isSealed: false, isOpen: isOverseen }
-      : null,
+    personalProject: scope.isPersonal ? { ownerUserId: OWNER, isOpen: isOverseen } : null,
   });
 };
 
@@ -250,12 +248,12 @@ describe("given a project in someone's personal workspace, opened as the request
       expect(body).not.toHaveProperty("result");
     });
 
-    it("answers them there with overseer access on", async () => {
+    it("refuses them there with overseer access on as well", async () => {
       isOverseen = true;
 
       expect(await query({ userId, projectId: PERSONAL.id })).toMatchObject({
-        status: 200,
-        body: { result: { data: { rows: [{ TraceId: "trace-in-personal" }] } } },
+        status: 403,
+        sentToStore: 0,
       });
     });
 

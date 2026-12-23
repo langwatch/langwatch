@@ -11,8 +11,8 @@ type AuthzOwnerOnlyOptions = {
 };
 
 /**
- * What a kept permission allows in a shared project, and in a personal one only to whom the rule
- * lets in: deciding where its new prompts and answers go (ADR-272, decision 4).
+ * What a kept permission allows in a shared project, and in a personal one only to its owner:
+ * deciding where its new prompts and answers go (ADR-272, decision 4).
  */
 export class AuthzOwnerOnlyService {
   static create(options: AuthzOwnerOnlyOptions): AuthzOwnerOnlyService {
@@ -23,17 +23,17 @@ export class AuthzOwnerOnlyService {
 
   async passes({ asker, scope }: AuthzOwnerOnlyInput): Promise<boolean> {
     const ref = await this.findScope(scope);
-    if (!ref || ref.type === "organization") return true;
+    if (ref?.type !== "project" && ref?.type !== "team") return true;
     // Any content permission will do: a kept one is never about whose the project is.
     const { personalProjects } = this.options.permissions;
     const personalProject = await personalProjects.findAt({
       scope: ref,
       permissions: ["project:view"],
     });
-    if (!personalProject || personalProject.isOpen) return true;
+    if (!personalProject) return true;
     if (asker === null) return false;
 
-    return personalProjects.letsIn({ personalProject, scope: ref, principal: asker });
+    return personalProjects.countsAsOwner({ personalProject, scope: ref, principal: asker });
   }
 
   /** Null for a scope that is gone, which the caller's own permission check already refuses. */

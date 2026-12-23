@@ -221,7 +221,14 @@ function seededMemory(): AuthzMemoryStore {
     ["key-service", null],
     ["key-ingest", null],
   ] as const) {
-    memory.apiKeys.push({ id, organizationId: ORG, name: id, userId, revokedAt: null });
+    memory.apiKeys.push({
+      id,
+      organizationId: ORG,
+      name: id,
+      userId,
+      createdByUserId: userId,
+      revokedAt: null,
+    });
   }
   memory.grants.push(...GRANTS.map(grantRow));
   return memory;
@@ -260,7 +267,6 @@ function world(state: State = "off") {
       demoProjectId: undefined,
       demoProjectUserId: undefined,
       demoProjectSlug: undefined,
-      personalProjectsSealedOrganizationIds: [],
     },
     resources: { own: () => void 0, ownService: () => void 0 },
     secrets: createApiFixture<AuthzSetup["secrets"]>({}, "AuthzSecrets"),
@@ -387,7 +393,7 @@ describe("given Olive's personal project", () => {
     ["through a group", user("gus")],
   ])("refuses a non-admin whose role is organization-wide %s, every way", async (_how, who) => {
     expect(await answersOf({ principal: who, at: OLIVES })).toEqual([false]);
-    expect(await answersOf({ principal: who, at: OLIVES, state: "on" })).toEqual([true]);
+    expect(await answersOf({ principal: who, at: OLIVES, state: "on" })).toEqual([false]);
     expect(await answersOf({ principal: who, at: SHARED })).toEqual([true]);
   });
 
@@ -410,24 +416,24 @@ describe("given Olive's personal project", () => {
   });
 
   /** @scenario "A grant on a personal workspace itself keeps its reach" */
-  it("allows someone granted a role on its team only with overseer access on", async () => {
+  it("refuses someone granted a role on its team, with overseer access on or off", async () => {
     const principal = user("tess");
 
     expect(await answersOf({ principal, at: OLIVES })).toEqual([false]);
-    expect(await answersOf({ principal, at: OLIVES, state: "on" })).toEqual([true]);
+    expect(await answersOf({ principal, at: OLIVES, state: "on" })).toEqual([false]);
   });
 
   /** @scenario "An API key reaches a personal workspace only as far as its user does" */
   it.each([
-    ["an admin's key", "key-adam", false],
-    ["the owner's key", "key-olive", true],
-    ["a key with no user", "key-service", false],
-    ["a non-admin's key", "key-mia", false],
-  ])("answers %s the same way everywhere", async (_whose, id, isAllowedWhileOff) => {
+    ["an admin's key", "key-adam", false, true],
+    ["the owner's key", "key-olive", true, true],
+    ["a key with no user", "key-service", false, false],
+    ["a non-admin's key", "key-mia", false, false],
+  ])("answers %s the same way everywhere", async (_whose, id, whileOff, whileOn) => {
     const principal = key(id);
 
-    expect(await answersOf({ principal, at: OLIVES })).toEqual([isAllowedWhileOff]);
-    expect(await answersOf({ principal, at: OLIVES, state: "on" })).toEqual([true]);
+    expect(await answersOf({ principal, at: OLIVES })).toEqual([whileOff]);
+    expect(await answersOf({ principal, at: OLIVES, state: "on" })).toEqual([whileOn]);
   });
 
   /** @scenario "An organization-wide role stops at a personal workspace" */

@@ -5,6 +5,7 @@
  * @see specs/ai-gateway/governance/personal-project-readers.feature
  */
 import type { TrpcProcedureRequest } from "@langwatch/api/trpc";
+import { isKeptOnPersonalProject } from "@langwatch/authz-contract";
 import { describe, expect, it } from "vitest";
 
 import { createAutomationRest } from "../automation.rest.ts";
@@ -18,11 +19,13 @@ const SETTING_ONE_UP = new Set([
   "triggers:manage",
 ]);
 
-/** What each procedure that changes something asks, by its dotted name. */
-function askedInTheApp(): Record<string, readonly string[]> {
+/** What each procedure of one kind asks, by its dotted name; a mutation changes something. */
+function askedInTheApp(
+  kind: TrpcProcedureRequest<object>["member"]["kind"] = "mutation",
+): Record<string, readonly string[]> {
   const asked: Record<string, readonly string[]> = {};
   const record = ({ procedure, member, access }: TrpcProcedureRequest<object>) => {
-    if (member.kind !== "mutation") return;
+    if (member.kind !== kind) return;
     if (access.kind === "permission") asked[procedure] = [access.permission];
     else asked[procedure] = access.kind === "permission-all" ? access.permissions : [];
   };
@@ -57,5 +60,15 @@ describe("given every route that sets up an automation", () => {
         route,
       ).toBe(true);
     }
+  });
+});
+
+describe("given the routes that try an automation out", () => {
+  /** @scenario "OH11 A test send and a preview ask for the permission to change an automation" */
+  it("asks for the permission to change one, which a closed project gives its owner alone", () => {
+    expect(askedInTheApp()["automation.testFireTemplate"]).toEqual(["triggers:update"]);
+    expect(askedInTheApp("query")["automation.previewTriggerEmail"]).toEqual(["triggers:update"]);
+    expect(askedByRest().postApiTriggersByIdTestFire).toEqual(["triggers:update"]);
+    expect(isKeptOnPersonalProject("triggers:update")).toBe(false);
   });
 });

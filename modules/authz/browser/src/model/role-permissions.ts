@@ -306,7 +306,7 @@ const RESOURCE_COPY = {
   personalProjects: {
     label: PERSONAL_PROJECTS_VIEWER_LABEL,
     blurb:
-      "Look inside other people's personal projects. Works only while overseer access is on for your organization. Every look is recorded.",
+      "Look inside other people's personal projects. Works only while overseer access is on for your organization. Looks are recorded in the audit log.",
     area: "Organization",
   },
   // Never offered or held: a braid's own grant carries it when a trace is read (ADR-201 §3).

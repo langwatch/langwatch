@@ -110,7 +110,6 @@ function buildAuthz() {
       demoProjectId: undefined,
       demoProjectUserId: undefined,
       demoProjectSlug: undefined,
-      personalProjectsSealedOrganizationIds: [],
     },
     resources: { own: () => void 0, ownService: () => void 0 },
     secrets: createApiFixture<AuthzSetup["secrets"]>(),

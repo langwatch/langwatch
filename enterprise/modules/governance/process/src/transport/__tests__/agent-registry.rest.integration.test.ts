@@ -41,8 +41,9 @@ import type { RegistryDraft } from "../../features/registry/rules/registry-entry
 import { planRegistryChanges } from "../../features/registry/rules/registry-reconcile.rules.ts";
 import { MemoryGovernanceRepositories } from "../../repositories/memory/memory.governance.repositories.ts";
 import {
-  closedPersonalProjects,
   type PersonalProjects,
+  personalProjectsAuthz,
+  type RecordedLooks,
 } from "../../services/__tests__/personal-projects.fixture.ts";
 import { agentRegistryRest } from "../agent-registry.rest.ts";
 
@@ -122,11 +123,14 @@ async function buildApi({
   planType = "ENTERPRISE",
   personal,
   closed,
+  looks,
 }: {
   grants?: string[];
   planType?: string;
   personal?: PersonalProjects;
   closed?: boolean;
+  /** Every look the registry asks authz to record, in order. */
+  looks?: RecordedLooks;
 } = {}) {
   const repositories = MemoryGovernanceRepositories.create();
   const app = await GovernanceModule.create({
@@ -154,9 +158,7 @@ async function buildApi({
       organizations: createApiFixture<OrganizationApi>({
         findMembersWithDepartments: async () => [],
       }),
-      permissions: createApiFixture<AuthzApi>({
-        findClosedPersonalProjects: closedPersonalProjects({ personal, closed }),
-      }),
+      permissions: createApiFixture<AuthzApi>(personalProjectsAuthz({ personal, closed, looks })),
       scim: createApiFixture<ScimApi>(),
       featureFlags: createApiFixture<FeatureFlagApi>(),
       traces: createApiFixture<TraceApi>({ findAgentsSeen: async () => [] }),
@@ -223,10 +225,14 @@ async function buildApi({
   /** `as` is the API key the door resolves; a key with no user unless a test names one. */
   const get = (path: string, as = "key-service") =>
     hono.request(path, { headers: { Authorization: `Bearer ${KEY}`, "X-Test-Key": as } });
-  const post = (path: string, body: unknown) =>
+  const post = (path: string, body: unknown, as = "key-service") =>
     hono.request(path, {
       method: "POST",
-      headers: { Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" },
+      headers: {
+        Authorization: `Bearer ${KEY}`,
+        "Content-Type": "application/json",
+        "X-Test-Key": as,
+      },
       body: JSON.stringify(body),
     });
 
@@ -532,7 +538,8 @@ describe("the agent registry REST family", () => {
     };
 
     async function registryOf({ closed }: { closed: boolean }) {
-      const api = await buildApi({ closed, personal: { "project-olive": ["key-olive"] } });
+      const looks: RecordedLooks = [];
+      const api = await buildApi({ closed, personal: { "project-olive": ["key-olive"] }, looks });
       let next = 0;
       await api.repositories.agentRegistry.applyChanges({
         organizationId: ORG,
@@ -568,7 +575,7 @@ describe("the agent registry REST family", () => {
       ];
       const readAs = (key: string) =>
         Promise.all(reads.map(async (path) => (await api.get(path, key)).text()));
-      return { ...api, olives, readAs };
+      return { ...api, olives, readAs, looks };
     }
 
     /** @scenario "PP09 The registry shows that a private agent exists, and not what it does" */
@@ -611,16 +618,49 @@ describe("the agent registry REST family", () => {
       expect(olives.instructions).toContain(SECRET);
     });
 
-    /** @scenario "PP41c With overseer access on, the registry, its webhooks and the security feed are whole" */
-    it.each(["key-adam", "key-fay", "key-service"])(
-      "shows %s every detail with overseer access on",
-      async (key) => {
-        const { post, readAs } = await registryOf({ closed: false });
+    /** @scenario "PP41c With overseer access on, an overseer reads each of them whole, and a webhook carries none" */
+    it("shows an admin's own key every detail with overseer access on", async () => {
+      const { readAs } = await registryOf({ closed: false });
 
-        for (const answer of await readAs(key)) expect(answer).toContain(SECRET);
-        const found = await post(`${REGISTRY}/ard/search`, { query: { text: "noon" } });
-        expect(await found.text()).toContain("heron-watcher");
+      for (const answer of await readAs("key-adam")) expect(answer).toContain(SECRET);
+    });
+
+    /** @scenario "PP41c With overseer access on, an overseer reads each of them whole, and a webhook carries none" */
+    it.each(["key-fay", "key-service"])(
+      "still shows %s no detail with overseer access on",
+      async (key) => {
+        const { readAs } = await registryOf({ closed: false });
+
+        for (const answer of await readAs(key)) expect(answer).not.toContain(SECRET);
       },
     );
+
+    /** @scenario "PP18i What an organisation-wide read shows from inside is recorded" */
+    it("records a look into her project for each read that shows its details, naming the key", async () => {
+      const { post, readAs, looks } = await registryOf({ closed: false });
+
+      const answers = await readAs("key-adam");
+      await post(`${REGISTRY}/ard/search`, { query: { text: "noon" } }, "key-adam");
+
+      expect(looks).toHaveLength(answers.length + 1);
+      for (const look of looks) {
+        expect(look).toMatchObject({
+          organizationId: ORG,
+          principal: { type: "apiKey", id: "key-adam" },
+          permission: "project:view",
+          impersonatorId: null,
+        });
+        expect(look.projectIds).toContain("project-olive");
+      }
+    });
+
+    /** @scenario "PP18i What an organisation-wide read shows from inside is recorded" */
+    it("records no look into her project for a read that hides its details", async () => {
+      const { readAs, looks } = await registryOf({ closed: false });
+
+      await readAs("key-fay");
+
+      expect(looks.flatMap(({ projectIds }) => projectIds)).not.toContain("project-olive");
+    });
   });
 });

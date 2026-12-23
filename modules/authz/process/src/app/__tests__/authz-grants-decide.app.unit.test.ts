@@ -1,6 +1,6 @@
 /**
- * While overseer access is on, grants alone decide who sees inside a personal project, whether its
- * owner is clear or not.
+ * While overseer access is on: an admin looks inside a personal project and changes nothing, and
+ * nobody else is let in but its owner, or a direct grant holder where the owner is not clear.
  * @see modules/authz/specs/permission-resolution.feature
  * @vitest-environment node
  */
@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import {
   ANSWERS,
   ASKED,
-  authzWhereGrantsDecide,
+  authzOverPlaces,
   CLEAR,
   ORG,
   PLACES,
@@ -23,7 +23,7 @@ describe.each(["read", "write"] as const)("given a personal project, to %s insid
 
   /** @scenario "A grant on a personal workspace itself keeps its reach" */
   it.each(ANSWERS)("answers $who one project at a time", async ({ principal, [act]: expected }) => {
-    const authz = authzWhereGrantsDecide();
+    const authz = authzOverPlaces();
     const byId = [];
     const byHand = [];
     for (const { projectId, teamId } of PLACES) {
@@ -47,7 +47,7 @@ describe.each(["read", "write"] as const)("given a personal project, to %s insid
   it.each(ANSWERS)(
     "answers $who for all of them at once",
     async ({ principal, [act]: expected }) => {
-      const { projects } = await authzWhereGrantsDecide().canBatchByIds({
+      const { projects } = await authzOverPlaces().canBatchByIds({
         principal,
         permission,
         organizationId: ORG,
@@ -66,7 +66,7 @@ describe("given a member whose role is organization-wide", () => {
   /** @scenario "An organization-wide role stops at a personal workspace" */
   it("refuses them inside a personal project while overseer access is off", async () => {
     await expect(
-      authzWhereGrantsDecide("off").checkByIds({
+      authzOverPlaces("off").checkByIds({
         principal: { type: "user", id: "mia" },
         permission: ASKED.read,
         projectId: CLEAR.projectId,

@@ -227,12 +227,11 @@ Feature: Every query door takes the same parameters and says what it ran with
       # Evidence: the three answers quoted
 
     @unit @integration
-    Scenario: QP09d With overseer access on, a member's personal project is read as grants allow
+    Scenario: QP09d With overseer access on, an overseer reads a member's personal project
       Given an organization with overseer access on, a shared project "A", and the personal projects of two members
       When a card, a widget save or a personal key names a personal project, alone or beside "A"
-      Then whoever holds analytics:view on it reads it, by name and in "all", and is offered it in the editor
-      And an organization admin and a member with an organization-wide custom role hold it there, as in "A"
-      And whoever does not hold it is refused the whole run as a missing project is (QP09b), and no statement reaches the store
+      Then its owner and an organization admin read it, by name and in "all", and are offered it in the editor
+      And anybody else, a member with an organization-wide custom role included, is refused the whole run as a missing project is (QP09b), and no statement reaches the store
       And their "all", and the projects their card's editor offers, leave it out
       And a key's run asks once which personal projects it looks inside, never once per project
       # ADR-272, and ADR-002 (dashboard), decision 9. QP09g is with overseer access off. Keys

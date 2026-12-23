@@ -5860,6 +5860,10 @@ const presentations = {
     title: "This report has no schedule",
     describe: () => "Edit it and pick when it should be sent, then resume it.",
   },
+  report_held_for_owner: {
+    title: "This report is held",
+    describe: () => "Nothing was sent. It goes out again once the project's owner saves it.",
+  },
   report_channel_unsupported: {
     title: "A report cannot be delivered that way",
     describe: () => "Reports are delivered by email or to Slack. Pick one of those channels.",

@@ -297,8 +297,8 @@ export class AuthorizationService {
 }
 
 /**
- * The rows out of a personal project that a proof leaves out while overseer access is off: a
- * braid its owner did not make, whoever reads, and a member the reader could not open by itself.
+ * The rows out of a personal project that a proof leaves out: a braid its owner did not make,
+ * whoever reads, and a member the reader could not open by itself.
  */
 function closedGrantIdsAmong({
   rows,
@@ -307,7 +307,6 @@ function closedGrantIdsAmong({
   rows: readonly SharedReadRow[];
   judged: JudgedPersonalProjects;
 }): ReadonlySet<string> {
-  if (judged.isOpen) return new Set();
   const personal = new Map(judged.projects.map((project) => [project.projectId, project]));
   return new Set(
     rows.flatMap((row) => {
@@ -346,8 +345,8 @@ function openedByProof({
     const place = { type: "project", id: projectId } as const;
     if (projectId === own.projectId) return look ? [{ ...place, ...look }] : [];
     // An aggregate opens its members by its own grant, so what the reader is decides, not the
-    // grants they hold there; what grants alone open is no look.
-    if (!members.has(projectId) || access === "closed" || access === "grant") return [];
+    // grants they hold there.
+    if (!members.has(projectId) || access === "closed") return [];
     return [{ ...place, ownerUserId, because: access }];
   });
 }

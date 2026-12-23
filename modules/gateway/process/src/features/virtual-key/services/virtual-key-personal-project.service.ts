@@ -1,4 +1,8 @@
-import { type AuthzApi, PersonalProjectGatewayKeyOwnerOnlyError } from "@langwatch/authz-contract";
+import {
+  type AuthzApi,
+  type AuthzPrincipalRef,
+  PersonalProjectGatewayKeyOwnerOnlyError,
+} from "@langwatch/authz-contract";
 import type { VirtualKeyWithScopes } from "@langwatch/gateway-contract";
 
 import {
@@ -7,18 +11,19 @@ import {
 } from "../../../rules/virtual-key-redirect.rules.ts";
 import type { VirtualKeyActor } from "./virtual-key-authorization.service.ts";
 
+type PersonalProjectRule = Pick<AuthzApi, "passesOwnerOnlyRule">;
+
 /**
- * ADR-272: where the calls of a closed personal project's key go is for whoever sees inside it to
- * decide. Its name, budget, limits and state stay with whoever may update it.
+ * ADR-272: where the calls of a personal project's key go is for its owner to decide, and so for a
+ * key scoped to its team; an overseer only looks. Its name, budget, limits and state stay with
+ * whoever may update it.
  */
 export class VirtualKeyPersonalProjectService {
-  static create(
-    authz: Pick<AuthzApi, "findClosedPersonalProjects">,
-  ): VirtualKeyPersonalProjectService {
+  static create(authz: PersonalProjectRule): VirtualKeyPersonalProjectService {
     return new VirtualKeyPersonalProjectService(authz);
   }
 
-  private constructor(private readonly authz: Pick<AuthzApi, "findClosedPersonalProjects">) {}
+  private constructor(private readonly authz: PersonalProjectRule) {}
 
   async assertMayRedirect({
     actor,
@@ -30,40 +35,40 @@ export class VirtualKeyPersonalProjectService {
     changes: VirtualKeyDestinationChanges;
   }): Promise<void> {
     if (!redirectsVirtualKey({ existing, changes })) return;
-    const projectIds = projectIdsOf(existing);
-    if (projectIds.length === 0) return;
-
-    const closed = await this.authz.findClosedPersonalProjects({
-      organizationId: existing.organizationId,
-      projectIds,
-      asker: askerOf(actor),
-    });
-    if (closed.size > 0) throw new PersonalProjectGatewayKeyOwnerOnlyError();
+    const asker = principalOf(actor);
+    const scopes = [
+      ...projectIdsOf(existing).map((id) => ({ type: "project", id }) as const),
+      ...scopeIdsOf(existing, "TEAM").map((id) => ({ type: "team", id }) as const),
+    ];
+    const passes = await Promise.all(
+      scopes.map((scope) => this.authz.passesOwnerOnlyRule({ asker, scope })),
+    );
+    if (passes.includes(false)) throw new PersonalProjectGatewayKeyOwnerOnlyError();
   }
 }
 
-/** Where the key's traces land, and the projects it is scoped to. */
-function projectIdsOf({ traceProjectId, scopes }: VirtualKeyWithScopes): string[] {
-  const scoped = scopes.flatMap(({ scopeType, scopeId }) =>
-    scopeType === "PROJECT" ? [scopeId] : [],
-  );
-  return [...new Set([...(traceProjectId ? [traceProjectId] : []), ...scoped])];
+type NamedPrincipal = Exclude<AuthzPrincipalRef, { type: "anonymous" }>;
+
+function scopeIdsOf({ scopes }: VirtualKeyWithScopes, type: "PROJECT" | "TEAM"): string[] {
+  return scopes.flatMap(({ scopeType, scopeId }) => (scopeType === type ? [scopeId] : []));
 }
 
-type Asker = Parameters<AuthzApi["findClosedPersonalProjects"]>[0]["asker"];
+/** Where the key's traces land, and the projects it is scoped to. */
+function projectIdsOf(key: VirtualKeyWithScopes): string[] {
+  const { traceProjectId } = key;
+  return [...new Set([...(traceProjectId ? [traceProjectId] : []), ...scopeIdsOf(key, "PROJECT")])];
+}
 
-/** A project's own legacy key is nobody, so never the owner: it asks as the admins do. */
-function askerOf(actor: VirtualKeyActor): Asker {
+/** Null for a project's own legacy key, which is nobody, so never the owner. */
+function principalOf(actor: VirtualKeyActor): NamedPrincipal | null {
   switch (actor.kind) {
     case "session":
-      return actor.session
-        ? { type: "user", id: actor.session.user.id }
-        : { type: "organizationAdmins" };
+      return actor.session ? { type: "user", id: actor.session.user.id } : null;
     case "cliAccessToken":
       return { type: "user", id: actor.userId };
     case "apiKey":
       return { type: "apiKey", id: actor.apiKeyId };
     case "legacyProjectKey":
-      return { type: "organizationAdmins" };
+      return null;
   }
 }

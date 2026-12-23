@@ -12,7 +12,10 @@ export const governanceAgentsTrpcTransport: TrpcRouterDeclaration<
   .handle(({ app, input, actor }) =>
     app.governanceAgentsList({
       ...input,
-      reader: actor.type === "user" ? { type: "user", id: actor.id } : null,
+      reader:
+        actor.type === "user"
+          ? { type: "user", id: actor.id, impersonatorId: actor.impersonatorId ?? null }
+          : null,
     }),
   )
 

@@ -235,7 +235,7 @@ export class ApiDoorService {
 
   #projectDoor(): RestIdentity {
     return {
-      authenticate: async ({ request, permissions, keyKinds, legacyKeyScopes }) =>
+      authenticate: async ({ request, permissions, keyKinds, legacyKeyScopes, recheck }) =>
         this.#projectCaller(
           request,
           await this.#credentials.authenticate({
@@ -243,6 +243,7 @@ export class ApiDoorService {
             permissions,
             ...(keyKinds ? { keyKinds } : {}),
             ...(legacyKeyScopes ? { legacyKeyScopes } : {}),
+            ...(recheck ? { recheck } : {}),
           }),
         ),
       legacyKeyScopes: LEGACY_PROJECT_KEY_SCOPE_FLAGS,

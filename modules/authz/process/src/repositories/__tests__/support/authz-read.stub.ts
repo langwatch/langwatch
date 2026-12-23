@@ -25,6 +25,7 @@ export function makeReader(
     findApiKeyBindings: vi.fn().mockResolvedValue([]),
     findApiKeyOwner: vi.fn().mockResolvedValue(null),
     findApiKeyName: vi.fn().mockResolvedValue(null),
+    findNewestAuditRowAt: vi.fn().mockResolvedValue(null),
     findCustomRolePermissions: vi.fn().mockResolvedValue([]),
     findShareLinks: vi.fn().mockResolvedValue([]),
     findProjectLineage: vi.fn().mockResolvedValue(null),

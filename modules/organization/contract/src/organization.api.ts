@@ -169,6 +169,8 @@ export interface OrganizationCaller {
   readonly email?: string | null;
   /** The key a management-API call arrived on: its holdings bound what the call may grant. */
   readonly apiKeyId?: string | null;
+  /** The operator acting as this person, whom a recorded look names; null when nobody is. */
+  readonly impersonatorId?: string | null;
 }
 
 export type OrganizationRestMemberSummary = Readonly<{

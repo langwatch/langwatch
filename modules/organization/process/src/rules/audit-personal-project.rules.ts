@@ -8,7 +8,7 @@ type StoredAuditRow = Readonly<{
   action: string;
   projectId: string | null;
   targetId: string | null;
-  metadata: unknown;
+  metadata?: unknown;
 }>;
 
 /** The action of a row that records a look inside personal projects (ADR-272). */

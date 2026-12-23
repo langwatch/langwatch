@@ -20,8 +20,9 @@ describe("given the coding agents privacy page", () => {
     expect(page).toContain("administrators included, unless your organization has overseer access");
     expect(page).toContain("It is off by default. Only LangWatch can turn it on");
     expect(page).toContain("to one person at a time, by name");
-    expect(page).toContain("They have a role or access that covers your project.");
-    expect(page).toContain("In the first two cases each look is recorded");
+    expect(page).toContain("Only you can change, create, share or delete what is inside.");
+    expect(page).toContain("No other role or access opens your project.");
+    expect(page).toContain("Looks are recorded in your organization's");
     expect(page).toContain("You can see the recorded looks yourself");
   });
 

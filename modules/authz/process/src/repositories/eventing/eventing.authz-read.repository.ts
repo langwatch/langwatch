@@ -283,6 +283,21 @@ export class EventingAuthzReadRepository extends AuthzReadRepository {
     return key?.name ?? null;
   };
 
+  findNewestAuditRowAt = async ({
+    organizationId,
+    ids,
+  }: {
+    organizationId: string;
+    ids: readonly string[];
+  }): Promise<Instant | null> => {
+    const row = (await this.database.auditLog.findFirst({
+      where: { organizationId, id: { in: [...ids] } },
+      select: { createdAt: true },
+      orderBy: { createdAt: "desc" },
+    })) as { createdAt: Date } | null;
+    return row && fromDate(row.createdAt);
+  };
+
   // Share links as RESOURCE grants with token possession in WHERE; organizationId optional.
   findShareLinks = async ({
     projectId,

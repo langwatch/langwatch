@@ -60,6 +60,7 @@ import {
   userIdsNeedingStamp,
   validateMembershipBootstrap,
 } from "../rules/membership-stamp-fence.rules.ts";
+import { carriesViewerRight } from "../rules/viewer-right.rules.ts";
 import type { AuthzGrantsCommandDispatcher } from "../services/authz-grants-command-dispatcher.service.ts";
 
 const logger = createLogger("langwatch:authz:ledger");
@@ -970,6 +971,7 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     refuseMintedOnlyPermissions(permissions);
     if (kind === "custom") {
       await this.refuseAddedPlatformPermissions({ organizationId, roleId, permissions });
+      await this.refuseMovedViewerRight({ organizationId, roleId, permissions });
     }
     // A caller's fixed time keeps a late retry of its fact older than any later define.
     const occurredAtMs = callerOccurredAtMs ?? this.now();
@@ -1090,6 +1092,31 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     const kept = new Set(storedPermissionsSchema.safeParse(found?.permissions).data ?? []);
     const added = platformOnly.filter((permission) => !kept.has(permission));
     if (added.length > 0) throw new PlatformPermissionNotAssignableError({ permissions: added });
+  }
+
+  /**
+   * An edit never gives or takes the right to look inside personal projects while somebody holds
+   * the role (ADR-272). The role module asks first and says who; under the role's lock this decides.
+   */
+  private async refuseMovedViewerRight({
+    organizationId,
+    roleId,
+    permissions,
+  }: {
+    organizationId: string;
+    roleId: string;
+    permissions: readonly string[];
+  }): Promise<void> {
+    const found = await this.options.reads.findLiveRole({ roleId, organizationId });
+    if (carriesViewerRight(found?.permissions) === carriesViewerRight(permissions)) return;
+    const holders = await this.options.reads.findLiveGrantIds({
+      where: { organizationId, roleKey: roleKeyFor({ role: "CUSTOM", customRoleId: roleId }) },
+    });
+    if (holders.length === 0) return;
+    throw new GrantValidationError(
+      "A role somebody holds cannot gain or lose the right to look inside personal projects",
+      { roleId },
+    );
   }
 
   /**

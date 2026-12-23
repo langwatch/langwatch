@@ -285,6 +285,7 @@ describe("given an address of the form every personal project gets", () => {
   });
 
   /** @scenario "A reader whose role would open the project hears that it is private" */
+  /** @scenario "PP24b Someone refused in a closed organisation is told the project is private" */
   it("says that the project is private, and that only its owner sees inside, to a reader told so", async () => {
     const closed = await drawn({
       projectSlug: EXISTING,
@@ -296,19 +297,16 @@ describe("given an address of the form every personal project gets", () => {
     expect(closed.buttons).toEqual(["Sign out"]);
   });
 
-  /** @scenario "With overseer access on, a personal project's address is refused as any other" */
-  it("is refused as any other address with overseer access on", async () => {
-    const { dialog, text, buttons } = await drawn({
+  /** @scenario "With overseer access on, a personal project's address still offers no request" */
+  it("offers no request with overseer access on either", async () => {
+    const { text, buttons } = await drawn({
       projectSlug: EXISTING,
       title: NO_ACCESS,
       answer: () => ACCESS_ON,
     });
 
-    expect(text).toContain(
-      `The project “${EXISTING}” is not open to you, or it does not exist. Ask to be added to its team.`,
-    );
-    expect(await within(dialog).findByTestId("team-access-contacts")).toBeInTheDocument();
-    expect(buttons).toEqual(expect.arrayContaining(["Check access", "Request access"]));
+    expect(text).not.toMatch(/ask|admin|request|private/i);
+    expect(buttons).toEqual(["Sign out"]);
   });
 
   it("names nobody and offers no request when the answer cannot be read", async () => {

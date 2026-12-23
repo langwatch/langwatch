@@ -175,7 +175,7 @@ const projectPersonalPrivacySchemaDefinition = z
     areAdminsClosedOut: z.boolean(),
     /** The project asked about is a personal one closed to the reader, or an aggregate that leaves
      *  out such projects. Told only to a reader whom a role or grant would otherwise let in, or
-     *  whose Governance pages name it; false for anyone else, and while overseer access is on. */
+     *  whose Governance pages name it; false for anyone else, and for an overseer. */
     isClosed: z.boolean(),
   })
   .strict();

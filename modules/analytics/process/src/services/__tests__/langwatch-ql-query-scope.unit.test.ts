@@ -85,6 +85,8 @@ function scopeOver(input: {
   const isClosedTo = ({ id, projectId }: { id: string; projectId: string }) =>
     input.isClosedTo?.({ userId: id.replace(KEY_OF, ""), projectId }) === true;
   const asked: { projectId: string; permission: string }[] = [];
+  /** The single checks authz would have written a look for. */
+  const recordingChecks: string[] = [];
   const batches: string[][] = [];
   const lookAsks: Pick<AuthzPersonalProjectLooksInput, "principal" | "projectIds">[] = [];
   const recorded: AuthzPersonalProjectLooksInput[] = [];
@@ -108,8 +110,9 @@ function scopeOver(input: {
       },
     }),
     authz: createApiFixture<AuthzApi>({
-      hasApiKeyPermission: ({ apiKeyId, scope, permission }) => {
+      hasApiKeyPermission: ({ apiKeyId, scope, permission, recordsLook }) => {
         asked.push({ projectId: scope.id, permission });
+        if (recordsLook !== false) recordingChecks.push(scope.id);
         return Promise.resolve(
           input.grants[scope.id]?.includes(permission) === true &&
             !isClosedTo({ id: apiKeyId, projectId: scope.id }),
@@ -157,9 +160,15 @@ function scopeOver(input: {
           teamId: `team-${projectId}`,
           organizationId: ORGANIZATION_ID,
         }),
-      can: () => Promise.resolve(false),
-      hasPermission: ({ projectId = "", permission }) =>
-        Promise.resolve(input.grants[projectId]?.includes(permission) === true),
+      can: ({ scope, permission, recordsLook }) => {
+        const projectId = scope.type === "project" ? scope.id : "";
+        if (recordsLook !== false) recordingChecks.push(projectId);
+        return Promise.resolve(input.grants[projectId]?.includes(permission) === true);
+      },
+      hasPermission: ({ projectId = "", permission, recordsLook }) => {
+        if (recordsLook !== false) recordingChecks.push(projectId);
+        return Promise.resolve(input.grants[projectId]?.includes(permission) === true);
+      },
       canBatchPermissionsByIds: ({ permissions, projects }) =>
         Promise.resolve({
           organizationRole: null,
@@ -185,7 +194,7 @@ function scopeOver(input: {
     }),
   });
 
-  return { service, asked, batches, lookAsks, recorded };
+  return { service, asked, batches, lookAsks, recorded, recordingChecks };
 }
 
 describe("given an API key that reaches several projects of its organization", () => {
@@ -946,6 +955,12 @@ describe("given two members, each with a personal project", () => {
     ["by role", ADMIN],
     ["through a group", GROUP_ADMIN],
   ] as const;
+  const TOKEN_OF_ADMIN = {
+    kind: "cliAccessToken",
+    userId: ADMIN,
+    organizationId: ORGANIZATION_ID,
+    teamId: THEIRS.teamId,
+  } as const;
   const EVERY_ID = ["agg", "mine", "ownerless", "shared", "theirs"];
   const ROLES = {
     [ADMIN]: "ADMIN",
@@ -1002,7 +1017,7 @@ describe("given two members, each with a personal project", () => {
   };
 
   describe.each(Object.entries(DOORS))("when %s names projects", (_door, ask) => {
-    /** @scenario "QP09d With overseer access on, a member's personal project is read as grants allow" */
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
     it("refuses another member's personal project exactly as a missing one", async () => {
       const refused = await refusalOf(ask({ userId: OTHER_MEMBER, projectIds: [THEIRS.id] }));
 
@@ -1010,21 +1025,21 @@ describe("given two members, each with a personal project", () => {
       expect(refused).toEqual(await refusalOf(ask({ userId: OTHER_MEMBER, projectIds: ["nope"] })));
     });
 
-    /** @scenario "QP09d With overseer access on, a member's personal project is read as grants allow" */
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
     it("refuses the whole list when it stands beside a shared project", async () => {
       await expect(
         ask({ userId: OTHER_MEMBER, projectIds: [SHARED.id, THEIRS.id] }),
       ).rejects.toMatchObject({ code: "project_not_found" });
     });
 
-    /** @scenario "QP09d With overseer access on, a member's personal project is read as grants allow" */
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
     it("refuses a personal project with no owner", async () => {
       await expect(ask({ userId: OTHER_MEMBER, projectIds: [OWNERLESS.id] })).rejects.toMatchObject(
         { code: "project_not_found" },
       );
     });
 
-    /** @scenario "QP09d With overseer access on, a member's personal project is read as grants allow" */
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
     it("reads the owner their own, beside a shared project", async () => {
       expect(await ask({ userId: MEMBER, projectIds: [SHARED.id, THEIRS.id] })).toEqual([
         { id: "shared", lwqlKey: "lwql-shared" },
@@ -1032,7 +1047,7 @@ describe("given two members, each with a personal project", () => {
       ]);
     });
 
-    /** @scenario "QP09d With overseer access on, a member's personal project is read as grants allow" */
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
     it.each(ADMINS)(
       "reads an organization admin %s a member's and an ownerless one, beside a shared project",
       async (_how, userId) => {
@@ -1046,7 +1061,7 @@ describe("given two members, each with a personal project", () => {
       },
     );
 
-    /** @scenario "QP09d With overseer access on, a member's personal project is read as grants allow" */
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
     it.each([
       ["a member with other permissions", "user-other-permissions"],
       ["a Lite Member", "user-lite"],
@@ -1060,7 +1075,7 @@ describe("given two members, each with a personal project", () => {
       }
     });
 
-    /** @scenario "QP09d With overseer access on, a member's personal project is read as grants allow" */
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
     it("refuses an admin's whole list when one project in it is missing", async () => {
       await expect(ask({ userId: ADMIN, projectIds: [THEIRS.id, "nope"] })).rejects.toMatchObject({
         code: "project_not_found",
@@ -1077,7 +1092,7 @@ describe("given two members, each with a personal project", () => {
       );
     });
 
-    /** @scenario "QP09d With overseer access on, a member's personal project is read as grants allow" */
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
     it("reads whom a grant lets in, who looks inside as no overseer", async () => {
       const projectIds = [THEIRS.id, OWNERLESS.id, SHARED.id];
 
@@ -1150,9 +1165,48 @@ describe("given two members, each with a personal project", () => {
         },
       ]);
     });
+
+    /** @scenario "PP18 One look writes one row" */
+    it("records an access token's run under its person, once", async () => {
+      const { service, recorded, recordingChecks } = organization();
+      const reach = { ...TOKEN_OF_ADMIN, projectId: THEIRS.id };
+
+      await service.resolve({ reach, requireProjects: true });
+
+      expect(recorded).toEqual([
+        {
+          principal: { type: "user", id: ADMIN },
+          organizationId: ORGANIZATION_ID,
+          projectIds: [THEIRS.id],
+          permission: "analytics:view",
+        },
+      ]);
+      expect(recordingChecks).toEqual([]);
+    });
   });
 
   describe("when nothing is read", () => {
+    /** @scenario "PP18b What is not a look writes no row" */
+    it.each([
+      ["a key in the owner's name, whoever made it", { ...keyOf(MEMBER) }],
+      ["an access token", { ...TOKEN_OF_ADMIN, projectId: THEIRS.id }],
+    ])("asks for no record on behalf of %s", async (_whose, reach) => {
+      const { service, asked, recorded, recordingChecks } = organization();
+
+      await service.assertReadableByKey({ reach, projectIds: [THEIRS.id] });
+      await service.resolve({ reach });
+      await service.holdsQueryPermission({
+        reach:
+          reach.kind === "apiKey"
+            ? { ...reach, resolvedProject: { id: THEIRS.id, teamId: THEIRS.teamId } }
+            : reach,
+      });
+
+      if (reach.kind === "apiKey") expect(asked.map((a) => a.projectId)).toContain(THEIRS.id);
+      expect(recordingChecks).toEqual([]);
+      expect(recorded).toEqual([]);
+    });
+
     /** @scenario "PP18b What is not a look writes no row" */
     it("records nothing for a stored widget, a described catalogue or a refused run", async () => {
       const { service, recorded } = organization();
@@ -1190,7 +1244,7 @@ describe("given two members, each with a personal project", () => {
     const idsFor = async (userId: string | null, { service } = organization()) =>
       (await service.resolveAll({ reach: keyOf(userId) })).projects.map(({ id }) => id);
 
-    /** @scenario "QP09d With overseer access on, a member's personal project is read as grants allow" */
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
     it.each([
       ["a member", OTHER_MEMBER, ["agg", "mine", "shared"]],
       ["the owner of another", MEMBER, ["agg", "shared", "theirs"]],
@@ -1200,12 +1254,12 @@ describe("given two members, each with a personal project", () => {
       expect(await idsFor(userId)).toEqual(ids);
     });
 
-    /** @scenario "QP09d With overseer access on, a member's personal project is read as grants allow" */
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
     it.each(ADMINS)("reads an organization admin %s every project", async (_how, userId) => {
       expect(await idsFor(userId)).toEqual(EVERY_ID);
     });
 
-    /** @scenario "QP09d With overseer access on, a member's personal project is read as grants allow" */
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
     it("asks authz once, however many personal projects there are, and judges the key", async () => {
       const scope = organization();
 
@@ -1227,7 +1281,7 @@ describe("given two members, each with a personal project", () => {
       expect(scope.asked.filter(({ projectId }) => personal.includes(projectId))).toEqual([]);
     });
 
-    /** @scenario "QP09d With overseer access on, a member's personal project is read as grants allow" */
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
     it("asks nothing when only shared and own projects are there", async () => {
       const { service, lookAsks } = scopeOver({
         projects: [SHARED, MINE],
@@ -1245,7 +1299,7 @@ describe("given two members, each with a personal project", () => {
       await expect(idsFor(OTHER_MEMBER, organization({ outage }))).rejects.toBe(outage);
     });
 
-    /** @scenario "QP09d With overseer access on, a member's personal project is read as grants allow" */
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
     it("reads a key with no user every project authz lets it", async () => {
       expect(await idsFor(null)).toEqual(EVERY_ID);
     });
@@ -1255,13 +1309,13 @@ describe("given two members, each with a personal project", () => {
     const store = (projectIds: string[], userId = OTHER_MEMBER) =>
       everywhere().assertReadableByKey({ reach: keyOf(userId), projectIds });
 
-    /** @scenario "QP09d With overseer access on, a member's personal project is read as grants allow" */
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
     it("refuses another member's personal project and passes a shared one", async () => {
       await expect(store([THEIRS.id])).rejects.toMatchObject({ code: "project_not_found" });
       await expect(store([SHARED.id])).resolves.toBeUndefined();
     });
 
-    /** @scenario "QP09d With overseer access on, a member's personal project is read as grants allow" */
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
     it("passes another member's personal project for an organization admin's key", async () => {
       await expect(store([THEIRS.id], ADMIN)).resolves.toBeUndefined();
     });
@@ -1270,7 +1324,7 @@ describe("given two members, each with a personal project", () => {
   describe("when the card is an aggregate project's", () => {
     const named = { userId: OTHER_MEMBER, projectIds: [THEIRS.id], anchorProjectId: AGGREGATE.id };
 
-    /** @scenario "QP09d With overseer access on, a member's personal project is read as grants allow" */
+    /** @scenario "QP09d With overseer access on, an overseer reads a member's personal project" */
     it("refuses a run naming another member's personal project", async () => {
       await expect(everywhere().resolveMemberProjects(named)).rejects.toMatchObject({
         code: "project_not_found",

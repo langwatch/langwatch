@@ -849,6 +849,7 @@ export const APP_ERROR_CODES = [
   "replay_already_running",
   "replay_start_failed",
   "report_channel_unsupported",
+  "report_held_for_owner",
   "report_incomplete",
   "report_schedule_missing",
   "request_body_unreadable",

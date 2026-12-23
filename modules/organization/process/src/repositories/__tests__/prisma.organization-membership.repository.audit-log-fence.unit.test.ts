@@ -158,7 +158,12 @@ describe("given the audit rows of personal projects", () => {
       id: { in: ["user_ada", "user_vera"] },
     });
     expect(projectFindMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({ where: { id: { in: ["project_gone", "project_olive"] } } }),
+      expect.objectContaining({
+        where: {
+          id: { in: ["project_gone", "project_olive"] },
+          team: { organizationId: "org_acme" },
+        },
+      }),
     );
     expect(auditLogs[0]).toMatchObject({ targetName: "Vera" });
     expect(auditLogs[0]).not.toHaveProperty("projects");

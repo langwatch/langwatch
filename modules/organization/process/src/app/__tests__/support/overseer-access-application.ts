@@ -28,16 +28,18 @@ const profileOf = (person: typeof ADA): UserProfile => ({
 export async function overseerAccessApplication({
   isOn = false,
   hasStaffSlack = true,
-}: { isOn?: boolean; hasStaffSlack?: boolean } = {}) {
+  people = [ADA, BEA],
+}: { isOn?: boolean; hasStaffSlack?: boolean; people?: readonly (typeof ADA)[] } = {}) {
+  const access = { isOn };
   const setup = organizationModuleSetup({
     permissions: createApiFixture<AuthzApi>(
-      { arePersonalProjectsOpen: async () => isOn, invalidateOrganization: async () => {} },
+      { arePersonalProjectsOpen: async () => access.isOn, invalidateOrganization: async () => {} },
       "AuthzApi",
     ),
     users: createApiFixture<UserApi>(
       {
         findById: async ({ id }) => {
-          const person = [ADA, BEA].find((candidate) => candidate.id === id);
+          const person = people.find((candidate) => candidate.id === id);
           return person ? profileOf(person) : null;
         },
       },
@@ -60,5 +62,5 @@ export async function overseerAccessApplication({
   });
   const stored = () =>
     setup.repositories.overseerAccessRequests.find({ organizationId: ORGANIZATION_ID });
-  return { app, staffSlack, stored };
+  return { app, access, staffSlack, stored };
 }

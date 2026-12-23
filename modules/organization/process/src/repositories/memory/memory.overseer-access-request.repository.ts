@@ -23,8 +23,8 @@ export class MemoryOverseerAccessRequestRepository implements OverseerAccessRequ
     requestedByUserId,
     reason,
     at,
-  }: Parameters<OverseerAccessRequestRepository["recordIfAbsent"]>[0]): Promise<boolean> {
-    if (this.rows.has(organizationId)) return false;
+  }: Parameters<OverseerAccessRequestRepository["recordIfAbsent"]>[0]): Promise<void> {
+    if (this.rows.has(organizationId)) return;
     this.rows.set(organizationId, {
       organizationId,
       requestedByUserId,
@@ -32,7 +32,6 @@ export class MemoryOverseerAccessRequestRepository implements OverseerAccessRequ
       requestedAt: at,
       staffNotifiedAt: null,
     });
-    return true;
   }
 
   async markStaffNotified({
@@ -44,5 +43,9 @@ export class MemoryOverseerAccessRequestRepository implements OverseerAccessRequ
   }): Promise<void> {
     const row = this.rows.get(organizationId);
     if (row) this.rows.set(organizationId, { ...row, staffNotifiedAt: at });
+  }
+
+  async delete({ organizationId }: { organizationId: string }): Promise<void> {
+    this.rows.delete(organizationId);
   }
 }

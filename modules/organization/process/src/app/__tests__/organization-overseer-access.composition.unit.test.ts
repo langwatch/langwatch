@@ -86,6 +86,55 @@ describe("overseer access", () => {
         { requestedByUserId: ADA.id, reason: ask.reason, staffNotifiedAt: null },
       ]);
     });
+
+    /** @scenario "Asking again sends a notice that staff did not get" */
+    it("sends the notice of the first request on the next ask, and only until it arrives", async () => {
+      const { app, staffSlack, stored } = await overseerAccessApplication();
+      staffSlack.outage = new Error("slack down");
+      await app.requestOverseerAccess(ask, ADA);
+      const [first] = await stored();
+      staffSlack.outage = null;
+
+      const again = { ...ask, reason: "Me too" };
+      await expect(app.requestOverseerAccess(again, BEA)).resolves.toEqual(requestedByAda);
+
+      await expect(stored()).resolves.toEqual([{ ...first, staffNotifiedAt: expect.any(Number) }]);
+      expect(staffSlack.posted).toHaveLength(1);
+      const notice = JSON.stringify(staffSlack.posted[0]?.message);
+      for (const said of [ADA.name, ask.reason]) expect(notice).toContain(said);
+
+      await app.requestOverseerAccess(again, BEA);
+      expect(staffSlack.posted).toHaveLength(1);
+    });
+  });
+
+  describe("when it was turned on after a request, and is off again", () => {
+    /** @scenario "A request is answered once overseer access is on" */
+    it("offers to ask again, and stores and tells staff of the new request", async () => {
+      const { app, access, staffSlack, stored } = await overseerAccessApplication();
+      const where = { organizationId: ORGANIZATION_ID };
+      await app.requestOverseerAccess(ask, ADA);
+
+      access.isOn = true;
+      await expect(app.getOverseerAccess(where)).resolves.toEqual({ status: "on" });
+      access.isOn = false;
+
+      await expect(app.getOverseerAccess(where)).resolves.toEqual({ status: "none" });
+      await app.requestOverseerAccess(ask, BEA);
+      await expect(stored()).resolves.toMatchObject([{ requestedByUserId: BEA.id }]);
+      expect(staffSlack.posted).toHaveLength(2);
+    });
+  });
+
+  describe("when the person who asked has an empty name", () => {
+    /** @scenario "Someone with no name is shown by their email" */
+    it.each(["", " "])("shows their email for the name %j", async (name) => {
+      const { app } = await overseerAccessApplication({ people: [{ ...ADA, name }] });
+
+      await expect(app.requestOverseerAccess(ask, ADA)).resolves.toMatchObject({
+        requestedBy: ADA.email,
+      });
+    });
   });
 
   describe("when the installation has no staff Slack", () => {

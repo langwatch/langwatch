@@ -42,7 +42,7 @@ function scope({
   const service = LegacyProjectKeyScopeService.create({
     authz: createApiFixture<AuthzApi>({
       findClosedPersonalProjects: async ({ projectIds, asker }) =>
-        new Set(closed && asker.type === "organizationAdmins" ? projectIds : []),
+        new Set(closed && asker.type === "anonymous" ? projectIds : []),
     }),
     featureFlags: createApiFixture<FeatureFlagApi>({
       isEnabled: async (...read) => {

@@ -1,5 +1,6 @@
 import {
   createTriggerCommandSchema,
+  OWNER_HOLD_REASON,
   type AutomationApiFireHistoryInput,
   type AutomationApiTriggerScope,
   type NextFiring,
@@ -49,6 +50,7 @@ import type { UnsubscribeTokenVerifier } from "../services/unsubscribe-token.ser
 import { ActiveTriggerCacheService } from "./active-trigger-cache.service.ts";
 import { AutomationEmailSuppressionService } from "./automation-email-suppression.service.ts";
 import { AutomationFireHistoryService } from "./automation-fire-history.service.ts";
+import type { AutomationHolds } from "./automation-owner-hold.service.ts";
 import { AutomationSlackClaimService } from "./automation-slack-claim.service.ts";
 import type {
   AutomationTemplateService,
@@ -72,6 +74,8 @@ type AutomationServiceDeps = {
   templates: AutomationTemplateService;
   persistCaps: AutomationPersistCapService;
   slackConnections: AutomationSlackConnectionService;
+  /** Whether an automation waits for its personal project's owner (ADR-272). */
+  holds: Pick<AutomationHolds, "isHeld">;
 };
 
 /**
@@ -94,22 +98,13 @@ export class AutomationService {
   private readonly persistCaps: AutomationPersistCapService;
   private readonly slackConnections: AutomationSlackConnectionService;
   private readonly slackClaims: AutomationSlackClaimService;
+  private readonly holds: Pick<AutomationHolds, "isHeld">;
 
-  private constructor({
-    triggers,
-    history,
-    suppressions,
-    names,
-    verifier,
-    reportSchedules,
-    clock,
-    customGraphs,
-    webhookDeliveries,
-    graph,
-    templates,
-    persistCaps,
-    slackConnections,
-  }: AutomationServiceDeps) {
+  private constructor(deps: AutomationServiceDeps) {
+    const { triggers, history, suppressions, names, verifier, reportSchedules, clock } = deps;
+    const { customGraphs, webhookDeliveries, graph, templates, persistCaps } = deps;
+    const { slackConnections, holds } = deps;
+    this.holds = holds;
     this.triggers = triggers;
     this.fires = AutomationFireHistoryService.create({ history, clock });
     this.emailSuppressions = AutomationEmailSuppressionService.create({
@@ -216,7 +211,11 @@ export class AutomationService {
             actionParams: command.actionParams,
           })
         : command.actionParams;
-    const trigger = await this.triggers.create({ ...command, actionParams });
+    const trigger = await this.triggers.create({
+      ...command,
+      actionParams,
+      savedById: actorId ?? null,
+    });
     await this.slackClaims.move({ before: undefined, after: trigger });
     await this.invalidate(input.projectId);
 
@@ -341,8 +340,9 @@ export class AutomationService {
       trigger.triggerKind === "REPORT"
         ? await this.getReportSchedules({ projectId: input.projectId })
         : [];
+    const isHeld = trigger.active && (await this.holds.isHeld(trigger));
     return describeNextFiring({
-      trigger,
+      trigger: isHeld ? { ...trigger, active: false, pausedReason: OWNER_HOLD_REASON } : trigger,
       reportSchedule: schedules.find((schedule) => schedule.triggerId === trigger.id) ?? null,
       now: this.clock.now(),
       sweepIntervalMs: GRAPH_ALERT_SWEEP_INTERVAL_MS,

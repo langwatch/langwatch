@@ -182,8 +182,8 @@ Feature: A member who reaches no team waits for one, and can ask for it
     And it shows whom to ask and offers Request access
 
   # Overseer access is one switch per organization, off by default (ADR-272). Off: only the owner
-  # sees inside a personal project. On: every role counts there as in a shared project, and admins
-  # are overseers. The rule: specs/ai-gateway/governance/personal-project-privacy.feature.
+  # sees inside a personal project. On: admins, and people they name, may look inside too. Nobody is
+  # let in by being added to a team. The rule: specs/ai-gateway/governance/personal-project-privacy.feature.
 
   @integration
   Scenario: A personal project's address offers no request
@@ -208,10 +208,10 @@ Feature: A member who reaches no team waits for one, and can ask for it
     Then they read "This project is private" and "Only its owner can see what's inside."
 
   @integration
-  Scenario: With overseer access on, a personal project's address is refused as any other
+  Scenario: With overseer access on, a personal project's address still offers no request
     Given an organization with overseer access on
-    When a member whom no role or grant lets in opens an address of the form every personal project gets
-    Then it shows whom to ask and offers Request access
+    When a member who is no overseer opens an address of the form every personal project gets
+    Then it names nobody to ask, and offers no Request access
 
   @unit
   Scenario: Every personal project gets an address of one form

@@ -50,7 +50,7 @@ const BILLING: readonly Permission[] = [...MEMBER, "subscription:manage"];
 /** The Lite bag carries no gateway permission, and caps every grant a Lite seat holds. */
 const LITE: readonly Permission[] = ["traces:view", "analytics:view", "project:view"];
 const LITE_ORGANISATION_WIDE: readonly Permission[] = [...LITE, "members:view"];
-/** What stays in a colleague's while overseer access is off: nothing that opens the project. */
+/** What stays in a colleague's for whoever holds it, on or off: nothing that opens the project. */
 const KEPT: ReadonlySet<Permission> = new Set(["virtualKeys:view", ...ORGANISATION_PERMISSIONS]);
 
 const CUSTOM_ROLES: Record<string, readonly AuthzPermission[]> = {
@@ -59,7 +59,7 @@ const CUSTOM_ROLES: Record<string, readonly AuthzPermission[]> = {
 };
 
 type Held = { roleKey: string; at: "ORGANIZATION" | "SHARED_TEAM"; throughGroup?: true };
-/** What each place answers with overseer access on. */
+/** What each place answers by grants alone; the rule then takes away what it closes. */
 type Expected = Partial<Record<Column, readonly Permission[]>>;
 
 /** Everyone also holds admin on the team of their own personal project, as its creation grants. */
@@ -68,12 +68,15 @@ type PersonRow = {
   seat: OrganizationRole;
   holds: readonly Held[];
   ownerNotRecorded?: true;
+  /** Looks inside a colleague's while overseer access is on. */
+  isOverseer?: true;
   expected: Expected;
 };
 type KeyRow = {
   name: string;
   /** The person row whose key this is; left out for a key with no user. */
   keyOf?: string;
+  isOverseer?: true;
   holds: readonly Held[];
   expected: Expected;
 };
@@ -103,6 +106,7 @@ const PEOPLE: readonly PersonRow[] = [
   {
     name: ADMIN_BY_ROLE,
     seat: "ADMIN",
+    isOverseer: true,
     holds: [{ roleKey: "admin", at: "ORGANIZATION" }],
     expected: reach(ALL, ALL, ALL),
   },
@@ -115,12 +119,14 @@ const PEOPLE: readonly PersonRow[] = [
   {
     name: "organisation admin by direct grant",
     seat: "MEMBER",
+    isOverseer: true,
     holds: [{ roleKey: "admin", at: "ORGANIZATION" }],
     expected: reach(ALL, ALL, ALL),
   },
   {
     name: "organisation admin by group",
     seat: "MEMBER",
+    isOverseer: true,
     holds: [{ roleKey: "admin", at: "ORGANIZATION", throughGroup: true }],
     expected: reach(ALL, ALL, ALL),
   },
@@ -170,6 +176,7 @@ const PEOPLE: readonly PersonRow[] = [
   {
     name: "organisation-wide custom role that manages the organisation",
     seat: "MEMBER",
+    isOverseer: true,
     holds: [{ roleKey: "custom:manager", at: "ORGANIZATION" }],
     expected: reach(ALL, ALL, ALL),
   },
@@ -185,6 +192,7 @@ const KEYS: readonly KeyRow[] = [
   {
     name: "API key of an organisation admin",
     keyOf: ADMIN_BY_ROLE,
+    isOverseer: true,
     holds: [{ roleKey: "admin", at: "ORGANIZATION" }],
     expected: reach(ALL, ALL, ALL),
   },
@@ -345,6 +353,7 @@ function seededMemory(): AuthzMemoryStore {
       organizationId: ORG,
       name,
       userId: keyOf ?? null,
+      createdByUserId: keyOf ?? null,
       revokedAt: null,
     });
     for (const held of holds) {
@@ -375,7 +384,6 @@ function authzWith(state: State): AuthzModule {
       demoProjectId: undefined,
       demoProjectUserId: undefined,
       demoProjectSlug: undefined,
-      personalProjectsSealedOrganizationIds: [],
     },
     resources: { own: () => void 0, ownService: () => void 0 },
     secrets: createApiFixture<AuthzSetup["secrets"]>({}, "AuthzSecrets"),
@@ -387,6 +395,7 @@ const AUTHZ: Record<State, AuthzModule> = { on: authzWith("on"), off: authzWith(
 
 type Subject = {
   row: string;
+  isOverseer: boolean;
   principal: AuthzPrincipalRef;
   places: Partial<Record<Column, Place>>;
 };
@@ -399,14 +408,16 @@ type Cell = Subject & {
 };
 
 const SUBJECTS: readonly (Subject & { expects: Expected })[] = [
-  ...PEOPLE.map(({ name, expected }) => ({
+  ...PEOPLE.map(({ name, expected, isOverseer = false }) => ({
     row: name,
+    isOverseer,
     principal: { type: "user" as const, id: name },
     ownedBy: name,
     expects: expected,
   })),
-  ...KEYS.map(({ name, keyOf, expected }) => ({
+  ...KEYS.map(({ name, keyOf, expected, isOverseer = false }) => ({
     row: name,
+    isOverseer,
     principal: { type: "apiKey" as const, id: name },
     ownedBy: keyOf,
     expects: expected,
@@ -424,8 +435,11 @@ const isOpenTo = ({
   state,
   column,
   permission,
-}: Pick<Cell, "state" | "column" | "permission">): boolean =>
-  state === "on" || column !== "colleague's personal project" || KEPT.has(permission);
+  isOverseer,
+}: Pick<Cell, "state" | "column" | "permission" | "isOverseer">): boolean =>
+  (state === "on" && isOverseer) ||
+  column !== "colleague's personal project" ||
+  KEPT.has(permission);
 
 const CELLS: readonly Cell[] = STATES.flatMap((state) =>
   SUBJECTS.flatMap(({ expects, ...subject }) =>
@@ -440,7 +454,7 @@ const CELLS: readonly Cell[] = STATES.flatMap((state) =>
         place,
         permission,
         expected:
-          held.includes(permission) && isOpenTo({ state, column, permission })
+          held.includes(permission) && isOpenTo({ ...subject, state, column, permission })
             ? ("allowed" as const)
             : ("denied" as const),
       }));
@@ -496,7 +510,7 @@ describe("the role and project table", () => {
     );
   });
 
-  /** @scenario "PP14d With overseer access on, every answer is what grants alone give" */
+  /** @scenario "PP14d With overseer access on, an overseer is given the views and nothing more" */
   it.each(CELLS)("$state | $row | $column | $permission is $expected", async (cell) => {
     const { answers, via } = await ask(cell);
     const agreed = new Set(Object.values(answers)).size === 1;

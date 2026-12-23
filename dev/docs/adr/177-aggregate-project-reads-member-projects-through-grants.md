@@ -228,9 +228,11 @@ AND StartTime within the grant's window))` onto the query. A trace from a
    workspace views are audited now. A per-trace `trace.viewed` row naming
    the `via` grant (ADR-166's shape) is deferred: the proof already carries
    the grant id, so the slot is kept. A read whose proof lists other
-   people's personal projects also writes one `personal_project.view` row
-   naming those projects, and is refused when that row cannot be written
-   (ADR-272). (Block G.)
+   people's personal projects is also recorded as a look: at most one
+   `personal_project.view` row per five minutes, naming those projects. When
+   that row cannot be written the read is refused, except an admin's while
+   overseer access is on: that one goes ahead with a warning in our own logs
+   (ADR-272, decision 7). (Block G.)
 
 10. **Build on `main`, port into the feature layout.** The seven blocks ship
     on `main` under ADR-166's names: `Authorization`, `authorize`,

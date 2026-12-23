@@ -145,8 +145,8 @@ export class MonitorAutoPauseService {
     }
   }
 
-  /** ADR-272: an error can quote a trace, so in a closed personal project only its owner reads it,
-   *  and nobody where no owner who sees inside is on record. */
+  /** ADR-272: an error can quote a trace, and an email leaves no record of a look, so in a personal
+   *  project only its owner reads it, and nobody where no owner who sees inside is on record. */
   private async findPrivacy({
     organizationId,
     projectId,
@@ -158,7 +158,7 @@ export class MonitorAutoPauseService {
     const asked = { organizationId, projectIds: [projectId] };
     const closed = await administrators.findClosedPersonalProjects({
       ...asked,
-      asker: { type: "organizationAdmins" },
+      asker: { type: "anonymous" },
     });
     if (closed.size === 0) return { isClosed: false, ownerUserId: null };
 

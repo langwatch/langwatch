@@ -21,7 +21,6 @@ const CONFIG = {
   demoProjectId: undefined,
   demoProjectUserId: undefined,
   demoProjectSlug: undefined,
-  personalProjectsSealedOrganizationIds: [],
 };
 
 function compose(repositories: AuthzRepositories = MemoryAuthzRepositories.create()) {

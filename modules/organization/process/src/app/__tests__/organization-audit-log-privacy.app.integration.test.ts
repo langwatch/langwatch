@@ -28,12 +28,14 @@ const PAGE = { organizationId: ACME, pageOffset: 0, pageSize: 50 };
 /** Overseer access. */
 type State = "off" | "on";
 type Asked = Parameters<AuthzApi["findClosedPersonalProjects"]>[0];
+type Look = Parameters<AuthzApi["recordPersonalProjectLooks"]>[0];
 
 /** What authz answers (authz-personal-projects.app.unit.test.ts): another organization's personal
- *  project is always closed, and Olive's to all but her while overseer access is off. */
+ *  project is always closed, and Olive's to all but her, and overseers while access is on. */
 function closedTo({ state, asker, projectIds }: Asked & { state: State }) {
   if (asker.type !== "user") throw new Error("a page is read by a person");
-  const isHersClosed = state === "off" && asker.id !== "olive";
+  const isOverseer = state === "on" && OVERSEERS.includes(asker.id);
+  const isHersClosed = asker.id !== "olive" && !isOverseer;
   return new Set(projectIds.filter((id) => id === BIRCHS || (id === OLIVES && isHersClosed)));
 }
 
@@ -61,18 +63,22 @@ async function auditLogIn({ state, rows }: { state: State; rows: MemoryAuditLogR
   const memory = MemoryOrganizationDatabase.create();
   memory.auditLogs.push(...rows);
   const asked: Asked[] = [];
+  const looks: Look[] = [];
   const permissions = createApiFixture<AuthzApi>(
     {
       findClosedPersonalProjects: async (args) => {
         asked.push(args);
         return closedTo({ ...args, state });
       },
+      recordPersonalProjectLooks: async (look) => {
+        looks.push(look);
+      },
     },
     "AuthzApi",
   );
   const app = await OrganizationModule.create(organizationModuleSetup({ permissions, memory }));
   const readBy = async (id: string) => (await app.readAuditLogs(PAGE, { id })).auditLogs;
-  return { app, asked, readBy };
+  return { app, asked, looks, readBy };
 }
 
 const detailsOf = ({ payload, args, before, after, error }: EnrichedAuditLog) => [
@@ -82,7 +88,9 @@ const detailsOf = ({ payload, args, before, after, error }: EnrichedAuditLog) =>
   after,
   error,
 ];
-const READERS = ["adam", "fay", "vera"];
+/** An admin, and somebody given the right; Fay's custom role only reads the audit log. */
+const OVERSEERS = ["adam", "vera"];
+const READERS = [...OVERSEERS, "fay"];
 /** How the details of a row under another project may name Olive's. */
 const NAMING_HERS: readonly (readonly [string, Partial<MemoryAuditLogRow>])[] = [
   ["copied", { args: { projectId: SHOP, sourceProjectId: OLIVES, text: SENTENCE } }],
@@ -222,8 +230,18 @@ describe("given Olive saved a prompt in her personal project", () => {
   });
 
   describe("when overseer access is on", () => {
-    /** @scenario "PP41b With overseer access on, the audit log is whole" */
-    it.each(["olive", ...READERS])("shows %s every row whole", async (reader) => {
+    /** @scenario "PP41b With overseer access on, the audit log is whole for an overseer" */
+    it("still hides the details from a reader who is no overseer", async () => {
+      const { readBy } = await auditLogIn({ state: "on", rows });
+
+      const [hers, shared] = await readBy("fay");
+
+      expect(detailsOf(hers!)).toEqual([null, null, null, null, null]);
+      expect(JSON.stringify(shared)).toContain(SENTENCE);
+    });
+
+    /** @scenario "PP41b With overseer access on, the audit log is whole for an overseer" */
+    it.each(["olive", ...OVERSEERS])("shows %s every row whole", async (reader) => {
       const naming = NAMING_HERS.map(([id, overrides]) =>
         row({ id, projectId: SHOP, ...overrides }),
       );
@@ -240,6 +258,38 @@ describe("given Olive saved a prompt in her personal project", () => {
         expect(log).not.toHaveProperty("detailsHidden");
         expect(log).not.toHaveProperty("hasFailed");
       }
+    });
+  });
+
+  describe("when a page shows details from inside her project", () => {
+    /** @scenario "PP18i What an organisation-wide read shows from inside is recorded" */
+    it("records one look, naming the reader and the operator acting as them", async () => {
+      const { app, looks } = await auditLogIn({ state: "on", rows });
+
+      await app.readAuditLogs(PAGE, { id: "adam", impersonatorId: "sam-of-support" });
+
+      expect(looks).toEqual([
+        {
+          organizationId: ACME,
+          projectIds: expect.arrayContaining([OLIVES, SHOP]),
+          principal: { type: "user", id: "adam" },
+          permission: "project:view",
+          impersonatorId: "sam-of-support",
+        },
+      ]);
+    });
+
+    /** @scenario "PP18i What an organisation-wide read shows from inside is recorded" */
+    it("records no look into her project where its details are hidden, or the row has none", async () => {
+      const bare = { payload: null, args: null, before: null, after: null, error: null };
+      const hidden = await auditLogIn({ state: "off", rows });
+      const empty = await auditLogIn({ state: "on", rows: [row({ id: "bare", ...bare })] });
+
+      await hidden.readBy("adam");
+      await empty.readBy("adam");
+
+      expect(hidden.looks.map(({ projectIds }) => projectIds)).toEqual([[SHOP]]);
+      expect(empty.looks).toEqual([]);
     });
   });
 

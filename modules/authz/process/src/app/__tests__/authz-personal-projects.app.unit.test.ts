@@ -13,7 +13,7 @@ import type { AuthzModule } from "../authz.app.ts";
 import {
   ANSWERS,
   ASKED,
-  authzWhereGrantsDecide,
+  authzOverPlaces,
   PERSONAL_PLACES,
   PLACES,
 } from "./authz-grants-decide.fixture.ts";
@@ -43,30 +43,30 @@ const ASKERS: [who: string, principal: AuthzPrincipalRef, letIn: string][] = [
   ["Adam, an admin by role", user("adam"), "-+"],
   ["Gwen, an admin through a group", user("gwen"), "-+"],
   ["Dina, given organization:manage directly", user("dina"), "-+"],
-  ["Mia, whose organization-wide role can view", user("mia"), "-+"],
+  ["Mia, whose organization-wide role can view", user("mia"), "--"],
   ["Vera, with the right alone", user("vera"), "-+"],
   ["Ada, an admin with the right", user("ada"), "-+"],
   ["someone with the right through a group", user("gil"), "--"],
   ["someone whose grant of the right has ended", user("eve"), "--"],
   ["someone whose grant of the right was revoked", user("rex"), "--"],
-  ["someone with a grant on the team", user("tess"), "-+"],
+  ["someone with a grant on the team", user("tess"), "--"],
   ["Olive's own key", key("key-olive"), "++"],
-  ["a key Adam made for Olive", key("key-olive-by-adam"), "-+"],
+  ["a key Adam made for Olive", key("key-olive-by-adam"), "--"],
   ["Adam's own key", key("key-adam"), "-+"],
-  ["Mia's own key", key("key-mia"), "-+"],
-  ["the own key of someone with a grant on the team", key("key-tess"), "-+"],
-  ["a key with no user", key("key-service"), "-+"],
+  ["Mia's own key", key("key-mia"), "--"],
+  ["the own key of someone with a grant on the team", key("key-tess"), "--"],
+  ["a key with no user", key("key-service"), "--"],
   ["Ada's own key, carrying the view", key("key-ada"), "-+"],
-  ["a key Adam made for Ada", key("key-ada-by-adam"), "-+"],
-  ["Ada's own key, with no maker recorded", key("key-ada-unrecorded"), "-+"],
+  ["a key Adam made for Ada", key("key-ada-by-adam"), "--"],
+  ["Ada's own key, with no maker recorded", key("key-ada-unrecorded"), "--"],
   ["Vera's own key, without the view", key("key-vera"), "--"],
-  ["a staff access key", key("key-staff"), "-+"],
+  ["a staff access key", key("key-staff"), "--"],
   ["a key Olive made through her own", key("key-olive-through-own"), "++"],
-  ["a key made through one Adam made for Olive", key("key-olive-through-adams"), "-+"],
+  ["a key made through one Adam made for Olive", key("key-olive-through-adams"), "--"],
   ["a key Ada made through her own", key("key-ada-through-own"), "-+"],
-  ["a key made through one Adam made for Ada", key("key-ada-through-adams"), "-+"],
-  ["a key two down from one Adam made for Ada", key("key-ada-two-down"), "-+"],
-  ["a key Ada made through one since deleted", key("key-ada-through-deleted"), "-+"],
+  ["a key made through one Adam made for Ada", key("key-ada-through-adams"), "--"],
+  ["a key two down from one Adam made for Ada", key("key-ada-two-down"), "--"],
+  ["a key Ada made through one since deleted", key("key-ada-through-deleted"), "--"],
 ];
 
 const closedTo = async (authz: AuthzModule, principal: AuthzPrincipalRef) => [
@@ -97,64 +97,21 @@ describe("given Olive's personal project", () => {
         expect(answers).toEqual(
           Object.fromEntries(Object.keys(answers).map((way) => [way, expected])),
         );
-        // While on, the rule closes nothing, whatever the asker's own grants say.
-        expect(await closedTo(authz, principal)).toEqual(
-          state === "on" || expected ? [] : [OLIVES.projectId],
-        );
+        expect(await closedTo(authz, principal)).toEqual(expected ? [] : [OLIVES.projectId]);
       });
     },
   );
 
-  describe("when the organization is sealed", () => {
-    /** @scenario "PP15 A sealed organisation stays closed whatever the switch says" */
-    it.each(STATES)("lets in Olive alone with overseer access %s", async (state) => {
-      const { authz } = worldIn(state, { sealed: [ORG] });
-      const refused = [
-        user("adam"),
-        user("ada"),
-        user("vera"),
-        key("key-service"),
-        key("key-staff"),
-      ];
-
-      for (const principal of refused) {
-        const answers = await askEveryWay({ authz, principal, at: OLIVES });
-        expect(Object.values(answers)).not.toContain(true);
-      }
-      expect(await seesOlives(authz, user("olive"))).toBe(true);
-    });
-
-    /** @scenario "PP15 A sealed organisation stays closed whatever the switch says" */
-    it.each(STATES)(
-      "counts no grant where the owner is not clear, with overseer access %s",
-      async (state) => {
-        const { authz } = worldIn(state, { sealed: [ORG] });
-
-        for (const at of [OWNERLESS, DISPUTED]) {
-          for (const who of ["otto", "olive", "adam", "vera"]) {
-            const answers = await askEveryWay({ authz, principal: user(who), at });
-            expect(Object.values(answers)).not.toContain(true);
-          }
-        }
-        expect(await seesOlives(authz, user("tess"))).toBe(false);
-      },
-    );
-  });
-
-  /** @scenario "PP01c A grant on someone's personal project counts only while overseer access is on" */
+  /** @scenario "PP01c A grant on someone's personal project lets nobody inside" */
   it.each([
     ["the project", "pip"],
     ["its team", "tess"],
-  ])("counts a grant someone else holds on %s only while on", async (_on, who) => {
-    const { authz, turn } = world();
-    expect(await seesOlives(authz, user(who))).toBe(false);
-    expect(await closedTo(authz, user(who))).toEqual([OLIVES.projectId]);
-
-    turn("on");
-    expect(await seesOlives(authz, user(who))).toBe(true);
-
-    turn("off");
-    expect(await seesOlives(authz, user(who))).toBe(false);
+  ])("never counts a grant someone else holds on %s", async (_on, who) => {
+    for (const state of STATES) {
+      const { authz } = worldIn(state);
+      expect(await seesOlives(authz, user(who))).toBe(false);
+      expect(await closedTo(authz, user(who))).toEqual([OLIVES.projectId]);
+    }
   });
 
   describe("when the switch cannot be read", () => {
@@ -260,8 +217,10 @@ describe("given a change asked for behind a view permission", () => {
 
   /** @scenario "PP55 The right looks inside and changes nothing" */
   /** @scenario "PP40 A route that touches what is inside asks for a view permission too" */
-  it("lets in Olive alone while off", async () => {
-    const { authz } = worldIn("off");
+  /** @scenario "PP40b With overseer access on, those routes still let in the owner alone" */
+  /** @scenario "PP55b With overseer access on, an overseer looks and changes none of these" */
+  it.each(STATES)("lets in Olive alone while %s", async (state) => {
+    const { authz } = worldIn(state);
 
     for (const principal of [user("olive"), key("key-olive")]) {
       expect(await mayChange({ authz, principal })).toBe(true);
@@ -275,29 +234,18 @@ describe("given a change asked for behind a view permission", () => {
   });
 
   /** @scenario "PP55 The right looks inside and changes nothing" */
-  it("asks nothing more of a grant while on, and never takes the right for one", async () => {
-    const { authz } = worldIn("on");
+  it.each(STATES)(
+    "follows the direct grant while %s where the owner is not clear",
+    async (state) => {
+      const { authz } = worldIn(state);
+      const { projectId } = OWNERLESS;
 
-    for (const principal of [
-      ...["olive", "adam", "ada", "mia", "tess"].map(user),
-      ...["key-ada", "key-olive-by-adam", "key-service"].map(key),
-      null,
-    ]) {
-      expect(await mayChange({ authz, principal }), principal?.id).toBe(true);
-    }
-    expect(await mayChange({ authz, principal: user("vera") })).toBe(false);
-  });
-
-  /** @scenario "PP55 The right looks inside and changes nothing" */
-  it("follows the direct grant while off on a project whose owner is not clear", async () => {
-    const { authz } = worldIn("off");
-    const { projectId } = OWNERLESS;
-
-    expect(await mayChange({ authz, principal: user("otto"), projectId })).toBe(true);
-    for (const who of ["adam", "ada", "vera"]) {
-      expect(await mayChange({ authz, principal: user(who), projectId })).toBe(false);
-    }
-  });
+      expect(await mayChange({ authz, principal: user("otto"), projectId })).toBe(true);
+      for (const who of ["adam", "ada", "vera"]) {
+        expect(await mayChange({ authz, principal: user(who), projectId })).toBe(false);
+      }
+    },
+  );
 
   /** @scenario "PP40 A route that touches what is inside asks for a view permission too" */
   it.each(STATES)("asks nothing in a shared project while %s", async (state) => {
@@ -344,21 +292,14 @@ describe("given someone who runs Olive's project from outside", () => {
   const all = (allowed: boolean) => [allowed, allowed, allowed, allowed];
 
   /** @scenario "PP58 Only the owner sets up an automation in a closed personal project" */
-  it("lets nobody but her automate it while off", async () => {
-    const { authz } = worldIn("off");
+  /** @scenario "PP58b With overseer access on, still only the owner sets up automations" */
+  it.each(STATES)("lets nobody but her automate it while %s", async (state) => {
+    const { authz } = worldIn(state);
 
     expect(await mayAutomate(authz, user("olive"))).toEqual(all(true));
     for (const other of [user("adam"), user("ada"), user("vera"), key("key-service")]) {
       expect(await mayAutomate(authz, other), other.id).toEqual(all(false));
     }
-  });
-
-  /** @scenario "PP58b With overseer access on, an admin sets up automations" */
-  it("lets an admin automate it while on, and nobody by the right alone", async () => {
-    const { authz } = worldIn("on");
-
-    expect(await mayAutomate(authz, user("adam"))).toEqual(all(true));
-    expect(await mayAutomate(authz, user("vera"))).toEqual(all(false));
   });
 });
 
@@ -368,16 +309,14 @@ describe("given a second organization, Birch, with an admin, a looker and a pers
       .allowed;
 
   /** @scenario "PP14b One organisation's switch leaves the others as they are" */
-  it("lets in one organization's overseers and grant holders, and none of the other's", async () => {
+  it("lets in one organization's overseers, and none of the other's", async () => {
     const { authz, turn } = world();
     turn("on");
 
-    for (const who of ["adam", "gwen", "vera", "mia", "tess"]) {
+    for (const who of ["adam", "gwen", "vera"]) {
       expect(await seesOlives(authz, user(who))).toBe(true);
     }
-    for (const id of ["key-adam", "key-service"]) {
-      expect(await seesOlives(authz, key(id))).toBe(true);
-    }
+    expect(await seesOlives(authz, key("key-adam"))).toBe(true);
     expect(await seesBirchs(authz, "bruno")).toBe(false);
     expect(await seesBirchs(authz, "viv")).toBe(false);
     expect(await seesBirchs(authz, "bea")).toBe(true);
@@ -393,7 +332,7 @@ describe("given a second organization, Birch, with an admin, a looker and a pers
 
   /** @scenario "PP45e A row that only names the project in its details is held to the same" */
   it("closes Birch's project to a page of Acme's, whatever Acme's own switch says", async () => {
-    const { authz, reads, turn } = world();
+    const { authz, turn } = world();
     const closedOnAcmesPage = async (who: string) => [
       ...(await authz.findClosedPersonalProjects({
         organizationId: ORG,
@@ -406,14 +345,13 @@ describe("given a second organization, Birch, with an admin, a looker and a pers
     expect(await closedOnAcmesPage("adam")).toEqual([OLIVES.projectId, BIRCHS.projectId]);
 
     turn("on");
-    reads.length = 0;
-    for (const who of ["olive", "adam", "mia"]) {
+    for (const who of ["olive", "adam"]) {
       expect(await closedOnAcmesPage(who)).toEqual([BIRCHS.projectId]);
     }
-    expect(new Set(reads)).toEqual(new Set(["findPersonalProjects"]));
+    expect(await closedOnAcmesPage("mia")).toEqual([OLIVES.projectId, BIRCHS.projectId]);
   });
 
-  it("asks more only where overseer access is off", async () => {
+  it("lets an overseer read, and leaves each change to the owner", async () => {
     const { authz, turn } = world();
     turn("on");
     const answersOf = async ({
@@ -433,7 +371,7 @@ describe("given a second organization, Birch, with an admin, a looker and a pers
         asker,
         scope: { type: "team", id: teamId },
       }),
-      isLinkHonoured: !(
+      isReadable: !(
         await authz.findClosedPersonalProjects({
           organizationId,
           projectIds: [projectId],
@@ -453,11 +391,15 @@ describe("given a second organization, Birch, with an admin, a looker and a pers
     const all = (answer: boolean) => ({
       mayChooseModels: answer,
       mayChooseTeamModels: answer,
-      isLinkHonoured: answer,
+      isReadable: answer,
       runsWithoutAView: answer,
     });
 
-    expect(await answersOf({ ...inAcme, asker: user("adam") })).toEqual(all(true));
+    expect(await answersOf({ ...inAcme, asker: user("adam") })).toEqual({
+      ...all(false),
+      isReadable: true,
+    });
+    expect(await answersOf({ ...inAcme, asker: user("olive") })).toEqual(all(true));
     expect(await answersOf({ ...inBirch, asker: user("bruno") })).toEqual(all(false));
     expect(await answersOf({ ...inBirch, asker: user("bea") })).toEqual(all(true));
   });
@@ -487,7 +429,7 @@ describe("given a personal project whose owner is not clear", () => {
 
     expect(await letIn()).toEqual(holders);
     turn("on");
-    expect(await letIn()).toEqual([...holders, ...ADMINS, "mia", "vera"]);
+    expect(await letIn()).toEqual([...holders, ...ADMINS, "vera"]);
   });
 
   /** @scenario "PP01b A project whose owner is not clear opens only by a grant on it" */
@@ -553,20 +495,14 @@ describe("given an archived personal project", () => {
   });
 });
 
-describe("what the operators' switches say", () => {
-  it("is told for each state, and a sealed organization is never open", async () => {
+describe("what the operators' switch says", () => {
+  it("is told for each state", async () => {
     const { authz, turn } = world();
     const told = () => authz.findPersonalProjectSwitches({ organizationId: ORG });
 
-    expect(await told()).toEqual({ isSealed: false, isOpen: false });
+    expect(await told()).toEqual({ isOpen: false });
     turn("on");
-    expect(await told()).toEqual({ isSealed: false, isOpen: true });
-
-    const sealed = worldIn("on", { sealed: [ORG] }).authz;
-    expect(await sealed.findPersonalProjectSwitches({ organizationId: ORG })).toEqual({
-      isSealed: true,
-      isOpen: false,
-    });
+    expect(await told()).toEqual({ isOpen: true });
   });
 });
 
@@ -576,7 +512,7 @@ describe("which personal projects are closed", () => {
     ...asked
   }: {
     state?: State;
-    asker: AuthzPrincipalRef | { type: "organizationAdmins" };
+    asker: AuthzPrincipalRef;
     permission?: "traces:view" | "secrets:view" | "traces:create" | "prompts:manage";
   }) => [
     ...(await worldIn(state).authz.findClosedPersonalProjects({
@@ -586,21 +522,27 @@ describe("which personal projects are closed", () => {
     })),
   ];
   const BOTH = [OLIVES.projectId, OWNERLESS.projectId];
+  const NOBODY = { type: "anonymous" } as const;
 
   /** @scenario "PP01f A bulk read opens a project only by a grant that carries the read" */
-  it("are none while overseer access is on, whoever asks and whatever they name", async () => {
-    for (const asker of [
-      { type: "organizationAdmins" } as const,
-      ...["olive", "adam", "mia", "vera", "gil"].map(user),
-      key("key-vera"),
-    ]) {
-      expect(await closedAt({ state: "on", asker })).toEqual([]);
-      expect(await closedAt({ state: "on", asker, permission: "secrets:view" })).toEqual([]);
+  it("are none to an overseer while overseer access is on, for a view and no more", async () => {
+    for (const asker of [user("adam"), user("vera"), key("key-adam")]) {
+      expect(await closedAt({ state: "on", asker }), asker.id).toEqual([]);
+      expect(await closedAt({ state: "on", asker, permission: "traces:view" })).toEqual([]);
+      expect(await closedAt({ state: "on", asker, permission: "secrets:view" })).toEqual(BOTH);
+      expect(await closedAt({ state: "on", asker, permission: "prompts:manage" })).toEqual(BOTH);
     }
   });
 
-  it("are all of them to the organization's admins, with nobody in particular asking", async () => {
-    expect(await closedAt({ asker: { type: "organizationAdmins" } })).toEqual(BOTH);
+  it("are the same to everybody else while overseer access is on", async () => {
+    for (const asker of [user("mia"), user("gil"), key("key-vera"), key("key-service")]) {
+      expect(await closedAt({ state: "on", asker }), asker.id).toEqual(BOTH);
+    }
+    expect(await closedAt({ state: "on", asker: user("olive") })).toEqual([OWNERLESS.projectId]);
+  });
+
+  it("are all of them where nobody in particular asks, on or off", async () => {
+    for (const state of STATES) expect(await closedAt({ state, asker: NOBODY })).toEqual(BOTH);
   });
 
   it.each(STATES)("include one of another organization, with access %s here", async (state) => {
@@ -611,7 +553,7 @@ describe("which personal projects are closed", () => {
       authz.findClosedPersonalProjects({
         organizationId: BIRCH,
         projectIds: [OLIVES.projectId],
-        asker: { type: "organizationAdmins" },
+        asker: user("bruno"),
       }),
     ).resolves.toEqual(new Set([OLIVES.projectId]));
   });
@@ -636,8 +578,10 @@ describe("which personal projects are closed", () => {
   });
 
   /** @scenario "PP01f A bulk read opens a project only by a grant that carries the read" */
-  it.each(ANSWERS)("match what a check refuses $who while off", async ({ principal }) => {
-    const authz = authzWhereGrantsDecide("off");
+  it.each(
+    STATES.flatMap((state) => ANSWERS.map(({ who, principal }) => ({ state, who, principal }))),
+  )("match what a check refuses $who while $state", async ({ state, principal }) => {
+    const authz = authzOverPlaces(state);
     for (const asked of Object.values(ASKED)) {
       const closed = await authz.findClosedPersonalProjects({
         organizationId: ORG,
@@ -694,20 +638,18 @@ describe("what a route that runs a project asks besides", () => {
         return error.denialReason;
       });
 
-  it("is nothing while overseer access is on, nor ever in a shared project", async () => {
+  it("is nothing in a shared project, whatever overseer access says", async () => {
     for (const state of STATES) {
       const { authz } = worldIn(state);
-      for (const place of state === "on" ? [SHARED, OLIVES, OWNERLESS] : [SHARED]) {
-        for (const principal of [user("dina"), user("tess"), key("key-vera"), null]) {
-          expect(await ask(authz, principal, place), state).toBe("allowed");
-        }
+      for (const principal of [user("dina"), user("tess"), key("key-vera"), null]) {
+        expect(await ask(authz, principal, SHARED), state).toBe("allowed");
       }
     }
   });
 
   /** @scenario "PP56 Running a closed personal project never touches what is inside" */
-  it("answers in a closed personal project as the rule does", async () => {
-    const { authz } = worldIn("off");
+  it.each(STATES)("is to be its owner in a personal project, while %s", async (state) => {
+    const { authz } = worldIn(state);
 
     expect(await ask(authz, user("olive"), OLIVES)).toBe("allowed");
     expect(await ask(authz, key("key-olive"), OLIVES)).toBe("allowed");
@@ -745,21 +687,24 @@ describe("what is the owner's to do in a personal project", () => {
     ] as const;
 
   /** @scenario "PP47 Only the owner decides where her prompts go" */
+  /** @scenario "PP47b With overseer access on, still only the owner changes the model settings" */
   it.each([
     ["Olive's", OLIVES, ["olive", "key-olive"]],
     ["one with no owner on record", OWNERLESS, ["otto"]],
     ["one with two different owners", DISPUTED, ["olive", "otto"]],
-  ])("is, while off, in %s and its team, for whom the rule lets in", async (_whose, place, who) => {
-    const { authz } = worldIn("off");
-    for (const scope of at(place)) {
-      expect((await passing({ authz, scope })).names, scope.type).toEqual(who);
+  ])("is, on or off, in %s and its team, for the owner alone", async (_whose, place, who) => {
+    for (const state of STATES) {
+      const { authz } = worldIn(state);
+      for (const scope of at(place)) {
+        expect((await passing({ authz, scope })).names, `${state} ${scope.type}`).toEqual(who);
+      }
     }
   });
 
-  it("is anybody's while on, and always in a shared project", async () => {
+  it("is anybody's in a shared project", async () => {
     for (const state of STATES) {
       const { authz } = worldIn(state);
-      for (const scope of state === "on" ? [...at(SHARED), ...at(OLIVES)] : at(SHARED)) {
+      for (const scope of at(SHARED)) {
         const { names, everybody } = await passing({ authz, scope });
         expect(names, `${state} ${scope.id}`).toHaveLength(everybody);
       }
