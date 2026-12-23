@@ -126,7 +126,7 @@ export class MonitorSaveService {
    * them (ADR-274); any other patch keeps the mark, so an older query row stays as is (ADR-239).
    */
   private async save({
-    input,
+    input: given,
     resumesAutoPause,
     namesPreconditions,
     kept,
@@ -139,12 +139,13 @@ export class MonitorSaveService {
     retried?: boolean;
   }): Promise<Monitor> {
     const [[existing], unreadable] = await Promise.all([
-      this.options.monitors.getAllByIds({ monitorIds: [input.id], projectId: input.projectId }),
+      this.options.monitors.getAllByIds({ monitorIds: [given.id], projectId: given.projectId }),
       this.options.monitors.findUnreadableQuerySettings({
-        id: input.id,
-        projectId: input.projectId,
+        id: given.id,
+        projectId: given.projectId,
       }),
     ]);
+    const input = asWritten({ given, kept, existing });
     const columns = await this.options.queries.columnsFor({
       projectId: input.projectId,
       write: input,
@@ -185,7 +186,7 @@ export class MonitorSaveService {
     } catch (error) {
       if (!read || retried || !(error instanceof MonitorNotFoundError)) throw error;
       return this.save({
-        input,
+        input: given,
         resumesAutoPause,
         namesPreconditions,
         kept,
@@ -193,6 +194,20 @@ export class MonitorSaveService {
       });
     }
   }
+}
+
+/** The write as it lands: one that keeps the check type is judged by the stored one. */
+function asWritten({
+  given,
+  kept,
+  existing,
+}: {
+  given: MonitorUpdateInput;
+  kept: { keepsCheckType?: true };
+  existing: Monitor | undefined;
+}): MonitorUpdateInput {
+  if (!kept.keepsCheckType || !existing) return given;
+  return { ...given, checkType: existing.checkType };
 }
 
 function readOf(monitor: Monitor): MonitorRead {

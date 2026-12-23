@@ -347,7 +347,9 @@ With the flag off, each online evaluation the upgrade moved runs on its "Only wh
 
 An evaluation you save on this version with its own query skips every trace while the flag is off, on either version. It runs again once you upgrade and turn the flag back on.
 
-The exception is a query that selects every trace or every conversation and nothing else, as the upgrade writes it. With the flag off, that evaluation runs on its "Only when" conditions. With no conditions, it runs on every trace or conversation. Disable it before you roll back if it must not run that way.
+The exception is an evaluation set up the way the upgrade sets one up: its query selects every trace or every conversation with no filter or variable, it has no daily cap or schedule, and a conversation ends only after its idle timeout. With the flag off, that evaluation runs on its "Only when" conditions. With no conditions, it runs on every trace or conversation. Disable it before you roll back if it must not run that way.
+
+While the older version runs, do not change the "Only when" conditions of an evaluation that has its own query. The older version's save removes the condition that makes it skip every trace, so it would run on the new conditions alone. Disable the evaluation first.
 
 For evaluations saved with their own query before this upgrade, the `monitor:move-to-queries` step does the same when they have no "Only when" conditions. Before you roll back, check in **Ops > Upgrades > Organizations** that it has finished. It starts only once no older version is running, so it can begin an hour or more after the upgrade.
 

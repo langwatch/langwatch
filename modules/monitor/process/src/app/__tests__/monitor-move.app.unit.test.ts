@@ -364,6 +364,42 @@ describe("a patch written after the move changed the check type", () => {
   });
 
   /** @scenario "A patch that does not name the check type keeps the one the move wrote" */
+  it("leaves a system-created evaluation system-created on a rename", async () => {
+    const before = movedMonitor({ systemCreated: true });
+    const repository = MemoryMonitorRepository.create({ seed: [{ ...before, evaluator: null }] });
+    // The move writes between the patch's own read and the save's.
+    const racing = new Proxy(repository, {
+      get(target, property) {
+        const value: unknown = Reflect.get(target, property);
+        if (typeof value !== "function") return value;
+        if (property !== "findAllByIds") return value.bind(target);
+        return async (input: Parameters<MemoryMonitorRepository["findAllByIds"]>[0]) => {
+          await target.recordMove({
+            id: before.id,
+            projectId: PROJECT,
+            revision: fromDate(before.updatedAt),
+            readCheckType: before.checkType,
+            checkType: "langevals/llm_category",
+          });
+          return target.findAllByIds(input);
+        };
+      },
+    });
+    const app = createMonitorTestApp({
+      repositories: createMonitorTestRepositories(racing),
+      analytics: createApiFixture<AnalyticsApi>(realStatementDescriber()),
+    });
+
+    await app.patch({ id: before.id, projectId: PROJECT, changes: { name: "Renamed" } });
+
+    expect(await repository.findById({ id: before.id, projectId: PROJECT })).toMatchObject({
+      name: "Renamed",
+      checkType: "langevals/llm_category",
+      systemCreated: true,
+    });
+  });
+
+  /** @scenario "A patch that does not name the check type keeps the one the move wrote" */
   it("writes the check type a patch names", async () => {
     const { app, stored } = raced();
 
