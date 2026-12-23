@@ -8,7 +8,7 @@ import type {
   InstantEvalJsonSchemaRefusal,
 } from "@langwatch/instant-eval-judge-contract";
 
-import type { AnswerFailure } from "./answer-check.ts";
+import type { AnswerFailure } from "../../services/instant-eval-json-schema-answer.service.ts";
 
 export type RunOutcome =
   | Readonly<{ outcome: "valid"; json: unknown }>

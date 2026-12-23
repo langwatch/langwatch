@@ -160,6 +160,28 @@ describe("given a run judging its pages", () => {
         payload: { inputTokens: 2_000, costNanoUsd: 300, routedInputTokens: 1_600 },
       });
     });
+
+    /** @scenario "A run's or a query's spend record keeps the output tokens its judgements reported" */
+    it("sums the output tokens every page reported and hands them to the finish", () => {
+      const { ctx, emitted } = context();
+      const soFar = { ...running, outputTokens: 40 };
+
+      const evolution = handleInstantEvalPageJudged(
+        soFar,
+        view({
+          page: 2,
+          rows: 500,
+          inputTokens: 1_200,
+          outputTokens: 60,
+          cursor: "t1000",
+          hasNextPage: false,
+        }),
+        ctx,
+      );
+
+      expect(evolution.state).toMatchObject({ outputTokens: 100 });
+      expect(emitted[0]).toMatchObject({ payload: { inputTokens: 2_000, outputTokens: 100 } });
+    });
   });
 });
 
@@ -279,8 +301,22 @@ describe("given a finished run", () => {
 
 describe("given a run that ended while a routed page was still judging", () => {
   const ended = { ...running, phase: "terminal" as const, page: 2 };
-  const latePage = view({ page: 3, rows: 4, inputTokens: 0, requests: 4, costNanoUsd: 5000 });
-  const spent = { page: 3, inputTokens: 0, requests: 4, costNanoUsd: 5000, routedInputTokens: 0 };
+  const latePage = view({
+    page: 3,
+    rows: 4,
+    inputTokens: 0,
+    outputTokens: 6,
+    requests: 4,
+    costNanoUsd: 5000,
+  });
+  const spent = {
+    page: 3,
+    inputTokens: 0,
+    outputTokens: 6,
+    requests: 4,
+    costNanoUsd: 5000,
+    routedInputTokens: 0,
+  };
   const billed = { ...spent, runId: RUN_ID, projectId: "project-1" };
 
   describe("when the page reports before the finish has landed", () => {

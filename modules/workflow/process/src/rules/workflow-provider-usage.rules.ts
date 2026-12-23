@@ -64,6 +64,8 @@ type WorkflowUsageScope = Readonly<{
   /** The graph's own id; a sub-workflow can share its parent's trace and node ids. */
   workflowId: string;
   occurredAt: number;
+  /** The online evaluation the run is for (ADR-275). */
+  onlineEvaluation?: GatewayProviderUsage["onlineEvaluation"];
 }>;
 
 /** One LLM node's usage, from one studio stream event: a node's finished state or a row's. */
@@ -132,6 +134,7 @@ function usageEntry({
   projectId,
   workflowId,
   occurredAt,
+  onlineEvaluation,
   traceId,
   nodeId,
   metrics,
@@ -163,6 +166,7 @@ function usageEntry({
       usage,
       durationMs: Math.max(0, Math.round(durationMs)),
       occurredAt,
+      ...(onlineEvaluation ? { onlineEvaluation } : {}),
     },
   ];
 }

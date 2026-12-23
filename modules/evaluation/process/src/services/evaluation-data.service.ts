@@ -4,7 +4,7 @@
  */
 
 import {
-  defaultEvaluatorMappings,
+  effectiveEvaluatorMappings,
   hasMappingEntries,
   mapTraceToDatasetEntry,
   type MappingState,
@@ -159,10 +159,11 @@ export class EvaluationDataService {
       mappings: params.mappings,
       upstream: params.upstream,
     });
-    const mappings = effectiveMappings({
-      evaluatorType,
+    const mappings = effectiveEvaluatorMappings({
       mappings: params.mappings,
       level: isThreadLevel ? "thread" : "trace",
+      isBuiltIn: evaluatorType in AVAILABLE_EVALUATORS,
+      readsWholeTrace: isLlmJudgeEvaluator(evaluatorType),
     });
 
     const data = isThreadLevel
@@ -427,26 +428,6 @@ function assertCustomInputsMapped({
     "This evaluator's inputs are not mapped, so it would run on empty values. Map each input in the online evaluation.",
     { meta: { evaluatorType, reason: "inputs_unmapped" } },
   );
-}
-
-/**
- * The mappings an evaluation runs with. A built-in evaluator with no saved
- * mapping (null, or the `{}` a create with no mappings stores) gets its
- * defaults, so an LLM judge reads the whole trace instead of empty fields.
- * @see specs/evaluators/judges-read-tool-evidence.feature
- */
-function effectiveMappings({
-  evaluatorType,
-  mappings,
-  level,
-}: {
-  evaluatorType: string;
-  mappings: MappingState | null;
-  level: "trace" | "thread";
-}): MappingState {
-  if (hasMappingEntries(mappings)) return mappings;
-  if (mappings !== null && !(evaluatorType in AVAILABLE_EVALUATORS)) return mappings;
-  return defaultEvaluatorMappings({ level, readsWholeTrace: isLlmJudgeEvaluator(evaluatorType) });
 }
 
 type SourcedMapping = Extract<MappingState["mapping"][string], { source: unknown }>;

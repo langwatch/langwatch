@@ -126,6 +126,7 @@ function doorOver({
     payer: modelCreditsNotReleased(),
     isInstantRouted: async () => false,
     isModelsApiReleased: async () => true,
+    licenceOf: async () => "none" as const,
   });
   const call = (operation: LangwatchModelsOperation, raw: string) =>
     door.answer({ operation, raw });
