@@ -184,6 +184,10 @@ otherwise recreate the profile.
    next run go. Pass: still 404 and a `failed_attribute_change` activity for that id after the
    delete, which proves the job sent. If the profile is back, switch the job off and stop.
 
+At stages 1 and 2, look for one `the email verified sync ran` log line from `langwatch:nurturing`
+after each run: its `sent`, `skipped` and `refused` counts and `stopped` (`none`, `later` or `alarm`)
+say what the run did.
+
 After a run at each stage, read the values back yourself, before the next stage starts:
 
 - Open each sent person in Customer.io (or GET their attributes from the App API, read only) and

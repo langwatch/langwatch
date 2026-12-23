@@ -67,6 +67,13 @@ Feature: Nurturing tells Customer.io whether each person confirmed their email
     When it runs, in one run and across runs capped below a page
     Then every person is sent exactly once
 
+  # The line's text must not contain the alarm's, or the log alert would fire on a healthy run.
+  @unit
+  Scenario: Every run leaves one summary line
+    Given the sync is switched on
+    When a run finishes, finds nothing to send, stops for later or stops with the alarm
+    Then it leaves exactly one info line of counts, with no name, email address or user id
+
   # Stages one and two of the switch-on.
   @unit
   Scenario: A list of people limits the sync to them and moves no watermark

@@ -136,6 +136,7 @@ function syncOver({
   const { channel, requests } = customerIo({ failWith });
   const progress = MemoryNurturingEmailVerifiedSyncRepository.create();
   const logs: LogLine[] = [];
+  const summaries: { payload: unknown; message: string }[] = [];
   const failures: Record<string, unknown>[] = [];
   const sync = NurturingEmailVerifiedSyncService.create({
     users,
@@ -144,11 +145,12 @@ function syncOver({
     settings: { enabled: true, userIds: [], maxPerRun: 1000, ...settings },
     failures: { inc: (attributes) => void failures.push(attributes ?? {}) },
     logger: {
+      info: (payload, message) => void summaries.push({ payload, message }),
       warn: (payload, message) => void logs.push({ level: "warn", payload, message }),
       error: (payload, message) => void logs.push({ level: "error", payload, message }),
     },
   });
-  return { sync, requests, reads, progress, logs, failures };
+  return { sync, requests, reads, progress, logs, summaries, failures };
 }
 
 /** The real module, wired as the worker wires it, over the recording channel. */
@@ -426,6 +428,50 @@ describe("the email verified sync", () => {
 
       expect(sentIds(requests.slice(0, beforeRestart))).toEqual(ids);
       expect(sentIds(requests.slice(beforeRestart))).toEqual(ids);
+    });
+  });
+
+  describe("given a run that ends", () => {
+    /** @scenario "Every run leaves one summary line" */
+    it.each([
+      { ending: "with nothing to send", rows: [], counts: [0, 0, 0], stopped: "none" },
+      {
+        ending: "normally",
+        rows: [
+          ...people(2),
+          person({ userId: "user-002", emailVerified: false, methods: ["microsoft"] }),
+        ],
+        failWith: answering(400, ["user-001"]),
+        counts: [1, 1, 1],
+        stopped: "none",
+      },
+      {
+        ending: "on a stop for later",
+        rows: people(3),
+        failWith: answering(503, ["user-001"]),
+        counts: [1, 0, 0],
+        stopped: "later",
+      },
+      {
+        ending: "with the alarm",
+        rows: people(3),
+        failWith: answering(401, ["user-001"]),
+        counts: [1, 0, 0],
+        stopped: "alarm",
+      },
+    ])("$ending leaves one line of counts", async ({ rows, failWith, counts, stopped }) => {
+      const { sync, summaries } = syncOver({ rows, failWith });
+
+      await sync.run({ now: NOW }).catch(() => undefined);
+
+      const [sent, skipped, refused] = counts;
+      expect(summaries).toEqual([
+        {
+          payload: { sent, skipped, refused, stopped },
+          message: expect.stringMatching(/^the email verified sync ran/),
+        },
+      ]);
+      expect(summaries[0]?.message).not.toContain("the email verified sync stopped");
     });
   });
 });
