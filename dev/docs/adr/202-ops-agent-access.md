@@ -20,7 +20,7 @@ We will give an operator's coding agent access only through the public REST API 
   The requester key can create approval requests, poll their status, redeem them and end its own
   sessions, and nothing else. Revoking the agent ends its live sessions and undecided requests.
 - The agent asks for scopes, at most one organization and a reason, binding a PKCE S256
-  challenge. A request lasts 10 minutes; a requester may make 5 an hour.
+  challenge. A request lasts 10 minutes; a requester may make 15 an hour.
 - Only the requester's owner can open the approval page. The page shows organization, scopes,
   reason, machine and IP. The WebAuthn challenge is the SHA-256 of exactly those fields plus the
   spend tick and expiry, verified with user verification required. `org:content` and

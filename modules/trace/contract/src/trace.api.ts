@@ -123,7 +123,10 @@ import type { TraceDateField } from "./trace-legacy-read.types.ts";
 import type { CheckPreconditions } from "./trace-precondition.schemas.ts";
 import type {
   AgentCallGraph,
+  LateTraceCountInput,
   TraceCost,
+  TraceHeadline,
+  TraceHeadlinesInput,
   TraceLegacyListInput,
   TraceSummaryListOptions,
   TraceSummaryListQuery,
@@ -565,12 +568,19 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     projectId: string;
     traceIds: readonly string[];
   }): Promise<string[]>;
+  /**
+   * Traces that reached the project before `until` more than {@link LATE_TRACE_LIMIT_MS} after
+   * they started, counted from each moment of `since` (epoch ms), in the order asked.
+   */
+  countLateTraces(input: LateTraceCountInput): Promise<number[]>;
   /** Each named trace's latest summary cost inside `occurredAt` (epoch ms); unknown ids absent. */
   findTraceCosts(input: {
     projectId: string;
     traceIds: readonly string[];
     occurredAt: { from: number; to: number };
   }): Promise<TraceCost[]>;
+  /** Each named trace's latest name and duration, at most 50 ids; unknown or removed ids absent. */
+  findTraceHeadlines(input: TraceHeadlinesInput): Promise<TraceHeadline[]>;
   loadTraces(input: {
     userId: string;
     projectId: string;

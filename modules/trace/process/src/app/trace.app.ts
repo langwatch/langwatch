@@ -172,7 +172,11 @@ import {
   type TraceAttributedValueComparison,
   type TraceAttributedValueSpend,
   type TraceAttributeMatch,
+  type LateTraceCountInput,
   type TraceCost,
+  type TraceHeadline,
+  type TraceHeadlinesInput,
+  traceHeadlinesInputSchema,
   type TraceDailyGroupSpend,
   type TraceDailySpendGroup,
   type TraceProjectValueSpend,
@@ -3008,6 +3012,10 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#dependencies.traces.existence.findExistingTraceIds(input);
   }
 
+  countLateTraces(input: LateTraceCountInput): Promise<number[]> {
+    return this.#dependencies.traces.existence.countLateTraces(input);
+  }
+
   findProjectsHoldingRemovedTraces(input: { projectIds: readonly string[] }): Promise<string[]> {
     return this.#dependencies.traces.existence.findProjectsHoldingRemovedTraces(input);
   }
@@ -3031,6 +3039,12 @@ export class TraceModule implements TraceApi, CollectorApp {
     occurredAt: { from: number; to: number };
   }): Promise<TraceCost[]> {
     return this.#dependencies.traces.existence.findTraceCosts(input);
+  }
+
+  async findTraceHeadlines(input: TraceHeadlinesInput): Promise<TraceHeadline[]> {
+    return this.#dependencies.traces.existence.findTraceHeadlines(
+      traceHeadlinesInputSchema.parse(input),
+    );
   }
 
   loadTraces(input: {

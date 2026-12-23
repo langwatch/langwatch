@@ -183,11 +183,11 @@ Feature: A trigger written as one LangWatchQL statement
       Then only the guardrail result records a match
 
     @unit
-    Scenario: A result collapsed into its trace's pending job still fires its trigger
+    Scenario: A failing result fires its trigger whatever else lands on the trace
       Given release_online_evaluations_editor is on and a trigger on failing results of "monitor_1"
-      And a failing guardrail result of "monitor_1" and a passing result of "monitor_2" arrive on one trace inside one settle window
-      When the two collapse into one pending job carrying only the passing result
-      Then the trace's stored results are checked too and one match is recorded for the trace
+      And a failing result of "monitor_1" and passing results of other evaluations arrive on one trace inside one settle window
+      When the passing results arrive last and no result can be read back from storage yet
+      Then one match is recorded for the trace
 
     @unit
     Scenario: With the flag off a trigger that has only a query matches nothing
