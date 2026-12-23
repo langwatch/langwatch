@@ -157,8 +157,10 @@ export class MonitorQueryService {
     existing?: MonitorQueryExisting | undefined;
     /** Stored settings this release reads as unset; a new plan cannot be derived without them. */
     unreadable?: readonly MonitorStoredQuerySetting[];
+    /** Whether the evaluator version for the judge the write names is saved right after it. */
+    isJudgeSavedNext?: boolean;
   }): Promise<MonitorQueryColumns> {
-    const { projectId, write, existing } = input;
+    const { projectId, write, existing, isJudgeSavedNext = false } = input;
     const touched = WRITE_FIELDS.filter((field) => write[field] !== undefined);
     if (write.level === "batch" && existing?.level !== "batch") touched.push("query");
     if (touched.length > 0 && !(await this.isEnabled(projectId))) {
@@ -167,7 +169,8 @@ export class MonitorQueryService {
     const state = stateAfter(write, existing);
     // Only a query can lack TraceId; whatever the write changed, a deterministic one is rechecked.
     const isDeterministic =
-      state.query !== null && (await this.runsQueryEngine({ projectId, write, existing }));
+      state.query !== null &&
+      (await this.runsQueryEngine({ projectId, write, existing, isJudgeSavedNext }));
     const recheck = isDeterministic && (await this.isEnabled(projectId));
     const executionMode = write.executionMode ?? existing?.executionMode;
     const refused = monitorExecutionModeIssues({ level: state.level, executionMode });
@@ -222,22 +225,23 @@ export class MonitorQueryService {
 
   /**
    * Whether the monitor runs the query engine after the write, decided as the run decides it: from
-   * the evaluator version it runs (ADR-247). A `langwatch/query` check type counts too. A write
-   * naming another judge for the same evaluator and label is checked for that one, saved after it.
+   * the evaluator version it runs (ADR-247). A `langwatch/query` check type counts too. A full save
+   * naming a judge for the same evaluator and label is checked for that one, saved after it.
    */
   private async runsQueryEngine(input: {
     projectId: string;
     write: MonitorWriteQueryFields;
     existing: MonitorQueryExisting | undefined;
+    isJudgeSavedNext: boolean;
   }): Promise<boolean> {
-    const { projectId, write, existing } = input;
+    const { projectId, write, existing, isJudgeSavedNext } = input;
     if ((write.checkType ?? existing?.checkType) === QUERY_EVALUATOR_TYPE) return true;
     const id = write.evaluatorId !== undefined ? write.evaluatorId : existing?.evaluatorId;
     if (!id) return false;
     const savedLabel = existing?.evaluatorLabel ?? null;
     const label = write.evaluatorLabel === undefined ? savedLabel : write.evaluatorLabel;
     const keepsEvaluator = write.evaluatorId === existing?.evaluatorId && label === savedLabel;
-    if (write.checkType !== undefined && keepsEvaluator) return false;
+    if (isJudgeSavedNext && keepsEvaluator) return false;
     const evaluator = await this.options.evaluators.findById({ id, projectId });
     if (!evaluator) return false;
     const version = await this.options.evaluators.atLabelOrLatest({ evaluator, label });

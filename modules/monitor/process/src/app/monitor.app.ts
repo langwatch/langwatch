@@ -265,16 +265,19 @@ export class MonitorModule implements MonitorApi {
   }
 
   update(input: MonitorUpdateInput): Promise<Monitor> {
-    return this.#save({ input, resumesAutoPause: true });
+    return this.#save({ input, isFullSave: true });
   }
 
-  /** Writes the monitor; only a full settings save may resume one that paused itself. */
+  /**
+   * Writes the monitor. Only a full settings save may resume one that paused itself, or name a
+   * judge whose evaluator version is saved after it.
+   */
   async #save({
     input,
-    resumesAutoPause,
+    isFullSave,
   }: {
     input: MonitorUpdateInput;
-    resumesAutoPause: boolean;
+    isFullSave: boolean;
   }): Promise<Monitor> {
     const [[existing], unreadable] = await Promise.all([
       this.#monitors.getAllByIds({ monitorIds: [input.id], projectId: input.projectId }),
@@ -285,6 +288,7 @@ export class MonitorModule implements MonitorApi {
       write: input,
       existing,
       unreadable,
+      isJudgeSavedNext: isFullSave,
     });
     await this.#dependencies.assertSavable({
       projectId: input.projectId,
@@ -298,7 +302,7 @@ export class MonitorModule implements MonitorApi {
     };
     // A system-created evaluation turned into another workload is billed from this write on.
     const repurposed = existing?.systemCreated === true && repurposesMonitor({ existing, write });
-    const resumed = resumesAutoPause && resumesOnSave({ existing, write: input });
+    const resumed = isFullSave && resumesOnSave({ existing, write: input });
     return this.#asReaderSees(
       await this.#monitors.update({
         ...input,
@@ -338,7 +342,7 @@ export class MonitorModule implements MonitorApi {
     const existingParameters = monitorSettingsSchema.safeParse(existing.parameters);
 
     return this.#save({
-      resumesAutoPause: false,
+      isFullSave: false,
       input: {
         id,
         projectId,

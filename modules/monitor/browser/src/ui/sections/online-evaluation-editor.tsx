@@ -434,6 +434,7 @@ export function OnlineEvaluationEditor({
   const what = useWhatToEvaluate({
     projectId,
     initialStatement: origin?.monitor.query ?? start?.statement,
+    isSaved: origin !== undefined,
     initialLevel: origin?.monitor.level ?? start?.level,
     initialEndRule: origin?.monitor.endRule,
     initialSchedule: origin?.monitor.schedule,

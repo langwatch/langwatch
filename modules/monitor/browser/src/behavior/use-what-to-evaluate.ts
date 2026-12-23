@@ -45,6 +45,7 @@ import {
   partsFromPlan,
   printStatement,
   printsBack,
+  unreadPartsFor,
   type EditorLevel,
   type LevelChoice,
   type QueryParts,
@@ -286,14 +287,16 @@ function reprintedFor({
   statement,
   from,
   next,
+  isSaved,
 }: {
   statement: Readonly<{ isEditableInWords: boolean; parsed: MonitorParse }>;
   from: EditorLevel;
   next: HeldLevel;
+  isSaved: boolean;
 }) {
   const parts = statement.isEditableInWords
     ? partsAcrossLevels({ parts: statement.parsed.parts, from, to: next.level })
-    : defaultPartsFor(next.level);
+    : unreadPartsFor({ level: next.level, isSaved });
   return {
     parsed: { ...statement.parsed, parts },
     statement: printStatement(parts, next.level, { isBatch: next.isBatch }),
@@ -306,10 +309,13 @@ export function useWhatToEvaluate({
   initialLevel,
   initialEndRule,
   initialSchedule,
+  isSaved = false,
 }: {
   projectId: string;
   /** The saved statement an edit starts from; absent, a new evaluation's default. */
   initialStatement?: string | undefined;
+  /** Whether this edits a saved evaluation; a template's statement starts a new one. */
+  isSaved?: boolean;
   /** The level as stored, such as `thread`; absent, a trace. */
   initialLevel?: string | undefined;
   /** The end rule as stored. */
@@ -357,7 +363,7 @@ export function useWhatToEvaluate({
     held.set(next);
     const kept = remembered.current[toKey];
     if (kept !== undefined) statement.writeStatement(kept);
-    else statement.editParsed(reprintedFor({ statement, from: level, next }));
+    else statement.editParsed(reprintedFor({ statement, from: level, next, isSaved }));
   };
 
   return {

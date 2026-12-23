@@ -87,6 +87,27 @@ Feature: Batch level in the online evaluation editor
     And a selected column named like a clause is not read as that clause
     And a statement that already reads both bounds is sent as written
 
+  @unit
+  Scenario: A condition on a column named like a clause stays whole in a batch
+    Given a batch statement whose WHERE compares a column named format, limit or settings
+    When it is sent to be checked, tested or saved
+    Then the whole condition stays inside the wrapped WHERE
+    And a real LIMIT, FORMAT or SETTINGS after it stays after the WHERE
+
+  @unit
+  Scenario: A comment in a batch statement never swallows its closing parenthesis
+    Given a batch statement with a quote inside a comment, or a comment after its closing ;
+    When it is sent to be checked, tested or saved
+    Then the closing parenthesis sits on its own line after the comment
+    And the closing ; is left out
+
+  @unit @integration
+  Scenario: A saved statement the words cannot say gains no condition when its level changes
+    Given a saved evaluation over all traffic whose query holds a comment
+    When the member picks Batch or Conversation
+    Then the new statement reads the level's default variables with no application condition
+    And a new evaluation still starts from its live application
+
   @integration
   Scenario: A batch query typed without its window is never refused for it
     Given the member picked Batch and typed a query over conversations with no WHERE

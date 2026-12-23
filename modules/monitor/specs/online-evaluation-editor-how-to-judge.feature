@@ -1,8 +1,9 @@
 Feature: How to judge, Test it and Save in the online evaluation editor
   The online evaluation editor (/:project/online-evaluations/new, and
   /:project/online-evaluations/:monitorId/edit for a saved one) holds three sections: What to
-  evaluate, How to judge, and When it runs and what happens, which ends on the follow-up actions
-  and the daily cap. Test it sits beside them and the cost strip sits under them. How to judge picks an engine: an LLM judge, a
+  evaluate, How to judge, and When it runs and what happens, which ends on the follow-up actions.
+  Test it sits beside them and the cost strip with the daily cap sits under them. How to judge
+  picks an engine: an LLM judge, a
   decision model (ADR-240), code (ADR-242),
   Deterministic (ADR-247) or PII detection (online-evaluation-editor-pii.feature); agent and specialised engines are shown but cannot be picked yet. A judge's result is pass or fail, a score or a category, and the answers marked
   red are its failOn (ADR-238). The query's variables fill {{name}} in a judge's prompt and reach
@@ -179,6 +180,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the member picks the result type "Score"
     Then the range reads from 1 to 5
     And no answer can be marked as a fail
+
+  @unit
+  Scenario: Changing the result type and back keeps the marks and the reasons
+    Given a category judge with escalated marked as a fail and the reason wrong_order_status
+    When the member picks Score and then Category again
+    Then escalated still counts as a fail and the reason is still there
 
   @integration
   Scenario: A prompt variable the query does not select is refused

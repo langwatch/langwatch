@@ -32,9 +32,11 @@ import {
 import { editReadingOf, type SavedMonitor } from "../online-evaluation-edit.ts";
 import {
   DEFAULT_QUERY_PARTS,
+  defaultPartsFor,
   partsAcrossLevels,
   partsFromPlan,
   printStatement,
+  unreadPartsFor,
   printsBack,
 } from "../online-evaluation-query-words.ts";
 
@@ -106,6 +108,18 @@ describe("partsAcrossLevels", () => {
   it("leaves out what the other item cannot read when moving to conversations", () => {
     const moved = partsAcrossLevels({ parts, from: "trace", to: "conversation" });
     expect(moved.conditions.map((condition) => condition.text)).not.toContain(unsaid.text);
+  });
+});
+
+describe("unreadPartsFor", () => {
+  /** @scenario "A saved statement the words cannot say gains no condition when its level changes" */
+  it("gives a saved evaluation the level's variables alone, and a new one its conditions too", () => {
+    for (const level of ["trace", "conversation"] as const) {
+      const parts = defaultPartsFor(level);
+      expect(unreadPartsFor({ level, isSaved: true })).toEqual({ ...parts, conditions: [] });
+      expect(unreadPartsFor({ level, isSaved: false })).toEqual(parts);
+      expect(parts.conditions).toHaveLength(1);
+    }
   });
 });
 
@@ -341,6 +355,43 @@ describe("boundedForBatch", () => {
         item: "trace",
       }),
     ).toContain("AND (a = 1 -- note\n)");
+  });
+
+  /** @scenario "A comment in a batch statement never swallows its closing parenthesis" */
+  it.each([
+    [
+      "WHERE a = 'x' /* it's */ AND b = 'y' -- isn't",
+      "(a = 'x' /* it's */ AND b = 'y' -- isn't\n)",
+    ],
+    ["WHERE a = 1; -- note", "(a = 1  -- note\n)"],
+    ["WHERE a = 1 -- note;", "(a = 1 -- note;\n)"],
+    ["WHERE a = '-- x;' ; ", "(a = '-- x;')"],
+    ["WHERE a = 1 -- it's\nLIMIT 5;", "(a = 1 -- it's\n)\nLIMIT 5"],
+  ])("closes %j", (where, closed) => {
+    const sent = boundedForBatch({
+      statement: `SELECT TraceId FROM traces ${where}`,
+      item: "trace",
+    });
+    expect(sent.endsWith(`  AND ${closed}`)).toBe(true);
+  });
+
+  /** @scenario "A condition on a column named like a clause stays whole in a batch" */
+  it.each([
+    ["format = 'json'", ""],
+    ["limit > 5 AND settings IN ('a')", ""],
+    ["NOT format", ""],
+    ["5 < limit AND a = 1", ""],
+    ["a = 1 OR format IS NULL", "LIMIT 5"],
+    ["(a = 1) AND format LIKE 'j%'", "ORDER BY format LIMIT 5"],
+    ["a = 'x'", "FORMAT JSON"],
+    ["a = b", "LIMIT {n:UInt8} SETTINGS max_threads = 1"],
+    ["format = 'json'", "FORMAT JSON"],
+  ])("wraps all of %j before %j", (condition, clauses) => {
+    const sent = boundedForBatch({
+      statement: `SELECT TraceId FROM traces WHERE ${condition} ${clauses}`,
+      item: "trace",
+    });
+    expect(sent.endsWith(`  AND (${condition})${clauses ? `\n${clauses}` : ""}`)).toBe(true);
   });
 });
 

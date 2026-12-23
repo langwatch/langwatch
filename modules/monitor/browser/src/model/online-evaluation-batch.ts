@@ -289,12 +289,35 @@ export function isPeriodCondition(text: string): boolean {
   return PERIOD_CONDITION.test(text.trim());
 }
 
-/** Comments and quoted parts blanked out character for character, so offsets stay the same. */
+/** Comments and quoted parts, whichever starts first, so a quote in a comment opens nothing. */
+const COMMENTS_AND_QUOTED =
+  /--[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^'\\]|\\.|'')*'|`(?:[^`]|``)*`|"(?:[^"]|"")*"/g;
+
+const LINE_COMMENT = /^(?:--|#)/;
+
+/**
+ * Comments blanked to spaces and quoted parts to quotes, character for character, so offsets stay
+ * the same and what is left of a quoted part still reads as a value.
+ */
 function blankedOf(statement: string): string {
-  return statement.replace(
-    /--[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^'\\]|\\.|'')*'|`(?:[^`]|``)*`|"(?:[^"]|"")*"/g,
-    (match) => match.replace(/[^\n]/g, " "),
+  return statement.replace(COMMENTS_AND_QUOTED, (match) =>
+    match.replace(/[^\n]/g, /^['"`]/.test(match) ? "'" : " "),
   );
+}
+
+/** Whether a `--` or `#` comment starts in the text, which a parenthesis after it would join. */
+function hasLineComment(text: string): boolean {
+  return (text.match(COMMENTS_AND_QUOTED) ?? []).some((match) => LINE_COMMENT.test(match));
+}
+
+/** The statement without its closing `;`, a comment after it kept in place. */
+function withoutClosingSemicolon({ statement, blanked }: { statement: string; blanked: string }) {
+  const at = blanked.search(/;[\s;]*$/);
+  if (at === -1) return statement;
+  const after = statement
+    .slice(at)
+    .replace(/;/g, (char, i: number) => (blanked[at + i] === ";" ? " " : char));
+  return `${statement.slice(0, at)}${after}`.trimEnd();
 }
 
 /** Where each keyword of `pattern` starts outside parentheses, in the blanked statement. */
@@ -312,6 +335,24 @@ function outerMatchesOf({ blanked, pattern }: { blanked: string; pattern: RegExp
 }
 
 const CLAUSE_AFTER_WHERE = /\b(?:GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|SETTINGS|UNION|FORMAT)\b/gi;
+
+/** The clauses whose one word may name a column too. */
+const COLUMN_LIKE_CLAUSE = /^(?:LIMIT|SETTINGS|FORMAT)\b/i;
+/** What asks for a value next, so the word after it is a column. */
+const WANTS_VALUE =
+  /(?:[=!<>+*/%,(.|?:[-]|\b(?:WHERE|AND|OR|NOT|IN|I?LIKE|BETWEEN|CASE|WHEN|THEN|ELSE|DIV|MOD))\s*$/i;
+/** What follows a value and starts no clause, so the word before it is a column. */
+const AFTER_VALUE =
+  /^\s*(?:$|[=!<>+*/%,).|?:[-]|(?:AND|OR|NOT|IS|IN|I?LIKE|GLOBAL|BETWEEN|THEN|ELSE|END|DIV|MOD|GROUP|HAVING|ORDER|UNION|LIMIT|SETTINGS|FORMAT)\b)/i;
+
+/** Whether the word at `at` starts a clause, rather than naming a column such as `format`. */
+function startsClause({ blanked, at }: { blanked: string; at: number }): boolean {
+  const word = COLUMN_LIKE_CLAUSE.exec(blanked.slice(at))?.[0];
+  if (word === undefined) return true;
+  return (
+    !WANTS_VALUE.test(blanked.slice(0, at)) && !AFTER_VALUE.test(blanked.slice(at + word.length))
+  );
+}
 
 /** A run of the sent statement: copied from the member's text at `from`, or added (`null`). */
 type Piece = Readonly<{ text: string; from: number | null }>;
@@ -373,13 +414,13 @@ export function batchBoundingOf({
     blanked.includes(`dashboard_context_period_${edge}`),
   );
   if (hasBounds || statement.trim().length === 0) return { statement, shownAt: (at) => at };
-  const body = statement.replace(/;\s*$/, "");
+  const body = withoutClosingSemicolon({ statement, blanked });
   const bounds = periodConditionsOf(viewItemOf(body) ?? item);
   const where = outerMatchesOf({ blanked, pattern: /\bWHERE\b/gi })[0];
   // A selected column may be named like a clause, so without a WHERE the search starts at FROM.
   const searchFrom = where ?? outerMatchesOf({ blanked, pattern: /\bFROM\b/gi })[0] ?? 0;
   const tail = outerMatchesOf({ blanked, pattern: CLAUSE_AFTER_WHERE }).find(
-    (at) => at > searchFrom,
+    (at) => at > searchFrom && startsClause({ blanked, at }),
   );
   const end = tail ?? body.length;
   const head: Piece = { text: body.slice(0, where ?? end).trimEnd(), from: 0 };
@@ -397,8 +438,7 @@ export function batchBoundingOf({
   const ownRaw = body.slice(where + "WHERE".length, end);
   const own = ownRaw.trim();
   const ownFrom = where + "WHERE".length + (ownRaw.length - ownRaw.trimStart().length);
-  const outsideStrings = own.replace(/'(?:[^'\\]|\\.|'')*'|`(?:[^`]|``)*`|"(?:[^"]|"")*"/g, "''");
-  const close = /--|#/.test(outsideStrings) ? "\n)" : ")";
+  const close = hasLineComment(own) ? "\n)" : ")";
   return boundingOf({
     statement,
     pieces: [

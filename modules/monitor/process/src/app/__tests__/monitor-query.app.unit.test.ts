@@ -601,6 +601,29 @@ describe("the online evaluation query on a monitor", () => {
       await expect(app.update(judged)).resolves.toMatchObject({ query: COSTLY_NO_ID });
     });
 
+    /** @scenario "A patch is checked for the evaluator its monitor runs, whatever it repeats" */
+    it("refuses a patch repeating the evaluator or a check type the evaluator does not run", async () => {
+      const { app } = harness();
+      const judged = {
+        ...deterministic,
+        checkType: "langevals/llm_boolean",
+        evaluatorId: QUERY_EVALUATOR,
+      };
+      const saved = await app.create({ ...judged, query: COSTLY_STAR });
+      const patches = [
+        { query: COSTLY_NO_ID },
+        { query: COSTLY_NO_ID, evaluatorId: QUERY_EVALUATOR },
+        { query: COSTLY_NO_ID, evaluatorId: QUERY_EVALUATOR, checkType: judged.checkType },
+        { query: COSTLY_NO_ID, evaluatorId: QUERY_EVALUATOR, checkType: "langevals/llm_score" },
+      ];
+
+      for (const changes of patches) {
+        await expect(
+          refusalOf(app.patch({ id: saved.id, projectId: created.projectId, changes })),
+        ).resolves.toMatchObject({ issues: ["query_trace_id_missing"] });
+      }
+    });
+
     /** @scenario "An evaluation leaving the query engine is checked for the judge it names" */
     it("checks the version a new label names, whatever judge the write names", async () => {
       const { app } = harness();

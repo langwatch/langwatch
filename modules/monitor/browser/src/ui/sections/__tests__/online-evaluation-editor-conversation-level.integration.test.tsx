@@ -504,6 +504,21 @@ describe("given a saved conversation-level evaluation", () => {
     expect(screen.getByTestId("judge-prompt")).toHaveValue("Was {{conversation}} resolved?");
   });
 
+  /** @scenario "A question goes back to its own words when its level is picked again" */
+  it("gives the member's own question back after a visit to Conversation", async () => {
+    renderNew();
+    await user().click(screen.getByTestId("engine-llm_judge"));
+    const own = "Question: {{input}} / Answer: {{output}}";
+    fireEvent.change(screen.getByTestId("judge-prompt"), { target: { value: own } });
+
+    await pickLevel("Conversation");
+    expect(screen.getByTestId("judge-prompt")).toHaveValue(
+      "Question: {{conversation}} / Answer: {{conversation}}",
+    );
+    await pickLevel("Trace");
+    expect(screen.getByTestId("judge-prompt")).toHaveValue(own);
+  });
+
   /** @scenario "A statement over traces at conversation level shows the server's refusal" */
   it("shows that a conversation-level evaluation reads FROM conversations", async () => {
     store.saved = savedMonitor({ query: "SELECT TraceId, ConversationId FROM traces" });

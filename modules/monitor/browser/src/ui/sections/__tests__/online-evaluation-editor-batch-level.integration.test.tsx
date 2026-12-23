@@ -652,3 +652,22 @@ describe("given a saved batch-level evaluation", () => {
     expect(screen.queryByTestId("test-preview-failed")).toBeNull();
   });
 });
+
+describe("given a saved query the words cannot say", () => {
+  /** @scenario "A saved statement the words cannot say gains no condition when its level changes" */
+  it("adds no application condition when a saved query with a comment moves to Batch", async () => {
+    store.saved = {
+      ...savedMonitor(),
+      level: "trace",
+      schedule: null,
+      query: "SELECT TraceId, CapturedOutput AS output FROM traces -- all traffic",
+    };
+    renderEdit();
+    await pause();
+    await openTab("Variables");
+    await pick("level-picker", "Batch");
+    await openTab("Query");
+    expect(statement()).toContain("dashboard_context_period_start");
+    expect(statement()).not.toContain("langwatch.origin");
+  });
+});

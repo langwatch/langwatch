@@ -66,6 +66,13 @@ Feature: Conversation level in the online evaluation editor
     And switching back to Conversation reads {{conversation}} again
     And a default question becomes the new level's default question
 
+  @unit @integration
+  Scenario: A question goes back to its own words when its level is picked again
+    Given a trace-level judge question "Question: {{input}} / Answer: {{output}}"
+    When the member switches to Conversation and back to Trace without editing it
+    Then the question reads exactly as it was written
+    And one edited at Conversation keeps the edit, reading the trace variables at Trace
+
   @unit
   Scenario: Code at conversation level starts from code that reads the conversation
     Given What to evaluate reads only the conversation
