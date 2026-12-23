@@ -217,6 +217,13 @@ func SystemOneSurface() Surface {
 	return Surface{Name: "/v1/systemone", Providers: []ProviderID{ProviderTypeSafe}}
 }
 
+// LangWatchForwardSurface is a System One or Decisions call for one of
+// LangWatch's own models on a connected install: only the langwatch provider
+// slot may receive it, so it reaches LangWatch with the licence (ADR-271 d7).
+func LangWatchForwardSurface(route string) Surface {
+	return Surface{Name: route, Providers: []ProviderID{ProviderLangWatch}}
+}
+
 // IsSurfaceOnlyProvider reports a provider that answers its own raw-forward
 // route and no translated one, so its credentials never join another chain.
 func IsSurfaceOnlyProvider(p ProviderID) bool {

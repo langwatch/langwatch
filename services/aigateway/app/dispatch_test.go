@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
+	"github.com/langwatch/langwatch/pkg/breaker"
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/pkg/retry"
 	"github.com/langwatch/langwatch/services/aigateway/app/pipeline"
@@ -726,7 +728,7 @@ func TestClassifyProviderError_HerrCodes(t *testing.T) {
 	assert.Equal(t, retry.ReasonTimeout, classifyProviderError(herr.New(ctx, domain.ErrProviderTimeout, nil)))
 	assert.Equal(t, retry.ReasonRateLimit, classifyProviderError(herr.New(ctx, domain.ErrRateLimited, nil)))
 	assert.Equal(t, retry.ReasonRetryable5xx, classifyProviderError(herr.New(ctx, domain.ErrProviderError, nil)))
-	assert.Equal(t, retry.ReasonNonRetryable, classifyProviderError(herr.New(ctx, domain.ErrBadRequest, nil)))
+	assert.Equal(t, retry.ReasonNotDialed, classifyProviderError(herr.New(ctx, domain.ErrBadRequest, nil)))
 }
 
 // A credential that cannot authenticate, and a slot that does not serve the
@@ -811,4 +813,40 @@ func TestClassifyProviderError_HonorsNoFallbackMarker(t *testing.T) {
 	require.Equal(t, retry.ReasonRetryable5xx, classifyProviderError(retryable))
 
 	assert.Equal(t, retry.ReasonNonRetryable, classifyProviderError(domain.WithNoFallback(retryable)))
+}
+
+// @scenario "A parameter refusal leaves the credential's circuit breaker alone"
+func TestClassifyProviderError_ParameterRefusalIsNotDialed(t *testing.T) {
+	for _, code := range []herr.Code{domain.ErrUnsupportedParameter, domain.ErrBadRequest} {
+		reason := classifyProviderError(herr.New(context.Background(), code, nil))
+
+		assert.Equalf(t, retry.ReasonNotDialed, reason,
+			"%s is decided before dialing and says nothing about the slot, so it must neither fall back nor credit the breaker", code)
+	}
+}
+
+func allowed(b *breaker.Registry, id string) bool {
+	_, ok := b.Admit(id)
+	return ok
+}
+
+// A refused half-open probe must hand the probe back, or the slot stays
+// reserved and no later request can ever probe it again.
+// @scenario "A parameter refusal leaves the credential's circuit breaker alone"
+func TestParameterRefusal_ReleasesTheHalfOpenProbe(t *testing.T) {
+	now := time.Now()
+	b := breaker.NewRegistry(breaker.Options{Threshold: 1, OpenDuration: time.Second, Clock: func() time.Time { return now }})
+	b.RecordFailure("cred-1", 0)
+	now = now.Add(2 * time.Second)
+
+	refuse := func(ctx context.Context, _ string) (string, error) {
+		return "", herr.New(ctx, domain.ErrUnsupportedParameter, nil)
+	}
+	_, el, err := retry.Walk(context.Background(), retry.Options{Breaker: b}, []string{"cred-1", "cred-2"}, refuse, classifyProviderError)
+	defer el.Release()
+
+	require.True(t, herr.IsCode(err, domain.ErrUnsupportedParameter), "got %v", err)
+	assert.Len(t, el.Events(), 1, "a refusal never dials the next credential")
+	assert.Equal(t, breaker.HalfOpen, b.State("cred-1"), "the refusal neither closes nor reopens the circuit")
+	assert.True(t, allowed(b, "cred-1"), "a later request can take the half-open probe")
 }
