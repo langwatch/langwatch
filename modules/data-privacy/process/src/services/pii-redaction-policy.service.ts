@@ -321,7 +321,8 @@ export class PiiRedactionPolicyService {
     }
     indexes.forEach((itemIndex, j) => {
       const cleared = batchResults[j] ?? null;
-      results[itemIndex] = cleared === null ? null : withWholeEscapes({ sent: texts[j]!, cleared });
+      const isUnchanged = cleared === null || cleared === texts[j];
+      results[itemIndex] = isUnchanged ? null : withWholeEscapes({ sent: texts[j]!, cleared });
     });
     return results;
   }

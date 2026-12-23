@@ -27,6 +27,12 @@ Feature: Redacting values that follow an escape in JSON text
     And the stored input is still valid JSON
 
   @unit
+  Scenario: A backslash that is ordinary text does not hide a credential
+    When a trace is ingested whose input is JSON text with a credential right
+      after a backslash that is part of the text
+    Then the credential is redacted, its first letter included
+
+  @unit
   Scenario: Values in JSON nested inside a JSON string are redacted
     When a trace is ingested whose input holds tool arguments, themselves JSON
       written inside a JSON string, with values after escaped line breaks

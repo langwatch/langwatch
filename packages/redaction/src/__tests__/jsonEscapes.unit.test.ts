@@ -196,6 +196,34 @@ describe("redaction of JSON text", () => {
       expect(disagreements({ samples, redact: secrets, isRedacted: isGone })).toEqual([]);
     });
 
+    /** @scenario "A backslash that is ordinary text does not hide a credential" */
+    it.each(["re_", "npm_", "ntn_", "r8_"])("redacts %s after an ordinary backslash", (prefix) => {
+      const sent = JSON.stringify({ content: `\\${prefix}${"a".repeat(36)}` });
+
+      expect(JSON.parse(secrets(sent)).content).toBe("\\[SECRET]");
+      expect(detectSecretsInText({ text: sent })).toHaveLength(1);
+    });
+
+    it("applies a custom pattern written for the text as sent", () => {
+      const sent = JSON.stringify({ arguments: JSON.stringify({ pin: "x81-22" }) });
+      const { text } = redactSecretsInText({
+        text: sent,
+        customPatterns: [/(?<=pin\\":\\")[a-z\d-]+/g],
+      });
+
+      expect(JSON.parse(JSON.parse(text).arguments)).toEqual({ pin: "[SECRET]" });
+    });
+
+    it("applies a custom pattern without the global flag once", () => {
+      const { text, redactedCount } = redactSecretsInText({
+        text: '{"content":"ACME-1 ACME-2"}',
+        customPatterns: [/ACME-\d+/],
+      });
+
+      expect(text).toBe('{"content":"[SECRET] ACME-2"}');
+      expect(redactedCount).toBe(1);
+    });
+
     it("redacts what a custom pattern finds after a line break", () => {
       const text = String.raw`{"content":"code\nACME-12345\nthanks"}`;
       const { text: redacted } = redactSecretsInText({
@@ -228,6 +256,22 @@ describe("redaction of JSON text", () => {
       const sent = JSON.stringify({ arguments: '{"card":4111111111111111}' });
 
       expect(JSON.parse(JSON.parse(pii(sent)).arguments)).toEqual({ card: "[CREDIT_CARD]" });
+    });
+
+    it("replaces true, false and null the same way", () => {
+      const { text } = redactSecretsInText({
+        text: '{"flag":true,"n":null}',
+        customPatterns: [/true|null/g],
+      });
+
+      expect(text).toBe('{"flag":"[SECRET]","n":"[SECRET]"}');
+    });
+
+    it("replaces a number whose digits the outer string escapes", () => {
+      const digits = Array.from("4111111111111111", (digit) => `\\u003${digit}`).join("");
+      const redacted = pii(`{"arguments":"{\\"card\\":${digits}}"}`);
+
+      expect(JSON.parse(JSON.parse(redacted).arguments)).toEqual({ card: "[CREDIT_CARD]" });
     });
 
     it("keeps the punctuation when a match runs over several strings", () => {
@@ -264,6 +308,15 @@ describe("redaction of JSON text", () => {
       ["[INFO] card 4111111111111111 ok", "[INFO] card [CREDIT_CARD] ok"],
     ])("reads %s as written", (sent, expected) => {
       expect(pii(sent)).toBe(expected);
+    });
+  });
+
+  describe("given an exception and an ordinary backslash before the address", () => {
+    it("keeps the excepted address however the backslash is read", () => {
+      const sent = JSON.stringify({ user: "CORP\\tom@example.com" });
+      const exceptPatterns = [/^tom@example\.com$/];
+
+      expect(redactEssentialPiiInText({ text: sent, exceptPatterns }).text).toBe(sent);
     });
   });
 

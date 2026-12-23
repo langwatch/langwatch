@@ -4,13 +4,7 @@ import { findPhoneNumbersInText as findPhoneNumbersInTextStrict } from "libphone
 
 import { isBitcoinAddress } from "./bitcoinAddress.ts";
 import { isIdentifierShapedValue, MAX_IDENTIFIER_LENGTH } from "./identifierHoldout.ts";
-import {
-  applyEdits,
-  type JsonReading,
-  readJsonText,
-  sourceIndex,
-  sourceStart,
-} from "./jsonEscapes.ts";
+import { applyEdits, mergeRanges, readJsonText, sourceRange } from "./jsonEscapes.ts";
 import { formatPiiMarker } from "./markers.ts";
 import { NATIONAL_ID_SCAN_ENTITIES } from "./nationalIdFormats.ts";
 import { aadhaarValid, cpfValid } from "./nationalIds.ts";
@@ -975,30 +969,37 @@ function collectCandidateSpans({
 }
 
 /**
- * The text as sent with every maskable span of its view replaced by a typed marker. `spans` are
- * exception-shielded and merged for overlaps already; a kept span can still overlap a protected
- * one, so each is split against `protectedRanges` first to preserve excepted text.
+ * The spans to mask in the text as sent, from every reading of it. An exception found in one
+ * reading holds for the others too, so excepted text is kept however it is read.
  */
-function maskSpans({
-  reading,
-  spans,
-  protectedRanges,
+function spansAsSent({
+  text,
+  allowed,
+  exceptPatterns,
+  isIdentifierShaped,
 }: {
-  reading: JsonReading;
-  spans: readonly Span[];
-  protectedRanges: readonly ProtectedRange[];
-}): PiiRedactionResult {
-  const maskable = spans.flatMap((span) =>
-    subtractProtectedRanges(span, protectedRanges).map((part) => ({
-      start: sourceStart(reading, part.start, span.entity === "EMAIL_ADDRESS"),
-      end: sourceIndex(reading, part.end),
-      marker: formatPiiMarker(span.entity),
-    })),
+  text: string;
+  allowed: ReadonlySet<string> | null;
+  exceptPatterns: readonly RegExp[] | undefined;
+  isIdentifierShaped: boolean;
+}): Span[] {
+  const spans: Span[] = [];
+  const excepted: ProtectedRange[] = [];
+  for (const reading of readJsonText(text)) {
+    const protectedRanges: ProtectedRange[] = [];
+    const kept = keptSpansOf({
+      text: reading.view,
+      allowed,
+      exceptPatterns,
+      protectedRanges,
+      isIdentifierShaped,
+    });
+    spans.push(...kept.map((span) => ({ ...span, ...sourceRange(reading, span) })));
+    excepted.push(...protectedRanges.map((range) => sourceRange(reading, range)));
+  }
+  return mergeRanges(spans).flatMap((span) =>
+    subtractProtectedRanges(span, excepted).map((part) => ({ ...part, entity: span.entity })),
   );
-  return {
-    text: applyEdits({ text: reading.text, edits: maskable }),
-    redactedCount: maskable.length,
-  };
 }
 
 /**
@@ -1056,18 +1057,12 @@ export function findEssentialPii({
   entities?: readonly string[];
 }): EssentialPiiFinding[] {
   if (typeof text !== "string" || text.length === 0 || text.length > MAX_SCAN_LENGTH) return [];
-  const reading = readJsonText(text);
-  return keptSpansOf({
-    text: reading.view,
+  return spansAsSent({
+    text,
     allowed: entities ? new Set(entities) : null,
     exceptPatterns: undefined,
-    protectedRanges: [],
     isIdentifierShaped: false,
-  }).map(({ start, end, entity }) => ({
-    start: sourceStart(reading, start, entity === "EMAIL_ADDRESS"),
-    end: sourceIndex(reading, end),
-    entity,
-  }));
+  });
 }
 
 /**
@@ -1092,17 +1087,17 @@ export function redactEssentialPiiInText({
     return { text, redactedCount: 0 };
   }
 
-  const reading = readJsonText(text);
-  const protectedRanges: ProtectedRange[] = [];
-  const kept = keptSpansOf({
-    text: reading.view,
+  const spans = spansAsSent({
+    text,
     allowed: entities ? new Set(entities) : null,
     exceptPatterns,
-    protectedRanges,
     isIdentifierShaped:
       isAttributeValue && (shouldTreatAsIdentifier || isIdentifierShapedValue(text)),
   });
-  if (kept.length === 0) return { text, redactedCount: 0 };
-
-  return maskSpans({ reading, spans: kept, protectedRanges });
+  const edits = spans.map(({ start, end, entity }) => ({
+    start,
+    end,
+    marker: formatPiiMarker(entity),
+  }));
+  return { text: applyEdits({ text, edits }), redactedCount: edits.length };
 }

@@ -1,4 +1,6 @@
 /** Spec: specs/data-privacy/redaction-json-escapes.feature, the Strict scenarios. */
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import type { PiiAnalysisService } from "../pii-analysis.service.ts";
@@ -7,21 +9,21 @@ import { PiiRedactionPolicyService } from "../pii-redaction-policy.service.ts";
 /** The policy service over an analysis service that answers with `mask` of each text. */
 function setup({ mask }: { mask: (text: string) => string | null }) {
   const received: string[] = [];
-  const transport: Pick<PiiAnalysisService, "clearGoogleDlp" | "clearPresidio" | "close"> = {
-    clearGoogleDlp: async () => ({ kind: "unchanged" }),
+  const transport = createApiFixture<
+    Pick<PiiAnalysisService, "clearGoogleDlp" | "clearPresidio" | "close">
+  >({
     clearPresidio: async ({ texts }) => {
       received.push(...texts);
       return texts.map(mask);
     },
-    close: async () => undefined,
-  };
+  });
   const policy = PiiRedactionPolicyService.create({
     transport,
     isLangevalsConfigured: async () => true,
     isProduction: false,
     nativePolicyEnforced: true,
     piiRedactionMaxAttributeLength: 400_000,
-    dataPrivacy: { getResolvedForProject: () => Promise.reject(new Error("unused")) },
+    dataPrivacy: createApiFixture<Pick<DataPrivacyApi, "getResolvedForProject">>(),
   });
   const clear = async (text: string) => {
     const [cleared] = await policy.clearBatch([{ text, isNameExempt: false }], {
@@ -65,6 +67,12 @@ describe("Strict redaction of JSON text", () => {
   /** @scenario "Text with nothing to redact is stored as sent" */
   it("changes nothing when the service finds nothing", async () => {
     const { clear } = setup({ mask: () => null });
+
+    await expect(clear(String.raw`{"content":"a \u003c b"}`)).resolves.toBeNull();
+  });
+
+  it("changes nothing when the service answers with the text it was sent", async () => {
+    const { clear } = setup({ mask: (text) => text });
 
     await expect(clear(String.raw`{"content":"a \u003c b"}`)).resolves.toBeNull();
   });

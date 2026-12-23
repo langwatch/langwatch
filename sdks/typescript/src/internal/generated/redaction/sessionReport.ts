@@ -3,7 +3,7 @@
  * Loopback/private IPs are kept (harmless); IPv6 isn't scanned. Mirrored
  * byte-for-byte into the `langwatch` CLI and drift-tested — change both.
  */
-import { readJsonText, replaceInReading } from "./jsonEscapes.ts";
+import { type JsonReading, readJsonText, replaceInReadings } from "./jsonEscapes.ts";
 import { formatPiiMarker, SECRET_MARKER } from "./markers.ts";
 import { isSensitiveAttributeKey, redactSecretsInText } from "./secrets.ts";
 
@@ -147,19 +147,17 @@ const PII_PATTERNS: readonly {
 
 function redactPiiPatterns(text: string): SessionRedactionResult {
   let redactedCount = 0;
-  let reading = readJsonText(text);
+  let readings: readonly JsonReading[] = readJsonText(text);
   for (const { regex, marker, accept } of PII_PATTERNS) {
-    const replaced = replaceInReading({
-      reading,
+    const replaced = replaceInReadings({
+      readings,
       regex,
-      isAddress: marker === EMAIL_MARKER,
       replacementOf: ([match = ""]) => (accept && !accept(match) ? null : marker),
     });
-    if (replaced.count === 0) continue;
     redactedCount += replaced.count;
-    reading = readJsonText(replaced.text);
+    readings = replaced.readings;
   }
-  return { text: reading.text, redactedCount };
+  return { text: readings[0]!.text, redactedCount };
 }
 
 function scrubEnvLiterals(text: string, envValues: readonly string[]): SessionRedactionResult {

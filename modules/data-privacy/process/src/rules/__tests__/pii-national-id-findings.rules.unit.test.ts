@@ -281,6 +281,21 @@ describe("withNationalIdFindings", () => {
   });
 });
 
+describe("withNationalIdFindings, given an ID written with JSON escapes", () => {
+  it("never answers with a text that still holds it", () => {
+    const text = String.raw`{"content":"id 065217\/9341, Ana"}`;
+    const { findings, anonymized } = withNationalIdFindings({
+      text,
+      entities: ["CZ_SK_BIRTH_NUMBER"],
+      findings: [],
+      anonymized: `${text} `,
+    });
+
+    expect(findings.map(({ entity_type }) => entity_type)).toEqual(["CZ_SK_BIRTH_NUMBER"]);
+    expect(anonymized ?? "").not.toContain("9341");
+  });
+});
+
 describe("maskNationalIdsInText", () => {
   /** @scenario "A national ID after an escaped line break is masked when the policy is unreadable" */
   it("masks an ID after an escaped line break and keeps the JSON valid", () => {

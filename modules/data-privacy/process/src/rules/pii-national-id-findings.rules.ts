@@ -12,7 +12,7 @@ import {
   findEssentialPii,
   NATIONAL_ID_VALIDATORS,
   readJsonText,
-  sourceIndex,
+  sourceRange,
 } from "@langwatch/redaction/pii";
 
 import { codeUnitToCodepointConverter } from "./pii-analysis.rules.ts";
@@ -52,7 +52,9 @@ function requestedNationalIds(entities: readonly string[]): string[] {
   return NATIONAL_ID_ENTITIES.filter((entity) => requested.has(entity));
 }
 
-type FoundId = Readonly<{ start: number; end: number; entity: string; raw: string }>;
+type FoundInView = Readonly<{ start: number; end: number; entity: string; raw: string }>;
+/** `isEscaped` when the text writes the number with JSON escapes in it, so not as `raw`. */
+type FoundId = FoundInView & Readonly<{ isEscaped: boolean }>;
 
 const isDigit = (char: string | undefined): boolean =>
   char !== undefined && char >= "0" && char <= "9";
@@ -99,21 +101,26 @@ function touchesCutEdge({
   return cutBefore || cutAfter;
 }
 
-/**
- * Every check-digit-valid national ID in `text`, in UTF-16 offsets, scanned in overlapping
- * windows so a text past the native engine's scan limit is read to its end. A match at a cut
- * edge is left to the neighbouring window, which sees the whole number.
- */
-function findNationalIds({
-  text: sent,
-  wanted,
-}: {
-  text: string;
-  wanted: readonly string[];
-}): FoundId[] {
-  const reading = readJsonText(sent);
-  const text = reading.view;
+/** Every check-digit-valid national ID in `text`, in UTF-16 offsets, however its JSON is read. */
+function findNationalIds({ text, wanted }: { text: string; wanted: readonly string[] }): FoundId[] {
   const byStart = new Map<number, FoundId>();
+  for (const reading of readJsonText(text)) {
+    for (const found of findInView({ text: reading.view, wanted })) {
+      const { start, end } = sourceRange(reading, found);
+      const isEscaped = text.slice(start, end) !== found.raw;
+      byStart.set(start, { ...found, start, end, isEscaped });
+    }
+  }
+  return [...byStart.values()].toSorted((a, b) => a.start - b.start);
+}
+
+/**
+ * The national IDs of one reading, scanned in overlapping windows so a text past the native
+ * engine's scan limit is read to its end. A match at a cut edge is left to the neighbouring
+ * window, which sees the whole number.
+ */
+function findInView({ text, wanted }: { text: string; wanted: readonly string[] }): FoundInView[] {
+  const byStart = new Map<number, FoundInView>();
   for (let from = 0; from < text.length; from += SCAN_WINDOW - SCAN_OVERLAP) {
     const window = text.slice(from, from + SCAN_WINDOW);
     for (const found of findEssentialPii({ text: window, entities: wanted })) {
@@ -127,13 +134,7 @@ function findNationalIds({
     }
     if (from + SCAN_WINDOW >= text.length) break;
   }
-  return [...byStart.values()]
-    .toSorted((a, b) => a.start - b.start)
-    .map((id) => ({
-      ...id,
-      start: sourceIndex(reading, id.start),
-      end: sourceIndex(reading, id.end),
-    }));
+  return [...byStart.values()];
 }
 
 type Located = Readonly<{ found: FoundId; start: number; end: number }>;
@@ -230,7 +231,9 @@ function maskedAnswer({
   const masked = withWrittenIdsMasked({ text: anonymized, entityOf }).replace(DIGIT_RUN, (run) =>
     maskedRun({ run, entityOf }),
   );
-  const stillShown = missed.some(({ found }) => stillShows({ text: masked, raw: found.raw }));
+  const stillShown = missed.some(
+    ({ found }) => found.isEscaped || stillShows({ text: masked, raw: found.raw }),
+  );
   if (!stillShown) return { kind: "masked", text: masked };
   return all.kind === "rebuilt" ? { kind: "masked", text: all.masked } : { kind: "withheld" };
 }

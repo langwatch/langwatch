@@ -1,5 +1,12 @@
 /** In-process credential redaction: scrubs API keys, JWTs, tokens from free text. */
-import { mayHoldJson, readJsonText, replaceInReading, sourceIndex } from "./jsonEscapes.ts";
+import {
+  asWrittenReading,
+  type JsonReading,
+  mayHoldJson,
+  readJsonText,
+  replaceInReadings,
+  sourceRange,
+} from "./jsonEscapes.ts";
 import { SECRET_MARKER } from "./markers.ts";
 
 /** The placeholder a redacted secret is replaced with. */
@@ -970,23 +977,26 @@ function redactJsonText(
   skipped: ReadonlySet<string> | null,
 ): SecretsRedactionResult {
   let redactedCount = 0;
-  let reading = readJsonText(text);
-  let windows = scanWindows(reading.view);
-  const replaceAll = (regex: RegExp, replacementOf: (groups: string[]) => string | null): void => {
-    const replaced = replaceInReading({ reading, regex, replacementOf, windows });
+  let readings: readonly JsonReading[] = readJsonText(text);
+  const replaceAll = (rule: {
+    regex: RegExp;
+    replacementOf: (groups: string[]) => string | null;
+    shouldReadAsWritten?: boolean;
+  }): void => {
+    const replaced = replaceInReadings({ readings, windowsOf: scanWindows, ...rule });
     redactedCount += replaced.count;
-    if (replaced.text === reading.text) return;
-    reading = readJsonText(replaced.text);
-    windows = scanWindows(reading.view);
+    readings = replaced.readings;
   };
 
   for (const rule of VALUE_RULES) {
     if (skipped?.has(rule.id)) continue;
-    if (rule.precondition && !rule.precondition(reading.view)) continue;
-    replaceAll(rule.regex, (groups) => replacementFor(rule, groups));
+    if (rule.precondition && !readings.some(({ view }) => rule.precondition?.(view))) continue;
+    replaceAll({ regex: rule.regex, replacementOf: (groups) => replacementFor(rule, groups) });
   }
-  for (const pattern of customPatterns) replaceAll(pattern, customReplacementFor);
-  return { text: reading.text, redactedCount };
+  for (const regex of customPatterns) {
+    replaceAll({ regex, replacementOf: customReplacementFor, shouldReadAsWritten: true });
+  }
+  return { text: readings[0]!.text, redactedCount };
 }
 
 /** The slices of `sliceForScan` as ranges. */
@@ -1065,20 +1075,24 @@ export function detectSecretsInText({
   }
 
   const skipped = toSkipSet(skipRuleIds);
-  const reading = readJsonText(text);
+  const readings = readJsonText(text);
+  const matchesIn = (
+    scanned: readonly JsonReading[],
+    find: (view: string) => SecretMatch[],
+  ): SecretMatch[] =>
+    scanned.flatMap((reading) =>
+      find(reading.view).map((match) => ({ ...match, ...sourceRange(reading, match) })),
+    );
   const matches: SecretMatch[] = [];
   for (const rule of VALUE_RULES) {
     if (skipped?.has(rule.id)) continue;
-    matches.push(...matchesOfRule(rule, reading.view));
+    matches.push(...matchesIn(readings, (view) => matchesOfRule(rule, view)));
   }
+  const allSpellings = [...readings, asWrittenReading(readings[0]!)];
   for (const pattern of customPatterns) {
-    matches.push(...matchesOfCustomPattern(pattern, reading.view));
+    matches.push(...matchesIn(allSpellings, (view) => matchesOfCustomPattern(pattern, view)));
   }
-  return withoutOverlaps(matches).map((match) => ({
-    ...match,
-    start: sourceIndex(reading, match.start),
-    end: sourceIndex(reading, match.end),
-  }));
+  return withoutOverlaps(matches);
 }
 
 /** Every span one built-in rule claims in `text`, after its own accept test. */
