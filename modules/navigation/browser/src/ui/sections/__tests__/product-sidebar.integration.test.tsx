@@ -299,8 +299,8 @@ describe("the product sidebar", () => {
   });
 
   describe("when on a Models page", () => {
-    /** @scenario The sidebar shows exactly Overview, Usage, API keys and Docs */
-    it("lists four entries and no Playground or Credits", () => {
+    /** @scenario The sidebar shows exactly Overview, Playground, Usage, API keys and Docs */
+    it("lists five entries, the Playground after Overview, and no Credits", () => {
       renderSidebar({ surface: "models", pathname: "/gateway/models", isSaaS: true });
 
       const hrefs = screen
@@ -309,15 +309,15 @@ describe("the product sidebar", () => {
         .filter((href) => href !== null && /models|api-keys|docs\.langwatch/.test(href));
       expect(hrefs).toEqual([
         "/gateway/models",
+        "/gateway/models/playground",
         "/gateway/models/usage",
         "/settings/api-keys",
         "https://docs.langwatch.ai/ai-gateway/api/decisions",
       ]);
-      expect(screen.queryByText("Playground")).not.toBeInTheDocument();
       expect(screen.queryByText("Credits")).not.toBeInTheDocument();
     });
 
-    /** @scenario Usage and API keys are left out where the models API cannot be called */
+    /** @scenario Playground, Usage and API keys are left out where the models API cannot be called */
     it("lists no Usage and no API keys entry on a self-hosted install", () => {
       renderSidebar({ surface: "models", pathname: "/gateway/models", isSaaS: false });
 

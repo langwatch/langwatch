@@ -5196,6 +5196,11 @@ const presentations = {
     describe: () =>
       "It was charged for the work already done; the usage in the answer shows how much. Check it before sending the call again.",
   },
+  models_playground_not_enabled: {
+    title: "The Playground isn't on for this organisation yet",
+    describe: () =>
+      "It opens once LangWatch models and prepaid credits are switched on, on LangWatch cloud. Nothing was charged.",
+  },
   pii_credits_required: {
     title: "PII calls need prepaid credits",
     describe: () =>

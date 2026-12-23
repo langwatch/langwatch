@@ -1230,6 +1230,14 @@ const registry = {
     ],
   },
 
+  models_playground_not_enabled: {
+    tips: [
+      "The Playground runs on LangWatch cloud once LangWatch models and prepaid credits are on for the organisation",
+      "Nothing was charged; the LangWatch models API reaches the same models from code",
+    ],
+    docsPath: "/ai-gateway/langwatch-models",
+  },
+
   pii_credits_required: {
     tips: [
       "An organization admin or billing member adds credits in Settings, then Plan & billing",
