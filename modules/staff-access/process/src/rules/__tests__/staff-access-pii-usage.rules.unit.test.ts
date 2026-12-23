@@ -68,6 +68,13 @@ describe("foldPiiUsage", () => {
           calls: 3,
         }),
         row({ organizationId: "acme", use: "evaluator", outcome: "timeout", characters: 40 }),
+        row({ organizationId: "acme", use: "guardrail", outcome: "ok", characters: 30 }),
+        row({
+          organizationId: "acme",
+          use: "gateway",
+          outcome: "price_not_accepted",
+          characters: 20,
+        }),
         row({ organizationId: "acme", use: "redact_api", outcome: "ok" }),
         row({
           organizationId: "globex",
@@ -104,6 +111,17 @@ describe("foldPiiUsage", () => {
       batches: 1,
       characters: 40,
       batchesByOutcome: { timeout: 1 },
+      presidioBatches: 0,
+    });
+    expect(fold.guardrail).toMatchObject({
+      batches: 1,
+      characters: 30,
+      batchesByOutcome: { ok: 1 },
+    });
+    expect(fold.api).toMatchObject({
+      batches: 1,
+      characters: 20,
+      batchesByOutcome: { price_not_accepted: 1 },
       presidioBatches: 0,
     });
     expect(fold.days.map((day) => [day.day, day.organizations])).toEqual([

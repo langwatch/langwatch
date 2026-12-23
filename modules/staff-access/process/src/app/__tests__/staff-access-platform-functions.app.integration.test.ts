@@ -500,6 +500,20 @@ describe("the platform ops functions", () => {
       batchesByOutcome: { ok: 1 },
     });
 
+    const acmeGuardrail = tallied({
+      batches: 4,
+      strings: 4,
+      characters: 320,
+      calls: 4,
+      batchesByOutcome: { ok: 4 },
+    });
+    const acmeApi = tallied({
+      batches: 2,
+      strings: 2,
+      characters: 90,
+      batchesByOutcome: { price_not_accepted: 2 },
+    });
+
     /** @scenario "pii.usage_by_org answers the PII model's use and spend per organization and day" */
     it("answers each organization's ledger and tallied use, most estimated cost first", async () => {
       const w = world();
@@ -553,6 +567,8 @@ describe("the platform ops functions", () => {
         }),
         traceMasking: acmeStrict,
         evaluator: acmeEvaluator,
+        guardrail: acmeGuardrail,
+        api: acmeApi,
         days: {
           total: 2,
           truncated: false,
@@ -569,6 +585,8 @@ describe("the platform ops functions", () => {
               }),
               traceMasking: acmeStrict,
               evaluator: acmeEvaluator,
+              guardrail: acmeGuardrail,
+              api: acmeApi,
             },
             {
               day: "2026-10-31T00:00:00.000Z",
@@ -581,6 +599,8 @@ describe("the platform ops functions", () => {
               }),
               traceMasking: tallied({}),
               evaluator: tallied({}),
+              guardrail: tallied({}),
+              api: tallied({}),
             },
           ],
         },

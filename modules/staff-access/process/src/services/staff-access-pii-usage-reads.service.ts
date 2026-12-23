@@ -159,6 +159,6 @@ export class StaffAccessPiiUsageReadsService {
 
 const NO_FACTS: OrganizationFacts = { slug: null, plan: null, paid: null, payer: "unknown" };
 
-function figuresOf({ ledger, traceMasking, evaluator }: PiiFigures): PiiFigures {
-  return { ledger, traceMasking, evaluator };
+function figuresOf({ ledger, traceMasking, evaluator, guardrail, api }: PiiFigures): PiiFigures {
+  return { ledger, traceMasking, evaluator, guardrail, api };
 }
