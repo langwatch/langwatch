@@ -124,6 +124,24 @@ function runsOnDefaults({ parameters }: RunWidgetQuery): boolean {
   return parameters !== undefined && parameters.length > 0;
 }
 
+/** What the failure proves is wrong with the widget's own query, or `unproven`. */
+function provenFault({
+  error,
+  query,
+  readsOwnProjectOnly,
+}: {
+  error: unknown;
+  query: RunWidgetQuery;
+  readsOwnProjectOnly: boolean;
+}): WidgetFault | "unproven" {
+  const failure = readQueryFailure(error);
+  if (!failure.isBroken) return "unproven";
+  // It ran in the run's project: of a board that reads elsewhere only the text is proof.
+  const holdsForBoard = readsOwnProjectOnly || failure.isFromStatementAlone;
+  const isDefaultsDoing = failure.mayBeFromValue && runsOnDefaults(query);
+  return holdsForBoard && !isDefaultsDoing ? failure.fault : "unproven";
+}
+
 export class InsightBoardCheckService {
   private constructor(private readonly members: InsightBoardCheckMembers) {}
 
@@ -330,13 +348,8 @@ export class InsightBoardCheckService {
       );
       return isEmptyResult(result) ? "empty" : "answered";
     } catch (error) {
-      const failure = readQueryFailure(error);
-      if (failure.isBroken) {
-        // It ran in the run's project: of a board that reads elsewhere only the text is proof.
-        const holdsForBoard = gate.readsOwnProjectOnly || failure.isFromStatementAlone;
-        const isDefaultsDoing = failure.mayBeFromValue && runsOnDefaults(query);
-        if (holdsForBoard && !isDefaultsDoing) return failure.fault;
-      }
+      const fault = provenFault({ error, query, readsOwnProjectOnly: gate.readsOwnProjectOnly });
+      if (fault !== "unproven") return fault;
       const { projectId, runId } = run;
       logger.warn({ error, projectId, runId, widgetId }, "could not check a widget's query");
       const isLimited = HandledError.isHandled(error) && error.code === "lwql_rate_limited";
