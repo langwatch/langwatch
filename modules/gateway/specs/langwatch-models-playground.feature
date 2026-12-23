@@ -5,7 +5,7 @@ Feature: LangWatch Models Playground
 
   A run is one model call through the models door under the project's managed key, paid
   like an API call: from prepaid credits, then the monthly bill, never the free allowance.
-  Why: dev/docs/adr/273-the-models-playground-runs-through-the-models-door.md
+  Why: dev/docs/adr/275-the-models-playground-runs-through-the-models-door.md
 
   Background:
     Given LangWatch cloud
@@ -43,7 +43,8 @@ Feature: LangWatch Models Playground
     @integration
     Scenario: Pasted text is priced before the run
       When the member pastes 70 characters for PII Redaction 1
-      Then the page reads "0.000035 USD for 70 characters"
+      Then the page still reads "0.50 USD per 1M characters"
+      And beside it "0.000035 USD for 70 characters"
 
     @integration
     Scenario: A PII run answers with the masked text, the latency and the cost
@@ -65,10 +66,16 @@ Feature: LangWatch Models Playground
       And the answer shows the latency and the exact cost
 
     @integration
-    Scenario: A run on its way keeps its model until it answers
+    Scenario: A run on its way locks its inputs until it answers
       When the member starts a run
-      Then the model cannot be changed until the run answers
-      And the answer and its cost still show
+      Then the model, the mode, the text and the question or what to check cannot be changed
+      And once the run answers, the answer and its cost show
+
+    @integration
+    Scenario: Changing any input clears the answer
+      Given a run has answered
+      When the member changes the model, the mode, the text, the question or what to check
+      Then the answer is cleared, so it never sits beside input it was not run on
 
     @unit
     Scenario: The cost shown is the cost the credits paid
@@ -76,19 +83,46 @@ Feature: LangWatch Models Playground
       Then the cost shown is the cost the models door charged for that call
       And the door was called once
 
+  Rule: Each input has a limit, shown and never cut silently
+
+    Text keeps cost and size safe: 8,000 characters is the PII model's batch, one limit for every
+    mode; a question takes 1,000 and what to check 2,000. Why: the ADR's Constants.
+
+    @integration
+    Scenario: Text over 8,000 characters is refused before the run
+      When the member pastes 8,001 characters
+      Then the whole paste stays in the box and a counter reads "8,001 / 8,000 characters"
+      And Run is off with "Shorten the text to 8,000 characters to run it."
+
+    @integration
+    Scenario: A question over 1,000 characters is refused before the run
+      When the member writes a Decision question of 1,001 characters
+      Then Run is off with "Shorten the question to 1,000 characters to run it."
+
+    @integration
+    Scenario: What to check over 2,000 characters is refused before the run
+      When the member writes 2,001 characters of what to check
+      Then Run is off with "Shorten what to check to 2,000 characters to run it."
+
+    @unit
+    Scenario: The server refuses input over its limit even when the page is bypassed
+      When a run reaches the route with text, a question or what to check over its limit
+      Then it is refused before any model is called
+
   Rule: A refused run is charged nothing and says what to do
 
     @integration
     Scenario: No credits bought yet offers Add credits
       Given the organisation has never bought credits
-      When the member runs a model
+      When the member runs a model, PII Redaction 1 included
       Then the answer says nothing was charged and runs are paid from prepaid credits
+      And it never says the credits are used up
       And it offers Add credits, which opens Plan & billing
 
     @integration
     Scenario: Credits used up offers Add credits
-      Given the organisation's credits are used up
-      When the member runs a model
+      Given the organisation bought credits and they are used up
+      When the member runs a model, PII Redaction 1 included
       Then the answer says nothing was charged and the credits are used up
       And it offers Add credits
 

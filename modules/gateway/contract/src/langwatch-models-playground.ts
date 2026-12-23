@@ -1,7 +1,7 @@
 /**
  * One Models Playground run: a model, a mode, a text, answered with its latency and exact cost.
  * Spec: modules/gateway/specs/langwatch-models-playground.feature
- * Why: dev/docs/adr/273-the-models-playground-runs-through-the-models-door.md
+ * Why: dev/docs/adr/275-the-models-playground-runs-through-the-models-door.md
  */
 import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import { HandledError, remediation, remediationFor } from "@langwatch/handled-error";
@@ -121,7 +121,7 @@ export class LangwatchModelsPlaygroundNotEnabledError extends HandledError {
   }
 }
 
-/** A run the models door refused, carrying the door's own code and status (ADR-273 decision 5). */
+/** A run the models door refused, carrying the door's own code and status (ADR-275 decision 5). */
 export class LangwatchModelsRunRefusedError extends HandledError {
   constructor({
     code,

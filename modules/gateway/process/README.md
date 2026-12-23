@@ -631,7 +631,7 @@ langwatchModelsUsage(input: { organizationId: string; userId: string; fromDay: s
 
 #### `runLangwatchModelsPlayground`
 
-One Models Playground run through the models door, paid-only (ADR-273).
+One Models Playground run through the models door, paid-only (ADR-275).
 
 ```typescript
 runLangwatchModelsPlayground(input: PlaygroundRunInput): Promise<PlaygroundRunResult>;

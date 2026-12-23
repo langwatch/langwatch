@@ -57,7 +57,7 @@ function PlaygroundHeader() {
   );
 }
 
-/** Try a LangWatch model without code: each run is a model call paid from credits (ADR-273). */
+/** Try a LangWatch model without code: each run is a model call paid from credits (ADR-275). */
 export default function LangWatchModelsPlaygroundScreen() {
   const availability = usePlaygroundAvailability();
   return (
@@ -104,8 +104,9 @@ function PlaygroundRunner({ projectId, mayRun }: { projectId: string; mayRun: bo
     criteria: "",
   });
   const run = usePlaygroundRun();
+  const purchases = usePlaygroundBalance().query.data?.purchases;
 
-  const outcome = outcomeOf({ run });
+  const outcome = outcomeOf({ run, everBought: purchases ? purchases.length > 0 : void 0 });
   const onModelChange = (modelId: string) => {
     if (run.isRunning) return;
     const model = models.find((candidate) => candidate.id === modelId) ?? first;
@@ -127,7 +128,11 @@ function PlaygroundRunner({ projectId, mayRun }: { projectId: string; mayRun: bo
     <Grid templateColumns={{ base: "1fr", lg: "1fr 1fr" }} gap={4} alignItems="start">
       <ModelsPlaygroundForm
         draft={draft}
-        onChange={(next) => setDraft({ ...draft, ...next })}
+        onChange={(next) => {
+          if (run.isRunning) return;
+          setDraft({ ...draft, ...next });
+          run.reset();
+        }}
         onModelChange={onModelChange}
         onRun={onRun}
         isRunning={run.isRunning}
@@ -142,7 +147,13 @@ function PlaygroundRunner({ projectId, mayRun }: { projectId: string; mayRun: bo
   );
 }
 
-function outcomeOf({ run }: { run: ReturnType<typeof usePlaygroundRun> }): PlaygroundOutcome {
+function outcomeOf({
+  run,
+  everBought,
+}: {
+  run: ReturnType<typeof usePlaygroundRun>;
+  everBought: boolean | undefined;
+}): PlaygroundOutcome {
   if (run.isRunning) return { state: "running" };
   if (run.error) {
     const copy = resolveErrorCopy({ error: run.error, fallbackTitle: "The run did not finish" });
@@ -150,7 +161,7 @@ function outcomeOf({ run }: { run: ReturnType<typeof usePlaygroundRun> }): Playg
     const costUsd = handled?.meta.costUsd;
     return {
       state: "refused",
-      refusal: playgroundRefusalOf({ code: handled?.code }),
+      refusal: playgroundRefusalOf({ code: handled?.code, everBought }),
       copy: {
         title: copy.title,
         description: copy.description,

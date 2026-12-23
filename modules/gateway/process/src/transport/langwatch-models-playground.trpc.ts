@@ -1,6 +1,6 @@
 /**
  * The server half of `langwatchModelsPlayground.*`: one paid run, asked by a member holding
- * models:call at the route's project, which a viewer never holds (ADR-273 decision 1).
+ * models:call at the route's project, which a viewer never holds (ADR-275 decision 1).
  */
 import { defineTrpcRouter, type TrpcRouterDeclaration } from "@langwatch/api/trpc";
 import { GatewayApi, langwatchModelsPlaygroundTrpc } from "@langwatch/gateway-contract";

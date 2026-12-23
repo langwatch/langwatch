@@ -7,6 +7,7 @@ import { cleanup, screen } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { playgroundRefusalOf } from "../model/playground-run.ts";
 import { ModelsPlaygroundAnswer } from "../ui/blocks/models-playground-answer.tsx";
 
 afterEach(cleanup);
@@ -147,5 +148,30 @@ describe("given a refusal the page has no own words for", () => {
     );
     expect(screen.getByText("Error ID: trace-abc123")).toBeVisible();
     expect(screen.getByTestId("playground-Cost")).toHaveTextContent("Cost 0.000001037 USD");
+  });
+});
+
+describe("given a PII run nobody pays for", () => {
+  it("never says used up when no credits were ever bought", () => {
+    const refusal = playgroundRefusalOf({ code: "pii_credits_required", everBought: false });
+
+    expect(refusal).toMatchObject({ kind: "add_credits" });
+    expect(JSON.stringify(refusal)).not.toContain("used up");
+    expect(JSON.stringify(refusal)).toContain("Add credits to run PII Redaction 1");
+  });
+
+  it("says used up when credits were bought and ran out", () => {
+    expect(
+      JSON.stringify(playgroundRefusalOf({ code: "pii_credits_required", everBought: true })),
+    ).toContain("used up");
+  });
+
+  it("says what is true in both cases when the reader cannot see the purchases", () => {
+    const refusal = JSON.stringify(
+      playgroundRefusalOf({ code: "pii_credits_required", everBought: undefined }),
+    );
+
+    expect(refusal).not.toContain("used up");
+    expect(refusal).toContain("none left to pay for this one");
   });
 });

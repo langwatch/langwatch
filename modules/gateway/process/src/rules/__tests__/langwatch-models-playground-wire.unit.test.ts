@@ -1,4 +1,4 @@
-import { playgroundModesOf } from "@langwatch/gateway-contract";
+import { playgroundModesOf, playgroundRunInputSchema } from "@langwatch/gateway-contract";
 /**
  * A Playground run as the models door reads it, and the door's answer as the page shows it.
  * The bodies are checked by the door's own wire rules, so a body the door would refuse fails here.
@@ -246,5 +246,29 @@ describe("playgroundModesOf", () => {
     expect(playgroundModesOf({ model: LANGWATCH_DECISION_MODEL_ID })).toEqual(["decision"]);
     expect(playgroundModesOf({ model: LANGWATCH_EVALS_MODEL_ID })).toEqual(["judge", "decision"]);
     expect(playgroundModesOf({ model: LANGWATCH_JUDGE_MODEL_ID })).toEqual(["judge"]);
+  });
+});
+
+describe("playgroundRunInputSchema", () => {
+  const base = { projectId: "project-1", model: LANGWATCH_EVALS_MODEL_ID };
+
+  /** @scenario "The server refuses input over its limit even when the page is bypassed" */
+  it.each([
+    ["text", { ...base, mode: "pii", model: LANGWATCH_PII_MODEL_ID, text: "a".repeat(8_001) }],
+    ["question", { ...base, mode: "decision", text: "Hi", question: "q".repeat(1_001) }],
+    ["criteria", { ...base, mode: "judge", text: "Hi", criteria: "c".repeat(2_001) }],
+  ])("refuses %s over its limit", (_field, input) => {
+    expect(playgroundRunInputSchema.validate(input)).toBe(false);
+  });
+
+  it("takes input at its limits", () => {
+    expect(
+      playgroundRunInputSchema.validate({
+        ...base,
+        mode: "judge",
+        text: "a".repeat(8_000),
+        criteria: "c".repeat(2_000),
+      }),
+    ).toBe(true);
   });
 });

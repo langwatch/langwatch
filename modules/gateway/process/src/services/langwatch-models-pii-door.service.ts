@@ -1,6 +1,6 @@
 /**
  * The LangWatch models door's PII operations: one call on data-privacy, at most one model batch,
- * paid-only when the Playground asks (ADR-273). Spec: specs/ai-gateway/pii-endpoints.feature.
+ * paid-only when the Playground asks (ADR-275). Spec: specs/ai-gateway/pii-endpoints.feature.
  */
 import type { DataPrivacyApi, PiiCallInput } from "@langwatch/data-privacy-contract";
 import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";

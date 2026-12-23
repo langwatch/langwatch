@@ -1,6 +1,6 @@
 /**
  * One Playground run: Cloud and both release flags or refused, the project's managed key, one
- * paid-only door call, the latency timed and the door's own cost shown (ADR-273).
+ * paid-only door call, the latency timed and the door's own cost shown (ADR-275).
  * Spec: modules/gateway/specs/langwatch-models-playground.feature
  */
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";

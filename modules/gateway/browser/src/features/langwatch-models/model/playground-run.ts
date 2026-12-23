@@ -63,7 +63,12 @@ export function playgroundPriceText({
   const per = `${price.usdPer1M.toFixed(2)} USD per 1M characters`;
   if (characters === 0) return per;
   const cost = (characters * price.usdPer1M) / 1_000_000;
-  return `${playgroundCostText({ usd: cost })} for ${characters.toLocaleString("en-US")} characters`;
+  return `${per}, ${playgroundCostText({ usd: cost })} for ${characters.toLocaleString("en-US")} characters`;
+}
+
+/** An input's count against its limit, in the page's number format: "8,001 / 8,000 characters". */
+export function playgroundCountText({ count, max }: { count: number; max: number }): string {
+  return `${count.toLocaleString("en-US")} / ${max.toLocaleString("en-US")} characters`;
 }
 
 /** What the page offers when a run is refused, by its code; `other` reads the registry. */
@@ -73,21 +78,34 @@ export type PlaygroundRefusal =
   | Readonly<{ kind: "not_enabled"; message: string }>
   | Readonly<{ kind: "other" }>;
 
-const ADD_CREDITS_CODES: readonly string[] = [
-  "credits_required",
-  "credits_exhausted",
-  "pii_credits_required",
-];
+const USED_UP = "Your prepaid credits are used up. Add credits to keep running models.";
 
-export function playgroundRefusalOf({ code }: { code: string | undefined }): PlaygroundRefusal {
-  if (code !== undefined && ADD_CREDITS_CODES.includes(code)) {
+/** A PII refusal reads by purchase history: never bought, ran out, or unknown (both true). */
+const PII_CREDITS_COPY = {
+  never: "PII runs are paid from prepaid credits. Add credits to run PII Redaction 1.",
+  bought: USED_UP,
+  unknown:
+    "PII runs are paid from prepaid credits, and there are none left to pay for this one. Add credits to run it.",
+} as const;
+
+export function playgroundRefusalOf({
+  code,
+  everBought,
+}: {
+  code: string | undefined;
+  /** Whether the organisation ever bought credits; undefined when the reader cannot see. */
+  everBought?: boolean;
+}): PlaygroundRefusal {
+  if (code === "credits_required") {
     return {
       kind: "add_credits",
-      message:
-        code === "credits_required"
-          ? "Runs are paid from prepaid credits. Add credits to run a model."
-          : "Your prepaid credits are used up. Add credits to keep running models.",
+      message: "Runs are paid from prepaid credits. Add credits to run a model.",
     };
+  }
+  if (code === "credits_exhausted") return { kind: "add_credits", message: USED_UP };
+  if (code === "pii_credits_required") {
+    if (everBought === undefined) return { kind: "add_credits", message: PII_CREDITS_COPY.unknown };
+    return { kind: "add_credits", message: PII_CREDITS_COPY[everBought ? "bought" : "never"] };
   }
   if (code === "pii_price_not_accepted") {
     return {
