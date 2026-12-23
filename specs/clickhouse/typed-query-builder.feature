@@ -618,6 +618,18 @@ Feature: A typed ClickHouse read builder renders the tenant predicate and the te
     And a read naming no version elects on the descriptor's version as before
     And a version naming the tenant column or another table's column is refused
 
+  @unit
+  Scenario: An election keys on the tenant column when the sort key leaves it out
+    Given a tenant table whose descriptor's sort key does not name its tenant column
+    When a read asking for the latest version is built
+    Then the election's key tuple and GROUP BY start with the tenant column, named once
+
+  @integration
+  Scenario: An election under several tenants elects each tenant's own latest version
+    Given ClickHouse 26.8, the reader identity and two tenants holding the same span key, one with a newer version
+    When a read under both tenants elects through a descriptor whose sort key leaves the tenant out
+    Then each tenant's own latest versions come back and neither hides the other's
+
   @integration
   Scenario: An election on a named version column runs on 26.8 as main's read does
     Given ClickHouse 26.8, the reader identity and a span with two versions sharing its latest StartTime

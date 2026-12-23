@@ -652,6 +652,33 @@ const builtVersioned = () =>
     .where(({ eq }) => eq(versionedSpans.TraceId, "tv"))
     .latestVersion({ version: versionedSpans.StartTime })
     .build();
+/** The same table described with a sort key that leaves the tenant out, as a descriptor may. */
+const versionedByKeyAlone = defineClickHouseTable({
+  name: "versioned_spans",
+  tenantColumn: "TenantId",
+  timeColumn: "StartTime",
+  versionColumn: "UpdatedAt",
+  sortKey: ["TraceId", "SpanId"],
+  columns: {
+    TenantId: column.string(),
+    TraceId: column.string(),
+    SpanId: column.string(),
+    SpanName: column.string(),
+    StartTime: column.dateTime64({ precision: 9 }),
+    UpdatedAt: column.dateTime64({ precision: 3 }),
+  },
+});
+const builtVersionedForBoth = () =>
+  clickhouseRead({ scope: tenantScope.set({ tenantIds: [A, B] }) })
+    .from(versionedByKeyAlone)
+    .select({
+      TenantId: versionedByKeyAlone.TenantId,
+      SpanId: versionedByKeyAlone.SpanId,
+      SpanName: versionedByKeyAlone.SpanName,
+    })
+    .where(({ eq }) => eq(versionedByKeyAlone.TraceId, "tv"))
+    .latestVersion({ version: versionedByKeyAlone.StartTime })
+    .build();
 /** The columns of stored_spans the signals read touches, in a table no other shape reads. */
 const signalSpans = defineClickHouseTable({
   name: "signal_spans",
@@ -1458,6 +1485,18 @@ describe("given builder statements sent as a reader under a row policy on ClickH
       expect(await rowsOf({ statement: builtVersioned(), tenants: EVERY_TENANT })).toEqual(
         expected,
       );
+    });
+  });
+
+  describe("when two tenants share a key and the descriptor's sort key leaves the tenant out", () => {
+    /** @scenario "An election under several tenants elects each tenant's own latest version" */
+    it("elects each tenant's latest version, not one across both", async () => {
+      expect(await rowsOf({ statement: builtVersionedForBoth(), tenants: EVERY_TENANT })).toEqual([
+        `${A}|s1|first`,
+        `${A}|s1|second`,
+        `${A}|s2|only`,
+        `${B}|s1|other`,
+      ]);
     });
   });
 
