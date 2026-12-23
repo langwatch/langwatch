@@ -10,7 +10,7 @@ import type {
   WorkflowUsageCount,
 } from "@langwatch/workflow-contract";
 
-import { workflowModelsOf } from "../../rules/workflow-models.rules.ts";
+import { countWorkflowsByModel } from "../../rules/workflow-models.rules.ts";
 import { WorkflowRowRepository, type WorkflowRowDraft } from "../workflow-row.repository.ts";
 import type { WorkflowMemoryStore } from "./workflow-memory.store.ts";
 
@@ -40,21 +40,16 @@ export class WorkflowRowMemoryRepository extends WorkflowRowRepository {
   }
 
   async countByModel({ models }: { models: readonly string[] }): Promise<WorkflowModelCount[]> {
-    const counts = new Map<string, WorkflowModelCount>();
-    for (const workflow of this.store.workflows.values()) {
-      if (workflow.archivedAt !== null) continue;
-      const { projectId, latestVersionId, currentVersionId, publishedId } = workflow;
-      const named = new Set(
-        [latestVersionId, currentVersionId, publishedId].flatMap((id) => [
-          ...workflowModelsOf(id === null ? undefined : this.store.versions.get(id)?.dsl),
-        ]),
+    const versions = [...this.store.workflows.values()]
+      .filter((workflow) => workflow.archivedAt === null)
+      .flatMap(({ id: workflowId, projectId, ...workflow }) =>
+        [workflow.latestVersionId, workflow.currentVersionId, workflow.publishedId].map((id) => ({
+          workflowId,
+          projectId,
+          dsl: id === null ? undefined : this.store.versions.get(id)?.dsl,
+        })),
       );
-      for (const model of models.filter((id) => named.has(id))) {
-        const key = `${model} ${projectId}`;
-        counts.set(key, { model, projectId, workflows: (counts.get(key)?.workflows ?? 0) + 1 });
-      }
-    }
-    return [...counts.values()];
+    return countWorkflowsByModel({ versions, models });
   }
 
   create(input: WorkflowRowDraft): Promise<void> {

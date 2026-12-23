@@ -348,6 +348,38 @@ describe("given online evaluations on 10 March 2027", () => {
     );
   });
 
+  /** @scenario "An evaluation whose model was shut down says so" */
+  it("reads the monitor's own settings when its saved evaluator holds none", () => {
+    state.monitors = [
+      monitor({
+        evaluatorId: "ev_1",
+        evaluator: { type: "evaluator", config: { evaluatorType: "langevals/llm_boolean" } },
+        parameters: { model: "openai/gpt-5" },
+      }),
+    ];
+
+    renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+    expect(screen.getByTestId("monitor-model-notice")).toHaveTextContent("GPT-5 shut down");
+  });
+
+  /** @scenario "An evaluation on a custom model says nothing" */
+  it("still says it when the custom model's own provider is switched off", () => {
+    state.monitors = [monitor(judgedBy("openai/gpt-5.4-nano"))];
+    state.providers = [
+      { provider: "openai", enabled: true, customModels: null },
+      {
+        provider: "openai",
+        enabled: false,
+        customModels: [{ modelId: "gpt-5.4-nano", displayName: "gpt-5.4-nano", mode: "chat" }],
+      },
+    ];
+
+    renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+    expect(screen.getByTestId("monitor-model-notice")).toBeInTheDocument();
+  });
+
   /** @scenario "An evaluation on a custom model says nothing" */
   it("says nothing about a model an admin added as a custom one", () => {
     state.monitors = [monitor(judgedBy("openai/gpt-5.4-nano"))];

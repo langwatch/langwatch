@@ -21,6 +21,7 @@ Feature: The online evaluations list says when a model shuts down
     Given an online evaluation with no saved evaluator, judging with GPT-5
     When the online evaluations are listed
     Then its row says "GPT-5 shut down on 11 December 2026. Pick another model."
+    And one whose saved evaluator holds no settings says so for the model of its own settings
 
   @integration
   Scenario: An evaluation on a custom model says nothing
@@ -28,3 +29,4 @@ Feature: The online evaluations list says when a model shuts down
     And an online evaluation judges with it
     When the online evaluations are listed
     Then its row says nothing about a shutdown
+    But when that custom provider is switched off and OpenAI is on, its row says the day

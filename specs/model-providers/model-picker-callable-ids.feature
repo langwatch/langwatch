@@ -88,6 +88,8 @@ Feature: Model pickers offer only ids a call can name
     And a compact picker, or a prompt that shows GPT-4.1 mini, marks it and says so on hover
     And a model with no shutdown date says nothing
     And a GPT-4.1 mini an admin added as a custom model says nothing
+    But it says the day when that custom provider is switched off and OpenAI is on
+    And it says nothing while the providers are still loading
 
   @integration
   Scenario: A default model that was shut down is marked in the Default models table

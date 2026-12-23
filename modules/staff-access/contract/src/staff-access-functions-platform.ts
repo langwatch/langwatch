@@ -357,10 +357,10 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
           shutdownDate: z.string(),
           isShutDown: z.boolean(),
           evaluators: z.number().int(),
-          /** Online evaluations with settings of their own instead of a saved evaluator. */
-          monitorsWithoutEvaluator: z.number().int(),
+          /** Online evaluations that run on settings of their own, not a saved evaluator's. */
+          monitorsOnOwnSettings: z.number().int(),
           /** Prompts whose latest or a tagged version names the model. */
-          prompts: z.number().int(),
+          llmConfigs: z.number().int(),
           /** Workflows whose latest, current or published version names the model. */
           workflows: z.number().int(),
           defaultConfigs: z.number().int(),

@@ -1,17 +1,21 @@
-import { z } from "zod";
+import { type WorkflowModelCount, workflowModelsOf } from "@langwatch/workflow-contract";
 
-const modelSchema = z.object({ model: z.string() });
-const parameterSchema = z.object({ type: z.literal("llm"), value: modelSchema });
-const nodeSchema = z.object({ data: z.object({ parameters: z.array(z.unknown()) }) });
-const dslSchema = z.object({ nodes: z.array(z.unknown()), default_llm: z.unknown().optional() });
-
-/** The models a stored workflow graph names: every node's `llm` parameters and the old default. */
-export function workflowModelsOf(dsl: unknown): Set<string> {
-  const graph = dslSchema.safeParse(dsl).data;
-  if (!graph) return new Set();
-  const nodeModels = graph.nodes
-    .flatMap((node) => nodeSchema.safeParse(node).data?.data.parameters ?? [])
-    .map((parameter) => parameterSchema.safeParse(parameter).data?.value.model);
-  const defaultModel = modelSchema.safeParse(graph.default_llm).data?.model;
-  return new Set([...nodeModels, defaultModel].filter((model) => model !== undefined));
+/** Workflows that run one of the models, per model and project; one with two versions is one. */
+export function countWorkflowsByModel({
+  versions,
+  models,
+}: {
+  versions: readonly { workflowId: string; projectId: string; dsl: unknown }[];
+  models: readonly string[];
+}): WorkflowModelCount[] {
+  const found = new Map<string, { model: string; projectId: string; ids: Set<string> }>();
+  for (const { workflowId, projectId, dsl } of versions) {
+    const named = workflowModelsOf(dsl);
+    for (const model of models.filter((name) => named.has(name))) {
+      const key = `${model} ${projectId}`;
+      const { ids } = found.get(key) ?? { ids: new Set<string>() };
+      found.set(key, { model, projectId, ids: ids.add(workflowId) });
+    }
+  }
+  return [...found.values()].map(({ ids, ...count }) => ({ ...count, workflows: ids.size }));
 }

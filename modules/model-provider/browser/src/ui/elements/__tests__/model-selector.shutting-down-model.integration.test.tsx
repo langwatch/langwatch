@@ -20,13 +20,16 @@ vi.mock("@langwatch/design-system/tooltip", () => ({
   ),
 }));
 
-const storedProviders: { current: unknown[] } = { current: [] };
+const storedProviders: { current: unknown[] | undefined } = { current: [] };
 
 vi.mock("../../../behavior/model-provider-api.ts", () => ({
   api: {
     modelProvider: {
       listAllForProjectForFrontend: {
-        useQuery: () => ({ data: storedProviders.current, isLoading: false }),
+        useQuery: () => ({
+          data: storedProviders.current,
+          isLoading: storedProviders.current === undefined,
+        }),
       },
     },
   },
@@ -108,5 +111,30 @@ describe("given a model that shuts down in three weeks", () => {
     expect(
       within(listbox).getByText("gpt-4.1-mini").closest("[role='option']"),
     ).not.toHaveTextContent("Shuts down");
+  });
+
+  /** @scenario "A picker says which day a model shuts down" */
+  it("says it when the custom model's provider is switched off and OpenAI serves it", () => {
+    storedProviders.current = [
+      {
+        provider: "openai",
+        enabled: false,
+        customModels: [{ modelId: "gpt-4.1-mini", displayName: "gpt-4.1-mini", mode: "chat" }],
+      },
+      { provider: "openai", enabled: true, customModels: null },
+    ];
+
+    showPicker();
+
+    expect(screen.getByTestId("model-shutdown-sentence")).toHaveTextContent(SENTENCE);
+  });
+
+  /** @scenario "A picker says which day a model shuts down" */
+  it("says nothing until it knows whether the model is a custom one", () => {
+    storedProviders.current = undefined;
+
+    renderWithDesignSystem(<LLMModelDisplay model={MODEL} />);
+
+    expect(screen.queryByTestId("model-shutdown-mark")).not.toBeInTheDocument();
   });
 });

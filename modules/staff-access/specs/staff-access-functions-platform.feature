@@ -146,10 +146,10 @@ Feature: Platform ops functions
 
   @integration
   Scenario: Saved models are counted across every project from what still runs
-    Given evaluators, a prompt with a tagged older version, a workflow and a default model config saved on a model
+    Given evaluators, an evaluator with a labelled older version, a prompt with a tagged older version, workflows in the current and older formats and a default model config saved on a model
     And an archived evaluator, a deleted prompt and an archived workflow on it, and an old untagged prompt version
     When each module counts what is saved on that model
-    Then what still runs is counted per project, and per organization for the default model configs
+    Then what still runs is counted once per project, and per organization for the default model configs
     And the archived, deleted and replaced ones are not
 
   @integration

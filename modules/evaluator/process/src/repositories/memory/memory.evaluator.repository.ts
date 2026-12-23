@@ -111,7 +111,13 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
   }
 
   async countByModel({ models }: { models: readonly string[] }): Promise<EvaluatorModelCount[]> {
-    return countEvaluatorsByModel({ rows: this.#live(), models });
+    const rows = this.#live().flatMap((row) => {
+      const labelled = this.#labels
+        .filter((label) => label.evaluatorId === row.id)
+        .flatMap(({ versionId }) => this.#versions.filter((version) => version.id === versionId));
+      return [row, ...labelled.map(({ type, config }) => ({ ...row, type, config }))];
+    });
+    return countEvaluatorsByModel({ rows, models });
   }
 
   async findCopies(input: { evaluatorId: string }): Promise<EvaluatorCopy[]> {

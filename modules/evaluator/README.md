@@ -11,7 +11,7 @@ Evaluators: their definitions, and executing them as code or native checks with 
 | Classification | core (`modules/catalogue.json`)                                                                                |
 | Subjects       | evaluator                                                                                                      |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser) · [client](client)                    |
-| Api token      | `EvaluatorApi` = `moduleApi<EvaluatorApi>()("evaluator")`, `contract/src/evaluator.api.ts:254` (39 operations) |
+| Api token      | `EvaluatorApi` = `moduleApi<EvaluatorApi>()("evaluator")`, `contract/src/evaluator.api.ts:263` (40 operations) |
 | Other token    | `EvaluatorBrowserApi`, `process/src/transport/evaluator.trpc.ts:33`                                            |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                                     |
 
@@ -19,9 +19,9 @@ Evaluators: their definitions, and executing them as code or native checks with 
 
 | Kind           | Name                                            | Declared at                                                          |
 | -------------- | ----------------------------------------------- | -------------------------------------------------------------------- |
-| Postgres table | `Evaluator`                                     | `process/src/repositories/prisma/prisma.evaluator.repository.ts:195` |
-| Postgres table | `EvaluatorVersion`                              | `process/src/repositories/prisma/prisma.evaluator.repository.ts:195` |
-| Postgres table | `EvaluatorVersionLabel`                         | `process/src/repositories/prisma/prisma.evaluator.repository.ts:195` |
+| Postgres table | `Evaluator`                                     | `process/src/repositories/prisma/prisma.evaluator.repository.ts:207` |
+| Postgres table | `EvaluatorVersion`                              | `process/src/repositories/prisma/prisma.evaluator.repository.ts:207` |
+| Postgres table | `EvaluatorVersionLabel`                         | `process/src/repositories/prisma/prisma.evaluator.repository.ts:207` |
 | Config         | `publicBaseUrl` (BASE_HOST), `isSaas` (IS_SAAS) | `contract/src/evaluator.config.ts:7`                                 |
 
 Anything else evaluator needs belongs to another module and is reached through its `*Api`.

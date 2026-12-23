@@ -203,10 +203,23 @@ describe.skipIf(!databaseUrl)("persisted workflow linkage", () => {
     await commitVersion(archived, [], model);
     await repository().archiveLinked({ projectId, workflowId: archived });
 
+    const older = await createWorkflow([]);
+    const oldest = await commitVersion(older, []);
+    await database().workflowVersion.update({
+      where: { id: oldest.id, projectId },
+      data: {
+        dsl: {
+          spec_version: "1.1",
+          nodes: [{ id: "llm", type: "signature", data: { llm: { model } } }],
+          edges: [],
+        },
+      },
+    });
+
     const rows = WorkflowRowPrismaRepository.create({ database: database() });
 
     await expect(rows.countByModel({ models: [model] })).resolves.toEqual([
-      { model, projectId, workflows: 2 },
+      { model, projectId, workflows: 3 },
     ]);
   });
 });

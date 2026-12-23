@@ -7,6 +7,7 @@ import { skipTenantCheck } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import type { WorkflowModelCount, WorkflowUsageCount } from "@langwatch/workflow-contract";
 
+import { countWorkflowsByModel } from "../../rules/workflow-models.rules.ts";
 import { WorkflowRowRepository, type WorkflowRowDraft } from "../workflow-row.repository.ts";
 
 /** The one table this repository writes, named structurally, and the raw read over versions. */
@@ -24,8 +25,7 @@ export type WorkflowRowDatabase = Pick<PrismaClient, "$queryRaw"> & {
   };
 };
 
-/** The model of every `llm` parameter of every node. */
-const WORKFLOW_MODEL_PATH = '$.nodes[*].data.parameters[*] ? (@.type == "llm").value.model';
+type WorkflowVersionRow = { workflowId: string; projectId: string; dsl: unknown };
 
 export class WorkflowRowPrismaRepository extends WorkflowRowRepository {
   static create(options: { database: WorkflowRowDatabase }): WorkflowRowPrismaRepository {
@@ -40,24 +40,40 @@ export class WorkflowRowPrismaRepository extends WorkflowRowRepository {
     await this.database.workflow.create({ data: input });
   }
 
-  countByModel({ models }: { models: readonly string[] }): Promise<WorkflowModelCount[]> {
-    return this.database.$queryRaw<WorkflowModelCount[]>`
-      SELECT m."model", w."projectId", COUNT(DISTINCT w."id")::int AS "workflows"
+  /** Reads only the parts of a graph that can name a model, so no dataset leaves the database. */
+  async countByModel({ models }: { models: readonly string[] }): Promise<WorkflowModelCount[]> {
+    const versions = await this.database.$queryRaw<WorkflowVersionRow[]>`
+      SELECT w."id" AS "workflowId", w."projectId", graph."dsl"
       FROM "Workflow" w
       JOIN "WorkflowVersion" v
         ON v."id" IN (w."latestVersionId", w."currentVersionId", w."publishedId")
       CROSS JOIN LATERAL (
-        SELECT jsonb_path_query(v."dsl", ${WORKFLOW_MODEL_PATH}::jsonpath) #>> '{}' AS "model"
-        UNION
-        SELECT v."dsl"->'default_llm'->>'model'
-      ) m
-      WHERE w."archivedAt" IS NULL AND m."model" = ANY(${[...models]})
-      GROUP BY 1, 2
+        SELECT jsonb_strip_nulls(jsonb_build_object(
+          'spec_version', v."dsl"->'spec_version',
+          'default_llm', v."dsl"->'default_llm',
+          'nodes', jsonb_agg(jsonb_build_object(
+            'id', node->'id',
+            'type', node->'type',
+            'data', jsonb_build_object(
+              'llm', node->'data'->'llm',
+              'parameters', jsonb_path_query_array(node, '$.data.parameters[*] ? (@.type == "llm")')
+            )
+          ))
+        )) AS "dsl"
+        FROM jsonb_path_query(v."dsl", '$.nodes[*]') node
+      ) graph
+      WHERE w."archivedAt" IS NULL
+        AND jsonb_path_exists(
+          graph."dsl",
+          '$.**.model ? (@ == $models[*])',
+          jsonb_build_object('models', to_jsonb(${[...models]}::text[]))
+        )
       ${skipTenantCheck({
         // Staff count every project's saved use of a model its provider shuts down (ADR-202)
         SKIP_TENANT_CHECK: true,
       })}
     `;
+    return countWorkflowsByModel({ versions, models });
   }
 
   async countUsage({

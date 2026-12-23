@@ -1,4 +1,5 @@
 import { findPreconditionProblems } from "@langwatch/analytics-contract";
+import { resolveEvaluatorEffectiveSettings } from "@langwatch/evaluation-contract";
 import {
   checkEvaluatorLabel,
   evaluatorEngineSchema,
@@ -442,17 +443,30 @@ export const monitorRunnableCheckInputSchema: MonitorRunnableCheckInputSchema =
   monitorRunnableCheckInputSchemaDefinition;
 export type MonitorRunnableCheckInput = z.infer<typeof monitorRunnableCheckInputSchema>;
 
-const monitorSavedModelSchema = z.object({ model: z.string() });
+const settingsRecordSchema = z.record(z.string(), z.unknown());
 
 /** The part of a monitor that says which model it is saved on, stored or as an API answers it. */
 export type MonitorModelSettings = {
-  evaluator?: { config?: unknown } | null | undefined;
+  evaluator?: { type?: string; config?: unknown } | null | undefined;
   parameters?: unknown;
 };
 
-/** The model a monitor is saved on: its saved evaluator's, else its own. Empty when none is. */
-export function savedModelOfMonitor({ evaluator, parameters }: MonitorModelSettings): string {
-  if (!evaluator) return monitorSavedModelSchema.safeParse(parameters).data?.model ?? "";
-  const [model = ""] = evaluatorModelsOf({ type: "evaluator", config: evaluator.config });
-  return model;
+/** The models a monitor calls, and whether they are its own rather than its saved evaluator's. */
+export function monitorModelsOf({ evaluator, parameters }: MonitorModelSettings): {
+  models: string[];
+  isOwn: boolean;
+} {
+  const type = evaluator?.type ?? "evaluator";
+  const { settings, source } = resolveEvaluatorEffectiveSettings({
+    config: settingsRecordSchema.safeParse(evaluator?.config).data,
+    parameters: settingsRecordSchema.safeParse(parameters).data,
+    evaluatorRecordType: type,
+  });
+  const models = evaluatorModelsOf({ type, config: settings });
+  return { models, isOwn: source === "monitor-parameters" };
+}
+
+/** The model a monitor is saved on, read as its run reads it. Empty when it names none. */
+export function savedModelOfMonitor(monitor: MonitorModelSettings): string {
+  return monitorModelsOf(monitor).models[0] ?? "";
 }

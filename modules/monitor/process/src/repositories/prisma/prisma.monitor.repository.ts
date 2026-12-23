@@ -19,6 +19,7 @@ import {
   type MonitorEndRule,
   type MonitorMatchPlan,
   type MonitorModelCount,
+  type MonitorModelSettings,
   type MonitorUsageCount,
   monitorEndRuleSchema,
   monitorEndsOnArrival,
@@ -33,6 +34,7 @@ import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { type Instant, toDate } from "@langwatch/time";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
+import { countMonitorsByOwnModel } from "../../rules/monitor-model-count.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
 import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
 
@@ -142,6 +144,8 @@ function writtenMarks(input: { systemCreated?: false; preconditionsAfterQuery?: 
   };
 }
 
+type MonitorModelRow = MonitorModelSettings & { projectId: string };
+
 /** The monitor delegate, plus the raw read the batch clock makes across projects. */
 export type PrismaMonitorDatabase = Pick<PrismaClient, "monitor" | "$queryRaw">;
 
@@ -188,18 +192,21 @@ export class PrismaMonitorRepository
     return rows.map(mapMonitorWithEvaluator).toSorted(compareMonitorsForList);
   }
 
-  countByOwnModel({ models }: { models: readonly string[] }): Promise<MonitorModelCount[]> {
-    return this.database.$queryRaw<MonitorModelCount[]>`
-      SELECT "parameters"->>'model' AS "model", "projectId", COUNT(*)::int AS "monitors"
-      FROM "Monitor"
-      WHERE "evaluatorId" IS NULL
-        AND "parameters"->>'model' = ANY(${[...models]})
-      GROUP BY 1, 2
+  async countByOwnModel({ models }: { models: readonly string[] }): Promise<MonitorModelCount[]> {
+    const rows = await this.database.$queryRaw<MonitorModelRow[]>`
+      SELECT m."projectId", m."parameters",
+        CASE WHEN e."id" IS NOT NULL
+          THEN jsonb_build_object('type', e."type", 'config', e."config") END AS "evaluator"
+      FROM "Monitor" m
+      LEFT JOIN "Evaluator" e ON e."id" = m."evaluatorId"
+      WHERE ARRAY[m."parameters"->>'model', m."parameters"->>'embeddings_model']
+        && ${[...models]}::text[]
       ${skipTenantCheck({
         // Staff count every project's saved use of a model its provider shuts down (ADR-202)
         SKIP_TENANT_CHECK: true,
       })}
     `;
+    return countMonitorsByOwnModel({ rows, models });
   }
 
   /** Reads raw pages until `limit` schedules are readable: a skipped one never ends paging. */

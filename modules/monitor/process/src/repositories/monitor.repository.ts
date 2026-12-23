@@ -127,6 +127,6 @@ export interface MonitorRepository {
   ): Promise<Monitor>;
   /** The usage report's count; the caller never passes an empty project list. */
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<MonitorUsageCount>;
-  /** Monitors with no saved evaluator, whose own settings name one of the models. */
+  /** Monitors that run one of the models from their own settings, not a saved evaluator's. */
   countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]>;
 }

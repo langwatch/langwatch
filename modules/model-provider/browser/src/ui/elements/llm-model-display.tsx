@@ -128,7 +128,7 @@ export function LLMModelDisplay({
           </Text>
         </HStack>
       )}
-      {!isUnavailable && !isDisabled && !modelOption?.isCustom && (
+      {!isLoading && !isUnavailable && !isDisabled && !modelOption?.isCustom && (
         <ModelShutdownMark model={model} />
       )}
     </HStack>

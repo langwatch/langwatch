@@ -144,7 +144,7 @@ export const isCustomModelOf = ({
 }: {
   modelId: string;
   providers: readonly MaybeStoredModelProvider[];
-}): boolean => allCustomModelIds(mergeProviderRowsByKey(providers), "chat").has(modelId);
+}): boolean => enabledCustomModelIds(mergeProviderRowsByKey(providers), "chat").includes(modelId);
 
 /**
  * Why the project cannot run the chosen model, with the remedy that works: re-adding a provider
@@ -241,22 +241,22 @@ const unionCustomModels = <T extends { modelId: string }>(
 
 /**
  * Adapt the array shape into the legacy `Record<provider, config>` shape
- * `getCustomModels` expects, merging multi-scope rows (enabled if any is,
- * custom model lists union).
+ * `getCustomModels` expects, merging multi-scope rows (custom model lists union).
+ * No call reaches a disabled row, so it adds nothing to a provider another row enables.
  */
 const mergeProviderRowsByKey = (
   rows: readonly MaybeStoredModelProvider[],
 ): Record<string, MaybeStoredModelProvider> => {
   const byKey: Record<string, MaybeStoredModelProvider> = {};
-  for (const row of rows) {
+  for (const row of rows.toSorted((a, b) => Number(b.enabled) - Number(a.enabled))) {
     const existing = byKey[row.provider];
+    if (existing?.enabled && !row.enabled) continue;
     if (!existing) {
       byKey[row.provider] = row;
       continue;
     }
     byKey[row.provider] = {
       ...existing,
-      enabled: existing.enabled || row.enabled,
       customModels: unionCustomModels(existing.customModels, row.customModels),
       customEmbeddingsModels: unionCustomModels(
         existing.customEmbeddingsModels,

@@ -47,7 +47,7 @@ function contractCases(backend: Backend): void {
 
   describe("when staff count the evaluators saved on a model", () => {
     /** @scenario "Saved models are counted across every project from what still runs" */
-    it("counts the active ones per project, and no archived one", async () => {
+    it("counts what still runs per project, a labelled version included, and no archived one", async () => {
       const repository = backend.repository();
       const model = `openai/${randomUUID()}`;
       const onModel = (suffix: string, projectId = backend.projectId()) =>
@@ -61,6 +61,29 @@ function contractCases(backend: Backend): void {
       await onModel("elsewhere", backend.otherProjectId());
       await create({ id: backend.id("no-model") });
       await create({ id: backend.id("old-shape"), config: { model } });
+      await create({ id: backend.id("old-embeddings"), config: { embeddings_model: model } });
+      const moved = await onModel("moved-on");
+      const labelled = await onModel("labelled");
+      const [first] = await repository.findVersions({
+        projectId: backend.projectId(),
+        evaluatorId: labelled.id,
+      });
+      for (const label of ["production", "staging"]) {
+        await repository.assignLabel({
+          projectId: backend.projectId(),
+          evaluatorId: labelled.id,
+          label,
+          versionId: first?.id ?? "",
+          actorId: null,
+        });
+      }
+      for (const { id } of [moved, labelled]) {
+        await repository.update({
+          id,
+          projectId: backend.projectId(),
+          data: { config: { settings: { model: "openai/gpt-6-luna" } } },
+        });
+      }
       const archived = await onModel("archived");
       await repository.archive({ id: archived.id, projectId: backend.projectId() });
 
@@ -69,7 +92,7 @@ function contractCases(backend: Backend): void {
       expect(counts).toHaveLength(2);
       expect(counts).toEqual(
         expect.arrayContaining([
-          { model, projectId: backend.projectId(), evaluators: 2 },
+          { model, projectId: backend.projectId(), evaluators: 4 },
           { model, projectId: backend.otherProjectId(), evaluators: 1 },
         ]),
       );
