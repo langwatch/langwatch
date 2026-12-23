@@ -187,7 +187,7 @@ getTemplate(input: { templateId: string }): Promise<EvaluatorTemplate>;
 Creates any kind of evaluator for the public API; a built-in one runs on the project's resolved default and embeddings models.
 
 ```typescript
-createWithResolvedDefaults(input: { projectId: string; name: string; type?: "evaluator" | "code" | "workflow"; config: EvaluatorConfig; workflowId?: string; id?: string; caller?: EvaluatorCaller; }): Promise<Evaluator>;
+createWithResolvedDefaults(input: { projectId: string; name: string; type?: "evaluator" | "code" | "workflow"; config: EvaluatorConfig; workflowId?: string; id?: string; failOn?: readonly string[]; decisionAsks?: DecisionAsks; caller?: EvaluatorCaller; }): Promise<Evaluator>;
 ```
 
 #### `createWithDefaults`
@@ -330,7 +330,7 @@ moveToEngines(input: EvaluatorEngineMoveInput): Promise<EvaluatorEngineMoveRepor
 
 |             |                                              |
 | ----------- | -------------------------------------------- |
-| Declared at | `src/transport/evaluator.rest.ts:201`        |
+| Declared at | `src/transport/evaluator.rest.ts:209`        |
 | Base URL    | `/api/evaluators`, twin `/api/v1/evaluators` |
 | Addressing  | dated                                        |
 | Credential  | project                                      |
@@ -340,99 +340,88 @@ moveToEngines(input: EvaluatorEngineMoveInput): Promise<EvaluatorEngineMoveRepor
 
 Get all evaluators for a project
 
-Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:205`.
+Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:213`.
 
 Answers at `/api/evaluators`, `/api/v1/evaluators`; also, undocumented, `/api/evaluators/2026-08-07`, `/api/v1/evaluators/2026-08-07`, `/api/evaluators/latest`, `/api/v1/evaluators/latest`.
 
 ```typescript
-// Response: z.array(evaluatorWireSchema) (inline, src/transport/evaluator.rest.ts:207)
+// Response: z.array(evaluatorWireSchema) (inline, src/transport/evaluator.rest.ts:215)
 ```
 
 #### `GET /templates` · `getApiEvaluatorsTemplates`
 
 List evaluator templates
 
-Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:219`.
+Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:227`.
 
 Answers at `/api/evaluators/templates`, `/api/v1/evaluators/templates`; also, undocumented, `/api/evaluators/2026-08-07/templates`, `/api/v1/evaluators/2026-08-07/templates`, `/api/evaluators/latest/templates`, `/api/v1/evaluators/latest/templates`.
 
 ```typescript
-// Response: z.array(evaluatorTemplateSchema) (inline, src/transport/evaluator.rest.ts:221)
+// Response: z.array(evaluatorTemplateSchema) (inline, src/transport/evaluator.rest.ts:229)
 ```
 
 #### `GET /:idOrSlug` · `getApiEvaluatorsByIdOrSlug`
 
 Get a specific evaluator by ID or slug, at the latest version unless `label` or `version` is given. The address also takes a suffix: `toxicity:production`, `toxicity:2` or `toxicity:latest`.
 
-Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:229`.
+Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:237`.
 
 Answers at `/api/evaluators/:idOrSlug`, `/api/v1/evaluators/:idOrSlug`; also, undocumented, `/api/evaluators/2026-08-07/:idOrSlug`, `/api/v1/evaluators/2026-08-07/:idOrSlug`, `/api/evaluators/latest/:idOrSlug`, `/api/v1/evaluators/latest/:idOrSlug`.
 
 ```typescript
-// Params: evaluatorIdOrSlugParamsSchema, ../contract/src/evaluator-rest.schemas.ts:73
+// Params: evaluatorIdOrSlugParamsSchema, ../contract/src/evaluator-rest.schemas.ts:86
 interface Params {
   idOrSlug: string;
 }
-// Query: evaluatorRestGetQuerySchema, ../contract/src/evaluator-rest.schemas.ts:226
+// Query: evaluatorRestGetQuerySchema, ../contract/src/evaluator-rest.schemas.ts:282
 interface Query {
   label?: string;
   version?: number;
 }
-type Response = z.infer<typeof evaluatorWireSchema>; // ../contract/src/evaluator-rest.schemas.ts:58
+type Response = z.infer<typeof evaluatorWireSchema>; // ../contract/src/evaluator-rest.schemas.ts:71
 ```
 
 #### `POST /` · `postApiEvaluators`
 
 Create a new evaluator: a built-in one, a custom code evaluator (`type: "code"`) or one that wraps a workflow (`type: "workflow"`)
 
-Permission `evaluations:create`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:258`.
+Permission `evaluations:create`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:266`.
 
 Answers at `/api/evaluators`, `/api/v1/evaluators`; also, undocumented, `/api/evaluators/2026-08-07`, `/api/v1/evaluators/2026-08-07`, `/api/evaluators/latest`, `/api/v1/evaluators/latest`.
 
 ```typescript
-// Body: createEvaluatorInputSchema, ../contract/src/evaluator-rest.schemas.ts:198
-interface Body {
-  name: string;
-  type?: "evaluator" | "code" | "workflow";
-  config: Record<string, unknown>;
-  workflowId?: string;
-}
-type Response = z.infer<typeof evaluatorWireSchema>; // ../contract/src/evaluator-rest.schemas.ts:58
+type Body = z.infer<typeof createEvaluatorInputSchema>; // ../contract/src/evaluator-rest.schemas.ts:246
+type Response = z.infer<typeof evaluatorWireSchema>; // ../contract/src/evaluator-rest.schemas.ts:71
 ```
 
 #### `PUT /:id` · `putApiEvaluatorsById`
 
 Update an existing evaluator
 
-Permission `evaluations:update`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:283`.
+Permission `evaluations:update`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:291`.
 
 Answers at `/api/evaluators/:id`, `/api/v1/evaluators/:id`; also, undocumented, `/api/evaluators/2026-08-07/:id`, `/api/v1/evaluators/2026-08-07/:id`, `/api/evaluators/latest/:id`, `/api/v1/evaluators/latest/:id`.
 
 ```typescript
-// Params: evaluatorIdParamsSchema, ../contract/src/evaluator-rest.schemas.ts:64
+// Params: evaluatorIdParamsSchema, ../contract/src/evaluator-rest.schemas.ts:77
 interface Params {
   id: string;
 }
-// Body: updateEvaluatorInputSchema, ../contract/src/evaluator-rest.schemas.ts:213
-interface Body {
-  name?: string;
-  config?: Record<string, unknown>;
-  commitMessage?: string;
-}
-type Response = z.infer<typeof evaluatorWireSchema>; // ../contract/src/evaluator-rest.schemas.ts:58
+type Body = z.infer<typeof updateEvaluatorInputSchema>; // ../contract/src/evaluator-rest.schemas.ts:269
+type Response = z.infer<typeof evaluatorWireSchema>; // ../contract/src/evaluator-rest.schemas.ts:71
 ```
 
 #### `DELETE /:id` · `deleteApiEvaluatorsById`
 
 Archive (soft-delete) an evaluator
 
-Permission `evaluations:delete`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:309`.
+Permission `evaluations:delete`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:317`.
 
 Answers at `/api/evaluators/:id`, `/api/v1/evaluators/:id`; also, undocumented, `/api/evaluators/2026-08-07/:id`, `/api/v1/evaluators/2026-08-07/:id`, `/api/evaluators/latest/:id`, `/api/v1/evaluators/latest/:id`.
 
 ```typescript
-type Params = z.infer<typeof evaluatorIdParamsSchema>; // ../contract/src/evaluator-rest.schemas.ts:64
-// Response: archivedEvaluatorResponseSchema, ../contract/src/evaluator-rest.schemas.ts:80
+type Params = z.infer<typeof evaluatorIdParamsSchema>; // ../contract/src/evaluator-rest.schemas.ts:77
+// Response: archivedEvaluatorResponseSchema, ../contract/src/evaluator-rest.schemas.ts:93
 interface Response {
   success: boolean;
 }
@@ -442,37 +431,37 @@ interface Response {
 
 List an evaluator's versions, newest first, with the labels on each
 
-Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:334`.
+Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:342`.
 
 Answers at `/api/evaluators/:evaluatorId/versions`, `/api/v1/evaluators/:evaluatorId/versions`; also, undocumented, `/api/evaluators/2026-08-07/:evaluatorId/versions`, `/api/v1/evaluators/2026-08-07/:evaluatorId/versions`, `/api/evaluators/latest/:evaluatorId/versions`, `/api/v1/evaluators/latest/:evaluatorId/versions`.
 
 ```typescript
-// Params: evaluatorVersionsRestParamsSchema, ../contract/src/evaluator-rest.schemas.ts:235
+// Params: evaluatorVersionsRestParamsSchema, ../contract/src/evaluator-rest.schemas.ts:291
 interface Params {
   evaluatorId: string;
 }
-type Response = z.infer<typeof evaluatorVersionListResponseSchema>; // ../contract/src/evaluator-rest.schemas.ts:265
+type Response = z.infer<typeof evaluatorVersionListResponseSchema>; // ../contract/src/evaluator-rest.schemas.ts:321
 ```
 
 #### `PUT /:evaluatorId/labels/:label` · `putApiEvaluatorsLabel`
 
 Point a deploy label, such as production, at one of the evaluator's versions
 
-Permission `evaluators:deploy`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:354`.
+Permission `evaluators:deploy`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:362`.
 
 Answers at `/api/evaluators/:evaluatorId/labels/:label`, `/api/v1/evaluators/:evaluatorId/labels/:label`; also, undocumented, `/api/evaluators/2026-08-07/:evaluatorId/labels/:label`, `/api/v1/evaluators/2026-08-07/:evaluatorId/labels/:label`, `/api/evaluators/latest/:evaluatorId/labels/:label`, `/api/v1/evaluators/latest/:evaluatorId/labels/:label`.
 
 ```typescript
-// Params: evaluatorLabelRestParamsSchema, ../contract/src/evaluator-rest.schemas.ts:245
+// Params: evaluatorLabelRestParamsSchema, ../contract/src/evaluator-rest.schemas.ts:301
 interface Params {
   evaluatorId: string;
   label: string;
 }
-// Body: evaluatorLabelRestBodySchema, ../contract/src/evaluator-rest.schemas.ts:254
+// Body: evaluatorLabelRestBodySchema, ../contract/src/evaluator-rest.schemas.ts:310
 interface Body {
   version: number;
 }
-// Response: evaluatorLabelResponseSchema, ../contract/src/evaluator-rest.schemas.ts:276
+// Response: evaluatorLabelResponseSchema, ../contract/src/evaluator-rest.schemas.ts:332
 interface Response {
   label: string;
   version: number;
@@ -484,13 +473,13 @@ interface Response {
 
 Remove a deploy label from an evaluator
 
-Permission `evaluators:deploy`. Declared at `src/transport/evaluator.rest.ts:378`.
+Permission `evaluators:deploy`. Declared at `src/transport/evaluator.rest.ts:386`.
 
 Answers at `/api/evaluators/:evaluatorId/labels/:label`, `/api/v1/evaluators/:evaluatorId/labels/:label`; also, undocumented, `/api/evaluators/2026-08-07/:evaluatorId/labels/:label`, `/api/v1/evaluators/2026-08-07/:evaluatorId/labels/:label`, `/api/evaluators/latest/:evaluatorId/labels/:label`, `/api/v1/evaluators/latest/:evaluatorId/labels/:label`.
 
 ```typescript
-type Params = z.infer<typeof evaluatorLabelRestParamsSchema>; // ../contract/src/evaluator-rest.schemas.ts:245
-// Response: evaluatorLabelRemovedSchema, ../contract/src/evaluator-rest.schemas.ts:286
+type Params = z.infer<typeof evaluatorLabelRestParamsSchema>; // ../contract/src/evaluator-rest.schemas.ts:301
+// Response: evaluatorLabelRemovedSchema, ../contract/src/evaluator-rest.schemas.ts:342
 interface Response {
   label: string;
   removed: true;

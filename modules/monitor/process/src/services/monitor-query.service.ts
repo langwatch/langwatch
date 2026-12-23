@@ -42,6 +42,7 @@ import { clearsMovedQuery, isMovedPlan } from "../rules/monitor-move.rules.ts";
 import {
   batchStatementIssues,
   conversationStatementIssues,
+  emptyPlanFor,
   endConditionIssues,
   endConditionStatement,
   MONITOR_QUERY_FIELDS,
@@ -489,15 +490,4 @@ function unavailable(field: MonitorQueryIssue["field"]): MonitorQueryIssue {
     code: "query_fields_unavailable",
     message: "Online evaluation queries are not available on this project yet.",
   };
-}
-
-/** The plan of a draft with no statement to describe: nothing to match on. */
-function emptyPlanFor(state: MonitorQueryState): MonitorMatchPlan {
-  return deriveMonitorMatchPlan({
-    level: state.level,
-    conditions: [],
-    selections: [],
-    endRule: state.endRule,
-    endConditions: [],
-  });
 }
