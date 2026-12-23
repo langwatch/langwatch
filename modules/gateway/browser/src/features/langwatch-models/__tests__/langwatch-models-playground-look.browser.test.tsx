@@ -199,7 +199,7 @@ describe("given the Models Playground in a real browser", () => {
   /** @scenario "No credits bought yet offers Add credits" */
   it("says credits are required, never used up, when none were ever bought", async () => {
     setup.purchases = [];
-    setup.balanceUsd = 0.5;
+    setup.balanceUsd = 0;
     setup.run = refuse("pii_credits_required", 402);
     open();
     await typeText(SENT);
@@ -215,7 +215,7 @@ describe("given the Models Playground in a real browser", () => {
 
   /** @scenario "Credits used up offers Add credits" */
   it("says the credits are used up when they were bought and ran out", async () => {
-    setup.balanceUsd = 0.5;
+    setup.balanceUsd = 0;
     setup.run = refuse("pii_credits_required", 402);
     open();
     await typeText(SENT);

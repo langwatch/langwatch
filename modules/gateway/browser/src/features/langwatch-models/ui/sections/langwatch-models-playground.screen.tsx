@@ -104,9 +104,13 @@ function PlaygroundRunner({ projectId, mayRun }: { projectId: string; mayRun: bo
     criteria: "",
   });
   const run = usePlaygroundRun();
-  const purchases = usePlaygroundBalance().query.data?.purchases;
+  const summary = usePlaygroundBalance().query.data;
 
-  const outcome = outcomeOf({ run, everBought: purchases ? purchases.length > 0 : void 0 });
+  const outcome = outcomeOf({
+    run,
+    everBought: summary ? summary.purchases.length > 0 : void 0,
+    balanceUsd: summary?.balanceUsd,
+  });
   const onModelChange = (modelId: string) => {
     if (run.isRunning) return;
     const model = models.find((candidate) => candidate.id === modelId) ?? first;
@@ -150,9 +154,11 @@ function PlaygroundRunner({ projectId, mayRun }: { projectId: string; mayRun: bo
 function outcomeOf({
   run,
   everBought,
+  balanceUsd,
 }: {
   run: ReturnType<typeof usePlaygroundRun>;
   everBought: boolean | undefined;
+  balanceUsd: number | undefined;
 }): PlaygroundOutcome {
   if (run.isRunning) return { state: "running" };
   if (run.error) {
@@ -161,7 +167,7 @@ function outcomeOf({
     const costUsd = handled?.meta.costUsd;
     return {
       state: "refused",
-      refusal: playgroundRefusalOf({ code: handled?.code, everBought }),
+      refusal: playgroundRefusalOf({ code: handled?.code, everBought, balanceUsd }),
       copy: {
         title: copy.title,
         description: copy.description,

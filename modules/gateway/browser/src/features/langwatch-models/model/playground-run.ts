@@ -88,13 +88,19 @@ const PII_CREDITS_COPY = {
     "PII runs are paid from prepaid credits, and there are none left to pay for this one. Add credits to run it.",
 } as const;
 
+/** Credits just bought reach a run within a minute: the payer read is cached for 60 s. */
+const CREDITS_ON_THEIR_WAY = "Your credits have not reached this run yet. Try again in a minute.";
+
 export function playgroundRefusalOf({
   code,
   everBought,
+  balanceUsd,
 }: {
   code: string | undefined;
   /** Whether the organisation ever bought credits; undefined when the reader cannot see. */
   everBought?: boolean;
+  /** The balance the page reads; above zero means the refusal came from a stale payer read. */
+  balanceUsd?: number;
 }): PlaygroundRefusal {
   if (code === "credits_required") {
     return {
@@ -104,6 +110,9 @@ export function playgroundRefusalOf({
   }
   if (code === "credits_exhausted") return { kind: "add_credits", message: USED_UP };
   if (code === "pii_credits_required") {
+    if (balanceUsd !== undefined && balanceUsd > 0) {
+      return { kind: "add_credits", message: CREDITS_ON_THEIR_WAY };
+    }
     if (everBought === undefined) return { kind: "add_credits", message: PII_CREDITS_COPY.unknown };
     return { kind: "add_credits", message: PII_CREDITS_COPY[everBought ? "bought" : "never"] };
   }

@@ -175,3 +175,16 @@ describe("given a PII run nobody pays for", () => {
     expect(refusal).toContain("none left to pay for this one");
   });
 });
+
+describe("given a PII run refused while the balance reads above zero", () => {
+  /** @scenario "Credits used up offers Add credits" */
+  it("never says used up or none left beside a positive balance", () => {
+    const refusal = JSON.stringify(
+      playgroundRefusalOf({ code: "pii_credits_required", everBought: true, balanceUsd: 25 }),
+    );
+
+    expect(refusal).not.toContain("used up");
+    expect(refusal).not.toContain("none left");
+    expect(refusal).toContain("Try again in a minute");
+  });
+});
