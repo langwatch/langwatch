@@ -1507,8 +1507,20 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       managedKeys: {
         ensureForProjectInternal: (input) => virtualKeys.ensureLangwatchModelsKeyInternal(input),
       },
-      projects: setup.dependencies.projects,
+      projects: {
+        findSpendAttribution: async ({ projectId }) => {
+          const project = await setup.dependencies.projects.findWithTeam(projectId);
+          return project
+            ? { organizationId: project.team.organizationId, teamId: project.team.id }
+            : undefined;
+        },
+      },
       featureFlags: setup.dependencies.featureFlags,
+      budgets: controlPlane.budgetDecisions,
+      modelsOrgLimit: {
+        requestsPerMinute: setup.config?.modelsOrgRpm ?? 0,
+        counter: repositories.modelsOrgLimit,
+      },
       isSaas: setup.config?.isSaas ?? false,
     });
 

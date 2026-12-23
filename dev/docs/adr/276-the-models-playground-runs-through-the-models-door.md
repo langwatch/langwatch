@@ -22,6 +22,7 @@
 5. **Refusals keep the door's code.** A refusal is thrown as `LangwatchModelsRunRefusedError` carrying the door's code and status (`credits_required`, `credits_exhausted`, `pii_credits_required`, `pii_price_not_accepted`, `payload_too_large`, `rate_limited`, `hosted_service_unavailable`, `model_call_incomplete`). The page answers the three credit codes with Add credits (Plan & billing, `credits-client.ts:27-34`).
 6. **Cloud only.** Self-hosted shows the quickstart line as Usage does (`langwatch-models-usage.screen.tsx:37-58`); the route refuses `models_playground_not_enabled` off Cloud.
 7. **The balance is billing's.** The page reads `credits.summary` only with `release_model_credits` on and `organization:view` (`data-privacy-host-mount.tsx:146-160`) and refetches it after a run.
+8. **A run answers to the API's budgets and request limit (#11016).** The door has neither check: an API call meets both in the gateway first (`services/aigateway/app/hosted_services.go:49-60`), and a run never passes the gateway. So before the door the service counts the run against the organisation's LangWatch models limit (`LW_GATEWAY_MODELS_ORG_RPM`, default 600, 0 off; a 60 s window per organisation in Redis, shared by the app replicas) and asks the gateway's own `checkBudget` at a projected cost of 0. A spent blocking organisation, team or project budget refuses `budget_exceeded` (402) with the gateway's meta (`budget_id`, `budget_scope`, `budget_window`), so the page names it from the presentation registry; over the limit refuses `rate_limited` (429). The scope filter is `findKeylessBudgetBlocks` in the gateway contract, the rule Instant Evals already used (ADR-193): a per-end-user, person or key budget has nothing to charge here, as the gateway's precheck skips a per-end-user budget with no end user. A check that cannot run does not refuse, as the gateway's precheck (`refuseOverBudget`). Trade-off: the app's window and the gateway's per-replica bucket count separately, so an organisation can send up to the limit through each; both stay a safety limit, not a quota. Rejected: routing runs through the gateway's public door (needs the managed key's secret, which is never stored in the clear); a second budget rule in the service.
 
 ## Constants
 
@@ -58,7 +59,7 @@ limit, and the route's input schema refuses the same limits when the page is byp
 | ----------------------------------- | --------------------------------------------------------------------------------------- |
 | The door stays the only charge path | a run could be charged outside the credits rules                                        |
 | `lwm_<projectId>` stays budget-free | a key budget would cap Playground runs silently                                         |
-| Members press Run at human speed    | no per-member rate limit: a script on the route spends credits as fast as the API would |
+| Members press Run at human speed    | no per-member rate limit: a script on the route spends credits as fast as the API would, up to the organisation's request limit (decision 8) |
 
 ## Gates
 
@@ -77,7 +78,7 @@ limit, and the route's input schema refuses the same limits when the page is byp
 ## Consequences
 
 - Positive: one charge path; Playground runs show in Usage under the project, like API key calls, once #10925 lands (Models Usage does not count credit-paid calls before it).
-- Negative: no rate limit beyond the payer's own; the 60 s paying cache admits runs for a minute after the balance reaches zero (ADR-252 decision 7, LangWatch absorbs it).
+- Negative: no rate limit beyond the payer's own and the organisation's LangWatch models limit (decision 8); the 60 s paying cache admits runs for a minute after the balance reaches zero (ADR-252 decision 7, LangWatch absorbs it).
 - Neutral: Add credits returns to Plan & billing, not the Playground; a `models` return value is a billing contract change.
 
 ## Open questions
@@ -91,3 +92,4 @@ limit, and the route's input schema refuses the same limits when the page is byp
 - v2, 2026-12-22: renumbered from 272 (another ADR took it). Review of #10929: The gate "nothing runs at zero" becomes the payer rule (a run needs an eligible payer; the 60 s paying cache still admits a run just after zero). PII runs pass `paidOnly` through to data-privacy, the run route `.spends()`, and a run's text is redacted from the audit trail.
 - v3, 2026-12-23: renumbered to 275 (273 and 274 went to other ADRs). Review of #10929: the input limits are named with their reason above, shown with a counter and never cut silently.
 - v4, 2026-12-23: renumbered to 276 (275 went to #10935).
+- v5, 2026-12-23: decision 8 (#11016). The managed key has no budget of its own, but the project, team and organisation budgets and the LangWatch models request limit bind a run as they bind an API call; found by the post-deploy check of #10929.

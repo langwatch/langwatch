@@ -6,13 +6,19 @@
 import { MODEL_CREDITS_FLAG } from "@langwatch/enterprise-billing-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
+  type GatewayBudgetCheckInput,
+  type GatewayBudgetCheckResult,
+  findKeylessBudgetBlocks,
+  type GatewayBlockedBudget,
   LangwatchModelsPlaygroundNotEnabledError,
   LangwatchModelsRunRefusedError,
   type PlaygroundRunInput,
   type PlaygroundRunResult,
 } from "@langwatch/gateway-contract";
-import { type ProjectApi, ProjectNotFoundError } from "@langwatch/project-contract";
+import { createLogger, type Logger } from "@langwatch/observability";
+import { ProjectNotFoundError } from "@langwatch/project-contract";
 
+import type { GatewayModelsOrgLimitRepository } from "../repositories/gateway-models-org-limit.repository.ts";
 import { langwatchModelsKeyIdFor } from "../rules/gateway-config-wire.rules.ts";
 import {
   playgroundAnswerOf,
@@ -29,8 +35,23 @@ const PAID_ONLY_REFUSAL_CODE = "models_playground_not_enabled";
 type LangwatchModelsPlaygroundCollaborators = Readonly<{
   door: Pick<LangwatchModelsDoorService, "answer">;
   managedKeys: LangwatchModelsManagedKeys;
-  projects: Pick<ProjectApi, "findOrganizationId">;
+  /** The organisation and team the project's spend is debited against, or undefined. */
+  projects: Readonly<{
+    findSpendAttribution(input: {
+      projectId: string;
+    }): Promise<{ organizationId: string; teamId: string } | undefined>;
+  }>;
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
+  /** The gateway's own budget check, the one an API call is refused by (ADR-276 decision 8). */
+  budgets: Readonly<{
+    checkBudget(input: GatewayBudgetCheckInput): Promise<GatewayBudgetCheckResult>;
+  }>;
+  /** The organisation's LangWatch models request limit per minute; 0 turns it off. */
+  modelsOrgLimit: Readonly<{
+    requestsPerMinute: number;
+    counter: Pick<GatewayModelsOrgLimitRepository, "count">;
+  }>;
+  logger?: Logger;
   /** The Playground runs on LangWatch cloud only (ADR-276 decision 6). */
   isSaas: boolean;
   /** A monotonic clock in milliseconds, for the run's latency. */
@@ -45,17 +66,20 @@ export class LangwatchModelsPlaygroundService {
   }
 
   readonly #now: () => number;
+  readonly #logger: Logger;
 
   private constructor(private readonly collaborators: LangwatchModelsPlaygroundCollaborators) {
     this.#now = collaborators.now ?? (() => performance.now());
+    this.#logger = collaborators.logger ?? createLogger("langwatch:gateway:models-playground");
   }
 
-  /** Refused off Cloud or with a flag off; otherwise the door's answer or its refusal. */
+  /** Refused off Cloud, with a flag off, over the limit or a budget; else the door's answer. */
   async run(input: PlaygroundRunInput): Promise<PlaygroundRunResult> {
     const { door, managedKeys, projects, isSaas } = this.collaborators;
     if (!isSaas) throw new LangwatchModelsPlaygroundNotEnabledError();
-    const organizationId = await projects.findOrganizationId(input.projectId);
-    if (!organizationId) throw new ProjectNotFoundError();
+    const attribution = await projects.findSpendAttribution({ projectId: input.projectId });
+    if (!attribution) throw new ProjectNotFoundError();
+    const { organizationId, teamId } = attribution;
     if (!(await this.isReleased({ organizationId }))) {
       throw new LangwatchModelsPlaygroundNotEnabledError();
     }
@@ -64,6 +88,8 @@ export class LangwatchModelsPlaygroundService {
       organizationId,
       projectId: input.projectId,
     });
+    await this.refuseOverModelsOrgLimit({ organizationId });
+    await this.refuseOverBudget({ organizationId, teamId, projectId: input.projectId, key });
     const call = playgroundDoorCallOf(input);
     const raw = JSON.stringify({
       virtual_key_id: key.id,
@@ -90,6 +116,52 @@ export class LangwatchModelsPlaygroundService {
     throw unreadableAnswer({ costUsd: read.costUsd });
   }
 
+  /** As the gateway orders them: the request limit before the budgets (hosted_services.go). */
+  private async refuseOverModelsOrgLimit({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<void> {
+    const { requestsPerMinute, counter } = this.collaborators.modelsOrgLimit;
+    if (requestsPerMinute <= 0) return;
+    const decision = await counter.count({
+      organizationId,
+      requests: requestsPerMinute,
+      seconds: 60,
+    });
+    if (!decision.allowed) throw modelsOrgLimitRefusalOf({ requestsPerMinute });
+  }
+
+  /** A check that cannot run does not refuse, as the gateway's precheck; the ledger meters. */
+  private async refuseOverBudget({
+    organizationId,
+    teamId,
+    projectId,
+    key,
+  }: {
+    organizationId: string;
+    teamId: string;
+    projectId: string;
+    key: { id: string };
+  }): Promise<void> {
+    const checked = await this.collaborators.budgets
+      .checkBudget({
+        organizationId,
+        teamId,
+        projectId,
+        virtualKeyId: key.id,
+        principalUserId: null,
+        providerKey: null,
+        projectedCostUsd: 0,
+      })
+      .catch((error: unknown) => {
+        this.#logger.warn({ error, organizationId, projectId }, "playground budget check failed");
+        return undefined;
+      });
+    const [blocked] = checked ? findKeylessBudgetBlocks(checked) : [];
+    if (blocked) throw budgetRefusalOf(blocked);
+  }
+
   /** Both release flags: the models API, and credits so a run is never free (ADR-276 d3). */
   private async isReleased({ organizationId }: { organizationId: string }): Promise<boolean> {
     const target = { kind: "organization" as const, organizationId };
@@ -112,5 +184,32 @@ function unreadableAnswer({
     status: 422,
     message: "LangWatch models could not finish this run; its cost shows what it was charged",
     ...(costUsd === undefined ? {} : { meta: { costUsd } }),
+  });
+}
+
+/** The gateway's 402 for a spent blocking budget, in its words and meta (pipeline/budget.go). */
+function budgetRefusalOf(blocked: GatewayBlockedBudget): LangwatchModelsRunRefusedError {
+  return new LangwatchModelsRunRefusedError({
+    code: "budget_exceeded",
+    status: 402,
+    message: `The ${blocked.scope} spending limit (per ${blocked.window}) for this request has been reached. Contact your LangWatch admin to raise it. Nothing was charged`,
+    meta: {
+      budget_id: blocked.budgetId,
+      budget_scope: blocked.scope,
+      budget_window: blocked.window,
+    },
+  });
+}
+
+/** The gateway's 429 once an organisation is over its LangWatch models limit. */
+function modelsOrgLimitRefusalOf({
+  requestsPerMinute,
+}: {
+  requestsPerMinute: number;
+}): LangwatchModelsRunRefusedError {
+  return new LangwatchModelsRunRefusedError({
+    code: "rate_limited",
+    status: 429,
+    message: `Your organization is over its LangWatch models limit of ${requestsPerMinute} requests per minute; retry after a short wait. Nothing was charged`,
   });
 }

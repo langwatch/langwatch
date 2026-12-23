@@ -2158,5 +2158,6 @@ Run by the tasks process, before serve.
 | config | `allowedProxyHosts`           | `ALLOWED_PROXY_HOSTS`                   | `../contract/src/gateway.config.ts:50` |
 | config | `configSealingPublicKey`      | `LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY`  | `../contract/src/gateway.config.ts:52` |
 | config | `internalStrict`              | `LW_GATEWAY_INTERNAL_STRICT`            | `../contract/src/gateway.config.ts:54` |
+| config | `modelsOrgRpm`                | `LW_GATEWAY_MODELS_ORG_RPM`             | `../contract/src/gateway.config.ts:56` |
 
 <!-- readme:generated:end -->
