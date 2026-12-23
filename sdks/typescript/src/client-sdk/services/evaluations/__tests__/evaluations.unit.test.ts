@@ -266,6 +266,48 @@ describe("EvaluationsFacade", () => {
       });
     });
 
+    /** @scenario "A PII guardrail whose request fails is not recorded as passed by the TypeScript SDK" */
+    it("throws and records passed=false when the API answers a PII guardrail with a server error", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        text: () => Promise.resolve("Internal server error"),
+      });
+
+      await expect(
+        facade.evaluate("presidio/pii_detection", {
+          data: { input: "test" },
+          asGuardrail: true,
+        }),
+      ).rejects.toBeInstanceOf(EvaluationsApiError);
+
+      expect(setOutput).toHaveBeenCalledExactlyOnceWith({
+        type: "guardrail_result",
+        value: expect.objectContaining({ status: "error", passed: false }),
+      });
+    });
+
+    /** @scenario "Another guardrail whose request fails is still recorded as passed by the TypeScript SDK" */
+    it("throws and records passed=true when the API answers another guardrail with a server error", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        text: () => Promise.resolve("Internal server error"),
+      });
+
+      await expect(
+        facade.evaluate("test-guardrail", {
+          data: { input: "test" },
+          asGuardrail: true,
+        }),
+      ).rejects.toBeInstanceOf(EvaluationsApiError);
+
+      expect(setOutput).toHaveBeenCalledExactlyOnceWith({
+        type: "guardrail_result",
+        value: expect.objectContaining({ status: "error", passed: true }),
+      });
+    });
+
     it("uses slug as default span name when name not provided", async () => {
       const mockResponse: EvaluateResponse = {
         status: "processed",
