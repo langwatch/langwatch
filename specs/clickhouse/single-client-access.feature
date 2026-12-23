@@ -190,6 +190,16 @@ Feature: One ClickHouse client, reached one way, bounded where it can be seen
       Then the budget it divides is the whole cluster's capacity, not one node's
       And a fleet of the same size is allowed a proportionally larger bound
 
+    @integration
+    Scenario: The Helm chart sizes the bound from the bundled ClickHouse's own limit
+      Given a Helm install whose ClickHouse the chart runs, with no concurrent-query limit set
+      When the chart tells the app and the workers the cluster's concurrent-query budget
+      Then the budget is the limit the ClickHouse image derives from its CPU, 25 queries a core and at most 200
+      And a limit the operator sets for that ClickHouse is the budget instead
+      # Telling the clients 300 against a server that admits 50 sized every pool for six
+      # times the capacity: a burst of traces turned into thousands of "Too many
+      # simultaneous queries" refusals and retries.
+
     @unit
     Scenario: A single-node cluster is sized exactly as before
       Given a deployment that does not say how many nodes its cluster has

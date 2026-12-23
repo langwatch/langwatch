@@ -19,6 +19,7 @@ import {
   LuTrash,
 } from "react-icons/lu";
 
+import { autoPausedWordsOf } from "../../model/auto-paused-words.ts";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { PerformancePreview } from "../elements/online-evaluation-performance-preview.tsx";
 
@@ -67,10 +68,11 @@ function MonitorStatus({ row }: { row: OnlineEvaluationRow }) {
     );
   }
   if (row.autoPausedReason) {
+    const { badge } = autoPausedWordsOf(row.autoPausedReason);
     return (
-      <Tooltip content={`Paused automatically: ${row.autoPausedReason}`} showArrow>
+      <Tooltip content={`${badge}: ${row.autoPausedReason}`} showArrow>
         <Badge colorPalette="orange" variant="subtle" data-testid="monitor-auto-paused">
-          Paused automatically
+          {badge}
         </Badge>
       </Tooltip>
     );

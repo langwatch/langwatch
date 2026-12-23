@@ -57,9 +57,13 @@ type OutcomeLogger = Pick<Logger, "info" | "warn" | "error">;
 /** The next attempt of an evaluation whose evaluator service was not up. */
 type PlannedRetry = { attempt: number; delayMs: number; nextAttemptAt: number };
 
-/** An evaluator service or a judge provider that is not up: a retryable evaluator error. */
-function isEvaluatorUnavailable(error: HandledError): boolean {
-  return error.code === "evaluator_execution_error" && error.retryable;
+/**
+ * A refusal that a later attempt clears: an evaluator service or judge provider that is not up,
+ * or a run key whose grants the authz projection has not landed yet.
+ */
+function isRetriedLater(error: HandledError): boolean {
+  if (!error.retryable) return false;
+  return error.code === "evaluator_execution_error" || error.code === "authz_grant_not_confirmed";
 }
 
 function isCustomerFixable(error: unknown): error is HandledError {
@@ -379,7 +383,7 @@ export class EvaluationExecutionOutcomeService {
   }): Promise<EvaluationProcessingEvent[]> {
     const failure = evaluationFailureLogOf({ data, error, engine });
     if (HandledError.isHandled(error) && error.retryable) {
-      if (!isEvaluatorUnavailable(error)) throw error;
+      if (!isRetriedLater(error)) throw error;
       const retry = this.planRetry({ data, error });
       if (retry) return this.retryLater({ data, error, retry, failure });
     }

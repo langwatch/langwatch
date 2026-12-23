@@ -732,6 +732,7 @@ export class EvaluationModule implements EvaluationApiContract {
           monitors: dependencies.monitors,
           analytics: dependencies.analytics,
           runner,
+          execution,
           costs,
           traces: dependencies.traces,
         }),

@@ -35,6 +35,13 @@ Feature: A topic clustering online evaluation writes each item's topic as its re
     Then its result is processed with the label "Other"
 
   @unit
+  Scenario: A conversation is grouped by what was said in it
+    Given an evaluation whose text is the whole conversation
+    When the window's items are grouped
+    Then each text starts with the first message
+    And its heading, dates, costs, system prompt and turn headings are left out
+
+  @unit
   Scenario: An item with no text is skipped
     Given an item whose variables hold no text
     When the item is run

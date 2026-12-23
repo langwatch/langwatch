@@ -5,7 +5,11 @@
  */
 import type { LangWatchQLStatementDescription } from "@langwatch/analytics-contract";
 import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
-import { MONITOR_MOVED_QUERY } from "@langwatch/monitor-contract";
+import {
+  MONITOR_MOVED_CONVERSATION_QUERY,
+  MONITOR_MOVED_QUERY,
+  QUERY_ONLY_PRECONDITION,
+} from "@langwatch/monitor-contract";
 import { describe, expect, it } from "vitest";
 
 import { endConditionIssues, waitsForEditor } from "../monitor-query.rules.ts";
@@ -78,7 +82,7 @@ describe("waitsForEditor", () => {
   });
 
   /** @scenario "A moved query runs as its preconditions while the editor flag is off" */
-  it("never marks the upgrade's every-trace query, but marks one the editor saved with a cap", () => {
+  it("never marks a query the upgrade moved, but marks one the editor saved", () => {
     const moved: Parameters<typeof waitsForEditor>[0] = {
       ...plain,
       query: MONITOR_MOVED_QUERY,
@@ -87,6 +91,24 @@ describe("waitsForEditor", () => {
     };
 
     expect(waitsForEditor(moved)).toBe(false);
+    expect(
+      waitsForEditor({
+        ...moved,
+        preconditions: [{ field: "input", rule: "contains", value: "refund" }],
+      }),
+    ).toBe(false);
+    expect(
+      waitsForEditor({
+        ...moved,
+        level: "thread",
+        query: MONITOR_MOVED_CONVERSATION_QUERY,
+        threadIdleTimeout: 1_800,
+        endRule: { onEndedAttribute: false, alsoEndsWhen: null, quietMinutes: 30 },
+      }),
+    ).toBe(false);
+    expect(
+      waitsForEditor({ ...moved, query: "FROM traces", preconditions: [QUERY_ONLY_PRECONDITION] }),
+    ).toBe(true);
     expect(waitsForEditor({ ...moved, dailyCapUsd: 5 })).toBe(true);
     expect(
       waitsForEditor({ ...moved, query: "SELECT TraceId FROM traces WHERE TotalCost > 1" }),

@@ -27,7 +27,11 @@ import {
   DETERMINISTIC_SKIP,
   runsQueryEngine,
 } from "../../../rules/evaluation-deterministic.rules.ts";
-import { MICROBATCH_SKIP, runsOnMicrobatch } from "../../../rules/evaluation-microbatch.rules.ts";
+import {
+  MICROBATCH_SKIP,
+  preconditionsReadContent,
+  runsOnMicrobatch,
+} from "../../../rules/evaluation-microbatch.rules.ts";
 import {
   arrivingTracePlan,
   QUERY_MATCH_SKIP,
@@ -159,8 +163,8 @@ export class EvaluationQueryMatchService {
 
   /**
    * A conversation-level monitor with a query: its quiet end and its arrivals queue for the
-   * micro-batch, which checks the end and the query. Without the flag it judges nothing: its
-   * preconditions are not its query. ADR-260.
+   * micro-batch, which checks the end and the query. Without the flag only a query the upgrade
+   * moved runs, on the thread path; any other judges nothing. ADR-260.
    */
   private async decideConversation({
     data,
@@ -171,13 +175,11 @@ export class EvaluationQueryMatchService {
     monitor: MonitorWithEvaluator;
     flag: MicrobatchFlagRead;
   }): Promise<EvaluationQueryMatch> {
-    const editorOn = this.deps.microbatch
-      ? await flag.isOn()
-      : await this.editorFlag.isOn(data.tenantId);
+    const editorOn = await this.conversationEditorOn({ data, flag });
     if (data.conversation && !editorOn) {
       return { kind: "unmatched", reason: CONVERSATION_SKIP.arrivalWithoutEditor };
     }
-    if (!editorOn) return { kind: "unmatched", reason: QUERY_MATCH_SKIP.editorOff };
+    if (!editorOn) return withoutEditor(monitor);
     if (!this.deps.microbatch) {
       return data.conversation
         ? { kind: "unmatched", reason: CONVERSATION_SKIP.arrivalWithoutEditor }
@@ -188,8 +190,15 @@ export class EvaluationQueryMatchService {
     }
     if (!data.threadId) return { kind: "unmatched", reason: CONVERSATION_SKIP.noConversation };
     if (isQuietEnd(data)) {
-      await this.deps.microbatch.queue.enqueue(asConversationEnd(data));
-      return { kind: "unmatched", reason: CONVERSATION_SKIP.endQueued };
+      const queued = await this.deps.microbatch.queue.enqueue(asConversationEnd(data));
+      if (queued !== "full") return { kind: "unmatched", reason: CONVERSATION_SKIP.endQueued };
+      // A full queue never holds the end: the debounced thread command judges it itself, a
+      // per-trace end check drops as before (ADR-274).
+      if (data.conversation) return { kind: "unmatched", reason: CONVERSATION_SKIP.queueFull };
+      if (!(await this.claimsEnd({ data, threadId: data.threadId }))) {
+        return { kind: "unmatched", reason: CONVERSATION_SKIP.judged };
+      }
+      return PRECONDITIONS;
     }
     if (!conversationEndCheckOf(monitor.endRule).endsOnArrival) {
       return { kind: "unmatched", reason: CONVERSATION_SKIP.quietOnly };
@@ -216,12 +225,65 @@ export class EvaluationQueryMatchService {
       runsAtConversationLevel(monitor) &&
       readsConversationsView(monitor.query) &&
       (await flag.isOn());
-    if (!microbatch || !runs) return { kind: "unmatched", reason: MICROBATCH_SKIP.moved };
+    if (!microbatch || !runs) {
+      // A quiet end was the thread command; when the thread path runs again it judges it (ADR-274).
+      if (!(await this.takesThreadPath({ data, monitor, flag }))) {
+        return { kind: "unmatched", reason: MICROBATCH_SKIP.moved };
+      }
+      if (threadId && !(await this.claimsEnd({ data, threadId }))) {
+        return { kind: "unmatched", reason: CONVERSATION_SKIP.judged };
+      }
+      return PRECONDITIONS;
+    }
     if (!threadId) return { kind: "unmatched", reason: CONVERSATION_SKIP.noConversation };
     if (microbatch.isOversized) return { kind: "skipped", reason: MICROBATCH_SKIP.oversized };
-    const claimed = (await this.deps.conversationMarks?.claim({ ...data, threadId })) ?? true;
-    if (!claimed) return { kind: "unmatched", reason: CONVERSATION_SKIP.judged };
+    if (!(await this.claimsEnd({ data, threadId }))) {
+      return { kind: "unmatched", reason: CONVERSATION_SKIP.judged };
+    }
     return { kind: "matched", mappings: null, variables: microbatch.variables };
+  }
+
+  /** Whether this command holds the end's judged mark: the same end is judged once. */
+  private async claimsEnd({
+    data,
+    threadId,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    threadId: string;
+  }): Promise<boolean> {
+    return (await this.deps.conversationMarks?.claim({ ...data, threadId })) ?? true;
+  }
+
+  /**
+   * Whether the thread command a quiet end came from would now run the thread path itself, by the
+   * same rule decideConversation applies, so the end is judged once or not at all.
+   */
+  private async takesThreadPath({
+    data,
+    monitor,
+    flag,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    monitor: MonitorWithEvaluator;
+    flag: MicrobatchFlagRead;
+  }): Promise<boolean> {
+    if (monitor.level !== "thread" || !isQuietEnd(data)) return false;
+    if (!monitor.query) return true;
+    if (!(await this.conversationEditorOn({ data, flag }))) {
+      return queryRunsAsPreconditions(monitor);
+    }
+    return !this.deps.microbatch;
+  }
+
+  /** The flag a conversation-level query runs behind: the micro-batch flag when it is wired. */
+  private async conversationEditorOn({
+    data,
+    flag,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    flag: MicrobatchFlagRead;
+  }): Promise<boolean> {
+    return this.deps.microbatch ? flag.isOn() : this.editorFlag.isOn(data.tenantId);
   }
 
   /** Whether this run takes the conversation path, so sampling keys on the conversation. */
@@ -238,6 +300,31 @@ export class EvaluationQueryMatchService {
     if (!data.threadId || !runsAtConversationLevel(monitor)) return false;
     if (!readsConversationsView(monitor.query)) return false;
     return (microbatchFlag ?? this.microbatchFlagFor({ projectId: data.tenantId })).isOn();
+  }
+
+  /**
+   * A run the micro-batch queued carries no input or output; when its preconditions read them,
+   * they come from the trace summary, as the settle trigger reads them for a direct run.
+   */
+  async withTraceContent({
+    data,
+    preconditions,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    preconditions: unknown;
+  }): Promise<ExecuteEvaluationCommandData> {
+    if (!data.microbatch || !preconditionsReadContent(preconditions)) return data;
+    if (data.computedInput !== undefined || data.computedOutput !== undefined) return data;
+    const summary = await this.deps.traces.findSummary({
+      projectId: data.tenantId,
+      traceId: data.traceId,
+      occurredAtMs: data.occurredAt,
+    });
+    return {
+      ...data,
+      computedInput: summary?.computedInput ?? undefined,
+      computedOutput: summary?.computedOutput ?? undefined,
+    };
   }
 
   /** A flag read for one command, so its sampling and its routing see the same answer. */
@@ -329,6 +416,8 @@ export class EvaluationQueryMatchService {
     data: ExecuteEvaluationCommandData;
     plan: Extract<ArrivingTracePlan, { kind: "streaming" }>;
   }): Promise<EvaluationQueryMatch> {
+    // An every-trace plan holds before the trace settles, as empty preconditions do. ADR-274.
+    if (plan.filter === "" && !plan.readsSpans) return { kind: "matched", mappings: plan.mappings };
     const read = { tenantId: data.tenantId, traceId: data.traceId, occurredAtMs: data.occurredAt };
     const foldState = await this.deps.traces.findSummary({
       projectId: data.tenantId,

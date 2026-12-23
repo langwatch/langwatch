@@ -6,6 +6,7 @@
 import { promoteStoreFailure } from "@langwatch/api";
 import { publicRoute } from "@langwatch/api/access";
 import {
+  apiErrorSchema,
   canonicalErrorFor,
   defineRestRouter,
   legacyErrorOf,
@@ -19,6 +20,7 @@ import { mapZodIssuesToLogContext } from "@langwatch/config";
 import {
   EvaluationApi,
   EvaluationReportUnavailableError,
+  EvaluationResponseTimeoutError,
   EvaluatorMissingFieldError,
   evaluateErrorSchema,
   evaluateResponseSchema,
@@ -73,6 +75,7 @@ import {
   stripIncompatiblePairwisePrompt,
   translateLegacyPairwisePayload,
 } from "../rules/evaluation-dispatch.rules.ts";
+import { guardrailPassesWhenUnrun } from "../rules/evaluation-guardrail.rules.ts";
 import { buildEvaluatorCatalogue } from "../rules/evaluator-catalogue.rules.ts";
 import {
   parseDispatchSettings,
@@ -99,6 +102,14 @@ const DEFAULT_EMBEDDINGS_MODEL = "openai/text-embedding-3-small";
 const EVALUATE_MAX_BYTES = 30 * 1024 * 1024;
 
 const EVALUATION_REQUEST_ABORTED = "evaluation_request_aborted";
+
+/** How long a plain JSON caller waits: under the edge proxy's 100 s cut, so it gets a named 504. */
+const PLAIN_JSON_WAIT_MS = 95_000;
+
+const STOPPED_WAITING = Symbol("the plain JSON caller stopped waiting");
+
+/** A late verdict has nobody to resend it, so its publication is tried again after these waits. */
+const LATE_REPORT_RETRY_DELAYS_MS = [1_000, 5_000, 15_000] as const;
 
 const COST_NOT_RECORDED = "The evaluation ran, but its cost could not be recorded.";
 
@@ -169,6 +180,11 @@ const EVALUATE_RESPONSES = {
     description:
       "The request ended before the evaluator finished, because the caller left or a deploy cut it. Nothing was recorded; `kind` is `evaluation_request_aborted` and `retryable` is true, so send it again",
     content: { [PRODUCES_JSON]: { schema: resolver(evaluateErrorSchema) } },
+  },
+  504: {
+    description:
+      "A plain JSON call whose judge did not finish within 95 seconds; `code` is `evaluation_response_timeout`. The judge keeps going and its result may still be recorded. Send `Accept: text/event-stream` to wait for the grade",
+    content: { [PRODUCES_JSON]: { schema: resolver(apiErrorSchema) } },
   },
 } as const;
 
@@ -242,7 +258,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     summary: "Run an evaluator",
     requestBody: { schema: evaluationInputSchema },
     description:
-      'Run one evaluator over a single input and get its score back. Built-in evaluators whose id has two segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies up to 30MB are accepted. A caller that sends `Accept: text/event-stream` gets an event stream instead: a comment line every 25 seconds while the evaluator runs, then one `result` event whose data is `{"status": <evaluation status>, "body": <the JSON answer>}`. Once the stream is open the response is HTTP 200, and every outcome arrives as the `status` inside the event, including the evaluator input checks (a 400 for invalid settings, data or a missing required field) and any failure. Framework refusals (authentication, body limit, a body that is not JSON) answer as a normal HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a proxy between you and LangWatch closes requests that stay silent for long.',
+      'Run one evaluator over a single input and get its score back. Built-in evaluators whose id has two segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies up to 30MB are accepted. A caller that sends `Accept: text/event-stream` gets an event stream instead: a comment line every 25 seconds while the evaluator runs, then one `result` event whose data is `{"status": <evaluation status>, "body": <the JSON answer>}`. Once the stream is open the response is HTTP 200, and every outcome arrives as the `status` inside the event, including the evaluator input checks (a 400 for invalid settings, data or a missing required field) and any failure. Framework refusals (authentication, body limit, a body that is not JSON) answer as a normal HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a proxy between you and LangWatch closes requests that stay silent for long. A plain JSON call waits at most 95 seconds for the judge, then answers 504 `evaluation_response_timeout`; the judge keeps going and its result may still be recorded.',
     tags: ["Evaluations"],
     responses: EVALUATE_RESPONSES,
   })
@@ -250,14 +266,14 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     answerEvaluation({
       request,
       response,
-      run: () =>
+      run: (wait) =>
         handleEvaluatorCall({
           app,
           body,
           projectId: scope.id,
           evaluatorSlug: evaluator,
           asGuardrail: false,
-          signal: request.signal,
+          wait,
         }),
     }),
   )
@@ -293,14 +309,14 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     answerEvaluation({
       request,
       response,
-      run: () =>
+      run: (wait) =>
         handleEvaluatorCall({
           app,
           body,
           projectId: scope.id,
           evaluatorSlug: `${evaluator}/${subpath}`,
           asGuardrail: false,
-          signal: request.signal,
+          wait,
         }),
     }),
   )
@@ -322,7 +338,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     summary: "Run an evaluator as a guardrail",
     requestBody: { schema: evaluationInputSchema },
     description:
-      "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so an evaluator that skips or fails does not block the request it was guarding. Check `passed` and let the request through when it is true.",
+      "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so an evaluator that skips or fails does not block the request it was guarding. PII detection is the exception: a check that could not run answers `passed: false`. Check `passed` and let the request through when it is true.",
     tags: ["Evaluations"],
     responses: EVALUATE_RESPONSES,
   })
@@ -330,14 +346,14 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     answerEvaluation({
       request,
       response,
-      run: () =>
+      run: (wait) =>
         handleEvaluatorCall({
           app,
           body,
           projectId: scope.id,
           evaluatorSlug: evaluator,
           asGuardrail: true,
-          signal: request.signal,
+          wait,
         }),
     }),
   )
@@ -358,13 +374,63 @@ async function answerEvaluation({
 }: {
   request: Request;
   response: RestProtocolProducer<typeof EVALUATE_MEDIA_TYPES>;
-  run: () => Promise<LegacyAnswer>;
+  run: (wait: EvaluationWait) => Promise<LegacyAnswer>;
 }): Promise<RestAnswer<"protocol">> {
   if (!acceptsEventStream({ accept: request.headers.get("accept") })) {
-    return response.write(await run());
+    return response.write(await withinPlainJsonWait({ signal: request.signal, run }));
   }
 
-  return response.events(settledEvaluation({ run, traceIds: getOtelSpanContext() ?? {} }));
+  return response.events(
+    settledEvaluation({
+      run: () => run({ signal: request.signal, callerWaiting: () => !request.signal.aborted }),
+      traceIds: getOtelSpanContext() ?? {},
+    }),
+  );
+}
+
+/** The request's cut, and whether anyone still reads the answer, as the judge call sees them. */
+type EvaluationWait = Readonly<{ signal: AbortSignal; callerWaiting: () => boolean }>;
+
+/**
+ * The answer, or a 504 once the plain JSON wait is spent. The judge then keeps going on its own
+ * signal, so the result already paid for is recorded once and never judged again.
+ * @see modules/evaluation/specs/evaluate-door-failure-modes.feature
+ */
+async function withinPlainJsonWait({
+  signal,
+  run,
+}: {
+  signal: AbortSignal;
+  run: (wait: EvaluationWait) => Promise<LegacyAnswer>;
+}): Promise<LegacyAnswer> {
+  const own = new AbortController();
+  const followCut = () => own.abort(signal.reason);
+  if (signal.aborted) followCut();
+  else signal.addEventListener("abort", followCut, { once: true });
+  let waiting = true;
+  const running = run({ signal: own.signal, callerWaiting: () => waiting });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const spent = new Promise<typeof STOPPED_WAITING>((resolve) => {
+    timer = setTimeout(() => resolve(STOPPED_WAITING), PLAIN_JSON_WAIT_MS);
+  });
+
+  try {
+    const settled = await Promise.race([running, spent]);
+    if (settled !== STOPPED_WAITING) return settled;
+  } finally {
+    clearTimeout(timer);
+  }
+
+  waiting = false;
+  signal.removeEventListener("abort", followCut);
+  void running.then(
+    (late) =>
+      logger.info({ status: late.status }, "evaluation finished after its caller stopped waiting"),
+    (error: unknown) =>
+      logger.error({ err: error }, "evaluation failed after its caller stopped waiting"),
+  );
+
+  throw new EvaluationResponseTimeoutError({ waitedMs: PLAIN_JSON_WAIT_MS });
 }
 
 async function* settledEvaluation({
@@ -429,15 +495,15 @@ async function handleEvaluatorCall({
   projectId,
   evaluatorSlug,
   asGuardrail,
-  signal,
+  wait,
 }: {
   app: EvaluationApi;
   body: Record<string, unknown>;
   projectId: string;
   evaluatorSlug: string;
   asGuardrail: boolean;
-  /** The request's own signal: the shutdown drain aborts it when it cuts the response. */
-  signal: AbortSignal;
+  /** The request's cut (the shutdown drain aborts it) and whether the caller still waits. */
+  wait: EvaluationWait;
 }): Promise<LegacyAnswer> {
   const saved = evaluatorSlug.startsWith("evaluators/")
     ? await resolveSavedEvaluator(app, projectId, evaluatorSlug)
@@ -520,7 +586,7 @@ async function handleEvaluatorCall({
     saved,
     monitor,
     isGuardrail,
-    signal,
+    wait,
   });
 }
 
@@ -787,7 +853,7 @@ async function runAndReport({
   saved,
   monitor,
   isGuardrail,
-  signal,
+  wait,
 }: {
   app: EvaluationApi;
   projectId: string;
@@ -798,8 +864,9 @@ async function runAndReport({
   saved: ResolvedEvaluator;
   monitor: EvaluationMonitorSummary | null;
   isGuardrail: boolean;
-  signal: AbortSignal;
+  wait: EvaluationWait;
 }): Promise<LegacyAnswer> {
+  const { signal } = wait;
   const evaluationId = params.evaluation_id ?? generate(EVALUATION_KSUID_PREFIX).toString();
   // Only a guardrail files under the monitor's id; an evaluate call is the caller's run.
   const evaluatorId =
@@ -826,7 +893,7 @@ async function runAndReport({
 
   const ran = await settledRun({
     runEval,
-    signal,
+    wait,
     failed: (error) =>
       failedRunResult({
         error,
@@ -855,39 +922,73 @@ async function runAndReport({
 
   result = withRedactedError(result);
 
-  await reportVerdict({
-    app,
-    projectId,
-    evaluationId,
-    evaluatorId,
-    evaluatorName: evaluatorName ?? monitor?.name ?? params.name ?? undefined,
-    evaluatorVersion,
-    checkType,
-    params,
-    isGuardrail,
-    result,
-    costId,
-  });
+  const report = () =>
+    reportVerdict({
+      app,
+      projectId,
+      evaluationId,
+      evaluatorId,
+      evaluatorName: evaluatorName ?? monitor?.name ?? params.name ?? undefined,
+      evaluatorVersion,
+      checkType,
+      params,
+      isGuardrail,
+      result,
+      costId,
+    });
 
-  return answer(publishedResult({ result, isGuardrail }), 200);
+  await published({ report, callerWaiting: wait.callerWaiting });
+
+  return answer(publishedResult({ result, isGuardrail, checkType }), 200);
 }
 
 const STOPPED = Symbol("the request ended before the run finished");
 
-/** The run, retried once on a timeout, or STOPPED when the request was cut under it. */
+/**
+ * The verdict published. A failure while the caller waits is theirs to resend (a retryable 503);
+ * one after they stopped waiting is published again with the same verdict and cost, never
+ * re-judged.
+ */
+async function published({
+  report,
+  callerWaiting,
+}: {
+  report: () => Promise<void>;
+  callerWaiting: () => boolean;
+}): Promise<void> {
+  try {
+    return await report();
+  } catch (error) {
+    if (callerWaiting()) throw error;
+  }
+
+  for (const [attempt, delayMs] of LATE_REPORT_RETRY_DELAYS_MS.entries()) {
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    try {
+      return await report();
+    } catch (error) {
+      if (attempt === LATE_REPORT_RETRY_DELAYS_MS.length - 1) throw error;
+    }
+  }
+}
+
+/**
+ * The run, retried once on a timeout while the caller still waits (a retry nobody reads is a
+ * second paid judge call), or STOPPED when the request was cut under it.
+ */
 async function settledRun({
   runEval,
-  signal,
+  wait: { signal, callerWaiting },
   failed,
 }: {
   runEval: () => Promise<SingleEvaluationResult>;
-  signal: AbortSignal;
+  wait: EvaluationWait;
   failed: (error: unknown) => SingleEvaluationResult;
 }): Promise<SingleEvaluationResult | typeof STOPPED> {
   try {
     const first = await runEval();
 
-    return timedOut(first) && !signal.aborted ? await runEval() : first;
+    return timedOut(first) && !signal.aborted && callerWaiting() ? await runEval() : first;
   } catch (error) {
     return stoppedByCut({ signal, error }) ? STOPPED : failed(error);
   }
@@ -1012,9 +1113,11 @@ function verdictOf(
 function publishedResult({
   result,
   isGuardrail,
+  checkType,
 }: {
   result: SingleEvaluationResult;
   isGuardrail: boolean;
+  checkType: string;
 }): EvaluationRESTResult {
   if (result.status === "error") {
     const { kind, hint, message } = evaluatorFailureOf(result.details);
@@ -1025,7 +1128,7 @@ function publishedResult({
       kind,
       hint,
       details: message,
-      ...(isGuardrail ? { passed: true } : {}),
+      ...(isGuardrail ? { passed: guardrailPassesWhenUnrun({ evaluatorType: checkType }) } : {}),
     };
   }
 

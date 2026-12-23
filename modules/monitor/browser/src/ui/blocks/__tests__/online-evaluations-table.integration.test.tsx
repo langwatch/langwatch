@@ -219,6 +219,22 @@ describe("<OnlineEvaluationsTable />", () => {
     ).toBeInTheDocument();
   });
 
+  /** @scenario "The monitor list says a monitor paused because its free evals are used up" */
+  it("says the free evals are used up instead of paused automatically", () => {
+    const reason =
+      "100% of evaluations failed in the last hour (10 of 10). Most common error: Your free Instant Evals budget is used up. Upgrade your plan under Settings, Plan & billing to keep judging.";
+    renderTable(
+      <OnlineEvaluationsTable
+        {...defaultProps}
+        rows={[{ ...rows[2]!, autoPausedReason: reason }]}
+      />,
+    );
+
+    const badge = screen.getByTestId("monitor-auto-paused");
+    expect(badge).toHaveTextContent("Paused: free evals used up");
+    expect(badge).not.toHaveTextContent("Paused automatically");
+  });
+
   it("shows an explicit state when performance analytics cannot load", () => {
     renderTable(
       <OnlineEvaluationsTable

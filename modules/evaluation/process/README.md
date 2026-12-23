@@ -320,7 +320,7 @@ detectPii(input: PiiDetectionRequest): Promise<PiiDetectionOutcome>;
 
 |             |                                                |
 | ----------- | ---------------------------------------------- |
-| Declared at | `src/transport/evaluations-legacy.rest.ts:189` |
+| Declared at | `src/transport/evaluations-legacy.rest.ts:205` |
 | Base URL    | none: each route's path is its address         |
 | Addressing  | literal                                        |
 | Credential  | project                                        |
@@ -329,12 +329,12 @@ detectPii(input: PiiDetectionRequest): Promise<PiiDetectionOutcome>;
 
 List the built-in evaluators
 
-Public: static evaluator catalogue; the same list for every caller, no project data. Declared at `src/transport/evaluations-legacy.rest.ts:197`.
+Public: static evaluator catalogue; the same list for every caller, no project data. Declared at `src/transport/evaluations-legacy.rest.ts:213`.
 
 Answers at `/api/evaluations/list`, `/api/v1/evaluations/list`.
 
 ```typescript
-// Response: inline, src/transport/evaluations-legacy.rest.ts:204
+// Response: inline, src/transport/evaluations-legacy.rest.ts:220
 type Response = unknown;
 ```
 
@@ -342,7 +342,7 @@ type Response = unknown;
 
 Run an evaluator
 
-Permission `evaluations:create`. Declared at `src/transport/evaluations-legacy.rest.ts:225`.
+Permission `evaluations:create`. Declared at `src/transport/evaluations-legacy.rest.ts:241`.
 
 Answers at `/api/evaluations/:evaluator/evaluate`, `/api/v1/evaluations/:evaluator/evaluate`.
 
@@ -351,9 +351,9 @@ Answers at `/api/evaluations/:evaluator/evaluate`, `/api/v1/evaluations/:evaluat
 interface Params {
   evaluator: string;
 }
-// Body: inline, src/transport/evaluations-legacy.rest.ts:232
+// Body: inline, src/transport/evaluations-legacy.rest.ts:248
 type Body = Record<string, unknown>;
-// Response: inline, src/transport/evaluations-legacy.rest.ts:237
+// Response: inline, src/transport/evaluations-legacy.rest.ts:253
 type Response = unknown;
 ```
 
@@ -361,7 +361,7 @@ type Response = unknown;
 
 Run a namespaced evaluator
 
-Permission `evaluations:create`. Declared at `src/transport/evaluations-legacy.rest.ts:265`.
+Permission `evaluations:create`. Declared at `src/transport/evaluations-legacy.rest.ts:281`.
 
 Answers at `/api/evaluations/:evaluator/:subpath/evaluate`, `/api/v1/evaluations/:evaluator/:subpath/evaluate`.
 
@@ -371,9 +371,9 @@ interface Params {
   evaluator: string;
   subpath: string;
 }
-// Body: inline, src/transport/evaluations-legacy.rest.ts:275
+// Body: inline, src/transport/evaluations-legacy.rest.ts:291
 type Body = Record<string, unknown>;
-// Response: inline, src/transport/evaluations-legacy.rest.ts:280
+// Response: inline, src/transport/evaluations-legacy.rest.ts:296
 type Response = unknown;
 ```
 
@@ -381,15 +381,15 @@ type Response = unknown;
 
 Run an evaluator as a guardrail
 
-Permission `evaluations:create`. Declared at `src/transport/evaluations-legacy.rest.ts:308`.
+Permission `evaluations:create`. Declared at `src/transport/evaluations-legacy.rest.ts:324`.
 
 Answers at `/api/guardrails/:evaluator/evaluate`, `/api/v1/guardrails/:evaluator/evaluate`.
 
 ```typescript
 type Params = z.infer<typeof evaluatorParamsSchema>; // ../contract/src/evaluation-legacy.schemas.ts:19
-// Body: inline, src/transport/evaluations-legacy.rest.ts:314
+// Body: inline, src/transport/evaluations-legacy.rest.ts:330
 type Body = Record<string, unknown>;
-// Response: inline, src/transport/evaluations-legacy.rest.ts:317
+// Response: inline, src/transport/evaluations-legacy.rest.ts:333
 type Response = unknown;
 ```
 
@@ -438,23 +438,12 @@ type Input = z.infer<typeof runTraceEvaluationInputSchema>; // ../contract/src/e
 type Output = z.infer<typeof evaluationRunOutcomeSchema>; // ../contract/src/evaluation.responses.ts:70
 
 // evaluations.testOnlineEvaluation
-type Input = z.infer<typeof onlineEvaluationTestInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:166
-type Output = z.infer<typeof onlineEvaluationTestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:243
+type Input = z.infer<typeof onlineEvaluationTestInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:171
+type Output = z.infer<typeof onlineEvaluationTestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:258
 
 // evaluations.previewOnlineEvaluationTest
-// Input: onlineEvaluationTestPreviewInputSchema, ../contract/src/evaluation-trpc.schemas.ts:183
-interface Input {
-  projectId: string;
-  level?: "trace" | "thread" | "conversation" | "batch";
-  query: string;
-  schedule?: {
-    cron: string;
-    timezone: string;
-    windowDays?: number;
-  } | null;
-  limit?: number;
-}
-// Output: onlineEvaluationTestPreviewSchema, ../contract/src/evaluation-trpc.schemas.ts:210
+type Input = z.infer<typeof onlineEvaluationTestPreviewInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:198
+// Output: onlineEvaluationTestPreviewSchema, ../contract/src/evaluation-trpc.schemas.ts:225
 interface Output {
   window: {
     from: string;
@@ -506,7 +495,7 @@ type Output =
   | null;
 
 // evaluations.estimateOnlineEvaluationCost
-// Input: onlineEvaluationEstimateInputSchema, ../contract/src/evaluation-trpc.schemas.ts:287
+// Input: onlineEvaluationEstimateInputSchema, ../contract/src/evaluation-trpc.schemas.ts:302
 interface Input {
   projectId: string;
   level: "trace" | "conversation" | "batch";
@@ -519,18 +508,18 @@ interface Input {
     questions?: number;
   };
 }
-type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:340
+type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:355
 
 // evaluations.listOnlineEvaluationSummaries
-// Input: onlineEvaluationSummariesInputSchema, ../contract/src/evaluation.performance.ts:167
+// Input: onlineEvaluationSummariesInputSchema, ../contract/src/evaluation.performance.ts:169
 interface Input {
   projectId: string;
   timeZone?: string;
 }
-type Output = z.infer<typeof onlineEvaluationSummariesSchema>; // ../contract/src/evaluation.performance.ts:179
+type Output = z.infer<typeof onlineEvaluationSummariesSchema>; // ../contract/src/evaluation.performance.ts:181
 
 // evaluations.getOnlineEvaluationResults
-// Input: onlineEvaluationResultsInputSchema, ../contract/src/evaluation.performance.ts:208
+// Input: onlineEvaluationResultsInputSchema, ../contract/src/evaluation.performance.ts:210
 interface Input {
   projectId: string;
   monitorId: string;
@@ -538,19 +527,19 @@ interface Input {
   end: number;
   timeZone?: string;
 }
-type Output = z.infer<typeof onlineEvaluationResultsSchema>; // ../contract/src/evaluation.performance.ts:261
+type Output = z.infer<typeof onlineEvaluationResultsSchema>; // ../contract/src/evaluation.performance.ts:263
 
 // evaluations.listOnlineEvaluationBatches
-// Input: onlineEvaluationBatchesInputSchema, ../contract/src/evaluation.performance.ts:276
+// Input: onlineEvaluationBatchesInputSchema, ../contract/src/evaluation.performance.ts:278
 interface Input {
   projectId: string;
   monitorId: string;
   limit?: number;
 }
-type Output = z.infer<typeof onlineEvaluationBatchesSchema>; // ../contract/src/evaluation.performance.ts:322
+type Output = z.infer<typeof onlineEvaluationBatchesSchema>; // ../contract/src/evaluation.performance.ts:324
 
 // evaluations.listOnlineEvaluationTopics
-// Input: onlineEvaluationTopicsInputSchema, ../contract/src/evaluation.performance.ts:355
+// Input: onlineEvaluationTopicsInputSchema, ../contract/src/evaluation.performance.ts:357
 interface Input {
   projectId: string;
   monitorId: string;
@@ -558,7 +547,7 @@ interface Input {
   end: number;
   outcomeMonitorId?: string;
 }
-type Output = z.infer<typeof onlineEvaluationTopicsSchema>; // ../contract/src/evaluation.performance.ts:413
+type Output = z.infer<typeof onlineEvaluationTopicsSchema>; // ../contract/src/evaluation.performance.ts:415
 ```
 
 ## Sockets

@@ -78,6 +78,10 @@ export function queryMonitor(input: {
   dailyCapUsd?: number;
   /** The evaluator version the monitor runs; absent, none. */
   evaluator?: Record<string, unknown>;
+  /** Absent, the empty list every editor save writes. */
+  preconditions?: unknown;
+  /** Whether a match answers to the preconditions; absent, as the move and the editor write. */
+  preconditionsAfterQuery?: boolean;
 }) {
   return buildMonitor({
     ...(input.evaluator === undefined ? {} : { evaluator: input.evaluator }),
@@ -86,7 +90,8 @@ export function queryMonitor(input: {
     level: input.level ?? "trace",
     ...(input.endRule === undefined ? {} : { endRule: input.endRule }),
     sample: input.sample ?? 1,
-    preconditions: REFUSING_PRECONDITIONS,
+    preconditions: input.preconditions ?? [],
+    preconditionsAfterQuery: input.preconditionsAfterQuery ?? true,
     ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
   });
 }

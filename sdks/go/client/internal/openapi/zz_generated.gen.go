@@ -17352,6 +17352,30 @@ func (e PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Status) Valid()
 	}
 }
 
+// Defines values for PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault.
+const (
+	PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFaultCustomer         PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault = "customer"
+	PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFaultPlatform         PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault = "platform"
+	PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFaultPresumedPlatform PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault = "presumed_platform"
+	PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFaultProvider         PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault enum.
+func (e PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFaultCustomer:
+		return true
+	case PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFaultPlatform:
+		return true
+	case PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody0Status.
 const (
 	PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody0StatusProcessed PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody0Status = "processed"
@@ -17436,6 +17460,30 @@ const (
 func (e PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Status) Valid() bool {
 	switch e {
 	case PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2StatusError:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault.
+const (
+	PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultCustomer         PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault = "customer"
+	PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultPlatform         PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault = "platform"
+	PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultPresumedPlatform PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault = "presumed_platform"
+	PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultProvider         PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault enum.
+func (e PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultCustomer:
+		return true
+	case PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultPlatform:
+		return true
+	case PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultProvider:
 		return true
 	default:
 		return false
@@ -24588,6 +24636,30 @@ const (
 func (e PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Status) Valid() bool {
 	switch e {
 	case PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2StatusError:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault.
+const (
+	PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFaultCustomer         PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault = "customer"
+	PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFaultPlatform         PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault = "platform"
+	PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFaultPresumedPlatform PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault = "presumed_platform"
+	PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFaultProvider         PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault enum.
+func (e PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFaultCustomer:
+		return true
+	case PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFaultPlatform:
+		return true
+	case PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFaultProvider:
 		return true
 	default:
 		return false
@@ -40130,19 +40202,19 @@ func (e GetApiSlackConnections200JSONResponseBodyScopeType) Valid() bool {
 
 // Defines values for ListStaffAccessFunctions200JSONResponseBodyItemsScope.
 const (
-	Lookup   ListStaffAccessFunctions200JSONResponseBodyItemsScope = "lookup"
-	Org      ListStaffAccessFunctions200JSONResponseBodyItemsScope = "org"
-	Platform ListStaffAccessFunctions200JSONResponseBodyItemsScope = "platform"
+	ListStaffAccessFunctions200JSONResponseBodyItemsScopeLookup   ListStaffAccessFunctions200JSONResponseBodyItemsScope = "lookup"
+	ListStaffAccessFunctions200JSONResponseBodyItemsScopeOrg      ListStaffAccessFunctions200JSONResponseBodyItemsScope = "org"
+	ListStaffAccessFunctions200JSONResponseBodyItemsScopePlatform ListStaffAccessFunctions200JSONResponseBodyItemsScope = "platform"
 )
 
 // Valid indicates whether the value is a known member of the ListStaffAccessFunctions200JSONResponseBodyItemsScope enum.
 func (e ListStaffAccessFunctions200JSONResponseBodyItemsScope) Valid() bool {
 	switch e {
-	case Lookup:
+	case ListStaffAccessFunctions200JSONResponseBodyItemsScopeLookup:
 		return true
-	case Org:
+	case ListStaffAccessFunctions200JSONResponseBodyItemsScopeOrg:
 		return true
-	case Platform:
+	case ListStaffAccessFunctions200JSONResponseBodyItemsScopePlatform:
 		return true
 	default:
 		return false
@@ -58903,7 +58975,7 @@ type PostApiDatasetEvaluate200JSONResponseBody2 struct {
 	// Kind Why the evaluator could not run, as a stable code
 	Kind *PostApiDatasetEvaluate200JSONResponseBody2Kind `json:"kind,omitempty"`
 
-	// Passed Always true in guardrail mode, so a failure does not block
+	// Passed In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text
 	Passed *bool                                            `json:"passed,omitempty"`
 	Status PostApiDatasetEvaluate200JSONResponseBody2Status `json:"status"`
 }
@@ -59236,7 +59308,7 @@ type PostApiEvaluationsBatchLogResultsJSONBody_Targets_Type struct {
 
 // PostApiEvaluationsByEvaluatorEvaluateJSONBody defines parameters for PostApiEvaluationsByEvaluatorEvaluate.
 type PostApiEvaluationsByEvaluatorEvaluateJSONBody struct {
-	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. The /api/guardrails path sets this for you.
+	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`. The /api/guardrails path sets this for you.
 	AsGuardrail *bool `json:"as_guardrail,omitempty"`
 
 	// Data What the evaluator scores. Which fields are required depends on the evaluator; its own entry under Built-in Evaluators lists them.
@@ -59317,7 +59389,7 @@ type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2 struct {
 	// Kind Why the evaluator could not run, as a stable code
 	Kind *PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind `json:"kind,omitempty"`
 
-	// Passed Always true in guardrail mode, so a failure does not block
+	// Passed In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text
 	Passed *bool                                                           `json:"passed,omitempty"`
 	Status PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Status `json:"status"`
 }
@@ -59336,9 +59408,12 @@ type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody struct {
 	union json.RawMessage
 }
 
+// PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault defines parameters for PostApiEvaluationsByEvaluatorEvaluate.
+type PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault string
+
 // PostApiEvaluationsByEvaluatorBySubpathEvaluateJSONBody defines parameters for PostApiEvaluationsByEvaluatorBySubpathEvaluate.
 type PostApiEvaluationsByEvaluatorBySubpathEvaluateJSONBody struct {
-	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. The /api/guardrails path sets this for you.
+	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`. The /api/guardrails path sets this for you.
 	AsGuardrail *bool `json:"as_guardrail,omitempty"`
 
 	// Data What the evaluator scores. Which fields are required depends on the evaluator; its own entry under Built-in Evaluators lists them.
@@ -59419,7 +59494,7 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2 struct {
 	// Kind Why the evaluator could not run, as a stable code
 	Kind *PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind `json:"kind,omitempty"`
 
-	// Passed Always true in guardrail mode, so a failure does not block
+	// Passed In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text
 	Passed *bool                                                                    `json:"passed,omitempty"`
 	Status PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Status `json:"status"`
 }
@@ -59437,6 +59512,9 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Status st
 type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody struct {
 	union json.RawMessage
 }
+
+// PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault defines parameters for PostApiEvaluationsByEvaluatorBySubpathEvaluate.
+type PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault string
 
 // GetApiEvaluators200JSONResponseBodyCreatedBy0 defines parameters for GetApiEvaluators.
 type GetApiEvaluators200JSONResponseBodyCreatedBy0 struct {
@@ -61465,7 +61543,7 @@ type PostApiGroupsByIdMembersJSONBody struct {
 
 // PostApiGuardrailsByEvaluatorEvaluateJSONBody defines parameters for PostApiGuardrailsByEvaluatorEvaluate.
 type PostApiGuardrailsByEvaluatorEvaluateJSONBody struct {
-	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. The /api/guardrails path sets this for you.
+	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`. The /api/guardrails path sets this for you.
 	AsGuardrail *bool `json:"as_guardrail,omitempty"`
 
 	// Data What the evaluator scores. Which fields are required depends on the evaluator; its own entry under Built-in Evaluators lists them.
@@ -61546,7 +61624,7 @@ type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2 struct {
 	// Kind Why the evaluator could not run, as a stable code
 	Kind *PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind `json:"kind,omitempty"`
 
-	// Passed Always true in guardrail mode, so a failure does not block
+	// Passed In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text
 	Passed *bool                                                          `json:"passed,omitempty"`
 	Status PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Status `json:"status"`
 }
@@ -61564,6 +61642,9 @@ type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Status string
 type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody struct {
 	union json.RawMessage
 }
+
+// PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault defines parameters for PostApiGuardrailsByEvaluatorEvaluate.
+type PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault string
 
 // ListInstantEvalRunsParams defines parameters for ListInstantEvalRuns.
 type ListInstantEvalRunsParams struct {
@@ -199797,6 +199878,25 @@ type PostApiEvaluationsByEvaluatorEvaluateResponse struct {
 		// Retryable True when the same call can simply be sent again
 		Retryable *bool `json:"retryable,omitempty"`
 	}
+	JSON504 *struct {
+		Code      string                                                         `json:"code"`
+		DocsUrl   *string                                                        `json:"docs_url,omitempty"`
+		Fault     *PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                         `json:"message"`
+		Meta      *map[string]interface{}                                        `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                                 `json:"reasons,omitempty"`
+		Retryable bool                                                           `json:"retryable"`
+		SpanId    *string                                                        `json:"span_id,omitempty"`
+		Tips      *[]string                                                      `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
+	}
 }
 
 // Status returns HTTPResponse.Status
@@ -199891,6 +199991,25 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse struct {
 
 		// Retryable True when the same call can simply be sent again
 		Retryable *bool `json:"retryable,omitempty"`
+	}
+	JSON504 *struct {
+		Code      string                                                                  `json:"code"`
+		DocsUrl   *string                                                                 `json:"docs_url,omitempty"`
+		Fault     *PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                                  `json:"message"`
+		Meta      *map[string]interface{}                                                 `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                                          `json:"reasons,omitempty"`
+		Retryable bool                                                                    `json:"retryable"`
+		SpanId    *string                                                                 `json:"span_id,omitempty"`
+		Tips      *[]string                                                               `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
 	}
 }
 
@@ -206913,6 +207032,25 @@ type PostApiGuardrailsByEvaluatorEvaluateResponse struct {
 
 		// Retryable True when the same call can simply be sent again
 		Retryable *bool `json:"retryable,omitempty"`
+	}
+	JSON504 *struct {
+		Code      string                                                        `json:"code"`
+		DocsUrl   *string                                                       `json:"docs_url,omitempty"`
+		Fault     *PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                        `json:"message"`
+		Meta      *map[string]interface{}                                       `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                                `json:"reasons,omitempty"`
+		Retryable bool                                                          `json:"retryable"`
+		SpanId    *string                                                       `json:"span_id,omitempty"`
+		Tips      *[]string                                                     `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
 	}
 }
 
@@ -239886,6 +240024,31 @@ func ParsePostApiEvaluationsByEvaluatorEvaluateResponse(rsp *http.Response) (*Po
 		}
 		response.JSON499 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
+		var dest struct {
+			Code      string                                                         `json:"code"`
+			DocsUrl   *string                                                        `json:"docs_url,omitempty"`
+			Fault     *PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                         `json:"message"`
+			Meta      *map[string]interface{}                                        `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                                 `json:"reasons,omitempty"`
+			Retryable bool                                                           `json:"retryable"`
+			SpanId    *string                                                        `json:"span_id,omitempty"`
+			Tips      *[]string                                                      `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON504 = &dest
+
 	case rsp.StatusCode == 200:
 		// Content-type (text/event-stream) unsupported
 
@@ -240009,6 +240172,31 @@ func ParsePostApiEvaluationsByEvaluatorBySubpathEvaluateResponse(rsp *http.Respo
 			return nil, err
 		}
 		response.JSON499 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
+		var dest struct {
+			Code      string                                                                  `json:"code"`
+			DocsUrl   *string                                                                 `json:"docs_url,omitempty"`
+			Fault     *PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                                  `json:"message"`
+			Meta      *map[string]interface{}                                                 `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                                          `json:"reasons,omitempty"`
+			Retryable bool                                                                    `json:"retryable"`
+			SpanId    *string                                                                 `json:"span_id,omitempty"`
+			Tips      *[]string                                                               `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON504 = &dest
 
 	case rsp.StatusCode == 200:
 		// Content-type (text/event-stream) unsupported
@@ -247828,6 +248016,31 @@ func ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp *http.Response) (*Pos
 			return nil, err
 		}
 		response.JSON499 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
+		var dest struct {
+			Code      string                                                        `json:"code"`
+			DocsUrl   *string                                                       `json:"docs_url,omitempty"`
+			Fault     *PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                        `json:"message"`
+			Meta      *map[string]interface{}                                       `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                                `json:"reasons,omitempty"`
+			Retryable bool                                                          `json:"retryable"`
+			SpanId    *string                                                       `json:"span_id,omitempty"`
+			Tips      *[]string                                                     `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON504 = &dest
 
 	case rsp.StatusCode == 200:
 		// Content-type (text/event-stream) unsupported

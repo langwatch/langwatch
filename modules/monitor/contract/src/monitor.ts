@@ -1,3 +1,4 @@
+import { findPreconditionProblems } from "@langwatch/analytics-contract";
 import {
   checkEvaluatorLabel,
   evaluatorEngineSchema,
@@ -62,6 +63,25 @@ export interface StructuredMonitorPreconditionsSchema extends Named<
 > {}
 export const structuredMonitorPreconditionsSchema: StructuredMonitorPreconditionsSchema =
   structuredMonitorPreconditionsSchemaDefinition;
+
+/** Refuses, by element, a precondition no run can apply, so it never silently judges nothing. */
+export function refusePreconditionsNoRunCanApply(
+  preconditions: unknown,
+  ctx: z.RefinementCtx,
+): void {
+  for (const problem of findPreconditionProblems(preconditions)) {
+    ctx.addIssue({ code: "custom", path: [...problem.path], message: problem.message });
+  }
+}
+
+/** The preconditions a monitor editor writes, each element one a run can apply. */
+const writtenMonitorPreconditionsSchemaDefinition =
+  structuredMonitorPreconditionsSchemaDefinition.superRefine(refusePreconditionsNoRunCanApply);
+export interface WrittenMonitorPreconditionsSchema extends Named<
+  typeof writtenMonitorPreconditionsSchemaDefinition
+> {}
+export const writtenMonitorPreconditionsSchema: WrittenMonitorPreconditionsSchema =
+  writtenMonitorPreconditionsSchemaDefinition;
 
 /**
  * What a monitor stores: any JSON list, as main's `/api/monitors` accepted, or
@@ -136,6 +156,11 @@ const monitorSchemaDefinition = z
     batchStartsAt: z.date().nullish(),
     /** Read while the editor flag is off: its query is what it judges, so it judges nothing. */
     waitsForEditor: z.boolean().optional(),
+    /**
+     * Whether a query match still answers to the preconditions (ADR-274): set by the move and by a
+     * write that names them. Unset, a match decides alone (ADR-239). Never written by a caller.
+     */
+    preconditionsAfterQuery: z.boolean().optional(),
   })
   .strict();
 export interface MonitorSchema extends Named<typeof monitorSchemaDefinition> {}

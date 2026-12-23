@@ -18,6 +18,7 @@ import {
   type Monitor,
   type MonitorEndRule,
   type MonitorMatchPlan,
+  type MonitorQueryFields,
   type MonitorQueryIssue,
   type MonitorQueryLevel,
   type MonitorSchedule,
@@ -38,19 +39,7 @@ export type MonitorQueryState = Readonly<{
  * query, which only the editor's runtime reads. Topic clustering at batch level keeps running,
  * since a moved project's topics come from it (ADR-266).
  */
-export function waitsForEditor(
-  monitor: Pick<
-    Monitor,
-    | "query"
-    | "level"
-    | "checkType"
-    | "executionMode"
-    | "preconditions"
-    | "dailyCapUsd"
-    | "endRule"
-    | "schedule"
-  >,
-): boolean {
+export function waitsForEditor(monitor: MonitorQueryFields & Pick<Monitor, "checkType">): boolean {
   if (!monitor.query || queryRunsAsPreconditions(monitor)) return false;
   return !(monitor.level === "batch" && monitor.checkType === TOPIC_CLUSTERING_EVALUATOR_TYPE);
 }

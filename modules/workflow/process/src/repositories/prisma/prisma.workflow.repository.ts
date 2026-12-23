@@ -8,6 +8,7 @@ import {
   type WorkflowVersion,
   type WorkflowWithVersion,
   type WorkflowReference,
+  WorkflowVersionTakenError,
 } from "@langwatch/workflow-contract";
 import { z } from "zod";
 
@@ -51,6 +52,24 @@ type WorkflowRow = Omit<
 type VersionRow = Omit<WorkflowVersion, "dsl"> & { dsl?: unknown };
 
 const updateCountSchema = z.object({ count: z.number() });
+
+/** Prisma's answer when a write hits the workflow's unique version number. */
+const uniqueViolationSchema = z.object({
+  code: z.literal("P2002"),
+  meta: z.object({ target: z.unknown().optional() }).optional(),
+});
+
+/** A concurrent commit took the version number first: refused by name, not as a 500. */
+function versionTakenOr(input: { workflowId: string; version: string }) {
+  return (error: unknown): never => {
+    const parsed = uniqueViolationSchema.safeParse(error);
+    const target = JSON.stringify(parsed.data?.meta?.target ?? "version");
+    if (parsed.success && target.includes("version")) {
+      throw new WorkflowVersionTakenError({ workflowId: input.workflowId, version: input.version });
+    }
+    throw error;
+  };
+}
 
 const workflowSummaryRowsSchema = z.array(z.object({ id: z.string(), name: z.string() }));
 const workflowIdRowSchema = z.object({ id: z.string() });
@@ -289,7 +308,9 @@ export class PrismaWorkflowRepository extends WorkflowRepository {
 
   async createVersion(input: PersistWorkflowVersionInput): Promise<WorkflowVersion> {
     return mapVersion(
-      await this.database.workflowVersion.create({ data: { ...input, dsl: input.dsl } }),
+      await this.database.workflowVersion
+        .create({ data: { ...input, dsl: input.dsl } })
+        .catch(versionTakenOr(input)),
     );
   }
 
@@ -297,10 +318,12 @@ export class PrismaWorkflowRepository extends WorkflowRepository {
     input: PersistWorkflowVersionInput & { id: string },
   ): Promise<WorkflowVersion> {
     return mapVersion(
-      await this.database.workflowVersion.update({
-        where: { id: input.id, projectId: input.projectId },
-        data: { ...input, id: undefined },
-      }),
+      await this.database.workflowVersion
+        .update({
+          where: { id: input.id, projectId: input.projectId },
+          data: { ...input, id: undefined },
+        })
+        .catch(versionTakenOr(input)),
     );
   }
 

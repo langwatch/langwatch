@@ -19,6 +19,7 @@ import { Tooltip } from "@langwatch/design-system/tooltip";
 import { nowEpochMs } from "@langwatch/time";
 import { LuCopy, LuEllipsis, LuPencil, LuTrash } from "react-icons/lu";
 
+import { autoPausedWordsOf } from "../../model/auto-paused-words.ts";
 import { createdWordsOf, lastRunWordsOf } from "../../model/online-evaluation-provenance.ts";
 import {
   cappedWordsOf,
@@ -106,6 +107,7 @@ function WeekCell({
         totals: summary.totals,
         matches: matchReadingOf(row.evaluator),
         level: row.level,
+        skipReason: summary.topSkipReason,
       })
     : { text: "Waiting for traces", bar: [], waiting: true };
   const capped = summary
@@ -174,11 +176,14 @@ function StatusCell({
   );
   if (!row.autoPausedReason) return toggle;
   return (
-    <Tooltip content={`Paused automatically: ${row.autoPausedReason}`} showArrow>
+    <Tooltip
+      content={`${autoPausedWordsOf(row.autoPausedReason).badge}: ${row.autoPausedReason}`}
+      showArrow
+    >
       <HStack gap={2}>
         {toggle}
         <Badge colorPalette="orange" variant="subtle" data-testid="monitor-auto-paused">
-          Paused automatically
+          {autoPausedWordsOf(row.autoPausedReason).badge}
         </Badge>
       </HStack>
     </Tooltip>

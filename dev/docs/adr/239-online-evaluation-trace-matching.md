@@ -57,8 +57,8 @@ language in memory on one folded trace, with evaluation fields and fail-closed s
    judges nothing while the flag is off or unreadable, at trace and conversation level alike: the
    editor saves its preconditions empty, so running them would judge every trace with no daily
    cap. The online evaluations list marks it "Needs the new editor" (`Monitor.waitsForEditor`).
-   The one exception is the every-trace query the upgrade writes from empty preconditions
-   (`queryRunsAsPreconditions`): it keeps running on those preconditions and is not marked.
+   The one exception is a query the upgrade moved from the monitor's own preconditions
+   (`queryRunsAsPreconditions`, ADR-274): it keeps running on them and is not marked.
 8. **Plan version 2.** A version 1 plan, a condition without a filter or a variable without a
    source is skipped as stale until the monitor is saved again. A micro-batch plan is left alone
    on arrival: the first attempt drops it with no event and no run row, and the micro-batch

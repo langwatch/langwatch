@@ -14,6 +14,8 @@ import {
   dataFromRunProjects,
   legacyDataFrom,
   OUTSIDE_DATA_FROM,
+  outsideDataFromMessage,
+  outsideDataFromProjects,
   sharingWarns,
 } from "../model/board-data-from.ts";
 
@@ -382,6 +384,110 @@ describe("dataFromRunProjects", () => {
     expect(dataFromRunProjects({ reads: governance, named: ["ops"] })).toEqual(["ops"]);
     expect(dataFromRunProjects({ reads: gateway, named: ["ops"] })).toBe(OUTSIDE_DATA_FROM);
     expect(dataFromRunProjects({ reads: gateway, named: void 0 })).toEqual(gateway.projects);
+  });
+});
+
+describe("outsideDataFromProjects", () => {
+  const readsShop = { projects: ["shop"], narrows: true } as const;
+
+  it("keeps only the named projects outside the Data from, each once, in order", () => {
+    expect(
+      outsideDataFromProjects({ reads: readsShop, named: ["ops", "shop", "billing", "ops"] }),
+    ).toEqual(["ops", "billing"]);
+  });
+
+  it("keeps every named project where the Data from does not narrow", () => {
+    const gateway = { projects: ["shop"], narrows: false } as const;
+
+    expect(outsideDataFromProjects({ reads: gateway, named: ["shop", "ops"] })).toEqual([
+      "shop",
+      "ops",
+    ]);
+  });
+});
+
+describe("outsideDataFromMessage", () => {
+  const readable = [
+    { id: "ops", name: "Ops" },
+    { id: "billing", name: "Billing" },
+    { id: "shop", name: "Shop" },
+  ];
+  const message = (outside: readonly string[]) =>
+    outsideDataFromMessage({ outside, readable, narrows: true }).message;
+
+  describe("when every project outside is one I can read", () => {
+    /** @scenario "A widget outside Data from names the project it reads past" */
+    it("names it", () => {
+      expect(message(["ops"])).toBe(
+        "This widget names Ops, which isn't in this board's Data from, so it reads nothing. " +
+          "Edit its projects, or pick a wider Data from.",
+      );
+    });
+
+    it("names several as a list", () => {
+      expect(message(["ops", "billing", "shop"])).toContain(
+        "names Ops, Billing and Shop, which aren't in this board's Data from",
+      );
+    });
+
+    /** @scenario "A widget outside Data from names the project it reads past" */
+    it("names the first three and counts the rest, keeping the whole list apart", () => {
+      const said = outsideDataFromMessage({
+        outside: ["ops", "billing", "shop", "search", "hidden-proj"],
+        readable: [...readable, { id: "search", name: "Search" }],
+        narrows: true,
+      });
+
+      expect(said.message).toContain("names Ops, Billing, Shop and 2 more, which aren't");
+      expect(said.everyProject).toBe("Ops, Billing, Shop, Search and a project you can't see");
+      expect(JSON.stringify(said)).not.toContain("hidden-proj");
+    });
+
+    it("keeps no separate list when every name fits", () => {
+      const said = outsideDataFromMessage({
+        outside: ["ops", "billing", "shop"],
+        readable,
+        narrows: true,
+      });
+
+      expect(said.everyProject).toBeUndefined();
+    });
+  });
+
+  describe("when a project outside is one I cannot read", () => {
+    /** @scenario "A widget outside Data from never names a project I can't see" */
+    it("counts it as a project I can't see, and never says its id", () => {
+      const said = message(["ops", "hidden-proj"]);
+
+      expect(said).toContain("names Ops and a project you can't see, which aren't");
+      expect(said).not.toContain("hidden-proj");
+    });
+
+    /** @scenario "A widget outside Data from never names a project I can't see" */
+    it("counts several, alone or after the ones I read", () => {
+      expect(message(["hidden-1"])).toContain("names a project you can't see, which isn't");
+      expect(message(["hidden-1", "hidden-2"])).toContain(
+        "names 2 projects you can't see, which aren't",
+      );
+    });
+  });
+
+  describe("when the Data from cannot be narrowed to projects", () => {
+    /** @scenario "A widget naming projects under Gateway traffic says why it reads nothing" */
+    it("says so, and names no project", () => {
+      const said = outsideDataFromMessage({ outside: ["ops"], readable, narrows: false });
+
+      expect(said.message).toBe(
+        "This board's Data from can't be narrowed to projects, so a widget naming projects " +
+          "reads nothing. Remove its projects, or pick another Data from.",
+      );
+    });
+  });
+
+  it("keeps the card's title", () => {
+    expect(outsideDataFromMessage({ outside: ["ops"], readable, narrows: true }).title).toBe(
+      "Outside this board's Data from",
+    );
   });
 });
 
