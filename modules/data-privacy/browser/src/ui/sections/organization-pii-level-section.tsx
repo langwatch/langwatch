@@ -48,6 +48,7 @@ async function saveOrganizationLevel({
   show,
   drop,
   onSaved,
+  tellRefused,
   host,
 }: {
   level: OrganizationPiiLevel;
@@ -56,6 +57,8 @@ async function saveOrganizationLevel({
   show: () => void;
   drop: () => void;
   onSaved: () => void;
+  /** Tells an acceptance no bill can charge in its own words; false for any other failure. */
+  tellRefused: (error: unknown) => boolean;
   host: DataPrivacyHostApi;
 }): Promise<void> {
   show();
@@ -67,6 +70,7 @@ async function saveOrganizationLevel({
     });
   } catch (error) {
     drop();
+    if (tellRefused(error)) return;
     host.failed({ error, fallbackTitle: "Couldn't change the organization's PII level" });
   }
 }
@@ -428,6 +432,7 @@ export function OrganizationPiiLevelSection({
       show: () => optimistic.show({ organizationId, level, over: stored }),
       drop: () => optimistic.drop(organizationId),
       onSaved,
+      tellRefused: paidPii.tellRefused,
       host,
     });
   };

@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable data-privacy operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:88`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:89`; nothing else in this package is public.
 
 #### `getResolvedForProject`
 
@@ -92,10 +92,18 @@ getPiiModelScope(input: { organizationId: string; projectId: string }): Promise<
 
 #### `setPiiModelScope`
 
-Sets the model fields and skipped categories on one existing Strict or Custom rule above the project, keeping every other field, and answers the project's scope after (ADR-202).
+Sets the model fields, skipped categories and patterns on one existing Strict or Custom rule above the project, keeping every other field, and answers the project's scope after (ADR-202).
 
 ```typescript
 setPiiModelScope(input: PiiModelScopeWrite): Promise<PiiModelScope>;
+```
+
+#### `findPiiReadAroundEstimates`
+
+What reading around the project's patterns would have read and cost on each of the last `days` UTC days, counted while its rule is in count mode; for a staff session (ADR-202, ADR-275).
+
+```typescript
+findPiiReadAroundEstimates(input: { organizationId: string; projectId: string; days: number; }): Promise<PiiReadAroundEstimate[]>;
 ```
 
 #### `setPiiModelKeptFree`
@@ -292,7 +300,7 @@ Answers at `/api/data-privacy/rules`, `/api/v1/data-privacy/rules`; also, undocu
 
 ```typescript
 type Body = z.infer<typeof dataPrivacyRestPutRuleSchema>; // ../contract/src/data-privacy.rest.ts:56
-type Response = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:262
+type Response = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:274
 ```
 
 #### `DELETE /rules` · `deleteDataPrivacyRule`
@@ -331,7 +339,7 @@ Answers at `/api/data-privacy/projects/:projectId/effective`, `/api/v1/data-priv
 interface Params {
   projectId: string;
 }
-type Response = z.infer<typeof resolvedDataPrivacySchema>; // ../contract/src/data-privacy.ts:203
+type Response = z.infer<typeof resolvedDataPrivacySchema>; // ../contract/src/data-privacy.ts:215
 ```
 
 ## tRPC transport
@@ -362,7 +370,7 @@ type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data
 
 // dataPrivacy.setForScope
 // Input: z .object({ ...dataPrivacyScopeTargetInputSchema.shape, ...acceptsPaidPii, config: dataPr… (inline, ../contract/src/data-privacy.trpc.ts:121)
-type Output = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:262
+type Output = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:274
 
 // dataPrivacy.removeForScope
 // Input: inline, ../contract/src/data-privacy.trpc.ts:135
@@ -385,7 +393,7 @@ type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data
 
 // dataPrivacy.setForOrganizationScope
 // Input: z .object({ ...dataPrivacyOrganizationScopeTargetInputSchema.shape, ...acceptsPaidPii, co… (inline, ../contract/src/data-privacy.trpc.ts:153)
-type Output = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:262
+type Output = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:274
 
 // dataPrivacy.removeForOrganizationScope
 // Input: inline, ../contract/src/data-privacy.trpc.ts:167
@@ -435,10 +443,10 @@ Declared at `src/eventing/pii-redaction-spend.pipeline.ts:35`. Events: `piiRedac
 
 | Kind   | Leaf                           | Environment variable                 | Declared at                                 |
 | ------ | ------------------------------ | ------------------------------------ | ------------------------------------------- |
-| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:175`           |
-| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:177`           |
-| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:178`           |
-| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:179`           |
+| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:183`           |
+| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:185`           |
+| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:186`           |
+| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:187`           |
 | config | `googleDlpDisabled`            | `LANGWATCH_DISABLE_GOOGLE_DLP`       | `../contract/src/data-privacy.config.ts:17` |
 | config | `enforcement`                  | `LANGWATCH_DATA_PRIVACY_ENFORCEMENT` | `../contract/src/data-privacy.config.ts:22` |
 | config | `nodeEnvironment`              | `NODE_ENV`                           | `../contract/src/data-privacy.config.ts:24` |

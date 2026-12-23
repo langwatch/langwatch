@@ -11,6 +11,7 @@ import {
   type PiiModelFinancing,
 } from "@langwatch/data-privacy-contract";
 import { GROWTH_USAGE_EUR_PER_USD } from "@langwatch/enterprise-billing-contract";
+import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 
 import type { PrivacyBillingCurrency, PrivacyBillingCurrencyReading } from "./data-privacy-host.ts";
 import {
@@ -47,6 +48,9 @@ export function changesStoredPii({
   });
 }
 
+/** What an acceptance is asked for: to save a PII change, or on its own. */
+export type PiiFinancingPurpose = "change" | "accept";
+
 /** The question, or for a reader who cannot accept, who can. */
 export type PiiFinancingQuestion =
   | {
@@ -56,6 +60,16 @@ export type PiiFinancingQuestion =
       /** "$12.40 a month"; null while no use is recorded to estimate from. */
       estimate: string | null;
       basis: string;
+      /** The estimate is trace use only; the rest is billed when used. */
+      otherUse: string;
+      confirmLabel: string;
+    }
+  | {
+      /** An acceptance no bill could charge, which was refused. */
+      kind: "not-chargeable";
+      title: string;
+      description: string;
+      contact: PiiContactLink;
       confirmLabel: string;
     }
   | {
@@ -65,6 +79,59 @@ export type PiiFinancingQuestion =
       description: string;
       confirmLabel: string;
     };
+
+export type PiiContactLink = Readonly<{ label: string; href: string }>;
+
+const NOT_CHARGEABLE_QUESTION: PiiFinancingQuestion = {
+  kind: "not-chargeable",
+  title: "We cannot charge for this on your plan yet",
+  description:
+    "Your settings stay as they are, and nothing is charged. We will contact you to set it up.",
+  contact: contactLinkFor("Pay for PII redaction"),
+  confirmLabel: "Got it",
+};
+
+/** What a refused acceptance says when no bill can charge it; null for any other failure. */
+export function refusedPiiAcceptance(error: unknown): PiiFinancingQuestion | null {
+  return readHandledError(error)?.code === "pii_financing_not_chargeable"
+    ? NOT_CHARGEABLE_QUESTION
+    : null;
+}
+
+/** What the page says while LangWatch pays for the organization's traces, and what to do. */
+export type PiiFinancingNotice = Readonly<{
+  text: string;
+  /** `accept` opens the price; a link contacts us; null when the reader can do neither. */
+  action: "accept" | PiiContactLink | null;
+}>;
+
+const LANGWATCH_PAYS =
+  "LangWatch pays for PII redaction on your traces. PII evaluators, guardrails and the PII API are paid features.";
+
+export function piiFinancingNotice(
+  financing: PiiModelFinancing | undefined,
+): PiiFinancingNotice | null {
+  if (financing?.kind === "kept_free") {
+    return {
+      text: `${LANGWATCH_PAYS} Contact us to use them.`,
+      action: contactLinkFor("Use PII evaluators, guardrails and the PII API"),
+    };
+  }
+  if (financing?.kind !== "financed") return null;
+  return financing.canAccept
+    ? { text: `${LANGWATCH_PAYS} Accept the price to use them.`, action: "accept" }
+    : {
+        text: `${LANGWATCH_PAYS} An organization admin can accept the price to use them.`,
+        action: null,
+      };
+}
+
+function contactLinkFor(subject: string): PiiContactLink {
+  return {
+    label: "Contact us",
+    href: `mailto:support@langwatch.ai?subject=${encodeURIComponent(subject)}`,
+  };
+}
 
 /** "$12.40", in the subscription's currency; an amount below one cent says so. */
 function monthlyAmount({
@@ -83,14 +150,22 @@ function monthlyAmount({
 }
 
 const FINANCING_TITLE = "Start paying for PII redaction?";
-const FINANCING_DESCRIPTION =
-  "LangWatch has been paying for your organization's PII redaction. To change its PII settings, your organization pays for it from now on.";
+const FINANCING_DESCRIPTIONS: Readonly<Record<PiiFinancingPurpose, string>> = {
+  change:
+    "LangWatch has been paying for your organization's PII redaction. To change its PII settings, your organization pays for it from now on.",
+  accept:
+    "LangWatch has been paying for PII redaction on your organization's traces. To use PII evaluators, guardrails and the PII API, your organization pays for all of it from now on.",
+};
+const OTHER_USE =
+  "PII evaluators, guardrails and the PII API are billed at the same price per character when you use them.";
 
 export function piiFinancingQuestion({
+  purpose,
   financing,
   currency,
   credits,
 }: {
+  purpose: PiiFinancingPurpose;
   financing: Extract<PiiModelFinancing, { kind: "financed" }>;
   currency: PrivacyBillingCurrencyReading;
   credits: PrivacyStrictCredits;
@@ -104,11 +179,12 @@ export function piiFinancingQuestion({
       confirmLabel: "Got it",
     };
   }
+  const about = FINANCING_DESCRIPTIONS[purpose];
   if (currency === "unknown" || currency === "loading") {
     return {
       kind: "read-price",
       title: FINANCING_TITLE,
-      description: `${FINANCING_DESCRIPTION} The price is in your subscription's currency, which hasn't loaded yet. Try again to read it.`,
+      description: `${about} The price is in your subscription's currency, which hasn't loaded yet. Try again to read it.`,
       confirmLabel: "Try again",
     };
   }
@@ -117,7 +193,7 @@ export function piiFinancingQuestion({
   return {
     kind: "accept",
     title: FINANCING_TITLE,
-    description: `${FINANCING_DESCRIPTION}${payer ? ` ${payer}` : ""}`,
+    description: `${about}${payer ? ` ${payer}` : ""}`,
     estimate:
       financing.estimatedMonthlyNanoUsd === null
         ? null
@@ -125,7 +201,8 @@ export function piiFinancingQuestion({
     basis:
       financing.estimatedMonthlyNanoUsd === null
         ? `${price}. There is no recent use to estimate a monthly cost from.`
-        : `Your last 30 days of PII redaction at ${price}.`,
-    confirmLabel: "Accept and save",
+        : `Your last 30 days of PII redaction on traces at ${price}.`,
+    otherUse: OTHER_USE,
+    confirmLabel: purpose === "change" ? "Accept and save" : "Accept the price",
   };
 }

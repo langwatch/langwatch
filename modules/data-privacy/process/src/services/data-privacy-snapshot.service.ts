@@ -174,21 +174,12 @@ export class DataPrivacySnapshotService {
       organizationId,
       teamId: input.project?.teamId ?? "",
     });
-    const writableTeamIds = new Set([
-      ...available.teams.map((team) => team.id),
-      ...available.projects.map((candidate) => candidate.teamId),
-    ]);
 
     return {
       projectId,
       effective: input.effective ?? baselines.effectiveOrganization,
       effectiveTeam: baselines.effectiveTeam,
-      effectiveTeams: Object.fromEntries(
-        [...writableTeamIds].map((teamId) => [
-          teamId,
-          this.baselineCascades({ rows: allRows, organizationId, teamId }).effectiveTeam,
-        ]),
-      ),
+      effectiveTeams: this.teamBaselines({ rows: allRows, organizationId, available }),
       effectiveProjects: await this.projectBaselines({
         rows: allRows,
         projectIds: available.projects.map((candidate) => candidate.id),
@@ -337,6 +328,25 @@ export class DataPrivacySnapshotService {
         },
       }),
     };
+  }
+
+  /** What a rule inherits at each team the reader can write at, or writes a project of. */
+  private teamBaselines(input: {
+    rows: DataPrivacyRow[];
+    organizationId: string;
+    available: DataPrivacyScopeAvailable;
+  }): DataPrivacySnapshot["effectiveTeams"] {
+    const { rows, organizationId, available } = input;
+    const teamIds = new Set([
+      ...available.teams.map((team) => team.id),
+      ...available.projects.map((project) => project.teamId),
+    ]);
+    return Object.fromEntries(
+      [...teamIds].map((teamId) => [
+        teamId,
+        this.baselineCascades({ rows, organizationId, teamId }).effectiveTeam,
+      ]),
+    );
   }
 
   /**

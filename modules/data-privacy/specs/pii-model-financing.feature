@@ -11,8 +11,9 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
   published price: short calls cost more than their characters are worth. Past
   it, Strict traces go to the rule-based check for the rest of the month, as an
   organization that accepted no price does, so nothing is stored unredacted.
-  Evaluator checks and API calls stay on the model at no price: they have no
-  rule-based check to fall back on. Operators hear of it once that month.
+  Operators hear of it once that month. LangWatch pays for traces only: PII
+  evaluators, guardrails and API calls need an accepted price from the start
+  (pii-checks-need-a-payer.feature).
 
   Staff can keep an organization free for good (PiiModelFinancing.keptFree), by
   ops function only: its admins are never asked, and the cap still applies.
@@ -42,6 +43,29 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
       When an admin saves a rule whose PII settings equal the stored rule's
       Then the rule is stored
       And the organization is still financed
+
+    # One place decides this: pii-acceptance-charge.service.ts.
+    @integration
+    Scenario: An acceptance that cannot be charged is refused and changes nothing
+      Given a financed organization whose bill carries no PII price
+      When an admin saves a PII change and accepts the price
+      Then the save is refused with pii_financing_not_chargeable
+      And the rule, the financing and its monthly cap stay as they were
+      And operators are told to contact the organization
+
+    @integration
+    Scenario: An acceptance whose bill could not be read asks to try again
+      Given a financed organization whose bill could not be read
+      When an admin saves a PII change and accepts the price
+      Then the save is refused as one to try again
+      And nothing is changed and operators are not told
+
+    @integration
+    Scenario: Accepting the price alone ends the financing
+      Given a financed organization
+      When an admin accepts the price without changing a setting
+      Then the financing has ended and the rules stay as they were
+      And a price no bill can charge is refused here too
 
     @integration
     Scenario: Removing a rule with PII settings needs the acceptance too
@@ -105,7 +129,7 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
       When an admin saves a PII change without the acceptance
       Then the rule is stored
       And its next Strict trace goes to the model, unpriced
-      And the Data privacy page is told there is nothing to ask
+      And the Data privacy page is told its traces are free
 
     @integration
     Scenario: The monthly cap still applies to an organization kept free
@@ -140,8 +164,28 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
     Scenario: The page asks with the estimated monthly cost and saves once accepted
       Given a financed organization's admin on the Data privacy page
       When the admin changes PII in the rule drawer, by the level picker or by deleting a rule
-      Then a dialog shows the estimated monthly cost and the published price
+      Then a dialog shows the estimated monthly cost of its traces and the published price
+      And it says evaluators, guardrails and the API are billed at the same price when used
       And accepting it writes the change with the acceptance
+
+    @integration
+    Scenario: The page says an acceptance cannot be charged on this plan yet
+      Given a financed organization on a plan with no PII price
+      When its admin accepts the price, with a change or alone
+      Then a dialog says we cannot charge for it on their plan yet and that we will contact them
+      And it links to contact us, and the settings stay as they were
+
+    @integration
+    Scenario: An admin can accept the price without changing a setting
+      Given a financed organization's admin on the Data privacy page
+      When the admin accepts the price from the note that LangWatch pays for traces only
+      Then the acceptance is recorded and no setting changes
+
+    @integration
+    Scenario: The page says who can turn on the paid PII checks
+      Given the Data privacy page of an organization whose traces LangWatch pays for
+      Then a reader who cannot accept the price is told an organization admin can
+      And an organization staff keep free is given a link to contact us
 
     @integration
     Scenario: The page asks in the currency the organization pays in
@@ -209,12 +253,6 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
       When a Strict trace is redacted
       Then Presidio redacts it and the model is not called
       And the batch is counted with the reason financing_capped
-
-    @integration
-    Scenario: Past the cap evaluator checks stay on the model at no price
-      Given a financed organization whose model calls cost over 30 USD this month
-      When a PII evaluator checks a text
-      Then the model answers it, unpriced
 
     @integration
     Scenario: Operators hear once a month that an organization passed the cap

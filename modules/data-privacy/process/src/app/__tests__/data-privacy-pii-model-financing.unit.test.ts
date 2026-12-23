@@ -7,7 +7,11 @@
 import type { AuthzApi, AuthzCanBatchByIdsInput } from "@langwatch/authz-contract";
 import type { DataPrivacyConfig, DataPrivacyScope } from "@langwatch/data-privacy-contract";
 import type { PiiRedactionSpendPricedEventData } from "@langwatch/data-privacy-contract/pii-redaction-spend";
-import type { BillingApi, PiiFinancingCapNotice } from "@langwatch/enterprise-billing-contract";
+import type {
+  BillingApi,
+  PiiChargeability,
+  PiiFinancingCapNotice,
+} from "@langwatch/enterprise-billing-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
@@ -68,6 +72,7 @@ async function organization({
   selfHosted = false,
   costUsd = 0,
   characters = 0,
+  chargeability = "chargeable",
 }: {
   freeListed?: boolean;
   selfHosted?: boolean;
@@ -75,6 +80,8 @@ async function organization({
   costUsd?: number;
   /** The characters those calls were of. */
   characters?: number;
+  /** Billing's answer to whether an acceptance could be charged. */
+  chargeability?: PiiChargeability;
 } = {}) {
   const model = channelAnswering("<redacted by the model>");
   const presidio = channelAnswering("<redacted by Presidio>");
@@ -91,6 +98,7 @@ async function organization({
   const acceptance = { accepted: false };
   const acceptances: string[] = [];
   const notices: PiiFinancingCapNotice[] = [];
+  const notChargeable: string[] = [];
   const priced: PiiRedactionSpendPricedEventData[] = [];
   const app = await createDataPrivacyTestApp({
     directory: MemoryDataPrivacyDirectoryRepository.create({
@@ -131,6 +139,10 @@ async function organization({
         noticePiiFinancingCapReached: async (notice) => {
           notices.push(notice);
           return true;
+        },
+        getPiiChargeability: async () => chargeability,
+        noticePiiNotChargeable: async (input) => {
+          notChargeable.push(input.organizationId);
         },
       }),
     },
@@ -214,6 +226,7 @@ async function organization({
     priced,
     acceptances,
     notices,
+    notChargeable,
     monthStart,
   };
 }
@@ -249,6 +262,63 @@ describe("given an organization LangWatch pays the PII model for", () => {
       expect(acme.acceptances).toEqual([ADMIN]);
       expect(acme.priced.map((fact) => fact.priceNanoUsd > 0)).toEqual([false, true]);
       await expect(acme.save({ config: ESSENTIAL })).resolves.toMatchObject({ config: ESSENTIAL });
+    });
+  });
+
+  describe("when an admin accepts a price no bill can charge", () => {
+    /** @scenario "An acceptance that cannot be charged is refused and changes nothing" */
+    it("saves nothing, keeps the financing and its cap, and tells operators", async () => {
+      const acme = await organization({ chargeability: "not_chargeable" });
+
+      await expect(acme.save({ config: ESSENTIAL, acceptPaidPii: true })).rejects.toMatchObject({
+        code: "pii_financing_not_chargeable",
+      });
+
+      await expect(acme.storedPii()).resolves.toEqual(STRICT.pii);
+      await expect(acme.financing()).resolves.toMatchObject({ kind: "financed" });
+      expect(acme.acceptances).toEqual([]);
+      expect(acme.notChargeable).toEqual([organizationId]);
+      await acme.sendTrace("span-1");
+      expect(acme.priced.map((fact) => fact.priceNanoUsd)).toEqual([0]);
+    });
+
+    /** @scenario "An acceptance whose bill could not be read asks to try again" */
+    it("saves nothing and tells no operator when the bill could not be read", async () => {
+      const acme = await organization({ chargeability: "unknown" });
+
+      await expect(acme.save({ config: ESSENTIAL, acceptPaidPii: true })).rejects.toMatchObject({
+        httpStatus: 503,
+      });
+
+      await expect(acme.storedPii()).resolves.toEqual(STRICT.pii);
+      expect(acme.acceptances).toEqual([]);
+      expect(acme.notChargeable).toEqual([]);
+    });
+  });
+
+  describe("when an admin accepts the price without changing a setting", () => {
+    const accept = { organizationId, userId: ADMIN };
+
+    /** @scenario "Accepting the price alone ends the financing" */
+    it("ends the financing and leaves the rules as they were", async () => {
+      const acme = await organization();
+
+      await acme.app.acceptPiiRedactionModel(accept);
+
+      await expect(acme.financing()).resolves.toEqual({ kind: "ended" });
+      await expect(acme.storedPii()).resolves.toEqual(STRICT.pii);
+      expect(acme.acceptances).toEqual([ADMIN]);
+    });
+
+    /** @scenario "Accepting the price alone ends the financing" */
+    it("refuses it when no bill can charge it", async () => {
+      const acme = await organization({ chargeability: "not_chargeable" });
+
+      await expect(acme.app.acceptPiiRedactionModel(accept)).rejects.toMatchObject({
+        code: "pii_financing_not_chargeable",
+      });
+
+      await expect(acme.financing()).resolves.toMatchObject({ kind: "financed" });
     });
   });
 
@@ -431,7 +501,7 @@ describe("given an organization staff keep free", () => {
     });
     await acme.sendTrace("span-1");
 
-    await expect(acme.financing()).resolves.toEqual({ kind: "none" });
+    await expect(acme.financing()).resolves.toEqual({ kind: "kept_free" });
     expect(acme.acceptances).toEqual([]);
     expect(acme.priced.map((fact) => fact.priceNanoUsd)).toEqual([0]);
   });
@@ -498,20 +568,5 @@ describe("given the monthly cap of 30 USD", () => {
         capNanoUsd: 30 * USD,
       },
     ]);
-  });
-
-  /** @scenario "Past the cap evaluator checks stay on the model at no price" */
-  it("answers an evaluator on the model past it, unpriced", async () => {
-    const acme = await organization({ costUsd: 31 });
-
-    await acme.app.evaluatePiiOnModel({
-      projectId,
-      text: "Maria asked about it.",
-      entities: ["PERSON"],
-      minThreshold: 0.5,
-    });
-
-    expect(acme.model.calls()).toBe(1);
-    expect(acme.priced.map((fact) => fact.priceNanoUsd)).toEqual([0]);
   });
 });

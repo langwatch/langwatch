@@ -1,7 +1,6 @@
 /**
  * The currency Strict's price is quoted in: the subscription's, which its Growth plan type names
- * and billing reads at Stripe for any other paid plan.
- * Display only; the charge follows the Stripe subscription (ADR-201 decision 11).
+ * and billing reads at Stripe for other paid plans. Display only (ADR-201 decision 11).
  * Spec: modules/data-privacy/specs/pii-redaction-level-picker.feature
  */
 

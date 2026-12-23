@@ -21,7 +21,7 @@ type EvaluationPiiModelDeps = {
 
 /**
  * The PII evaluator, always on the PII model (ADR-213): a failure is an error result, a check
- * nobody pays for is skipped, a free organization's refusal is thrown as the plan error.
+ * with no payer is skipped, a free organization's refusal is thrown as the plan error.
  */
 export class EvaluationPiiModelService {
   static create(deps: EvaluationPiiModelDeps): EvaluationPiiModelService {

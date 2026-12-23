@@ -4,8 +4,11 @@
  * Spec: modules/data-privacy/specs/pii-model-financing.feature
  */
 
-import type { DataPrivacySnapshot } from "@langwatch/data-privacy-contract";
-import { screen, waitFor, within } from "@testing-library/react";
+import {
+  type DataPrivacySnapshot,
+  PiiFinancingNotChargeableError,
+} from "@langwatch/data-privacy-contract";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -82,6 +85,14 @@ async function deleteProjectRule() {
   await user.click(await screen.findByRole("button", { name: "Delete rule" }));
 }
 
+/** The refusal of an acceptance no bill can charge, as the tRPC client throws it. */
+function notChargeable(): Error {
+  const wire = new PiiFinancingNotChargeableError().serialize();
+  return Object.assign(new Error(wire.code), { data: { error: wire } });
+}
+const NOT_CHARGEABLE = "We cannot charge for this on your plan yet";
+const toldNotChargeable = () => screen.findByRole("dialog", { name: NOT_CHARGEABLE });
+
 const question = () => screen.findByRole("dialog", { name: QUESTION });
 const answer = async (name: string) =>
   user.click(within(await question()).getByRole("button", { name }));
@@ -105,6 +116,10 @@ describe("given the Data Privacy page of an organization LangWatch pays the PII 
       const estimate = within(await question()).getByTestId("pii-financing-estimate").textContent;
       expect(estimate).toContain("About $12.40 a month");
       expect(estimate).toContain("$0.50 per 1M characters");
+      expect(estimate).toContain("on traces");
+      expect(estimate).toContain(
+        "PII evaluators, guardrails and the PII API are billed at the same price per character",
+      );
       expect(api.setForScope).not.toHaveBeenCalled();
       await answer("Accept and save");
 
@@ -259,6 +274,104 @@ describe("given the Data Privacy page of an organization LangWatch pays the PII 
       await waitFor(() => expect(dialog).not.toBeInTheDocument());
       expect(api.setForScope).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("given an acceptance no bill can charge", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  /** @scenario "The page says an acceptance cannot be charged on this plan yet" */
+  it("says so after a pick, with a contact link, and takes the pick back", async () => {
+    api.setForScope.mockRejectedValueOnce(notChargeable());
+    const { host } = pageOf({ financing: FINANCED });
+
+    await user.click(levelRadio("Essential"));
+    await answer("Accept and save");
+
+    const told = within(await toldNotChargeable());
+    expect(told.getByText(/We will contact you/)).toBeInTheDocument();
+    expect(told.getByRole("link", { name: "Contact us" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("mailto:support@langwatch.ai"),
+    );
+    await user.click(told.getByRole("button", { name: "Got it" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: NOT_CHARGEABLE })).toBeNull());
+    expect(pickedLevel()).toBe("Strict");
+    expect(host.failures).toEqual([]);
+  });
+
+  /** @scenario "The page says an acceptance cannot be charged on this plan yet" */
+  it("says so after a drawer save, a deleted rule and the price accepted alone", async () => {
+    const { host } = pageOf({ financing: FINANCED, query: EDIT_PROJECT_RULE });
+    api.setForScope.mockRejectedValueOnce(notChargeable());
+    await saveDrawerAtEssential();
+    await answer("Accept and save");
+
+    await toldNotChargeable();
+    expect(host.failures).toEqual([]);
+    cleanup();
+
+    const page = pageOf({ financing: FINANCED });
+    api.removeForScope.mockRejectedValueOnce(notChargeable());
+    await deleteProjectRule();
+    await answer("Accept and save");
+    await user.click(within(await toldNotChargeable()).getByRole("button", { name: "Got it" }));
+
+    api.acceptPiiRedactionModel.mockRejectedValueOnce(notChargeable());
+    await user.click(await screen.findByRole("button", { name: "Accept the price" }));
+    await answer("Accept the price");
+    await toldNotChargeable();
+    expect(page.host.failures).toEqual([]);
+    expect(page.host.successes).toEqual([]);
+  });
+});
+
+describe("given the note that LangWatch pays for traces only", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+  const note = () => screen.getByTestId("pii-financing-banner");
+
+  /** @scenario "An admin can accept the price without changing a setting" */
+  it("lets an admin accept the price from it, and changes no setting", async () => {
+    const { host } = pageOf({ financing: FINANCED });
+
+    expect(note()).toHaveTextContent("PII evaluators, guardrails and the PII API are paid");
+    await user.click(within(note()).getByRole("button", { name: "Accept the price" }));
+    expect((await question()).textContent).toContain("About $12.40 a month");
+    await answer("Accept the price");
+
+    await waitFor(() =>
+      expect(api.acceptPiiRedactionModel).toHaveBeenCalledWith({ organizationId: "org-1" }),
+    );
+    await waitFor(() => expect(host.successes).toHaveLength(1));
+    expect(api.setForScope).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "The page says who can turn on the paid PII checks" */
+  it("names an organization admin to a reader who cannot accept, with nothing to press", () => {
+    pageOf({
+      financing: { kind: "financed", estimatedMonthlyNanoUsd: 1, canAccept: false },
+      canWriteOrganization: false,
+    });
+
+    expect(note()).toHaveTextContent("An organization admin can accept the price");
+    expect(within(note()).queryByRole("button")).toBeNull();
+  });
+
+  /** @scenario "The page says who can turn on the paid PII checks" */
+  it("links an organization kept free to us, and shows nothing where LangWatch does not pay", () => {
+    pageOf({ financing: { kind: "kept_free" } });
+    expect(within(note()).getByRole("link", { name: "Contact us" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("mailto:support@langwatch.ai"),
+    );
+    cleanup();
+
+    pageOf({ financing: { kind: "ended" } });
+    expect(screen.queryByTestId("pii-financing-banner")).toBeNull();
   });
 });
 

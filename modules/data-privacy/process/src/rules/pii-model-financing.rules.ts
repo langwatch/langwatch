@@ -21,8 +21,7 @@ type FinancedRoute = "model" | "rule_based" | "local_masks" | "refused";
 /**
  * What each use does while LangWatch pays and past its cap: the only place that decides it.
  * `rule_based` is Presidio, counted as financing_capped. `refused`: LangWatch pays for traces only.
- * `local_masks`: likely names masked without a model, for a project that reads around patterns; it
- * never goes to Presidio.
+ * `local_masks`: likely names masked with no model or Presidio, where patterns are read around.
  */
 const WHILE_LANGWATCH_PAYS = {
   financed: {

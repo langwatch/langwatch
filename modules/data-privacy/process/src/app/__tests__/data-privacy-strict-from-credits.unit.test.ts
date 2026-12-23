@@ -281,16 +281,17 @@ describe("given release_strict_credits off for an organization that accepted Str
   });
 });
 
-describe("given an organization on the free list with nobody paying", () => {
+describe("given an organization on the free list with no payer", () => {
   /** @scenario "The free list still wins" */
-  it("redacts on the model at a price of zero and answers /v1/pii, never asking billing", async () => {
+  it("redacts traces on the model at a price of zero and refuses /v1/pii, never asking billing", async () => {
     const customer = await creditsCustomer({ free: true, payer: "none" });
 
     expect(await customer.send(spanWith({ spanId: "span-1" }))).toBe("<redacted by the model>");
-    const detection = await customer.detect("detect-1");
+    await expect(customer.detect("detect-1")).rejects.toMatchObject({
+      code: "pii_checks_not_paid",
+    });
 
-    expect(detection.usage.costUsd).toBe(0);
-    expect((await customer.priced()).map(({ priceNanoUsd }) => priceNanoUsd)).toEqual([0, 0]);
+    expect((await customer.priced()).map(({ priceNanoUsd }) => priceNanoUsd)).toEqual([0]);
     expect(customer.payerReads).toEqual([]);
   });
 });

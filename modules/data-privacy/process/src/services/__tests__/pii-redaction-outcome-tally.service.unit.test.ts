@@ -123,6 +123,7 @@ describe("given the PII redaction outcome tally", () => {
       });
       metrics.evaluationTallied({
         organizationId: ACME,
+        use: "evaluator",
         outcome: "timeout",
         sizes: { texts: 1, characters: 500, calls: 1 },
       });

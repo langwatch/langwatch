@@ -100,6 +100,11 @@ function useOf({ guardrail }: PiiEvaluationOnModelInput): "guardrail" | "evaluat
   return guardrail ? "guardrail" : "evaluator";
 }
 
+/** How a check is routed: on the model, or why not. */
+type EvaluationRouting = Awaited<
+  ReturnType<PiiRedactionModelRoutingService["evaluationRoutingOf"]>
+>;
+
 type EvaluationDependencies = {
   model: PresidioRedactionService;
   splitCalls: PiiRedactionSplitCallsService;
@@ -159,10 +164,7 @@ export class PiiEvaluationModelService {
    */
   async evaluate(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel> {
     const { projectId, text } = input;
-    const evaluatorTimeout = AbortSignal.timeout(PII_EVALUATION_DEFAULT_DEADLINE_MS);
-    const deadline = input.signal
-      ? AbortSignal.any([input.signal, evaluatorTimeout])
-      : evaluatorTimeout;
+    const deadline = deadlineOf(input);
     // A caller who stops while routing is read does not wait for it.
     const routing = await untilAborted({
       pending: this.routing.evaluationRoutingOf({ projectId }),
@@ -173,13 +175,7 @@ export class PiiEvaluationModelService {
     if (routing.kind === "plan_required") {
       throw new PiiModelPlanRequiredError({ selfHosted: this.selfHosted });
     }
-    if (routing.kind === "not_paid") {
-      const { organizationId, reason } = routing;
-      const line = { texts: 1, characters: batchCharactersOf([text]) };
-      const sizes = usageSizesOf({ line, outcome: reason });
-      this.metrics.evaluationTallied({ organizationId, use: useOf(input), outcome: reason, sizes });
-      return { kind: "not_paid", reason };
-    }
+    if (routing.kind === "not_paid") return this.#notPaid({ input, routing });
     if (routing.kind !== "model") {
       return this.#evaluationFailed({ input, call: { projectId }, reason: routing.kind });
     }
@@ -371,6 +367,20 @@ export class PiiEvaluationModelService {
     };
   }
 
+  /** A check refused for want of a payer: counted under its use, never sent to the model. */
+  #notPaid({
+    input,
+    routing: { organizationId, reason },
+  }: {
+    input: PiiEvaluationOnModelInput;
+    routing: Extract<EvaluationRouting, { kind: "not_paid" }>;
+  }): Extract<PiiEvaluationOnModel, { kind: "not_paid" }> {
+    const line = { texts: 1, characters: batchCharactersOf([input.text]) };
+    const sizes = usageSizesOf({ line, outcome: reason });
+    this.metrics.evaluationTallied({ organizationId, use: useOf(input), outcome: reason, sizes });
+    return { kind: "not_paid", reason };
+  }
+
   /** A check the model did not answer: counted and logged by reason, never sent to Presidio. */
   #evaluationFailed({
     input,
@@ -412,6 +422,12 @@ export class PiiEvaluationModelService {
     );
     return { kind: "failed", reason };
   }
+}
+
+/** The caller's deadline, or the longest a check may take when that comes first. */
+function deadlineOf({ signal }: PiiEvaluationOnModelInput): AbortSignal {
+  const longest = AbortSignal.timeout(PII_EVALUATION_DEFAULT_DEADLINE_MS);
+  return signal ? AbortSignal.any([signal, longest]) : longest;
 }
 
 function elapsedSince(startedAt: number): number {

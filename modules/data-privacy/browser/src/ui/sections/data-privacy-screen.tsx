@@ -50,6 +50,7 @@ import {
   canWritePrivacyRules,
   ruleMatchesScopeFilter,
 } from "../../model/data-privacy-rule-filter.ts";
+import { piiFinancingNotice } from "../../model/pii-financing-consent.ts";
 import {
   awaitsAcceptance,
   type ModelAcceptance,
@@ -65,6 +66,7 @@ import {
 } from "../../model/privacy-anchor.ts";
 import { EffectiveSummary } from "../blocks/effective-summary.tsx";
 import { NoPrivacyRules } from "../blocks/no-privacy-rules.tsx";
+import { PiiFinancingBanner } from "../blocks/pii-financing-banner.tsx";
 import { PiiFinancingDialog } from "../blocks/pii-financing-dialog.tsx";
 import { PrivacyRuleDrawer, type PrivacyScopeEntry } from "../blocks/privacy-rule-drawer.tsx";
 import { PrivacyRulesTable } from "../blocks/privacy-rules-table.tsx";
@@ -125,6 +127,7 @@ function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: P
     organizationId: available?.organization?.id ?? host.scope().organizationId ?? null,
     host,
     onAccepted: () => void invalidate(),
+    tellRefused: paidPii.tellRefused,
   });
   // One acceptance at a time on the page: the picker and the drawer both wait for it.
   const acceptanceInFlight = useInFlight();
@@ -136,7 +139,7 @@ function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: P
   });
 
   const writes = usePrivacyRuleWrites(anchor);
-  const [ruleToRemove, setRuleToRemove] = useState<DataPrivacyRule | null>(null);
+  const removal = useRuleRemoval({ host, writes, paidPii, onRemoved: () => void invalidate() });
 
   const ruleAddress = query[PRIVACY_RULE_QUERY_KEY];
   const setRuleAddress = (next: string | undefined) =>
@@ -153,23 +156,6 @@ function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: P
   const openAdd = () => setRuleAddress(PRIVACY_RULE_NEW_VALUE);
   const openEdit = (rule: DataPrivacyRule) => setRuleAddress(privacyRuleAddress(rule));
   const closeRuleDrawer = () => setRuleAddress(void 0);
-
-  const removeRule = async (rule: DataPrivacyRule) => {
-    const target = {
-      scope: { scopeType: rule.scopeType, scopeId: rule.scopeId },
-      personalOnly: rule.personalOnly,
-    };
-    const paid = await paidPii.ask([{ ...target, config: undefined }]);
-    if (paid === "cancelled") return setRuleToRemove(null);
-    try {
-      await writes.remove({ ...target, ...(paid === "accepted" && { acceptPaidPii: true }) });
-      void invalidate();
-      setRuleToRemove(null);
-      host.succeeded({ title: "Privacy rule removed" });
-    } catch (error) {
-      host.failed({ error, fallbackTitle: "Couldn't remove this rule" });
-    }
-  };
 
   return (
     <>
@@ -208,6 +194,14 @@ function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: P
           </Banner>
         )}
 
+        <TracesOnlyNote
+          host={host}
+          snapshot={snapshot}
+          paidPii={paidPii}
+          onAccept={acceptance.accept}
+          accepting={acceptanceInFlight}
+        />
+
         {piiRedactionModelOffer?.kind === "model" && snapshot && (
           <OrganizationPiiLevelSection
             model={piiRedactionModelOffer}
@@ -230,14 +224,14 @@ function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: P
             rules={filteredRules}
             canWrite={canWrite}
             onEdit={openEdit}
-            onRemove={setRuleToRemove}
+            onRemove={removal.start}
           />
         )}
         <RemoveRuleConfirmDialog
-          rule={paidPii.question ? null : ruleToRemove}
+          rule={paidPii.question ? null : removal.rule}
           isRemoving={writes.isRemoving}
-          onCancel={() => setRuleToRemove(null)}
-          onConfirm={() => (ruleToRemove ? removeRule(ruleToRemove) : undefined)}
+          onCancel={removal.cancel}
+          onConfirm={removal.confirm}
         />
         <PiiFinancingDialog consent={paidPii} />
 
@@ -269,6 +263,74 @@ function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: P
         )}
       </VStack>
     </>
+  );
+}
+
+/** The rule waiting for its delete to be confirmed, and for the price where removing it asks. */
+function useRuleRemoval({
+  host,
+  writes,
+  paidPii,
+  onRemoved,
+}: {
+  host: DataPrivacyHostApi;
+  writes: ReturnType<typeof usePrivacyRuleWrites>;
+  paidPii: PiiFinancingConsent;
+  onRemoved: () => void;
+}) {
+  const [rule, setRule] = useState<DataPrivacyRule | null>(null);
+  const cancel = () => setRule(null);
+  const confirm = async () => {
+    if (!rule) return;
+    const target = {
+      scope: { scopeType: rule.scopeType, scopeId: rule.scopeId },
+      personalOnly: rule.personalOnly,
+    };
+    const paid = await paidPii.ask([{ ...target, config: undefined }]);
+    if (paid === "cancelled") return cancel();
+    try {
+      await writes.remove({ ...target, ...(paid === "accepted" && { acceptPaidPii: true }) });
+      onRemoved();
+      cancel();
+      host.succeeded({ title: "Privacy rule removed" });
+    } catch (error) {
+      if (paidPii.tellRefused(error)) return cancel();
+      host.failed({ error, fallbackTitle: "Couldn't remove this rule" });
+    }
+  };
+  return { rule, start: setRule, cancel, confirm };
+}
+
+/** Says LangWatch pays for traces only, and lets an admin accept the price of the rest. */
+function TracesOnlyNote({
+  host,
+  snapshot,
+  paidPii,
+  onAccept,
+  accepting,
+}: {
+  host: DataPrivacyHostApi;
+  snapshot: DataPrivacySnapshot | undefined;
+  paidPii: PiiFinancingConsent;
+  onAccept: AcceptPiiRedactionModel;
+  accepting: InFlight;
+}) {
+  const notice = piiFinancingNotice(snapshot?.piiModelFinancing);
+  if (!notice) return null;
+  const acceptPrice = async () => {
+    const organization = snapshot?.available.organization;
+    if (!organization || (await paidPii.askToAccept()) !== "accepted") return;
+    await accepting.run(async () => {
+      if (!(await onAccept({ organizationId: organization.id }))) return;
+      host.succeeded({ title: "Your organization now pays for PII redaction" });
+    });
+  };
+  return (
+    <PiiFinancingBanner
+      notice={notice}
+      accepting={accepting.inFlight}
+      onAccept={() => void acceptPrice()}
+    />
   );
 }
 
@@ -348,6 +410,7 @@ function useDrawerSave({
       host.succeeded({ title: savedTitle(scopes.length) });
       onClose();
     } catch (error) {
+      if (paidPii.tellRefused(error)) return;
       host.failed({ error, fallbackTitle: "Couldn't save the privacy rule" });
     }
   };

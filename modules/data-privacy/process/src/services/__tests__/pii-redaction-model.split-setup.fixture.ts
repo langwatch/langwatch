@@ -46,7 +46,7 @@ import { PiiRedactionModelService } from "../pii-redaction-model.service.ts";
 import { PiiRedactionPayerService } from "../pii-redaction-payer.service.ts";
 import { PiiRedactionSpendService } from "../pii-redaction-spend.service.ts";
 import { PresidioRedactionService } from "../presidio-redaction.service.ts";
-import { financingOverMemory } from "./pii-model-financing.fixture.ts";
+import { everyCheckPriced, financingOverMemory } from "./pii-model-financing.fixture.ts";
 import { type FakeTurn, fakePiiModel, type PlantedValue } from "./pii-redaction-split.fixture.ts";
 
 export const PROJECT_ID = dataPrivacyTestGraph.projectId;
@@ -187,6 +187,7 @@ function analysisOver({
     splitSlots: slots,
     featureFlags,
     financing: financingOverMemory({ featureFlags }).financing,
+    checkPayers: everyCheckPriced,
     // Credits are not released here, so billing is never asked who pays.
     payers: PiiRedactionPayerService.create({
       featureFlags,

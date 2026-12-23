@@ -226,10 +226,9 @@ export class PiiModelFinancingService {
   }
 
   /**
-   * Writes one rule, whose PII settings after are `piiAfter` its stored config. A PII change on a
-   * financed organization needs an organization admin's acceptance, kept once the write went
-   * through; saving again with it finishes one whose record failed. One that no bill can charge
-   * is refused before the write.
+   * Writes one rule; `piiAfter` answers its PII settings after. On a financed organization a PII
+   * change needs an admin's acceptance, kept once the write went through (saving again finishes a
+   * failed record). An acceptance no bill can charge is refused before the write.
    */
   async writeRule<Written>({
     target,

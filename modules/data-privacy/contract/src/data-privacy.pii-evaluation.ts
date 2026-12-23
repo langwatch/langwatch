@@ -58,7 +58,8 @@ export type PiiEvaluationFailure =
 
 /**
  * Whether a project's organization can run the PII evaluator, for the evaluator picker: on the
- * model, refused for its plan or for want of a payer, on a deployment with no model, or `unknown` when unreadable.
+ * model, refused for its plan or for want of a payer, on a deployment with no model, or `unknown`
+ * when unreadable.
  */
 export type PiiEvaluationAccess =
   | Readonly<{ kind: "available" }>
@@ -83,6 +84,6 @@ export type PiiEvaluationOnModel =
        */
       priceUsd?: number | undefined;
     }>
-  /** Nobody pays for the check, so it did not run: the evaluation is skipped, never an error. */
+  /** The check has no payer, so it did not run: the evaluation is skipped, never an error. */
   | Readonly<{ kind: "not_paid"; reason: PiiCheckRefusal }>
   | Readonly<{ kind: "failed"; reason: PiiEvaluationFailure }>;

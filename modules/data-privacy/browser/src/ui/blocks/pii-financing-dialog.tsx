@@ -1,5 +1,5 @@
 import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
-import { Text, VStack } from "@langwatch/design-system/primitives";
+import { Link, Text, VStack } from "@langwatch/design-system/primitives";
 
 import type { PiiFinancingConsent } from "../../behavior/use-pii-financing-consent.ts";
 
@@ -31,7 +31,15 @@ export function PiiFinancingDialog({ consent }: { consent: PiiFinancingConsent }
           <Text textStyle="sm" color="fg.muted">
             {question.basis}
           </Text>
+          <Text textStyle="sm" color="fg.muted">
+            {question.otherUse}
+          </Text>
         </VStack>
+      )}
+      {question?.kind === "not-chargeable" && (
+        <Link href={question.contact.href} variant="underline" textStyle="sm" color="fg.link">
+          {question.contact.label}
+        </Link>
       )}
     </ConfirmDialog>
   );

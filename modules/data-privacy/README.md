@@ -11,7 +11,7 @@ Data privacy: per-scope rules and the PII redaction level a project runs at.
 | Classification | core (`modules/catalogue.json`)                                                                                          |
 | Subjects       | data-privacy                                                                                                             |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser)                                                 |
-| Api token      | `DataPrivacyApi` = `moduleApi<DataPrivacyApi>()("data-privacy")`, `contract/src/data-privacy.api.ts:273` (32 operations) |
+| Api token      | `DataPrivacyApi` = `moduleApi<DataPrivacyApi>()("data-privacy")`, `contract/src/data-privacy.api.ts:284` (33 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                                               |
 
 ## What data-privacy owns
@@ -21,8 +21,8 @@ Data privacy: per-scope rules and the PII redaction level a project runs at.
 | Postgres table                 | `DataPrivacyPolicy`                                                                                                                                                                                                                                                                                         | `process/src/repositories/prisma/prisma.data-privacy.repository.ts:15`           |
 | Postgres, accessed not claimed | `Department`, `Group`, `Organization`, `OrganizationUser`, `Project`, `Team`                                                                                                                                                                                                                                | `process/src/repositories/prisma/prisma.data-privacy-directory.repository.ts:17` |
 | Stores required                |                                                                                                                                                                                                                                                                                                             | `process/src/channels/http/http.data-privacy.channels.ts:21`                     |
-| Stores required                | prisma, redis                                                                                                                                                                                                                                                                                               | `process/src/repositories/live/live.data-privacy.repositories.ts:15`             |
-| Secrets                        | `googleApplicationCredentials` (GOOGLE_APPLICATION_CREDENTIALS), `requestIdKey` (API_KEY_PEPPER), `requestIdKeyFallback` (CREDENTIALS_SECRET), `requestIdKeyLastFallback` (NEXTAUTH_SECRET)                                                                                                                 | `process/src/app/data-privacy.app.ts:175`                                        |
+| Stores required                | prisma, redis                                                                                                                                                                                                                                                                                               | `process/src/repositories/live/live.data-privacy.repositories.ts:17`             |
+| Secrets                        | `googleApplicationCredentials` (GOOGLE_APPLICATION_CREDENTIALS), `requestIdKey` (API_KEY_PEPPER), `requestIdKeyFallback` (CREDENTIALS_SECRET), `requestIdKeyLastFallback` (NEXTAUTH_SECRET)                                                                                                                 | `process/src/app/data-privacy.app.ts:183`                                        |
 | Config                         | `googleDlpDisabled` (LANGWATCH_DISABLE_GOOGLE_DLP), `enforcement` (LANGWATCH_DATA_PRIVACY_ENFORCEMENT), `nodeEnvironment` (NODE_ENV), `langevalsEndpoint` (LANGEVALS_ENDPOINT), `piiRedactionModelEndpoint` (PII_REDACTION_MODEL_ENDPOINT), `isSaas` (IS_SAAS), `modelDataResidency` (MODEL_DATA_RESIDENCY) | `contract/src/data-privacy.config.ts:17`                                         |
 
 Anything else data-privacy needs belongs to another module and is reached through its `*Api`.
@@ -66,9 +66,16 @@ organization.
   `setForScope`) do not ask, nor does an organization staff keep free (`setPiiModelKeptFree`). Once its unpriced calls cost LangWatch over 30 USD in a UTC month
   (`PII_FINANCING_MONTHLY_CAP_NANO_USD`), its Strict traces go to Presidio until the 1st, counted as
   `financing_capped`, and billing posts one notice to the plan-limit Slack channel. No text is
-  stored unredacted because of the cap. Evaluator checks and `/v1/pii` calls have no rule-based
-  check to fall back on, so they stay on the model at no price. `PAST_THE_CAP` in
-  `pii-model-financing.rules.ts` decides both (`specs/pii-model-financing.feature`).
+  stored unredacted because of the cap. LangWatch pays for traces only: `WHILE_LANGWATCH_PAYS` in
+  `pii-model-financing.rules.ts` decides what each use does (`specs/pii-model-financing.feature`).
+  An acceptance no bill can charge is refused with `pii_financing_not_chargeable`, saves nothing and
+  tells operators; `pii-acceptance-charge.service.ts` is the one place that decides it.
+
+- **Checks need a payer.** A financed organization's PII evaluators and guardrails are skipped with
+  a reason, which a guardrail lets through, and `/v1/pii` answers 402 `pii_checks_not_paid`, until an
+  admin accepts the price. `release_pii_checks_need_payer` (off by default) asks every other Cloud
+  organization for an accepted price that can be charged; `release_pii_checks_unpaid` exempts one
+  organization from both rules. Self-hosted never asks (`specs/pii-checks-need-a-payer.feature`).
 
 - **Settings page.** On LangWatch Cloud with the same flag, the Data Privacy page offers the
   organization Essential (included) or Strict (the model, with its price derived from the billed

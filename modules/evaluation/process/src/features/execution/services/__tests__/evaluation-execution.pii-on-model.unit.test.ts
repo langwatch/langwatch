@@ -3,6 +3,7 @@
  * answer shaped as the Presidio evaluator's result, its failure as an error, never langevals.
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */
+import { PII_CHECK_REFUSAL_TEXTS } from "@langwatch/data-privacy-contract";
 import { dataPrivacyOverMemory } from "@langwatch/data-privacy-process/testing";
 import type {
   EvaluatorApi,
@@ -86,7 +87,8 @@ async function executionOver({
     privacy,
   };
   const service = EvaluationExecutionService.create(deps);
-  return { service, modelCalls, priced, langevalsCalls, augmented };
+  const usage = () => privacy.findPiiRedactionUsage({ since: 0, until: Date.now() + 1 });
+  return { service, modelCalls, priced, langevalsCalls, augmented, usage };
 }
 
 const DATA = { input: "call me +31612345678", output: "or mail ana@example.com" };
@@ -219,11 +221,8 @@ describe("given the PII evaluator on the PII model", () => {
     });
 
     /** @scenario "A PII evaluation's cost is what the PII model meter bills for it" */
-    it.each([
-      ["on the free list", { freeListed: true }],
-      ["self-hosted", { selfHosted: true }],
-    ])("carries a cost of 0 %s", async (_name, organization) => {
-      const run = await executionOver(organization);
+    it("carries a cost of 0 self-hosted", async () => {
+      const run = await executionOver({ selfHosted: true });
 
       const result = await run.service.executeForData({
         projectId: PROJECT_ID,
@@ -412,6 +411,49 @@ describe("given the PII evaluator on the PII model", () => {
 
       expect(outcome).toMatchObject({ result: { status: "error" } });
       expect(run.langevalsCalls).toEqual([]);
+    });
+  });
+
+  describe("when the check has no payer", () => {
+    /** @scenario "A check with no payer is skipped with the reason" */
+    it("skips it with how to turn it on, never an error and never a pass", async () => {
+      const run = await executionOver({ freeListed: true });
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: DATA },
+        settings: {},
+      });
+
+      expect(result).toEqual({
+        status: "skipped",
+        details: PII_CHECK_REFUSAL_TEXTS.price_not_accepted,
+      });
+      expect(run.modelCalls()).toEqual([]);
+      expect(run.langevalsCalls).toEqual([]);
+    });
+
+    /** @scenario "A guardrail check with no payer is a skip, counted as a guardrail" */
+    it("hands the guardrail a skip, which allows the traffic", async () => {
+      const run = await executionOver({ freeListed: true });
+      const check = EvaluationGuardrailCheckService.create({
+        runner: { runEvaluation: (input) => run.service.executeForData(input) },
+        ledger: { recordCost: async (input) => ({ id: input.id }) },
+      });
+
+      const outcome = await check.check({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: DATA,
+        settings: {},
+        direction: "request",
+        guardrail: { id: "guardrail-1", name: "No PII", monitorId: "monitor-1" },
+      });
+
+      expect(outcome).toMatchObject({ result: { status: "skipped" } });
+      const usage = await run.usage();
+      expect(usage).toMatchObject([{ use: "guardrail", outcome: "price_not_accepted" }]);
     });
   });
 
