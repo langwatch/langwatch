@@ -5,6 +5,7 @@ import {
   Input,
   NativeSelect,
   SimpleGrid,
+  Text,
   VStack,
 } from "@langwatch/design-system/primitives";
 
@@ -29,19 +30,24 @@ export function LicenseTermsFields({
 
   return (
     <VStack align="start" gap={3} width="full">
-      <Field.Root>
-        <Field.Label>Hosted services included</Field.Label>
+      {/* Not a Field.Root: the field would hand every checkbox the same id and label, so
+          each one reads, and its label toggles, the first. */}
+      <VStack align="start" gap={2} width="full">
+        <Text fontSize="sm" fontWeight="medium">
+          Hosted services included
+        </Text>
         <HStack gap={4} wrap="wrap">
           {SERVICES.map((service) => (
             <Checkbox
               key={service}
               checked={form.services.includes(service)}
-              onChange={(event) =>
+              onCheckedChange={({ checked }) =>
                 set({
                   key: "services",
-                  value: event.target.checked
-                    ? [...form.services, service]
-                    : form.services.filter((s) => s !== service),
+                  value:
+                    checked === true
+                      ? [...form.services, service]
+                      : form.services.filter((s) => s !== service),
                 })
               }
             >
@@ -49,8 +55,10 @@ export function LicenseTermsFields({
             </Checkbox>
           ))}
         </HStack>
-        <Field.HelperText>Switching a service on does not reissue the license.</Field.HelperText>
-      </Field.Root>
+        <Text fontSize="xs" color="fg.muted">
+          Switching a service on does not reissue the license.
+        </Text>
+      </VStack>
       <SimpleGrid columns={{ base: 1, md: 2 }} gap={3} width="full">
         <Field.Root>
           <Field.Label>Seat rate per year</Field.Label>

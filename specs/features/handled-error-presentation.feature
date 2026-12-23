@@ -413,3 +413,10 @@ Feature: Handled errors — what the customer actually reads
     When a call site renders an error's raw message into a toast instead
     Then the suite fails and names the file and line
       # a type cannot catch this: `error.message` is a perfectly good string
+
+  @unit @bdd @handled-errors @presentation
+  Scenario: An account under review reads as one clean message
+    Given a person whose account is under sign-up review is refused a key
+    When the refusal is shown to them
+    Then it opens with "Your account is being reviewed; this unlocks shortly."
+    And no sentence or clause in it is said twice

@@ -2852,7 +2852,7 @@ const presentations = {
     // Reading and setting up still work; nothing the person does speeds it up.
     title: "Your account is being reviewed",
     describe: () =>
-      "Your account is being reviewed; this unlocks shortly. Everything else keeps working in the meantime.",
+      "Your account is being reviewed; this unlocks shortly. Reading and setting up keep working in the meantime.",
   },
   banned_email_domain_invalid: {
     title: "That is not a valid domain name",

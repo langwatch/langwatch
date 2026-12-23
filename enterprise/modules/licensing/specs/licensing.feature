@@ -190,6 +190,16 @@ Feature: Enterprise licensing lifecycle
       When an operator lists the self-hosted instances
       Then the install is listed with no organization name
 
+  Rule: The admin console's license terms form switches hosted services on and off
+
+    @integration
+    Scenario: An operator ticks and unticks a hosted service on the license terms form
+      Given the license terms form with no hosted service ticked
+      When the operator ticks Managed models
+      Then Managed models is ticked and the form holds it among its services
+      When the operator unticks it again
+      Then no hosted service is ticked
+
   Rule: Licensing records that a customer's contract terms moved
 
     The contract budget follows the customer's terms, and the budget is connect's. Licensing says only
