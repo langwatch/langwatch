@@ -164,6 +164,33 @@ Feature: Latest-alias model resolution
       When "latest-mini" is resolved for OpenAI, Anthropic and Gemini
       Then it is GPT-5.6 Luna, Claude Sonnet 5 and Gemini 3.5 Flash Lite
 
+  Rule: A release can be held back from automatic picks
+
+    Some organizations with zero data retention may not call Claude Opus
+    5.6 and get a 400. An alias must not move them onto it, so Opus 5.6 is
+    held, and Sonnet 5.6 with it so both move together. The hold lives in
+    code, which the weekly catalog sync does not write.
+
+    @unit
+    Scenario: Automatic picks stay on Claude 5.5 while Claude 5.6 is held
+      Given the catalog carries Claude Opus 5.6 and Claude Sonnet 5.6
+      When the Anthropic aliases, recommendation, tier suggestions and fallback model are read
+      Then "latest" and every main-tier pick is Claude Opus 5.5
+      And "latest-mini" and the fast-tier pick is Claude Sonnet 5.5
+
+    @unit
+    Scenario: A held release can still be picked by name
+      Given the catalog carries Claude Opus 5.6 and Claude Sonnet 5.6
+      When the Anthropic model picker options are listed
+      Then both 5.6 models are offered
+
+    @unit
+    Scenario: A catalog sync does not undo the hold
+      Given a refreshed catalog that lists Claude 5.6 again, with dated, fast and batch variants
+      When the Anthropic aliases and the fallback model are read
+      Then "latest" is Claude Opus 5.5 and "latest-mini" is Claude Sonnet 5.5
+      And the fallback model is Claude Opus 5.5
+
   Rule: Every read-time boundary hands a provider the concrete model
 
     The pickers resolve an alias before they store a default, but the
