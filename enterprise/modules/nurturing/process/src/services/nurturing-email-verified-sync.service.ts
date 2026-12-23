@@ -22,6 +22,11 @@ export const EMAIL_VERIFIED_SYNC_SETTLE_MS = 5 * 60 * 1000;
 /** A walk that caught up starts over after this long, for changes no `updatedAt` recorded. */
 export const EMAIL_VERIFIED_SYNC_FULL_PASS_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** How long one run's outbox lease lasts. */
+export const EMAIL_VERIFIED_SYNC_LEASE_MS = 10 * 60 * 1000;
+/** A walk stops sending after this long, so no second worker starts it over a live run. */
+export const EMAIL_VERIFIED_SYNC_RUN_BUDGET_MS = EMAIL_VERIFIED_SYNC_LEASE_MS - 2 * 60 * 1000;
+
 /** Refusals in a row that stop a run with the alarm: one refusal is skipped, many is a fault. */
 export const EMAIL_VERIFIED_SYNC_ALARM_REFUSALS_IN_A_ROW = 5;
 
@@ -43,6 +48,8 @@ type EmailVerifiedSyncDependencies = Readonly<{
     input: Readonly<{ userId: string; traits: Partial<CioPersonTraits> }>,
   ) => Promise<void>;
   settings: EmailVerifiedSyncSettings;
+  /** Read between sends, to keep a walk within its budget. */
+  clock: Readonly<{ nowMs(): number }>;
   /**
    * One increment per failed send, its `outcome` the only attribute: `refused` (skipped), `later`
    * (the run stopped; the next run resumes there) or an alarm reason (`key_rejected`,
@@ -63,7 +70,7 @@ type Position = UserEmailVerificationPosition;
 type RunCounts = { sent: number; skipped: number; refused: number };
 
 /** How a run ended: `error` is an unexpected failure the outbox retries; the others end the run. */
-type RunEnd = "none" | "later" | "alarm" | "error";
+type RunEnd = "none" | "out_of_time" | "later" | "alarm" | "error";
 
 /** The open refusal streak and the place before its first refusal (undefined: the pass start). */
 type Streak = Readonly<{ refusalsInARow: number; before?: Position }>;
@@ -71,7 +78,7 @@ type Streak = Readonly<{ refusalsInARow: number; before?: Position }>;
 /** How far a list of sends got: the place to save, what stopped it, the alarm it owes. */
 type SendOutcome = Readonly<{
   handledUpTo?: Position;
-  stopped?: "later" | "alarm";
+  stopped?: "out_of_time" | "later" | "alarm";
   alarm?: Readonly<{ reason: EmailVerifiedSyncAlarmReason; failure: SendFailure }>;
   streak: Streak;
 }>;
@@ -146,7 +153,8 @@ export class NurturingEmailVerifiedSyncService {
     now,
     counts,
   }: Readonly<{ now: number; counts: RunCounts }>): Promise<RunEnd> {
-    const { progress, settings } = this.dependencies;
+    const { progress, settings, clock } = this.dependencies;
+    const deadline = clock.nowMs() + EMAIL_VERIFIED_SYNC_RUN_BUDGET_MS;
     const stored = await progress.getProgress();
     const passStartedAt = stored.passStartedAt ?? now;
     let after: Position | undefined = stored.passStartedAt === undefined ? undefined : stored.after;
@@ -155,7 +163,15 @@ export class NurturingEmailVerifiedSyncService {
     let read = 0;
     while (read < settings.maxPerRun) {
       const limit = Math.min(EMAIL_VERIFIED_SYNC_PAGE_SIZE, settings.maxPerRun - read);
-      const page = await this.walkPage({ after, upTo, limit, passStartedAt, streak, counts });
+      const page = await this.walkPage({
+        after,
+        upTo,
+        limit,
+        passStartedAt,
+        streak,
+        counts,
+        deadline,
+      });
       if (page.stopped) return page.stopped;
       ({ after, streak } = page);
       read += page.length;
@@ -176,6 +192,7 @@ export class NurturingEmailVerifiedSyncService {
     passStartedAt,
     streak,
     counts,
+    deadline,
   }: Readonly<{
     after: Position | undefined;
     upTo: number;
@@ -183,10 +200,11 @@ export class NurturingEmailVerifiedSyncService {
     passStartedAt: number;
     streak: Streak;
     counts: RunCounts;
+    deadline: number;
   }>) {
     const { users, progress } = this.dependencies;
     const page = await users.listEmailVerifications({ ...(after ? { after } : {}), upTo, limit });
-    const sent = await this.send({ people: page, pageStart: after, streak, counts });
+    const sent = await this.send({ people: page, pageStart: after, streak, counts, deadline });
     const place = sent.handledUpTo;
     // A stop on refusals in a row may move the place back, before a streak an earlier page saved.
     if (place || sent.stopped) await progress.saveProgress({ after: place, passStartedAt });
@@ -205,15 +223,20 @@ export class NurturingEmailVerifiedSyncService {
     pageStart,
     streak: streakSoFar,
     counts,
+    deadline,
   }: {
     people: readonly UserEmailVerification[];
     pageStart?: Position;
     streak: Streak;
     counts: RunCounts;
+    deadline?: number;
   }): Promise<SendOutcome> {
     let streak = streakSoFar;
     let handledUpTo = pageStart;
     for (const person of people) {
+      if (deadline !== undefined && this.dependencies.clock.nowMs() >= deadline) {
+        return { handledUpTo, stopped: "out_of_time", streak };
+      }
       const outcome = await this.sendOne({ person, counts });
       const failure = typeof outcome === "string" ? undefined : outcome;
       if (failure?.kind === "later") {

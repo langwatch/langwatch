@@ -7,7 +7,7 @@ const onOrOff = z
   .enum(["on", "off"])
   .default("off")
   .transform((value) => value === "on");
-/** A comma list of user ids; unset or empty means no list. */
+/** A comma list of at most 500 user ids; unset or empty means no list. */
 const userIdList = z
   .string()
   .optional()
@@ -16,7 +16,8 @@ const userIdList = z
       .split(",")
       .map((id) => id.trim())
       .filter(Boolean),
-  );
+  )
+  .pipe(z.array(z.string()).max(500, "at most 500 user ids"));
 
 /** The PostHog target is shared deployment config: the same leaves ops reads. */
 export const nurturingConfig = Config.define((c) => ({

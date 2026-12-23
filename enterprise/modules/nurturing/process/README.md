@@ -40,11 +40,11 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `nurturing_email_verified_sync` (aggregate `global`)
 
-Declared at `src/eventing/nurturing-email-verified-sync.pipeline.ts:33`.
+Declared at `src/eventing/nurturing-email-verified-sync.pipeline.ts:31`.
 
 | Kind            | Name                         | Handles                                                                                    | Declared at                                                 |
 | --------------- | ---------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
-| process manager | `nurturingEmailVerifiedSync` | every 15 min (`EMAIL_VERIFIED_SYNC_INTERVAL_MS = 15 * 60 * 1000`); intents `sync` (outbox) | `src/eventing/nurturing-email-verified-sync.pipeline.ts:39` |
+| process manager | `nurturingEmailVerifiedSync` | every 15 min (`EMAIL_VERIFIED_SYNC_INTERVAL_MS = 15 * 60 * 1000`); intents `sync` (outbox) | `src/eventing/nurturing-email-verified-sync.pipeline.ts:37` |
 
 ### Pipeline `nurturing_project_usage` (aggregate `nurturing_project_usage_view`)
 
@@ -148,13 +148,13 @@ Declared at `src/eventing/nurturing.pipeline.ts:366`. Events: `nurturingSignalRe
 | Kind   | Leaf                          | Environment variable                        | Declared at                              |
 | ------ | ----------------------------- | ------------------------------------------- | ---------------------------------------- |
 | secret | `–`                           | `CUSTOMER_IO_API_KEY`                       | `src/app/nurturing.app.ts:52`            |
-| config | `customerIoRegion`            | `CUSTOMER_IO_REGION`                        | `../contract/src/nurturing.config.ts:24` |
-| config | `customerIoBaseUrl`           | `CUSTOMER_IO_BASE_URL`                      | `../contract/src/nurturing.config.ts:26` |
-| config | `posthogKey`                  | `POSTHOG_KEY`                               | `../contract/src/nurturing.config.ts:27` |
-| config | `posthogHost`                 | `POSTHOG_HOST`                              | `../contract/src/nurturing.config.ts:28` |
-| config | `emailVerifiedSync.enabled`   | `NURTURING_EMAIL_VERIFIED_SYNC`             | `../contract/src/nurturing.config.ts:31` |
-| config | `emailVerifiedSync.userIds`   | `NURTURING_EMAIL_VERIFIED_SYNC_USER_IDS`    | `../contract/src/nurturing.config.ts:33` |
-| config | `emailVerifiedSync.maxPerRun` | `NURTURING_EMAIL_VERIFIED_SYNC_MAX_PER_RUN` | `../contract/src/nurturing.config.ts:35` |
+| config | `customerIoRegion`            | `CUSTOMER_IO_REGION`                        | `../contract/src/nurturing.config.ts:25` |
+| config | `customerIoBaseUrl`           | `CUSTOMER_IO_BASE_URL`                      | `../contract/src/nurturing.config.ts:27` |
+| config | `posthogKey`                  | `POSTHOG_KEY`                               | `../contract/src/nurturing.config.ts:28` |
+| config | `posthogHost`                 | `POSTHOG_HOST`                              | `../contract/src/nurturing.config.ts:29` |
+| config | `emailVerifiedSync.enabled`   | `NURTURING_EMAIL_VERIFIED_SYNC`             | `../contract/src/nurturing.config.ts:32` |
+| config | `emailVerifiedSync.userIds`   | `NURTURING_EMAIL_VERIFIED_SYNC_USER_IDS`    | `../contract/src/nurturing.config.ts:34` |
+| config | `emailVerifiedSync.maxPerRun` | `NURTURING_EMAIL_VERIFIED_SYNC_MAX_PER_RUN` | `../contract/src/nurturing.config.ts:36` |
 
 <!-- readme:generated:end -->
 
@@ -169,7 +169,7 @@ stages, one deploy per stage, reading the values back in Customer.io before the 
 | Stage            | Settings                                                                                                                         |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | 1. One account   | `NURTURING_EMAIL_VERIFIED_SYNC=on`, `NURTURING_EMAIL_VERIFIED_SYNC_USER_IDS=<one user id>`                                       |
-| 2. A small group | the same, with a comma list of up to 500 user ids                                                                                |
+| 2. A small group | the same, with a comma list of at most 500 user ids                                                                              |
 | 3. Everyone      | unset `NURTURING_EMAIL_VERIFIED_SYNC_USER_IDS`; `NURTURING_EMAIL_VERIFIED_SYNC_MAX_PER_RUN` paces the walk (default 500 per run) |
 | Off              | unset `NURTURING_EMAIL_VERIFIED_SYNC` or set it to `off`                                                                         |
 
@@ -185,8 +185,8 @@ otherwise recreate the profile.
    delete, which proves the job sent. If the profile is back, switch the job off and stop.
 
 At stages 1 and 2, look for one `the email verified sync ran` log line from `langwatch:nurturing`
-after each run: its `sent`, `skipped` and `refused` counts and `stopped` (`none`, `later`, `alarm`
-or `error`) say what the run did.
+after each run: its `sent`, `skipped` and `refused` counts and `stopped` (`none`, `later`, `alarm`,
+`out_of_time` or `error`) say what the run did.
 
 After a run at each stage, read the values back yourself, before the next stage starts:
 
@@ -225,3 +225,8 @@ Known limits:
   50 hours, so a fresh confirmation can read `false` for about two days.
 - A stop for `later` never raises the alarm: if one person always gets a 5xx, or Customer.io stays
   unreachable, nobody behind them is sent. Watch the `later` count of the failures counter.
+- After a refusals-in-a-row alarm the place stays before those people, so the same five are retried
+  each run and the alarm repeats until someone acts. That is on purpose: five refusals in a row more
+  likely mean a bad payload or setting than bad people, and moving past would drop them silently.
+- A user id list run has no time budget. It holds at most 500 people, so in the worst case (every
+  call timing out at 10 s) it could outlast its lease. Lists are for the staged switch-on only.

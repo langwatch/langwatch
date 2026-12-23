@@ -14,6 +14,7 @@ import { nowInstant } from "@langwatch/time";
 
 import type { NurturingModule } from "../app/nurturing.app.ts";
 import type { NurturingRepositories } from "../repositories/nurturing.repositories.ts";
+import { EMAIL_VERIFIED_SYNC_LEASE_MS } from "../services/nurturing-email-verified-sync.service.ts";
 import {
   EMAIL_VERIFIED_SYNC_INTERVAL_MS,
   EMAIL_VERIFIED_SYNC_PROCESS_NAME,
@@ -25,9 +26,6 @@ import {
 } from "./nurturing-email-verified-sync.process.ts";
 
 export const NURTURING_EMAIL_VERIFIED_SYNC_PIPELINE_NAME = "nurturing_email_verified_sync" as const;
-
-/** A run sends at most a few hundred people, one request each; one lease covers it. */
-const SYNC_LEASE_MS = 10 * 60 * 1000;
 
 function nurturingEmailVerifiedSyncHost(deps: Omit<EmailVerifiedSyncRunDeps, "now"> | undefined) {
   const host = definePipeline({
@@ -46,7 +44,7 @@ function nurturingEmailVerifiedSyncHost(deps: Omit<EmailVerifiedSyncRunDeps, "no
         emailVerifiedSyncSchema,
         runEmailVerifiedSync({ ...deps, now: () => nowInstant().epochMilliseconds }),
       )
-      .outbox({ leaseDurationMs: SYNC_LEASE_MS, concurrency: 1, batchSize: 1 }),
+      .outbox({ leaseDurationMs: EMAIL_VERIFIED_SYNC_LEASE_MS, concurrency: 1, batchSize: 1 }),
   );
 }
 

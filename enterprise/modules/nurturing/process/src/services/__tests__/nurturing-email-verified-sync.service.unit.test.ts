@@ -29,6 +29,7 @@ import { MemoryNurturingRepositories } from "../../repositories/memory/memory.nu
 import {
   EMAIL_VERIFIED_SYNC_ALARM_REFUSALS_IN_A_ROW,
   EMAIL_VERIFIED_SYNC_FULL_PASS_MS,
+  EMAIL_VERIFIED_SYNC_RUN_BUDGET_MS,
   type EmailVerifiedSyncSettings,
   NurturingEmailVerifiedSyncService,
 } from "../nurturing-email-verified-sync.service.ts";
@@ -141,6 +142,7 @@ function syncOver({
   users: usersApi,
   updatePerson,
   saveProgressFails = false,
+  clock = () => NOW,
 }: {
   rows: readonly UserEmailVerification[];
   settings?: Partial<EmailVerifiedSyncSettings>;
@@ -148,6 +150,7 @@ function syncOver({
   users?: Pick<UserApi, "listEmailVerifications">;
   updatePerson?: () => Promise<void>;
   saveProgressFails?: boolean;
+  clock?: () => number;
 }) {
   const over = usersOver(rows);
   const users = usersApi ?? over.users;
@@ -161,6 +164,7 @@ function syncOver({
   const summaries: { payload: unknown; message: string }[] = [];
   const failures: Record<string, unknown>[] = [];
   const sync = NurturingEmailVerifiedSyncService.create({
+    clock: { nowMs: clock },
     users,
     progress,
     updatePerson: updatePerson ?? ((input) => channel.updatePersonOrThrow(input)),
@@ -620,6 +624,44 @@ describe("the email verified sync", () => {
       for (let run = 0; run < 6; run++) await sync.run({ now: NOW });
 
       expect(sentIds(requests)).toEqual(rows.map(({ userId }) => userId));
+    });
+  });
+
+  describe("given sends so slow that the run uses up its time budget", () => {
+    /** @scenario "A run that is running out of time stops and the next run goes on from there" */
+    it("stops mid-walk, keeps its place after the last sent person and says why", async () => {
+      let time = NOW;
+      const { sync, requests, progress, summaries, logs } = syncOver({
+        rows: people(5),
+        clock: () => time,
+        failWith: () => {
+          time += EMAIL_VERIFIED_SYNC_RUN_BUDGET_MS / 2;
+          return undefined;
+        },
+      });
+
+      await sync.run({ now: NOW });
+
+      expect(sentIds(requests)).toEqual(["user-000", "user-001"]);
+      expect((await progress.getProgress()).after?.userId).toBe("user-001");
+      expect(summaries.map(({ payload }) => payload)).toEqual([
+        { sent: 2, skipped: 0, refused: 0, stopped: "out_of_time" },
+      ]);
+      expect(logs).toEqual([]);
+    });
+  });
+
+  describe("given a list of more than 500 user ids", () => {
+    const list = (count: number) =>
+      people(count)
+        .map(({ userId }) => userId)
+        .join(",");
+
+    it("is refused by the config leaf, while 500 are taken", () => {
+      const { schema } = nurturingConfig.emailVerifiedSync.userIds;
+
+      expect(schema.parse(list(500))).toHaveLength(500);
+      expect(schema.validate(list(501))).toBe(false);
     });
   });
 

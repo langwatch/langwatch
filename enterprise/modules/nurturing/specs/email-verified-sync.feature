@@ -79,6 +79,14 @@ Feature: Nurturing tells Customer.io whether each person confirmed their email
     And the next 15-minute run resumes from the saved place
     But an unexpected failure, such as a read that broke or a bug in a send, still fails the run so it is retried
 
+  # One run must end before its lease does, or a second worker walks the same people.
+  @unit
+  Scenario: A run that is running out of time stops and the next run goes on from there
+    Given the sync is switched on and Customer.io answers slowly
+    When a run uses up its time budget partway through the walk
+    Then it stops there with its place saved after the last person sent
+    And the summary line says it ran out of time
+
   @unit
   Scenario: Many people changed at the same instant are each sent once
     Given the sync is switched on over more people than two pages hold, all changed at one instant
