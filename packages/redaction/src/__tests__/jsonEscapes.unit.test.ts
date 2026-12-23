@@ -1,0 +1,313 @@
+/**
+ * Spec: specs/data-privacy/redaction-json-escapes.feature. The expected text is what the same
+ * engine makes of the decoded string, so JSON text and plain text cannot drift apart.
+ */
+import { describe, expect, it } from "vitest";
+
+import { findEssentialPii, redactEssentialPiiInText } from "../essentialPii.ts";
+import { ESSENTIAL_PII_ENTITIES, NATIONAL_ID_PII_ENTITIES } from "../piiEntities.ts";
+import { BUILTIN_SECRET_RULES, detectSecretsInText, redactSecretsInText } from "../secrets.ts";
+import { redactReportText } from "../sessionReport.ts";
+
+/** Each escape a JSON string can hold, as written. */
+const ESCAPES = [
+  String.raw`\n`,
+  String.raw`\t`,
+  String.raw`\r`,
+  String.raw`\"`,
+  String.raw`\\`,
+  String.raw`\/`,
+  String.raw`\b`,
+  String.raw`\f`,
+  String.raw`\u000a`,
+  String.raw`\u003c`,
+  String.raw`\u003C`,
+  String.raw`\u00e9 `,
+];
+const LINE_BREAKS = [String.raw`\n`, String.raw`\t`, String.raw`\r`, String.raw`\u000a`];
+
+/** Entity, the words that introduce the value, and the value. */
+const PERSONAL_DATA: [string, string, string][] = [
+  ["EMAIL_ADDRESS", "contact", "test@example.com"],
+  ["PHONE_NUMBER", "call", "+31 6 12345678"],
+  ["PHONE_NUMBER", "call", "(415) 555-2671"],
+  ["IP_ADDRESS", "from", "192.168.0.1"],
+  ["IP_ADDRESS", "from", "2001:db8:85a3:0:0:8a2e:370:7334"],
+  ["CREDIT_CARD", "card", "4111111111111111"],
+  ["IBAN_CODE", "iban", "DE89370400440532013000"],
+  ["CRYPTO", "wallet", `0x${"ab12".repeat(10)}`],
+  ["CRYPTO", "wallet", "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"],
+  ["US_SSN", "ssn", "536-22-1234"],
+  ["US_SSN", "ssn", "536221234"],
+  ["US_ITIN", "itin", "912-70-1234"],
+  ["US_PASSPORT", "passport", "C12345678"],
+  ["US_BANK_NUMBER", "account number", "12345678901"],
+  ["US_DRIVER_LICENSE", "driver", "D1234567"],
+  ["MEDICAL_LICENSE", "dea", "AB1234567"],
+  ["UK_NHS", "nhs", "943 476 5919"],
+  ["SG_NRIC_FIN", "nric", "F3865216T"],
+  ["AU_ABN", "abn", "51 824 753 556"],
+  ["AU_TFN", "tfn", "123 456 782"],
+  ["IN_PAN", "pan", "ABCDE1234F"],
+  ["IN_AADHAAR", "aadhaar", "2341 2341 2346"],
+  ["BR_CPF", "cpf", "529.982.247-25"],
+  ["AR_CUIT", "id", "27-94078161-8"],
+  ["CL_RUT", "id", "5.927.773-1"],
+  ["MX_CURP", "id", "IYGB500713HTLWXL68"],
+  ["MX_RFC", "id", "UYNB870531540"],
+  ["CA_SIN", "id", "736-320-045"],
+  ["BR_PIS", "id", "955.48499.60-4"],
+  ["ES_NIF", "id", "69631780Q"],
+  ["ES_NIE", "id", "Y0748190Z"],
+  ["PT_CC", "id", "91739982 9 IJ9"],
+  ["FR_NIR", "id", "2 68 03 24 090 741 93"],
+  ["FR_NIF", "id", "39 22 731 619 261"],
+  ["NL_BSN", "id", "4197.00.407"],
+  ["BE_NRN", "id", "68.12.24-804.85"],
+  ["PL_PESEL", "id", "79032641910"],
+  ["PL_NIP", "id", "035-441-14-85"],
+  ["SE_PERSONNUMMER", "id", "720815-2087"],
+  ["NO_FNR", "id", "011114 99205"],
+  ["FI_PERSONAL_IDENTITY_CODE", "id", "141294-611N"],
+  ["IS_KENNITALA", "id", "020177-9269"],
+  ["EE_LT_PERSONAL_CODE", "id", "41801157055"],
+  ["LV_PERSONAL_CODE", "id", "180107-12091"],
+  ["CZ_SK_BIRTH_NUMBER", "id", "065217/9341"],
+  ["RO_CNP", "id", "6250913128785"],
+  ["SI_EMSO", "id", "2109941506541"],
+  ["RS_JMBG", "id", "0611950948522"],
+  ["IT_FISCAL_CODE", "id", "UUEJJQ53S68R411P"],
+  ["IE_PPS", "id", "0101693IA"],
+  ["UK_NINO", "id", "SX 08 50 75 D"],
+  ["CH_AHV", "id", "756.0805.8391.97"],
+  ["CN_RIC", "id", "444413195501282707"],
+  ["HK_HKID", "id", "D710726(A)"],
+  ["TW_NATIONAL_ID", "id", "G147684674"],
+  ["KR_RRN", "id", "050717-4953741"],
+  ["MY_NRIC", "id", "760729-74-2881"],
+  ["TH_TNIN", "id", "3-5551-00484-60-8"],
+  ["PK_CNIC", "id", "35073-4908942-4"],
+  ["LK_NIC", "id", "851234567V"],
+  ["JP_MY_NUMBER", "id", "0942 7840 1701"],
+  ["TR_TCKN", "id", "11484562540"],
+  ["AE_EMIRATES_ID", "id", "784-1951-4922901-5"],
+  ["ZA_ID", "id", "7004122714145"],
+  ["RU_SNILS", "id", "858-213-965 39"],
+];
+
+// Assembled at run time, so no complete credential stands in this file.
+const BODY = "aB3dEf7gHi2jKlMnOpQrStUvWx0123456789xYzAbCdEfGh";
+const HEX = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6";
+const armour = (edge: "BEGIN" | "END") => `${"-".repeat(5)}${edge} PRIVATE KEY${"-".repeat(5)}`;
+
+/** Built-in rule and a value it finds on its own. */
+const CREDENTIALS: [string, string][] = [
+  ["pem_private_key", `${armour("BEGIN")}\nMIIabc\n${armour("END")}`],
+  ["putty_private_key", "PuTTY-User-Key-File-3: ssh-rsa\nPrivate-Lines: 8\nAAAABBBB\n\n"],
+  ["kubeconfig_client_credentials", `client-key-data: ${BODY.slice(0, 44)}`],
+  ["aws_access_key_id", `AKIA${"IOSFODNN7EXAMPLE"}`],
+  ["github_token", `ghp_${"a".repeat(36)}`],
+  ["provider_api_key", `sk-proj-${BODY.slice(0, 40)}`],
+  ["stripe_secret_key", `sk_live_${"a".repeat(24)}`],
+  ["slack_token", `xoxb-${"1".repeat(20)}`],
+  ["google_api_key", `AIza${"A".repeat(35)}`],
+  ["vendor_api_key", `glpat-${"a".repeat(24)}`],
+  ["jwt", `eyJ${"hbGciOiJIUzI1NiJ9"}.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcDEF123456`],
+  ["url_credentials", "postgres://app:hunter2@db.internal:5432/langwatch"],
+  ["bearer_token", `Bearer ${"a".repeat(32)}`],
+  ["authorization_scheme_token", `Authorization: Token ${"a".repeat(32)}`],
+  ["basic_auth_credentials", `Basic ${"dXNlcjpwYXNzd29yZDEyMw"}==`],
+  ["prefixed_hex_api_key", `acme_live_${HEX}`],
+  ["shaped_api_key", `acme_${BODY.slice(0, 40)}`],
+  ["sensitive_assignment", "password: Tr0ub4dor&3xKq9Lm"],
+];
+
+const pii = (text: string) => redactEssentialPiiInText({ text }).text;
+const secrets = (text: string) => redactSecretsInText({ text }).text;
+const asWritten = (value: string) => JSON.stringify(value).slice(1, -1);
+
+/** The JSON text of one message whose content has the escape on both sides of the value. */
+const message = ({ intro, escape, value }: { intro: string; escape: string; value: string }) =>
+  `{"role":"user","content":"${intro}${escape}${asWritten(value)}${escape}thanks"}`;
+
+/** Whether a marker stands in place of the value, or of part of it. */
+const isGone = ({ text, value }: { text: string; value: string }) =>
+  !text.includes(value) && /\[[A-Z_]+\]/.test(text);
+
+/** Where redacting the JSON text and redacting its decoded content disagree. */
+function disagreements({
+  samples,
+  redact,
+  isRedacted,
+}: {
+  samples: { name: string; intro: string; value: string }[];
+  redact: (text: string) => string;
+  isRedacted: (sample: { text: string; value: string }) => boolean;
+}): string[] {
+  const found: string[] = [];
+  for (const { name, intro, value } of samples) {
+    for (const escape of ESCAPES) {
+      const sent = message({ intro, escape, value });
+      const { content } = JSON.parse(sent);
+      const expected = redact(content);
+      if (LINE_BREAKS.includes(escape) && !isRedacted({ text: expected, value })) {
+        found.push(`${name} kept ${escape}`);
+      }
+      if (JSON.parse(redact(sent)).content !== expected) found.push(`${name} ${escape}`);
+      const nested = JSON.stringify([{ function: { name: "send", arguments: sent } }]);
+      const [call] = JSON.parse(redact(nested));
+      if (JSON.parse(call.function.arguments).content !== expected) {
+        found.push(`${name} nested ${escape}`);
+      }
+    }
+  }
+  return found;
+}
+
+describe("redaction of JSON text", () => {
+  describe("given each identifier after each escape", () => {
+    it("has a sample of every entity the engine knows", () => {
+      const sampled = new Set(PERSONAL_DATA.map(([entity]) => entity));
+      const known = [...ESSENTIAL_PII_ENTITIES, ...NATIONAL_ID_PII_ENTITIES];
+
+      expect(known.filter((entity) => !sampled.has(entity))).toEqual([]);
+    });
+
+    /** @scenario "Every kind of personal data is redacted after any JSON escape" */
+    /** @scenario "Values in JSON nested inside a JSON string are redacted" */
+    it("redacts it as in the decoded text, at both nesting levels", () => {
+      const samples = PERSONAL_DATA.map(([name, intro, value]) => ({ name, intro, value }));
+
+      expect(disagreements({ samples, redact: pii, isRedacted: isGone })).toEqual([]);
+    });
+  });
+
+  describe("given each credential after each escape", () => {
+    it("has a sample of every built-in rule", () => {
+      const sampled = CREDENTIALS.map(([rule]) => rule);
+
+      expect(BUILTIN_SECRET_RULES.map(({ id }) => id).toSorted()).toEqual(sampled.toSorted());
+    });
+
+    /** @scenario "Every kind of credential is redacted after any JSON escape" */
+    it("redacts it as in the decoded text, at both nesting levels", () => {
+      const samples = CREDENTIALS.map(([name, value]) => ({ name, intro: "use", value }));
+
+      expect(disagreements({ samples, redact: secrets, isRedacted: isGone })).toEqual([]);
+    });
+
+    it("redacts what a custom pattern finds after a line break", () => {
+      const text = String.raw`{"content":"code\nACME-12345\nthanks"}`;
+      const { text: redacted } = redactSecretsInText({
+        text,
+        customPatterns: [/\bACME-\d+.*/g],
+      });
+
+      expect(redacted).toBe(String.raw`{"content":"code\n[SECRET]\nthanks"}`);
+    });
+  });
+
+  describe("given an address between escaped angle brackets", () => {
+    /** @scenario "An address between escaped angle brackets keeps the brackets" */
+    it("replaces the address only", () => {
+      const sent = String.raw`[{"role":"user","content":"I am Ada \u003cada@example.com\u003e.\n\nHi"}]`;
+
+      expect(pii(sent)).toBe(
+        String.raw`[{"role":"user","content":"I am Ada \u003c[EMAIL_ADDRESS]\u003e.\n\nHi"}]`,
+      );
+    });
+  });
+
+  describe("given a value written as a JSON number", () => {
+    /** @scenario "A number redacted in JSON becomes a quoted marker" */
+    it("replaces the number by a quoted marker", () => {
+      expect(pii('{"card": 4111111111111111, "n": 3}')).toBe('{"card": "[CREDIT_CARD]", "n": 3}');
+    });
+
+    it("escapes the quotes for the nesting level", () => {
+      const sent = JSON.stringify({ arguments: '{"card":4111111111111111}' });
+
+      expect(JSON.parse(JSON.parse(pii(sent)).arguments)).toEqual({ card: "[CREDIT_CARD]" });
+    });
+
+    it("keeps the punctuation when a match runs over several strings", () => {
+      const sent = JSON.stringify([armour("BEGIN"), "MIIabc", armour("END"), "tail"]);
+      const redacted = redactSecretsInText({ text: sent }).text;
+
+      expect(JSON.parse(redacted)).toHaveLength(4);
+      expect(JSON.parse(redacted)[3]).toBe("tail");
+    });
+  });
+
+  describe("given JSON text that does not parse", () => {
+    /** @scenario "Cut-off JSON text is still read" */
+    it.each([
+      [String.raw`{"content":"call\n+31 6 12345678`, String.raw`{"content":"call\n[PHONE_NUMBER]`],
+      [String.raw`call\n+31 6 12345678\"}","b":1`, String.raw`call\n[PHONE_NUMBER]\"}","b":1`],
+      [
+        String.raw`5" pipe, body {"content":"call\n+31 6 12345678"}`,
+        String.raw`5" pipe, body {"content":"call\n[PHONE_NUMBER]"}`,
+      ],
+    ])("redacts the number in %s", (sent, expected) => {
+      expect(pii(sent)).toBe(expected);
+    });
+  });
+
+  describe("given text that is not JSON", () => {
+    /** @scenario "Text that is not JSON is redacted as before" */
+    it.each([
+      ["mail test@example.com now", "mail [EMAIL_ADDRESS] now"],
+      [String.raw`CORP\nadia@example.com signed in`, String.raw`CORP\[EMAIL_ADDRESS] signed in`],
+      [String.raw`see C:\temp\new.txt for "notes"`, String.raw`see C:\temp\new.txt for "notes"`],
+      ['she said "call 415-555-2671" twice', 'she said "call [PHONE_NUMBER]" twice'],
+      [String.raw`{"user":"CORP\\tom@example.com"}`, String.raw`{"user":"CORP\\[EMAIL_ADDRESS]"}`],
+      ["[INFO] card 4111111111111111 ok", "[INFO] card [CREDIT_CARD] ok"],
+    ])("reads %s as written", (sent, expected) => {
+      expect(pii(sent)).toBe(expected);
+    });
+  });
+
+  describe("given a caller that asks for positions", () => {
+    const sent = `{"a":"x\\n4111111111111111\\ny","b":"\\tAKIA${"IOSFODNN7EXAMPLE"}\\t"}`;
+
+    /** @scenario "Reported positions point at the text as sent" */
+    it("covers each value in the text as sent", () => {
+      const [card] = findEssentialPii({ text: sent, entities: ["CREDIT_CARD"] });
+      const [key] = detectSecretsInText({ text: sent });
+
+      expect(sent.slice(card!.start, card!.end)).toBe("4111111111111111");
+      expect(sent.slice(key!.start, key!.end)).toBe(`AKIA${"IOSFODNN7EXAMPLE"}`);
+    });
+  });
+
+  describe("given a session report", () => {
+    it("redacts JSON text inside a transcript string", () => {
+      const sent = JSON.stringify({ a: "ip\n8.8.8.8\n", b: "Ada <ada@example.com>\n+14155552671" });
+      const { text } = redactReportText({ text: sent });
+
+      expect(JSON.parse(text)).toEqual({
+        a: "ip\n[IP_ADDRESS]\n",
+        b: "Ada <[EMAIL_ADDRESS]>\n[PHONE_NUMBER]",
+      });
+    });
+  });
+
+  describe("given the largest text the engine scans", () => {
+    const fill = (chunk: string) => chunk.repeat(Math.ceil(249_000 / chunk.length));
+
+    /** @scenario "Long JSON text is redacted in time that grows with its length" */
+    it.each([
+      ["escapes", `{"a":"${fill(String.raw`line\n\"x\" \u003cb\u003e `)}"}`],
+      ["backslashes", `{"a":"${"\\".repeat(248_000)}"}`],
+      ["unclosed quotes", fill('"a\\n\n')],
+      ["escaped quotes that open nothing", `"${fill('\\"')}\n`],
+      ["numbers", `[${"4111111111111111,".repeat(1_000)}1]`],
+    ])("finishes on %s", (_label, text) => {
+      const startedAt = performance.now();
+      pii(text.slice(0, 250_000));
+      secrets(text.slice(0, 250_000));
+
+      expect(performance.now() - startedAt).toBeLessThan(2_000);
+    });
+  });
+});

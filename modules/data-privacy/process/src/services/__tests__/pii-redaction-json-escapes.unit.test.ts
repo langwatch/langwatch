@@ -1,0 +1,80 @@
+/** Spec: specs/data-privacy/redaction-json-escapes.feature, the Strict scenarios. */
+import { describe, expect, it } from "vitest";
+
+import type { PiiAnalysisService } from "../pii-analysis.service.ts";
+import { PiiRedactionPolicyService } from "../pii-redaction-policy.service.ts";
+
+/** The policy service over an analysis service that answers with `mask` of each text. */
+function setup({ mask }: { mask: (text: string) => string | null }) {
+  const received: string[] = [];
+  const transport: Pick<PiiAnalysisService, "clearGoogleDlp" | "clearPresidio" | "close"> = {
+    clearGoogleDlp: async () => ({ kind: "unchanged" }),
+    clearPresidio: async ({ texts }) => {
+      received.push(...texts);
+      return texts.map(mask);
+    },
+    close: async () => undefined,
+  };
+  const policy = PiiRedactionPolicyService.create({
+    transport,
+    isLangevalsConfigured: async () => true,
+    isProduction: false,
+    nativePolicyEnforced: true,
+    piiRedactionMaxAttributeLength: 400_000,
+    dataPrivacy: { getResolvedForProject: () => Promise.reject(new Error("unused")) },
+  });
+  const clear = async (text: string) => {
+    const [cleared] = await policy.clearBatch([{ text, isNameExempt: false }], {
+      piiRedactionLevel: "STRICT",
+      effectivePiiLevel: "strict",
+      mainMethod: "presidio",
+    });
+    return cleared;
+  };
+  return { clear, received };
+}
+
+describe("Strict redaction of JSON text", () => {
+  /** @scenario "Strict redaction reads escaped punctuation in JSON as its character" */
+  it("sends a name after an escaped bracket as the name after a bracket", async () => {
+    const { clear, received } = setup({ mask: (text) => text.replace("Mathilde", "[PERSON]") });
+
+    const cleared = await clear(String.raw`{"content":"from \u003cMathilde\u003e \u0022hi\u0022"}`);
+
+    expect(received).toEqual([String.raw`{"content":"from <Mathilde> \u0022hi\u0022"}`]);
+    expect(JSON.parse(cleared!)).toEqual({ content: 'from <[PERSON]> "hi"' });
+  });
+
+  it("leaves an escaped backslash before the same letters alone", async () => {
+    const { clear, received } = setup({ mask: () => null });
+    const sent = String.raw`{"content":"the text \\u003c and \u003d"}`;
+
+    await clear(sent);
+
+    expect(received).toEqual([String.raw`{"content":"the text \\u003c and ="}`]);
+  });
+
+  it("sends text that is not JSON as it is", async () => {
+    const { clear, received } = setup({ mask: () => null });
+
+    await clear(String.raw`a pattern \u003c in prose`);
+
+    expect(received).toEqual([String.raw`a pattern \u003c in prose`]);
+  });
+
+  /** @scenario "Text with nothing to redact is stored as sent" */
+  it("changes nothing when the service finds nothing", async () => {
+    const { clear } = setup({ mask: () => null });
+
+    await expect(clear(String.raw`{"content":"a \u003c b"}`)).resolves.toBeNull();
+  });
+
+  /** @scenario "A mask that splits an escape does not break the JSON" */
+  it("drops the backslash the mask left alone", async () => {
+    const { clear } = setup({ mask: (text) => text.replace("nMathilde", "[PERSON]") });
+
+    const cleared = await clear(String.raw`{"content":"C:\\ hello\nMathilde"}`);
+
+    expect(JSON.parse(cleared!)).toEqual({ content: String.raw`C:\ hello[PERSON]` });
+  });
+});

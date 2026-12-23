@@ -19,6 +19,7 @@ import {
 } from "@langwatch/redaction/pii";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
+import { withPlainPunctuation, withWholeEscapes } from "../rules/json-analysis-text.rules.ts";
 import { NAME_AND_PLACE_ENTITIES, presidioEntitiesFor } from "../rules/pii-analysis.rules.ts";
 import type { DataPrivacyResolutionService } from "./data-privacy-resolution.service.ts";
 import type { PiiAnalysisService } from "./pii-analysis.service.ts";
@@ -302,9 +303,10 @@ export class PiiRedactionPolicyService {
     const sent = indexes.flatMap((i) => items[i] ?? []);
     if (sent.length === 0) return results;
 
+    const texts = sent.map((item) => withPlainPunctuation(item.text));
     const batchResults = await batchClearPII({
       transport: this.deps.transport,
-      texts: sent.map((item) => item.text),
+      texts,
       options,
       spareNamesAndPlaces: sent.map((item) => item.isNameExempt),
       fields: sent.some((item) => item.field !== undefined)
@@ -318,7 +320,8 @@ export class PiiRedactionPolicyService {
       );
     }
     indexes.forEach((itemIndex, j) => {
-      results[itemIndex] = batchResults[j] ?? null;
+      const cleared = batchResults[j] ?? null;
+      results[itemIndex] = cleared === null ? null : withWholeEscapes({ sent: texts[j]!, cleared });
     });
     return results;
   }

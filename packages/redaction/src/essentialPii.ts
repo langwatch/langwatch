@@ -4,6 +4,13 @@ import { findPhoneNumbersInText as findPhoneNumbersInTextStrict } from "libphone
 
 import { isBitcoinAddress } from "./bitcoinAddress.ts";
 import { isIdentifierShapedValue, MAX_IDENTIFIER_LENGTH } from "./identifierHoldout.ts";
+import {
+  applyEdits,
+  type JsonReading,
+  readJsonText,
+  sourceIndex,
+  sourceStart,
+} from "./jsonEscapes.ts";
 import { formatPiiMarker } from "./markers.ts";
 import { NATIONAL_ID_SCAN_ENTITIES } from "./nationalIdFormats.ts";
 import { aadhaarValid, cpfValid } from "./nationalIds.ts";
@@ -968,36 +975,30 @@ function collectCandidateSpans({
 }
 
 /**
- * Rebuilds `text` with every maskable span replaced by its typed marker. `spans` must
- * already be exception-shielded and merged for overlaps; a kept span can still overlap a
- * protected one, so each is split against `protectedRanges` first to preserve excepted text.
+ * The text as sent with every maskable span of its view replaced by a typed marker. `spans` are
+ * exception-shielded and merged for overlaps already; a kept span can still overlap a protected
+ * one, so each is split against `protectedRanges` first to preserve excepted text.
  */
 function maskSpans({
-  text,
+  reading,
   spans,
   protectedRanges,
 }: {
-  text: string;
+  reading: JsonReading;
   spans: readonly Span[];
   protectedRanges: readonly ProtectedRange[];
 }): PiiRedactionResult {
   const maskable = spans.flatMap((span) =>
     subtractProtectedRanges(span, protectedRanges).map((part) => ({
-      ...part,
-      entity: span.entity,
+      start: sourceStart(reading, part.start, span.entity === "EMAIL_ADDRESS"),
+      end: sourceIndex(reading, part.end),
+      marker: formatPiiMarker(span.entity),
     })),
   );
-  if (maskable.length === 0) return { text, redactedCount: 0 };
-
-  let result = "";
-  let cursor = 0;
-  for (const span of maskable) {
-    result += text.slice(cursor, span.start) + formatPiiMarker(span.entity);
-    cursor = span.end;
-  }
-  result += text.slice(cursor);
-
-  return { text: result, redactedCount: maskable.length };
+  return {
+    text: applyEdits({ text: reading.text, edits: maskable }),
+    redactedCount: maskable.length,
+  };
 }
 
 /**
@@ -1055,13 +1056,18 @@ export function findEssentialPii({
   entities?: readonly string[];
 }): EssentialPiiFinding[] {
   if (typeof text !== "string" || text.length === 0 || text.length > MAX_SCAN_LENGTH) return [];
+  const reading = readJsonText(text);
   return keptSpansOf({
-    text,
+    text: reading.view,
     allowed: entities ? new Set(entities) : null,
     exceptPatterns: undefined,
     protectedRanges: [],
     isIdentifierShaped: false,
-  }).map(({ start, end, entity }) => ({ start, end, entity }));
+  }).map(({ start, end, entity }) => ({
+    start: sourceStart(reading, start, entity === "EMAIL_ADDRESS"),
+    end: sourceIndex(reading, end),
+    entity,
+  }));
 }
 
 /**
@@ -1086,9 +1092,10 @@ export function redactEssentialPiiInText({
     return { text, redactedCount: 0 };
   }
 
+  const reading = readJsonText(text);
   const protectedRanges: ProtectedRange[] = [];
   const kept = keptSpansOf({
-    text,
+    text: reading.view,
     allowed: entities ? new Set(entities) : null,
     exceptPatterns,
     protectedRanges,
@@ -1097,5 +1104,5 @@ export function redactEssentialPiiInText({
   });
   if (kept.length === 0) return { text, redactedCount: 0 };
 
-  return maskSpans({ text, spans: kept, protectedRanges });
+  return maskSpans({ reading, spans: kept, protectedRanges });
 }

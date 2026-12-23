@@ -7,9 +7,12 @@ import type { PiiModelFinding } from "@langwatch/data-privacy-contract";
 import { NATIONAL_ID_PII_ENTITIES } from "@langwatch/redaction";
 import {
   aadhaarValid,
+  applyEdits,
   cpfValid,
   findEssentialPii,
   NATIONAL_ID_VALIDATORS,
+  readJsonText,
+  sourceIndex,
 } from "@langwatch/redaction/pii";
 
 import { codeUnitToCodepointConverter } from "./pii-analysis.rules.ts";
@@ -101,7 +104,15 @@ function touchesCutEdge({
  * windows so a text past the native engine's scan limit is read to its end. A match at a cut
  * edge is left to the neighbouring window, which sees the whole number.
  */
-function findNationalIds({ text, wanted }: { text: string; wanted: readonly string[] }): FoundId[] {
+function findNationalIds({
+  text: sent,
+  wanted,
+}: {
+  text: string;
+  wanted: readonly string[];
+}): FoundId[] {
+  const reading = readJsonText(sent);
+  const text = reading.view;
   const byStart = new Map<number, FoundId>();
   for (let from = 0; from < text.length; from += SCAN_WINDOW - SCAN_OVERLAP) {
     const window = text.slice(from, from + SCAN_WINDOW);
@@ -116,7 +127,13 @@ function findNationalIds({ text, wanted }: { text: string; wanted: readonly stri
     }
     if (from + SCAN_WINDOW >= text.length) break;
   }
-  return [...byStart.values()].toSorted((a, b) => a.start - b.start);
+  return [...byStart.values()]
+    .toSorted((a, b) => a.start - b.start)
+    .map((id) => ({
+      ...id,
+      start: sourceIndex(reading, id.start),
+      end: sourceIndex(reading, id.end),
+    }));
 }
 
 type Located = Readonly<{ found: FoundId; start: number; end: number }>;
@@ -301,13 +318,6 @@ function stillShows({ text, raw }: { text: string; raw: string }): boolean {
  */
 export function maskNationalIdsInText(text: string): string {
   const found = findNationalIds({ text, wanted: NATIONAL_ID_ENTITIES });
-  if (found.length === 0) return text;
-  let out = "";
-  let at = 0;
-  for (const id of found) {
-    if (id.start < at) continue;
-    out += `${text.slice(at, id.start)}[${id.entity}]`;
-    at = id.end;
-  }
-  return out + text.slice(at);
+  const edits = found.map(({ start, end, entity }) => ({ start, end, marker: `[${entity}]` }));
+  return applyEdits({ text, edits });
 }

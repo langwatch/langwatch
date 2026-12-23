@@ -1,0 +1,105 @@
+Feature: Redacting values that follow an escape in JSON text
+  As a privacy-conscious customer
+  I want personal data and credentials found inside JSON text
+  So that a line break before a value does not keep it in my traces
+
+  # Message lists and tool arguments reach redaction as JSON text, where a line
+  # break is the two characters "\n" and "<" may be "<". The detectors
+  # read those as letters beside the value: they missed a phone number after a
+  # line break, and took "u003c" as part of an address, which left a lone
+  # backslash and broke the JSON. They now match on the decoded text, and each
+  # edit covers whole escapes of the text as sent.
+  #
+  # Bindings: packages/redaction/src/__tests__/jsonEscapes.unit.test.ts
+
+  @unit
+  Scenario: Every kind of personal data is redacted after any JSON escape
+    When a trace is ingested whose input is JSON text with each supported
+      identifier right after each escape a JSON string can hold
+    Then each identifier is redacted as it is in the decoded text
+    And the stored input is still valid JSON
+
+  @unit
+  Scenario: Every kind of credential is redacted after any JSON escape
+    When a trace is ingested whose input is JSON text with a credential of each
+      built-in rule right after each escape a JSON string can hold
+    Then each credential is redacted as it is in the decoded text
+    And the stored input is still valid JSON
+
+  @unit
+  Scenario: Values in JSON nested inside a JSON string are redacted
+    When a trace is ingested whose input holds tool arguments, themselves JSON
+      written inside a JSON string, with values after escaped line breaks
+    Then each value is redacted
+    And both the input and the arguments are still valid JSON
+
+  @unit
+  Scenario: An address between escaped angle brackets keeps the brackets
+    When a trace is ingested whose input is JSON text naming a person with an
+      address between "<" and ">"
+    Then only the address is replaced by an address marker
+    And the stored input is still valid JSON
+
+  @unit
+  Scenario: A number redacted in JSON becomes a quoted marker
+    When a trace is ingested whose input is JSON text with a card number written
+      as a JSON number
+    Then the number is replaced by a quoted card marker
+    And the stored input is still valid JSON
+
+  @unit
+  Scenario: Cut-off JSON text is still read
+    When a trace is ingested whose input is JSON text cut off before its end,
+      with a phone number after an escaped line break
+    Then the phone number is redacted
+
+  @unit
+  Scenario: Text that is not JSON is redacted as before
+    When a trace is ingested whose input is plain text, with quotes, file paths
+      or backslashes in it
+    Then the same values are redacted and the rest of the text is unchanged
+
+  @unit
+  Scenario: Reported positions point at the text as sent
+    When an evaluator looks for personal data and credentials in JSON text with
+      escapes before the values
+    Then each reported position covers the value in the text as sent
+
+  @unit
+  Scenario: Long JSON text is redacted in time that grows with its length
+    When a trace is ingested whose input is the largest JSON text redaction
+      scans, full of escapes and unclosed quotes
+    Then redaction of that value finishes within two seconds
+
+  @unit
+  Scenario: A national ID after an escaped line break is masked when the policy is unreadable
+    Given a project whose privacy policy could not be read
+    When its trace holds JSON text with a national ID after an escaped line break
+    Then the national ID is masked
+    And the stored text is still valid JSON
+
+  # Strict sends text to an analysis service that answers with masked text. The
+  # service reads an escaped "<" as letters too, so the text is sent with such
+  # characters written plainly, which means the same to a JSON reader.
+  #
+  # Bindings: modules/data-privacy/process/src/services/__tests__/pii-redaction-json-escapes.unit.test.ts
+
+  @unit
+  Scenario: Strict redaction reads escaped punctuation in JSON as its character
+    Given a project on the Strict level
+    When a trace is ingested whose input is JSON text with a name after "<"
+    Then the analysis service receives the name after "<"
+
+  @unit
+  Scenario: Text with nothing to redact is stored as sent
+    Given a project on the Strict level
+    When a trace is ingested whose input is JSON text with escaped punctuation
+      and the analysis service finds nothing
+    Then the stored input is byte-for-byte what was sent
+
+  @unit
+  Scenario: A mask that splits an escape does not break the JSON
+    Given a project on the Strict level
+    When the analysis service masks a value together with the letter of the
+      escape before it
+    Then the stored input is still valid JSON

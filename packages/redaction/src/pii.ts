@@ -11,6 +11,7 @@ export {
   redactEssentialPiiInText,
   subtractProtectedRanges,
 } from "./essentialPii.ts";
+export { applyEdits, readJsonText, sourceIndex, type TextEdit } from "./jsonEscapes.ts";
 export { aadhaarValid, cpfValid } from "./nationalIds.ts";
 export { NATIONAL_ID_VALIDATORS } from "./nationalIdFormats.ts";
 export {

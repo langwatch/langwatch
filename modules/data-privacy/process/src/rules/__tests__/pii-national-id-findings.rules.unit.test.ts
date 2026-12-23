@@ -282,6 +282,16 @@ describe("withNationalIdFindings", () => {
 });
 
 describe("maskNationalIdsInText", () => {
+  /** @scenario "A national ID after an escaped line break is masked when the policy is unreadable" */
+  it("masks an ID after an escaped line break and keeps the JSON valid", () => {
+    const sent = JSON.stringify({ content: "BSN\n4197.00.407\nok", cnp: 6250913128785 });
+
+    expect(JSON.parse(maskNationalIdsInText(sent))).toEqual({
+      content: "BSN\n[NL_BSN]\nok",
+      cnp: "[RO_CNP]",
+    });
+  });
+
   it("masks a CPF that stands past the native engine's scan limit", () => {
     const text = `${"a".repeat(250_001)} CPF 123.456.789-09`;
 

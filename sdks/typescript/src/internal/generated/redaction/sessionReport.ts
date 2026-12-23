@@ -3,6 +3,7 @@
  * Loopback/private IPs are kept (harmless); IPv6 isn't scanned. Mirrored
  * byte-for-byte into the `langwatch` CLI and drift-tested — change both.
  */
+import { readJsonText, replaceInReading } from "./jsonEscapes.ts";
 import { formatPiiMarker, SECRET_MARKER } from "./markers.ts";
 import { isSensitiveAttributeKey, redactSecretsInText } from "./secrets.ts";
 
@@ -128,33 +129,37 @@ export interface SessionRedactionResult {
   redactedCount: number;
 }
 
+const PII_PATTERNS: readonly {
+  regex: RegExp;
+  marker: string;
+  accept?: (match: string) => boolean;
+}[] = [
+  { regex: EMAIL_REGEX, marker: EMAIL_MARKER },
+  { regex: CARD_REGEX, marker: CARD_MARKER, accept: isCardNumber },
+  {
+    regex: INTL_PHONE_REGEX,
+    marker: PHONE_MARKER,
+    accept: (match) => countDigits(match) >= 7 && countDigits(match) <= 15,
+  },
+  { regex: NATIONAL_PHONE_REGEX, marker: PHONE_MARKER },
+  { regex: IPV4_REGEX, marker: IP_MARKER, accept: (match) => !isPrivateOrLocalIp(match) },
+];
+
 function redactPiiPatterns(text: string): SessionRedactionResult {
   let redactedCount = 0;
-  let result = text.replace(EMAIL_REGEX, () => {
-    redactedCount++;
-    return EMAIL_MARKER;
-  });
-  result = result.replace(CARD_REGEX, (match) => {
-    if (!isCardNumber(match)) return match;
-    redactedCount++;
-    return CARD_MARKER;
-  });
-  result = result.replace(INTL_PHONE_REGEX, (match) => {
-    const digits = countDigits(match);
-    if (digits < 7 || digits > 15) return match;
-    redactedCount++;
-    return PHONE_MARKER;
-  });
-  result = result.replace(NATIONAL_PHONE_REGEX, () => {
-    redactedCount++;
-    return PHONE_MARKER;
-  });
-  result = result.replace(IPV4_REGEX, (match) => {
-    if (isPrivateOrLocalIp(match)) return match;
-    redactedCount++;
-    return IP_MARKER;
-  });
-  return { text: result, redactedCount };
+  let reading = readJsonText(text);
+  for (const { regex, marker, accept } of PII_PATTERNS) {
+    const replaced = replaceInReading({
+      reading,
+      regex,
+      isAddress: marker === EMAIL_MARKER,
+      replacementOf: ([match = ""]) => (accept && !accept(match) ? null : marker),
+    });
+    if (replaced.count === 0) continue;
+    redactedCount += replaced.count;
+    reading = readJsonText(replaced.text);
+  }
+  return { text: reading.text, redactedCount };
 }
 
 function scrubEnvLiterals(text: string, envValues: readonly string[]): SessionRedactionResult {
