@@ -55,7 +55,12 @@ const defaultLogger = createLogger("langwatch:evaluation-processing:execute-eval
 type OutcomeLogger = Pick<Logger, "info" | "warn" | "error">;
 
 /** The next attempt of an evaluation whose evaluator service was not up. */
-type PlannedRetry = { attempt: number; delayMs: number; nextAttemptAt: number };
+type PlannedRetry = {
+  attempt: number;
+  firstAttemptAt: number;
+  delayMs: number;
+  nextAttemptAt: number;
+};
 
 /**
  * A refusal that a later attempt clears: an evaluator service or judge provider that is not up,
@@ -442,13 +447,16 @@ export class EvaluationExecutionOutcomeService {
     const asked = error.meta.retryAfterMs;
     const retryAfterMs = typeof asked === "number" && asked > 0 ? asked : undefined;
     const delayMs = evaluationRetryDelayMs({ attempt, retryAfterMs });
-    const nextAttemptAt = nowInstant().epochMilliseconds + delayMs;
+    const now = nowInstant().epochMilliseconds;
+    const nextAttemptAt = now + delayMs;
+    // A retry the previous release queued names no first attempt, so it keeps that window.
+    const firstAttemptAt = attempt === 1 ? now : (data.firstAttemptAt ?? data.occurredAt);
     const inWindow = isWithinEvaluationRetryWindow({
-      occurredAt: data.occurredAt,
+      firstAttemptAt,
       now: nextAttemptAt,
       windowMs: this.deps.retryWindowMs,
     });
-    return inWindow ? { attempt, delayMs, nextAttemptAt } : undefined;
+    return inWindow ? { attempt, firstAttemptAt, delayMs, nextAttemptAt } : undefined;
   }
 
   /** Sends the next attempt, delayed, and records this one as failed; no result yet. */
@@ -469,7 +477,7 @@ export class EvaluationExecutionOutcomeService {
       "The evaluator could not answer; the evaluation is retried",
     );
     await this.deps.retries.retryEvaluation({
-      data: { ...data, attempt: retry.attempt + 1 },
+      data: { ...data, attempt: retry.attempt + 1, firstAttemptAt: retry.firstAttemptAt },
       delayMs: retry.delayMs,
     });
 

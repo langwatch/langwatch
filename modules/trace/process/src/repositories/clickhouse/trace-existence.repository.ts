@@ -8,12 +8,13 @@ import {
 } from "@langwatch/clickhouse-client";
 import { createLogger, type Logger } from "@langwatch/observability";
 import type {
+  LateTraceCountInput,
   TraceCost,
   TracePresence,
   TraceStartTime,
   TraceUsageCount,
 } from "@langwatch/trace-contract";
-import { isStorageAnchoredVersion } from "@langwatch/trace-contract";
+import { isStorageAnchoredVersion, LATE_TRACE_LIMIT_MS } from "@langwatch/trace-contract";
 import { z } from "zod";
 
 import { TraceExistenceRepository, type TraceProjectCount } from "../trace-existence.repository.ts";
@@ -39,6 +40,9 @@ const traceStartRowsSchema = z.array(
     OccurredAtMs: chNumber,
   }),
 );
+const lateTraceRowsSchema = z.array(z.looseObject({ SinceMs: chNumber, Total: chNumber }));
+/** A late count past this is left out of the page rather than holding ClickHouse. */
+const LATE_TRACE_COUNT_MAX_SECONDS = 10;
 const traceCostRowsSchema = z.array(
   z.looseObject({ TraceId: chString, TotalCost: chNumber.nullable() }),
 );
@@ -350,6 +354,56 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
       const traces = row?.Total ?? 0;
       return { projectId, traces, lastTraceAt: traces === 0 ? null : (row?.LastAtMs ?? null) };
     });
+  }
+
+  /**
+   * The summaries name the candidates cheaply; their spans' first write decides, because a
+   * summary rebuilt from events is stamped again while its spans keep theirs.
+   */
+  async countLateTraces({ projectId, since, until }: LateTraceCountInput): Promise<number[]> {
+    if (since.length === 0) return [];
+    const client = await this.resolveClient(projectId);
+    const result = await client.query({
+      // ID_BOUND_SKIP: a count over when traces were stored, not a by-id read.
+      query: `
+        SELECT SinceMs, count() AS Total
+        FROM (
+          SELECT TraceId, toUnixTimestamp64Milli(min(CreatedAt)) AS ArrivedMs
+          FROM stored_spans
+          WHERE TenantId = {tenantId:String}
+            AND StartTime < fromUnixTimestamp64Milli({until:Int64} - {limitMs:Int64})
+            AND TraceId IN (
+              SELECT TraceId
+              FROM trace_summaries
+              WHERE TenantId = {tenantId:String}
+                AND OccurredAt < fromUnixTimestamp64Milli({until:Int64} - {limitMs:Int64})
+                AND CreatedAt >= fromUnixTimestamp64Milli({from:Int64})
+                AND CreatedAt < fromUnixTimestamp64Milli({until:Int64})
+                AND toUnixTimestamp64Milli(CreatedAt) - toUnixTimestamp64Milli(OccurredAt) > {limitMs:Int64}
+                AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
+            )
+          GROUP BY TraceId
+          HAVING ArrivedMs >= {from:Int64}
+            AND ArrivedMs < {until:Int64}
+            AND ArrivedMs - toUnixTimestamp64Milli(min(StartTime)) > {limitMs:Int64}
+        )
+        ARRAY JOIN {since:Array(Int64)} AS SinceMs
+        WHERE ArrivedMs >= SinceMs
+        GROUP BY SinceMs`,
+      query_params: {
+        tenantId: projectId,
+        since: [...new Set(since)],
+        from: Math.min(...since),
+        until,
+        limitMs: LATE_TRACE_LIMIT_MS,
+      },
+      format: "JSONEachRow",
+      clickhouse_settings: { max_execution_time: LATE_TRACE_COUNT_MAX_SECONDS },
+    });
+    const totals = new Map(
+      lateTraceRowsSchema.parse(await result.json()).map((row) => [row.SinceMs, row.Total]),
+    );
+    return since.map((from) => totals.get(from) ?? 0);
   }
 
   /** Arrival times are the stored rows' write stamps; `SpanCount` counts each span id once. */

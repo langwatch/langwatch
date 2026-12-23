@@ -29,6 +29,7 @@ import {
   formatScore,
   headlineOf,
   judgedNounOf,
+  lateTracesWordsOf,
   momentOf,
   notJudgedWordsOf,
   resultOf,
@@ -399,6 +400,17 @@ function Versions({
   );
 }
 
+/** One line on the traces that arrived too late to be judged; nothing when none did. */
+function LateTraces({ lateTraces }: { lateTraces: number | undefined }) {
+  const words = lateTracesWordsOf(lateTraces);
+  if (!words) return null;
+  return (
+    <Text textStyle="sm" color="fg.muted" data-testid="results-late-traces">
+      {words}
+    </Text>
+  );
+}
+
 /** The headline and Judged tiles over the results themselves. */
 function resultTilesOf({
   results,
@@ -472,6 +484,7 @@ export function OnlineEvaluationResultsBody({
             height="220px"
           />
         </Card>
+        <LateTraces lateTraces={results.lateTraces} />
         {failureReasons}
       </VStack>
     );
@@ -526,6 +539,7 @@ export function OnlineEvaluationResultsBody({
           <StatTileFigure muted={!cost.known}>{cost.text}</StatTileFigure>
         </StatTile>
       </StatTileGrid>
+      <LateTraces lateTraces={results.lateTraces} />
 
       <Card
         title={chart.title}

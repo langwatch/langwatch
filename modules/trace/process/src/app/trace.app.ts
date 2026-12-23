@@ -172,6 +172,7 @@ import {
   type TraceAttributedValueComparison,
   type TraceAttributedValueSpend,
   type TraceAttributeMatch,
+  type LateTraceCountInput,
   type TraceCost,
   type TraceDailyGroupSpend,
   type TraceDailySpendGroup,
@@ -3006,6 +3007,10 @@ export class TraceModule implements TraceApi, CollectorApp {
     traceIds: readonly string[];
   }): Promise<string[]> {
     return this.#dependencies.traces.existence.findExistingTraceIds(input);
+  }
+
+  countLateTraces(input: LateTraceCountInput): Promise<number[]> {
+    return this.#dependencies.traces.existence.countLateTraces(input);
   }
 
   findProjectsHoldingRemovedTraces(input: { projectIds: readonly string[] }): Promise<string[]> {

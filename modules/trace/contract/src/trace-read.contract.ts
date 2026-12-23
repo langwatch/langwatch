@@ -241,6 +241,13 @@ export const traceCostSchema: TraceCostSchema = traceCostSchemaDefinition;
 
 export type TraceCost = z.infer<typeof traceCostSchema>;
 
+/** Which arrivals a late trace count covers, epoch ms: one count per `since`, all to `until`. */
+export type LateTraceCountInput = Readonly<{
+  projectId: string;
+  since: readonly number[];
+  until: number;
+}>;
+
 /** One agent in a trace: a `gen_ai.agent.name` or id, else the span's `service.name`. */
 const agentCallGraphNodeSchema = z.object({
   id: z.string(),

@@ -164,6 +164,27 @@ describe("OnlineEvaluationResultsBody traces behind the results", () => {
   });
 });
 
+describe("OnlineEvaluationResultsBody late traces", () => {
+  /** @scenario "The Results tab says how many traces arrived too late to be judged" */
+  it.each([
+    { judged: "something", overrides: {} },
+    { judged: "nothing", overrides: { runs: 0, passed: 0, passCount: 0, passRate: null } },
+  ])("says so when the evaluation judged $judged", ({ overrides }) => {
+    renderBody({ results: { ...resultsOf({ overrides }), lateTraces: 120 } });
+
+    expect(screen.getByTestId("results-late-traces")).toHaveTextContent(
+      "120 traces in this project arrived more than 3 days after they ran, so they weren't judged",
+    );
+  });
+
+  /** @scenario "The Results tab says how many traces arrived too late to be judged" */
+  it.each([0, undefined])("says nothing for a count of %s", (lateTraces) => {
+    renderBody({ results: { ...resultsOf({ overrides: {} }), lateTraces } });
+
+    expect(screen.queryByTestId("results-late-traces")).toBeNull();
+  });
+});
+
 describe("OnlineEvaluationResultsBody failure reasons", () => {
   /** @scenario "The Results tab lists why traces failed or were skipped" */
   it("lists one row per reason with its kind, text, count and share", () => {

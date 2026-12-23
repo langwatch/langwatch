@@ -10,6 +10,7 @@ import {
   type OnlineEvaluationResultTotals,
   type OnlineEvaluationSummaries,
 } from "@langwatch/evaluation-contract";
+import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { Temporal } from "@langwatch/time";
 
 import type {
@@ -199,6 +200,13 @@ export function summaryWindow({ nowMs, timeZone }: { nowMs: number; timeZone: st
     .subtract({ days: SUMMARY_DAYS - 1 })
     .startOfDay().epochMilliseconds;
   return { start, end: nowMs };
+}
+
+/** Whether an evaluation judges traces as they arrive, so one that arrived too late is missed. */
+export function judgesArrivingTraces(
+  monitor: Pick<MonitorWithEvaluator, "enabled" | "executionMode" | "level">,
+): boolean {
+  return monitor.enabled && monitor.executionMode === "ON_MESSAGE" && monitor.level !== "batch";
 }
 
 const EMPTY_COUNTS: BucketCounts = {

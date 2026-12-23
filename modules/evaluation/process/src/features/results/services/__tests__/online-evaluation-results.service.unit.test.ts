@@ -90,12 +90,14 @@ async function serviceOver({
   monitors,
   editorOn = true,
   canSeeCosts = true,
+  countLateTraces = async ({ since }) => since.map(() => 0),
 }: {
   runs: EvaluationRunData[];
   monitors: MonitorWithEvaluator[];
   /** "unreadable": the flag lookup itself fails. */
   editorOn?: boolean | "unreadable";
   canSeeCosts?: boolean;
+  countLateTraces?: TraceApi["countLateTraces"];
 }) {
   const repositories = MemoryEvaluationRepositories.create();
   for (const data of runs) await repositories.runs.upsert({ tenantId: PROJECT, data });
@@ -111,7 +113,10 @@ async function serviceOver({
         return found;
       },
     }),
-    traces: createApiFixture<TraceApi>({ resolveViewerProtections: async () => ({ canSeeCosts }) }),
+    traces: createApiFixture<TraceApi>({
+      resolveViewerProtections: async () => ({ canSeeCosts }),
+      countLateTraces,
+    }),
     editorFlag: EvaluationEditorFlagService.create({
       flags: createApiFixture<FeatureFlagApi>({
         isEnabled: async (flagKey) => {
@@ -351,6 +356,101 @@ describe("OnlineEvaluationResultsService", () => {
 
       expect(summaries.evaluations).toEqual([]);
       expect(findBuckets).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when traces arrived too late to be judged", () => {
+    const window = { start: NOW_MS - 10 * DAY_MS, end: NOW_MS };
+    const arriving = (overrides: { id: string } & Record<string, unknown>) =>
+      monitor({ executionMode: "ON_MESSAGE", ...overrides });
+
+    /** @scenario "The Results tab carries how many traces arrived too late since the evaluation was created" */
+    it("counts the window's late traces since the evaluation was created", async () => {
+      const createdAt = NOW_MS - 5 * DAY_MS;
+      const countLateTraces = vi.fn<TraceApi["countLateTraces"]>(async () => [120]);
+      const { service } = await serviceOver({
+        monitors: [arriving({ id: "judge", createdAt: new Date(createdAt) })],
+        runs: [],
+        countLateTraces,
+      });
+
+      const results = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "judge",
+        ...window,
+      });
+
+      expect(results.lateTraces).toBe(120);
+      expect(countLateTraces).toHaveBeenCalledWith({
+        projectId: PROJECT,
+        since: [createdAt],
+        until: NOW_MS,
+      });
+    });
+
+    /** @scenario "The list carries late traces only for evaluations that judged nothing this week" */
+    it("counts them in the list only for evaluations that judged nothing", async () => {
+      const countLateTraces = vi.fn<TraceApi["countLateTraces"]>(async () => [120]);
+      const judged = arriving({ id: "judged" });
+      const runs = [run({ evaluatorId: "judged", passed: true })];
+      const both = await serviceOver({
+        monitors: [judged, arriving({ id: "waiting" })],
+        runs,
+        countLateTraces,
+      });
+
+      const { evaluations } = await both.service.listSummaries({ projectId: PROJECT });
+      expect(evaluations.map(({ lateTraces }) => lateTraces)).toEqual([undefined, 120]);
+
+      countLateTraces.mockClear();
+      const all = await serviceOver({ monitors: [judged], runs, countLateTraces });
+      await all.service.listSummaries({ projectId: PROJECT });
+      expect(countLateTraces).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "An evaluation that does not judge arriving traces carries no late traces" */
+    it("counts none for a paused, a guardrail or a batch-level evaluation", async () => {
+      const countLateTraces = vi.fn<TraceApi["countLateTraces"]>(async () => [120]);
+      const { service } = await serviceOver({
+        monitors: [
+          arriving({ id: "paused", enabled: false }),
+          arriving({ id: "guardrail", executionMode: "AS_GUARDRAIL" }),
+          arriving({ id: "batch", level: "batch" }),
+        ],
+        runs: [],
+        countLateTraces,
+      });
+
+      const { evaluations } = await service.listSummaries({ projectId: PROJECT });
+
+      expect(evaluations.map(({ lateTraces }) => lateTraces)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+      ]);
+      expect(countLateTraces).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "Results are still read when the late traces cannot be counted" */
+    it("answers without the count when it cannot be read", async () => {
+      const { service } = await serviceOver({
+        monitors: [arriving({ id: "judge" })],
+        runs: [],
+        countLateTraces: async () => {
+          throw new Error("ClickHouse took too long");
+        },
+      });
+
+      const list = await service.listSummaries({ projectId: PROJECT });
+      const results = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "judge",
+        ...window,
+      });
+
+      expect(list.evaluations).toHaveLength(1);
+      expect(list.evaluations[0]).not.toHaveProperty("lateTraces");
+      expect(results).not.toHaveProperty("lateTraces");
     });
   });
 

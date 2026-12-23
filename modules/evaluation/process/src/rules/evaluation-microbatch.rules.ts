@@ -16,6 +16,7 @@ import {
   type MonitorMatchPlan,
   type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
+import { LATE_TRACE_LIMIT_MS } from "@langwatch/trace-contract";
 import { z } from "zod";
 
 import { conversationEndSlotOf } from "./evaluation-conversation.rules.ts";
@@ -39,8 +40,6 @@ export const MICROBATCH_QUEUE_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** How long a dependent run's slot is remembered after it queued, so a retried result skips it. */
 export const DEPENDENT_SLOT_MEMORY_MS = 24 * 60 * 60 * 1000;
-/** How far before the earliest queued trace a page pass's window opens. */
-export const MICROBATCH_WINDOW_LEAD_MS = 24 * 60 * 60 * 1000;
 /** The most bytes of selected variables one command carries. */
 export const MICROBATCH_VARIABLES_MAX_BYTES = 256 * 1024;
 /** Projects one tick reads from the queued set. */
@@ -225,10 +224,10 @@ export function microbatchPassSplit({
   return { kind: "none" };
 }
 
-/** The window a pass reads: a day before the earliest queued trace. */
+/** The window a pass reads: from the latest a trace may arrive before the earliest queued one. */
 export function microbatchWindowOf(traces: readonly MicrobatchQueuedTrace[]): { fromMs: number } {
   const earliest = Math.min(...traces.map((trace) => trace.data.occurredAt));
-  return { fromMs: earliest - MICROBATCH_WINDOW_LEAD_MS };
+  return { fromMs: earliest - LATE_TRACE_LIMIT_MS };
 }
 
 /** The micro-batch run's job identity: the project and the tick, so a resent tick runs once. */

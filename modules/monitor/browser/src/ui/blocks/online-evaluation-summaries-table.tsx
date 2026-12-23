@@ -27,6 +27,7 @@ import {
   evaluationModelsOf,
   matchReadingOf,
   formatCount,
+  lateTracesWordsOf,
   levelNameOf,
   resultOf,
   type OnlineEvaluationSummaryRow,
@@ -109,6 +110,7 @@ function WeekCell({
         level: row.level,
       })
     : { text: "Waiting for traces", bar: [], waiting: true };
+  const late = result.waiting ? lateTracesWordsOf(summary?.lateTraces) : null;
   const capped = summary
     ? cappedWordsOf({
         cappedUntil: summary.cappedUntil,
@@ -119,7 +121,18 @@ function WeekCell({
     : null;
   return (
     <VStack align="start" gap={1} minWidth={0}>
-      <ResultBar result={result} testId={`monitor-result-${row.id}`} />
+      {late ? (
+        <Text
+          textStyle="sm"
+          color="fg.muted"
+          whiteSpace="normal"
+          data-testid={`monitor-result-${row.id}`}
+        >
+          {late}
+        </Text>
+      ) : (
+        <ResultBar result={result} testId={`monitor-result-${row.id}`} />
+      )}
       <LastRunWords row={row} now={now} />
       {capped && (
         <Badge colorPalette="orange" variant="subtle" data-testid={`monitor-capped-${row.id}`}>

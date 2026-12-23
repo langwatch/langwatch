@@ -12,7 +12,11 @@ import {
   type OnlineEvaluationTopics,
   type OnlineEvaluationTopicsInput,
 } from "@langwatch/evaluation-contract";
-import { type MonitorApi, MonitorNotFoundError } from "@langwatch/monitor-contract";
+import {
+  type MonitorApi,
+  MonitorNotFoundError,
+  type MonitorWithEvaluator,
+} from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import { type Instant, nowInstant } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
@@ -27,6 +31,7 @@ import {
   bucketStartsIn,
   FAILURE_REASONS_SHOWN,
   granularityFor,
+  judgesArrivingTraces,
   metricOf,
   pointsOver,
   RESULTS_LABELS_SHOWN,
@@ -51,8 +56,8 @@ import type { EvaluationEditorFlagService } from "../../execution/services/evalu
 type OnlineEvaluationResultsDeps = Readonly<{
   repository: OnlineEvaluationResultsRepository;
   monitors: Pick<MonitorApi, "list" | "getById">;
-  /** Whether the caller holds `cost:view`, through the same protections trace reads use. */
-  traces: Pick<TraceApi, "resolveViewerProtections">;
+  /** The caller's `cost:view`, as trace reads resolve it, and the traces that arrived too late. */
+  traces: Pick<TraceApi, "resolveViewerProtections" | "countLateTraces">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   now?: () => Instant;
 }>;
@@ -112,6 +117,15 @@ export class OnlineEvaluationResultsService {
       timeZone,
     });
     const byMonitor = groupBy({ buckets, keyOf: (bucket) => bucket.monitorId });
+    const lateTraces = await this.countLateTraces({
+      projectId,
+      monitors: monitors.filter((monitor) => {
+        const { runs, errors } = sumCounts(byMonitor.get(monitor.id) ?? []);
+        return runs + errors === 0;
+      }),
+      startMs: window.start,
+      endMs: nowMs,
+    });
 
     return {
       window: { ...window, timeZone },
@@ -139,6 +153,7 @@ export class OnlineEvaluationResultsService {
           ...promptCacheShareFieldOf(counts),
           cappedUntil: cappedUntil !== null && cappedUntil > nowMs ? cappedUntil : null,
           lastRunAt: Number.isFinite(counts.lastRunAt) ? counts.lastRunAt : null,
+          ...lateTracesFieldOf(lateTraces.get(monitor.id)),
         };
       }),
     };
@@ -165,7 +180,7 @@ export class OnlineEvaluationResultsService {
     const window = { startMs: input.start, endMs: input.end };
     const granularity = granularityFor(window);
     const query = { tenantId: input.projectId, ...window };
-    const [buckets, spread, failureReasons] = await Promise.all([
+    const [buckets, spread, failureReasons, lateTraces] = await Promise.all([
       this.deps.repository.findBuckets({
         ...query,
         monitorIds: [monitor.id],
@@ -192,6 +207,7 @@ export class OnlineEvaluationResultsService {
           logger.warn({ error, monitorId: monitor.id }, "could not read the failure reasons");
           return undefined;
         }),
+      this.countLateTraces({ projectId: input.projectId, monitors: [monitor], ...window }),
     ]);
     const starts = bucketStartsIn({ ...window, granularity, timeZone });
     const totals = totalsOf({ counts: sumCounts(buckets), labelsShown: RESULTS_LABELS_SHOWN });
@@ -223,7 +239,44 @@ export class OnlineEvaluationResultsService {
       versions,
       scoreHistogram: scoreHistogramOf(spread),
       ...(failureReasons ? { failureReasons } : {}),
+      ...lateTracesFieldOf(lateTraces.get(monitor.id)),
     };
+  }
+
+  /**
+   * Per evaluation that judges arriving traces, how many arrived too late since it was created.
+   * The count is optional on the wire: a failed read leaves it out, not the whole page.
+   */
+  private async countLateTraces({
+    projectId,
+    monitors,
+    startMs,
+    endMs,
+  }: {
+    projectId: string;
+    monitors: readonly MonitorWithEvaluator[];
+    startMs: number;
+    endMs: number;
+  }): Promise<Map<string, number>> {
+    const asked = monitors
+      .filter((monitor) => judgesArrivingTraces(monitor))
+      .map((monitor) => ({
+        monitorId: monitor.id,
+        since: Math.max(startMs, monitor.createdAt.getTime()),
+      }))
+      .filter(({ since }) => since < endMs);
+    if (asked.length === 0) return new Map();
+    try {
+      const counts = await this.deps.traces.countLateTraces({
+        projectId,
+        since: asked.map(({ since }) => since),
+        until: endMs,
+      });
+      return new Map(asked.map(({ monitorId }, index) => [monitorId, counts[index] ?? 0]));
+    } catch (error) {
+      logger.warn({ error, projectId }, "could not count the traces that arrived too late");
+      return new Map();
+    }
   }
 
   /**
@@ -282,6 +335,10 @@ export class OnlineEvaluationResultsService {
   private nowMs(): number {
     return (this.deps.now?.() ?? nowInstant()).epochMilliseconds;
   }
+}
+
+function lateTracesFieldOf(lateTraces: number | undefined): { lateTraces?: number } {
+  return lateTraces === undefined ? {} : { lateTraces };
 }
 
 function groupBy<Key>({

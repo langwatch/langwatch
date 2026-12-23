@@ -148,6 +148,11 @@ const onlineEvaluationSummarySchema = z.object({
   cappedUntil: z.number().int().nullable(),
   /** Its newest run in the window, epoch ms; null without one. Older servers leave it out. */
   lastRunAt: z.number().int().nullable().optional(),
+  /**
+   * While it judged nothing: the project's traces that arrived too late to be judged. Left out
+   * when it does not judge arriving traces, or by a previous release.
+   */
+  lateTraces: z.number().int().nonnegative().optional(),
 });
 
 const resultWindowSchema = z.object({
@@ -253,6 +258,8 @@ const onlineEvaluationResultsSchemaDefinition = z.object({
    * first. Optional on the wire, as a previous release answers without it.
    */
   failureReasons: z.array(onlineEvaluationFailureReasonSchema).optional(),
+  /** The project's traces in the window that arrived too late to be judged; optional likewise. */
+  lateTraces: z.number().int().nonnegative().optional(),
 });
 export interface OnlineEvaluationResultsSchema extends Named<
   typeof onlineEvaluationResultsSchemaDefinition

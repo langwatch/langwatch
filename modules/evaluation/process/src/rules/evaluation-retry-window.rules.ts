@@ -1,18 +1,18 @@
 /**
  * Whether a retryable evaluator failure (the evaluator service still starting, restarting or
- * down) of an evaluation issued at `occurredAt` goes back to the queue rather than being recorded
- * as an error. `windowMs` is the deployment's setting (evaluatorRetryWindowMinutes).
+ * down) of an evaluation first tried at `firstAttemptAt` goes back to the queue rather than being
+ * recorded as an error. `windowMs` is the deployment's setting (evaluatorRetryWindowMinutes).
  */
 export function isWithinEvaluationRetryWindow({
-  occurredAt,
+  firstAttemptAt,
   now,
   windowMs,
 }: {
-  occurredAt: number;
+  firstAttemptAt: number;
   now: number;
   windowMs: number;
 }): boolean {
-  return now - occurredAt < windowMs;
+  return now - firstAttemptAt < windowMs;
 }
 
 /** The shortest wait before another attempt, and the floor for the first. */

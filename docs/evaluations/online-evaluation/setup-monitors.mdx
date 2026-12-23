@@ -57,6 +57,10 @@ Click **Create Online Evaluation**. The monitor is active as soon as it is creat
 </Step>
 </Steps>
 
+## Traces that arrive late
+
+A monitor scores a trace that reaches LangWatch up to 3 days after it started. A trace that arrives later than that, such as an import of old traffic, is stored but not scored.
+
 ## Evaluate whole threads
 
 A trace is one request and response. A thread is the whole conversation, grouped by the `thread_id` you send in the trace metadata. Some checks only make sense on the conversation: whether the user's problem was resolved, whether the assistant stayed consistent across turns, whether the tone drifted.
