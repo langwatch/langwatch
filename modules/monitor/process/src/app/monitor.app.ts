@@ -427,8 +427,16 @@ export class MonitorModule implements MonitorApi {
     }
   }
 
-  replicate(input: MonitorReplicationInput): Promise<Monitor> {
-    return this.#monitors.replicate(input);
+  /** Refuses a query the target project would not save, before the copy is written. */
+  async replicate(input: MonitorReplicationInput): Promise<Monitor> {
+    const { sourceMonitorId, sourceProjectId, targetProjectId: projectId, evaluatorId } = input;
+    const source = await this.#monitors.getById({
+      id: sourceMonitorId,
+      projectId: sourceProjectId,
+    });
+    const { matchPlan } = await this.#queries.matchPlanForCopy({ projectId, source, evaluatorId });
+    await this.#dependencies.assertSavable({ projectId, matchPlan });
+    return this.#monitors.replicate({ ...input, matchPlan });
   }
 
   getEnabledOnMessageMonitors(projectId: string): Promise<MonitorSummary[]> {

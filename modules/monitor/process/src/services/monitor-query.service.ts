@@ -197,6 +197,29 @@ export class MonitorQueryService {
   }
 
   /**
+   * The match plan a copy into this project stores, its statements judged as a save there judges
+   * them; no field for a monitor holding none. The flag only hides a copy's query, so it is
+   * judged with the flag off too.
+   * @throws MonitorQueryInvalidError when a save of the same query would be refused here.
+   */
+  async matchPlanForCopy(input: {
+    projectId: string;
+    source: MonitorQueryExisting;
+    /** The evaluator the copy runs, already in this project, at its latest version. */
+    evaluatorId: string | null;
+  }): Promise<Pick<MonitorQueryColumns, "matchPlan">> {
+    const { projectId, source } = input;
+    const write = { evaluatorId: input.evaluatorId, evaluatorLabel: null };
+    const state = stateAfter(write, source);
+    if (state.query === null && !state.endRule?.alsoEndsWhen) return {};
+    const isDeterministic =
+      state.query !== null && (await this.runsQueryEngine({ projectId, write, existing: source }));
+    const planned = await this.plan({ projectId, state, isDeterministic });
+    if ("issues" in planned) throw new MonitorQueryInvalidError(planned.issues);
+    return { matchPlan: planned.matchPlan };
+  }
+
+  /**
    * The monitors as a reader of this project sees them: with the query fields where the project
    * has them, without them where it does not. The level stays as stored (ADR-235 decision 5).
    */
