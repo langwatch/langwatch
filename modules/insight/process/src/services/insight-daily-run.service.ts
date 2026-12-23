@@ -11,7 +11,6 @@ import { HandledError } from "@langwatch/handled-error";
 import {
   INSIGHT_DAILY_RUN_HELD_KEY_MIN_REMAINING_MS,
   INSIGHT_DAILY_RUN_TURN_WAIT_MS,
-  type InsightEntry,
   type InsightRunBoard,
   type InsightRunFailureReason,
   type InsightRunOutcome,
@@ -32,7 +31,6 @@ import {
   insightDailyRunStateSchema,
 } from "../eventing/insight-daily-run.process.ts";
 import type { InsightRepository } from "../repositories/insight.repository.ts";
-import { isBoardCheckCard } from "../rules/insight-board-check.rules.ts";
 import { checkRunAnswer } from "../rules/insight-daily-run-answer.rules.ts";
 import { buildDailyRunBrief } from "../rules/insight-daily-run-brief.rules.ts";
 import {
@@ -40,10 +38,8 @@ import {
   dailyRunConversationTitle,
   dailyRunWindows,
   insightBoardPointerId,
-  insightIdsFiledByRun,
   matchableInsightsOfBoard,
   openInsightsOfBoard,
-  type RunFiledCount,
   withFiledCount,
 } from "../rules/insight-daily-run.rules.ts";
 import { turnsScheduleOff } from "../rules/insight-daily-skip-streak.rules.ts";
@@ -51,6 +47,7 @@ import type { InsightBoardCheckService } from "./insight-board-check.service.ts"
 import type { InsightCommandsService } from "./insight-commands.service.ts";
 import type { InsightDailyRunCommandsService } from "./insight-daily-run-commands.service.ts";
 import { InsightDailyRunFilingService } from "./insight-daily-run-filing.service.ts";
+import { InsightDailyRunInsightsService } from "./insight-daily-run-insights.service.ts";
 import type { InsightDailyRunMetricsService } from "./insight-daily-run-metrics.service.ts";
 import type { InsightRolloutService } from "./insight-rollout.service.ts";
 import type { InsightRunGateService, RunGateResult } from "./insight-run-gate.service.ts";
@@ -66,9 +63,6 @@ const RUN_TIMEZONE = "UTC";
  * the window can still trace into it. Far longer than `INSIGHT_DAILY_RUN_EXPIRY_MS`.
  */
 const RUN_CONVERSATIONS_HEADROOM_HOURS = 24;
-
-/** As many of the person's newest insights as their inbox reads. */
-const OPEN_INSIGHTS_READ_LIMIT = 500;
 
 type RunInput = RunBoardIntent & { projectId: string; isFinalAttempt: boolean };
 
@@ -168,8 +162,11 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
 
   readonly #filing: InsightDailyRunFilingService;
 
+  readonly #insights: InsightDailyRunInsightsService;
+
   private constructor(private readonly members: InsightDailyRunMembers) {
     this.#filing = InsightDailyRunFilingService.create({ commands: members.insightCommands });
+    this.#insights = InsightDailyRunInsightsService.create({ insights: members.insights });
   }
 
   static create(members: InsightDailyRunMembers): InsightDailyRunService {
@@ -297,7 +294,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
 
   private async askLangy(input: RunInput, { gate, windows }: ReadyRun) {
     const { projectId, userId, scheduleId, runId, slot, maxInsights, instructions } = input;
-    const entries = await this.insightsOf(input);
+    const entries = await this.#insights.findRenewable(input);
     const boardId = insightBoardPointerId(input.board);
     const actionsEnabled = await this.members.rollout.isActionsEnabled({ projectId });
     try {
@@ -330,17 +327,6 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
       if (!refusal) throw error;
       return { ...refusal, ...NOTHING_RENEWED, conversationId: null } satisfies RunEnd;
     }
-  }
-
-  /**
-   * The person's newest insights in the project, with their own state on each. The board check's
-   * cards are left out: Langy could renew one, and write its own words over it.
-   */
-  private async insightsOf({ projectId, userId }: RunInput): Promise<InsightEntry[]> {
-    const { insights } = this.members;
-    const limit = OPEN_INSIGHTS_READ_LIMIT;
-    const entries = await insights.findForReader({ projectId, userId, limit });
-    return entries.filter((entry) => !isBoardCheckCard(entry));
   }
 
   private async finish(input: RunInput, ready: ReadyRun, turn: StartedTurn): Promise<RunEnd> {
@@ -388,7 +374,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
     const actionsEnabled = await this.members.rollout.isActionsEnabled({ projectId });
     // Read again: what the person marked done while Langy read is not found again for them.
     const insights = matchableInsightsOfBoard({
-      entries: await this.insightsOf(input),
+      entries: await this.#insights.findRenewable(input),
       boardId: insightBoardPointerId(input.board),
       slot,
       actionsEnabled,
@@ -407,31 +393,6 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
     const renewedCount = await this.#filing.write({ run, findings, insights, onFiled });
     // Seen again is not news: a run that filed nothing, as its count tells, found nothing new.
     return { outcome: "nothing", reason: null, renewedCount, conversationId };
-  }
-
-  /**
-   * Counts what the run filed on every attempt: the stored insights its ids name, and the ones
-   * this attempt filed, which may not be stored yet. A delivery the outbox refunds keeps its
-   * attempt number, so no attempt is known to be the first: unread, the count is not known.
-   */
-  private async countFiled({
-    projectId,
-    userId,
-    scheduleId,
-    runId,
-    filed,
-  }: Pick<RunInput, "projectId" | "userId" | "scheduleId" | "runId"> &
-    Pick<SettleInput, "filed">): Promise<RunFiledCount> {
-    const { insights } = this.members;
-    const limit = OPEN_INSIGHTS_READ_LIMIT;
-    try {
-      const entries = await insights.findForReader({ projectId, userId, limit });
-      const stored = insightIdsFiledByRun({ entries, run: { scheduleId, runId } });
-      return { filedCount: new Set([...stored, ...filed]).size };
-    } catch (error) {
-      logger.warn({ error, projectId, runId }, "could not count what a daily run filed");
-      return { filedCount: filed.size, isFiledCountUnknown: true };
-    }
   }
 
   /**
@@ -476,7 +437,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
     const { projectId, scheduleId, userId, board, supersedes } = input;
     if (!supersedes || (await this.ownerOf(input)) === "handed_on") return;
     const { runId } = supersedes;
-    const filed = await this.countFiled({ ...input, runId, filed: new Set() });
+    const filed = await this.#insights.countFiled({ ...input, runId, filed: new Set() });
     await this.members.runCommands.settleRun({
       tenantId: projectId,
       occurredAt: nowInstant().epochMilliseconds,
@@ -495,13 +456,14 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
    * run for. A run the outbox carries out twice is counted twice; its outcome is recorded once.
    */
   private async settle({ input, end, filed, startedAt }: SettleInput): Promise<void> {
-    if ((await this.ownerOf(input)) === "handed_on") return;
     const { projectId, scheduleId, userId, runId, slot, since, skippedDaysBefore } = input;
     const { board = input.board, ...ended } = end;
     const result = withFiledCount({
       end: ended,
-      filed: await this.countFiled({ ...input, filed }),
+      filed: await this.#insights.countFiled({ ...input, filed }),
     });
+    // Asked after the count: a run replaced during that read must not turn its schedule off.
+    if ((await this.ownerOf(input)) === "handed_on") return;
     const envelope = { tenantId: projectId, scheduleId, userId, board };
     const settledAt = nowInstant().epochMilliseconds;
     await this.members.runCommands.settleRun({

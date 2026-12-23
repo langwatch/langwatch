@@ -8,11 +8,13 @@
  */
 
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
+import { InMemoryProcessStore } from "@langwatch/eventing";
 import type { InsightEntry, InsightRunSettledEventData } from "@langwatch/insight-contract";
-import type { LangyApi, LangyMessagePart } from "@langwatch/langy-contract";
+import type { LangyApi, LangyJsonObject, LangyMessagePart } from "@langwatch/langy-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
+import { INITIAL_INSIGHT_DAILY_RUN_STATE } from "../../eventing/insight-daily-run.process.ts";
 import type { InsightRepository } from "../../repositories/insight.repository.ts";
 import { boardCheckInsightId, runInsightId } from "../../rules/insight-daily-run.rules.ts";
 import type { InsightBoardCheckService } from "../insight-board-check.service.ts";
@@ -47,7 +49,7 @@ const neverSettles: Langy["awaitTurnSettlement"] = ({ signal }) =>
     signal.addEventListener("abort", () => resolve({ kind: "stopped" }), { once: true });
   });
 
-const cardWith = (findings: readonly Record<string, unknown>[]): LangyMessagePart => ({
+const cardWith = (findings: LangyJsonObject[]): LangyMessagePart => ({
   type: "langy-card",
   blockId: "daily-insights",
   kind: "insights",
@@ -70,7 +72,7 @@ const settledWith = (parts: LangyMessagePart[]): Langy["awaitTurnSettlement"] =>
 };
 
 /** A turn that answered an insights card with these findings. */
-const answers = (...findings: Record<string, unknown>[]) => settledWith([cardWith(findings)]);
+const answers = (...findings: LangyJsonObject[]) => settledWith([cardWith(findings)]);
 
 /** A turn that made one shell call and answered an insights card with no findings. */
 const settlesEmptyAfter = (query: LangyMessagePart): Langy["awaitTurnSettlement"] => {
@@ -90,23 +92,25 @@ function harness({
   awaitTurnSettlement = neverSettles,
   findForReader = async () => [],
   checkCardIds = [],
-  hasAccess = true,
+  hasAccess = () => true,
   filingFails = () => false,
 }: Partial<Pick<Langy, "stopTurn" | "awaitTurnSettlement">> &
   Partial<Pick<InsightRepository, "findForReader">> & {
     /** What the board check answers this attempt filed. */
     checkCardIds?: string[];
-    hasAccess?: boolean;
+    hasAccess?: () => boolean;
     filingFails?: (input: Filed) => boolean;
   } = {}) {
+  const started: string[] = [];
   const settled: InsightRunSettledEventData[] = [];
+  const turnedOff: string[] = [];
   const stopped: unknown[] = [];
   const filed: Filed[] = [];
   const renewed: string[] = [];
   const service = InsightDailyRunService.create({
     gate: createApiFixture<Pick<InsightRunGateService, "check">>({
       check: async () => {
-        if (!hasAccess) return { ok: false, reason: "no_access" };
+        if (!hasAccess()) return { ok: false, reason: "no_access" };
         return {
           ok: true,
           board: { id: BOARD.id, name: BOARD.name },
@@ -154,14 +158,15 @@ function harness({
     runCommands: createApiFixture<
       Pick<InsightDailyRunCommandsService, "recordRunStarted" | "settleRun" | "turnOffSchedule">
     >({
-      recordRunStarted: async () => undefined,
+      recordRunStarted: async ({ runId }) => void started.push(runId),
       settleRun: async ({ tenantId: _tenantId, occurredAt: _occurredAt, ...data }) => {
         settled.push(data);
       },
+      turnOffSchedule: async ({ scheduleId }) => void turnedOff.push(scheduleId),
     }),
     turnDeadlineMs: 20,
   });
-  return { service, settled, stopped, filed, renewed };
+  return { service, started, settled, turnedOff, stopped, filed, renewed };
 }
 
 describe("given Langy's turn outlasts the run's deadline", () => {
@@ -278,7 +283,7 @@ describe("given Langy's turn settled with no finding", () => {
 
 const REF = { scheduleId: RUN.scheduleId, runId: RUN.runId };
 const CHECK_KEY = "board-check:no-traffic";
-const finding = (title: string, rest: Record<string, unknown> = {}) => ({
+const finding = (title: string, rest: LangyJsonObject = {}) => ({
   title,
   body: "Cost rose from 41 to 96 dollars.",
   tone: "bad",
@@ -374,7 +379,7 @@ describe("given an earlier attempt of the run filed a finding and a card of its 
 
   /** @scenario "A retry counts the cards an earlier attempt filed" */
   it("counts both when the retry is refused by its first checks", async () => {
-    const { service, settled } = harness({ findForReader, hasAccess: false });
+    const { service, settled } = harness({ findForReader, hasAccess: () => false });
 
     await service.run(RUN);
 
@@ -412,6 +417,44 @@ describe("given an earlier attempt of the run filed a finding and a card of its 
   });
 });
 
+describe("given a newer run takes the run over while its cards are counted", () => {
+  /** @scenario "A run handed on to a newer run before its outcome records no outcome" */
+  it("records its start, no outcome, and leaves the schedule on", async () => {
+    let isTurnOver = false;
+    let pendingRunId = RUN.runId;
+    const { service, started, settled, turnedOff } = harness({
+      awaitTurnSettlement: async (input) => {
+        isTurnOver = true;
+        return answers()(input);
+      },
+      // Access lost during the turn: a seventh skipped day, which would turn the schedule off.
+      hasAccess: () => !isTurnOver,
+      // After the turn, the count is this run's only read of the stored cards.
+      findForReader: async () => {
+        if (isTurnOver) pendingRunId = "run-2";
+        return [];
+      },
+    });
+    service.connect(
+      Object.assign(InMemoryProcessStore.createForTesting(), {
+        findByRef: async () => ({
+          state: {
+            ...INITIAL_INSIGHT_DAILY_RUN_STATE,
+            pendingRun: { runId: pendingRunId, since: RUN.slot },
+          },
+        }),
+      }),
+    );
+
+    await service.run({ ...RUN, skippedDaysBefore: 6 });
+
+    expect(pendingRunId).toBe("run-2");
+    expect(started).toEqual([RUN.runId]);
+    expect(settled).toEqual([]);
+    expect(turnedOff).toEqual([]);
+  });
+});
+
 describe("given the store cannot be read", () => {
   const findForReader = async () => {
     throw new Error("the store is down");
@@ -419,7 +462,7 @@ describe("given the store cannot be read", () => {
 
   /** @scenario "A run whose filed cards cannot be read makes no claim about their number" */
   it("marks the count of a refused run as unknown", async () => {
-    const { service, settled } = harness({ findForReader, hasAccess: false });
+    const { service, settled } = harness({ findForReader, hasAccess: () => false });
 
     await service.run(RUN);
 
@@ -430,7 +473,7 @@ describe("given the store cannot be read", () => {
 
   /** @scenario "A run whose filed cards cannot be read makes no claim about their number" */
   it("marks the count of the run it replaces as unknown", async () => {
-    const { service, settled } = harness({ findForReader, hasAccess: false });
+    const { service, settled } = harness({ findForReader, hasAccess: () => false });
 
     await service.run({ ...RUN, supersedes: { runId: "run-0", slot: RUN.slot - 1 } });
 
