@@ -164,7 +164,7 @@ describe("given a reader scope", () => {
         sortKey: ["TenantId"],
         columns: { TenantId: column.string() },
       });
-      const forged = { ...spans, $table: { ...spans.$table, cluster: "default" } };
+      const forged = { ...spans, $table: { ...spans.$table, cluster: "default" } } as typeof spans;
 
       const error = refusalOf(() =>
         clickhouseRead({ scope: tenantScope.single({ tenantId: "project_a" }) }).from(forged),

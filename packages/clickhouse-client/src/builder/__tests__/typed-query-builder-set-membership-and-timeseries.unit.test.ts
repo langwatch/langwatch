@@ -218,6 +218,7 @@ describe("given two metric reads grouped by the same key", () => {
         refusalOf(() =>
           clickhouseRead({ scope: single })
             .from(left)
+            // @ts-expect-error a bound-rows table carries no tenant column, so no join takes it
             .fullJoin(rows, ({ eq }) => eq(left.group_key, rows.group_key))
             .select({ a: left.v }),
         ).kind,

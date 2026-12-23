@@ -239,7 +239,7 @@ describe("given the typed builder and CTE, subquery and id-bound shapes", () => 
         .as("renamed");
       const foreign = tracesOf(tenantScope.single({ tenantId: "proj_b" }));
       // The same descriptor's facts copied: a derived table `as` did not make.
-      const forged = { ...traces, $table: { ...traces.$table } };
+      const forged = { ...traces, $table: { ...traces.$table } } as typeof traces;
       const read = () => clickhouseRead({ scope: single }).from(scored);
 
       expect(

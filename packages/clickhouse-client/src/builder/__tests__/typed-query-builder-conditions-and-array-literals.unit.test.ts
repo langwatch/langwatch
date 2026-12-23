@@ -305,7 +305,6 @@ describe("typed query builder conditions and array literals", () => {
           sql: forOne.sql,
           params: forOne.params,
           tenantId: forOne.tenantId,
-          tenantColumns: forOne.tenantColumns,
         }),
       ).toBeNull();
       expect(
@@ -314,7 +313,6 @@ describe("typed query builder conditions and array literals", () => {
           params: forSet.params,
           tenantId: forSet.tenantId,
           tenantIds: forSet.tenantIds,
-          tenantColumns: forSet.tenantColumns,
         }),
       ).toBeNull();
     });

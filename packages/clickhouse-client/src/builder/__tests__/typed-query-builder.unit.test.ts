@@ -400,6 +400,9 @@ describe("the typed read builder", () => {
       expectTypeOf(storedSpans).not.toHaveProperty("Nope");
       expectTypeOf(storedSpans).toHaveProperty("TraceId");
       const read = clickhouseRead({ scope: single }).from(storedSpans);
+      // @ts-expect-error stored_spans declares no column Nope
+      const undeclared = () => read.select({ nope: storedSpans.Nope });
+      expect(undeclared).toBeTypeOf("function");
 
       // @ts-expect-error trace_summaries is not read here
       const foreign = read.select({ cost: traceSummaries.TotalCost });

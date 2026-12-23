@@ -292,7 +292,6 @@ describe("given a union whose second arm is ordered and limited per series", () 
           sql: forOne.sql,
           params: forOne.params,
           tenantId: forOne.tenantId,
-          tenantColumns: forOne.tenantColumns,
         }),
       ).toBeNull();
       expect(
@@ -301,7 +300,6 @@ describe("given a union whose second arm is ordered and limited per series", () 
           params: forSet.params,
           tenantId: forSet.tenantId,
           tenantIds: forSet.tenantIds,
-          tenantColumns: forSet.tenantColumns,
         }),
       ).toBeNull();
     });
