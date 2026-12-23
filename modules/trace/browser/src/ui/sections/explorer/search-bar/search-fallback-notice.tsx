@@ -10,6 +10,10 @@ import { useOrganizationTeamProject } from "../../../../behavior/use-organizatio
 
 const MODEL_PROVIDERS_HREF = "/settings/model-providers";
 
+/** Said when the model answered with an error: a refused key is the usual cause. */
+const CHECK_KEY =
+  "The sentence was not read as a question. Check that the default model's key still works in Settings > Model providers.";
+
 /** What the sentence was read as. */
 const INTERPRETED_AS: Record<SearchNotice["interpretedAs"], string> = {
   instant_eval: "Interpreted as an Instant Eval.",
@@ -69,7 +73,7 @@ function line(notice: SearchNotice): React.ReactNode {
           {")"}
         </>
       ) : null}
-      {`, ${asTyped}.`}
+      {`, ${asTyped}. ${CHECK_KEY}`}
     </>
   );
 }

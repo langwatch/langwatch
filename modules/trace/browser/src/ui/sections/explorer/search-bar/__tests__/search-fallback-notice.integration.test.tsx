@@ -56,6 +56,17 @@ describe("given a judgement ran on the sentence as typed", () => {
       );
     });
 
+    /** @scenario "A failed search model says the sentence was not read, and where to look" */
+    it("says the sentence was not read as a question and points at the key", () => {
+      noticeFor({ interpretedAs: "free_text" });
+      render(<SearchFallbackNotice />, { wrapper });
+      const text = screen.getByRole("status").textContent ?? "";
+      expect(text).toContain("Interpreted as a phrase. The search model failed");
+      expect(text).toContain(
+        "The sentence was not read as a question. Check that the default model's key still works in Settings > Model providers.",
+      );
+    });
+
     it("says no model is connected when that is the problem", () => {
       noticeFor({ modelTrouble: "no_model", modelErrorCode: undefined });
       render(<SearchFallbackNotice />, { wrapper });

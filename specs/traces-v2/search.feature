@@ -1653,6 +1653,13 @@ Rule: Enter routes a sentence
     And a phrase search another route fell back to gets the same strip, reading "Interpreted as a phrase. No model is connected for search, so your words are matched as typed."
 
   @integration
+  Scenario: A failed search model says the sentence was not read, and where to look
+    Given the search model answered with an error, such as a refused key
+    Then the strip under the bar says the sentence was not read as a question
+    And it points at the default model's key in Settings > Model providers
+    And it shows neither the key nor the provider's own message
+
+  @integration
   Scenario: The way to fix it can be dismissed
     Given the strip under the bar is showing its "Configure models" button
     When the reader dismisses it
