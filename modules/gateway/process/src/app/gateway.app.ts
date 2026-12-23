@@ -227,7 +227,6 @@ import { GatewayApplicableBudgetsService } from "../features/budget/services/gat
 import { GatewayBudgetChangeDedupeService } from "../features/budget/services/gateway-budget-change-dedupe.service.ts";
 import { GatewayBudgetCrossingService } from "../features/budget/services/gateway-budget-crossing.service.ts";
 import { GatewayBudgetLedgerService } from "../features/budget/services/gateway-budget-ledger.service.ts";
-import { GatewayOnlineEvaluationBudgetService } from "../features/budget/services/gateway-online-evaluation-budget.service.ts";
 import { BudgetOverviewService } from "../features/budget/services/gateway-budget-overview.service.ts";
 /**
  * The gateway feature's application: the one typed thing every door is given. A caller arrives
@@ -238,6 +237,7 @@ import {
   GatewayEndUserCapsService,
   type GatewayEndUserCap,
 } from "../features/budget/services/gateway-end-user-caps.service.ts";
+import { GatewayOnlineEvaluationBudgetService } from "../features/budget/services/gateway-online-evaluation-budget.service.ts";
 import { GatewayPersonalBudgetService } from "../features/budget/services/gateway-personal-budget.service.ts";
 import { GatewayRealtimeSessionErasureSweepService } from "../features/realtime-session/services/gateway-realtime-session-erasure-sweep.service.ts";
 import {
@@ -323,6 +323,7 @@ import {
   GatewayScopeResolutionService,
   type GatewayPlatformProviders,
 } from "../services/gateway-scope-resolution.service.ts";
+import { GatewayServingProviderService } from "../services/gateway-serving-provider.service.ts";
 import { GatewaySpendErasureService } from "../services/gateway-spend-erasure.service.ts";
 import { GatewayTraceErasureService } from "../services/gateway-trace-erasure.service.ts";
 import { GatewayTraceExportKeyService } from "../services/gateway-trace-export-key.service.ts";
@@ -852,6 +853,8 @@ type GatewayControlPlanePeers = Readonly<{
   monitors: MonitorApi;
   /** The deployment's own providers, which a license's managed key dispatches on. */
   platformProviders: GatewayPlatformProviders;
+  /** The stored provider row a judge's model runs on, which one-provider budgets name. */
+  providerRows: Pick<ModelProviderApi, "findRowServingModel" | "getExecutionProviders">;
   /** The release flags a read is gated on, asked per organization. */
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   /** The per-virtual-key spend the usage surfaces read. */
@@ -950,6 +953,7 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
     onlineEvaluationBudgets: GatewayOnlineEvaluationBudgetService.create({
       projects,
       budgets: budgetDecisions,
+      servingProviders: GatewayServingProviderService.create({ providerRows: peers.providerRows }),
       spend: budgetSpend,
     }),
     a2aTargets: GatewayA2aTargetService.create({
@@ -1320,6 +1324,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         evaluators: setup.dependencies.evaluators,
         monitors: setup.dependencies.monitors,
         platformProviders: setup.dependencies.modelProviders,
+        providerRows: setup.dependencies.modelProviders,
         featureFlags: setup.dependencies.featureFlags,
         traces: setup.dependencies.traces,
       },

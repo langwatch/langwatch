@@ -15,8 +15,8 @@ export class MonitorCappedMarkRaceError extends Error {
 }
 
 /**
- * Marks a monitor capped until the next UTC midnight from evaluation's fact, so every monitor
- * read says so. ADR-241. Spec: modules/monitor/specs/monitor-daily-cap.feature
+ * Marks a monitor stopped by its daily cap or a gateway budget, for the UTC day at most, so
+ * every monitor read says so. ADR-275. Spec: modules/monitor/specs/monitor-daily-cap.feature
  */
 export class MonitorDailyCapService {
   static create(deps: {
@@ -36,7 +36,8 @@ export class MonitorDailyCapService {
   async markCapped(fact: EvaluationOnlineEvaluationCappedEventData): Promise<void> {
     const key = { id: fact.monitorId, projectId: fact.projectId };
     const monitor = await this.repository.findById(key);
-    if (!monitor || monitor.dailyCapUsd !== fact.capUsd) return;
+    if (!monitor) return;
+    if (!fact.budget && monitor.dailyCapUsd !== fact.capUsd) return;
     if (monitor.updatedAt.getTime() !== fact.monitorRevision) return;
     if ((monitor.cappedUntil?.getTime() ?? 0) >= fact.resumesAt) return;
 
@@ -48,7 +49,7 @@ export class MonitorDailyCapService {
     if (!marked) throw new MonitorCappedMarkRaceError(fact.monitorId);
     logger.info(
       { projectId: fact.projectId, monitorId: fact.monitorId, day: fact.day, capUsd: fact.capUsd },
-      "marked a monitor capped until the next UTC midnight",
+      "marked a monitor stopped by its daily cap or a budget",
     );
   }
 }

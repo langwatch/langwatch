@@ -171,7 +171,7 @@ describe("cappedWordsOf", () => {
         now: NOON,
         timeZone: AMSTERDAM,
       }),
-    ).toBe("Capped until tomorrow");
+    ).toBe("Stopped until tomorrow");
   });
 
   it("reads a cap ending later today by its time", () => {
@@ -184,7 +184,7 @@ describe("cappedWordsOf", () => {
         now: NOON,
         timeZone: AMSTERDAM,
       }),
-    ).toBe("Capped until 18:00");
+    ).toBe("Stopped until 18:00");
   });
 
   it("reads a cap further out by its date", () => {
@@ -197,7 +197,7 @@ describe("cappedWordsOf", () => {
         now: NOON,
         timeZone: AMSTERDAM,
       }),
-    ).toBe("Capped until 16 Dec");
+    ).toBe("Stopped until 16 Dec");
   });
 
   it("reads nothing for a cap that has passed", () => {
@@ -224,7 +224,7 @@ describe("cappedWordsOf on a day of 23 hours", () => {
         now: lateEvening,
         timeZone: "America/New_York",
       }),
-    ).toBe("Capped until 9 Mar");
+    ).toBe("Stopped until 9 Mar");
     expect(
       cappedWordsOf({
         cappedUntil: Date.parse("2026-03-09T00:00:00Z"),
@@ -232,7 +232,7 @@ describe("cappedWordsOf on a day of 23 hours", () => {
         now: lateEvening,
         timeZone: "America/New_York",
       }),
-    ).toBe("Capped until tomorrow");
+    ).toBe("Stopped until tomorrow");
   });
 });
 

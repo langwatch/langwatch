@@ -3,7 +3,7 @@
  * RTL coverage: rows render token classes/cost/provider/trace drill-through;
  * filters reset paging and reach the query; load-more needs a next cursor.
  */
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -128,6 +128,20 @@ describe("BillingEventsPage", () => {
       filters: { endUserIds: ["enduser-9"] },
     });
     expect(lastCall.cursor).toBeUndefined();
+  });
+
+  /** @scenario "Usage can be narrowed to online evaluations" */
+  it("asks for the rows online evaluations wrote when that source is picked", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(within(screen.getByTestId("filter-source")).getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: "Online evaluations" }));
+
+    expect(listQuery.mock.calls.at(-1)?.[0]).toMatchObject({
+      filters: { labels: ["online_evaluation"] },
+      cursor: undefined,
+    });
   });
 
   /** @scenario A next cursor is the only thing that offers load more */

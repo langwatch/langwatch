@@ -60,16 +60,16 @@ Feature: A topic clustering online evaluation writes each item's topic as its re
     Then the topic module is not asked and the window reads capped
 
   @unit
-  Scenario: A topic window counts its whole cost against the daily cap once
-    Given the window's grouping cost 0.30 USD
+  Scenario: A topic window's calls name the online evaluation they are made for
     When the window runs
-    Then 0.30 USD is counted toward the evaluation's spend that day
+    Then the topic module is told the evaluation's id and name
+    And each of its embedding and naming calls writes a spend row that names the evaluation
 
   @unit
-  Scenario: A topic window writes its cost once, where a reseeded daily counter finds it
+  Scenario: A topic window writes its cost once
     Given the window's grouping cost 0.30 USD
     When the window runs
-    Then one cost row of 0.30 USD is written under a key the window fixes, with its cap day
+    Then one cost row of 0.30 USD is written under a key the window fixes, with the UTC day it started
     And a replay of the window writes no second row
 
   @unit

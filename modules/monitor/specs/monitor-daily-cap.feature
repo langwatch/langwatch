@@ -1,16 +1,22 @@
 Feature: A monitor that reached its daily cap reads as capped until the next UTC midnight
-  Evaluation records that an online evaluation reached its daily cap as its own fact,
-  online_evaluation_capped (modules/evaluation/specs/online-evaluation-daily-cap.feature).
+  Evaluation records that an online evaluation reached its daily cap, or a budget that blocks, as
+  its own fact, online_evaluation_capped (modules/evaluation/specs/online-evaluation-budgets.feature).
   Monitor reacts from its own side: it stores when the monitor runs again on the monitor row as
-  cappedUntil, and every monitor read returns it, so the list can say "Capped until tomorrow".
+  cappedUntil, and every monitor read returns it, so the list can say "Stopped until" that time.
   Marking a monitor capped is not an edit: it keeps the monitor's updatedAt. Changing the daily
-  cap clears the mark, since the new cap decides from the next run. ADR-241.
+  cap clears the mark, since the new cap decides from the next run. ADR-275.
 
   @unit
   Scenario: A capped fact marks the monitor capped until the next UTC midnight
     Given an online evaluation with a daily cap
     When evaluation reports it reached its daily cap on 2026-12-13
     Then the monitor reads as capped until 2026-12-14T00:00:00Z
+
+  @unit
+  Scenario: A stop by a budget marks a monitor whatever its own cap is
+    Given an online evaluation, with or without a daily cap
+    When evaluation reports that an organization budget stopped it on 2026-12-13
+    Then the monitor reads as stopped until 2026-12-14T00:00:00Z
 
   @integration
   Scenario: Marking a monitor capped keeps its revision

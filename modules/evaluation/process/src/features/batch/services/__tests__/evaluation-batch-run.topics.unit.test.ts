@@ -12,10 +12,10 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
+import { stoppedByDailyCap } from "../../../../__tests__/support/online-evaluation-budget.fixtures.ts";
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/memory/memory.evaluation-batch-window.repository.ts";
 import { TOPIC_WINDOW_FAILURE } from "../../../../rules/evaluation-topic-clustering.rules.ts";
-import type { DailyCapHold } from "../../../execution/services/evaluation-daily-cap.service.ts";
 import { EvaluationBatchRunService } from "../evaluation-batch-run.service.ts";
 
 const PROJECT = "project-topics";
@@ -46,9 +46,7 @@ describe("a topic clustering window", () => {
   let topics: MemoryEvaluationTopicsChannel;
   let windows: MemoryEvaluationBatchWindowRepository;
   let spent: boolean;
-  let holds: number;
-  let settled: (number | undefined)[];
-  let released: number;
+  let checks: number;
   let confirmed: boolean;
   let costRows: { idempotencyKey: string; amount: number; capDay?: string | undefined }[];
   let ledgerFailures: number;
@@ -99,28 +97,15 @@ describe("a topic clustering window", () => {
       evaluator: null,
       dailyCapUsd: 5,
     });
-    const hold: DailyCapHold = {
-      kind: "held",
-      key: { projectId: PROJECT, monitorId: MONITOR, day: "2026-12-18" },
-      holdId: "hold",
-      spendId: "spend",
-    };
     return EvaluationBatchRunService.create({
       windows,
       flag: { isOnStrictly: async () => true },
       monitors: createApiFixture<MonitorApi>({ findById: async () => monitor }),
       analytics,
-      dailyCap: {
-        isSpent: async () => spent,
-        hold: async () => {
-          holds += 1;
-          return hold;
-        },
-        settle: async ({ costUsd }) => {
-          settled.push(costUsd);
-        },
-        release: async () => {
-          released += 1;
+      budgets: {
+        check: async () => {
+          checks += 1;
+          return spent ? stoppedByDailyCap() : { kind: "may_run" };
         },
       },
       costs: {
@@ -160,9 +145,7 @@ describe("a topic clustering window", () => {
     topics.answerWith(clustered(0.3));
     windows = MemoryEvaluationBatchWindowRepository.create();
     spent = false;
-    holds = 0;
-    settled = [];
-    released = 0;
+    checks = 0;
     confirmed = true;
     costRows = [];
     ledgerFailures = 0;
@@ -217,13 +200,11 @@ describe("a topic clustering window", () => {
     expect(sent.map((item) => item.batch?.topic)).toEqual(
       sent.map(() => ({ kind: "too_few_texts", count: 6, minimum: 10 })),
     );
-    expect(released).toBe(1);
-    expect(settled).toEqual([]);
     expect(costRows).toEqual([]);
   });
 
   /** @scenario "Too few texts after a model change still counts the embeddings spent" */
-  it("writes and settles the embeddings already spent when the skip comes after them", async () => {
+  it("writes the cost of the embeddings already spent when the skip comes after them", async () => {
     matching = traceIds(6);
     topics.answerWith(async () => ({
       kind: "too_few_texts",
@@ -235,8 +216,6 @@ describe("a topic clustering window", () => {
     await run();
 
     expect(costRows.map(({ amount }) => amount)).toEqual([0.02]);
-    expect(settled).toEqual([0.02]);
-    expect(released).toBe(0);
   });
 
   /** @scenario "An organization nobody confirmed spends nothing on topics" */
@@ -246,7 +225,7 @@ describe("a topic clustering window", () => {
     await run();
 
     expect(topics.calls).toHaveLength(0);
-    expect(holds).toBe(0);
+    expect(checks).toBe(0);
     expect(sent).toHaveLength(300);
     expect(sent.every((item) => item.batch?.topic === undefined)).toBe(true);
   });
@@ -275,35 +254,37 @@ describe("a topic clustering window", () => {
     expect(await recorded()).toEqual([expect.objectContaining({ status: "capped" })]);
   });
 
-  /** @scenario "A topic window counts its whole cost against the daily cap once" */
-  it("holds the cap once and settles the window's whole cost", async () => {
+  /** @scenario "A topic window's calls name the online evaluation they are made for" */
+  it("asks the budgets once and names the evaluation to the topic module", async () => {
     await run();
 
-    expect(holds).toBe(1);
-    expect(settled).toEqual([0.3]);
+    // Once before the window's only page, once before the grouping.
+    expect(checks).toBe(2);
+    expect(topics.calls).toEqual([
+      expect.objectContaining({ monitorId: MONITOR, monitorName: expect.any(String) }),
+    ]);
   });
 
-  /** @scenario "A topic window writes its cost once, where a reseeded daily counter finds it" */
-  it("writes one cost row under the window's own key and cap day", async () => {
+  /** @scenario "A topic window writes its cost once" */
+  it("writes one cost row under the window's own key and its day", async () => {
     await run();
 
     expect(costRows).toEqual([
       {
         idempotencyKey: expect.stringMatching(new RegExp(`^${PROJECT}:topics:${MONITOR}:\\d+$`)),
         amount: 0.3,
-        capDay: "2026-12-18",
+        capDay: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
       },
     ]);
   });
 
   /** @scenario "A topic window counts its spend even when the cost ledger write fails" */
-  it("retries the cost row once and settles the spend either way", async () => {
+  it("writes the cost row on a second try", async () => {
     ledgerFailures = 1;
 
     await run();
 
-    expect(costRows).toHaveLength(1);
-    expect(settled).toEqual([0.3]);
+    expect(costRows.map((row) => row.amount)).toEqual([0.3]);
   });
 
   /** @scenario "A grouping that fails fails the window with its reason" */
@@ -320,7 +301,6 @@ describe("a topic clustering window", () => {
     await run();
 
     expect(sent).toHaveLength(0);
-    expect(released).toBe(1);
     const [window] = await recorded();
     expect(window).toMatchObject({
       status: "failed",
@@ -330,7 +310,7 @@ describe("a topic clustering window", () => {
   });
 
   /** @scenario "A grouping that fails after its embeddings still counts what they cost" */
-  it("writes and settles the embeddings spent, then fails the window with the reason", async () => {
+  it("writes the cost of the embeddings spent, then fails the window with the reason", async () => {
     topics.answerWith(async () => ({
       kind: "failed",
       costUsd: 0.02,
@@ -346,8 +326,6 @@ describe("a topic clustering window", () => {
 
     expect(sent).toHaveLength(0);
     expect(costRows.map((row) => row.amount)).toEqual([0.02]);
-    expect(settled).toEqual([0.02]);
-    expect(released).toBe(0);
     const [window] = await recorded();
     expect(window).toMatchObject({ status: "failed", error: TOPIC_WINDOW_FAILURE.noNamingModel });
   });

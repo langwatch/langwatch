@@ -1,11 +1,10 @@
 import { type ClickHouseClientResolver, withoutRemovedTraces } from "@langwatch/clickhouse-client";
-import { OTHER_TOPIC_LABEL } from "@langwatch/evaluation-contract";
+import { EVALUATION_SPEND_SKIP_REASONS, OTHER_TOPIC_LABEL } from "@langwatch/evaluation-contract";
 import { EventUtils } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import { Temporal, toDate } from "@langwatch/time";
 
 import type { BatchWindowRunCounts } from "../../rules/evaluation-batch.rules.ts";
-import { DAILY_CAP_SKIP } from "../../rules/evaluation-daily-cap.rules.ts";
 import { ONLINE_ORIGINS, ORIGIN_LATE_COLUMN } from "../../rules/evaluation-online-origin.rules.ts";
 import {
   LOG_REFERENCE_RE2,
@@ -238,8 +237,8 @@ const batchCountsSql = (late: string): string => `
   SELECT
     PeriodEndMs,
     countIf(Status = 'processed') AS Judged,
-    countIf(Status = 'skipped' AND ifNull(Reason, '') = {capReason:String}) AS Capped,
-    countIf(Status = 'skipped' AND ifNull(Reason, '') != {capReason:String}) AS Skipped,
+    countIf(Status = 'skipped' AND has({capReasons:Array(String)}, ifNull(Reason, ''))) AS Capped,
+    countIf(Status = 'skipped' AND NOT has({capReasons:Array(String)}, ifNull(Reason, ''))) AS Skipped,
     countIf(Status = 'error') AS Failed,
     countIf(Status = 'processed' AND Passed = 1) AS PassedCount,
     countIf(Status = 'processed' AND Passed IS NOT NULL) AS WithVerdict,
@@ -563,7 +562,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
         monitorId: input.monitorId,
         periodEndsMs: [...input.periodEndsMs],
         earliestEnd: clickHouseMomentOf(Math.min(...input.periodEndsMs)),
-        capReason: DAILY_CAP_SKIP.reason,
+        capReasons: [...EVALUATION_SPEND_SKIP_REASONS],
       },
     });
     const byEnd = new Map(rows.map((row) => [Number(row.PeriodEndMs), row]));

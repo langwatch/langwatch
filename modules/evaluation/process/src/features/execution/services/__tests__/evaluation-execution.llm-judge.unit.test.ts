@@ -173,6 +173,16 @@ const judgeRun = {
 describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
   describe("given a project with release_online_evaluations_editor on", () => {
     describe("when a pass/fail LLM judge evaluation runs for a trace", () => {
+      /** @scenario "A judge call's spend row names the online evaluation it was made for" */
+      it("names the online evaluation on the judge's call", async () => {
+        const onlineEvaluation = { id: "monitor-1", name: "Tone of voice" };
+        const { service, calls } = buildService();
+
+        await service.execute({ ...judgeRun, onlineEvaluation });
+
+        expect(calls).toEqual([expect.objectContaining({ onlineEvaluation })]);
+      });
+
       /** @scenario An LLM judge engine runs in TypeScript while the flag is on */
       it("asks judgeStructured with the evaluator's model and never calls langevals", async () => {
         const { service, evaluate, calls, isEnabled } = buildService();

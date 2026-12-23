@@ -1,0 +1,57 @@
+import {
+  type BudgetStanding,
+  readingMaxAgeMsOf,
+} from "../../../rules/online-evaluation-budget.rules.ts";
+
+/** How many readings one process keeps; the oldest goes first. */
+const READINGS_KEPT = 5_000;
+
+type BudgetReading = Readonly<{ readAt: number; standings: readonly BudgetStanding[] }>;
+
+/** The last reading of each bucket, read again once too old. ADR-275. */
+export class BudgetReadingCacheService {
+  readonly #readings = new Map<string, BudgetReading>();
+  readonly #running = new Map<string, Promise<readonly BudgetStanding[]>>();
+
+  static create(): BudgetReadingCacheService {
+    return new BudgetReadingCacheService();
+  }
+
+  private constructor() {}
+
+  /** A reading young enough to decide, or one read now; every caller waiting shares that read. */
+  async read({
+    key,
+    now,
+    load,
+  }: {
+    key: string;
+    now: number;
+    load: () => Promise<readonly BudgetStanding[]>;
+  }): Promise<readonly BudgetStanding[]> {
+    const kept = this.#readings.get(key);
+    if (kept && now - kept.readAt < readingMaxAgeMsOf(kept.standings)) return kept.standings;
+    const running = this.#running.get(key);
+    if (running) return running;
+    const loading = load()
+      .then((standings) => {
+        this.#keep({ key, reading: { readAt: now, standings } });
+        return standings;
+      })
+      .finally(() => this.#running.delete(key));
+    this.#running.set(key, loading);
+    return loading;
+  }
+
+  /** The last reading however old, for when a new one could not be had. */
+  last(key: string): readonly BudgetStanding[] | undefined {
+    return this.#readings.get(key)?.standings;
+  }
+
+  #keep({ key, reading }: { key: string; reading: BudgetReading }): void {
+    this.#readings.delete(key);
+    this.#readings.set(key, reading);
+    const [oldest] = this.#readings.keys();
+    if (this.#readings.size > READINGS_KEPT && oldest !== undefined) this.#readings.delete(oldest);
+  }
+}

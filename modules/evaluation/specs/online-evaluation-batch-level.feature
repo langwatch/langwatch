@@ -283,9 +283,9 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
 
   @unit
   Scenario: Each judged, capped, skipped or failed batch item counts toward its window
-    When the items of a window are judged, skipped for the daily cap, skipped for another reason, or fail
+    When the items of a window are judged, skipped for the daily cap or a budget, skipped for another reason, or fail
     Then the window's counts, read from the runs that carry the window, are judged, capped, skipped and failed
-    And a daily cap skip is told apart by its reason code daily_cap_reached, not by its text
+    And a daily cap or budget skip is told apart by its reason code, daily_cap_reached or budget_exceeded, not by its text
     And only a run that ended with an error counts as failed
     And an item skipped before its judge call, such as for missing safety credentials, counts as skipped
 

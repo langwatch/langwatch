@@ -1501,6 +1501,18 @@ describe("given a saved online evaluation", () => {
     expect((screen.getByTestId("query-statement") as HTMLTextAreaElement).value).toBe(START);
   });
 
+  /** @scenario "The daily cap says what happens when it is reached" */
+  it("says the cap stops the day and that running calls still finish", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    renderEdit();
+
+    await user().hover(screen.getByRole("button", { name: "How the daily cap works" }));
+
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Calls already running when it is reached still finish and are charged",
+    );
+  });
+
   /** @scenario "A saved evaluation sampling 0% saves without changing its sample" */
   it("saves a rename of an evaluation that samples 0%", async () => {
     store.saved = { kind: "found", monitor: savedMonitor({ sample: 0 }) };

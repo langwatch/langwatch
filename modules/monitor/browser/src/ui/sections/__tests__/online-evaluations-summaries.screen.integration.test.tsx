@@ -308,7 +308,7 @@ describe("given the online evaluations editor is on", () => {
       expect(within(row).queryByText("Waiting for traces")).toBeNull();
     });
 
-    /** @scenario A capped evaluation reads as capped until tomorrow */
+    /** @scenario A stopped evaluation reads as stopped until tomorrow */
     it("reads a cap ending at the next midnight as capped until tomorrow", () => {
       const tomorrow = new Date();
       tomorrow.setHours(24, 0, 0, 0);
@@ -318,7 +318,7 @@ describe("given the online evaluations editor is on", () => {
         editorOn({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
       );
 
-      expect(within(rowOf("mon_judge")).getByText("Capped until tomorrow")).toBeInTheDocument();
+      expect(within(rowOf("mon_judge")).getByText("Stopped until tomorrow")).toBeInTheDocument();
     });
 
     /** @scenario A guardrail never reads as capped */

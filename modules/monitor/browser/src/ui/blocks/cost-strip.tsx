@@ -16,6 +16,7 @@ import { Clock, Shield } from "lucide-react";
 
 import type { CostEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
 import { promptCacheShareText } from "../../model/online-evaluation-price.ts";
+import { DailyCapHelp } from "../elements/daily-cap-help.tsx";
 
 const COUNT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const USD = new Intl.NumberFormat("en-US", {
@@ -95,7 +96,7 @@ function noteOf(estimate: CostEstimate): string {
   }
 }
 
-/** The daily spend cap the strip ends on: typed as text, checked on save (ADR-241). */
+/** The daily spend cap the strip ends on: typed as text, checked on save (ADR-275). */
 export type DailyCapField = Readonly<{
   value: string;
   onChange: (value: string) => void;
@@ -123,6 +124,7 @@ function DailyCap({ cap }: { cap: DailyCapField }) {
             data-testid="daily-cap"
           />
         </InputGroup>
+        <DailyCapHelp />
       </HStack>
       {cap.error && <Field.ErrorText>{cap.error}</Field.ErrorText>}
     </Field.Root>

@@ -106,7 +106,7 @@ export class EvaluationLifecycleService {
     });
   }
 
-  /** Throws to be retried: the daily cap calls it once per monitor, UTC day and cap. */
+  /** Throws to be retried: the budget check sends it once per stop; the key absorbs a resend. */
   async onlineEvaluationCapped(
     input: Omit<EvaluationOnlineEvaluationCappedEventData, "tenantId">,
   ): Promise<void> {

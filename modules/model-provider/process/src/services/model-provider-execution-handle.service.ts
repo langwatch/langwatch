@@ -7,6 +7,7 @@ import {
   type ModelProviderApi,
   ModelProviderUnavailableError,
   type PrivateEndpointsHeaders,
+  type SpendOnlineEvaluation,
 } from "@langwatch/model-provider-contract";
 import type { EmbeddingModel, LanguageModel } from "ai";
 
@@ -50,6 +51,8 @@ type ModelProviderExecutionHandleInput = {
   privateEndpointsHeaders?: PrivateEndpointsHeaders;
   /** Claude on Anthropic or Bedrock takes the Messages route, which carries cache breakpoints. */
   preferMessagesDialect?: boolean;
+  /** The online evaluation the call is made for, which its spend row names (ADR-275). */
+  onlineEvaluation?: SpendOnlineEvaluation | undefined;
 };
 
 /**
@@ -308,6 +311,7 @@ export class ModelProviderExecutionHandleService {
           model: model_,
           modelProviderId: modelProvider.id,
           featureKey,
+          onlineEvaluation: input.onlineEvaluation,
         })
       : handle;
     return { handle: metered, model: model_, dialect };

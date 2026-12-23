@@ -5,6 +5,7 @@
  */
 import {
   type GatewayProviderUsage,
+  type OnlineEvaluationSpendReference,
   PROVIDER_USAGE_HAND_OFF_TIMEOUT_MS,
   providerUsageHandOffWithin,
 } from "@langwatch/gateway-contract";
@@ -53,6 +54,7 @@ export class LangevalsProviderSpendService {
     requestType: string;
     requestKey: string;
     durationMs: number;
+    onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   }): Promise<void> {
     const entries = langevalsProviderUsagesOf({
       ...input,

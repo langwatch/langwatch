@@ -3,7 +3,11 @@
  * later windows assign to the same topics. ADR-262.
  * @see modules/topic/specs/topic-window-clustering.feature
  */
-import { EmbeddingsSpentError, type ModelProviderApi } from "@langwatch/model-provider-contract";
+import {
+  EmbeddingsSpentError,
+  type ModelProviderApi,
+  type SpendOnlineEvaluation,
+} from "@langwatch/model-provider-contract";
 import {
   TOPIC_FIRST_WINDOW_MIN_TEXTS,
   TOPIC_TEXT_MAX_CHARACTERS,
@@ -142,6 +146,7 @@ export class TopicWindowClusteringService {
         projectId: input.projectId,
         featureKey: TOPIC_WINDOW_EMBEDDINGS_FEATURE_KEY,
         texts,
+        onlineEvaluation: onlineEvaluationOf(input),
         ...(input.signal ? { signal: input.signal } : {}),
       })
       .catch((error: unknown) => {
@@ -189,7 +194,14 @@ export class TopicWindowClusteringService {
       if (items.length < TOPIC_FIRST_WINDOW_MIN_TEXTS) return tooFew(items.length, cost);
       const { projectId, signal } = input;
       const { topics: rebased, costUsd } = await this.rebase
-        .rebase({ projectId, ...(signal ? { signal } : {}), stored, items, model })
+        .rebase({
+          projectId,
+          onlineEvaluation: onlineEvaluationOf(input),
+          ...(signal ? { signal } : {}),
+          stored,
+          items,
+          model,
+        })
         .catch((error: unknown) => {
           // The part embedded before the failure was spent: the failed window reports it, with
           // the provider's own error.
@@ -407,6 +419,7 @@ export class TopicWindowClusteringService {
       projectId: input.input.projectId,
       featureKey: TOPIC_WINDOW_EMBEDDINGS_FEATURE_KEY,
       texts: named,
+      onlineEvaluation: onlineEvaluationOf(input.input),
       ...(input.input.signal ? { signal: input.input.signal } : {}),
     });
     input.cost.add(embedded.costUsd);
@@ -438,6 +451,7 @@ export class TopicWindowClusteringService {
           timeoutMs: NAMING_TIMEOUT_MS,
           deterministic: true,
           maxRetries: 0,
+          onlineEvaluation: onlineEvaluationOf(input.input),
           ...(input.input.signal ? { signal: input.input.signal } : {}),
         });
         input.cost.add(answer.costUsd);
@@ -450,6 +464,11 @@ export class TopicWindowClusteringService {
     input.onFailure(lastError);
     return undefined;
   }
+}
+
+/** The online evaluation the window's calls are made for, as their spend rows name it. */
+function onlineEvaluationOf({ monitorId, monitorName }: WindowInput): SpendOnlineEvaluation {
+  return { id: monitorId, name: monitorName ?? monitorId };
 }
 
 function tooFew(count: number, cost?: CostTally): TopicWindowClusteringResult {

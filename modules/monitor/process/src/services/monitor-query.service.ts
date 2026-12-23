@@ -65,7 +65,7 @@ export type MonitorQueryColumns = Readonly<{
   dailyCapUsd?: number | null;
   matchPlan?: MonitorMatchPlan | null;
   threadIdleTimeout?: number | null;
-  /** Null clears the capped mark: a changed cap decides from the next run (ADR-241). */
+  /** Null clears the capped mark: a changed cap decides from the next run (ADR-275). */
   cappedUntil?: null;
 }>;
 
